@@ -375,8 +375,11 @@
   animation: chalklee-cursor-blink 1.05s steps(2, start) infinite;
 }
 
-.chalklee-editor-content > :is(.node-question, .node-questionGroup) + .ProseMirror-gapcursor::after {
-  top: calc(var(--chalklee-question-spacing, 6pt) / 2 - .75px);
+/* The inter-question margin is on the preceding question, so the gapcursor sits at the top edge
+   of the following question; shift its line up by half that spacing to center it in the gap. */
+.chalklee-editor-content > :is(.node-question, .node-questionGroup) + .ProseMirror-gapcursor:has(+ :is(.node-question, .node-questionGroup), + .chalklee-page-gap + :is(.node-question, .node-questionGroup))::after,
+.chalklee-box-content :is(.node-question, .node-questionGroup):not([data-chalklee-subquestions] *) + .ProseMirror-gapcursor:has(+ :is(.node-question, .node-questionGroup), + .chalklee-page-gap + :is(.node-question, .node-questionGroup))::after {
+  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - .75px);
 }
 
 @keyframes chalklee-cursor-blink {
