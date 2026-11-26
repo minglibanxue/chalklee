@@ -202,16 +202,18 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_questions", label: "读取题目", surfaces: WITH_PLUGINS, kind: "read",
-    description: "读取 ChalkLee 的题目列表和 revision：稳定 id、显示题号、parentId、章节、属性和正文摘要（公式为 $LaTeX$）。题号可能重复，修改必须用 id。query 搜索本文档题目的正文、题号和标签，questionIds 指定题目；includeContent:true 返回原生区域内容，修改含图片、表格或格式的区域时用它原样保留。转换得到的文档中，有疑点的题目带 toCheck（转换时记录的待核对说明，含原稿页码），可用 document_preview 查看 original 原稿对应页核对后用 question_update 修正。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
+    description: "读取 ChalkLee 的题目列表和 revision：稳定 id、显示题号、parentId、章节、属性和正文摘要（公式为 $LaTeX$）。题号可能重复，修改必须用 id。query 搜索本文档题目的正文、题号和标签，questionIds 指定题目；includeContent:true 返回原生区域内容，修改含图片、表格或格式的区域时用它原样保留。images:true 同时返回这些题目中的图片（题图、图片选项等，小题连同题组材料中的图），每题的 images 写明第几张图在题干、哪个选项或答案中；题目带图时用它看清图再解题，一次最多 12 张，其余用 questionIds 分批读取。转换得到的文档中，有疑点的题目带 toCheck（转换时记录的待核对说明，含原稿页码），可用 document_preview 查看 original 原稿对应页核对后用 question_update 修正。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
     notes: { mcp: "无需转换会话或转换指南。" },
     parameters: Type.Object({
       path: PathParam, questionIds: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100 })),
       query: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), includeContent: Type.Optional(Type.Boolean({ default: false })),
+      images: Type.Optional(Type.Boolean({ default: false })),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })), offset: Type.Optional(Type.Integer({ minimum: 0, default: 0 }))
     }, strict),
     execute: async ({ path: candidate, ...options }, host) => {
-      const read = await host.documents.readQuestions(candidate, { ...options, limit: options.limit ?? 50 });
-      return output({ ...read, path: relative(host.root, read.path), ...(read.original ? { original: relative(host.root, read.original) } : {}) }, { documents: [documentRef(read.path)] });
+      const { pictures, ...read } = await host.documents.readQuestions(candidate, { ...options, limit: options.limit ?? 50 });
+      return output({ ...read, path: relative(host.root, read.path), ...(read.original ? { original: relative(host.root, read.original) } : {}) }, { documents: [documentRef(read.path)] },
+        pictures?.flatMap(dataImage));
     }
   }),
   defineTool({

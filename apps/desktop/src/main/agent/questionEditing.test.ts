@@ -9,6 +9,8 @@ import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { agentDocumentRevision, agentQuestionInventory } from "../../shared/agent/editing";
 import { listDocumentVersions, readDocumentVersion } from "../workspace/versions";
 import { normalizeQuestionAttributePatch } from "../../shared/questionBank/search";
+import { CHALKLEE_TOOLS, toolArguments } from "./tools/catalog";
+import type { ToolHost } from "./tools/toolKit";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 function question(id: string, label = "1"): ChalkLeeQuestionNode {
@@ -156,6 +158,50 @@ describe("existing ChalkLee question editing", () => {
     await expect(service.readQuestions("原稿.pdf")).rejects.toThrow("仅支持 ChalkLee");
     await expect(service.updateQuestions("原稿.pdf", revision, [])).rejects.toThrow("仅支持 ChalkLee");
     await expect(service.readQuestions("../outside.chalklee")).rejects.toThrow();
+  });
+  it("hands the model a question's pictures with where each one stands, group material included", async () => {
+    const inline = (id: string, assetId: string) => ({ type: "paragraph" as const, attrs: { id: `${id}_p` }, content: [{ type: "imageInline" as const, attrs: { id, assetId } }] });
+    const q1 = document.content.content[1] as ChalkLeeQuestionNode;
+    q1.content[0].content.push({ type: "image", attrs: { id: "q1_figure", assetId: "figure" } });
+    (q1.content[1] as any).content.push({ type: "option", attrs: { id: "q1_b", label: "B" }, content: [inline("q1_b_picture", "option"), inline("q1_b_again", "figure")] });
+    const child = question("child");
+    child.content[0].content.push(inline("child_picture", "drawing"));
+    document.content.content.push({ type: "questionGroup", attrs: { id: "group", kind: "reading", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "material" }, content: [{ type: "image", attrs: { id: "material_picture", assetId: "map" } }] },
+      { type: "subQuestionList", attrs: { id: "children" }, content: [child] }
+    ] });
+    const png = (byte: number) => new Uint8Array([137, 80, 78, 71, byte]);
+    await writeFile(file, await createChalkLeeArchive(document, [
+      { id: "figure", path: "assets/figure.png", mediaType: "image/png", data: png(1) },
+      { id: "option", path: "assets/option.jpg", mediaType: "image/jpeg", data: png(2) },
+      { id: "drawing", path: "assets/drawing.svg", mediaType: "image/svg+xml", data: new TextEncoder().encode("<svg/>") },
+      { id: "map", path: "assets/map.png", mediaType: "image/png", data: png(3) }
+    ]));
+    const tool = CHALKLEE_TOOLS.find(item => item.name === "document_questions")!;
+    const read = (args: Record<string, unknown>) => tool.execute(toolArguments(tool, { path: "试卷.chalklee", ...args }), { surface: "assistant", root, documents: service } as ToolHost);
+
+    const first = await read({ questionIds: ["q1"], images: true });
+    expect((first.value as any).questions[0].images).toEqual([{ image: 1, part: "题干" }, { image: 2, part: "选项B" }, { image: 1, part: "选项B" }]);
+    expect(first.images).toEqual([
+      { type: "image", mimeType: "image/png", data: Buffer.from(png(1)).toString("base64") },
+      { type: "image", mimeType: "image/jpeg", data: Buffer.from(png(2)).toString("base64") }
+    ]);
+    expect(JSON.stringify(first.value)).not.toContain("base64");
+    // A sub-question read alone brings its group's material; a picture the model cannot read is left out.
+    const second = await read({ questionIds: ["child"], images: true });
+    expect((second.value as any).questions[0].images).toEqual([{ image: 1, part: "材料" }]);
+    expect(second.images).toHaveLength(1);
+    expect((await read({ questionIds: ["q1"] })).images).toBeUndefined();
+  });
+  it("reads at most 12 pictures at a time and says how many were left out", async () => {
+    const q1 = document.content.content[1] as ChalkLeeQuestionNode;
+    const assets = Array.from({ length: 14 }, (_, index) => ({ id: `figure${index}`, path: `assets/figure${index}.png`, mediaType: "image/png", data: new Uint8Array([index]) }));
+    for (const asset of assets) q1.content[0].content.push({ type: "image", attrs: { id: `node_${asset.id}`, assetId: asset.id } });
+    await writeFile(file, await createChalkLeeArchive(document, assets));
+    const listing = await service.readQuestions(file, { images: true });
+    expect(listing.pictures).toHaveLength(12);
+    expect(listing.imagesOmitted).toBe(2);
+    expect(listing.questions[0].images).toHaveLength(12);
   });
   it("uses live unsaved content, saves it first and commits the agent changes to connected editors", async () => {
     const live = structuredClone(document);

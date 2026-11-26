@@ -7,7 +7,7 @@ import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
 import { chalkLeeOwnAppearanceItems, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import { assertImportDocument, validatedImportArchive } from "../../shared/conversion/importDocument";
-import { agentDocumentRevision, agentQuestionInventory, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
+import { agentDocumentRevision, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
@@ -75,6 +75,9 @@ export interface AgentRunUndo { restored: string[]; skipped: Array<{ path: strin
 
 const DOCX_TEXT_LIMIT = 8000;
 const MAX_PICTURE_FILE_BYTES = 20 * 1024 * 1024;
+/** Pictures one question listing hands the model; more are read in a later call by questionIds. */
+const MAX_QUESTION_PICTURES = 12;
+const MODEL_PICTURE = /^image\/(png|jpeg|gif|webp)$/;
 const SYSTEM_LITTER = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
 /** Plain paragraphs of a Word document, for telling what it is without converting it. */
@@ -337,20 +340,60 @@ export class AgentWorkspaceService {
     const notes = questionReviewNotices(history.record.warnings);
     return { source: history.source?.path ?? "原稿已改动或不在工作区", notes: new Map([...notes].map(([id, notices]) => [id, notices.map(notice => `${notice.page ? `原稿第 ${notice.page} 页：` : ""}${notice.message}`)])) };
   }
-  readQuestions(candidate: string, options: { questionIds?: string[]; query?: string; includeContent?: boolean; limit?: number; offset?: number } = {}) {
+  /**
+   * `images` also returns the listed questions' pictures as data URLs, numbered in `pictures` order, so the model can
+   * look at figures and picture options; a sub-question read without its group brings the group's material along.
+   */
+  readQuestions(candidate: string, options: { questionIds?: string[]; query?: string; includeContent?: boolean; images?: boolean; limit?: number; offset?: number } = {}) {
     return this.run(async () => {
-      const current = await this.currentDocument(candidate);
+      const current = await this.currentDocument(candidate, undefined, options.images === true);
       const review = await this.review(current.info.path);
       const inventory = agentQuestionInventory(current.document);
       if (options.questionIds?.some(id => !inventory.some(question => question.id === id))) throw new Error("题目 ID 不存在，请重新读取题目列表。");
       const matched = inventory.filter(question => (!options.questionIds || options.questionIds.includes(question.id))
         && (!options.query || `${question.number} ${question.section} ${question.text} ${question.node.attrs.tags?.join(" ") ?? ""}`.toLocaleLowerCase().includes(options.query.toLocaleLowerCase())));
+      const listed = matched.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 100));
+      const figures = options.images ? this.questionPictures(current, inventory, listed) : undefined;
       return { path: current.info.path, revision: current.revision, source: current.source,
         ...(review ? { original: review.source, toCheck: review.notes.size } : {}),
         total: matched.length, offset: options.offset ?? 0, truncated: matched.length > (options.offset ?? 0) + (options.limit ?? 100),
-        questions: matched.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 100)).map(({ text, node, ...question }) => ({
-          ...question, text: text.slice(0, 500), attrs: node.attrs, ...(review?.notes.get(question.id) ? { toCheck: review.notes.get(question.id) } : {}), ...(options.includeContent ? { content: node.content } : {}) })) };
+        questions: listed.map(({ text, node, ...question }) => ({
+          ...question, text: text.slice(0, 500), attrs: node.attrs, ...(review?.notes.get(question.id) ? { toCheck: review.notes.get(question.id) } : {}), ...(options.includeContent ? { content: node.content } : {}),
+          ...(figures?.places.get(question.id)?.length ? { images: figures.places.get(question.id) } : {}) })),
+        ...(figures ? { pictures: figures.pictures, ...(figures.omitted ? { imagesOmitted: figures.omitted } : {}) } : {}) };
     });
+  }
+  /** Each listed question's pictures as "image n is in 题干 / 选项B", with the pictures themselves, unsaved ones included. */
+  private questionPictures(current: Awaited<ReturnType<AgentWorkspaceService["currentDocument"]>>, inventory: ReturnType<typeof agentQuestionInventory>, listed: ReturnType<typeof agentQuestionInventory>) {
+    const live = new Map(current.assets?.map(asset => [asset.id, asset]));
+    const saved = new Map(current.archive.manifest.assets.map(asset => [asset.id, asset.mediaType]));
+    const dataUrl = (assetId: string) => {
+      const liveAsset = live.get(assetId);
+      if (liveAsset) return MODEL_PICTURE.test(liveAsset.mediaType) ? `data:${liveAsset.mediaType};base64,${liveAsset.dataBase64}` : undefined;
+      const data = current.archive.assets[assetId], mediaType = saved.get(assetId);
+      return data && mediaType && MODEL_PICTURE.test(mediaType) ? `data:${mediaType};base64,${Buffer.from(data).toString("base64")}` : undefined;
+    };
+    const numbers = new Map(inventory.map(question => [question.id, question.number]));
+    const listedIds = new Set(listed.map(question => question.id));
+    const pictures: string[] = [], numbered = new Map<string, number>(), missed = new Set<string>();
+    const places = new Map<string, Array<{ image: number; part: string }>>();
+    for (const question of listed) {
+      const group = question.parentId && !listedIds.has(question.parentId) ? inventory.find(item => item.id === question.parentId) : undefined;
+      const found = [...(group ? agentQuestionPictures(group.node, numbers, true) : []), ...agentQuestionPictures(question.node, numbers)];
+      const own: Array<{ image: number; part: string }> = [];
+      for (const { assetId, part } of found) {
+        let image = numbered.get(assetId);
+        if (image === undefined) {
+          const url = pictures.length < MAX_QUESTION_PICTURES ? dataUrl(assetId) : undefined;
+          if (!url) { if (pictures.length >= MAX_QUESTION_PICTURES) missed.add(assetId); continue; }
+          image = pictures.push(url);
+          numbered.set(assetId, image);
+        }
+        own.push({ image, part });
+      }
+      places.set(question.id, own);
+    }
+    return { pictures, places, omitted: missed.size };
   }
   /** Headings, paragraphs and questions with ids, for placing new content or finding a question. */
   readOutline(candidate: string) {

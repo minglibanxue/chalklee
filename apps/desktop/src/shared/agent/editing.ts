@@ -96,6 +96,36 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
   return questions;
 }
 
+const PICTURE_PARTS: Record<string, string> = { questionStem: "题干", questionMaterial: "材料", questionAnswer: "答案", questionAnalysis: "解析" };
+
+/**
+ * The pictures of a question in reading order, each with the part it stands in (题干, 选项A, 答案…; a sub-question's
+ * number in front). `materialOnly` keeps a group's shared material, for a sub-question read without its group.
+ */
+export function agentQuestionPictures(question: AgentQuestion, numbers: ReadonlyMap<string, string>, materialOnly = false) {
+  const found: Array<{ assetId: string; part: string }> = [];
+  const walk = (node: any, part: string) => {
+    if ((node.type === "image" || node.type === "imageInline") && node.attrs?.assetId) found.push({ assetId: String(node.attrs.assetId), part });
+    else node.content?.forEach((child: any) => walk(child, part));
+  };
+  const list = (nodes: any[], prefix: string) => {
+    for (const node of nodes) {
+      if (node.type === "question" || node.type === "questionGroup") visitQuestion(node, `${prefix}${numbers.get(node.attrs.id) || "小题"} `);
+      else if (node.type === "box") list(node.content ?? [], prefix);
+    }
+  };
+  const visitQuestion = (node: any, prefix: string) => {
+    for (const region of node.content ?? []) {
+      if (region.type === "subQuestionList") list(region.content ?? [], prefix);
+      else if (region.type === "optionGroup") for (const option of region.content ?? []) walk(option, `${prefix}选项${option.attrs?.label ?? ""}`);
+      else walk(region, `${prefix}${PICTURE_PARTS[region.type] ?? "题干"}`);
+    }
+  };
+  if (!materialOnly) visitQuestion(question, "");
+  else for (const region of question.content) if (region.type === "questionStem" || region.type === "questionMaterial") walk(region, "材料");
+  return found;
+}
+
 /** A graphic as the model writes it, {type, svg, printSvg?, widthPercent?, …}, as its node; its SVG is checked here. */
 export function agentGraphicNode(item: Record<string, any>): ChalkLeeGraphicNode {
   if (item.attrs) return item as ChalkLeeGraphicNode;
