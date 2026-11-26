@@ -926,10 +926,18 @@ export async function saveImportDocument(
   // The teacher's 转换要求 tidy the same copy once it has its tags. Only the form changes, and the copy as it was
   // before stays a version, so the teacher can go back to it.
   const requirements = conversion.status !== "draft" && !conversion.followUp?.service && credentials.apiKey ? credentials.requirements?.trim() : undefined;
+  const pictures = new Map(assetInputs.map(asset => [asset.id, asset]));
   const tidyRun = requirements ? taggingRun.then(async () => {
-    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在按转换要求整理" });
+    const step = (message: string) => progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message });
+    step("正在按转换要求整理");
     const before = structuredClone(tagged);
-    return { value: await tidyByRequirements(tagged, requirements, credentials, signal), before };
+    return { value: await tidyByRequirements(tagged, requirements, credentials, signal, {
+      answering: () => step("正在按转换要求补答案"),
+      picture: id => {
+        const asset = pictures.get(id);
+        return asset && /^image\//.test(asset.mediaType) ? { id, dataUrl: `data:${asset.mediaType};base64,${Buffer.from(asset.data).toString("base64")}`, widthPt: 0, heightPt: 0 } : undefined;
+      }
+    }), before };
   }).catch((error: unknown) => ({ error })) : Promise.resolve({ value: null });
   finalized.assets = await sharpenPdfFigures(input, finalized.assets, async () => new Uint8Array((await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
   const bytes = await validatedImportArchive(finalized.document, finalized.assets);
@@ -950,10 +958,20 @@ export async function saveImportDocument(
     console.warn("[import] 按转换要求整理失败", tidyResult.error instanceof Error ? tidyResult.error.message : tidyResult.error);
   } else if (tidyResult.value) {
     const { calls, ...outcome } = tidyResult.value;
-    finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
-    if (outcome.changed) beforeTidy = await validatedImportArchive(tidyResult.before, finalized.assets);
+    if (outcome.changed || outcome.answered) {
+      try {
+        delivered = await validatedImportArchive(tagged, finalized.assets);
+        beforeTidy = await validatedImportArchive(tidyResult.before, finalized.assets);
+        finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
+      } catch (error) {
+        // A tidied paper that does not hold together is not delivered; the paper as converted is.
+        console.warn("[import] 按转换要求整理后的文档未通过校验", error instanceof Error ? error.message : error);
+        Object.assign(tagged, tidyResult.before);
+        beforeTidy = undefined;
+      }
+    } else finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
   }
-  if (tagging?.tagged || beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
+  if (tagging?.tagged && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);

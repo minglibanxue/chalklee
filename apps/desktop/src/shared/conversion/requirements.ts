@@ -1,4 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
+import { patchAgentDesign } from "../agent/design";
+import { AGENT_OPTION_LAYOUTS, type AgentOptionLayout } from "../agent/editing";
 
 /**
  * The teacher's 转换要求 (the instructions they used to give AI when turning papers into LaTeX), as ChalkLee AI reads
@@ -18,8 +20,20 @@ export interface RequirementPlan {
   unitSpacing?: boolean;
   /** What only reading each paragraph can do, for the pass that suggests edits; absent when the rules cover it all. */
   instructions?: string;
+  /** Paper, body text and option layout for the whole paper; ChalkLee settings, so nothing in the text changes. */
+  layout?: RequirementLayout;
+  /** Answers ChalkLee AI writes where the original has none, and analyses too when asked; marked as its own. */
+  fillAnswers?: { analysis: boolean };
   /** Requirements left alone, each with the reason the teacher reads. */
   notDone?: Array<{ requirement: string; reason: string }>;
+}
+
+export interface RequirementLayout {
+  pageSize?: "A4" | "A3" | "Letter";
+  orientation?: "portrait" | "landscape";
+  fontSizePt?: number;
+  lineHeight?: number;
+  optionLayout?: Exclude<AgentOptionLayout, "auto">;
 }
 
 /** One change in one paragraph or heading: `before` appears once in its text as `requirementParagraphs` writes it. */
@@ -28,6 +42,8 @@ export interface RequirementEdit { id: string; before: string; after: string }
 /** What tidying did, as the conversion record keeps it. */
 export interface RequirementOutcome {
   changed: number;
+  /** Questions ChalkLee AI wrote an answer or analysis for, each marked “答案（AI）”. */
+  answered?: number;
   notDone: Array<{ requirement: string; reason: string }>;
   /** Edits not taken because they would have changed the content, or no longer matched. */
   rejected: number;
@@ -95,11 +111,49 @@ export function parseRequirementPlan(value: unknown): RequirementPlan {
   });
   if (commands.length) plan.formulaCommands = commands.slice(0, 20);
   if (raw.unitSpacing === true) plan.unitSpacing = true;
+  const layout = parseLayout(raw.layout);
+  if (layout) plan.layout = layout;
+  if (raw.fillAnswers && typeof raw.fillAnswers === "object") plan.fillAnswers = { analysis: (raw.fillAnswers as { analysis?: unknown }).analysis === true };
   if (typeof raw.instructions === "string" && raw.instructions.trim()) plan.instructions = raw.instructions.trim().slice(0, 2000);
   const notDone = Array.isArray(raw.notDone) ? raw.notDone.filter((item): item is { requirement: string; reason: string } =>
     !!item && typeof item.requirement === "string" && typeof item.reason === "string" && !!item.requirement.trim() && !!item.reason.trim()) : [];
   if (notDone.length) plan.notDone = notDone.slice(0, 20).map(item => ({ requirement: item.requirement.trim().slice(0, 200), reason: item.reason.trim().slice(0, 300) }));
   return plan;
+}
+
+function parseLayout(value: unknown): RequirementLayout | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>, layout: RequirementLayout = {};
+  if (raw.pageSize === "A4" || raw.pageSize === "A3" || raw.pageSize === "Letter") layout.pageSize = raw.pageSize;
+  if (raw.orientation === "portrait" || raw.orientation === "landscape") layout.orientation = raw.orientation;
+  if (typeof raw.fontSizePt === "number" && raw.fontSizePt >= 7 && raw.fontSizePt <= 24) layout.fontSizePt = Math.round(raw.fontSizePt * 2) / 2;
+  if (typeof raw.lineHeight === "number" && raw.lineHeight >= 1 && raw.lineHeight <= 3) layout.lineHeight = Math.round(raw.lineHeight * 100) / 100;
+  if (typeof raw.optionLayout === "string" && raw.optionLayout !== "auto" && (AGENT_OPTION_LAYOUTS as readonly string[]).includes(raw.optionLayout)) layout.optionLayout = raw.optionLayout as RequirementLayout["optionLayout"];
+  return Object.keys(layout).length ? layout : undefined;
+}
+
+/** Sets the paper, body text and option layout asked for; returns how many settings changed. */
+export function applyRequirementLayout(document: ChalkLeeDocument, layout: RequirementLayout | undefined): number {
+  if (!layout) return 0;
+  let changed = 0;
+  const page = document.appearance.page;
+  if (layout.pageSize && page.size !== layout.pageSize || layout.orientation && page.orientation !== layout.orientation) {
+    try {
+      document.appearance = patchAgentDesign(document, { page: { ...(layout.pageSize ? { size: layout.pageSize } : {}), ...(layout.orientation ? { orientation: layout.orientation } : {}) } }).appearance;
+      changed++;
+    } catch { /* A paper whose margins do not fit the new size keeps its own. */ }
+  }
+  const body = document.appearance.body;
+  if (layout.fontSizePt && body.fontSizePt !== layout.fontSizePt) { body.fontSizePt = layout.fontSizePt; changed++; }
+  if (layout.lineHeight && body.lineHeight !== layout.lineHeight) { body.lineHeight = layout.lineHeight; changed++; }
+  if (layout.optionLayout) {
+    const walk = (node: any) => {
+      if (node?.type === "optionGroup" && node.content?.length && node.attrs?.layout !== layout.optionLayout) { node.attrs = { ...node.attrs, layout: layout.optionLayout }; changed++; }
+      node?.content?.forEach(walk);
+    };
+    document.content.content.forEach(walk);
+  }
+  return changed;
 }
 
 const FULL_WIDTH: Record<string, string> = { ",": "，", ":": "：", ";": "；", "?": "？", "!": "！" };

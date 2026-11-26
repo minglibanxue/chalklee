@@ -1,3 +1,4 @@
+import { chalkLeeSolutionLabel } from "./solutionLabel";
 import type { JSONContent } from "@tiptap/core";
 
 export const isSolutionRegion = (type?: string) => type === "questionAnswer" || type === "questionAnalysis";
@@ -86,8 +87,12 @@ export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = autho
       return projectRegions(question, label);
     })
   });
-  const sections = ["questionAnswer", "questionAnalysis"].flatMap(type => solutions.filter(solution => solution.content?.[0]?.type === type)
-    .map((solution, index) => ({...solution, attrs: {...solution.attrs, heading: index === 0
-      ? (solution.content?.[0]?.attrs?.runtimeLabel ?? (type === "questionAnswer" ? "答案" : "解析")) : ""}})));
+  const sections = ["questionAnswer", "questionAnalysis"].flatMap(type => {
+    const items = solutions.filter(solution => solution.content?.[0]?.type === type);
+    // The heading stands for every item of its kind, so it says AI only when ChalkLee AI wrote them all.
+    const ai = items.length > 0 && items.every(solution => solution.content?.[0]?.attrs?.origin === "ai");
+    return items.map((solution, index) => ({...solution, attrs: {...solution.attrs, heading: index === 0
+      ? chalkLeeSolutionLabel(solution.content?.[0]?.attrs?.runtimeLabel ?? (type === "questionAnswer" ? "答案" : "解析"), ai ? "ai" : null) : ""}}));
+  });
   return { ...node, content: [...content, ...sections] };
 }

@@ -526,7 +526,8 @@
       "required": ["id"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "styleRef": { "$ref": "#/$defs/id" }
+        "styleRef": { "$ref": "#/$defs/id" },
+        "origin": { "const": "ai" }
       }
     },
     "questionStem": {

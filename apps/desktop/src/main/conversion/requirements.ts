@@ -1,11 +1,12 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
-import type { ImportModelCall } from "../../shared/conversion/types";
+import type { ImportImage, ImportModelCall } from "../../shared/conversion/types";
 import {
-  applyRequirementEdits, applyRequirementRules, parseRequirementPlan, requirementParagraphs,
+  applyRequirementEdits, applyRequirementLayout, applyRequirementRules, parseRequirementPlan, requirementParagraphs,
   type RequirementEdit, type RequirementOutcome, type RequirementPlan
 } from "../../shared/conversion/requirements";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { usableFormulaLatex } from "./wordFormulas";
+import { fillAnswers } from "./answerFilling";
 
 /**
  * Tidying a converted paper by the teacher's 转换要求. The model reads the requirements once into rules the program
@@ -13,17 +14,19 @@ import { usableFormulaLatex } from "./wordFormulas";
  * checks one by one. Built-in conversion and external agents use the same rules and checks.
  */
 
-export const REQUIREMENT_PLAN_PROMPT = `老师在设置里写了“转换要求”，多半是平时让 AI 把文档转成 LaTeX 时用的提示词。ChalkLee 已经把原稿转换成可编辑文档：公式是可编辑公式（写成 LaTeX），题号、选项、答案和解析是题目结构，页面由 ChalkLee 排版。现在要按老师的要求整理这份文档，只改写法，不改内容。把要求分成下面几类，只输出 JSON：
-{"replacements":[{"find":"。","replace":"．"}],"fullWidthPunctuation":true,"formulaCommands":[{"find":"\\\\frac","replace":"\\\\dfrac"}],"unitSpacing":true,"instructions":"…","notDone":[{"requirement":"补上答案","reason":"…"}]}
+export const REQUIREMENT_PLAN_PROMPT = `老师在设置里写了“转换要求”，多半是平时让 AI 把文档转成 LaTeX 时用的提示词。ChalkLee 已经把原稿转换成可编辑文档：公式是可编辑公式（写成 LaTeX），题号、选项、答案和解析是题目结构，页面由 ChalkLee 排版。现在要按老师的要求整理这份文档：原稿内容只改写法；老师要求时，可以设置版式，并给原稿没有答案的题补答案。把要求分成下面几类，只输出 JSON：
+{"replacements":[{"find":"。","replace":"．"}],"fullWidthPunctuation":true,"formulaCommands":[{"find":"\\\\frac","replace":"\\\\dfrac"}],"unitSpacing":true,"instructions":"…","layout":{"pageSize":"A4","fontSizePt":12,"optionLayout":"four-column"},"fillAnswers":{"analysis":true},"notDone":[{"requirement":"翻译成英文","reason":"…"}]}
 - replacements：公式外文字的全文替换，find 和 replace 都只能是标点，如句号“。”换成“．”。半角改全角不写在这里。
 - fullWidthPunctuation：要求中文语境的标点用全角时为 true。程序只改中文句子里的半角标点，英语材料、数字和公式不动。
 - formulaCommands：公式里把一个命令换成写法等价的另一个，只能在这几组内换：\\frac、\\dfrac、\\tfrac；\\le、\\leq、\\leqslant；\\ge、\\geq、\\geqslant；\\ne、\\neq；\\vec、\\overrightarrow；\\bm、\\boldsymbol；\\text、\\mathrm、\\textrm；\\emptyset、\\varnothing。
 - unitSpacing：要求数值和单位之间留空格时为 true。程序在公式里的数值和 \\mathrm{单位} 之间加空格。
 - instructions：只有逐段阅读才能做到的要求才写，用一两句话写给逐段修改的模型，如“题干、选项和解答中的数字、字母和算式写成行内公式，单位写进公式；题号、年份、分值、页码保持原样”“删去题干末尾的分值，如（5分）”。上面的规则已经做到的不要再写；没有就省略。
+- layout：要求的版式，没提的项省略。pageSize 为 A4、A3 或 Letter；orientation 为 portrait（竖版）或 landscape（横版）；fontSizePt 为正文字号的磅值（五号 10.5、小四 12、四号 14、小五 9）；lineHeight 为行距倍数（1.5 倍行距写 1.5）；optionLayout 为选项排列，inline 排在一行、four-column 一行四个、two-column 一行两个、one-column 每个一行。“能排一行就排一行”是 ChalkLee 的默认做法，不用写。其他版式要求（页边距、字体、题间距、分栏等）写进 notDone。
+- fillAnswers：老师要求补上答案时写 {"analysis":false}，同时要解析时 analysis 为 true。只给原稿没有答案的题补，原稿已有的答案不动，补的答案在文档中标为“答案（AI）”。
 - notDone：做不到或不需要做的要求，requirement 摘老师的原话（简短），reason 写给老师看，一句话、不用术语：
-  · 补充原稿没有的内容（答案、解析、解题过程、改编、翻译）：转换只保留原稿内容，可以转换后让 ChalkLee AI 另外做。
+  · 改编题目、出新题、翻译：转换只保留原稿内容，可以转换后让 ChalkLee AI 另外做。
   · 只要题目、不要答案或解析、答案放在卷末：答案和解析留在文档里，打印或导出时可以选择不带答案，或把答案放到卷末。
-  · 版式、字体字号、纸张、选项排列：在文档的排版和属性中调整，也可以让 ChalkLee AI 调整。
+  · layout 以外的版式要求：在文档的排版中调整，也可以让 ChalkLee AI 调整。
   · 公式与中文、数字与中文之间加空格：ChalkLee 排版时公式两侧自动留出间距，不需要另加空格。
   · LaTeX 的文档类、宏包、环境和命令（\\documentclass、\\begin{choices} 等）：ChalkLee 用自己的题目结构，不需要。
   · 识别方面的要求（看不清的标出来、不要猜、去掉水印、保持原顺序）：转换本来就这样做，不写进任何一类。
@@ -75,7 +78,7 @@ export function parseRequirementEdits(raw: string): RequirementEdit[] {
  */
 export function applyRequirementPlan(document: ChalkLeeDocument, plan: RequirementPlan, edits: readonly RequirementEdit[] = []): RequirementOutcome {
   const { applied, rejected } = applyRequirementEdits(document, edits, usableFormulaLatex);
-  const ruled = applyRequirementRules(document, plan);
+  const ruled = applyRequirementRules(document, plan) + applyRequirementLayout(document, plan.layout);
   return { changed: ruled + applied, notDone: plan.notDone ?? [], rejected };
 }
 
@@ -103,8 +106,24 @@ export async function suggestRequirementEdits(document: ChalkLeeDocument, requir
   return { plan, edits, calls };
 }
 
-/** Tidies a converted paper in place. */
-export async function tidyByRequirements(document: ChalkLeeDocument, requirements: string, credentials: ImportCredentials, signal: AbortSignal): Promise<RequirementOutcome & { calls: ImportModelCall[] }> {
+export interface TidyOptions {
+  /** A picture of the paper by asset id, so answers can be written for questions with figures. */
+  picture?(assetId: string): ImportImage | undefined;
+  /** Answers take the longest; the teacher sees that this is what the conversion is doing. */
+  answering?(): void;
+}
+
+/** Tidies a converted paper in place, and writes the answers asked for where the original has none. */
+export async function tidyByRequirements(document: ChalkLeeDocument, requirements: string, credentials: ImportCredentials, signal: AbortSignal, options: TidyOptions = {}): Promise<RequirementOutcome & { calls: ImportModelCall[] }> {
   const { plan, edits, calls } = await suggestRequirementEdits(document, requirements, credentials, signal);
-  return { ...applyRequirementPlan(document, plan, edits), calls };
+  // Answers come first, so the punctuation and formula rules reach them too; the edits only touch the original's paragraphs.
+  let answered = 0;
+  if (plan.fillAnswers) {
+    options.answering?.();
+    const filled = await fillAnswers(document, plan.fillAnswers.analysis, credentials, signal, options.picture);
+    calls.push(...filled.calls);
+    answered = filled.answered;
+  }
+  const outcome = applyRequirementPlan(document, plan, edits);
+  return { ...outcome, ...(answered ? { answered } : {}), calls };
 }

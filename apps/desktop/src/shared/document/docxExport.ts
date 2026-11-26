@@ -231,14 +231,19 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const children = node.type === "questionGroup" ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
     for (const type of ["questionAnswer", "questionAnalysis"] as const) {
       if (type === "questionAnswer" ? options.answers === false : options.analysis === false) continue;
-      let heading = type === "questionAnswer" ? "答案：" : "解析：";
       const own = node.content.find(part => part.type === type);
+      const shown = [own, ...children.map(child => child.content.find(part => part.type === type))]
+        .filter(region => region?.type === type && outputSolutionHasContent(region)) as Array<{ attrs: { origin?: "ai" } }>;
+      // As on the paper: ChalkLee AI's unchecked answers say so, under one heading when it wrote them all.
+      const allAi = shown.length > 0 && shown.every(region => region.attrs.origin === "ai");
+      let heading = `${type === "questionAnswer" ? "答案" : "解析"}${allAi ? "（AI）" : ""}：`;
       if (own?.type === type && outputSolutionHasContent(own)) { parts.push(await blocks(own.content, heading, width)); heading = ""; }
       for (let i = 0; i < children.length; i++) {
         const child = children[i], region = child.content.find(part => part.type === type);
         if (region?.type !== type || !outputSolutionHasContent(region)) continue;
         const label = child.attrs.number.mode === "fixed" ? child.attrs.number.label : String(places.get(child.attrs.id) ?? i + 1);
-        parts.push(await blocks(region.content, `${heading}${label.replace(/^[（(]/, "").replace(/[）).．、]+$/, "")}) `, width));
+        const ai = !allAi && region.attrs.origin === "ai" ? "（AI）" : "";
+        parts.push(await blocks(region.content, `${heading}${label.replace(/^[（(]/, "").replace(/[）).．、]+$/, "")})${ai} `, width));
         heading = "";
       }
     }

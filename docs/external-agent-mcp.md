@@ -119,7 +119,7 @@ npm run mcp:config
 
 老师在设置的“ChalkLee AI”→“转换原稿”中填写的“转换要求”，用于整理转换得到的文档，多是平时让 AI 把文档转成 LaTeX 时用的提示词。ChalkLee 自己转换时在交付前按要求整理；外部客户端转换完成后，`finish` 的结果会提示调用 `conversion_requirements({path})`。
 
-ChalkLee 设置了转换模型时，由它读要求并完成整理；没有时，工具返回 `guide`、`paragraphs` 和 `revision`，客户端按说明给出 `plan` 和 `edits`，带上 `expectedRevision` 再调用一次。程序逐处检查，只接受改写法（标点、空格、公式边界和等价的公式命令）以及按要求删去括号中的内容或整段，汉字、字母、数字和公式内容变了的修改不采用；整理前的文档保留为版本。补答案、调整版式等做不到的要求在 `notDone` 中说明原因。不传 `path` 时读取转换要求，`requirements` 保存新的转换要求并替换原有的。
+ChalkLee 设置了转换模型时，由它读要求并完成整理；没有时，工具返回 `guide`、`paragraphs`、`unanswered` 和 `revision`，客户端按说明给出 `plan`、`edits` 和 `answers`，带上 `expectedRevision` 再调用一次。程序逐处检查原文的修改，只接受改写法（标点、空格、公式边界和等价的公式命令）以及按要求删去括号中的内容或整段，汉字、字母、数字和公式内容变了的修改不采用。老师要求时，也设置纸张、正文字号、行距和选项排列，并给原稿没有答案的题补答案和解析：补的部分带 `origin: "ai"`，显示为“答案（AI）”，原稿已有的答案不动。整理前的文档保留为版本。做不到的要求在 `notDone` 中说明原因。不传 `path` 时读取转换要求，`requirements` 保存新的转换要求并替换原有的。
 
 ### 技能
 

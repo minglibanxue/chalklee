@@ -311,6 +311,11 @@
   left: 8px;
 }
 
+/* ChalkLee AI 补写、老师还没核对的答案和解析，标签写作“答案（AI）”，更宽；这道题的答案和解析一起让出位置，正文仍然对齐。 */
+.chalklee-question-object:not([data-question-frame]):has(> .chalklee-question-object-content > [data-node-view-content-react] > [data-origin="ai"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]):not([data-label=""]) {
+  --chalklee-solution-inset-left: calc(8px + 5.9em);
+}
+
 /* 题干从页边起排的题目（行内题号、不编号的书面表达），框也从页边起。 */
 .chalklee-question-object:not([data-question-frame]):is([data-inline-number="true"], [data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   margin-left: 0;
@@ -944,6 +949,10 @@
 .chalklee-group-solution[data-solution-region="questionAnswer"][data-heading=""]:not(.chalklee-group-solution[data-solution-region="questionAnswer"]:not([data-heading=""]) ~ *),
 .chalklee-group-solution[data-solution-region="questionAnalysis"][data-heading=""]:not(.chalklee-group-solution[data-solution-region="questionAnalysis"]:not([data-heading=""]) ~ *) {
   --chalklee-group-solution-indent: 0px;
+}
+/* 题组汇总的标题写作“答案（AI）”时，同一题组的各项一起让出标题的宽度。 */
+.chalklee-question-object.group:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-heading$="（AI）"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution {
+  --chalklee-group-solution-indent: 5.9em;
 }
 .chalklee-group-solution:not([data-heading=""]) { padding-top: 6px; }
 .chalklee-group-solution:not(:has(~ .chalklee-group-solution)) { padding-bottom: 6px; }

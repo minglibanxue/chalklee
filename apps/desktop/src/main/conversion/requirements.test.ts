@@ -63,6 +63,20 @@ describe("tidying a conversion by the teacher's requirements", () => {
     expect(stemText((await readChalkLeeArchive(await readDocumentVersion(root, document.id, before.id))).document)).toBe("已知线段长为5cm,求面积。");
   });
 
+  it("writes the answers asked for, marked as ChalkLee AI's, on the delivered copy only", async () => {
+    runImportAgent.mockImplementation(async (_credentials, input, _images, _signal, prompt) => prompt === REQUIREMENT_PLAN_PROMPT
+      ? JSON.stringify({ fillAnswers: { analysis: false }, layout: { fontSizePt: 12 } })
+      : JSON.stringify({ answers: JSON.parse(input).questions.flatMap((unit: any) => unit.items.map((item: any) => ({ id: item.id, answer: "$S=5$" }))) }));
+    const { result, document } = await convert({ ...credentials, requirements: "补上答案，正文小四" });
+    const answer = ((document.content.content as any[])[0].content as any[]).find(part => part.type === "questionAnswer");
+    expect(answer.attrs.origin).toBe("ai");
+    expect(answer.content[0].content).toEqual([{ type: "mathInline", attrs: { latex: "S=5" } }]);
+    expect(document.appearance.body.fontSizePt).toBe(12);
+    expect(result.record.conversion?.requirements).toMatchObject({ changed: 1, answered: 1 });
+    const initial = (await readChalkLeeArchive(await readFile(path.join(root, ".chalklee", "history", document.id, "initial.chalklee")))).document;
+    expect(JSON.stringify(initial)).not.toContain("questionAnswer");
+  });
+
   it("delivers the paper as converted when the requirements cannot be read", async () => {
     runImportAgent.mockRejectedValue(new Error("模型连接失败"));
     // Other requirements than above, which this model has not read yet.

@@ -359,6 +359,8 @@ export type ChalkLeeQuestionAnswerNode = {
   attrs: {
     id: ChalkLeeId;
     styleRef?: string;
+    /** Written by ChalkLee AI and not yet checked by the teacher; shown as “答案（AI）”. */
+    origin?: "ai";
   };
   content: ChalkLeeQuestionContentBlock[];
 };
@@ -368,6 +370,8 @@ export type ChalkLeeQuestionAnalysisNode = {
   attrs: {
     id: ChalkLeeId;
     styleRef?: string;
+    /** Written by ChalkLee AI and not yet checked by the teacher; shown as “解析（AI）”. */
+    origin?: "ai";
   };
   content: ChalkLeeQuestionContentBlock[];
 };

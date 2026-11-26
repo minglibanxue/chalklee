@@ -393,7 +393,13 @@ export class AgentWorkspaceService {
   readCurrent(candidate: string) {
     return this.run(async () => {
       const current = await this.currentDocument(candidate);
-      return { path: current.info.path, revision: current.revision, document: current.document };
+      const assets = new Map(current.archive.manifest.assets.map(asset => [asset.id, asset.mediaType]));
+      return { path: current.info.path, revision: current.revision, document: current.document,
+        /** A picture saved in the paper, as a data URL. */
+        picture: (id: string) => {
+          const data = current.archive.assets[id], mediaType = assets.get(id);
+          return data && mediaType?.startsWith("image/") ? `data:${mediaType};base64,${Buffer.from(data).toString("base64")}` : undefined;
+        } };
     });
   }
   /** Tidies a ChalkLee by the teacher's 转换要求: `tidy` changes a copy of the current content and says what it did. */

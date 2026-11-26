@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
-import { applyRequirementEdits, applyRequirementRules, parseRequirementPlan, requirementContent, requirementParagraphs } from "./requirements";
+import { applyRequirementEdits, applyRequirementLayout, applyRequirementRules, parseRequirementPlan, requirementContent, requirementParagraphs } from "./requirements";
 
 const text = (value: string, marks?: unknown[]) => ({ type: "text", text: value, ...(marks ? { marks } : {}) });
 const math = (latex: string) => ({ type: "mathInline", attrs: { latex } });
@@ -25,6 +25,20 @@ describe("conversion requirements", () => {
       replacements: [{ find: "。", replace: "．" }], fullWidthPunctuation: true, formulaCommands: [{ find: "\\frac", replace: "\\dfrac" }],
       notDone: [{ requirement: "补上答案", reason: "转换只保留原稿内容" }]
     });
+  });
+
+  it("sets the paper, body text and option layout asked for, within sensible values", () => {
+    expect(parseRequirementPlan({ layout: { pageSize: "B5", fontSizePt: 12, lineHeight: 9, optionLayout: "auto" }, fillAnswers: { analysis: true } }))
+      .toEqual({ layout: { fontSizePt: 12 }, fillAnswers: { analysis: true } });
+    const document = paper({ type: "question", attrs: { id: "q1", kind: "choice", number: { mode: "auto" } }, content: [
+      { type: "questionStem", attrs: { id: "s" }, content: [paragraph("p1", text("题"))] },
+      { type: "optionGroup", attrs: { id: "o" }, content: [{ type: "option", attrs: { id: "a", label: "A" }, content: [paragraph("p2", text("1"))] }] }
+    ] });
+    expect(applyRequirementLayout(document, { pageSize: "A3", orientation: "landscape", fontSizePt: 12, lineHeight: 1.5, optionLayout: "four-column" })).toBe(4);
+    expect(document.appearance.page).toMatchObject({ size: "A3", orientation: "landscape" });
+    expect(document.appearance.body).toMatchObject({ fontSizePt: 12, lineHeight: 1.5 });
+    expect((document.content.content[0] as any).content[1].attrs.layout).toBe("four-column");
+    expect(applyRequirementLayout(document, { pageSize: "A3", fontSizePt: 12 })).toBe(0);
   });
 
   it("makes Chinese punctuation full-width and leaves English, numbers and formulas", () => {

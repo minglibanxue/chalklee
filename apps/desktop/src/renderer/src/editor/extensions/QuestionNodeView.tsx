@@ -18,6 +18,7 @@ import { ChalkLeeQuestionNumberingStyles } from "../ChalkLeeQuestionNumbering";
 import { chalkLeeAutoNumberValue } from "../autoNumbers";
 import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
+import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { ChalkLeeQuestionFrameLabel } from "../ChalkLeeQuestionFrameLabel";
 import { AppSelect } from "../../ui/AppSelect";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
@@ -161,6 +162,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   ] as const).filter(([part]) => part === "optionGroup"
     ? !isGroup && optionCount < 8
     : !solutions.content.content.some(child => child.type.name === part) && !(part === "questionAnswer" && answeredByParts(solutions))) : [];
+  // An answer ChalkLee AI wrote says “答案（AI）” until the teacher, working on this question, says it is right.
+  const aiToCheck = offering && chalkLeeAiSolutionPositions(editor.state.doc, String(node.attrs.id)).length > 0;
   const nextOption = String.fromCharCode(65 + optionCount);
   // The label says what is added ("选项 A–D", "选项 E"), so the buttons need no tooltip.
   const addLabel = (part: (typeof missingParts)[number][0], label: string) => part !== "optionGroup" ? label
@@ -274,7 +277,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
         ><ShoppingBasket size={13} strokeWidth={2.2} /></button> : null}
-        {missingParts.length ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
+        {missingParts.length || aiToCheck ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (
             <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
@@ -282,6 +285,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
               onClick={run(() => addPart(part))}><Plus size={13} strokeWidth={2.2} /><span>{addLabel(part, label)}</span></button>
           ))}
+          {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => {
+              const transaction = chalkLeeConfirmAiSolutionsTransaction(editor.state, String(node.attrs.id));
+              if (transaction) editor.view.dispatch(transaction);
+            })}><Check size={13} strokeWidth={2.2} /><span>核对无误</span></button> : null}
         </div> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}>
           {inspector.propertiesAvailable !== false && !inspector.propertiesVisible ? <button
