@@ -42,6 +42,15 @@ describe("Markdown agent editing", () => {
     await expect(service.updatePage(file, read.revision, { html: "旧版本修改" })).rejects.toThrow("已被修改");
     expect(await service.undoRunEdits()).toEqual({ restored: ["备课.md"], skipped: [] });
     expect(await readFile(file, "utf8")).toBe("\ufeff# 备课\r\n\t原文  ");
+    expect(service.undoneDocuments()).toEqual(["备课.md"]);
+    expect(await service.redoRunEdits()).toEqual({ restored: ["备课.md"], skipped: [] });
+    expect(await readFile(file, "utf8")).toBe("\ufeff# 备课\r\n\t补充  ");
+    expect(service.editedDocuments()).toEqual(["备课.md"]);
+    expect(service.undoneDocuments()).toEqual([]);
+    expect(await service.undoRunEdits()).toEqual({ restored: ["备课.md"], skipped: [] });
+    await writeFile(file, "\ufeff# 备课\r\n\t手动修改  ");
+    expect(await service.redoRunEdits()).toEqual({ restored: [], skipped: [{ path: "备课.md", reason: "之后又有修改，没有恢复" }] });
+    expect(await readFile(file, "utf8")).toBe("\ufeff# 备课\r\n\t手动修改  ");
     expect(next.revision).not.toBe(read.revision);
   });
   it("edits the open editor's unsaved text and lets one undo restore that draft", async () => {

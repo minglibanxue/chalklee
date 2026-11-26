@@ -95,6 +95,8 @@ export class AgentWorkspaceService {
   private pending: Promise<unknown> = Promise.resolve();
   /** Documents this run edited, in the order first edited. */
   private readonly runEdits = new Map<string, RunEdit>();
+  /** Documents just undone from this run's reply, ready to be restored in one click. */
+  private readonly undoneEdits = new Map<string, RunEdit>();
   constructor(private readonly options: AgentWorkspaceOptions) {}
 
   /** The documents this run changed, relative to the workspace. */
@@ -102,43 +104,79 @@ export class AgentWorkspaceService {
     return [...this.runEdits.values()].map(edit => edit.name);
   }
 
+  /** The documents just put back from this run's reply, relative to the workspace. */
+  undoneDocuments() {
+    return [...this.undoneEdits.values()].map(edit => edit.name);
+  }
+
   /**
    * Puts back each document this run changed as it was before the run, unless it has changed since or was also
    * changed by someone else during the run. Putting back is itself an edit, kept as a version and undoable in the paper.
    */
-  async undoRunEdits(): Promise<AgentRunUndo> {
+  undoRunEdits(): Promise<AgentRunUndo> {
+    return this.applyRunEdits("undo");
+  }
+
+  /**
+   * Restores each document just put back by `undoRunEdits()`, unless it has changed since.
+   * Restoring is itself an edit, kept as a version and undoable in the paper.
+   */
+  redoRunEdits(): Promise<AgentRunUndo> {
+    return this.applyRunEdits("redo");
+  }
+
+  private async applyRunEdits(mode: "undo" | "redo"): Promise<AgentRunUndo> {
+    const source = mode === "undo" ? this.runEdits : this.undoneEdits;
+    const target = mode === "undo" ? this.undoneEdits : this.runEdits;
     const restored: string[] = [], skipped: AgentRunUndo["skipped"] = [];
-    for (const [file, edit] of [...this.runEdits].reverse()) {
+    const swapped: Array<[string, RunEdit]> = [];
+    for (const [file, edit] of [...source].reverse()) {
       const name = edit.name;
+      const staleMessage = mode === "undo" ? (edit.page ? "之后又有修改，没有恢复" : "之后又有修改，请在文档中撤销") : "之后又有修改，没有恢复";
       try {
         if (edit.markdown) {
           if (edit.mixed) throw new Error("修改期间文档还有其他改动，请在文档中撤销");
-          await this.updatePage(file, edit.revision, { html: readMarkdownSource(edit.before) });
-          restored.push(name); continue;
+          let previous: Uint8Array | undefined;
+          const saved = await this.run(() => this.updateMarkdown(file, edit.revision, { html: readMarkdownSource(edit.before) }, {
+            recordRunEdit: false, staleMessage, version: { reason: "restore" }, onBefore: bytes => { previous = bytes; }
+          }));
+          swapped.push([file, { name, before: previous ?? edit.before, revision: saved.revision, mixed: false, markdown: true }]);
+          restored.push(name);
+          continue;
         }
         if (edit.page) {
           if (edit.mixed) throw new Error("修改期间网页还有其他改动，没有恢复");
-          await this.run(async () => {
+          const saved = await this.run(async () => {
             const root = await this.options.workspace();
-            if ((await readWorkspacePage(root, file)).revision !== edit.revision) throw new Error("之后又有修改，没有恢复");
-            await writeWorkspacePage(root, file, edit.before, edit.revision, { reason: "restore" });
+            if ((await readWorkspacePage(root, file)).revision !== edit.revision) throw new Error(staleMessage);
+            const written = await writeWorkspacePage(root, file, edit.before, edit.revision, { reason: "restore" });
             this.options.changed(file, "changed");
+            return written;
           });
+          swapped.push([file, { name, before: saved.before, revision: saved.revision, mixed: false, page: true }]);
           restored.push(name);
           continue;
         }
         if (edit.mixed) throw new Error("修改期间文档还有其他改动，请在文档中撤销");
         const current = await this.currentDocument(file);
-        if (current.revision !== edit.revision) throw new Error("之后又有修改，请在文档中撤销");
-        const before = await readChalkLeeArchive(edit.before);
-        const assets = before.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: before.assets[asset.id] }));
-        await this.updateDocument(file, edit.revision, () => before.document, [], "document", assets, { notice: "已撤销 ChalkLee AI 的这次修改", ownStep: true });
+        if (current.revision !== edit.revision) throw new Error(staleMessage);
+        const next = await readChalkLeeArchive(edit.before);
+        const assets = next.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: next.assets[asset.id] }));
+        let previous: Uint8Array | undefined;
+        const saved = await this.updateDocument(file, edit.revision, () => next.document, [], "document", assets, {
+          notice: mode === "undo" ? "已撤销 ChalkLee AI 的这次修改" : "已恢复 ChalkLee AI 的这次修改",
+          ownStep: true,
+          onBefore: bytes => { previous = bytes; }
+        });
+        swapped.push([file, { name, before: previous ?? edit.before, revision: saved.revision, mixed: false }]);
         restored.push(name);
       } catch (error) {
-        skipped.push({ path: name, reason: error instanceof Error ? error.message : "无法撤销" });
+        skipped.push({ path: name, reason: error instanceof Error ? error.message : (mode === "undo" ? "无法撤销" : "无法恢复") });
       }
     }
-    this.runEdits.clear();
+    source.clear();
+    target.clear();
+    for (const [file, entry] of swapped.reverse()) target.set(file, entry);
     return { restored, skipped };
   }
   private run<T>(task: () => Promise<T>): Promise<T> {
@@ -227,6 +265,7 @@ export class AgentWorkspaceService {
       const saved = await writeWorkspacePage(entry.root, entry.path, next, revision, { reason: "assistant", by: this.options.agentName?.() });
       this.options.changed(entry.path, "changed");
       if (this.options.editGroup) {
+        this.undoneEdits.clear();
         const earlier = this.runEdits.get(entry.path);
         this.runEdits.set(entry.path, { name: path.relative(entry.root, entry.path).split(path.sep).join("/"), before: earlier?.before ?? saved.before, revision: saved.revision,
           mixed: Boolean(earlier && (earlier.mixed || earlier.revision !== revision)), page: true });
@@ -244,25 +283,29 @@ export class AgentWorkspaceService {
     const text = live[0]?.text ?? encoding.text;
     return { entry, source, encoding, text, revision: await markdownRevision(text) };
   }
-  private async updateMarkdown(candidate: string, revision: string, change: { html?: string; edits?: Array<{ find: string; replace: string }> }) {
+  private async updateMarkdown(candidate: string, revision: string, change: { html?: string; edits?: Array<{ find: string; replace: string }> },
+    internal: { recordRunEdit?: boolean; staleMessage?: string; version?: { reason: DocumentVersionReason; by?: string }; onBefore?: (bytes: Uint8Array) => void } = {}) {
     if ((change.html === undefined) === !change.edits?.length) throw new Error("请提供完整的 markdown，或提供 edits，二者选一。");
     const prepared = await this.options.editors?.prepareText(candidate);
     try {
       const current = await this.currentMarkdown(candidate, prepared?.snapshots);
-      if (current.revision !== revision) throw new Error("文档已被修改，请重新读取后再改。");
+      if (current.revision !== revision) throw new Error(internal.staleMessage ?? "文档已被修改，请重新读取后再改。");
       const next = (change.html ?? applyHtmlEdits(current.text, change.edits!)).replace(/\r?\n/g, current.encoding.lineSeparator);
       if (next === current.text) throw new Error("修改后的文档与原来相同。");
+      const previous = encodeMarkdownFile(current.text, current.encoding.bom);
       const bytes = encodeMarkdownFile(next, current.encoding.bom);
       prepared?.assertLease();
       const savedAt = await prepared?.save();
       prepared?.assertLease();
-      const saved = await writeWorkspaceDocument(current.entry.root, current.entry.path, Uint8Array.from(bytes).buffer, savedAt ?? current.source.modifiedAt, { reason: "assistant", by: this.options.agentName?.() });
+      const saved = await writeWorkspaceDocument(current.entry.root, current.entry.path, Uint8Array.from(bytes).buffer, savedAt ?? current.source.modifiedAt, internal.version ?? { reason: "assistant", by: this.options.agentName?.() });
       const warnings = await prepared?.commit(next, saved) ?? [];
       this.options.changed(current.entry.path, "changed");
       const nextRevision = await markdownRevision(next);
-      if (this.options.editGroup) {
+      internal.onBefore?.(previous);
+      if (this.options.editGroup && internal.recordRunEdit !== false) {
+        this.undoneEdits.clear();
         const earlier = this.runEdits.get(current.entry.path);
-        this.runEdits.set(current.entry.path, { name: path.relative(current.entry.root, current.entry.path).split(path.sep).join("/"), before: earlier?.before ?? encodeMarkdownFile(current.text, current.encoding.bom), revision: nextRevision, mixed: Boolean(earlier && (earlier.mixed || earlier.revision !== revision)), markdown: true });
+        this.runEdits.set(current.entry.path, { name: path.relative(current.entry.root, current.entry.path).split(path.sep).join("/"), before: earlier?.before ?? previous, revision: nextRevision, mixed: Boolean(earlier && (earlier.mixed || earlier.revision !== revision)), markdown: true });
       }
       if (warnings.length) throw new Error(`文件已保存，但编辑器同步失败：${warnings.join("；")}`);
       return { path: current.entry.path, revision: nextRevision, size: saved.size };
@@ -717,7 +760,7 @@ export class AgentWorkspaceService {
   }
   /** Without expectedRevision the edit applies to the current content, as an interactive edit would. */
   private updateDocument(candidate: string, expectedRevision: string | undefined, patch: (document: ChalkLeeDocument) => ChalkLeeDocument, questionIds: string[], mutation?: "appearance" | "content" | "document", offered: ChalkLeeArchiveAssetInput[] = [],
-    step: { notice?: string; ownStep?: boolean } = {}) {
+    step: { notice?: string; ownStep?: boolean; onBefore?: (bytes: Uint8Array) => void } = {}) {
     return this.run(async () => {
       const entry = await this.entry(candidate);
       if (documentKind(entry.path) !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/LaTeX 请先转换，Markdown 用 html_update 修改。");
@@ -763,8 +806,10 @@ export class AgentWorkspaceService {
         }) ?? [];
         this.options.changed(entry.path, "changed");
         const revision = await agentDocumentRevision(document);
+        step.onBefore?.(new Uint8Array(fresh.data));
         if (group) {
           // Something else changing the paper between this run's edits makes the run's own undo unsafe.
+          this.undoneEdits.clear();
           const earlier = this.runEdits.get(entry.path);
           this.runEdits.set(entry.path, { name: path.relative(entry.root, entry.path).split(path.sep).join("/"), before: earlier?.before ?? new Uint8Array(fresh.data), revision,
             mixed: Boolean(earlier && (earlier.mixed || earlier.revision !== baseRevision)) });

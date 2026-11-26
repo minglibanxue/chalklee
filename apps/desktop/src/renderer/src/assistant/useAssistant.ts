@@ -55,8 +55,8 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
     if (event.conversationId !== currentId.current) return;
     setConversation(current => {
       if (!current || current.id !== event.conversationId) return current;
-      // A new run replaces what the last one's reply could undo.
-      if (event.type === "status") return { ...current, running: event.running, error: event.error, activity: event.activity, requestedAt: event.requestedAt ?? null, undoable: event.running ? null : current.undoable };
+      // A new run replaces what the last one's reply could undo or restore.
+      if (event.type === "status") return { ...current, running: event.running, error: event.error, activity: event.activity, requestedAt: event.requestedAt ?? null, undoable: event.running ? null : current.undoable, redoable: event.running ? null : current.redoable };
       if (event.type === "approval") return { ...current, approval: event.approval };
       const index = current.messages.findIndex(message => message.id === event.message.id);
       const messages = index < 0 ? [...current.messages, event.message] : current.messages.map((message, position) => position === index ? event.message : message);
@@ -75,7 +75,7 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
       const fresh: AssistantConversation = { id, title: (text || "请看图片。").split("\n")[0].slice(0, 28), createdAt: now, updatedAt: now, messages: [], running: true, approval: null, error: null, activity: null };
       currentId.current = id;
       setConversation(fresh);
-    } else setConversation(current => current && { ...current, running: true, error: null, activity: null, undoable: null, requestedAt: null });
+    } else setConversation(current => current && { ...current, running: true, error: null, activity: null, undoable: null, redoable: null, requestedAt: null });
     try { await api.send({ conversationId: id, create, text, context, ...(images.length ? { images: images.map(({ data, mimeType }) => ({ data, mimeType })) } : {}) }); }
     catch (error) {
       setNotice(errorMessage(error));
@@ -101,11 +101,19 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
     } catch (error) { setNotice(errorMessage(error)); }
   }, [api]);
 
-  /** Puts back what the latest run changed; the conversation event that follows removes the button. */
+  /** Puts back what the latest run changed; the conversation event that follows updates the action. */
   const undoRun = useCallback(async () => {
     const id = currentId.current;
     if (!api || !id) return null;
     try { return await api.undoRun(id); }
+    catch (error) { setNotice(errorMessage(error)); return null; }
+  }, [api]);
+
+  /** Restores what was just put back from the latest reply. */
+  const redoRun = useCallback(async () => {
+    const id = currentId.current;
+    if (!api || !id) return null;
+    try { return await api.redoRun(id); }
     catch (error) { setNotice(errorMessage(error)); return null; }
   }, [api]);
 
@@ -118,7 +126,7 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
   return {
     available: Boolean(api),
     status, models, conversations, conversation, notice,
-    send, open, remove, selectModel, selectReasoning, undoRun,
+    send, open, remove, selectModel, selectReasoning, undoRun, redoRun,
     clearNotice: () => setNotice(null),
     showNotice: setNotice,
     stop: () => act(id => api?.abort(id)),

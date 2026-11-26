@@ -1,7 +1,7 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Eye, FilePlus2, FileText, FolderInput,
-  FolderPlus, FolderTree, History, Image as ImageIcon, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, RefreshCw, RotateCcw, Search,
+  FolderPlus, FolderTree, History, Image as ImageIcon, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, Redo2, RefreshCw, RotateCcw, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
 import "mathlive/static.css";
@@ -99,7 +99,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
   const configured = status?.configured !== false;
   const disabledReason = !assistant.available ? "ChalkLee AI仅在 ChalkLee 桌面窗口中可用" : !workspaceRoot ? "请先打开工作区" : null;
   const organize = useOrganizeRecords(turns, conversation?.messages.length ?? 0, running);
-  const runUndo = useRunUndo(conversation?.id ?? null, conversation?.undoable ?? null, running, assistant.undoRun);
+  const runUndo = useRunUndo(conversation?.id ?? null, conversation?.undoable ?? null, conversation?.redoable ?? null, running, assistant.undoRun, assistant.redoRun);
 
   useEffect(() => {
     if (!active || !focusRequest || focusRequest === handledFocusRequest.current) return;
@@ -374,40 +374,79 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
 });
 
 interface RunUndo {
-  /** Documents the latest run changed that can still be put back; empty once undone. */
+  /** Documents the latest run changed that can still be put back. */
   documents: string[];
-  /** What the last undo did, shown in place of the button. */
+  /** Documents just put back from this reply that can be restored again. */
+  redoDocuments: string[];
+  /** Outcome of the latest undo or restore action. */
   result: string | null;
   busy: boolean;
   undo(): void;
+  redo(): void;
 }
 
 const documentName = (file: string) => `《${file.split("/").pop()!.replace(/\.chalklee$/i, "")}》`;
-export function runUndoSummary({ restored, skipped }: { restored: string[]; skipped: Array<{ path: string; reason: string }> }) {
-  if (!skipped.length) return "已撤销这次修改";
-  return [restored.length ? `已撤销对${restored.map(documentName).join("")}的修改` : "", ...skipped.map(item => `${documentName(item.path)}${item.reason}`)].filter(Boolean).join("；");
+export function runUndoSummary(
+  { restored, skipped }: { restored: string[]; skipped: Array<{ path: string; reason: string }> },
+  mode: "undo" | "redo" = "undo"
+) {
+  const verb = mode === "undo" ? "撤销" : "恢复";
+  if (!skipped.length) return `已${verb}`;
+  return [restored.length ? `已${verb}对${restored.map(documentName).join("")}的修改` : "", ...skipped.map(item => `${documentName(item.path)}${item.reason}`)].filter(Boolean).join("；");
 }
 
-/** The latest run's changes to documents, put back from its reply while nothing has changed them since. */
-function useRunUndo(conversationId: string | null, undoable: string[] | null, running: boolean,
-  undoRun: () => Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> } | null>): RunUndo | null {
+/** The latest run's changes to documents, put back or restored from its reply while nothing has changed them since. */
+function useRunUndo(
+  conversationId: string | null,
+  undoable: string[] | null,
+  redoable: string[] | null,
+  running: boolean,
+  undoRun: () => Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> } | null>,
+  redoRun: () => Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> } | null>
+): RunUndo | null {
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setResult(null); }, [conversationId]);
   useEffect(() => { if (running) setResult(null); }, [running]);
   const undo = useCallback(() => {
     setBusy(true);
-    void undoRun().then(done => { if (done) setResult(runUndoSummary(done)); }).finally(() => setBusy(false));
+    void undoRun().then(done => { if (done) setResult(runUndoSummary(done, "undo")); }).finally(() => setBusy(false));
   }, [undoRun]);
-  return useMemo(() => undoable?.length || result ? { documents: undoable ?? [], result, busy, undo } : null, [undoable, result, busy, undo]);
+  const redo = useCallback(() => {
+    setBusy(true);
+    void redoRun().then(done => { if (done) setResult(runUndoSummary(done, "redo")); }).finally(() => setBusy(false));
+  }, [redoRun]);
+  return useMemo(() => undoable?.length || redoable?.length || result
+    ? { documents: undoable ?? [], redoDocuments: redoable ?? [], result, busy, undo, redo }
+    : null, [undoable, redoable, result, busy, undo, redo]);
 }
 
 function RunUndoView({ undo }: { undo: RunUndo }) {
-  if (undo.result) return <div className="assistant-stopped" role="status">{undo.result}</div>;
-  return <button type="button" className="assistant-undo" disabled={undo.busy}
-    title={undo.documents.length > 1 ? `把${undo.documents.map(documentName).join("")}恢复到这次修改前` : "把文档恢复到这次修改前"} onClick={undo.undo}>
-    {undo.busy ? <LoaderCircle size={13} className="assistant-spin" aria-hidden="true" /> : <Undo2 size={13} aria-hidden="true" />}撤销这次修改
-  </button>;
+  if (undo.redoDocuments.length) {
+    const label = undo.redoDocuments.length > 1 ? `恢复对${undo.redoDocuments.map(documentName).join("")}的这次修改` : "恢复这次修改";
+    return (
+      <div className="assistant-undo-row">
+        <button type="button" className="assistant-undo" disabled={undo.busy} title={label} onClick={undo.redo}>
+          {undo.busy ? <LoaderCircle size={13} className="assistant-spin" aria-hidden="true" /> : <Redo2 size={13} aria-hidden="true" />}恢复这次修改
+        </button>
+        <span className="assistant-stopped" role="status">{undo.result ?? "已撤销"}</span>
+      </div>
+    );
+  }
+  if (!undo.documents.length) return undo.result ? <div className="assistant-stopped" role="status">{undo.result}</div> : null;
+  const button = (
+    <button type="button" className="assistant-undo" disabled={undo.busy}
+      title={undo.documents.length > 1 ? `把${undo.documents.map(documentName).join("")}恢复到这次修改前` : "把文档恢复到这次修改前"} onClick={undo.undo}>
+      {undo.busy ? <LoaderCircle size={13} className="assistant-spin" aria-hidden="true" /> : <Undo2 size={13} aria-hidden="true" />}撤销这次修改
+    </button>
+  );
+  if (!undo.result) return button;
+  return (
+    <div className="assistant-undo-row">
+      {button}
+      <span className="assistant-stopped" role="status">{undo.result}</span>
+    </div>
+  );
 }
 
 const duration = (seconds: number) => seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分${seconds % 60 ? ` ${seconds % 60} 秒` : ""}`;

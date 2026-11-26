@@ -32,6 +32,18 @@ describe("general agent document workspace", () => {
 
     expect(await run.undoRunEdits()).toEqual({ restored: ["勾股定理.html"], skipped: [] });
     expect(await readFile(created.path, "utf8")).toBe("<h1>勾股定理</h1><button>计算</button>");
+    expect(run.editedDocuments()).toEqual([]);
+    expect(run.undoneDocuments()).toEqual(["勾股定理.html"]);
+
+    expect(await run.redoRunEdits()).toEqual({ restored: ["勾股定理.html"], skipped: [] });
+    expect(await readFile(created.path, "utf8")).toBe("<h1>新的演示</h1>");
+    expect(run.editedDocuments()).toEqual(["勾股定理.html"]);
+    expect(run.undoneDocuments()).toEqual([]);
+
+    expect(await run.undoRunEdits()).toEqual({ restored: ["勾股定理.html"], skipped: [] });
+    await writeFile(created.path, "<p>撤销后手改</p>");
+    expect(await run.redoRunEdits()).toEqual({ restored: [], skipped: [{ path: "勾股定理.html", reason: "之后又有修改，没有恢复" }] });
+    expect(await readFile(created.path, "utf8")).toBe("<p>撤销后手改</p>");
   });
   it("leaves a page that changed after the run's edit as it is", async () => {
     const run = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, editGroup: "run-1" });
@@ -79,6 +91,7 @@ describe("general agent document workspace", () => {
     await service.insertContent(third.path, [{ type: "paragraph", text: "老师插的一句" }], { at: "end" });
     await run.insertContent(third.path, [{ type: "paragraph", text: "第二步" }], { at: "end" });
     expect(run.editedDocuments()).toEqual(["讲义.chalklee", "练习.chalklee", "作业.chalklee"]);
+    const afterFirst = await text(first.path);
     const result = await run.undoRunEdits();
     expect(result.restored).toEqual(["讲义.chalklee"]);
     expect(result.skipped).toEqual([{ path: "作业.chalklee", reason: "修改期间文档还有其他改动，请在文档中撤销" }, { path: "练习.chalklee", reason: "之后又有修改，请在文档中撤销" }]);
@@ -86,6 +99,17 @@ describe("general agent document workspace", () => {
     expect(await text(first.path)).toBe(before);
     expect(await text(second.path)).toContain("老师自己加的");
     expect(run.editedDocuments()).toEqual([]);
+    expect(run.undoneDocuments()).toEqual(["讲义.chalklee"]);
+
+    expect(await run.redoRunEdits()).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
+    expect(await text(first.path)).toBe(afterFirst);
+    expect(run.editedDocuments()).toEqual(["讲义.chalklee"]);
+    expect(run.undoneDocuments()).toEqual([]);
+
+    expect(await run.undoRunEdits()).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
+    await service.insertContent(first.path, [{ type: "paragraph", text: "撤销后老师加的" }], { at: "end" });
+    expect(await run.redoRunEdits()).toEqual({ restored: [], skipped: [{ path: "讲义.chalklee", reason: "之后又有修改，没有恢复" }] });
+    expect(await text(first.path)).toContain("撤销后老师加的");
   });
   it("creates and reads native ChalkLee documents without a conversion session and refuses collisions", async () => {
     const folder = await service.createFolder(".", "讲义");

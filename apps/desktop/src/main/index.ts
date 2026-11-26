@@ -584,6 +584,7 @@ function registerAssistantIpc(): void {
   ipcMain.handle("assistant:abort", (event, id: unknown) => { fromWindow(event); assistant.abort(String(id)); });
   ipcMain.handle("assistant:retry", (event, id: unknown) => { fromWindow(event); return assistant.retry(String(id)); });
   ipcMain.handle("assistant:undo-run", (event, id: unknown) => { fromWindow(event); return assistant.undoRun(String(id)); });
+  ipcMain.handle("assistant:redo-run", (event, id: unknown) => { fromWindow(event); return assistant.redoRun(String(id)); });
   ipcMain.handle("assistant:approve", (event, id: unknown, approvalId: unknown, allow: unknown) => { fromWindow(event); assistant.approve(String(id), String(approvalId), allow === true); });
   ipcMain.handle("assistant:delete", (event, id: unknown) => { fromWindow(event); return assistant.remove(String(id)); });
   ipcMain.handle("assistant:ui-reply", (event, reply: AssistantUiReply) => { fromWindow(event); assistantUi.reply(reply); });

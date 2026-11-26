@@ -136,6 +136,8 @@ export interface AssistantConversation extends AssistantConversationSummary {
   activity: string | null;
   /** Documents the latest finished run changed that its reply can put back. */
   undoable?: string[] | null;
+  /** Documents just put back from the latest reply that can be restored again. */
+  redoable?: string[] | null;
   /** While a run asks again without a new message (a retry, or notes the last run left), when it asked; its reply is timed from then. */
   requestedAt?: number | null;
 }

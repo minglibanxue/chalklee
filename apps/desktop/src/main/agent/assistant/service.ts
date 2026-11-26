@@ -245,6 +245,7 @@ export class AssistantService {
     return {
       ...this.summary(conversation), running: conversation.running, error: conversation.error, activity: conversation.activity, requestedAt: this.requestedAt(conversation),
       undoable: !conversation.running && conversation.runDocuments?.editedDocuments().length ? conversation.runDocuments.editedDocuments() : null,
+      redoable: !conversation.running && conversation.runDocuments?.undoneDocuments().length ? conversation.runDocuments.undoneDocuments() : null,
       approval: approval ? { id: approval.id, toolCallId: approval.toolCallId, title: approval.title, detail: approval.detail, action: approval.action } : null,
       messages: this.messages(conversation)
     };
@@ -483,6 +484,23 @@ export class AssistantService {
       result.skipped.length ? `未能撤销：${result.skipped.map(item => `${item.path}（${item.reason}）`).join("；")}` : ""
     ].filter(Boolean);
     await this.note(id, `${parts.join("。")}。不要重做这些修改，除非用户要求。`);
+    this.options.emit({ type: "conversation", conversation: this.view(conversation) });
+    return result;
+  }
+
+  /** Restores what was just put back from the latest reply; the conversation is told, so the next answer knows. */
+  async redoRun(id: string): Promise<AgentRunUndo> {
+    const conversation = await this.conversation(id);
+    if (conversation.running) throw new Error("ChalkLee AI 正在处理，请等它完成后再恢复。");
+    if (conversation.root !== this.options.root()) throw new Error("这段对话属于其他工作区，请回到原工作区后再恢复。");
+    const documents = conversation.runDocuments;
+    if (!documents?.undoneDocuments().length) throw new Error("这次没有可以恢复的修改。");
+    const result = await documents.redoRunEdits();
+    const parts = [
+      result.restored.length ? `用户在界面上恢复了上一次对 ${result.restored.join("、")} 的修改，这些文档已回到那次修改后的状态` : "",
+      result.skipped.length ? `未能恢复：${result.skipped.map(item => `${item.path}（${item.reason}）`).join("；")}` : ""
+    ].filter(Boolean);
+    if (parts.length) await this.note(id, `${parts.join("。")}。`);
     this.options.emit({ type: "conversation", conversation: this.view(conversation) });
     return result;
   }

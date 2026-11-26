@@ -141,11 +141,18 @@ describe("organisation cards", () => {
 });
 
 describe("assistant history", async () => {
-  const { historyGroups } = await import("./AssistantPanel");
+  const { historyGroups, runUndoSummary } = await import("./AssistantPanel");
   it("groups conversations by calendar day, newest first", () => {
     const now = new Date(2026, 9, 23, 9, 0).getTime();
     const at = (day: number, hour: number) => ({ updatedAt: new Date(2026, 9, day, hour).getTime() });
     const groups = historyGroups([at(23, 8), at(23, 0), at(22, 23), at(22, 0), at(17, 0), at(16, 23)], now);
     expect(groups.map(group => [group.label, group.items.length])).toEqual([["今天", 2], ["昨天", 2], ["最近 7 天", 1], ["更早", 1]]);
+  });
+
+  it("summarises undo and restore outcomes concisely", () => {
+    expect(runUndoSummary({ restored: ["讲义.chalklee"], skipped: [] }, "undo")).toBe("已撤销");
+    expect(runUndoSummary({ restored: ["讲义.chalklee"], skipped: [] }, "redo")).toBe("已恢复");
+    expect(runUndoSummary({ restored: ["讲义.chalklee"], skipped: [{ path: "练习.chalklee", reason: "之后又有修改，没有恢复" }] }, "redo"))
+      .toBe("已恢复对《讲义》的修改；《练习》之后又有修改，没有恢复");
   });
 });

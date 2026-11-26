@@ -184,6 +184,7 @@ const api: ChalkLeeDesktopApi = {
     abort: id => ipcRenderer.invoke("assistant:abort", id),
     retry: id => ipcRenderer.invoke("assistant:retry", id),
     undoRun: id => ipcRenderer.invoke("assistant:undo-run", id),
+    redoRun: id => ipcRenderer.invoke("assistant:redo-run", id),
     approve: (id, approvalId, allow) => ipcRenderer.invoke("assistant:approve", id, approvalId, allow),
     remove: id => ipcRenderer.invoke("assistant:delete", id),
     onEvent: listener => {

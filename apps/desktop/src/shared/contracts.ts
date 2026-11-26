@@ -401,6 +401,8 @@ export interface ChalkLeeAssistantApi {
   retry(id: string): Promise<void>;
   /** Puts back what the latest run changed in documents; names what was put back and what could not be. */
   undoRun(id: string): Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> }>;
+  /** Restores what was just put back from the latest reply; names what was restored and what could not be. */
+  redoRun(id: string): Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> }>;
   approve(id: string, approvalId: string, allow: boolean): Promise<void>;
   remove(id: string): Promise<void>;
   onEvent(listener: (event: AssistantEvent) => void): () => void;

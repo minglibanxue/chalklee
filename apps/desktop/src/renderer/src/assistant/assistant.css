@@ -165,6 +165,7 @@
 .assistant-working i:nth-child(2) { animation-delay: .15s; }
 .assistant-working i:nth-child(3) { animation-delay: .3s; }
 @keyframes assistant-dot { 30% { opacity: 1; transform: translateY(-2px); } }
+.assistant-undo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .assistant-undo {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
   border: .5px solid var(--cm-ui-border); border-radius: 7px; color: var(--cm-ui-text); background: var(--cm-ui-surface-raised);

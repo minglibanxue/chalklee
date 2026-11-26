@@ -24,11 +24,15 @@ describe("AssistantService on the Pi coding-agent session", () => {
   const toolContext = () => ({
     documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), insertContent: insert,
       previewDocument: async (candidate: string) => ({ path: path.resolve(root, candidate), revision: `sha256:${"a".repeat(64)}`, pageCount: 1, images: [{ page: 1, dataUrl: `data:image/png;base64,${PIXEL}` }] }),
-      editedDocuments: () => edited, undoRunEdits: async () => { const restored = edited; edited = []; return { restored, skipped: [] }; } } as any,
+      editedDocuments: () => edited,
+      undoneDocuments: () => undone,
+      undoRunEdits: async () => { const restored = edited; undone = restored; edited = []; return { restored, skipped: [] }; },
+      redoRunEdits: async () => { const restored = undone; edited = restored; undone = []; return { restored, skipped: [] }; } } as any,
     app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
   });
   let insert: ReturnType<typeof vi.fn>;
   let edited: string[] = [];
+  let undone: string[] = [];
   const make = (idleMs?: number, budget?: { requests?: number; tokens?: number; minutes?: number }) => new AssistantService({ budget,
     root: () => root, credentials: async () => ({ baseUrl: "https://example.test/v1", model: "test-model", apiKey: "sk-secret" }),
     toolContext, idleMs, memory, stateDirectory: state, emit: event => events.push(event), streamFn: faux.streamSimple as any
@@ -467,10 +471,10 @@ describe("AssistantService on the Pi coding-agent session", () => {
     limited.close();
   });
 
-  it("still undoes the latest run after the idle conversation was unloaded", async () => {
+  it("still undoes and restores the latest run after the idle conversation was unloaded", async () => {
     service = make(0);
     faux.setResponses([fauxAssistantMessage("排好了")]);
-    edited = [];
+    edited = []; undone = [];
     const { conversationId } = await service.send({ text: "排版一下", context });
     edited = ["讲义.chalklee"];
     await settled(conversationId);
@@ -478,6 +482,11 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect((await service.open(conversationId)).undoable).toEqual(["讲义.chalklee"]);
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(await service.undoRun(conversationId)).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect((await service.open(conversationId)).redoable).toEqual(["讲义.chalklee"]);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(await service.redoRun(conversationId)).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
+    expect((await service.open(conversationId)).undoable).toEqual(["讲义.chalklee"]);
   });
 
   it("refuses the third identical edit in one run and tells the model to change course", async () => {
@@ -491,21 +500,32 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(JSON.stringify(results.at(-1))).toContain("已拦下");
   });
 
-  it("offers the latest run's document changes for undo from its reply, and tells the model once undone", async () => {
+  it("offers the latest run's document changes for undo and restore from its reply, and tells the model", async () => {
     let request: TranscriptContext | undefined;
-    faux.setResponses([fauxAssistantMessage("排好了"), requestContext => { request = requestContext; return fauxAssistantMessage("好的"); }]);
-    edited = [];
+    faux.setResponses([
+      fauxAssistantMessage("排好了"),
+      requestContext => { request = requestContext; return fauxAssistantMessage("好的"); }
+    ]);
+    edited = []; undone = [];
     const { conversationId } = await service.send({ text: "排版一下", context });
     edited = ["讲义.chalklee"];
     await settled(conversationId);
     expect((await service.open(conversationId)).undoable).toEqual(["讲义.chalklee"]);
+    expect((await service.open(conversationId)).redoable).toBeNull();
     expect(await service.undoRun(conversationId)).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
     expect((await service.open(conversationId)).undoable).toBeNull();
+    expect((await service.open(conversationId)).redoable).toEqual(["讲义.chalklee"]);
     await expect(service.undoRun(conversationId)).rejects.toThrow("没有可以撤销");
+    expect(await service.redoRun(conversationId)).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
+    expect((await service.open(conversationId)).undoable).toEqual(["讲义.chalklee"]);
+    expect((await service.open(conversationId)).redoable).toBeNull();
+    await expect(service.redoRun(conversationId)).rejects.toThrow("没有可以恢复");
     const after = events.length;
     await service.send({ conversationId, text: "再看看", context });
     await settled(conversationId, after);
-    expect(userTexts(request!).join("\n")).toContain("用户在界面上撤销了上一次对 讲义.chalklee 的修改");
+    const notes = userTexts(request!).join("\n");
+    expect(notes).toContain("用户在界面上撤销了上一次对 讲义.chalklee 的修改");
+    expect(notes).toContain("用户在界面上恢复了上一次对 讲义.chalklee 的修改");
   });
 });
 
