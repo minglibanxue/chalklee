@@ -81,7 +81,7 @@ import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
-import { chalkLeeShownDocument, useChalkLeeLatinFont } from "./latinFont";
+import { chalkLeeShownDocument, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -311,10 +311,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readImageAsset)], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
+  const chineseFont = useChalkLeeChineseFont();
   const layoutDocument = useMemo<ChalkLeeDocument>(() => chalkLeeShownDocument({
     ...archive.document,
     appearance: { ...archive.document.appearance, page: pageAppearance }
-  }, latinFont), [archive.document, pageAppearance, latinFont]);
+  }, latinFont, chineseFont), [archive.document, pageAppearance, latinFont, chineseFont]);
   const editorContent = useMemo(
     // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open.
     () => prepareEditorContent(chalkLeeSequentialNumbersAsAuto(archive.document)),
@@ -1437,7 +1438,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     try {
       await saveCompletionRef.current?.promise;
       flushChalkLeePendingEditorDrafts(editor);
-      const { title, data } = await chalkLeeOutputArchive(editor, archiveRef.current, filePath);
+      const { title, data } = await chalkLeeOutputArchive(editor, { ...archiveRef.current, document: chalkLeeWordDocument(archiveRef.current.document) }, filePath);
       const result = await window.chalkLee.exportChalkLeeDocx({ sourcePath: filePath, suggestedName: `${title}.docx`,
         data, ...options, answers: options.answers !== false, analysis: options.analysis !== false });
       setEditorNotice(result.canceled ? "已取消 Word 导出" : `Word 已导出：${fileNameFromPath(result.filePath)}`);

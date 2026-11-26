@@ -1,7 +1,10 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
-import { LATIN_FONT_OPTIONS, setChalkLeeLatinFont, useChalkLeeLatinFont, type ChalkLeeLatinFont } from "../editor/latinFont";
+import {
+  CHINESE_FONT_OPTIONS, LATIN_FONT_OPTIONS, setChalkLeeChineseFont, setChalkLeeLatinFont,
+  useChalkLeeChineseFont, useChalkLeeLatinFont, type ChalkLeeChineseFont, type ChalkLeeLatinFont
+} from "../editor/latinFont";
 import { THEME_COLOR_OPTIONS, getThemeColorOption, getThemeVariant, type EffectiveAppearance, type ThemeColor, type ThemeMode } from "../theme/themes";
 import { SettingsGroup, SettingsPageHeader, SettingsRow } from "./settingsControls";
 
@@ -25,6 +28,7 @@ const LANGUAGES = [{ value: "zh-CN", label: "简体中文" }];
 
 export function GeneralSettings({ appearance }: { appearance: AppearanceControls }) {
   const current = getThemeVariant(getThemeColorOption(appearance.color), appearance.appearance);
+  const chineseFont = useChalkLeeChineseFont();
   const latinFont = useChalkLeeLatinFont();
   return <div className="settings-general">
     <SettingsPageHeader title="通用" />
@@ -56,9 +60,13 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
         </div>
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="文档">
-      <SettingsRow id="general-latin-font" label="西文字体">
-        <AppSelect className="settings-select" label="西文字体" value={latinFont} options={LATIN_FONT_OPTIONS}
+    <SettingsGroup title="文档默认字体">
+      <SettingsRow id="general-chinese-font" label="中文字体">
+        <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={CHINESE_FONT_OPTIONS}
+          onChange={value => setChalkLeeChineseFont(value as ChalkLeeChineseFont)} />
+      </SettingsRow>
+      <SettingsRow id="general-latin-font" label="英文字体">
+        <AppSelect className="settings-select" label="英文字体" value={latinFont} options={LATIN_FONT_OPTIONS}
           onChange={value => setChalkLeeLatinFont(value as ChalkLeeLatinFont)} />
       </SettingsRow>
     </SettingsGroup>

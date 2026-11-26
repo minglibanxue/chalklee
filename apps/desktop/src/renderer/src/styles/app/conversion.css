@@ -89,8 +89,8 @@
 .source-conversion-actions button.primary { border-color: transparent; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .14); }
 .source-conversion-actions button:not(.is-quiet):hover:not(:disabled) { border-color: var(--cm-theme-hover-border); background: var(--cm-theme-hover-bg); }
 .source-conversion-actions button.primary:hover:not(:disabled) { border-color: transparent; background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); }
-.source-conversion-actions button.is-quiet { border-color: transparent; padding: 0 8px; background: transparent; color: var(--cm-ui-muted); font-weight: 400; }
-.source-conversion-actions button.is-quiet:hover:not(:disabled) { border-color: transparent; background: var(--cm-theme-hover-bg); color: var(--cm-theme-hover-fg); }
+.source-conversion-actions button.is-quiet { border-color: transparent; padding: 0 10px; background: var(--cm-ui-fill); color: var(--cm-ui-muted); }
+.source-conversion-actions button.is-quiet:hover:not(:disabled) { border-color: transparent; background: var(--cm-ui-fill-hover); color: var(--cm-theme-hover-fg); }
 .source-conversion-actions button:active:not(:disabled) { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .source-conversion-actions button.primary:active:not(:disabled) { background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); }
 .source-conversion-actions button:disabled { opacity: .5; cursor: default; }

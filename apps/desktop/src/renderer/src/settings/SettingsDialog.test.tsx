@@ -435,10 +435,17 @@ describe("settings window", () => {
     expect(Array.from(container.querySelectorAll('[aria-label="外观模式"] [role="radio"]')).map(item => `${item.textContent}:${item.getAttribute("aria-checked")}`))
       .toEqual(["浅色:true", "深色:false", "跟随系统:false"]);
     expect(container.querySelector('[data-setting-id="general-theme-color"]')?.textContent).toContain("晴空蓝");
+    expect(container.querySelector('[data-setting-id="general-chinese-font"] .app-select-trigger')?.textContent).toBe("宋体");
+    expect(container.querySelector('[data-setting-id="general-latin-font"] .app-select-trigger')?.textContent).toBe("Times New Roman");
     await click(Array.from(container.querySelectorAll('[aria-label="外观模式"] [role="radio"]')).find(item => item.textContent === "深色")!);
     expect(theme.onMode).toHaveBeenCalledWith("dark");
     await click(container.querySelector('[aria-label="松针绿"]')!);
     expect(theme.onColor).toHaveBeenCalledWith("green");
+    await menu("general-chinese-font");
+    await pick("楷体");
+    expect(trigger("general-chinese-font").textContent).toBe("楷体");
+    await menu("general-chinese-font");
+    await pick("宋体");
   });
 
   it("searches settings and jumps to the matching row on the service's form", async () => {

@@ -66,8 +66,8 @@ export function deleteQuestion(name: string, jobs: readonly Job[], hasKey: boole
 export interface ChoiceView { choice: string; configs: { id: string; name: string; provider: string }[] }
 export const ADD_CHOICE = "\u0000add";
 export interface BuiltInChoiceOption { value: string; label: string; meta?: string; title?: string; icon: ReactNode }
-export function ChoiceRow({ id, label, view, none, extra = [], prefix, addLabel, configMeta, error, onChoose, onAdd }: {
-  id: string; label: string; view: ChoiceView | null;
+export function ChoiceRow({ id, label, description, view, none, extra = [], prefix, addLabel, configMeta, error, onChoose, onAdd }: {
+  id: string; label: string; description?: ReactNode; view: ChoiceView | null;
   /** Who does the job without a service, or nobody; every option has an icon, so none looks unfinished. */
   none: BuiltInChoiceOption;
   /** Additional built-in choices (such as a conversation model's own web search) shown after `none`. */
@@ -88,7 +88,7 @@ export function ChoiceRow({ id, label, view, none, extra = [], prefix, addLabel,
     { value: ADD_CHOICE, label: addLabel, group: "", action: true }
   ] : [];
   const providerOf = (value: string) => view?.configs.find(config => config.id === value)?.provider ?? "";
-  return <SettingsRow id={id} label={label} error={error || undefined}>
+  return <SettingsRow id={id} label={label} description={description} error={error || undefined}>
     <AppSelect className="settings-select compact" label={label} value={view?.choice ?? ""} placeholder={error && !view ? "无法读取" : "正在读取…"} options={options} disabled={!view}
       menuWidth="fit" menuAlign="end"
       renderOptionIcon={option => {

@@ -379,8 +379,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   relate("styles", "styles.xml");
   const section = `<w:sectPr>${references.join("")}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${front ? '<w:pgNumType w:start="1"/>' : ""}<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"/>${headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}</w:sectPr>`;
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${content}${section}</w:body></w:document>`);
-  const font = xml(body.fontFamilies[0] ?? "宋体");
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${Math.round((body.fontSizePt + (i === 0 ? 6 : 2)) * 2)}"/></w:rPr></w:style>`).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt) : ""}</w:styles>`);
+  const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${Math.round((body.fontSizePt + (i === 0 ? 6 : 2)) * 2)}"/></w:rPr></w:style>`).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt) : ""}</w:styles>`);
   if (toc) {
     // Word asks to update fields on opening, which fills in the contents' page numbers.
     relate("settings", "settings.xml");
@@ -391,6 +391,23 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   zip.file("_rels/.rels", header + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relType("officeDocument")}" Target="word/document.xml"/></Relationships>`);
   zip.file("[Content_Types].xml", header + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...contentTypes].map(([extension, type]) => extension.startsWith("/") ? "" : `<Default Extension="${extension}" ContentType="${type}"/>`).join("")}${[...contentTypes].map(([part, type]) => part.startsWith("/") ? `<Override PartName="${part}" ContentType="${type}"/>` : "").join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`);
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+const DOCX_EAST_ASIA_NAMES: Record<string, string> = {
+  "Songti SC": "宋体", SimSun: "宋体", "Noto Serif SC": "宋体", "Noto Serif CJK SC": "宋体",
+  "Kaiti SC": "楷体", KaiTi: "楷体", STKaiti: "楷体",
+  STFangsong: "仿宋", FangSong: "仿宋",
+  "Heiti SC": "黑体", SimHei: "黑体", "Noto Sans CJK SC": "黑体",
+  "Microsoft YaHei": "微软雅黑", "PingFang SC": "微软雅黑"
+};
+const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"]);
+
+/** Splits a CSS fallback list into Word's Latin and East Asian body faces. */
+function docxRunFonts(fontFamilies: readonly string[] | undefined): { ascii: string; eastAsia: string } {
+  const concrete = (fontFamilies ?? []).map(name => name.trim()).filter(name => name && !GENERIC_FONTS.has(name.toLowerCase()));
+  const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
+  const ascii = concrete[0] ?? eastAsia ?? "宋体";
+  return { ascii, eastAsia: eastAsia ?? ascii };
 }
 
 /** Word's own contents styles, one per level, with the leader to the page number at the right edge. */

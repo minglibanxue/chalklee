@@ -192,7 +192,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
     <SettingsPageHeader title="ChalkLee AI" description={description} />
     <SettingsGroup id="ai-chat" title="对话">
       <ModelRow id="ai-chat-model" name="对话模型" purpose="chat" services={services} onServices={onServices} onAdd={() => add()} />
-      <ChoiceRow id="ai-search" label="联网搜索" view={search} prefix={SEARCH_PREFIX} addLabel="添加联网搜索…"
+      <ChoiceRow id="ai-search" label="联网搜索" description="对话时按需上网找原题、查资料；关闭后只查本地资料" view={search} prefix={SEARCH_PREFIX} addLabel="添加联网搜索…"
         configMeta={chatSearchExtra.length ? SERVICE_TYPE_LABELS.search : undefined} error={chooseError.search || errors.search}
         none={{ value: SEARCH_NONE, label: SEARCH_BUILT_IN_LABELS[SEARCH_NONE], icon: <CircleOff size={14} /> }}
         extra={chatSearchExtra}
@@ -201,7 +201,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
     <SettingsGroup id="ai-conversion" title="转换原稿">
       <ModelRow id="ai-conversion-model" name="转换模型" purpose="conversion" services={services} onServices={onServices} onAdd={() => add()} />
       {/* Without OCR the conversion model reads scanned and other image-only pages itself, so the option is that model by name. */}
-      <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" configMeta={SERVICE_TYPE_LABELS.ocr} error={chooseError.ocr || errors.ocr}
+      <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="识别扫描件和图片页，专用 OCR 更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" configMeta={SERVICE_TYPE_LABELS.ocr} error={chooseError.ocr || errors.ocr}
         none={conversionModel ? { value: OCR_NONE, label: conversionModel.name, meta: SERVICE_TYPE_LABELS.model, icon: <AiProviderLogo provider={conversionModel.provider} /> }
           : { value: OCR_NONE, label: SERVICE_TYPE_LABELS.model, icon: <Sparkles size={14} /> }}
         onChoose={chooseOcr} onAdd={() => add(newOcrProvider(ocr))} />
@@ -241,9 +241,9 @@ function RequirementsRow({ saved, onServices }: { saved: string; onServices(view
   };
   // Closing settings with the box still focused saves too.
   useEffect(() => () => save(), []);
-  return <SettingsRow id="ai-conversion-requirements" label="转换要求" htmlFor="ai-conversion-requirements-text" error={error || undefined} stacked>
+  return <SettingsRow id="ai-conversion-requirements" label="转换要求" description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），每次转换后自动按此整理" htmlFor="ai-conversion-requirements-text" error={error || undefined} stacked>
     <textarea id="ai-conversion-requirements-text" className="settings-input settings-textarea" rows={4} maxLength={REQUIREMENTS_MAX_LENGTH} value={text}
-      placeholder="例如：中文标点用全角，句号用“．”；数学式写成行内公式" spellCheck={false} onChange={event => setText(event.target.value)} onBlur={save} />
+      placeholder="例如：中文标点用全角，句号用“．”；数学式写成行内公式；没有答案的题自动补上答案" spellCheck={false} onChange={event => setText(event.target.value)} onBlur={save} />
   </SettingsRow>;
 }
 

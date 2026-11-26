@@ -182,7 +182,7 @@
 
 /* Groups and rows */
 .settings-group { margin: 0 0 24px; }
-.settings-group-header { min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 9px; }
+.settings-group-header { min-height: 26px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 7px; }
 .settings-group-header h2 { margin: 0; color: var(--cm-ui-heading); font-size: var(--cm-font-size-body); font-weight: 600; }
 .settings-card {
   overflow: hidden;
@@ -210,7 +210,7 @@
   align-items: center;
   gap: 4px;
   box-sizing: border-box;
-  margin: 0 0 9px -6px;
+  margin: 0 0 7px -6px;
   padding: 0 7px 0 8px;
   border-radius: 7px;
   list-style: none;
@@ -224,21 +224,21 @@
 .settings-footnote { margin: 9px 3px 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.65; text-wrap: pretty; }
 
 .settings-row {
-  min-height: 62px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 13px 18px;
+  padding: 11px 16px;
   box-sizing: border-box;
 }
 .settings-row + .settings-row,
 .settings-row-note + .settings-row,
 .settings-row + .settings-row-note { box-shadow: inset 0 .5px 0 var(--settings-line); }
-.settings-row-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.settings-row-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-row-label { color: var(--cm-ui-text); font-size: var(--cm-font-size-body); line-height: 1.5; }
 .settings-row-hint { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.5; }
-.settings-row-description { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.6; text-wrap: pretty; }
+.settings-row-description { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1.55; text-wrap: pretty; }
 .settings-row-error { color: var(--cm-ui-danger); font-size: var(--cm-font-size-small); line-height: 1.55; }
 .settings-row-control { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
 .settings-row-note {

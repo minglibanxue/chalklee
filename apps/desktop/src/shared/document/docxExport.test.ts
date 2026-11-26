@@ -290,4 +290,13 @@ describe("editable Word export", () => {
     expect(styles).toContain('w:leader="underscore"');
     expect(text(await parseDocx(bytes))).toContain("正文第一段");
   });
+
+  it("writes separate Latin and Chinese default fonts into Word styles", async () => {
+    const document = createEmptyChalkLeeDocument("语文");
+    document.appearance.body.fontFamilies = ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"];
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const styles = await (await JSZip.loadAsync(bytes)).file("word/styles.xml")!.async("text");
+    expect(XMLValidator.validate(styles)).toBe(true);
+    expect(styles).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
+  });
 });
