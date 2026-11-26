@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { chalkLeeAppearanceChanges, chalkLeeAppearanceFromSchema02, chalkLeeResolvedAppearance, type ChalkLeeStoredAppearance } from "./appearance";
+import { chalkLeeAppearanceChanges, chalkLeeAppearanceFromSchema02, chalkLeeResolvedAppearance, chalkLeeWithoutOldConversionFonts, type ChalkLeeStoredAppearance } from "./appearance";
 import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
 import { normalizeChalkLeeDocument } from "./normalize";
 import {
@@ -247,7 +247,7 @@ function openedDocument(stored: StoredDocument): ChalkLeeDocument {
   const own = stored.schemaVersion === "chalklee/0.2" ? chalkLeeAppearanceFromSchema02(chalkLeeResolvedAppearance(stored.appearance)) : stored.appearance;
   // Files from a development version may still carry a sealing line, which is no longer part of the format.
   const { sealingLine: _sealingLine, ...current } = (own ?? {}) as ChalkLeeStoredAppearance & { sealingLine?: unknown };
-  return { ...stored, schemaVersion: CHALKLEE_SCHEMA_VERSION, appearance: chalkLeeResolvedAppearance(current) };
+  return { ...stored, schemaVersion: CHALKLEE_SCHEMA_VERSION, appearance: chalkLeeResolvedAppearance(chalkLeeWithoutOldConversionFonts(current)) };
 }
 
 function assertManifestAssets(manifest: ChalkLeeManifest) {

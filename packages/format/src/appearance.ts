@@ -105,6 +105,16 @@ export function chalkLeeAppearanceFromSchema02(appearance: ChalkLeeAppearance): 
   return chalkLeeAppearanceChanges(appearance, SCHEMA_0_2_APPEARANCE);
 }
 
+/** Until November 2026 converted documents stored this list as their own fonts. It meant the standard fonts. Fixed: do not edit. */
+const OLD_CONVERSION_FONTS = ["Times New Roman", "Songti SC", "SimSun", "serif"];
+
+/** A stored appearance whose body fonts only restated the old conversion default, left to follow the standard. */
+export function chalkLeeWithoutOldConversionFonts(stored: ChalkLeeStoredAppearance): ChalkLeeStoredAppearance {
+  if (!stored.body || !sameValue(stored.body.fontFamilies, OLD_CONVERSION_FONTS)) return stored;
+  const { fontFamilies: _fontFamilies, ...body } = stored.body;
+  return { ...stored, body };
+}
+
 function sameValue(left: unknown, right: unknown): boolean {
   return JSON.stringify(sorted(left)) === JSON.stringify(sorted(right));
 }

@@ -81,6 +81,7 @@ import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
+import { chalkLeeShownDocument, useChalkLeeLatinFont } from "./latinFont";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -309,10 +310,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readImageAsset)], [readImageAsset]);
-  const layoutDocument = useMemo<ChalkLeeDocument>(() => ({
+  const latinFont = useChalkLeeLatinFont();
+  const layoutDocument = useMemo<ChalkLeeDocument>(() => chalkLeeShownDocument({
     ...archive.document,
     appearance: { ...archive.document.appearance, page: pageAppearance }
-  }), [archive.document, pageAppearance]);
+  }, latinFont), [archive.document, pageAppearance, latinFont]);
   const editorContent = useMemo(
     // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open.
     () => prepareEditorContent(chalkLeeSequentialNumbersAsAuto(archive.document)),

@@ -1,4 +1,4 @@
-import { chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import type { ChalkLeeAppearance, ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 
 export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppearance {
@@ -7,7 +7,7 @@ export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppeara
       size: "A4", orientation: "portrait", marginsPt: { top: 45, right: 45, bottom: 45, left: 45 },
       background: { type: "solid", color: "#FFFFFF" }, printBackground: false
     },
-    body: { fontFamilies: ["Times New Roman", "Songti SC", "SimSun", "serif"], fontSizePt: 10.5, lineHeight: 1.5, color: "#000000" },
+    body: { fontFamilies: [...CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies], fontSizePt: 10.5, lineHeight: 1.5, color: "#000000" },
     defaults: { questionStyleRef: "question.exam", optionStyleRef: "option.exam", answerStyleRef: "answer.standard", analysisStyleRef: "analysis.standard" },
     questionStyles: { "question.exam": { gapPt: 6, breakInside: "auto" } },
     optionStyles: { "option.exam": { marker: "label", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 4 } },

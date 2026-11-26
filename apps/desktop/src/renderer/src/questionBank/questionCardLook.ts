@@ -1,6 +1,7 @@
 import { compileChalkLeeDesignStyles, type ChalkLeeDocument } from "@chalklee/format";
 import { useLayoutEffect, useMemo, useState, type CSSProperties, type RefObject } from "react";
 import { chalkLeeDesignLayoutCss } from "../editor/designLayout";
+import { chalkLeeShownDocument, useChalkLeeLatinFont } from "../editor/latinFont";
 import { pageStyle } from "../editor/pageView";
 
 interface DesignSheet { scope: string; css: string; element: HTMLStyleElement | null; holders: number }
@@ -84,10 +85,11 @@ export function useQuestionCardLook(source: ChalkLeeDocument, page: RefObject<HT
     return () => observer.disconnect();
   }, [page, paper]);
 
+  const latinFont = useChalkLeeLatinFont();
   const style = useMemo(() => {
-    const { width: _width, minHeight: _minHeight, padding: _padding, ...settings } = pageStyle(source, 1);
+    const { width: _width, minHeight: _minHeight, padding: _padding, ...settings } = pageStyle(chalkLeeShownDocument(source, latinFont), 1);
     return settings as CSSProperties;
-  }, [source]);
+  }, [source, latinFont]);
   return {
     scope: sheet?.css ? sheet.scope : undefined,
     labelCss,

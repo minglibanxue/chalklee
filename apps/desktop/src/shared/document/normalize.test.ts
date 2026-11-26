@@ -119,6 +119,21 @@ describe("ChalkLee stored appearance", () => {
     await expect(readChalkLeeArchive(await withDocumentJson(bytes, { ...old, schemaVersion: "chalklee/9.0" }))).rejects.toThrow("版本不受支持");
   });
 
+  it("lets converted documents follow the standard fonts, old files included, and keeps fonts a document chose", async () => {
+    const converted = { ...createEmptyChalkLeeDocument("转换"), appearance: importAppearance() };
+    expect((await documentJson(await createChalkLeeArchive(converted))).appearance.body).not.toHaveProperty("fontFamilies");
+
+    const current = createEmptyChalkLeeDocument("旧转换");
+    const old = { ...structuredClone(current), appearance: { body: { fontFamilies: ["Times New Roman", "Songti SC", "SimSun", "serif"], lineHeight: 1.5 } } };
+    const opened = (await readChalkLeeArchive(await withDocumentJson(await createChalkLeeArchive(current), old))).document;
+    expect(opened.appearance.body.fontFamilies).toEqual(CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies);
+    expect((await documentJson(await createChalkLeeArchive(opened))).appearance).toEqual({ body: { lineHeight: 1.5 } });
+
+    const own = { ...structuredClone(current), appearance: { body: { fontFamilies: ["Times New Roman", "Heiti SC", "serif"] } } };
+    const kept = (await readChalkLeeArchive(await withDocumentJson(await createChalkLeeArchive(current), own))).document;
+    expect(kept.appearance.body.fontFamilies).toEqual(["Times New Roman", "Heiti SC", "serif"]);
+  });
+
   it("opens a file with a sealing line without it, keeping the rest of its look", async () => {
     const current = createEmptyChalkLeeDocument("密封线");
     const marginsPt = { top: 45.5, right: 54, bottom: 72, left: 86 };

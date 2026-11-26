@@ -1,5 +1,6 @@
 import "mathlive/static.css";
 import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
+import { chalkLeeShownFontFamilies, useChalkLeeLatinFont } from "../editor/latinFont";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
@@ -101,6 +102,7 @@ function tableColumns(table: Node) {
 export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutions }: { snapshot: QuestionSnapshot; highlight: QuestionBankHighlight; showSolutions: QuestionSolutionVisibility }) {
   const [loaded, setLoaded] = useState<{ preview: QuestionSnapshot; full: QuestionSnapshot | null }>();
   const requested = useRef<{ preview: QuestionSnapshot; promise: Promise<QuestionSnapshot | null> }>();
+  const latinFont = useChalkLeeLatinFont();
   const deferred = Boolean(preview.deferredAssetIds?.length && (showSolutions.answer || showSolutions.analysis));
   useEffect(() => {
     if (!deferred) return;
@@ -229,7 +231,7 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     </>;
   };
 
-  const paperType = snapshot.paper?.fontFamilies.length ? { fontFamily: snapshot.paper.fontFamilies.join(", ") } : undefined;
+  const paperType = snapshot.paper?.fontFamilies.length ? { fontFamily: chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont).join(", ") } : undefined;
   return <div className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;
 }
 

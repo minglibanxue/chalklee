@@ -197,7 +197,7 @@
 [data-chalklee-inline-math],
 [data-chalklee-block-math] {
   color: inherit;
-  font-family: "Times New Roman", "STIX Two Math", serif;
+  font-family: var(--chalklee-formula-text-font, "Times New Roman"), "STIX Two Math", serif;
 }
 
 /* Drawings in the flow: as wide as their share of the text, proportions from their own viewBox. */

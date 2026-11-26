@@ -48,6 +48,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   general("general-language", "语言", "界面显示的语言", ["language", "中文", "english", "英文", "简体"]),
   general("general-appearance", "外观模式", "浅色、深色或跟随系统", ["外观", "浅色", "深色", "暗色", "夜间", "跟随系统", "dark", "light", "mode"]),
   general("general-theme-color", "主题色", "界面的强调色", ["颜色", "主题", "配色", "color", "theme", ...THEME_COLOR_OPTIONS.flatMap(theme => [theme.light.name, theme.dark.name])]),
+  general("general-latin-font", "西文字体", "文档里字母和数字的字体", ["字体", "西文", "英文", "字母", "数字", "Times New Roman", "Computer Modern", "cmr", "LaTeX", "公式", "数学"]),
   ai("ai-services", "模型和服务", "已添加的 AI 大模型、文字识别和联网搜索，以及它们的 API Key", ["配置", "服务", "列表", "删除", "模型配置"]),
   ai("ai-chat-model", "对话模型", "ChalkLee AI 对话使用的模型，也可在输入框左下角切换", ["对话", "聊天", "模型", "对话模型", "大模型", "助手"]),
   ai("ai-conversion-model", "转换模型", "转换 PDF、Word、LaTeX 原稿和 Markdown 使用的模型，需支持图片输入", ["转换", "原稿", "模型", "转换模型", "大模型", "转换原稿", "pdf", "word", "docx", "latex", "tex", "markdown", "md", "识图", "图像", "视觉", "内置"]),

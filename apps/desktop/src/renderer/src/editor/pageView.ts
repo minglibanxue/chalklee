@@ -5,12 +5,14 @@ import { viewportCenter } from "../viewers/zoomAnchor";
 import { chalkLeePageBackgroundSize } from "./editing";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 import { spacingCss } from "./editorContent";
+import { chalkLeeFormulaTextFont } from "./latinFont";
 
 export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.CSSProperties {
   const size = pageSizePx(document);
   const page = document.appearance.page;
   const body = document.appearance.body;
   const columns = chalkLeeColumnLayout(page);
+  const formulaTextFont = chalkLeeFormulaTextFont(body.fontFamilies);
   return {
     ...DOCUMENT_PAGE_STYLE,
     width: `${size.width}px`,
@@ -28,7 +30,8 @@ export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.
     "--chalklee-column-gap": `${columns.gapPt * 4 / 3}px`,
     "--chalklee-column-row-gap": `${(page.marginsPt.top + page.marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX}px`,
     "--chalklee-page-top-margin": `${page.marginsPt.top * 4 / 3}px`,
-    "--chalklee-page-background": page.background.type === "solid" ? page.background.color : page.background.fallbackColor
+    "--chalklee-page-background": page.background.type === "solid" ? page.background.color : page.background.fallbackColor,
+    ...(formulaTextFont ? { "--chalklee-formula-text-font": formulaTextFont } : {})
   } as React.CSSProperties & Record<string, string | number>;
 }
 
