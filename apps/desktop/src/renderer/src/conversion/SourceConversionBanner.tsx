@@ -188,7 +188,7 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
         : notNeeded ? onSetConversionNeeded ? <button type="button" disabled={disabled} title="重新计入待转换的原稿，之后可以转换"
             onClick={() => mark(true)}>需要转换</button> : null
         : <>
-          {onSetConversionNeeded && !task && canSkipConversion(file.extension) ? <button type="button" disabled={disabled || submitting} title="课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"
+          {onSetConversionNeeded && !task && canSkipConversion(file.extension) ? <button type="button" className="is-quiet" disabled={disabled || submitting} title="课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"
             onClick={() => mark(false)}>不需要转换</button> : null}
           <button ref={handOffRef} type="button" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
             title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，${phrase("到", named ?? `WorkBuddy、Codex 等${EXTERNAL}`, "中粘贴发送")}；它用自己的模型转换，结果保存在这个工作区`}

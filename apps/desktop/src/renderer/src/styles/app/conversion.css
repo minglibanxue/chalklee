@@ -54,8 +54,8 @@
 /* No progress for a while: still running, but no longer shown as a confident spinner. */
 .source-conversion-banner.is-stalled .source-conversion-symbol, .conversion-task-row.is-stalled .conversion-task-symbol { color: var(--cm-ui-warning); }
 .source-conversion-banner.is-stalled .source-conversion-symbol { box-shadow: inset 0 0 0 1px var(--cm-ui-warning-border), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06); }
-/* In a narrow document area the buttons drop to a second row, so the status text is never squeezed away. */
-.source-conversion-copy { display: flex; align-items: baseline; flex: 1 1 340px; gap: 10px; min-width: 0; font-size: var(--cm-font-size-small); line-height: 1.5; }
+/* Keep one row across normal pane widths and truncate the description; buttons wrap only when even the status label cannot fit. */
+.source-conversion-copy { display: flex; align-items: baseline; flex: 1 1 100px; gap: 10px; min-width: 0; font-size: var(--cm-font-size-small); line-height: 1.5; }
 /* The reason is what the teacher acts on: it takes its full width, and the buttons move to a second row only when it cannot fit. */
 .source-conversion-banner.has-places .source-conversion-copy { flex-basis: auto; }
 .source-conversion-copy > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -87,8 +87,10 @@
 .source-conversion-actions { display: flex; flex: none; gap: 8px; margin-left: auto; }
 .source-conversion-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 28px; padding: 0 12px; border: 1px solid var(--cm-ui-divider); border-radius: 6px; font: inherit; font-size: var(--cm-font-size-small); font-weight: 500; background: var(--cm-ui-surface); color: var(--cm-ui-text); cursor: pointer; white-space: nowrap; }
 .source-conversion-actions button.primary { border-color: transparent; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .14); }
-.source-conversion-actions button:hover:not(:disabled) { border-color: var(--cm-theme-hover-border); background: var(--cm-theme-hover-bg); }
+.source-conversion-actions button:not(.is-quiet):hover:not(:disabled) { border-color: var(--cm-theme-hover-border); background: var(--cm-theme-hover-bg); }
 .source-conversion-actions button.primary:hover:not(:disabled) { border-color: transparent; background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); }
+.source-conversion-actions button.is-quiet { border-color: transparent; padding: 0 8px; background: transparent; color: var(--cm-ui-muted); font-weight: 400; }
+.source-conversion-actions button.is-quiet:hover:not(:disabled) { border-color: transparent; background: var(--cm-theme-hover-bg); color: var(--cm-theme-hover-fg); }
 .source-conversion-actions button:active:not(:disabled) { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .source-conversion-actions button.primary:active:not(:disabled) { background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); }
 .source-conversion-actions button:disabled { opacity: .5; cursor: default; }
@@ -164,8 +166,4 @@ button.source-conversion-place:hover { text-decoration: underline; }
 .conversion-batch-notes li + li { margin-top: 3px; }
 .conversion-tasks-panel > footer { display: flex; justify-content: flex-end; flex: none; padding: 6px; border-top: 0.5px solid var(--cm-ui-divider); }
 :root[data-appearance] .conversion-tasks-panel > footer button { height: 24px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-@media (max-width: 1200px) {
-  .source-conversion-copy { flex-direction: column; align-items: flex-start; gap: 0; }
-  .source-conversion-copy > span { font-size: var(--cm-font-size-small); }
-}
 @media print { .source-conversion-banner, .source-conversion-prompt, .conversion-tasks-panel { display: none !important; } }
