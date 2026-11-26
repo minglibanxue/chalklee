@@ -8,6 +8,7 @@ import {
   type AiApiStyle, type AiReasoning, type AiProxyMode, type AiServiceConfig, type AiServiceDraft, type AiServicesView
 } from "../../shared/settings/aiProviders";
 import type { ImportCredentials } from "../conversion/model";
+import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
 import { effectiveThinking, modelThinking } from "../agent/modelThinking";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
 import { addCompanionOcr } from "./ocr";
@@ -17,13 +18,17 @@ type StoredService = AiServiceConfig & { encryptedApiKey?: string };
 /**
  * `activeId`/`activeModel` are the AI panel's model; `conversionId`/`conversionModel` the one chosen for converting originals.
  * `conversionTags: false` turns off knowledge-point tags while converting; absent, they are on.
+ * `conversionRequirements` is the teacher's 转换要求, by which each converted paper is tidied; absent, nothing is.
  * `reasoning` is the thinking level chosen in the AI panel, kept while a model that lacks it uses the nearest one;
  * absent, the service decides as it does by default.
  */
 interface StoredSettings {
   version: 2; activeId: string | null; activeModel?: string; conversionId?: string | null; conversionModel?: string;
-  conversionTags?: false; reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
+  conversionTags?: false; conversionRequirements?: string; reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
 }
+
+/** What the teacher wrote, without surrounding blank lines and within the length the setting allows. */
+const requirementText = (value: unknown) => typeof value === "string" ? value.trim().slice(0, REQUIREMENTS_MAX_LENGTH) : "";
 
 const thinkingLevel = (value: unknown): Exclude<AiReasoning, "default"> | undefined =>
   (AI_THINKING_ORDER as readonly unknown[]).includes(value) ? value as Exclude<AiReasoning, "default"> : undefined;
@@ -96,6 +101,7 @@ export function parseAiSettings(value: unknown): StoredSettings {
   return withCurrent({ version: 2, activeId: typeof record.activeId === "string" ? record.activeId : null, activeModel: record.activeModel,
     ...(typeof record.conversionId === "string" || record.conversionId === null ? { conversionId: record.conversionId, conversionModel: record.conversionModel } : {}),
     ...(record.conversionTags === false ? { conversionTags: false as const } : {}),
+    ...(requirementText(record.conversionRequirements) ? { conversionRequirements: requirementText(record.conversionRequirements) } : {}),
     ...(thinkingLevel(record.reasoning) ? { reasoning: thinkingLevel(record.reasoning) } : {}), services });
 }
 
@@ -148,6 +154,7 @@ async function view(settings: StoredSettings): Promise<AiServicesView> {
     current: settings.activeId && settings.activeModel ? { serviceId: settings.activeId, model: settings.activeModel } : null,
     conversion: settings.conversionId && settings.conversionModel ? { serviceId: settings.conversionId, model: settings.conversionModel } : null,
     conversionTags: settings.conversionTags !== false,
+    conversionRequirements: settings.conversionRequirements ?? "",
     reasoning, reasoningLevels: ["default", ...thinking?.levels ?? []],
     services: settings.services.map(({ encryptedApiKey, ...service }) => ({ ...service, hasApiKey: Boolean(encryptedApiKey) }))
   };
@@ -300,6 +307,22 @@ export function setConversionTags(enabled: boolean): Promise<AiServicesView> {
   });
 }
 
+/** Written in settings, or by ChalkLee AI when the teacher asks: the 转换要求 each converted paper is tidied by. */
+export function setConversionRequirements(text: string): Promise<AiServicesView> {
+  return serialized(async () => {
+    const { conversionRequirements: _previous, ...settings } = await readSettings();
+    const value = requirementText(text);
+    const next: StoredSettings = value ? { ...settings, conversionRequirements: value } : settings;
+    await writeSettings(next);
+    return view(next);
+  });
+}
+
+/** The 转换要求 as saved; empty when the teacher has none. */
+export async function conversionRequirements(): Promise<string> {
+  return (await readSettings()).conversionRequirements ?? "";
+}
+
 /** Chosen in the AI panel: how much its model thinks before answering. */
 export function setAiReasoning(level: AiReasoning): Promise<AiServicesView> {
   return serialized(async () => {
@@ -356,7 +379,7 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
     if (reasoning === "default") return { ...credentials, serviceThinking: true };
     return { ...credentials, ...(thinking?.model ? { thinking: thinking.model } : {}), ...(reasoning === "off" ? {} : { reasoningEffort: reasoning }) };
   }
-  return settings.conversionTags === false ? { ...credentials, tagQuestions: false } : credentials;
+  return { ...credentials, ...(settings.conversionTags === false ? { tagQuestions: false } : {}), ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {}) };
 }
 
 /** Credentials for testing (one per listed model) or listing models from an unsaved form. */

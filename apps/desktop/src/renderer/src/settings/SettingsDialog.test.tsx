@@ -17,7 +17,7 @@ const { SettingsDialog } = await import("./SettingsDialog");
 let root: Root;
 let container: HTMLElement;
 const services: AiServicesView = {
-  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionTags: true, reasoning: "default", reasoningLevels: ["default"],
+  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"],
   services: [{ id: "s1", provider: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", api: "openai-completions", models: ["deepseek-v4-flash", "deepseek-v4-pro"], proxy: "direct", hasApiKey: true }]
 };
 /**
@@ -169,7 +169,7 @@ describe("settings window", () => {
     expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["对话", "转换原稿", "模型和服务"]);
     const rowsIn = (group: string) => Array.from(container.querySelectorAll(`[data-setting-id="${group}"] .settings-row`)).map(row => row.getAttribute("data-setting-id"));
     expect(rowsIn("ai-chat")).toEqual(["ai-chat-model", "ai-search"]);
-    expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-tags"]);
+    expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-tags", "ai-conversion-requirements"]);
     expect(["ai-chat-model", "ai-conversion-model", "ai-conversion-ocr", "ai-search"].map(id => trigger(id).textContent)).toEqual(["DeepSeek", "DeepSeek", "DeepSeek OCR", "DeepSeek 搜索"]);
     expect((await menu("ai-chat-model")).at(-1)).toBe("添加 AI 大模型…");
     expect(menuOptions()[0].querySelector(".app-select-check")).not.toBeNull();
@@ -463,7 +463,7 @@ describe("settings window", () => {
   });
 
   it("explains the model and next step when built-in conversion opens settings", async () => {
-    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionTags: true, reasoning: "default", reasoningLevels: ["default"], services: [] })) };
+    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
     await mount(empty, vi.fn(), "ai", appearance(), true);
     const guide = "转换需要一个支持图片输入的模型，保存后回到文档再点一次转换即可开始。不想配置的话，也可以把原稿交给 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。";
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
@@ -723,7 +723,7 @@ describe("settings window", () => {
 
   it("opens an existing Token Plan configuration under Bailian without changing its saved settings", async () => {
     const chalkLee = api();
-    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionTags: true, reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
+    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
       name: "百炼套餐", baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", api: "openai-completions", models: ["qwen3.8-flash"], proxy: "direct", hasApiKey: true }] });
     await mount(chalkLee);
     await click(container.querySelector(".settings-service-row")!);
@@ -740,7 +740,7 @@ describe("settings window", () => {
   it("keeps an earlier generated name until the form changes, then follows the model until a name is typed", async () => {
     const chalkLee = api();
     const claude = { ...services.services[0], provider: "anthropic" as const, baseUrl: "https://api.anthropic.com", api: "anthropic-messages" as const };
-    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionTags: true, reasoning: "default", reasoningLevels: ["default"], services: [
+    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
       { ...claude, id: "auto", name: "claude-sonnet-5-Anthropic", models: ["claude-sonnet-5"], nameIsCustom: false },
       { ...claude, id: "other", name: "claude-opus-5-5", models: ["claude-opus-5-5"] }
     ] };

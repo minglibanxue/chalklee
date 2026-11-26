@@ -93,6 +93,7 @@ npm run mcp:config
 | 移动、改名、复制、移到废纸篓，整理目录与撤销整理 | `file_move`、`file_copy`、`file_trash`、`file_organize` |
 | 版本历史 | `document_versions` |
 | 转换任务与“不需要转换”标记 | `conversion_tasks` |
+| 转换要求：读取、保存，按要求整理文档 | `conversion_requirements` |
 | 插件 | `plugins` |
 | 排版、页面预览和 PDF／Word 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
 | 转换原稿 | `conversion_guide`、`conversion_open`、`list_import_sessions`、`read_source`、`crop_figures`、`write_fragments`、`read_draft`、`preview_document`、`finish` |
@@ -113,6 +114,12 @@ npm run mcp:config
 - `document_preview({path})` 返回全文和 `revision`，包括已打开的编辑器中尚未保存的内容。
 - `html_update({path, revision, edits: [{find, replace}]})` 逐处替换，或用 `markdown` 提供完整的新原文。版本不匹配时拒绝写入；写入前保留版本，已打开的编辑器中可以撤销。`html_update` 同样用于修改 HTML 网页。
 - Markdown 不参加文件夹的批量转换。需要转换成 ChalkLee 时，用 `conversion_open` 指名该文件。
+
+### 转换要求
+
+老师在设置的“ChalkLee AI”→“转换原稿”中填写的“转换要求”，用于整理转换得到的文档，多是平时让 AI 把文档转成 LaTeX 时用的提示词。ChalkLee 自己转换时在交付前按要求整理；外部客户端转换完成后，`finish` 的结果会提示调用 `conversion_requirements({path})`。
+
+ChalkLee 设置了转换模型时，由它读要求并完成整理；没有时，工具返回 `guide`、`paragraphs` 和 `revision`，客户端按说明给出 `plan` 和 `edits`，带上 `expectedRevision` 再调用一次。程序逐处检查，只接受改写法（标点、空格、公式边界和等价的公式命令）以及按要求删去括号中的内容或整段，汉字、字母、数字和公式内容变了的修改不采用；整理前的文档保留为版本。补答案、调整版式等做不到的要求在 `notDone` 中说明原因。不传 `path` 时读取转换要求，`requirements` 保存新的转换要求并替换原有的。
 
 ### 技能
 

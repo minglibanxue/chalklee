@@ -16,7 +16,7 @@ import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readW
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { setOriginalConversionNeeded } from "./workspace/conversionMarks";
-import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionTags } from "./settings/ai";
+import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
@@ -719,6 +719,7 @@ function registerSettingsIpc(): void {
   ipcMain.handle("ai:select-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model)); });
   ipcMain.handle("ai:select-conversion-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model), "conversion"); });
   ipcMain.handle("ai:set-conversion-tags", (event, enabled: unknown) => { fromWindow(event); return setConversionTags(enabled === true); });
+  ipcMain.handle("ai:set-conversion-requirements", (event, text: unknown) => { fromWindow(event); return setConversionRequirements(typeof text === "string" ? text : ""); });
   ipcMain.handle("ai:set-reasoning", (event, level: unknown) => { fromWindow(event); return setAiReasoning(String(level) as AiReasoning); });
   ipcMain.handle("ai:test-service", async (event, value: unknown) => { fromWindow(event); return testAiCredentials(await draftAiCredentials(draft(value), true)); });
   ipcMain.handle("ai:list-models", (event, value: unknown) => { fromWindow(event); return listAiModels(draft(value)); });

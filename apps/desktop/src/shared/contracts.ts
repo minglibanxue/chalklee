@@ -278,6 +278,8 @@ export interface ChalkLeeDesktopApi {
   /** The model chosen in settings for converting originals. */
   selectConversionModel(serviceId: string, model: string): Promise<AiServicesView>;
   setConversionTags(enabled: boolean): Promise<AiServicesView>;
+  /** The 转换要求 each converted paper is tidied by; empty text clears them. */
+  setConversionRequirements(text: string): Promise<AiServicesView>;
   /** How much the AI panel's model thinks before answering. */
   setAiReasoning(level: AiReasoning): Promise<AiServicesView>;
   testAiService(draft: AiServiceDraft): Promise<AiServiceTestResult>;

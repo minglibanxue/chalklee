@@ -55,6 +55,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-conversion-ocr", "文字识别（OCR）", "转换扫描件、图片版 PDF 时，由 AI 大模型或添加的 OCR 模型识别", ["ocr", "文字识别", "图片识别", "扫描", "扫描件", "图片版", "识别", "deepseek", "自定义", "百度", "paddleocr", "mineru", "本地部署", "转换"]),
   ai("ai-search", "联网搜索", "让 ChalkLee AI 上网找原题、找资料和阅读网页", ["联网", "搜题", "试卷", "资料", "搜索", "网页", "DeepSeek", "OpenAI", "自带", "search", "开关", "开启", "关闭", "停用"]),
   ai("ai-conversion-tags", "自动打知识点标签", "转换原稿时为题目打知识点标签", ["标签", "知识点", "转换", "tag"]),
+  ai("ai-conversion-requirements", "转换要求", "转换完成后按这些要求整理文档，如标点和公式写法", ["要求", "提示词", "标点", "全角", "格式", "转换", "prompt"]),
   // Opens an empty AI model configuration at its provider dropdown.
   { ...ai("ai-provider", "添加 AI 大模型配置", "DeepSeek、Kimi、智谱、MiniMax、OpenAI 等 AI 大模型", ["添加配置", "新增", "新建", "类型", "AI 大模型", "AI 模型", "大模型", "服务商", "provider", "OCR", "百度", "Claude", "GLM", "兼容服务", "命令行", "cli", ...AI_PROVIDER_PRESETS.map(preset => preset.label)], "new"), id: "ai-add" },
   ai("ai-name", "配置名称", "选择模型时显示，默认使用提供商名称，手动输入后保持不变", ["名称", "重名", "改名"], "current"),

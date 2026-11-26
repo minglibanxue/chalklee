@@ -5,7 +5,7 @@ vi.mock("electron", () => ({ nativeImage: {} }));
 
 const names = (surface: "assistant" | "mcp") => chalkLeeTools(surface).map(tool => tool.name).sort();
 const SHARED = [
-  "content_delete", "content_insert", "content_move", "content_update", "conversion_tasks", "document_create", "document_export", "document_outline", "document_preview", "document_questions",
+  "content_delete", "content_insert", "content_move", "content_update", "conversion_requirements", "conversion_tasks", "document_create", "document_export", "document_outline", "document_preview", "document_questions",
   "document_show", "document_style_read", "document_style_update", "document_versions", "file_copy", "file_move", "file_organize", "file_trash", "html_update", "plugins",
   "question_basket", "question_insert", "question_search", "question_tags", "question_update", "workspace_create_folder", "workspace_list", "workspace_search"
 ];

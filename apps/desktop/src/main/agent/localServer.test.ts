@@ -148,7 +148,7 @@ describe("local external-agent MCP and browser editor", () => {
   it("negotiates real MCP, advertises authoring guidance and returns image content", async () => {
     const agent = await client(), tools = await agent.listTools();
     expect(tools.tools.map(tool => tool.name)).toContain("write_fragments");
-    expect(tools.tools).toHaveLength(41);
+    expect(tools.tools).toHaveLength(42);
     expect(agent.getInstructions()).toContain("教学文档工作区");
     expect(agent.getServerVersion()).toMatchObject({ name: "chalklee", version: desktopVersion });
     const opened = await agent.callTool({ name: "conversion_open", arguments: { path: "paper.pdf" } });
@@ -264,7 +264,7 @@ describe("local external-agent MCP and browser editor", () => {
     expect((await fetch(`${origin}/api/events`, { headers: { Authorization: "Bearer test-local-token" } })).status).toBe(200);
     expect((await fetch(`${origin}/mcp`, { method: "POST", headers: { Authorization: "Bearer wrong" }, body: "{}" })).status).toBe(401);
     await server.setMcpEnabled(true);
-    expect((await (await client()).listTools()).tools).toHaveLength(41);
+    expect((await (await client()).listTools()).tools).toHaveLength(42);
   });
   it("serves the actual editor shell and excludes escaping symlinks", async () => {
     expect(await (await fetch(origin)).text()).toContain("ChalkLee");
@@ -335,7 +335,7 @@ describe("local external-agent MCP and browser editor", () => {
     await agent.connect(bridgeTransport(connectionPath));
     expect(agent.getInstructions()).toContain("教学文档工作区");
     expect(agent.getServerVersion()).toMatchObject({ name: "chalklee", version: desktopVersion });
-    expect((await agent.listTools()).tools).toHaveLength(41);
+    expect((await agent.listTools()).tools).toHaveLength(42);
     const guide = await agent.callTool({ name: "conversion_guide", arguments: {} });
     expect(guide.isError).not.toBe(true);
     expect(guide).toMatchObject({ content: [{ text: expect.stringContaining("guideVersion") }] });
@@ -360,7 +360,7 @@ describe("local external-agent MCP and browser editor", () => {
     const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
     try {
       await agent.connect(bridgeTransport(connectionPath, { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, NO_PROXY: "", no_proxy: "" }));
-      expect((await agent.listTools()).tools).toHaveLength(41);
+      expect((await agent.listTools()).tools).toHaveLength(42);
       expect((await agent.callTool({ name: "workspace_list", arguments: {} })).isError).not.toBe(true);
       await vi.waitFor(() => expect(connectionChanged).toHaveBeenCalledWith(expect.any(String), true));
       await agent.close();
@@ -391,7 +391,7 @@ describe("local external-agent MCP and browser editor", () => {
       expect(log).toContain("连接文件已读取");
       expect(log).toContain("本地服务初始化完成");
       expect(log).toContain("STDIO 初始化完成");
-      expect(log).toContain("工具列表获取成功（41 个工具）");
+      expect(log).toContain("工具列表获取成功（42 个工具）");
     });
   });
   it("records a rejected bridge startup without leaking connection credentials", async () => {

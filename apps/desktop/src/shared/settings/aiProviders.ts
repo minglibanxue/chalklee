@@ -293,6 +293,8 @@ export interface AiServicesView {
   conversion: { serviceId: string; model: string } | null;
   /** Whether converting also tags each question with knowledge points. */
   conversionTags: boolean;
+  /** The teacher's 转换要求, by which each converted paper is tidied; empty when there are none. */
+  conversionRequirements: string;
   /** How much the AI panel's model thinks: the chosen level, or the nearest one its current model accepts. */
   reasoning: AiReasoning;
   /** Levels the AI panel's current model accepts, starting with "default". */

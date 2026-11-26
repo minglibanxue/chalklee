@@ -389,6 +389,19 @@ export class AgentWorkspaceService {
     const { value: edits, assets } = await this.withImages(input, pictures);
     return this.updateDocument(candidate, expectedRevision, document => patchAgentQuestions(document, edits), edits.map(edit => edit.questionId), undefined, assets);
   }
+  /** The content an edit would start from: the open editor's, unsaved changes included, else the file's. */
+  readCurrent(candidate: string) {
+    return this.run(async () => {
+      const current = await this.currentDocument(candidate);
+      return { path: current.info.path, revision: current.revision, document: current.document };
+    });
+  }
+  /** Tidies a ChalkLee by the teacher's 转换要求: `tidy` changes a copy of the current content and says what it did. */
+  async tidyDocument<T>(candidate: string, expectedRevision: string | undefined, tidy: (document: ChalkLeeDocument) => T) {
+    let outcome: T | undefined;
+    const result = await this.updateDocument(candidate, expectedRevision, document => { const next = structuredClone(document); outcome = tidy(next); return next; }, [], "content");
+    return { ...result, outcome: outcome as T };
+  }
   openDocuments() { return this.options.editors?.paths() ?? []; }
   /**
    * Renames tags on every question of a ChalkLee, sub-questions included; several names may become one. Returns each

@@ -1,4 +1,5 @@
 import { conversionTaggingRequest, type ExternalConversionTags } from "./tagging";
+import { conversionRequirements } from "../settings/ai";
 import { sourceFormat } from "../../shared/document/kinds";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -548,8 +549,12 @@ export class ExternalImportService {
       session.result = result; session.deliveredRevision = autonomousRevision(session.draft); await this.store(session); this.remember(session); this.options.changed(result.file.path);
       this.notify({ kind: "finished", sessionId: id, result });
       this.previews.get(id)?.host.close(); this.previews.delete(id);
+      // ChalkLee tidies by the teacher's 转换要求 with its own model; an external delivery leaves that to the agent.
+      const requirements = draft ? "" : await Promise.resolve().then(() => conversionRequirements()).catch(() => "");
       return { ...result, previewUrl: this.options.editorUrl(result.file.path),
-        ...(draft ? {} : { next: "转换完成。请打开结果，简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
+        ...(draft ? {} : { next: requirements
+          ? "转换完成。老师设置了转换要求：请先用 conversion_requirements 传入这份文档的 path 按要求整理，再打开结果，简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
+          : "转换完成。请打开结果，简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
     });
   }
   async editorUrl(candidate?: string) {

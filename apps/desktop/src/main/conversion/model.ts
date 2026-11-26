@@ -42,6 +42,8 @@ export type ImportCredentials = {
   fetch?: typeof fetch;
   /** False when the teacher turned off knowledge-point tags while converting. */
   tagQuestions?: boolean;
+  /** The teacher's 转换要求, which tidy each converted paper once it is done. */
+  requirements?: string;
   /** Without a reasoning effort, leave thinking and temperature to the service instead of switching thinking off. */
   serviceThinking?: boolean;
   /** How pi-ai's catalog sends thinking levels to this model, including "off"; ChalkLee's own switches then stay out. */

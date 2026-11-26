@@ -277,6 +277,9 @@
 }
 .settings-input::placeholder { color: var(--cm-ui-subtle); }
 .settings-input:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .55); box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .1); }
+.settings-input.settings-textarea { width: 100%; height: auto; min-height: 88px; padding: 8px 11px; line-height: 1.6; resize: vertical; }
+.settings-row.stacked { flex-direction: column; align-items: stretch; gap: 10px; }
+.settings-row.stacked .settings-row-control { justify-content: stretch; }
 .settings-input-group { position: relative; display: flex; align-items: center; }
 .settings-input-group .settings-input { width: 100%; min-width: 0; flex: 1; padding-right: 40px; }
 [data-setting-id="ai-key"] .settings-row-control { width: 260px; }

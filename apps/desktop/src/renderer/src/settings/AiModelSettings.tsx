@@ -20,6 +20,7 @@ import {
   type Job, type ServiceType
 } from "./addedServices";
 import { OcrForm } from "./OcrSettings";
+import { REQUIREMENTS_MAX_LENGTH } from "../../../shared/conversion/requirements";
 import { SearchForm } from "./SearchSettings";
 
 /**
@@ -208,6 +209,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
         <SettingsSwitch checked={services.conversionTags} label="自动打知识点标签"
           onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
       </SettingsRow>
+      <RequirementsRow saved={services.conversionRequirements} onServices={onServices} />
     </SettingsGroup>
     <SettingsGroup id="ai-services" title="模型和服务"
       action={<AddServiceMenu onAdd={type => add(firstProvider(type, ocr))} />}>
@@ -219,6 +221,30 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       <button type="button" className="settings-icon-button" aria-label="关闭提示" title="关闭" onClick={onDismissNotice}><X size={13} aria-hidden="true" /></button>
     </div> : null}
   </>;
+}
+
+/**
+ * The 转换要求: what the teacher used to tell AI when turning papers into LaTeX, pasted as it is. Saved when they leave
+ * the box or close settings, as typing in any other field of this page is.
+ */
+function RequirementsRow({ saved, onServices }: { saved: string; onServices(view: AiServicesView): void }) {
+  const [text, setText] = useState(saved);
+  const [error, setError] = useState("");
+  const latest = useRef({ text: saved, saved });
+  latest.current = { text, saved };
+  useEffect(() => setText(saved), [saved]);
+  const save = () => {
+    const { text: value, saved: current } = latest.current;
+    if (value.trim() === current) return;
+    setError("");
+    window.chalkLee.setConversionRequirements(value).then(onServices, failure => setError(settingsErrorMessage(failure)));
+  };
+  // Closing settings with the box still focused saves too.
+  useEffect(() => () => save(), []);
+  return <SettingsRow id="ai-conversion-requirements" label="转换要求" htmlFor="ai-conversion-requirements-text" error={error || undefined} stacked>
+    <textarea id="ai-conversion-requirements-text" className="settings-input settings-textarea" rows={4} maxLength={REQUIREMENTS_MAX_LENGTH} value={text}
+      placeholder="例如：中文标点用全角，句号用“．”；数学式写成行内公式" spellCheck={false} onChange={event => setText(event.target.value)} onBlur={save} />
+  </SettingsRow>;
 }
 
 /**

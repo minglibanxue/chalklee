@@ -33,6 +33,8 @@ import { ImportPageFailure, pageFailure, draftParagraph, preserveImportFragment,
 import { representedImportImageIdsFromBlocks } from "./structuredContent";
 import { applyImportScores } from "./scores";
 import { applyExternalConversionTags, type ExternalConversionTags, placeConversionTags, tagConvertedQuestions, type ConversionTagging } from "./tagging";
+import { tidyByRequirements } from "./requirements";
+import { recordDocumentVersion } from "../workspace/versions";
 
 const hash = (input: string | Uint8Array) => createHash("sha256").update(input).digest("hex");
 
@@ -921,30 +923,48 @@ export async function saveImportDocument(
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
     return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal) };
   })().catch(error => ({ error })) : Promise.resolve({ value: null });
+  // The teacher's 转换要求 tidy the same copy once it has its tags. Only the form changes, and the copy as it was
+  // before stays a version, so the teacher can go back to it.
+  const requirements = conversion.status !== "draft" && !conversion.followUp?.service && credentials.apiKey ? credentials.requirements?.trim() : undefined;
+  const tidyRun = requirements ? taggingRun.then(async () => {
+    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在按转换要求整理" });
+    const before = structuredClone(tagged);
+    return { value: await tidyByRequirements(tagged, requirements, credentials, signal), before };
+  }).catch((error: unknown) => ({ error })) : Promise.resolve({ value: null });
   finalized.assets = await sharpenPdfFigures(input, finalized.assets, async () => new Uint8Array((await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
   const bytes = await validatedImportArchive(finalized.document, finalized.assets);
   const taggingResult = await taggingRun;
+  const tidyResult = await tidyRun;
   signal.throwIfAborted();
-  let delivered = bytes, tagging: ConversionTagging | null = null;
+  let delivered = bytes, tagging: ConversionTagging | null = null, beforeTidy: Uint8Array | undefined;
   if ("error" in taggingResult) {
     if (externalTags) throw taggingResult.error; // A stale external reply must not silently lose the supplied tags.
     // Tags are a convenience: the paper is delivered without them.
     console.warn("[import] 打知识点标签失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
   } else if (taggingResult.value) {
     tagging = taggingResult.value;
-    if (tagging.tagged) delivered = await validatedImportArchive(tagged, finalized.assets);
     finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...tagging.calls], tags: { course: tagging.course, questions: tagging.tagged } };
   }
+  if ("error" in tidyResult) {
+    // The paper is delivered as converted; the teacher can still ask ChalkLee AI to tidy it.
+    console.warn("[import] 按转换要求整理失败", tidyResult.error instanceof Error ? tidyResult.error.message : tidyResult.error);
+  } else if (tidyResult.value) {
+    const { calls, ...outcome } = tidyResult.value;
+    finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
+    if (outcome.changed) beforeTidy = await validatedImportArchive(tidyResult.before, finalized.assets);
+  }
+  if (tagging?.tagged || beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);
   signal.throwIfAborted();
   const placeTags = () => tagging ? placeConversionTags(root, tagging).catch(error => console.warn("[import] 整理知识点标签分组失败", error instanceof Error ? error.message : error)) : undefined;
+  const keepBeforeTidy = (file: string) => beforeTidy ? recordDocumentVersion(root, file, async () => beforeTidy!, "conversion", { label: "按转换要求整理前" }) : undefined;
   // Continuing a draft or converting a paper again updates its ChalkLee, so one paper stays one file.
   if (input.into) {
     const { applyConversion } = await import("./proofread");
     const updated = await applyConversion(root, input.into, directory, { initial: bytes, delivered, notices: finalized.notices, record: finalized.record });
-    if (updated) { await placeTags(); return updated; }
+    if (updated) { await keepBeforeTidy(updated.file.path); await placeTags(); return updated; }
   }
   const historyDirectory = await importStorageDirectory(root, "history", finalized.document.id);
   await writeAtomic(path.join(historyDirectory, "initial.chalklee"), bytes);
@@ -952,6 +972,7 @@ export async function saveImportDocument(
   signal.throwIfAborted();
   // The state of a conversion shows in its banner and task, not in the file name.
   const file = await createImportCopy(root, directory, title, delivered);
+  await keepBeforeTidy(file.path);
   await placeTags();
   return { file, record: finalized.record };
 }

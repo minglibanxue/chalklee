@@ -93,6 +93,10 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
       {history.record.conversion?.agent ? <p>已生成 {history.record.conversion.agent.previewPages} 页排版预览{history.record.conversion.agent.resumed ? " · 从保存的整理进度继续" : ""}</p> : null}
       {history.record.conversion?.formulas ? <p>MathType 公式：直接提取 {history.record.conversion.formulas.native} 个 · 图像识别并校对 {history.record.conversion.formulas.recognized} 个 · 保留原图 {history.record.conversion.formulas.unresolved} 个</p> : null}
       <ol className="ai-import-timeline"><li><strong>{note ? "Markdown" : "原稿"}</strong>{origin ? <><span>{origin.name}</span><button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(origin); }}>{note ? "打开" : "打开原稿"}</button></> : <span>{gone}</span>}</li><li><strong>首次转换</strong><span>{new Date(history.record.createdAt).toLocaleString()} · {history.record.model}</span></li></ol>
+      {history.record.conversion?.requirements ? <section><h3>转换要求</h3>
+        <p>{history.record.conversion.requirements.changed ? `按转换要求改了 ${history.record.conversion.requirements.changed} 处，改之前的文档在版本历史“按转换要求整理前”中。` : "按转换要求检查过，没有需要改的地方。"}</p>
+        {history.record.conversion.requirements.notDone.length ? <ul className="ai-import-notices">{history.record.conversion.requirements.notDone.map((item, index) => <li key={index}><span>{`“${item.requirement}”没有照做：${item.reason}`}</span></li>)}</ul> : null}
+      </section> : null}
       {history.record.warnings.length ? <section><h3>转换提醒</h3><ul className="ai-import-notices">{history.record.warnings.map((notice, index) => <li key={index}><span>{notice.page ? `第 ${notice.page} 页：` : ""}{notice.message}</span>{history.source ? <button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(history.source!, notice.page); }}>查看原处</button> : null}</li>)}</ul></section> : null}
       {!history.record.warnings.length ? <p className="ai-import-muted">未报告识别疑点，建议使用前对照原稿检查题目和公式。</p> : null}
       {error ? <div className="ai-import-message error" role="alert">{error}</div> : null}

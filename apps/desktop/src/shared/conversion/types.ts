@@ -136,6 +136,8 @@ export interface ImportRecord {
     units?: ImportUnitResult[]; structureModel: string; execution?: ImportExecutionOptions; calls: ImportModelCall[]; cachedUnits: number; answers?: ImportAnswerReport; formulas?: { native: number; recognized: number; unresolved: number }; agent?: { rounds: number; resumed: boolean; actions: ImportReviewAction[]; previewPages: number; /** What the agent checked against the original and kept, and why. */ kept?: { issue: string; reason: string }[] }; reviews?: { unit: string; completed: boolean; actions: ImportReviewAction[] }[];
     /** Knowledge-point tags ChalkLee AI put on the delivered copy: the preset course it drew on, and how many questions got tags. */
     tags?: { course: string | null; questions: number };
+    /** What tidying by the teacher's 转换要求 did: places changed, requirements left alone and why, edits not taken. */
+    requirements?: { changed: number; notDone: Array<{ requirement: string; reason: string }>; rejected: number };
     timing?: ImportTiming };
 }
 
