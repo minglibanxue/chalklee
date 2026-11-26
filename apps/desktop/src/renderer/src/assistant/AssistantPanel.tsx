@@ -1,12 +1,12 @@
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Eye, FilePlus2, FileText, FolderInput,
-  FolderPlus, FolderTree, History, Image as ImageIcon, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, Redo2, RefreshCw, RotateCcw, Search,
+  FolderPlus, FolderTree, History, Image as ImageIcon, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, Plus, Redo2, RefreshCw, RotateCcw, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
 import "mathlive/static.css";
 import "./assistant.css";
-import { ASSISTANT_IMAGE_LIMIT, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantDocumentRef, type AssistantQuestionSearch, type AssistantSelection, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
+import { ASSISTANT_IMAGE_LIMIT, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelMeta, aiServiceReady, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
@@ -16,11 +16,16 @@ import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { parseAssistantDocumentLink, renderAssistantMarkdown } from "./assistantMarkdown";
 import { assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
 import { assistantErrorView } from "./assistantErrors";
-import { useAssistant } from "./useAssistant";
+import { useAssistant, type AssistantConversationActivity } from "./useAssistant";
 import { assistantSuggestions, type AssistantSuggestion, type AssistantSuggestionHints } from "./assistantSuggestions";
 import { assistantDragKind, assistantImageFiles, prepareAssistantImage, type AssistantImageAttachment } from "./assistantImages";
 import { readWorkspaceFileDrag, WORKSPACE_FILE_DRAG_TYPE } from "../workspace/drag";
 import { assistantRunFollower, type AssistantRunFollow } from "./assistantRunFollower";
+import {
+  NEW_ASSISTANT_TAB_TITLE, activeAssistantTab, bindAssistantTabConversation, closeAssistantTab, ensureAssistantTab,
+  loadAssistantTabs, newAssistantTab, openAssistantTab, reconcileAssistantTabs, removeConversationTab, saveAssistantTabs,
+  targetTabForExternalRequest, type AssistantTab, type AssistantTabsState
+} from "./assistantTabs";
 
 export interface AssistantPanelRequest {
   id: number;
@@ -88,18 +93,112 @@ const NO_SKILL_FOLDERS: readonly string[] = [];
 
 export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, suggestionHints }: AssistantPanelProps) {
   const assistant = useAssistant(workspaceRoot, active, settingsRevision);
-  const { conversation, status } = assistant;
+  const { status } = assistant;
+  const [tabsState, setTabsState] = useState<AssistantTabsState>(() => loadAssistantTabs(workspaceRoot));
+  const tabsStateRef = useRef(tabsState);
+  tabsStateRef.current = tabsState;
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, ComposerDraft>>(new Map());
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
+  const tabsScrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
   const handledFocusRequest = useRef(0);
-  const running = conversation?.running ?? false;
+  const wasActiveRef = useRef(active);
+  const followedRun = useRef<ReturnType<typeof assistantRunFollower> | null>(null);
+  const followedIdRef = useRef<string | null>(null);
+
+  const activeTab = activeAssistantTab(tabsState);
+  const conversation = activeTab.conversationId ? assistant.loaded.get(activeTab.conversationId) ?? null : null;
+  const activeActivity = activeTab.conversationId ? assistant.activity.get(activeTab.conversationId) : undefined;
+  const running = Boolean(conversation?.running ?? activeActivity?.running);
+  const loadingConversation = Boolean(activeTab.conversationId && !conversation);
   const turns = useMemo(() => conversation ? assistantTurns(conversation.messages, conversation.running, conversation.approval, conversation.error, skillFolders) : [],
     [conversation, skillFolders]);
   const configured = status?.configured !== false;
   const disabledReason = !assistant.available ? "ChalkLee AI仅在 ChalkLee 桌面窗口中可用" : !workspaceRoot ? "请先打开工作区" : null;
   const organize = useOrganizeRecords(turns, conversation?.messages.length ?? 0, running);
-  const runUndo = useRunUndo(conversation?.id ?? null, conversation?.undoable ?? null, conversation?.redoable ?? null, running, assistant.undoRun, assistant.redoRun);
+  const undoActiveRun = useCallback(() => activeTab.conversationId ? assistant.undoRun(activeTab.conversationId) : Promise.resolve(null), [activeTab.conversationId, assistant.undoRun]);
+  const redoActiveRun = useCallback(() => activeTab.conversationId ? assistant.redoRun(activeTab.conversationId) : Promise.resolve(null), [activeTab.conversationId, assistant.redoRun]);
+  const runUndo = useRunUndo(activeTab.conversationId, conversation?.undoable ?? null, conversation?.redoable ?? null, running, undoActiveRun, redoActiveRun);
+
+  // Switch open tabs when switching workspaces.
+  useEffect(() => {
+    setTabsState(current => current.root === workspaceRoot ? current : loadAssistantTabs(workspaceRoot));
+    setDrafts(new Map());
+    followedRun.current?.stop();
+    followedRun.current = null;
+    followedIdRef.current = null;
+  }, [workspaceRoot]);
+
+  // Persist open tabs per workspace in local storage.
+  useEffect(() => {
+    if (tabsState.root === workspaceRoot) saveAssistantTabs(tabsState);
+  }, [tabsState, workspaceRoot]);
+
+  // Sync tab titles with history summaries and drop restored tabs deleted on disk.
+  useEffect(() => {
+    if (!workspaceRoot) return;
+    const keepIds = new Set<string>([...assistant.loaded.keys(), ...assistant.activity.keys()]);
+    setTabsState(current => current.root === workspaceRoot
+      ? reconcileAssistantTabs(current, assistant.conversations, keepIds, assistant.listLoaded)
+      : current);
+  }, [workspaceRoot, assistant.conversations, assistant.listLoaded, assistant.loaded, assistant.activity]);
+
+  // Lazy-load the active tab's conversation from disk when needed.
+  useEffect(() => {
+    const id = activeTab.conversationId;
+    if (!id || assistant.loaded.has(id)) return;
+    void assistant.load(id, { silent: !assistant.listLoaded });
+  }, [activeTab.conversationId, assistant.loaded, assistant.listLoaded, assistant.load]);
+
+  // Keep the active tab scrolled into view inside the narrow tab strip.
+  useLayoutEffect(() => {
+    const container = tabsScrollRef.current;
+    if (!container) return;
+    const item = Array.from(container.querySelectorAll<HTMLElement>("[data-assistant-tab]"))
+      .find(element => element.dataset.assistantTab === activeTab.tabId);
+    item?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTab.tabId, tabsState.tabs.length]);
+
+  const isTabBusy = useCallback((tab: AssistantTab) => {
+    if (!tab.conversationId) return false;
+    const state = assistant.activity.get(tab.conversationId);
+    const loaded = assistant.loaded.get(tab.conversationId);
+    return Boolean(state?.running || state?.waiting || loaded?.running || loaded?.approval);
+  }, [assistant.activity, assistant.loaded]);
+
+  const updateDraft = useCallback((tabId: string, updater: (draft: ComposerDraft) => ComposerDraft) => {
+    setDrafts(current => {
+      const previous = current.get(tabId) ?? EMPTY_DRAFT;
+      const next = updater(previous);
+      if (next === previous) return current;
+      const updated = new Map(current);
+      if (!next.text && !next.attachments.files.length && !next.attachments.images.length && !next.excludedDocument && !next.excludedQuestion) {
+        updated.delete(tabId);
+      } else {
+        updated.set(tabId, next);
+      }
+      return updated;
+    });
+  }, []);
+
+  // Reopen a closed conversation waiting for approval when the teacher opens the panel.
+  useEffect(() => {
+    const opening = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!opening) return;
+    const current = activeAssistantTab(tabsStateRef.current);
+    if (current.conversationId && assistant.activity.get(current.conversationId)?.waiting) return;
+    const openIds = new Set(tabsStateRef.current.tabs.flatMap(tab => tab.conversationId ? [tab.conversationId] : []));
+    const waitingIds = [...assistant.activity.entries()].filter(([, state]) => state.waiting).map(([id]) => id);
+    const targetId = waitingIds.find(id => !openIds.has(id)) ?? waitingIds[0];
+    if (!targetId) return;
+    const title = assistant.loaded.get(targetId)?.title ?? assistant.conversations.find(item => item.id === targetId)?.title ?? NEW_ASSISTANT_TAB_TITLE;
+    setTabsState(state => ensureAssistantTab(state, targetId, title));
+    if (!assistant.loaded.has(targetId)) void assistant.load(targetId);
+  }, [active, assistant.activity, assistant.loaded, assistant.conversations, assistant.load]);
 
   useEffect(() => {
     if (!active || !focusRequest || focusRequest === handledFocusRequest.current) return;
@@ -107,6 +206,20 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     composerRef.current?.focus();
   }, [active, focusRequest]);
   useEffect(() => { if (!active) setHistoryOpen(false); }, [active]);
+
+  const sendToTab = useCallback((
+    tab: AssistantTab,
+    text: string,
+    scoped: AssistantUiContext,
+    images: AssistantImage[] = [],
+    follow?: boolean
+  ) => {
+    void assistant.send(tab.conversationId, text, scoped, images, (id, title) => {
+      if (follow) followedIdRef.current = id;
+      setTabsState(current => bindAssistantTabConversation(current, tab.tabId, id, title));
+    });
+    if (follow && tab.conversationId) followedIdRef.current = tab.conversationId;
+  }, [assistant]);
 
   const send = useCallback((text: string, includeContext: { document: boolean; question: boolean }, attachments: ComposerAttachments = NO_ATTACHMENTS) => {
     const library = context.questionLibrary;
@@ -119,8 +232,87 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       selection: context.place !== "library" && context.activeDocument?.kind === "chalklee" && includeContext.document && includeContext.question ? describeSelection?.() ?? null : null,
       questionLibrary: library && includeContext.document ? { ...library, selected: includeContext.question ? library.selected : null } : null
     };
-    void assistant.send(text, scoped, attachments.images);
-  }, [assistant, context, describeSelection]);
+    sendToTab(activeAssistantTab(tabsStateRef.current), text, scoped, attachments.images);
+  }, [context, describeSelection, sendToTab]);
+
+  const openNewTab = useCallback(() => {
+    setTabsState(current => newAssistantTab(current));
+    setHistoryOpen(false);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, []);
+
+  const selectTab = useCallback((tabId: string) => {
+    setTabsState(current => current.activeTabId === tabId ? current : { ...current, activeTabId: tabId });
+    setHistoryOpen(false);
+  }, []);
+
+  const closeTab = useCallback((tabId: string) => {
+    const target = tabsStateRef.current.tabs.find(tab => tab.tabId === tabId);
+    setTabsState(current => closeAssistantTab(current, tabId));
+    setDrafts(current => {
+      if (!current.has(tabId)) return current;
+      const updated = new Map(current);
+      updated.delete(tabId);
+      return updated;
+    });
+    if (target?.conversationId) {
+      const id = target.conversationId;
+      const busy = assistant.activity.get(id);
+      if (!busy?.running && !busy?.waiting && followedIdRef.current !== id) assistant.unload(id);
+    }
+  }, [assistant]);
+
+  const openFromHistory = useCallback((id: string) => {
+    setHistoryOpen(false);
+    const title = assistant.loaded.get(id)?.title ?? assistant.conversations.find(item => item.id === id)?.title ?? NEW_ASSISTANT_TAB_TITLE;
+    const current = activeAssistantTab(tabsStateRef.current);
+    const willReplace = !tabsStateRef.current.tabs.some(tab => tab.conversationId === id) && current && !isTabBusy(current);
+    setTabsState(state => openAssistantTab(state, id, title, isTabBusy));
+    if (willReplace) {
+      setDrafts(map => {
+        if (!map.has(current.tabId)) return map;
+        const updated = new Map(map);
+        updated.delete(current.tabId);
+        return updated;
+      });
+    }
+    if (!assistant.loaded.has(id)) void assistant.load(id);
+  }, [assistant, isTabBusy]);
+
+  const deleteConversation = useCallback((id: string) => {
+    void assistant.remove(id).then(removed => {
+      if (!removed) return;
+      const tab = tabsStateRef.current.tabs.find(item => item.conversationId === id);
+      setTabsState(state => removeConversationTab(state, id));
+      if (tab) {
+        setDrafts(map => {
+          if (!map.has(tab.tabId)) return map;
+          const updated = new Map(map);
+          updated.delete(tab.tabId);
+          return updated;
+        });
+      }
+    });
+  }, [assistant]);
+
+  const onTabsWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
+    const strip = tabsScrollRef.current;
+    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      strip.scrollLeft += event.deltaY;
+    }
+  }, []);
+
+  // History list includes live running/waiting conversations not yet flushed to index.json.
+  const historyConversations = useMemo<AssistantConversationSummary[]>(() => {
+    const merged = new Map<string, AssistantConversationSummary>(assistant.conversations.map(item => [item.id, item]));
+    for (const [id, item] of assistant.loaded) {
+      if (item.messages.length || item.running || item.approval) {
+        merged.set(id, { id, title: item.title, createdAt: item.createdAt, updatedAt: item.updatedAt });
+      }
+    }
+    return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [assistant.conversations, assistant.loaded]);
 
   // Dropped onto the conversation: workspace files and pictures join the message; other files are imported in the tree first.
   const [dropHint, setDropHint] = useState<"add" | "import" | null>(null);
@@ -146,36 +338,67 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
 
   // The request names its own question: the paper's selection may not have reached the context yet.
   const handledRequest = useRef(0);
-  const followedRun = useRef<ReturnType<typeof assistantRunFollower> | null>(null);
-  useEffect(() => { followedRun.current?.update(conversation); }, [conversation]);
+  useEffect(() => {
+    const id = followedIdRef.current;
+    if (!id) return;
+    followedRun.current?.update(assistant.loaded.get(id) ?? null);
+  }, [assistant.loaded]);
   useEffect(() => {
     // Wait for the model status, so an unconfigured app keeps the words instead of failing.
     if (!active || !request || request.id === handledRequest.current || (!status && !disabledReason)) return;
     handledRequest.current = request.id;
+    const nextTabs = targetTabForExternalRequest(
+      tabsStateRef.current,
+      isTabBusy,
+      tab => draftHasContent(draftsRef.current.get(tab.tabId))
+    );
+    if (nextTabs !== tabsStateRef.current) setTabsState(nextTabs);
+    const targetTab = activeAssistantTab(nextTabs);
     // Without a model, or for open-ended drafts, the words and picture wait in the message box.
     if (request.draft || disabledReason || !configured) {
-      composerRef.current?.fill(request.text, { includeContext: Boolean(request.activeDocument || request.question) });
-      if (request.image && !disabledReason) composerRef.current?.attach([], [request.image]);
+      updateDraft(targetTab.tabId, current => ({
+        ...current,
+        text: request.text,
+        ...(request.activeDocument || request.question ? { excludedDocument: undefined, excludedQuestion: undefined } : {})
+      }));
+      if (request.image && !disabledReason) {
+        void prepareAssistantImage(request.image).then(prepared => {
+          updateDraft(targetTab.tabId, current => current.attachments.images.length >= ASSISTANT_IMAGE_LIMIT
+            ? current
+            : { ...current, attachments: { ...current.attachments, images: [...current.attachments.images, prepared] } });
+        }).catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
+      }
+      requestAnimationFrame(() => composerRef.current?.focusEnd(request.text.length));
       request.follow?.onEnded(false);
       return;
     }
     followedRun.current?.stop();
+    followedIdRef.current = null;
     followedRun.current = request.follow ? assistantRunFollower(request.follow) : null;
-    if (!request.activeDocument || !request.question && !request.selection) { void assistant.send(request.text, context); return; }
+    const follow = Boolean(request.follow);
+    if (!request.activeDocument || !request.question && !request.selection) {
+      sendToTab(targetTab, request.text, context, [], follow);
+      return;
+    }
     const document = context.openDocuments.find(item => item.path === request.activeDocument);
     const activeDocument = context.activeDocument?.path === request.activeDocument ? context.activeDocument
       : document ? { ...document, dirty: false } : context.activeDocument;
     const scoped: AssistantUiContext = { ...context, place: "documents", questionLibrary: null, activeDocument, selectedQuestion: request.question ?? null, selection: request.selection ?? null };
-    if (!request.image) { void assistant.send(request.text, scoped); return; }
-    void prepareAssistantImage(request.image).then(image => assistant.send(request.text, scoped, [image]))
+    if (!request.image) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
+    void prepareAssistantImage(request.image).then(image => sendToTab(targetTab, request.text, scoped, [image], follow))
       .catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
-  }, [active, request, status, disabledReason, configured, context, assistant]);
+  }, [active, request, status, disabledReason, configured, context, assistant, isTabBusy, sendToTab, updateDraft]);
 
   const openLink = useCallback((href: string) => {
     const link = parseAssistantDocumentLink(href);
     if (link) onOpenDocument(link.path, link.questionId);
     else if (/^https?:/i.test(href)) window.open(href, "_blank", "noopener");
   }, [onOpenDocument]);
+
+  const activeDraft = drafts.get(activeTab.tabId) ?? EMPTY_DRAFT;
+  const onActiveDraftChange = useCallback((updater: (draft: ComposerDraft) => ComposerDraft) => {
+    updateDraft(activeTab.tabId, updater);
+  }, [activeTab.tabId, updateDraft]);
 
   return (
     <section className="assistant-panel" aria-label="ChalkLee AI" onDragOver={onDragOver} onDrop={onDrop}
@@ -184,22 +407,69 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
         <span>{dropHint === "import" ? "PDF、Word 等文件请先拖到左侧目录导入" : disabledReason ?? (!configured ? "先配置模型才能添加" : "松手添加到对话")}</span>
       </div> : null}
       <header className="question-pane-header assistant-header">
-        <RailSectionIcon section="ai" size={15} />
-        <strong>ChalkLee AI</strong>
-        <span className="assistant-header-title" title={conversation?.title}>{conversation ? conversation.title : ""}</span>
-        <button ref={historyButtonRef} type="button" className={`question-bank-icon-button${historyOpen ? " active" : ""}`} title="历史对话" aria-label="历史对话"
-          aria-haspopup="menu" aria-expanded={historyOpen} disabled={!workspaceRoot} onClick={() => setHistoryOpen(open => !open)}><History size={15} /></button>
-        <button type="button" className="question-bank-icon-button" title="新对话" aria-label="新对话" disabled={!conversation}
-          onClick={() => { void assistant.open(null); setHistoryOpen(false); composerRef.current?.focus(); }}><SquarePen size={15} /></button>
-        {historyOpen ? <AssistantHistory conversations={assistant.conversations} currentId={conversation?.id ?? null} anchor={historyButtonRef}
-          onSelect={id => { setHistoryOpen(false); void assistant.open(id); }}
-          onDelete={id => void assistant.remove(id)}
+        <div ref={tabsScrollRef} className="assistant-tabs" role="tablist" aria-label="对话标签页" onWheel={onTabsWheel}>
+          {tabsState.tabs.map(tab => {
+            const isActive = tab.tabId === activeTab.tabId;
+            const tabLoaded = tab.conversationId ? assistant.loaded.get(tab.conversationId) : null;
+            const tabState = tab.conversationId ? assistant.activity.get(tab.conversationId) : null;
+            const tabRunning = Boolean(tabState?.running || tabLoaded?.running);
+            const tabWaiting = Boolean(tabState?.waiting || tabLoaded?.approval);
+            const displayTitle = tabLoaded?.title || tab.title || NEW_ASSISTANT_TAB_TITLE;
+            const canClose = tabsState.tabs.length > 1 || tab.conversationId !== null;
+            return (
+              <div
+                key={tab.tabId}
+                data-assistant-tab={tab.tabId}
+                className={`assistant-tab ${isActive ? "active" : "secondary"}${canClose ? " closable" : ""}`}
+                onMouseDown={event => { if (event.button === 1 && canClose) event.preventDefault(); }}
+                onAuxClick={event => { if (event.button === 1 && canClose) { event.preventDefault(); closeTab(tab.tabId); } }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className="assistant-tab-target"
+                  title={displayTitle}
+                  onClick={() => selectTab(tab.tabId)}
+                >
+                  <span className={`assistant-tab-icon${tabRunning ? " is-working" : ""}`} aria-hidden="true">
+                    <RailSectionIcon section="ai" size={14} />
+                    {tabWaiting ? <span className="assistant-tab-dot" /> : null}
+                  </span>
+                  <span className="assistant-tab-title">{displayTitle}</span>
+                </button>
+                {canClose ? (
+                  <button
+                    type="button"
+                    className="assistant-tab-close"
+                    title={`关闭 ${displayTitle}`}
+                    aria-label={`关闭 ${displayTitle}`}
+                    onClick={event => { event.stopPropagation(); closeTab(tab.tabId); }}
+                  >
+                    <X size={12} />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <div className="assistant-header-actions">
+          <button type="button" className="question-bank-icon-button" title="新对话" aria-label="新对话" disabled={!workspaceRoot || !activeTab.conversationId}
+            onClick={openNewTab}><Plus size={16} /></button>
+          <button ref={historyButtonRef} type="button" className={`question-bank-icon-button${historyOpen ? " active" : ""}`} title="历史对话" aria-label="历史对话"
+            aria-haspopup="menu" aria-expanded={historyOpen} disabled={!workspaceRoot} onClick={() => setHistoryOpen(open => !open)}><History size={15} /></button>
+        </div>
+        {historyOpen ? <AssistantHistory conversations={historyConversations} currentId={activeTab.conversationId} activity={assistant.activity} anchor={historyButtonRef}
+          onSelect={openFromHistory}
+          onDelete={deleteConversation}
           onClose={() => { setHistoryOpen(false); historyButtonRef.current?.focus(); }} /> : null}
       </header>
 
-      <AssistantMessages turns={turns} running={running} approval={conversation?.approval ?? null} activity={conversation?.activity ?? null} requestedAt={conversation?.requestedAt ?? null}
-        empty={<AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason) || !configured} onPick={text => send(text, { document: true, question: true })} />}
-        onApprove={(id, allow) => assistant.approve(id, allow)} onRetry={assistant.retry} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={openLink}
+      <AssistantMessages scrollKey={activeTab.conversationId ?? activeTab.tabId} loading={loadingConversation} turns={turns} running={running}
+        approval={conversation?.approval ?? null} activity={conversation?.activity ?? null} requestedAt={conversation?.requestedAt ?? null}
+        empty={loadingConversation ? null : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason) || !configured} onPick={text => send(text, { document: true, question: true })} />}
+        onApprove={(id, allow) => assistant.approve(activeTab.conversationId, id, allow)} onRetry={() => assistant.retry(activeTab.conversationId)}
+        onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={openLink}
         organize={organize} runUndo={runUndo} />
 
       <footer className="assistant-footer">
@@ -210,10 +480,10 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
           <span>先配置模型和 API Key，即可开始使用。</span>
           <button type="button" className="assistant-setup-action" onClick={() => onOpenSettings()}>去设置<ChevronRight size={13} aria-hidden="true" /></button>
         </div> : null}
-        <AssistantComposer ref={composerRef} context={context} running={running}
+        <AssistantComposer ref={composerRef} draft={activeDraft} onDraftChange={onActiveDraftChange} context={context} running={running}
           modelPicker={configured && assistant.models?.current ? <AssistantModelPicker services={assistant.models} onSelect={assistant.selectModel}
             onSelectReasoning={assistant.selectReasoning} onManage={() => onOpenSettings()} /> : null}
-          disabledReason={disabledReason ?? (!configured ? "尚未配置模型" : null)} onSend={send} onStop={assistant.stop} onNotice={assistant.showNotice} />
+          disabledReason={disabledReason ?? (!configured ? "尚未配置模型" : null)} onSend={send} onStop={() => assistant.stop(activeTab.conversationId)} onNotice={assistant.showNotice} />
       </footer>
     </section>
   );
@@ -260,17 +530,40 @@ function useOverlayScroll() {
   return { scrollerRef, contentRef, barXRef, barYRef };
 }
 
-/** Follow new output while the reader is at the bottom; scrolling up releases it. */
-function useStickToBottom(scrollerRef: React.RefObject<HTMLDivElement | null>, contentRef: React.RefObject<HTMLDivElement | null>) {
+/** Follow new output while the reader is at the bottom; scrolling up releases it and remembers where each tab sat. */
+function useStickToBottom(
+  scrollerRef: React.RefObject<HTMLDivElement | null>,
+  contentRef: React.RefObject<HTMLDivElement | null>,
+  scrollKey: string,
+  loading: boolean
+) {
   const stuckRef = useRef(true);
   const [stuck, setStuck] = useState(true);
+  const savedRef = useRef<Map<string, { top: number; stuck: boolean }>>(new Map());
+  const keyRef = useRef(scrollKey);
+  keyRef.current = scrollKey;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const update = useCallback((value: boolean) => { stuckRef.current = value; setStuck(value); }, []);
   const toBottom = useCallback((smooth = false) => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
     update(true);
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    savedRef.current.set(keyRef.current, { top: scroller.scrollHeight, stuck: true });
   }, [scrollerRef, update]);
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || loading) return;
+    const saved = savedRef.current.get(scrollKey);
+    if (!saved || saved.stuck) {
+      update(true);
+      scroller.scrollTop = scroller.scrollHeight;
+    } else {
+      update(false);
+      scroller.scrollTop = saved.top;
+    }
+  }, [scrollerRef, scrollKey, loading, update]);
   useEffect(() => {
     const scroller = scrollerRef.current, content = contentRef.current;
     if (!scroller || !content) return;
@@ -278,8 +571,10 @@ function useStickToBottom(scrollerRef: React.RefObject<HTMLDivElement | null>, c
     const observer = new ResizeObserver(follow);
     observer.observe(content);
     const onScroll = () => {
+      if (loadingRef.current) return;
       const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
       if (atBottom !== stuckRef.current) update(atBottom);
+      savedRef.current.set(keyRef.current, { top: scroller.scrollTop, stuck: atBottom });
     };
     const release = (event: WheelEvent) => { if (event.deltaY < 0 && stuckRef.current) update(false); };
     scroller.addEventListener("scroll", onScroll, { passive: true });
@@ -289,16 +584,21 @@ function useStickToBottom(scrollerRef: React.RefObject<HTMLDivElement | null>, c
   return { stuck, toBottom };
 }
 
-function AssistantMessages({ turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo }: {
-  turns: AssistantTurn[]; running: boolean; approval: AssistantApproval | null; activity: string | null; requestedAt: number | null; empty: ReactNode;
+function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo }: {
+  scrollKey: string; loading: boolean; turns: AssistantTurn[]; running: boolean; approval: AssistantApproval | null; activity: string | null; requestedAt: number | null; empty: ReactNode;
   onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null;
 }) {
   const { scrollerRef, contentRef, barXRef, barYRef } = useOverlayScroll();
-  const { stuck, toBottom } = useStickToBottom(scrollerRef, contentRef);
+  const { stuck, toBottom } = useStickToBottom(scrollerRef, contentRef, scrollKey, loading);
   const lastUserId = turns.findLast(turn => turn.user)?.user?.id;
-  // A new question from the user always brings the view back to the bottom.
-  useLayoutEffect(() => { if (lastUserId) toBottom(); }, [lastUserId, toBottom]);
+  const previousUserRef = useRef<{ key: string; userId: string | undefined }>({ key: scrollKey, userId: lastUserId });
+  // A new question from the user in the same tab brings the view back to the bottom; switching tabs keeps where it was scrolled.
+  useLayoutEffect(() => {
+    const previous = previousUserRef.current;
+    previousUserRef.current = { key: scrollKey, userId: lastUserId };
+    if (previous.key === scrollKey && lastUserId && lastUserId !== previous.userId) toBottom();
+  }, [scrollKey, lastUserId, toBottom]);
   return (
     <div className="sidebar-overlay-scroll-shell assistant-messages-shell">
       <div ref={scrollerRef} className="sidebar-overlay-scroll-area assistant-messages" role="log" aria-live="polite" aria-busy={running}>
@@ -404,18 +704,35 @@ function useRunUndo(
   undoRun: () => Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> } | null>,
   redoRun: () => Promise<{ restored: string[]; skipped: Array<{ path: string; reason: string }> } | null>
 ): RunUndo | null {
-  const [result, setResult] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setResult(null); }, [conversationId]);
-  useEffect(() => { if (running) setResult(null); }, [running]);
+  const [results, setResults] = useState<ReadonlyMap<string, string>>(new Map());
+  const [busyId, setBusyId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!conversationId || !running) return;
+    setResults(current => {
+      if (!current.has(conversationId)) return current;
+      const updated = new Map(current);
+      updated.delete(conversationId);
+      return updated;
+    });
+  }, [conversationId, running]);
   const undo = useCallback(() => {
-    setBusy(true);
-    void undoRun().then(done => { if (done) setResult(runUndoSummary(done, "undo")); }).finally(() => setBusy(false));
-  }, [undoRun]);
+    if (!conversationId) return;
+    const targetId = conversationId;
+    setBusyId(targetId);
+    void undoRun().then(done => {
+      if (done) setResults(current => new Map(current).set(targetId, runUndoSummary(done, "undo")));
+    }).finally(() => setBusyId(current => current === targetId ? null : current));
+  }, [conversationId, undoRun]);
   const redo = useCallback(() => {
-    setBusy(true);
-    void redoRun().then(done => { if (done) setResult(runUndoSummary(done, "redo")); }).finally(() => setBusy(false));
-  }, [redoRun]);
+    if (!conversationId) return;
+    const targetId = conversationId;
+    setBusyId(targetId);
+    void redoRun().then(done => {
+      if (done) setResults(current => new Map(current).set(targetId, runUndoSummary(done, "redo")));
+    }).finally(() => setBusyId(current => current === targetId ? null : current));
+  }, [conversationId, redoRun]);
+  const result = conversationId ? results.get(conversationId) ?? null : null;
+  const busy = Boolean(conversationId && busyId === conversationId);
   return useMemo(() => undoable?.length || redoable?.length || result
     ? { documents: undoable ?? [], redoDocuments: redoable ?? [], result, busy, undo, redo }
     : null, [undoable, redoable, result, busy, undo, redo]);
@@ -694,8 +1011,9 @@ function ApprovalCard({ approval, onDecide }: { approval: AssistantApproval; onD
 
 /* ---------- history ---------- */
 
-function AssistantHistory({ conversations, currentId, anchor, onSelect, onDelete, onClose }: {
+function AssistantHistory({ conversations, currentId, activity, anchor, onSelect, onDelete, onClose }: {
   conversations: Array<{ id: string; title: string; updatedAt: number }>; currentId: string | null;
+  activity: ReadonlyMap<string, AssistantConversationActivity>;
   anchor: React.RefObject<HTMLButtonElement | null>; onSelect(id: string): void; onDelete(id: string): void; onClose(): void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -721,13 +1039,26 @@ function AssistantHistory({ conversations, currentId, anchor, onSelect, onDelete
       {conversations.length ? historyGroups(conversations).map(group => (
         <div key={group.label} className="assistant-history-group" role="group" aria-label={group.label}>
           <div className="assistant-history-label" aria-hidden="true">{group.label}</div>
-          {group.items.map(item => (
-            <div key={item.id} className={`assistant-history-row${item.id === currentId ? " current" : ""}`}>
-              <button type="button" role="menuitem" data-history-item className="assistant-history-item"
-                aria-current={item.id === currentId ? "true" : undefined} onClick={() => onSelect(item.id)}>{item.title || "新对话"}</button>
-              <button type="button" className="question-bank-icon-button assistant-history-delete" title="删除对话" aria-label={`删除对话“${item.title}”`} onClick={() => onDelete(item.id)}><Trash2 size={14} /></button>
-            </div>
-          ))}
+          {group.items.map(item => {
+            const state = activity.get(item.id);
+            const itemRunning = Boolean(state?.running);
+            const itemWaiting = Boolean(state?.waiting);
+            return (
+              <div key={item.id} className={`assistant-history-row${item.id === currentId ? " current" : ""}`}>
+                <button type="button" role="menuitem" data-history-item className="assistant-history-item"
+                  aria-current={item.id === currentId ? "true" : undefined} onClick={() => onSelect(item.id)}>
+                  {itemRunning || itemWaiting ? (
+                    <span className={`assistant-history-status${itemRunning ? " is-working" : ""}`} aria-label={itemWaiting ? "等待确认" : "正在处理"}>
+                      {itemRunning ? <RailSectionIcon section="ai" size={13} /> : null}
+                      {itemWaiting ? <span className="assistant-tab-dot" /> : null}
+                    </span>
+                  ) : null}
+                  <span className="assistant-history-title">{item.title || NEW_ASSISTANT_TAB_TITLE}</span>
+                </button>
+                <button type="button" className="question-bank-icon-button assistant-history-delete" title="删除对话" aria-label={`删除对话“${item.title}”`} onClick={() => onDelete(item.id)}><Trash2 size={14} /></button>
+              </div>
+            );
+          })}
         </div>
       )) : <p className="assistant-history-empty">还没有历史对话</p>}
     </div>
@@ -736,9 +1067,19 @@ function AssistantHistory({ conversations, currentId, anchor, onSelect, onDelete
 
 /* ---------- composer ---------- */
 
-interface ComposerHandle { focus(): void; fill(text: string, options?: { includeContext?: boolean }): void; attach(files: AssistantDocumentRef[], images: File[]): void }
+interface ComposerHandle { focus(): void; focusEnd(position: number): void; attach(files: AssistantDocumentRef[], images: File[]): void }
 interface ComposerAttachments { files: AssistantDocumentRef[]; images: AssistantImageAttachment[] }
+interface ComposerDraft {
+  text: string;
+  attachments: ComposerAttachments;
+  /** Document path or library marker the teacher removed on this tab; switching to another document includes it again. */
+  excludedDocument?: string;
+  /** Question or selection marker the teacher removed on this tab; selecting another question includes it again. */
+  excludedQuestion?: string;
+}
 const NO_ATTACHMENTS: ComposerAttachments = { files: [], images: [] };
+const EMPTY_DRAFT: ComposerDraft = { text: "", attachments: NO_ATTACHMENTS };
+const draftHasContent = (draft: ComposerDraft | undefined) => Boolean(draft && (draft.text.trim() || draft.attachments.files.length || draft.attachments.images.length));
 
 /** The message box's height as the teacher dragged it; typing still grows it past this. */
 const COMPOSER_HEIGHT_KEY = "chalklee.assistant-composer-height";
@@ -803,14 +1144,13 @@ function AssistantModelPicker({ services, onSelect, onSelectReasoning, onManage 
 }
 
 const AssistantComposer = memo(forwardRef<ComposerHandle, {
+  draft: ComposerDraft; onDraftChange(updater: (draft: ComposerDraft) => ComposerDraft): void;
   context: AssistantUiContext; running: boolean; modelPicker: ReactNode; disabledReason: string | null;
   onSend(text: string, include: { document: boolean; question: boolean }, attachments: ComposerAttachments): void; onStop(): void; onNotice(text: string): void;
-}>(function AssistantComposer({ context, running, modelPicker, disabledReason, onSend, onStop, onNotice }, ref) {
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<ComposerAttachments>(NO_ATTACHMENTS);
+}>(function AssistantComposer({ draft, onDraftChange, context, running, modelPicker, disabledReason, onSend, onStop, onNotice }, ref) {
+  const { text, attachments } = draft;
   const imageCountRef = useRef(0);
   imageCountRef.current = attachments.images.length;
-  const [include, setInclude] = useState({ document: true, question: true });
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composingRef = useRef(false);
   const [height, setHeight] = useState<number | null>(loadComposerHeight);
@@ -818,29 +1158,45 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
   const documentPath = library ? "\u0000library" : context.activeDocument?.path;
   const pointed = context.pointedAt?.kind === "box" ? `box\u0000${context.pointedAt.id}` : context.pointedAt?.kind;
   const questionId = library ? library.selected && `${library.selected.path}\u0000${library.selected.questionId}` : context.selectedQuestion?.id ?? pointed;
-  // A newly opened document or selected question is attached again by default.
-  useEffect(() => setInclude(current => ({ ...current, document: true })), [documentPath]);
-  useEffect(() => setInclude(current => ({ ...current, question: true })), [questionId]);
+  const include = {
+    document: !documentPath || draft.excludedDocument !== documentPath,
+    question: !questionId || draft.excludedQuestion !== questionId
+  };
   const activePath = context.activeDocument?.path;
   const attach = useCallback((dropped: AssistantDocumentRef[], images: File[]) => {
     // The open document already has its own chip: dropping it again just attaches that chip.
-    if (dropped.some(file => file.path === activePath)) setInclude(current => ({ ...current, document: true }));
+    if (dropped.some(file => file.path === activePath)) {
+      onDraftChange(current => current.excludedDocument ? { ...current, excludedDocument: undefined } : current);
+    }
     const files = dropped.filter(file => file.path !== activePath);
-    if (files.length) setAttachments(current => ({ ...current, files: [...current.files, ...files.filter(file => !current.files.some(item => item.path === file.path))] }));
+    if (files.length) {
+      onDraftChange(current => ({
+        ...current,
+        attachments: {
+          ...current.attachments,
+          files: [...current.attachments.files, ...files.filter(file => !current.attachments.files.some(item => item.path === file.path))]
+        }
+      }));
+    }
     const room = ASSISTANT_IMAGE_LIMIT - imageCountRef.current;
     if (images.length > room) onNotice(`每条消息最多附带 ${ASSISTANT_IMAGE_LIMIT} 张图片。`);
     for (const image of images.slice(0, Math.max(0, room))) {
-      void prepareAssistantImage(image).then(prepared => setAttachments(current => current.images.length >= ASSISTANT_IMAGE_LIMIT ? current : { ...current, images: [...current.images, prepared] }))
+      void prepareAssistantImage(image).then(prepared => onDraftChange(current => current.attachments.images.length >= ASSISTANT_IMAGE_LIMIT
+        ? current
+        : { ...current, attachments: { ...current.attachments, images: [...current.attachments.images, prepared] } }))
         .catch(error => onNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
     }
     inputRef.current?.focus();
-  }, [onNotice, activePath]);
-  useImperativeHandle(ref, () => ({ focus: () => inputRef.current?.focus(), fill: (value, options) => {
-    setText(value);
-    if (options?.includeContext) setInclude({ document: true, question: true });
-    // The caret goes after the words, ready for the teacher to go on typing.
-    requestAnimationFrame(() => { const input = inputRef.current; input?.focus(); input?.setSelectionRange(value.length, value.length); });
-  }, attach }), [attach]);
+  }, [onDraftChange, onNotice, activePath]);
+  useImperativeHandle(ref, () => ({
+    focus: () => inputRef.current?.focus(),
+    focusEnd: position => {
+      const input = inputRef.current;
+      input?.focus();
+      input?.setSelectionRange(position, position);
+    },
+    attach
+  }), [attach]);
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const images = assistantImageFiles(event.clipboardData);
     if (!images.length) return;
@@ -890,8 +1246,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
   const submit = () => {
     if (!canSend) return;
     onSend(text.trim(), include, attachments);
-    setText("");
-    setAttachments(NO_ATTACHMENTS);
+    onDraftChange(current => ({ ...current, text: "", attachments: NO_ATTACHMENTS }));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -899,6 +1254,8 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
     submit();
   };
   const documentChip = context.activeDocument && include.document;
+  const excludeDocument = () => { if (documentPath) onDraftChange(current => ({ ...current, excludedDocument: documentPath })); };
+  const excludeQuestion = () => { if (questionId) onDraftChange(current => ({ ...current, excludedQuestion: questionId })); };
   return (
     <div className={`assistant-composer${disabled ? " disabled" : ""}`} onClick={event => { if (event.target === event.currentTarget) inputRef.current?.focus(); }}>
       <div className="assistant-composer-resize" role="separator" aria-orientation="horizontal" aria-label="调整输入框高度" title="拖动调整高度，双击恢复" tabIndex={0}
@@ -911,37 +1268,37 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
       {library && include.document || documentChip || attachments.files.length ? <div className="assistant-context-chips">
         {library && include.document ? <><span className="assistant-context-chip" title={library.conditions.length ? library.conditions.join("；") : "全部题目"}>
           <List size={12} aria-hidden="true" /><span>{`题库 · ${library.conditions.length ? library.conditions.join(" · ") : "全部题目"}${library.total != null ? `（${library.total} 题）` : ""}`}</span>
-          <button type="button" aria-label="不附带题库条件" title="不附带题库条件" onClick={() => setInclude(current => ({ ...current, document: false }))}><X size={11} /></button>
+          <button type="button" aria-label="不附带题库条件" title="不附带题库条件" onClick={excludeDocument}><X size={11} /></button>
         </span>
         {library.selected && include.question ? <span className="assistant-context-chip" title={`《${library.selected.document}》`}>
           <span>{library.selected.number ? `第 ${library.selected.number} 题` : "选中的题目"}</span>
-          <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={() => setInclude(current => ({ ...current, question: false }))}><X size={11} /></button>
+          <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
         {documentChip ? <><span className="assistant-context-chip" title={context.activeDocument!.path}>
           <FileText size={12} aria-hidden="true" /><span>{context.activeDocument!.name.replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "")}</span>
-          <button type="button" aria-label="不附带当前文档" title="不附带当前文档" onClick={() => setInclude(current => ({ ...current, document: false }))}><X size={11} /></button>
+          <button type="button" aria-label="不附带当前文档" title="不附带当前文档" onClick={excludeDocument}><X size={11} /></button>
         </span>
         {context.selectedQuestion && include.question ? <span className="assistant-context-chip">
           <span>{context.selectedQuestion.label ? assistantQuestionLabel(context.selectedQuestion.label) : "选中的题目"}</span>
-          <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={() => setInclude(current => ({ ...current, question: false }))}><X size={11} /></button>
+          <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : !context.selectedQuestion && context.pointedAt && include.question ? <span className="assistant-context-chip">
           <span>{context.pointedAt.kind === "box" ? context.pointedAt.label ? `“${context.pointedAt.label}”盒子` : "选中的盒子" : "选中的内容"}</span>
-          <button type="button" aria-label="不附带选中的内容" title="不附带选中的内容" onClick={() => setInclude(current => ({ ...current, question: false }))}><X size={11} /></button>
+          <button type="button" aria-label="不附带选中的内容" title="不附带选中的内容" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
         {attachments.files.map(file => <span key={file.path} className="assistant-context-chip" title={file.path}>
           <FileText size={12} aria-hidden="true" /><span>{file.name.replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "")}</span>
-          <button type="button" aria-label={`不附带${file.name}`} title="不附带这个文件" onClick={() => setAttachments(current => ({ ...current, files: current.files.filter(item => item.path !== file.path) }))}><X size={11} /></button>
+          <button type="button" aria-label={`不附带${file.name}`} title="不附带这个文件" onClick={() => onDraftChange(current => ({ ...current, attachments: { ...current.attachments, files: current.attachments.files.filter(item => item.path !== file.path) } }))}><X size={11} /></button>
         </span>)}
       </div> : null}
       {attachments.images.length ? <div className="assistant-context-chips">
         {attachments.images.map((image, index) => <span key={image.id} className="assistant-image-chip">
           <img src={image.url} alt={`图片 ${index + 1}`} />
-          <button type="button" aria-label={`移除图片 ${index + 1}`} title="移除图片" onClick={() => setAttachments(current => ({ ...current, images: current.images.filter(item => item.id !== image.id) }))}><X size={11} /></button>
+          <button type="button" aria-label={`移除图片 ${index + 1}`} title="移除图片" onClick={() => onDraftChange(current => ({ ...current, attachments: { ...current.attachments, images: current.attachments.images.filter(item => item.id !== image.id) } }))}><X size={11} /></button>
         </span>)}
       </div> : null}
       <textarea ref={inputRef} rows={1} value={text} disabled={disabled} aria-label="给 ChalkLee AI发消息" onPaste={onPaste}
         placeholder={disabledReason ?? (running ? "补充说明，AI 会在当前步骤后处理" : "让 AI 帮你整理资料、搜题组卷、调整排版…")}
-        onChange={event => setText(event.target.value)} onKeyDown={onKeyDown}
+        onChange={event => { const value = event.target.value; onDraftChange(current => ({ ...current, text: value })); }} onKeyDown={onKeyDown}
         onCompositionStart={() => { composingRef.current = true; }} onCompositionEnd={() => { composingRef.current = false; }} />
       <div className="assistant-composer-bar">
         <div className="assistant-model">{modelPicker}</div>

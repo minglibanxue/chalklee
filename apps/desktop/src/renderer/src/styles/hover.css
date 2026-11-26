@@ -35,6 +35,7 @@
     .tag-preset-row > button,
     .question-basket-body,
     .assistant-history-item,
+    .assistant-tab-target,
     .conversion-task-file
   )) {
     /* Current, pressed and open controls keep their own fill and theme text under the pointer.
@@ -77,9 +78,11 @@
   :root[data-appearance] .question-tag-row:not(.active):hover,
   :root[data-appearance] .tag-preset-row:hover,
   :root[data-appearance] .conversion-task-row:hover,
+  :root[data-appearance] .assistant-tab.secondary:hover,
   :root[data-appearance] .assistant-history-row:is(:hover, :has(> .assistant-history-item:focus-visible)) {
     background: var(--cm-theme-hover-bg);
   }
+  :root[data-appearance] .assistant-tab.secondary:hover { color: var(--cm-theme-hover-fg); }
   :root[data-appearance] .assistant-history-row:is(:hover, :has(> .assistant-history-item:focus-visible)) > .assistant-history-item { color: var(--cm-theme-hover-fg); }
 
   /* Selected, pressed and open controls keep the selected fill (Radix step 5)
@@ -105,6 +108,7 @@
     .chalklee-block-style-select > .app-select-trigger[aria-expanded="true"],
     .assistant-model-select > .app-select-trigger[aria-expanded="true"],
     .assistant-header .question-bank-icon-button.active,
+    .assistant-tab.active,
     .question-library-option[aria-pressed="true"]:not(.is-all),
     .tag-preset-option.selected,
     .outline-entry.question-entry[aria-current="true"]
@@ -160,12 +164,13 @@
   }
 
   /* Applied filter conditions and the assistant's attached documents rest on the selected tint and step up one theme shade. */
-  :root[data-appearance] body :is(.question-filter-chip, .assistant-context-chip > button):hover:not(:disabled) {
+  :root[data-appearance] body :is(.question-filter-chip, .assistant-context-chip > button, .assistant-tab.active .assistant-tab-close):hover:not(:disabled) {
+    color: var(--cm-ui-selected-fg);
     background: var(--cm-theme-step-3);
   }
 
   /* Controls that already rest on the grey fill step up one alpha shade. */
-  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .conversion-task-row button:not(.conversion-task-file)):hover:not(:disabled) {
+  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet):hover:not(:disabled) {
     background: var(--cm-ui-fill-hover);
   }
 

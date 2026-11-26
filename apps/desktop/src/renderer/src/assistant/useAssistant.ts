@@ -4,24 +4,50 @@ import type { AiReasoning, AiServicesView } from "../../../shared/settings/aiPro
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
-/** One conversation at a time follows the main-process events; others stay in the history list. */
+export interface AssistantConversationActivity {
+  running: boolean;
+  waiting: boolean;
+}
+
+/** Tracks all loaded conversations in open tabs plus live running/waiting status across the workspace. */
 export function useAssistant(workspaceRoot: string | null, active: boolean, settingsRevision: number) {
   const api = window.chalkLee.assistant;
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [models, setModels] = useState<AiServicesView | null>(null);
   const [conversations, setConversations] = useState<AssistantConversationSummary[]>([]);
-  const [conversation, setConversation] = useState<AssistantConversation | null>(null);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, AssistantConversation>>(new Map());
+  const [activity, setActivity] = useState<ReadonlyMap<string, AssistantConversationActivity>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
-  const currentId = useRef<string | null>(null);
-  currentId.current = conversation?.id ?? null;
+  const loadingRef = useRef<Set<string>>(new Set());
+  const workspaceRef = useRef(workspaceRoot);
+  workspaceRef.current = workspaceRoot;
 
   const refreshList = useCallback(() => {
-    if (!api || !workspaceRoot) { setConversations([]); return; }
-    void api.list().then(setConversations).catch(() => undefined);
+    if (!api || !workspaceRoot) {
+      setConversations([]);
+      setListLoaded(true);
+      return;
+    }
+    const targetRoot = workspaceRoot;
+    void api.list()
+      .then(items => {
+        if (workspaceRef.current !== targetRoot) return;
+        setConversations(items);
+        setListLoaded(true);
+      })
+      .catch(() => {
+        if (workspaceRef.current === targetRoot) setListLoaded(true);
+      });
   }, [api, workspaceRoot]);
 
   useEffect(() => {
-    setConversation(null); setNotice(null);
+    loadingRef.current.clear();
+    setLoaded(new Map());
+    setActivity(new Map());
+    setConversations([]);
+    setListLoaded(false);
+    setNotice(null);
     refreshList();
   }, [workspaceRoot, refreshList]);
 
@@ -47,97 +73,206 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
   }, []);
 
   useEffect(() => api?.onEvent(event => {
-    if (event.type === "list") { setConversations(event.conversations); return; }
-    if (event.type === "conversation") {
-      if (event.conversation.id === currentId.current) setConversation(event.conversation);
+    if (event.type === "list") {
+      setConversations(event.conversations);
+      setListLoaded(true);
       return;
     }
-    if (event.conversationId !== currentId.current) return;
-    setConversation(current => {
-      if (!current || current.id !== event.conversationId) return current;
+    const id = event.type === "conversation" ? event.conversation.id : event.conversationId;
+    setActivity(current => {
+      const previous = current.get(id) ?? { running: false, waiting: false };
+      const next = event.type === "conversation"
+        ? { running: event.conversation.running, waiting: Boolean(event.conversation.approval) }
+        : event.type === "status"
+          ? { running: event.running, waiting: event.running ? previous.waiting : false }
+          : event.type === "approval"
+            ? { running: previous.running, waiting: Boolean(event.approval) }
+            : previous;
+      if (next.running === previous.running && next.waiting === previous.waiting) return current;
+      const updated = new Map(current);
+      if (next.running || next.waiting) updated.set(id, next);
+      else updated.delete(id);
+      return updated;
+    });
+    if (event.type === "conversation") {
+      setLoaded(current => {
+        if (!current.has(event.conversation.id)) return current;
+        const updated = new Map(current);
+        updated.set(event.conversation.id, event.conversation);
+        return updated;
+      });
+      return;
+    }
+    setLoaded(current => {
+      const target = current.get(event.conversationId);
+      if (!target) return current;
+      let next: AssistantConversation;
       // A new run replaces what the last one's reply could undo or restore.
-      if (event.type === "status") return { ...current, running: event.running, error: event.error, activity: event.activity, requestedAt: event.requestedAt ?? null, undoable: event.running ? null : current.undoable, redoable: event.running ? null : current.redoable };
-      if (event.type === "approval") return { ...current, approval: event.approval };
-      const index = current.messages.findIndex(message => message.id === event.message.id);
-      const messages = index < 0 ? [...current.messages, event.message] : current.messages.map((message, position) => position === index ? event.message : message);
-      return { ...current, messages, updatedAt: Date.now() };
+      if (event.type === "status") {
+        next = {
+          ...target,
+          running: event.running,
+          error: event.error,
+          activity: event.activity,
+          requestedAt: event.requestedAt ?? null,
+          undoable: event.running ? null : target.undoable,
+          redoable: event.running ? null : target.redoable
+        };
+      } else if (event.type === "approval") {
+        next = { ...target, approval: event.approval };
+      } else {
+        const index = target.messages.findIndex(message => message.id === event.message.id);
+        const messages = index < 0
+          ? [...target.messages, event.message]
+          : target.messages.map((message, position) => position === index ? event.message : message);
+        next = { ...target, messages, updatedAt: Date.now() };
+      }
+      const updated = new Map(current);
+      updated.set(event.conversationId, next);
+      return updated;
     });
   }), [api]);
 
-  const send = useCallback(async (text: string, context: AssistantUiContext, images: AssistantImage[] = []) => {
-    if (!api) return;
+  const send = useCallback(async (
+    conversationId: string | null,
+    text: string,
+    context: AssistantUiContext,
+    images: AssistantImage[] = [],
+    onAssigned?: (id: string, title: string) => void
+  ) => {
+    if (!api) return null;
     setNotice(null);
-    let id = currentId.current;
-    const create = !id;
-    if (!id) {
-      id = crypto.randomUUID();
+    const create = !conversationId;
+    const id = conversationId ?? crypto.randomUUID();
+    const title = (text || "请看图片。").split("\n")[0].slice(0, 28);
+    if (create) {
       const now = Date.now();
-      const fresh: AssistantConversation = { id, title: (text || "请看图片。").split("\n")[0].slice(0, 28), createdAt: now, updatedAt: now, messages: [], running: true, approval: null, error: null, activity: null };
-      currentId.current = id;
-      setConversation(fresh);
-    } else setConversation(current => current && { ...current, running: true, error: null, activity: null, undoable: null, redoable: null, requestedAt: null });
-    try { await api.send({ conversationId: id, create, text, context, ...(images.length ? { images: images.map(({ data, mimeType }) => ({ data, mimeType })) } : {}) }); }
-    catch (error) {
+      const fresh: AssistantConversation = { id, title, createdAt: now, updatedAt: now, messages: [], running: true, approval: null, error: null, activity: null };
+      onAssigned?.(id, title);
+      setLoaded(current => new Map(current).set(id, fresh));
+    } else {
+      setLoaded(current => {
+        const existing = current.get(id);
+        if (!existing) return current;
+        return new Map(current).set(id, { ...existing, running: true, error: null, activity: null, undoable: null, redoable: null, requestedAt: null });
+      });
+    }
+    setActivity(current => {
+      const previous = current.get(id);
+      if (previous?.running) return current;
+      return new Map(current).set(id, { running: true, waiting: previous?.waiting ?? false });
+    });
+    try {
+      await api.send({ conversationId: id, create, text, context, ...(images.length ? { images: images.map(({ data, mimeType }) => ({ data, mimeType })) } : {}) });
+      return id;
+    } catch (error) {
       setNotice(errorMessage(error));
-      setConversation(current => current && current.id === id ? { ...current, running: false } : current);
+      setLoaded(current => {
+        const existing = current.get(id);
+        if (!existing) return current;
+        return new Map(current).set(id, { ...existing, running: false });
+      });
+      setActivity(current => {
+        const previous = current.get(id);
+        if (!previous) return current;
+        const updated = new Map(current);
+        if (previous.waiting) updated.set(id, { running: false, waiting: true });
+        else updated.delete(id);
+        return updated;
+      });
+      return null;
     }
   }, [api]);
 
-  const open = useCallback(async (id: string | null) => {
-    setNotice(null);
-    if (!api || !id) { currentId.current = null; setConversation(null); return; }
+  const load = useCallback(async (id: string, options?: { silent?: boolean }) => {
+    if (!api || loadingRef.current.has(id)) return null;
+    const targetRoot = workspaceRef.current;
+    loadingRef.current.add(id);
     try {
-      const loaded = await api.open(id);
-      currentId.current = loaded.id;
-      setConversation(loaded);
-    } catch (error) { setNotice(errorMessage(error)); }
+      const conversation = await api.open(id);
+      if (workspaceRef.current !== targetRoot) return null;
+      setLoaded(current => new Map(current).set(conversation.id, conversation));
+      setActivity(current => {
+        const updated = new Map(current);
+        if (conversation.running || conversation.approval) updated.set(conversation.id, { running: conversation.running, waiting: Boolean(conversation.approval) });
+        else updated.delete(conversation.id);
+        return updated;
+      });
+      return conversation;
+    } catch (error) {
+      if (!options?.silent) setNotice(errorMessage(error));
+      return null;
+    } finally {
+      loadingRef.current.delete(id);
+    }
   }, [api]);
 
+  const unload = useCallback((id: string) => {
+    setLoaded(current => {
+      if (!current.has(id)) return current;
+      const updated = new Map(current);
+      updated.delete(id);
+      return updated;
+    });
+  }, []);
+
   const remove = useCallback(async (id: string) => {
-    if (!api) return;
+    if (!api) return false;
     try {
       await api.remove(id);
-      if (currentId.current === id) { currentId.current = null; setConversation(null); }
-    } catch (error) { setNotice(errorMessage(error)); }
+      setLoaded(current => {
+        if (!current.has(id)) return current;
+        const updated = new Map(current);
+        updated.delete(id);
+        return updated;
+      });
+      setActivity(current => {
+        if (!current.has(id)) return current;
+        const updated = new Map(current);
+        updated.delete(id);
+        return updated;
+      });
+      return true;
+    } catch (error) {
+      setNotice(errorMessage(error));
+      return false;
+    }
   }, [api]);
 
   /** Puts back what the latest run changed; the conversation event that follows updates the action. */
-  const undoRun = useCallback(async () => {
-    const id = currentId.current;
-    if (!api || !id) return null;
+  const undoRun = useCallback(async (id: string) => {
+    if (!api) return null;
     try { return await api.undoRun(id); }
     catch (error) { setNotice(errorMessage(error)); return null; }
   }, [api]);
 
   /** Restores what was just put back from the latest reply. */
-  const redoRun = useCallback(async () => {
-    const id = currentId.current;
-    if (!api || !id) return null;
+  const redoRun = useCallback(async (id: string) => {
+    if (!api) return null;
     try { return await api.redoRun(id); }
     catch (error) { setNotice(errorMessage(error)); return null; }
   }, [api]);
 
-  const act = useCallback((action: (id: string) => Promise<void> | undefined) => {
-    const id = currentId.current;
+  const act = useCallback((id: string | null, action: (conversationId: string) => Promise<void> | undefined) => {
     if (!id) return;
     void Promise.resolve(action(id)).catch(error => setNotice(errorMessage(error)));
   }, []);
 
   return {
     available: Boolean(api),
-    status, models, conversations, conversation, notice,
-    send, open, remove, selectModel, selectReasoning, undoRun, redoRun,
+    status, models, conversations, listLoaded, loaded, activity, notice,
+    send, load, unload, remove, selectModel, selectReasoning, undoRun, redoRun,
     clearNotice: () => setNotice(null),
     showNotice: setNotice,
-    stop: () => act(id => api?.abort(id)),
-    retry: () => act(id => api?.retry(id)),
-    approve: (approvalId: string, allow: boolean) => act(id => api?.approve(id, approvalId, allow))
+    stop: (id: string | null) => act(id, conversationId => api?.abort(conversationId)),
+    retry: (id: string | null) => act(id, conversationId => api?.retry(conversationId)),
+    approve: (id: string | null, approvalId: string, allow: boolean) => act(id, conversationId => api?.approve(conversationId, approvalId, allow))
   };
 }
 
 /** Whether any conversation is still working or waiting for a confirmation, for the rail while the panel is out of sight. */
 export function useAssistantActivity(workspaceRoot: string | null) {
-  const [states, setStates] = useState<ReadonlyMap<string, { running: boolean; waiting: boolean }>>(new Map());
+  const [states, setStates] = useState<ReadonlyMap<string, AssistantConversationActivity>>(new Map());
   useEffect(() => setStates(new Map()), [workspaceRoot]);
   useEffect(() => window.chalkLee.assistant?.onEvent(event => {
     const change = event.type === "status" ? { id: event.conversationId, running: event.running, waiting: event.running ? undefined : false }

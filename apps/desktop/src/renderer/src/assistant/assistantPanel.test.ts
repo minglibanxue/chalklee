@@ -156,3 +156,161 @@ describe("assistant history", async () => {
       .toBe("已恢复对《讲义》的修改；《练习》之后又有修改，没有恢复");
   });
 });
+
+describe("assistant tabs", async () => {
+  const {
+    MAX_SAVED_ASSISTANT_TABS,
+    activeAssistantTab,
+    bindAssistantTabConversation,
+    closeAssistantTab,
+    createInitialAssistantTabs,
+    ensureAssistantTab,
+    loadAssistantTabs,
+    newAssistantTab,
+    openAssistantTab,
+    reconcileAssistantTabs,
+    removeConversationTab,
+    saveAssistantTabs,
+    targetTabForExternalRequest
+  } = await import("./assistantTabs");
+
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const seq = () => { let i = 0; return () => `tab_${++i}`; };
+
+  it("opens a new empty tab once and switches back to it instead of duplicating", () => {
+    const id = seq();
+    let state = createInitialAssistantTabs("/ws", id);
+    state = bindAssistantTabConversation(state, state.activeTabId, uuid(1), "第三单元练习");
+    state = newAssistantTab(state, id);
+    expect(state.tabs).toHaveLength(2);
+    expect(activeAssistantTab(state).conversationId).toBeNull();
+    // Switch back to the first tab and click New again: reuses the existing empty tab.
+    state = { ...state, activeTabId: state.tabs[0].tabId };
+    const next = newAssistantTab(state, id);
+    expect(next.tabs).toHaveLength(2);
+    expect(activeAssistantTab(next).tabId).toBe(state.tabs[1].tabId);
+  });
+
+  it("opens history items in place when idle, in a new tab when busy, and focuses already-open tabs", () => {
+    const id = seq();
+    let state = createInitialAssistantTabs("/ws", id);
+    state = openAssistantTab(state, uuid(1), "整理目录", () => false, id);
+    expect(state.tabs).toHaveLength(1);
+    expect(activeAssistantTab(state)).toMatchObject({ conversationId: uuid(1), title: "整理目录" });
+
+    // Busy current tab: opening another conversation spawns a second tab without replacing it.
+    state = openAssistantTab(state, uuid(2), "补答案解析", tab => tab.conversationId === uuid(1), id);
+    expect(state.tabs.map(tab => tab.conversationId)).toEqual([uuid(1), uuid(2)]);
+    expect(activeAssistantTab(state).conversationId).toBe(uuid(2));
+
+    // Re-selecting an already-open conversation switches to it instead of duplicating.
+    state = openAssistantTab(state, uuid(1), "整理目录（更新）", () => true, id);
+    expect(state.tabs).toHaveLength(2);
+    expect(activeAssistantTab(state)).toMatchObject({ conversationId: uuid(1), title: "整理目录（更新）" });
+
+    // Idle current tab: opening a third conversation replaces it in place.
+    state = openAssistantTab(state, uuid(3), "出相似题", () => false, id);
+    expect(state.tabs.map(tab => tab.conversationId)).toEqual([uuid(3), uuid(2)]);
+    expect(activeAssistantTab(state).conversationId).toBe(uuid(3));
+  });
+
+  it("closes tabs cleanly and returns to the greeting tab when the last tab closes", () => {
+    const id = seq();
+    let state = createInitialAssistantTabs("/ws", id);
+    state = openAssistantTab(state, uuid(1), "对话 1", () => false, id);
+    state = openAssistantTab(state, uuid(2), "对话 2", () => true, id);
+    state = openAssistantTab(state, uuid(3), "对话 3", () => true, id);
+    // Focus middle tab and close it: focus moves to its right neighbour.
+    state = { ...state, activeTabId: state.tabs[1].tabId };
+    state = closeAssistantTab(state, state.tabs[1].tabId, id);
+    expect(state.tabs.map(tab => tab.conversationId)).toEqual([uuid(1), uuid(3)]);
+    expect(activeAssistantTab(state).conversationId).toBe(uuid(3));
+
+    // Deleting a conversation removes its tab; closing the final tab leaves an empty greeting tab.
+    state = removeConversationTab(state, uuid(3), id);
+    expect(state.tabs.map(tab => tab.conversationId)).toEqual([uuid(1)]);
+    state = closeAssistantTab(state, state.tabs[0].tabId, id);
+    expect(state.tabs).toHaveLength(1);
+    expect(activeAssistantTab(state)).toMatchObject({ conversationId: null, title: "新对话" });
+  });
+
+  it("routes external requests to the current tab when idle and to a new tab when busy", () => {
+    const id = seq();
+    let state = createInitialAssistantTabs("/ws", id);
+    state = openAssistantTab(state, uuid(1), "长任务", () => false, id);
+
+    // Idle: stays on current tab.
+    expect(targetTabForExternalRequest(state, () => false, () => false, id)).toBe(state);
+
+    // Busy: opens a new empty tab.
+    const busyNext = targetTabForExternalRequest(state, tab => tab.conversationId === uuid(1), () => false, id);
+    expect(busyNext.tabs).toHaveLength(2);
+    expect(activeAssistantTab(busyNext).conversationId).toBeNull();
+
+    // Busy with an existing empty tab that already has a draft: creates another fresh tab instead of overwriting the draft.
+    const withDraft = targetTabForExternalRequest(
+      { ...busyNext, activeTabId: busyNext.tabs[0].tabId },
+      tab => tab.conversationId === uuid(1),
+      tab => tab.tabId === busyNext.tabs[1].tabId,
+      id
+    );
+    expect(withDraft.tabs).toHaveLength(3);
+    expect(activeAssistantTab(withDraft).tabId).toBe(withDraft.tabs[2].tabId);
+  });
+
+  it("reopens a closed conversation waiting for approval and reconciles titles and deletions", () => {
+    const id = seq();
+    let state = createInitialAssistantTabs("/ws", id);
+    // Replaces sole untouched empty tab.
+    state = ensureAssistantTab(state, uuid(9), "批量整理目录", id);
+    expect(state.tabs).toHaveLength(1);
+    expect(activeAssistantTab(state)).toMatchObject({ conversationId: uuid(9), title: "批量整理目录" });
+
+    // Reconciles titles and prunes conversations missing from history unless still live.
+    state = openAssistantTab(state, uuid(10), "已删除", () => true, id);
+    state = openAssistantTab(state, uuid(11), "刚发送", () => true, id);
+    state = reconcileAssistantTabs(
+      state,
+      [{ id: uuid(9), title: "整理高一试卷", createdAt: 1, updatedAt: 2 }],
+      new Set([uuid(11)]),
+      true,
+      id
+    );
+    expect(state.tabs.map(tab => [tab.conversationId, tab.title])).toEqual([
+      [uuid(9), "整理高一试卷"],
+      [uuid(11), "刚发送"]
+    ]);
+  });
+
+  it("persists up to 10 most recent tabs per workspace and keeps the active tab on reload", () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key)
+    });
+    try {
+      const id = seq();
+      let state = createInitialAssistantTabs("/ws", id);
+      for (let i = 1; i <= MAX_SAVED_ASSISTANT_TABS + 2; i++) {
+        state = openAssistantTab(state, uuid(i), `对话 ${i}`, tab => Boolean(tab.conversationId), id);
+      }
+      // Make the very first tab active so saving must keep it within the 10-tab cap.
+      state = { ...state, activeTabId: state.tabs[0].tabId };
+      saveAssistantTabs(state);
+
+      const restored = loadAssistantTabs("/ws", id);
+      expect(restored.tabs).toHaveLength(MAX_SAVED_ASSISTANT_TABS);
+      expect(activeAssistantTab(restored).conversationId).toBe(uuid(1));
+      expect(restored.tabs.map(tab => tab.conversationId)).toContain(uuid(MAX_SAVED_ASSISTANT_TABS + 2));
+
+      // Saving when an empty tab is active restores the empty tab as active too.
+      const withEmpty = newAssistantTab(restored, id);
+      saveAssistantTabs(withEmpty);
+      const restoredEmpty = loadAssistantTabs("/ws", id);
+      expect(activeAssistantTab(restoredEmpty).conversationId).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
