@@ -38,7 +38,9 @@ describe("assistant turns", () => {
   });
 
   it("labels searches with their filters", () => {
-    expect(assistantStepLabel("question_search", { query: "二次函数", grade: 9, difficulty: "hard" })).toBe("搜索题库“二次函数”（9 年级、较难）");
+    expect(assistantStepLabel("question_search", { query: "二次函数", grade: 9, difficulty: "hard", solution: "missing-answer" })).toBe("搜索题库“二次函数”（9 年级、较难、缺答案）");
+    expect(assistantStepLabel("question_fill_answers", { path: "期中.chalklee", part: "analysis" })).toBe("给《期中》补解析");
+    expect(assistantStepLabel("question_fill_answers", { questions: [{}, {}], part: "both" })).toBe("给 2 道题补答案与解析");
     expect(assistantStepLabel("question_basket", { action: "add", questions: [{}, {}, {}] })).toBe("将 3 道题加入选题篮");
   });
 
@@ -234,24 +236,34 @@ describe("assistant tabs", async () => {
     expect(activeAssistantTab(state)).toMatchObject({ conversationId: null, title: "新对话" });
   });
 
-  it("routes external requests to the current tab when idle and to a new tab when busy", () => {
+  it("routes external requests into a fresh conversation without disturbing existing conversations or drafts", () => {
     const id = seq();
     let state = createInitialAssistantTabs("/ws", id);
+
+    // Active tab is an untouched empty "新对话": reuses it in place.
+    expect(targetTabForExternalRequest(state, () => false, id)).toBe(state);
+
+    // Active empty tab already has a draft: opens a fresh tab instead of overwriting the draft.
+    const fromEmptyWithDraft = targetTabForExternalRequest(state, tab => tab.tabId === state.activeTabId, id);
+    expect(fromEmptyWithDraft.tabs).toHaveLength(2);
+    expect(activeAssistantTab(fromEmptyWithDraft).tabId).toBe(fromEmptyWithDraft.tabs[1].tabId);
+
+    // Existing conversation (even when idle): opens a new empty tab rather than appending to it.
     state = openAssistantTab(state, uuid(1), "长任务", () => false, id);
+    const fromExisting = targetTabForExternalRequest(state, () => false, id);
+    expect(fromExisting.tabs).toHaveLength(2);
+    expect(activeAssistantTab(fromExisting).conversationId).toBeNull();
 
-    // Idle: stays on current tab.
-    expect(targetTabForExternalRequest(state, () => false, () => false, id)).toBe(state);
+    // Switching back to the existing conversation while an untouched empty tab exists: reuses that empty tab.
+    const backToExisting = { ...fromExisting, activeTabId: fromExisting.tabs[0].tabId };
+    const reusedEmpty = targetTabForExternalRequest(backToExisting, () => false, id);
+    expect(reusedEmpty.tabs).toHaveLength(2);
+    expect(activeAssistantTab(reusedEmpty).tabId).toBe(fromExisting.tabs[1].tabId);
 
-    // Busy: opens a new empty tab.
-    const busyNext = targetTabForExternalRequest(state, tab => tab.conversationId === uuid(1), () => false, id);
-    expect(busyNext.tabs).toHaveLength(2);
-    expect(activeAssistantTab(busyNext).conversationId).toBeNull();
-
-    // Busy with an existing empty tab that already has a draft: creates another fresh tab instead of overwriting the draft.
+    // Existing empty tab has a draft: creates another fresh tab instead of overwriting the draft.
     const withDraft = targetTabForExternalRequest(
-      { ...busyNext, activeTabId: busyNext.tabs[0].tabId },
-      tab => tab.conversationId === uuid(1),
-      tab => tab.tabId === busyNext.tabs[1].tabId,
+      backToExisting,
+      tab => tab.tabId === fromExisting.tabs[1].tabId,
       id
     );
     expect(withDraft.tabs).toHaveLength(3);

@@ -35,6 +35,26 @@ export const QUESTION_BANK_TYPE_LABELS = Object.fromEntries(QUESTION_BANK_TYPES.
 export type QuestionDifficulty = "easy" | "medium" | "hard";
 export const QUESTION_DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = { easy: "容易", medium: "中等", hard: "较难" };
 
+export type QuestionSolutionFilter = "complete" | "missing-answer" | "missing-analysis" | "ai";
+export const QUESTION_SOLUTION_FILTERS: ReadonlyArray<{ value: QuestionSolutionFilter; label: string }> = [
+  { value: "complete", label: "齐全" },
+  { value: "missing-answer", label: "缺答案" },
+  { value: "missing-analysis", label: "缺解析" },
+  { value: "ai", label: "AI 写的" }
+];
+export const QUESTION_SOLUTION_LABELS = Object.fromEntries(QUESTION_SOLUTION_FILTERS.map(item => [item.value, item.label])) as Record<QuestionSolutionFilter, string>;
+
+export interface QuestionSolutionState {
+  /** Missing an answer under the same rule as conversion answer filling (writing skipped; group summary counts for all subquestions). */
+  missingAnswer: boolean;
+  /** Missing an analysis under the same rule. */
+  missingAnalysis: boolean;
+  /** All answers and analyses are present (writing excluded); AI-written ones count as complete. */
+  complete: boolean;
+  /** Carries at least one unchecked AI-written answer or analysis (`origin: "ai"`). */
+  ai: boolean;
+}
+
 /** School grades 1–12; papers name junior-high grades 七／八／九年级 and senior-high ones 高一／高二／高三. */
 export const QUESTION_GRADES: ReadonlyArray<{ value: number; label: string; stage: "小学" | "初中" | "高中"; aliases: string[] }> = [
   { value: 1, label: "一年级", stage: "小学", aliases: [] },
@@ -72,6 +92,7 @@ export interface QuestionBankEntry {
   subQuestionCount: number;
   answer: string;
   analysis: string;
+  solutionState?: QuestionSolutionState;
   imageCount: number;
   score: number | null;
   difficulty: QuestionDifficulty | null;
@@ -102,6 +123,7 @@ export interface QuestionBankFilters {
   grade?: number | null;
   type?: QuestionBankType | null;
   difficulty?: QuestionDifficulty | null;
+  solution?: QuestionSolutionFilter | null;
   /** Questions must carry every one of these tags. */
   tags?: string[] | null;
   /**
@@ -152,6 +174,10 @@ export interface QuestionBankFacets {
   difficulties: QuestionBankCount<QuestionDifficulty>[];
   /** Whether any question in the workspace has a difficulty yet. */
   rated: boolean;
+  /** Answer/analysis completeness and unchecked AI-written answers. */
+  solutions: QuestionBankCount<QuestionSolutionFilter>[];
+  /** False when every question in the workspace is complete and none carries unchecked AI solutions. */
+  showSolutions: boolean;
   /** Most used first. Tags that name a year or grade count under those facets instead. */
   tags: QuestionBankCount[];
   /** Counts for the library's tag tree; present when the workspace's tag groups are known. */
@@ -279,6 +305,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     grade: Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? value.grade as number : null,
     type: QUESTION_BANK_TYPES.some(type => type.value === value.type) ? value.type as QuestionBankType : null,
     difficulty: value.difficulty === "easy" || value.difficulty === "medium" || value.difficulty === "hard" ? value.difficulty : null,
+    solution: QUESTION_SOLUTION_FILTERS.some(item => item.value === value.solution) ? value.solution as QuestionSolutionFilter : null,
     tags: tags.length ? tags : null,
     tagUnits: tagUnits.length ? tagUnits : null,
     tagMatch: value.tagMatch === "all" ? "all" : "any",
@@ -374,6 +401,55 @@ const tidy = (text: string) => text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g,
 const region = (node: JsonNode, type: string) => node.content?.find(child => child.type === type);
 const countNodes = (node: JsonNode | undefined, types: string[]): number => !node ? 0
   : (types.includes(node.type ?? "") ? 1 : 0) + (node.content ?? []).reduce((total, child) => total + countNodes(child, types), 0);
+
+/** Matches `answerFilling.ts` so the library's missing counts agree with what answer filling will write. */
+const hasSolutionContent = (node: JsonNode | undefined): boolean => Boolean(node) && (node!.type === "text" ? Boolean(node!.text?.trim())
+  : ["image", "imageInline", "mathInline", "blockMath", "graphic", "blank"].includes(node!.type ?? "")
+  || (node!.content ?? []).some(hasSolutionContent));
+
+const hasAiSolutionOrigin = (node: JsonNode | undefined): boolean => Boolean(node) && (
+  ((node!.type === "questionAnswer" || node!.type === "questionAnalysis") && node!.attrs?.origin === "ai")
+  || (node!.content ?? []).some(hasAiSolutionOrigin)
+);
+
+/** Answer/analysis completeness and unchecked AI status for one saved question or question group. */
+export function questionNodeSolutionState(node: JsonNode): QuestionSolutionState {
+  const ai = hasAiSolutionOrigin(node);
+  if (node.type === "questionGroup") {
+    const groupAnswer = hasSolutionContent(region(node, "questionAnswer"));
+    const groupAnalysis = hasSolutionContent(region(node, "questionAnalysis"));
+    const subs = (region(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup");
+    if (!subs.length) {
+      if (node.attrs?.kind === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
+      const missingAnswer = !groupAnswer, missingAnalysis = !groupAnalysis;
+      return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai };
+    }
+    const gradable = subs.filter(sub => sub.attrs?.kind !== "writing");
+    if (!gradable.length) return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
+    const missingAnswer = !groupAnswer && gradable.some(sub => !hasSolutionContent(region(sub, "questionAnswer")));
+    const missingAnalysis = !groupAnalysis && gradable.some(sub => !hasSolutionContent(region(sub, "questionAnalysis")));
+    return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai };
+  }
+  if (node.attrs?.kind === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
+  const missingAnswer = !hasSolutionContent(region(node, "questionAnswer"));
+  const missingAnalysis = !hasSolutionContent(region(node, "questionAnalysis"));
+  return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai };
+}
+
+/** Fallback for entries built without `solutionState` (e.g. legacy fixtures). */
+export function questionSolutionStateOf(entry: Partial<Pick<QuestionBankEntry, "kind" | "answer" | "analysis" | "solutionState">>): QuestionSolutionState {
+  if (entry.solutionState) return entry.solutionState;
+  if (entry.kind === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai: false };
+  const missingAnswer = !(entry.answer ?? "").trim(), missingAnalysis = !(entry.analysis ?? "").trim();
+  return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai: false };
+}
+
+export function matchesQuestionSolutionFilter(state: QuestionSolutionState, filter: QuestionSolutionFilter): boolean {
+  if (filter === "complete") return state.complete;
+  if (filter === "missing-answer") return state.missingAnswer;
+  if (filter === "missing-analysis") return state.missingAnalysis;
+  return state.ai;
+}
 
 function questionNumber(attrs: Record<string, any> | undefined, ordinal: number): string {
   const number = attrs?.number;
@@ -590,6 +666,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         subQuestionCount: subQuestions.length,
         answer: solutions("questionAnswer"),
         analysis: solutions("questionAnalysis"),
+        solutionState: questionNodeSolutionState(node),
         imageCount: countNodes(node, ["image", "imageInline"]),
         score: typeof attrs.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
         difficulty,
@@ -974,9 +1051,14 @@ interface QuestionGroup {
   difficulty: QuestionDifficulty | null;
 }
 
-const solutionCount = (question: IndexedQuestion) => (question.answer ? 1 : 0) + (question.analysis ? 1 : 0);
+const solutionCount = (question: IndexedQuestion) => {
+  if (question.kind === "writing") return (question.answer ? 1 : 0) + (question.analysis ? 1 : 0);
+  const state = questionSolutionStateOf(question);
+  return (state.missingAnswer ? 0 : 1) + (state.missingAnalysis ? 0 : 1);
+};
 const earliestYear = (question: IndexedQuestion) => question.years.length ? Math.min(...question.years) : Number.MAX_SAFE_INTEGER;
 const preferCopy = (left: IndexedQuestion, right: IndexedQuestion) => solutionCount(right) - solutionCount(left)
+  || Number(questionSolutionStateOf(left).ai) - Number(questionSolutionStateOf(right).ai)
   || Number(Boolean(left.copiedFrom)) - Number(Boolean(right.copiedFrom))
   || earliestYear(left) - earliestYear(right)
   || collator.compare(left.relativePath, right.relativePath)
@@ -1124,7 +1206,7 @@ export async function saveQuestionCopies(
 }
 
 // Facet values depend only on the indexed questions, which change only when the index is rebuilt.
-const universeCache = new WeakMap<readonly IndexedQuestion[], { years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; rated: boolean }>();
+const universeCache = new WeakMap<readonly IndexedQuestion[], { years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; rated: boolean; showSolutions: boolean }>();
 /** Questions count once per duplicate group; a group is recent only when every copy sits in a recent document. */
 export function summarizeQuestionBank(questions: readonly IndexedQuestion[], recentPaths: ReadonlySet<string>) {
   const groups = new Map<string, boolean>();
@@ -1136,16 +1218,18 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
   let universe = universeCache.get(questions);
   if (!universe) {
     const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>();
-    let rated = false;
+    let rated = false, showSolutions = false;
     for (const question of questions) {
       rated ||= question.difficulty != null;
+      const state = questionSolutionStateOf(question);
+      showSolutions ||= state.missingAnswer || state.missingAnalysis || state.ai;
       question.years.forEach(year => years.add(year));
       question.grades.forEach(grade => grades.add(grade));
       types.add(question.type);
       for (const tag of question.topics) tags.set(tag, (tags.get(tag) ?? 0) + 1);
     }
     universe = {
-      years: [...years], grades, types, rated,
+      years: [...years], grades, types, rated, showSolutions,
       // Most used tags first; the filter panel shows the top ones and finds the rest by name.
       tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag)
     };
@@ -1209,6 +1293,7 @@ export function prepareQuestionBankSearch(
   const tagTreeCounter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
   const yearCounts = new Map<number, number>(), gradeCounts = new Map<number, number>();
   const typeCounts = new Map<QuestionBankType, number>(), difficultyCounts = new Map<QuestionDifficulty | null, number>();
+  const solutionCounts = new Map<QuestionSolutionFilter, number>();
   const tagCounts = new Map<string, number>();
   const count = <T>(counts: Map<T, number>, value: T) => counts.set(value, (counts.get(value) ?? 0) + 1);
   const countEach = <T>(counts: Map<T, number>, values: readonly T[]) => {
@@ -1219,36 +1304,49 @@ export function prepareQuestionBankSearch(
     const first = group.copies[0];
     let best = hasTokens ? score(first, tokens) : 1;
     let copyToShow = best ? first : null;
-    if (hasTokens) {
-      for (let index = 1; index < group.copies.length; index++) {
-        const copy = group.copies[index];
-        const value = score(copy, tokens);
-        if (value > 0 && !copyToShow) copyToShow = copy;
-        best = Math.max(best, value);
+    let aiCopy = best && questionSolutionStateOf(first).ai ? first : null;
+    for (let index = 1; index < group.copies.length; index++) {
+      const copy = group.copies[index];
+      const value = hasTokens ? score(copy, tokens) : 1;
+      if (value > 0) {
+        if (!copyToShow) copyToShow = copy;
+        if (!aiCopy && questionSolutionStateOf(copy).ai) aiCopy = copy;
       }
+      best = Math.max(best, value);
     }
     if (!copyToShow) continue;
-    const { type } = copyToShow, difficulty = copyToShow.difficulty ?? group.difficulty;
+    // When filtering by unchecked AI answers, surface any copy carrying `origin: "ai"` so none is hidden behind a complete original copy.
+    const activeCopy = request.solution === "ai" && aiCopy ? aiCopy : copyToShow;
+    const { type } = activeCopy, difficulty = activeCopy.difficulty ?? group.difficulty;
+    const solutionState = questionSolutionStateOf(copyToShow);
     const yearMatches = !request.year || group.years.includes(request.year);
     const gradeMatches = !request.grade || group.grades.includes(request.grade);
     const typeMatches = !request.type || type === request.type;
     const difficultyMatches = !request.difficulty || difficulty === request.difficulty;
-    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches);
+    const solutionMatches = !request.solution
+      || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
+    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches);
     // Each facet ignores its own filter. Two misses rule out every facet.
     if (misses > 1) continue;
     if (tagTreeCounter && !misses) {
       // Keep the shown copy's tags first, including in the order of the facet counts.
-      tagTreeCounter.add(copyToShow === group.copies[0] ? group.topics : [...new Set([...copyToShow.topics, ...group.topics])]);
+      tagTreeCounter.add(activeCopy === group.copies[0] ? group.topics : [...new Set([...activeCopy.topics, ...group.topics])]);
     }
     if (!matchesTags(group, request)) continue;
     if (!misses || !yearMatches) countEach(yearCounts, group.years);
     if (!misses || !gradeMatches) countEach(gradeCounts, group.grades);
     if (!misses || !typeMatches) count(typeCounts, type);
     if (!misses || !difficultyMatches) count(difficultyCounts, difficulty);
+    if (!misses || !solutionMatches) {
+      if (solutionState.complete) count(solutionCounts, "complete");
+      if (solutionState.missingAnswer) count(solutionCounts, "missing-answer");
+      if (solutionState.missingAnalysis) count(solutionCounts, "missing-analysis");
+      if (aiCopy) count(solutionCounts, "ai");
+    }
     // Tags combine: each count is what adding that tag to the chosen ones would show.
     if (!misses) {
       countEach(tagCounts, group.tags);
-      shown.push({ copy: copyToShow, newestYear: group.years[0] ?? 0, score: best, group, index: shown.length });
+      shown.push({ copy: activeCopy, newestYear: group.years[0] ?? 0, score: best, group, index: shown.length });
     }
   }
   // Every value the workspace has stays listed, so the filter panel does not reflow as choices narrow;
@@ -1261,11 +1359,12 @@ export function prepareQuestionBankSearch(
   const types = QUESTION_BANK_TYPES.filter(type => universe.types.has(type.value) || type.value === request.type)
     .map(type => ({ value: type.value, count: typeCounts.get(type.value) ?? 0 }));
   const difficulties = (Object.keys(QUESTION_DIFFICULTY_LABELS) as QuestionDifficulty[]).map(value => ({ value, count: difficultyCounts.get(value) ?? 0 }));
+  const solutions = QUESTION_SOLUTION_FILTERS.map(({ value }) => ({ value, count: solutionCounts.get(value) ?? 0 }));
   const tags = [...new Set([...universe.tags, ...(request.tags ?? [])])]
     .map(value => ({ value, count: tagCounts.get(value) ?? 0 }));
 
   const facets = {
-    years, grades, types, difficulties, tags, rated: universe.rated,
+    years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, rated: universe.rated,
     ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {})
   };
   const documentOrder = context.documentOrder ?? (() => 0);

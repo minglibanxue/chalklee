@@ -29,7 +29,7 @@ import type { PreviewView, SourcePages } from "../conversion/previewHost";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import type { DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
-import { editedQuestionNode, questionContentKey, questionCopyWithEdit, questionFaceKey, type QuestionContentChange, type QuestionContentNode, type QuestionForEdit } from "../../shared/questionBank/contentEdit";
+import { clearQuestionAiOrigin, editedQuestionNode, questionContentKey, questionCopyWithEdit, questionFaceKey, type QuestionContentChange, type QuestionContentNode, type QuestionForEdit } from "../../shared/questionBank/contentEdit";
 
 /** Picture sources available for an edit besides PDF pages in the workspace. */
 export interface ImagePictures { attachment?: AgentImageSources["attachment"]; outside?: boolean }
@@ -603,36 +603,41 @@ export class AgentWorkspaceService {
         document: { ...shell, content: { ...current.document.content, content: [found.node] } } as ChalkLeeDocument };
     });
   }
+  /** Reads a question's saved/in-editor node together with its document's asset sha256 map. */
+  async readQuestionWithHashes(candidate: string, questionId: string): Promise<{ path: string; node: QuestionContentNode; hashes: ReadonlyMap<string, string> } | null> {
+    const current = await this.run(() => this.currentDocument(candidate));
+    const node = agentQuestionInventory(current.document).find(question => question.id === questionId)?.node as QuestionContentNode | undefined;
+    if (!node) return null;
+    return { path: current.info.path, node: structuredClone(node), hashes: await this.assetHashes(current.info.path) };
+  }
+  /** Reads a document's asset sha256 map by asset id. */
+  readAssetHashes(candidate: string): Promise<ReadonlyMap<string, string>> {
+    return this.assetHashes(candidate);
+  }
   /**
-   * A question edited in the library, saved to its own document and then to the copies that read the same. A failure
-   * on the edited document changes nothing; a later one keeps what was saved and names the documents left out.
+   * Syncs one question's edit (already saved on `sourcePath`) to copies in other documents that still read the same.
+   * Used both by library card edits and by batch answer filling so empty copies get the new answers too.
    */
-  async saveQuestionContent(edit: { path: string; questionId: string; before: QuestionContentNode; after: QuestionContentNode }, copies: ReadonlyArray<{ path: string; questionId: string }>) {
-    const sourceHashes = await this.assetHashes(edit.path);
+  async syncQuestionCopies(
+    sourcePath: string,
+    questionId: string,
+    before: QuestionContentNode,
+    after: QuestionContentNode,
+    copies: ReadonlyArray<{ path: string; questionId: string }>
+  ) {
+    const sourceHashes = await this.assetHashes(sourcePath);
     const replace = (node: QuestionContentNode, next: QuestionContentNode) => { node.attrs = next.attrs; node.content = next.content; };
     const changes: QuestionContentChange[] = [], different: string[] = [], failed: string[] = [];
     let error: string | null = null;
-    const own: { before?: QuestionContentNode; after?: QuestionContentNode } = {};
-    const saved = await this.updateDocument(edit.path, undefined, document => {
-      const node = agentQuestionInventory(document).find(question => question.id === edit.questionId)?.node as QuestionContentNode | undefined;
-      if (!node) throw new Error("题目已不存在，请重新搜索。");
-      if (questionContentKey(node, sourceHashes) !== questionContentKey(edit.before, sourceHashes)) throw new Error("这道题已在别处修改，请重新打开编辑。");
-      own.before = structuredClone(node);
-      own.after = structuredClone(editedQuestionNode(node, edit.after));
-      replace(node, structuredClone(own.after));
-      return document;
-    }, [edit.questionId]);
-    if (saved.saved) changes.push({ path: saved.path, questionId: edit.questionId, before: own.before!, after: own.after! });
-    // A picture resized or moved is this document's layout; with the content as it was, no copy has anything to take.
-    if (questionContentKey(edit.before, sourceHashes) === questionContentKey(edit.after, sourceHashes)) return { changes, different, failed, error };
-    const others = copies.filter(copy => !(copy.path === saved.path && copy.questionId === edit.questionId));
+    if (questionContentKey(before, sourceHashes) === questionContentKey(after, sourceHashes)) return { changes, different, failed, error };
+    const others = copies.filter(copy => !(copy.path === sourcePath && copy.questionId === questionId));
     for (const [index, copy] of others.entries()) {
       try {
         const copyHashes = await this.assetHashes(copy.path);
         const found: { before?: QuestionContentNode; after?: QuestionContentNode; partial?: boolean; apart?: boolean } = {};
         const result = await this.updateDocument(copy.path, undefined, document => {
           const node = agentQuestionInventory(document).find(question => question.id === copy.questionId)?.node as QuestionContentNode | undefined;
-          const merged = node ? questionCopyWithEdit(edit.before, edit.after, node, sourceHashes, copyHashes) : null;
+          const merged = node ? questionCopyWithEdit(before, after, node, sourceHashes, copyHashes) : null;
           if (!node || !merged) { found.apart = true; return document; }
           found.before = structuredClone(node);
           found.after = structuredClone(merged.node);
@@ -649,6 +654,38 @@ export class AgentWorkspaceService {
       }
     }
     return { changes, different, failed, error };
+  }
+  /**
+   * A question edited in the library, saved to its own document and then to the copies that read the same. A failure
+   * on the edited document changes nothing; a later one keeps what was saved and names the documents left out.
+   */
+  async saveQuestionContent(edit: { path: string; questionId: string; before: QuestionContentNode; after: QuestionContentNode }, copies: ReadonlyArray<{ path: string; questionId: string }>) {
+    const sourceHashes = await this.assetHashes(edit.path);
+    const replace = (node: QuestionContentNode, next: QuestionContentNode) => { node.attrs = next.attrs; node.content = next.content; };
+    const changes: QuestionContentChange[] = [];
+    const own: { before?: QuestionContentNode; after?: QuestionContentNode } = {};
+    const saved = await this.updateDocument(edit.path, undefined, document => {
+      const node = agentQuestionInventory(document).find(question => question.id === edit.questionId)?.node as QuestionContentNode | undefined;
+      if (!node) throw new Error("题目已不存在，请重新搜索。");
+      if (questionContentKey(node, sourceHashes) !== questionContentKey(edit.before, sourceHashes)) throw new Error("这道题已在别处修改，请重新打开编辑。");
+      own.before = structuredClone(node);
+      own.after = structuredClone(editedQuestionNode(node, edit.after));
+      replace(node, structuredClone(own.after));
+      return document;
+    }, [edit.questionId]);
+    if (saved.saved) changes.push({ path: saved.path, questionId: edit.questionId, before: own.before!, after: own.after! });
+    // A picture resized or moved is this document's layout; with the content as it was, no copy has anything to take.
+    const synced = await this.syncQuestionCopies(saved.path, edit.questionId, edit.before, edit.after, copies);
+    return { changes: [...changes, ...synced.changes], different: synced.different, failed: synced.failed, error: synced.error };
+  }
+  /** Clears `origin: "ai"` on one question and on copies carrying the same AI-written solution, undoable as a content edit. */
+  async confirmQuestionAiSolutions(target: { path: string; questionId: string }, copies: ReadonlyArray<{ path: string; questionId: string }>) {
+    const current = await this.run(() => this.currentDocument(target.path));
+    const node = agentQuestionInventory(current.document).find(question => question.id === target.questionId)?.node as QuestionContentNode | undefined;
+    if (!node) throw new Error("题目已不存在，请重新搜索。");
+    const after = clearQuestionAiOrigin(node);
+    if (!after) return { changes: [] as QuestionContentChange[], different: [] as string[], failed: [] as string[], error: null as string | null };
+    return this.saveQuestionContent({ path: current.info.path, questionId: target.questionId, before: structuredClone(node), after }, copies);
   }
   /** Puts back what {@link saveQuestionContent} wrote, unless the question's content has changed since; then it is kept. */
   async restoreQuestionContent(change: QuestionContentChange) {

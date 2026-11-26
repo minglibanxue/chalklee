@@ -367,6 +367,8 @@ export interface ChalkLeeDesktopApi {
   readQuestionForEdit(path: string, questionId: string): Promise<QuestionForEdit>;
   /** Saves a card's edit to its document and to the copies that read the same; `before` is what was opened. */
   saveQuestionContent(path: string, questionId: string, before: QuestionContentNode, after: QuestionContentNode): Promise<QuestionContentSaveResult>;
+  /** Clears `origin: "ai"` on the question's answers/analyses and on matching copies, returning an undo id. */
+  confirmQuestionAiSolutions(path: string, questionId: string): Promise<QuestionContentSaveResult>;
   undoQuestionContent(undoId: string): Promise<QuestionAttributeUndoResult>;
   /** The question library's tag groups for the open workspace. */
   readQuestionTagTree(): Promise<QuestionTagTree>;

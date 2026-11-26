@@ -61,12 +61,12 @@ describe("saved search tabs", () => {
 
   it("keeps only valid conditions from a damaged record", () => {
     storage.set("chalklee.question-library.searches:/w", JSON.stringify({
-      searches: [null, { query: 3, filters: { grade: "九", type: "toString", difficulty: "hard" }, selection: { scope: "tags", nodes: [{ kind: "tag" }] } }],
+      searches: [null, { query: 3, filters: { grade: "九", type: "toString", difficulty: "hard", solution: "ai" }, selection: { scope: "tags", nodes: [{ kind: "tag" }] } }],
       active: 7
     }));
     const loaded = loadLibrarySearches("/w", false);
     expect(loaded.searches.map(({ query, filters, selection }) => ({ query, filters, selection }))).toEqual([
-      { query: "", filters: { ...EMPTY_LIBRARY_FILTERS, difficulty: "hard" }, selection: { scope: "all", nodes: [] } }
+      { query: "", filters: { ...EMPTY_LIBRARY_FILTERS, difficulty: "hard", solution: "ai" }, selection: { scope: "all", nodes: [] } }
     ]);
     storage.set("chalklee.question-library.searches:/w", "{");
     expect(loadLibrarySearches("/w", false).searches).toHaveLength(1);

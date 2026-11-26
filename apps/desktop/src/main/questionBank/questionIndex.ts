@@ -37,7 +37,7 @@ import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree
 import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-const CACHE_VERSION = 10;
+const CACHE_VERSION = 11;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;

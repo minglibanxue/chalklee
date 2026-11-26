@@ -388,6 +388,7 @@
   border: 0; border-radius: 999px; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
   font-size: var(--cm-font-size-small);
 }
+.assistant-context-chip > svg { flex: none; }
 .assistant-context-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-context-chip > button {
   width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0; flex: none;

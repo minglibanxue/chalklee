@@ -157,4 +157,36 @@ describe("editing a question's content from the library", () => {
     expect(first.attrs.tags).toEqual(["后来的标签"]);
     expect(part(await saved("乙", "b"), "questionStem")).toBe("之后又改");
   });
+
+  it("confirms AI-written solutions across matching copies and restores the AI mark on undo", async () => {
+    const aiQuestion = (id: string, answerText: string, origin?: string): ChalkLeeQuestionNode => ({
+      type: "question", attrs: { id, kind: "choice", number: { mode: "fixed", label: id } },
+      content: [
+        { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, "原题干")] },
+        { type: "questionAnswer", attrs: { id: `${id}_answer`, ...(origin ? { origin } : {}) }, content: [paragraph(`${id}_ap`, answerText)] },
+        { type: "questionAnalysis", attrs: { id: `${id}_analysis`, ...(origin ? { origin } : {}) }, content: [paragraph(`${id}_anp`, "AI 解析")] }
+      ]
+    }) as ChalkLeeQuestionNode;
+    await write("甲", aiQuestion("a", "B", "ai"));
+    await write("乙", aiQuestion("b", "B", "ai"));
+    await write("丙", aiQuestion("c", "老师自己的答案"));
+    const copies = [at("甲", "a"), at("乙", "b"), at("丙", "c")];
+
+    const result = await service.confirmQuestionAiSolutions(at("甲", "a"), copies);
+    expect(result.changes).toHaveLength(2);
+    expect(result.different).toEqual(["丙"]);
+    const originOf = async (name: string, id: string) => (await saved(name, id)).content
+      .filter(child => child.type === "questionAnswer" || child.type === "questionAnalysis")
+      .map(child => (child.attrs as Record<string, unknown> | undefined)?.origin);
+    expect(await originOf("甲", "a")).toEqual([undefined, undefined]);
+    expect(await originOf("乙", "b")).toEqual([undefined, undefined]);
+    expect(part(await saved("丙", "c"), "questionAnswer")).toBe("老师自己的答案");
+
+    // Undo puts the AI origin back on both synced copies.
+    for (const change of [...result.changes].reverse()) {
+      expect(await service.restoreQuestionContent(change)).toMatchObject({ kept: false, saved: true });
+    }
+    expect(await originOf("甲", "a")).toEqual(["ai", "ai"]);
+    expect(await originOf("乙", "b")).toEqual(["ai", "ai"]);
+  });
 });

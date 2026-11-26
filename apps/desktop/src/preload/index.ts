@@ -163,6 +163,7 @@ const api: ChalkLeeDesktopApi = {
   undoQuestionAttributes: undoId => ipcRenderer.invoke("question-bank:undo-question-edit", undoId),
   readQuestionForEdit: (path, questionId) => ipcRenderer.invoke("question-bank:read-for-edit", path, questionId),
   saveQuestionContent: (path, questionId, before, after) => ipcRenderer.invoke("question-bank:update-content", path, questionId, before, after),
+  confirmQuestionAiSolutions: (path, questionId) => ipcRenderer.invoke("question-bank:confirm-ai-solutions", path, questionId),
   undoQuestionContent: undoId => ipcRenderer.invoke("question-bank:undo-content-edit", undoId),
   readQuestionTagTree: () => ipcRenderer.invoke("question-tags:read"),
   writeQuestionTagTree: tree => ipcRenderer.invoke("question-tags:write", tree),

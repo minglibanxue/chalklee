@@ -284,6 +284,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   insertBasketQuestionsRef.current = insertBasketQuestions;
   const basketDropAcceptsRef = useRef<(filePath: string) => boolean>(() => false);
   const [questionBankFocus, setQuestionBankFocus] = useState(0);
+  const [expandSourcesRequest, setExpandSourcesRequest] = useState(0);
   const [insertingQuestions, setInsertingQuestions] = useState(false);
   const treeFilterInputRef = useRef<HTMLInputElement>(null);
   const treeFilterToggleRef = useRef<HTMLButtonElement>(null);
@@ -1981,11 +1982,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     basketCount: questionBasket.length,
     place: libraryConditions ? "library" : "documents",
     questionLibrary: libraryConditions ? {
-      conditions: libraryConditions, total: libraryTotal,
+      conditions: libraryConditions, total: libraryTotal, solution: library.filters.solution,
       selected: librarySelected ? { path: librarySelected.path, questionId: librarySelected.questionId, number: librarySelected.number, document: librarySelected.documentTitle } : null
     } : null
   }), [workspace?.root.path, activeTab, inspectorTarget?.questionId, inspectorTarget?.questionLabel, inspectorTarget?.pointedAt, previewState.pageCount, tabs, questionBasket.length,
-    libraryConditions?.join("\u0000"), libraryTotal, librarySelected, paperInView]);
+    libraryConditions?.join("\u0000"), libraryTotal, library.filters.solution, librarySelected, paperInView]);
   const sourceConversionStatus = currentSourceConversion?.status;
   const sourceFile = activeTab ? workspaceIndex.byPath.get(activeTab.file.path) : undefined;
   const sourceNotNeeded = Boolean(sourceFile?.noConversion);
@@ -2507,7 +2508,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             <Suspense fallback={<LoadingState label="正在打开题库…" />}>
               <QuestionLibraryView library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
-                onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); }} />
+                onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
           </section>
         ) : null}
@@ -2652,7 +2653,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </aside>
         ) : null}
         {libraryPlace && (inspectorOpen || resizingSidebar === "right") ? <QuestionLibraryInspector hidden={!inspectorShown} width={rightWidth}
-          question={library.selected} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
+          question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} onImportControlsHostChange={setImportControlsHost}

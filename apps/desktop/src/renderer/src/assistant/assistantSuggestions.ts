@@ -24,12 +24,15 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
 
   if (context.place === "library") {
     const library = context.questionLibrary;
+    const total = library?.total ?? 0;
+    if (total > 0 && (library?.solution === "missing-answer" || library?.solution === "missing-analysis")) {
+      add(ListChecks, library.solution === "missing-analysis" ? `给这 ${total} 道题补解析` : `给这 ${total} 道题补答案与解析`);
+    }
     if (library?.selected) {
       const name = assistantQuestionLabel(library.selected.number);
       add(Search, `找和${name}考点相同的题目`);
       add(Lightbulb, `讲讲${name}的解题思路和易错点`);
     }
-    const total = library?.total ?? 0;
     if (library?.conditions.length && total > 0) {
       if (total > 5) add(ShoppingBasket, `从这 ${total} 道题里挑 5 道难度适中的，加入选题篮`);
       add(ChartColumn, `按题型和难度统计这 ${total} 道题`);

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, Copy, PenLine, Search, SearchX, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, PenLine, Search, SearchX, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import {
   QUESTION_BANK_TYPE_LABELS,
@@ -82,6 +82,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editCaret, setEditCaret] = useState<{ x: number; y: number } | null>(null);
   const [editOutcome, setEditOutcome] = useState<{ key: string; text: string; undoId: string | null } | null>(null);
+  // Confirming an AI-written answer drops the card from the "AI 写的" list, so its undo stays above the list.
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+  const [confirmNotice, setConfirmNotice] = useState<{ text: string; undoId: string | null; error?: boolean } | null>(null);
   const startEditing = (item: QuestionBankResult, caret: { x: number; y: number } | null) => {
     const key = questionKey(item);
     if (editingKey === key) return;
@@ -105,6 +108,28 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
         : `${result.restored ? "已撤销，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` }))
       .catch(reason => setEditOutcome({ key, undoId: null, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
   };
+  const confirmAiSolutions = (item: QuestionBankResult) => {
+    const key = questionKey(item);
+    if (confirmingKey === key) return;
+    setConfirmingKey(key);
+    const label = item.number ? `第 ${item.number} 题` : "这道题";
+    void window.chalkLee.confirmQuestionAiSolutions(item.path, item.questionId)
+      .then(result => {
+        const extra = result.papers > 1 ? `，已同步到 ${result.papers} 份文档` : "";
+        const failed = result.failed.length ? `，${result.failed.map(name => `《${name}》`).join("、")}未能同步` : "";
+        setConfirmNotice({ text: result.papers ? `已核对${label}${extra}${failed}` : `${label}已核对过`, undoId: result.undoId });
+      })
+      .catch(reason => setConfirmNotice({ text: `未能核对${label}：${reason instanceof Error ? reason.message : String(reason)}`, undoId: null, error: true }))
+      .finally(() => setConfirmingKey(current => current === key ? null : current));
+  };
+  const undoConfirm = (undoId: string) => {
+    setConfirmNotice({ text: "正在撤销…", undoId: null });
+    window.chalkLee.undoQuestionContent(undoId)
+      .then(result => setConfirmNotice({ undoId: null, text: !result.kept.length ? "已撤销核对，恢复“答案（AI）”标记"
+        : `${result.restored ? "已撤销核对，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` }))
+      .catch(reason => setConfirmNotice({ undoId: null, error: true, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
+  };
+  useEffect(() => { setConfirmNotice(null); }, [searchId, filters.solution]);
   useLayoutEffect(() => {
     if (shownSearchRef.current === searchId) return;
     shownSearchRef.current = searchId;
@@ -236,9 +261,14 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
   };
 
   const filterRow = (key: QuestionLibraryFilterKey, label: string) => {
-    const entries: readonly QuestionBankCount<string | number>[] | undefined = key === "year" ? facets?.years : key === "grade" ? facets?.grades : key === "type" ? facets?.types : facets?.difficulties;
+    const entries: readonly QuestionBankCount<string | number>[] | undefined = key === "year" ? facets?.years
+      : key === "grade" ? facets?.grades
+      : key === "type" ? facets?.types
+      : key === "solution" ? facets?.solutions
+      : facets?.difficulties;
     // Years and grades come from paper titles, settings or tags; a workspace without any leaves the row out.
     if (facets && (key === "year" || key === "grade") && !entries?.length) return null;
+    if (facets && key === "solution" && !facets.showSolutions) return null;
     const chosen = filters[key];
     return (
       <div key={key} className="question-library-filter" role="group" aria-label={label}>
@@ -319,6 +349,13 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
               {foundText ? <small className="question-library-count" aria-live="polite">{foundText}</small> : null}
             </div>
           ) : null}
+          {confirmNotice ? (
+            <div className={`question-library-confirm-note${confirmNotice.error ? " is-error" : ""}`} role={confirmNotice.error ? "alert" : "status"} aria-live="polite">
+              <span>{confirmNotice.text}</span>
+              {confirmNotice.undoId ? <button type="button" className="question-library-confirm-undo" onClick={() => undoConfirm(confirmNotice.undoId!)}>撤销</button> : null}
+              <button type="button" className="question-bank-icon-button question-library-confirm-close" aria-label="关闭提示" onClick={() => setConfirmNotice(null)}><X size={12} /></button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className="question-library-list-shell sidebar-overlay-scroll-shell">
@@ -355,6 +392,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
                       onEdit={caret => startEditing(item, caret)}
                       onEditClose={result => finishEditing(key, result)}
                       onUndoEdit={undoId => undoEdit(key, undoId)}
+                      reviewAi={filters.solution === "ai"}
+                      confirmingAi={confirmingKey === key}
+                      onConfirmAi={() => confirmAiSolutions(item)}
                       onToggleBasket={() => onToggleBasket(questionLocationOf(item), copiesOf(item))}
                       onOpenPaper={() => onOpenPaper(questionLocationOf(item), highlight)}
                       onShowSources={() => onShowSources(item)}
@@ -405,11 +445,14 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, editing, editNote, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onPickTag, onKeyDown }: {
+function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onPickTag, onKeyDown }: {
   item: QuestionBankResult;
   active: boolean;
   editing: boolean;
   editNote: { text: string; undoId: string | null } | null;
+  reviewAi: boolean;
+  confirmingAi: boolean;
+  onConfirmAi(): void;
   observeNear: ReturnType<typeof useQuestionCardViewport>["observeNear"];
   editCaret: { x: number; y: number } | null;
   onEdit(caret: { x: number; y: number } | null): void;
@@ -431,12 +474,12 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
 }) {
   const ref = useRef<HTMLElement>(null);
   const snapshot = useSyncExternalStore(useCallback((changed: () => void) => snapshots.subscribe(item, changed), [snapshots, item]), () => snapshots.get(item));
-  // Each card opens its own answers and analysis; a search that only found its words there opens them too.
+  // Each card opens its own answers and analysis; a search that only found its words there, or the "AI 写的" review list, opens them too.
   const foundInSolutions = useMemo(() => hitsOnlyInSolutions(item, highlight), [item, highlight]);
-  const searched = JSON.stringify(highlight);
+  const searched = `${JSON.stringify(highlight)}\u0000${reviewAi ? "ai" : ""}`;
   const [solutionsChoice, setSolutionsChoice] = useState<{ searched: string; open: boolean } | null>(null);
   const chosen = solutionsChoice?.searched === searched ? solutionsChoice.open : null;
-  const solutionsOpen = chosen ?? foundInSolutions;
+  const solutionsOpen = chosen ?? (foundInSolutions || reviewAi);
   // Near the view it wants its paper; the queue decides when it is drawn or taken down.
   const [wanted, setWanted] = useState(initiallyNear);
   const [near, setNear] = useState(initiallyNear);
@@ -517,7 +560,9 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
   const waiting = held.current?.renderHash === item.renderHash ? `${held.current.height}px`
     : `calc(1px * (min(${shown}, ${QUESTION_CARD_FOLD_HEIGHT}) + clamp(0, (${shown} - ${QUESTION_CARD_FOLD_BEYOND}) * 1000, ${QUESTION_CARD_UNFOLD_ROOM}) + ${BODY_INSET}))`;
   const topics = item.tags.filter(tag => !isQuestionContextTag(tag));
-  const hasSolutions = Boolean(item.answer || item.analysis);
+  const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
+    || (item.kind !== "writing" && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
+  const canConfirmAi = !editing && reviewAi && Boolean(item.solutionState?.ai);
   return (
     <article
       ref={ref}
@@ -556,7 +601,7 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
         </button>
         {item.duplicates.length ? (
           <button type="button" className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题，点击查看`} onClick={onShowSources}>
-            <Copy size={11} aria-hidden="true" />另 {item.duplicates.length} 份
+            另 {item.duplicates.length} 份
           </button>
         ) : null}
         {editing ? null : hasSolutions ? (
@@ -564,6 +609,11 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
             答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
           </button>
         ) : <span className="question-card-solutions is-empty" title="这道题没有录入答案与解析">无答案与解析</span>}
+        {canConfirmAi ? (
+          <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
+            <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>
+          </button>
+        ) : null}
         {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>
           : <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这道题" onClick={() => onEdit(null)}><PenLine size={14} /></button>}
         <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}

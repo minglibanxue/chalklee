@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
-  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest
+  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import {
@@ -21,13 +21,14 @@ const SEARCH_DEBOUNCE_MS = 140;
 export const questionKey = (entry: { path: string; questionId: string }) => `${entry.path}\u0000${entry.questionId}`;
 
 export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
-  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }
+  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
 ];
 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
   if (key === "year") return String(value);
   if (key === "grade") return questionGradeLabel(Number(value));
   if (key === "type") return QUESTION_BANK_TYPE_LABELS[value as keyof typeof QUESTION_BANK_TYPE_LABELS] ?? String(value);
+  if (key === "solution") return QUESTION_SOLUTION_LABELS[value as keyof typeof QUESTION_SOLUTION_LABELS] ?? String(value);
   return QUESTION_DIFFICULTY_LABELS[value as keyof typeof QUESTION_DIFFICULTY_LABELS] ?? String(value);
 }
 
@@ -231,8 +232,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     const tags = search.tags ?? [];
     setSearchState(state => showLibrarySearch(state, {
       query: search.query?.trim() ?? "",
-      filters: { year: search.year ?? null, grade: search.grade ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null },
-      selection: tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag", name })) } : ALL_QUESTIONS,
+      filters: { year: search.year ?? null, grade: search.grade ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null },
+      selection: search.untagged ? { scope: "untagged", nodes: [] } : tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag", name })) } : ALL_QUESTIONS,
       matchAll: tags.length > 1 || loadFlag(MATCH_KEY)
     }));
   }, []);

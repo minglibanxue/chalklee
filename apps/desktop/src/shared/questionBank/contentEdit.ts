@@ -30,7 +30,7 @@ export interface QuestionContentChange { path: string; questionId: string; befor
 /** A content edit saved: documents changed, its undo, copies left alone because they read differently, and any failure. */
 export interface QuestionContentSaveResult { papers: number; undoId: string | null; different: string[]; failed: string[]; error: string | null }
 
-const CONTENT_ATTRS = ["latex", "label", "answer", "colspan", "rowspan", "svg"];
+const CONTENT_ATTRS = ["latex", "label", "answer", "colspan", "rowspan", "svg", "origin"];
 const CONTENT_MARKS = new Set(["bold", "italic", "underline", "strike", "superscript", "subscript"]);
 const FACE_REGIONS = ["questionMaterial", "questionStem", "optionGroup"];
 const SOLUTION_REGIONS = ["questionAnswer", "questionAnalysis"];
@@ -172,4 +172,157 @@ export function questionCopyWithEdit(
 
   const node = merge(before, after, copy);
   return missingPicture ? null : { node, partial };
+}
+
+/**
+ * Strips `origin: "ai"` from a question's answers and analyses (and its subquestions').
+ * Returns null when the question has no unchecked AI solutions.
+ */
+export function clearQuestionAiOrigin(node: QuestionContentNode): QuestionContentNode | null {
+  let changed = false;
+  const strip = (current: QuestionContentNode): QuestionContentNode => {
+    let attrs = current.attrs;
+    if ((current.type === "questionAnswer" || current.type === "questionAnalysis") && attrs?.origin === "ai") {
+      changed = true;
+      const { origin: _origin, ...rest } = attrs;
+      attrs = rest;
+    }
+    const content = current.content?.map(strip);
+    if (attrs === current.attrs && (!content || content.every((child, index) => child === current.content![index]))) return current;
+    return { ...current, ...(attrs ? { attrs } : {}), ...(content ? { content } : {}) };
+  };
+  const next = strip(node);
+  return changed ? next : null;
+}
+
+/**
+ * Reuses non-AI answers/analyses from another copy whose face (stem/material, options, subquestions and figures)
+ * matches exactly. Existing solutions on `target` are never overwritten, compositions are skipped, and regions
+ * referencing images absent from `target` are left out instead of producing broken figures.
+ */
+export function reuseExistingSolutions(
+  target: QuestionContentNode,
+  donor: QuestionContentNode,
+  targetHashes: QuestionAssetHashes,
+  donorHashes: QuestionAssetHashes,
+  part: "answer" | "analysis" | "both",
+  createId: () => string = () => `node_${crypto.randomUUID()}`
+): { node: QuestionContentNode; reusedItems: number } | null {
+  if (questionFaceKey(target, targetHashes) !== questionFaceKey(donor, donorHashes)) return null;
+  const assetsByHash = new Map([...targetHashes].map(([id, hash]) => [hash, id]));
+  const wantAnswer = part === "answer" || part === "both";
+  const wantAnalysis = part === "analysis" || part === "both";
+
+  const cloneSolutionRegion = (source: QuestionContentNode | undefined): QuestionContentNode | null => {
+    if (!source || source.attrs?.origin === "ai" || !hasContent(source)) return null;
+    let missingPicture = false;
+    const copyNode = (current: QuestionContentNode, root: boolean): QuestionContentNode => {
+      let attrs = current.attrs ? { ...current.attrs } : undefined;
+      if (attrs) {
+        if (root) delete attrs.origin;
+        if (attrs.id) attrs.id = createId();
+        if (attrs.assetId) {
+          const hash = donorHashes.get(String(attrs.assetId));
+          const local = hash ? assetsByHash.get(hash) : undefined;
+          if (local) attrs.assetId = local;
+          else missingPicture = true;
+        }
+      }
+      const content = current.content?.map(child => copyNode(child, false));
+      return { ...current, ...(attrs ? { attrs } : {}), ...(content ? { content } : {}) };
+    };
+    const cloned = copyNode(source, true);
+    return missingPicture ? null : cloned;
+  };
+
+  const replaceRegions = (node: QuestionContentNode, additions: Map<string, QuestionContentNode>): QuestionContentNode => {
+    const kept = (node.content ?? []).filter(child => !additions.has(String(child.type)));
+    const byType = new Map<string, QuestionContentNode[]>();
+    for (const child of kept) {
+      const key = String(child.type);
+      const list = byType.get(key) ?? [];
+      list.push(child);
+      byType.set(key, list);
+    }
+    for (const [type, region] of additions) byType.set(type, [region]);
+    const ordered: QuestionContentNode[] = [];
+    for (const type of REGION_ORDER) {
+      const list = byType.get(type);
+      if (list) { ordered.push(...list); byType.delete(type); }
+    }
+    for (const list of byType.values()) ordered.push(...list);
+    return { ...node, content: ordered };
+  };
+
+  const fillOne = (
+    own: QuestionContentNode,
+    source: QuestionContentNode,
+    inherited: { answer: boolean; analysis: boolean }
+  ): { node: QuestionContentNode; changed: boolean } => {
+    if (own.attrs?.kind === "writing") return { node: own, changed: false };
+    const additions = new Map<string, QuestionContentNode>();
+    if (wantAnswer && !inherited.answer && !hasContent(regionOf(own, "questionAnswer"))) {
+      const copied = cloneSolutionRegion(regionOf(source, "questionAnswer"));
+      if (copied) additions.set("questionAnswer", copied);
+    }
+    if (wantAnalysis && !inherited.analysis && !hasContent(regionOf(own, "questionAnalysis"))) {
+      const copied = cloneSolutionRegion(regionOf(source, "questionAnalysis"));
+      if (copied) additions.set("questionAnalysis", copied);
+    }
+    if (!additions.size) return { node: own, changed: false };
+    return { node: replaceRegions(own, additions), changed: true };
+  };
+
+  if (target.type !== "questionGroup") {
+    const filled = fillOne(target, donor, { answer: false, analysis: false });
+    return filled.changed ? { node: filled.node, reusedItems: 1 } : null;
+  }
+
+  const targetSubs = subQuestions(target);
+  const donorSubs = subQuestions(donor);
+  if (targetSubs.length !== donorSubs.length) return null;
+
+  let groupHasAnswer = hasContent(regionOf(target, "questionAnswer"));
+  let groupHasAnalysis = hasContent(regionOf(target, "questionAnalysis"));
+  const gradable = targetSubs.filter(sub => sub.attrs?.kind !== "writing");
+  const groupAdditions = new Map<string, QuestionContentNode>();
+  let reusedItems = 0;
+
+  if (wantAnswer && !groupHasAnswer && gradable.some(sub => !hasContent(regionOf(sub, "questionAnswer")))) {
+    const copied = cloneSolutionRegion(regionOf(donor, "questionAnswer"));
+    if (copied) {
+      groupAdditions.set("questionAnswer", copied);
+      groupHasAnswer = true;
+      reusedItems += gradable.filter(sub => !hasContent(regionOf(sub, "questionAnswer"))).length;
+    }
+  }
+  if (wantAnalysis && !groupHasAnalysis && gradable.some(sub => !hasContent(regionOf(sub, "questionAnalysis")))) {
+    const copied = cloneSolutionRegion(regionOf(donor, "questionAnalysis"));
+    if (copied) {
+      groupAdditions.set("questionAnalysis", copied);
+      groupHasAnalysis = true;
+      if (!groupAdditions.has("questionAnswer")) reusedItems += gradable.filter(sub => !hasContent(regionOf(sub, "questionAnalysis"))).length;
+    }
+  }
+
+  let next = groupAdditions.size ? replaceRegions(target, groupAdditions) : target;
+  let subChanged = false;
+  const subList = regionOf(next, "subQuestionList");
+  if (subList?.content) {
+    let subIndex = 0;
+    const updatedSubs = subList.content.map(child => {
+      if (child.type !== "question" && child.type !== "questionGroup") return child;
+      const donorSub = donorSubs[subIndex++];
+      const filled = fillOne(child, donorSub, { answer: groupHasAnswer, analysis: groupHasAnalysis });
+      if (filled.changed) { subChanged = true; reusedItems++; }
+      return filled.node;
+    });
+    if (subChanged) {
+      next = {
+        ...next,
+        content: (next.content ?? []).map(partNode => partNode.type === "subQuestionList" ? { ...partNode, content: updatedSubs } : partNode)
+      };
+    }
+  }
+  return groupAdditions.size || subChanged ? { node: next, reusedItems: Math.max(1, reusedItems) } : null;
 }

@@ -86,8 +86,22 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
     case "file_trash": return `将“${fileName(args.path)}”移到${trash()}`;
     case "web_search": return args.url ? "阅读网页中的题目与资料" : `联网搜索“${String(args.query ?? "").slice(0, 60)}”`;
     case "question_search": {
-      const filters = [args.year && `${args.year} 年`, args.grade && `${args.grade} 年级`, args.difficulty && ({ easy: "容易", medium: "中等", hard: "较难" } as Record<string, string>)[args.difficulty], args.tag && `#${args.tag}`].filter(Boolean);
+      const solution = ({ complete: "齐全", "missing-answer": "缺答案", "missing-analysis": "缺解析", ai: "AI 写的" } as Record<string, string>)[String(args.solution ?? "")];
+      const filters = [
+        args.year && `${args.year} 年`,
+        args.grade && `${args.grade} 年级`,
+        args.difficulty && ({ easy: "容易", medium: "中等", hard: "较难" } as Record<string, string>)[args.difficulty],
+        solution,
+        args.untagged && "未打标签",
+        args.tag && `#${args.tag}`
+      ].filter(Boolean);
       return `搜索题库${args.query ? `“${args.query}”` : ""}${filters.length ? `（${filters.join("、")}）` : ""}`;
+    }
+    case "question_fill_answers": {
+      const action = args.part === "answer" ? "补答案" : args.part === "analysis" ? "补解析" : "补答案与解析";
+      if (args.path) return `给${quoted(args.path)}${action}`;
+      if (count(args.questions)) return `给 ${count(args.questions)} 道题${action}`;
+      return `批量${action}`;
     }
     case "question_basket": return args.action === "add" ? `将 ${count(args.questions)} 道题加入选题篮` : args.action === "remove" ? `从选题篮移出 ${count(args.questions)} 道题` : args.action === "clear" ? "清空选题篮" : "查看选题篮";
     case "question_tags": {

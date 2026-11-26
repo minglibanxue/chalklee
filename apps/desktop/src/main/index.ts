@@ -240,6 +240,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
   return {
     webSearch: (request, signal) => webSearch.run(request, signal),
     searchQuestions: request => questionBank.search(request),
+    questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
@@ -348,6 +349,7 @@ const assistantMemory = new AssistantMemory(path.join(app.getPath("userData"), "
 const assistant = new AssistantService({
   root: () => workspaceRoot,
   credentials: getAiCredentials,
+  fillCredentials: () => getAiCredentials("conversion").catch(() => null),
   memory: assistantMemory,
   stateDirectory: path.join(app.getPath("userData"), "assistant-pi"),
   emit: event => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistant:event", event); },
@@ -1105,6 +1107,22 @@ function registerIpc(): void {
     const written = new Set<string>();
     try {
       const saved = await libraryDocuments(target.root).saveQuestionContent({ path: target.filePath, questionId: target.questionId, before, after }, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })));
+      saved.changes.forEach(change => written.add(change.path));
+      let undoId: string | null = null;
+      if (saved.changes.length) {
+        undoId = randomUUID();
+        libraryContentUndo.set(undoId, saved.changes);
+        while (libraryContentUndo.size > 20) libraryContentUndo.delete(libraryContentUndo.keys().next().value!);
+      }
+      return { papers: saved.changes.length, undoId, different: saved.different, failed: saved.failed, error: saved.error };
+    } finally { await reindex(written); }
+  }));
+  handleDesktop("question-bank:confirm-ai-solutions", (_event, filePath: unknown, questionId: unknown) => queueLibraryEdit(async (): Promise<QuestionContentSaveResult> => {
+    const target = questionEditTarget(filePath, questionId);
+    const copies = await questionBank.copies(target.filePath, target.questionId);
+    const written = new Set<string>();
+    try {
+      const saved = await libraryDocuments(target.root).confirmQuestionAiSolutions({ path: target.filePath, questionId: target.questionId }, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })));
       saved.changes.forEach(change => written.add(change.path));
       let undoId: string | null = null;
       if (saved.changes.length) {

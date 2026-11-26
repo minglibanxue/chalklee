@@ -39,4 +39,11 @@ describe("assistant suggestions", () => {
     const list = texts({ place: "library", questionLibrary: { conditions: ["标签：二次函数"], total: 40, selected: { path: "/w/a.chalklee", questionId: "q1", number: "5", document: "a" } } });
     expect(list).toEqual(["找和第 5 题考点相同的题目", "讲讲第 5 题的解题思路和易错点", "从这 40 道题里挑 5 道难度适中的，加入选题篮", "按题型和难度统计这 40 道题"]);
   });
+
+  it("offers batch answer filling first when filtering missing answers or analyses in the library", () => {
+    const missingAns = texts({ place: "library", questionLibrary: { conditions: ["答案解析：缺答案"], total: 12, solution: "missing-answer", selected: null } });
+    expect(missingAns[0]).toBe("给这 12 道题补答案与解析");
+    const missingAna = texts({ place: "library", questionLibrary: { conditions: ["答案解析：缺解析"], total: 7, solution: "missing-analysis", selected: null } });
+    expect(missingAna[0]).toBe("给这 7 道题补解析");
+  });
 });

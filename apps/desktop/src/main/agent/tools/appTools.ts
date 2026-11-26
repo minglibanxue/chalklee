@@ -1,7 +1,7 @@
 import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
-import { QUESTION_BANK_TYPES, QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS } from "../../../shared/questionBank/search";
+import { QUESTION_BANK_TYPES, QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
 import { ASSISTANT, BOTH, PathParam, WITH_PLUGINS, defineTool, documentRef, output, relative, requireApp, strict, type BankInsertResult, type ChalkLeeTool, type ToolHost } from "./toolKit";
 import { organizeConfirmation, organizePreview, planOrganize, runOrganize, undoOrganize } from "./workspaceOrganize";
@@ -95,10 +95,12 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型可选：${QUESTION_BANK_TYPES.map(type => `${type.value}=${type.label}`).join("、")}。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型可选：${QUESTION_BANK_TYPES.map(type => `${type.value}=${type.label}`).join("、")}。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(Type.Union([Type.Literal("easy"), Type.Literal("medium"), Type.Literal("hard")])),
+      solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
+      untagged: Type.Optional(Type.Boolean({ description: "只看未打标签的题目" })),
       tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, default: 20 }))
     }, strict),
     execute: async ({ limit, ...filters }, host) => {
@@ -107,14 +109,23 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       const clip = (text: string, size: number) => text.length > size ? `${text.slice(0, size)}…` : text;
       return output({
         total: response.total, index: response.status.state === "ready" ? undefined : `题库索引中（${response.status.indexedDocuments}/${response.status.totalDocuments}）`,
-        questions: response.items.map(item => ({
-          path: item.relativePath, questionId: item.questionId, document: item.documentTitle, number: item.number, type: QUESTION_BANK_TYPE_LABELS[item.type],
-          stem: clip(item.stem, 200), options: item.options.length ? item.options.map(option => `${option.label}. ${clip(option.text, 40)}`).join(" ") : undefined,
-          subQuestions: item.subQuestionCount || undefined, answer: item.answer ? clip(item.answer, 60) : undefined, images: item.imageCount || undefined,
-          score: item.score ?? undefined, difficulty: item.difficulty ? QUESTION_DIFFICULTY_LABELS[item.difficulty] : undefined, tags: item.tags.length ? item.tags : undefined,
-          years: item.years.length ? item.years : undefined, grades: item.grades.length ? item.grades : undefined, copies: item.duplicates.length || undefined
-        })),
-        facets: { types: response.facets.types.map(entry => `${QUESTION_BANK_TYPE_LABELS[entry.value]} ${entry.count}`), years: response.facets.years.slice(0, 12).map(entry => `${entry.value} ${entry.count}`), tags: response.facets.tags.slice(0, 20).map(entry => `${entry.value} ${entry.count}`) }
+        questions: response.items.map(item => {
+          const state = questionSolutionStateOf(item);
+          return {
+            path: item.relativePath, questionId: item.questionId, document: item.documentTitle, number: item.number, type: QUESTION_BANK_TYPE_LABELS[item.type],
+            stem: clip(item.stem, 200), options: item.options.length ? item.options.map(option => `${option.label}. ${clip(option.text, 40)}`).join(" ") : undefined,
+            subQuestions: item.subQuestionCount || undefined, answer: item.answer ? clip(item.answer, 60) : undefined, images: item.imageCount || undefined,
+            ...(state.missingAnswer ? { missingAnswer: true } : {}), ...(state.missingAnalysis ? { missingAnalysis: true } : {}), ...(state.ai ? { aiSolution: true } : {}),
+            score: item.score ?? undefined, difficulty: item.difficulty ? QUESTION_DIFFICULTY_LABELS[item.difficulty] : undefined, tags: item.tags.length ? item.tags : undefined,
+            years: item.years.length ? item.years : undefined, grades: item.grades.length ? item.grades : undefined, copies: item.duplicates.length || undefined
+          };
+        }),
+        facets: {
+          types: response.facets.types.map(entry => `${QUESTION_BANK_TYPE_LABELS[entry.value]} ${entry.count}`),
+          years: response.facets.years.slice(0, 12).map(entry => `${entry.value} ${entry.count}`),
+          ...(response.facets?.showSolutions && response.facets?.solutions ? { solutions: response.facets.solutions.map(entry => `${QUESTION_SOLUTION_FILTERS.find(item => item.value === entry.value)!.label} ${entry.count}`) } : {}),
+          tags: response.facets.tags.slice(0, 20).map(entry => `${entry.value} ${entry.count}`)
+        }
       }, { summary: `找到 ${response.total} 道题`, questionSearch: { ...filters, type: filters.type as never, total: response.total } });
     }
   }),

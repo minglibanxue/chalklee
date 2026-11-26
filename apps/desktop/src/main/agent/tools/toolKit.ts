@@ -8,6 +8,7 @@ import type { QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import type { AgentWorkspaceService } from "../workspace";
 import type { AssistantMemory } from "../assistant/memory";
 import type { ExternalImportService } from "../../conversion/externalSession";
+import type { ImportCredentials } from "../../conversion/model";
 import type { WebSearchRequest, WebSearchResult } from "../../../shared/settings/webSearch";
 import type { InstalledPlugin, PluginManifest } from "../../../shared/plugins/manifest";
 
@@ -22,6 +23,8 @@ export interface AppToolHost {
   webSearch?(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>;
   ui<T = unknown>(action: AssistantUiAction): Promise<T>;
   searchQuestions(request: QuestionBankSearchRequest): QuestionBankSearchResponse | Promise<QuestionBankSearchResponse>;
+  /** Saved copies of one library question across documents, used to keep empty copies in step when filling answers. */
+  questionCopies?(path: string, questionId: string): Promise<Array<{ path: string; questionId: string }>>;
   /** Queues a conversion; `force` converts again an original whose conversion already finished. */
   /** `batch`: shared by the originals one request starts together. */
   /** `into`: the ChalkLee a repeated conversion updates instead of adding another file. */
@@ -65,6 +68,10 @@ export interface ToolHost {
   conversationId?: string;
   /** Pictures sent in that conversation, numbered from 1 as the messages list them. */
   attachment?(index: number): { data: string; mimeType: string } | undefined;
+  /** API model credentials for background helpers such as batch answer filling. */
+  fillCredentials?(): Promise<ImportCredentials | null>;
+  /** Reports transient step progress in the conversation status bar; pass null to clear. */
+  progress?(activity: string | null): void;
 }
 
 export interface BankInsertResult { inserted: number; skipped: number; questionIds: string[] }

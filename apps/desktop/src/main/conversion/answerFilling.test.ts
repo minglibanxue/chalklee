@@ -59,7 +59,7 @@ describe("answers the teacher asked for", () => {
       { key: "q4", answer: "$\\frac{1}{$" },
       { key: "q9", answer: "A" }
     ]);
-    expect(result).toEqual({ answered: 3, skipped: 1 });
+    expect(result).toEqual({ answered: 3, skipped: 1, updatedQuestionIds: ["q1", "q2", "s1"], updatedTopQuestionIds: ["q1", "q2", "g1"] });
     expect(regions(document, "q1").map(part => [part.type, part.attrs.origin])).toEqual([["questionAnswer", "ai"], ["questionAnalysis", "ai"]]);
     // The original's answer stays as it was; only the missing analysis is ChalkLee AI's.
     expect(regions(document, "q2").map(part => [part.type, part.attrs.origin, part.content[0].content[0].text])).toEqual([["questionAnswer", undefined, "C"], ["questionAnalysis", "ai", "原卷答案为 C"]]);
@@ -83,5 +83,43 @@ describe("answers the teacher asked for", () => {
     const untouched = paper();
     expect(await fillAnswers(untouched, false, { baseUrl: "", model: "m", apiKey: "k" }, new AbortController().signal)).toMatchObject({ answered: 0, skipped: 3 });
     expect(untouched.content).toEqual(paper().content);
+  });
+
+  it("supports questionIds filtering, analysis-only mode with existingAnswer context, progress and partial keep on abort", async () => {
+    const doc = paper();
+    // Analysis-only restricted to q2 (which already has answer "C"): passes existingAnswer and writes only analysis.
+    let sentPayload: any;
+    runImportAgent.mockImplementationOnce(async (_cred, input) => {
+      sentPayload = JSON.parse(input);
+      return JSON.stringify({ answers: [{ id: "q1", answer: "不应该改答案", analysis: "因为原答案是 C" }] });
+    });
+    const progress: Array<{ processed: number; total: number }> = [];
+    const onlyAnalysis = await fillAnswers(doc, "analysis", { baseUrl: "", model: "m", apiKey: "k" }, new AbortController().signal, undefined, {
+      questionIds: new Set(["q2"]),
+      onProgress: step => progress.push(step)
+    });
+    expect(onlyAnalysis).toMatchObject({ answered: 1, skipped: 0, updatedTopQuestionIds: ["q2"] });
+    expect(progress).toEqual([{ processed: 1, total: 1 }]);
+    expect(sentPayload.questions[0].items[0]).toMatchObject({ existingAnswer: "C", needs: ["analysis"] });
+    expect(regions(doc, "q2").map(part => [part.type, part.attrs.origin, part.content[0].content[0].text])).toEqual([
+      ["questionAnswer", undefined, "C"],
+      ["questionAnalysis", "ai", "因为原答案是 C"]
+    ]);
+
+    // Partial results kept when aborted mid-run with keepPartialOnAbort: true.
+    const big = createEmptyChalkLeeDocument("多题");
+    big.content.content = Array.from({ length: 12 }, (_, index) => question(`n${index + 1}`, `第 ${index + 1} 题`)) as ChalkLeeDocument["content"]["content"];
+    const controller = new AbortController();
+    let calls = 0;
+    runImportAgent.mockImplementation(async (_cred, input) => {
+      calls++;
+      if (calls === 3) controller.abort();
+      const ids = JSON.parse(input).questions.flatMap((unit: any) => unit.items.map((item: any) => item.id));
+      return JSON.stringify({ answers: ids.map((id: string) => ({ id, answer: "A" })) });
+    });
+    const partial = await fillAnswers(big, "answer", { baseUrl: "", model: "m", apiKey: "k" }, controller.signal, undefined, { keepPartialOnAbort: true });
+    expect(partial.aborted).toBe(true);
+    expect(partial.answered).toBe(9);
+    expect(partial.skipped).toBe(3);
   });
 });

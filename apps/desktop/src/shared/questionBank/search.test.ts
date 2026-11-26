@@ -145,8 +145,9 @@ describe("question bank normalization", () => {
   });
 
   it("drops unknown request fields from IPC", () => {
-    expect(normalizeQuestionBankRequest({ query: 3, year: "2026", grade: 13, type: "bogus", difficulty: "hard", source: "/w", tags: ["x".repeat(300), 3], limit: 20 }))
-      .toEqual({ query: "", year: null, grade: null, type: null, difficulty: "hard", tags: null, tagUnits: null, tagMatch: "any", untagged: false, limit: 20 });
+    expect(normalizeQuestionBankRequest({ query: 3, year: "2026", grade: 13, type: "bogus", difficulty: "hard", solution: "bogus", source: "/w", tags: ["x".repeat(300), 3], limit: 20 }))
+      .toEqual({ query: "", year: null, grade: null, type: null, difficulty: "hard", solution: null, tags: null, tagUnits: null, tagMatch: "any", untagged: false, limit: 20 });
+    expect(normalizeQuestionBankRequest({ query: "", solution: "missing-answer" }).solution).toBe("missing-answer");
     expect(normalizeQuestionBankRequest({ query: "", tags: ["易错", "易错", "压轴"] }).tags).toEqual(["易错", "压轴"]);
     expect(normalizeQuestionBankRequest({ query: "", year: 2026, grade: 9 })).toMatchObject({ year: 2026, grade: 9 });
   });
@@ -609,5 +610,130 @@ describe("paper year and grade", () => {
     expect(questionPaperContext(document, "高三/卷.chalklee")).toEqual({ years: [2024], grades: [9] });
     document.metadata.grade = 8;
     expect(questionPaperContext(document, "高三/卷.chalklee")).toEqual({ years: [2024], grades: [8] });
+  });
+});
+
+describe("solution completeness and AI review filter", () => {
+  const answerRegion = (id: string, body: unknown, origin?: string) => ({
+    type: "questionAnswer", attrs: { id: `${id}_ans`, ...(origin ? { origin } : {}) }, content: [paragraph(`${id}_ap`, body)]
+  });
+  const analysisRegion = (id: string, body: unknown, origin?: string) => ({
+    type: "questionAnalysis", attrs: { id: `${id}_ana`, ...(origin ? { origin } : {}) }, content: [paragraph(`${id}_anp`, body)]
+  });
+  const plainQuestion = (id: string, stem: string, extra: unknown[] = [], kind = "choice") => ({
+    type: "question", attrs: { id, kind, number: { mode: "auto" } },
+    content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text(stem))] }, ...extra]
+  });
+
+  it("classifies complete, missing-answer, missing-analysis, AI-written, image-only answers, groups and writing", () => {
+    const doc = documentWith([
+      // Complete (human)
+      plainQuestion("q_full", "完整题", [answerRegion("q_full", text("A")), analysisRegion("q_full", text("解析"))]),
+      // Complete (AI written): counts as both complete and ai
+      plainQuestion("q_ai", "AI 补的题", [answerRegion("q_ai", text("B"), "ai"), analysisRegion("q_ai", text("AI 解析"), "ai")]),
+      // Answer only: missing analysis, not missing answer
+      plainQuestion("q_ans_only", "有答案没解析", [answerRegion("q_ans_only", text("C"))]),
+      // Empty: missing both
+      plainQuestion("q_empty", "空白题"),
+      // Image-only answer & analysis: counts as complete
+      plainQuestion("q_img", "作图题", [
+        answerRegion("q_img", { type: "imageInline", attrs: { id: "q_img_a", assetId: "a1" } }),
+        analysisRegion("q_img", { type: "imageInline", attrs: { id: "q_img_an", assetId: "a2" } })
+      ]),
+      // Writing: neither missing nor complete
+      plainQuestion("q_writing", "写一篇记叙文", [], "writing"),
+      // Group with one sub missing answer
+      {
+        type: "questionGroup", attrs: { id: "g_miss", kind: "reading", number: { mode: "auto" } },
+        content: [
+          { type: "questionMaterial", attrs: { id: "gm1" }, content: [paragraph("gmp1", text("阅读材料一"))] },
+          { type: "subQuestionList", attrs: { id: "gs1" }, content: [
+            plainQuestion("g_miss_s1", "小题1", [answerRegion("g_miss_s1", text("A")), analysisRegion("g_miss_s1", text("解"))]),
+            plainQuestion("g_miss_s2", "小题2")
+          ] }
+        ]
+      },
+      // Group with summary answer & analysis counts as complete for all subquestions
+      {
+        type: "questionGroup", attrs: { id: "g_sum", kind: "reading", number: { mode: "auto" } },
+        content: [
+          { type: "questionMaterial", attrs: { id: "gm2" }, content: [paragraph("gmp2", text("阅读材料二"))] },
+          { type: "subQuestionList", attrs: { id: "gs2" }, content: [plainQuestion("g_sum_s1", "小题1"), plainQuestion("g_sum_s2", "小题2")] },
+          answerRegion("g_sum", text("1. A 2. B")),
+          analysisRegion("g_sum", text("汇总解析"))
+        ]
+      }
+    ]);
+    const questions = index(doc, "测试.chalklee");
+    assignDuplicateGroups(questions);
+
+    const ids = (solution?: "complete" | "missing-answer" | "missing-analysis" | "ai") =>
+      search(questions, { query: "", ...(solution ? { solution } : {}) }).items.map(item => item.questionId);
+
+    expect(ids("complete").sort()).toEqual(["g_sum", "q_ai", "q_full", "q_img"]);
+    expect(ids("missing-answer").sort()).toEqual(["g_miss", "q_empty"]);
+    expect(ids("missing-analysis").sort()).toEqual(["g_miss", "q_ans_only", "q_empty"]);
+    expect(ids("ai")).toEqual(["q_ai"]);
+
+    const all = search(questions, { query: "" });
+    expect(all.facets.showSolutions).toBe(true);
+    expect(all.facets.solutions).toEqual([
+      { value: "complete", count: 4 },
+      { value: "missing-answer", count: 2 },
+      { value: "missing-analysis", count: 3 },
+      { value: "ai", count: 1 }
+    ]);
+  });
+
+  it("hides the solution filter row when every question is complete and none carries unchecked AI marks", () => {
+    const doc = documentWith([
+      plainQuestion("q1", "第一题", [answerRegion("q1", text("A")), analysisRegion("q1", text("解析"))]),
+      plainQuestion("q2", "第二题", [answerRegion("q2", text("B")), analysisRegion("q2", text("解析"))])
+    ]);
+    const questions = index(doc, "全齐.chalklee");
+    assignDuplicateGroups(questions);
+    expect(search(questions, { query: "" }).facets.showSolutions).toBe(false);
+    // Keep visible if a restored tab actively filters by solution.
+    expect(search(questions, { query: "", solution: "ai" }).facets.showSolutions).toBe(true);
+  });
+
+  it("judges duplicate copies by the copy shown on the card", () => {
+    const completeCopy = documentWith([plainQuestion("a1", "已知二次函数图像经过原点且开口向上求解析式", [answerRegion("a1", text("A")), analysisRegion("a1", text("解析"))])]);
+    const emptyCopy = documentWith([plainQuestion("b1", "已知二次函数图像经过原点且开口向上求解析式")]);
+    const questions = [...index(completeCopy, "完整卷.chalklee"), ...index(emptyCopy, "空白卷.chalklee")];
+    assignDuplicateGroups(questions);
+    // Default view prefers the complete copy.
+    expect(search(questions, { query: "", solution: "complete" }).items.map(item => item.relativePath)).toEqual(["完整卷.chalklee"]);
+    expect(search(questions, { query: "", solution: "missing-answer" }).items).toEqual([]);
+    // Searching by the empty paper's name shows that paper's copy.
+    expect(search(questions, { query: "空白卷", solution: "missing-answer" }).items.map(item => item.relativePath)).toEqual(["空白卷.chalklee"]);
+  });
+
+  it("prefers image-only answers over empty copies and surfaces unchecked AI copies under the AI filter", () => {
+    const stem = "如图在直角三角形中作出斜边上的高并求其长度";
+    const imageAnswerPaper = documentWith([plainQuestion("img1", stem, [
+      answerRegion("img1", { type: "imageInline", attrs: { id: "i_a", assetId: "a1" } }),
+      analysisRegion("img1", { type: "imageInline", attrs: { id: "i_an", assetId: "a2" } })
+    ])]);
+    const emptyPaper = documentWith([plainQuestion("emp1", stem)]);
+    const imgGroup = [...index(emptyPaper, "甲空白.chalklee"), ...index(imageAnswerPaper, "乙图答.chalklee")];
+    assignDuplicateGroups(imgGroup);
+    expect(search(imgGroup, { query: "" }).items.map(item => item.relativePath)).toEqual(["乙图答.chalklee"]);
+
+    // Original complete copy is preferred by default, yet filtering "AI 写的" still surfaces the other copy's unchecked AI answer.
+    const originalPaper = documentWith([plainQuestion("orig1", "已知一次函数经过一三象限求参数范围", [
+      answerRegion("orig1", text("k > 0")),
+      analysisRegion("orig1", text("原卷解析"))
+    ])]);
+    const aiCopyPaper = documentWith([plainQuestion("ai1", "已知一次函数经过一三象限求参数范围", [
+      answerRegion("ai1", text("k > 0"), "ai"),
+      analysisRegion("ai1", text("AI 解析"), "ai")
+    ])]);
+    const mixed = [...index(aiCopyPaper, "周测.chalklee"), ...index(originalPaper, "真题.chalklee")];
+    assignDuplicateGroups(mixed);
+    expect(search(mixed, { query: "" }).items.map(item => item.relativePath)).toEqual(["真题.chalklee"]);
+    const aiOnly = search(mixed, { query: "", solution: "ai" });
+    expect(aiOnly.items.map(item => item.relativePath)).toEqual(["周测.chalklee"]);
+    expect(aiOnly.facets.solutions.find(entry => entry.value === "ai")?.count).toBe(1);
   });
 });

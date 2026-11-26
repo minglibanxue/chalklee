@@ -19,7 +19,7 @@ describe("ChalkLee tool catalog", () => {
   });
 
   it("keeps to ChalkLee AI only what spends the app's model or belongs to the teacher's own assistant", () => {
-    expect(names("assistant")).toEqual([...SHARED, "conversion_start", "memory", "web_search"].sort());
+    expect(names("assistant")).toEqual([...SHARED, "conversion_start", "memory", "question_fill_answers", "web_search"].sort());
   });
 
   it("gives both surfaces one definition of the shared tools", () => {

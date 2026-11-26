@@ -1,11 +1,11 @@
 import {
-  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS,
-  type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankType, type QuestionDifficulty
+  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS,
+  type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankType, type QuestionDifficulty, type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
 import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./tagSelection";
 
-export interface QuestionLibraryFilters { year: number | null; grade: number | null; type: QuestionBankType | null; difficulty: QuestionDifficulty | null }
-export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null };
+export interface QuestionLibraryFilters { year: number | null; grade: number | null; type: QuestionBankType | null; difficulty: QuestionDifficulty | null; solution: QuestionSolutionFilter | null }
+export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null };
 export const LIBRARY_PAGE = 100;
 
 /** What a search tab lists: the words, the four filter rows and the tag tree's picks. */
@@ -151,7 +151,8 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
       year: number(filters.year),
       grade: number(filters.grade),
       type: typeof filters.type === "string" && Object.hasOwn(QUESTION_BANK_TYPE_LABELS, filters.type) ? filters.type as QuestionBankType : null,
-      difficulty: typeof filters.difficulty === "string" && Object.hasOwn(QUESTION_DIFFICULTY_LABELS, filters.difficulty) ? filters.difficulty as QuestionDifficulty : null
+      difficulty: typeof filters.difficulty === "string" && Object.hasOwn(QUESTION_DIFFICULTY_LABELS, filters.difficulty) ? filters.difficulty as QuestionDifficulty : null,
+      solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null
     },
     selection: scope === "tags" ? { scope, nodes } : { scope, nodes: [] },
     matchAll: item.matchAll === true

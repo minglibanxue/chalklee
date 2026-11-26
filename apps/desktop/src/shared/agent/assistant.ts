@@ -1,7 +1,7 @@
 import type { PluginReview } from "../plugins/manifest";
 import { DOCUMENT_KINDS, type DocumentKind } from "../document/kinds";
 /** Built-in assistant: conversation view models shared by the main process and the panel. */
-import type { QuestionBankType, QuestionDifficulty } from "../questionBank/search";
+import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficulty, type QuestionSolutionFilter } from "../questionBank/search";
 import type { WebSearchSource } from "../settings/webSearch";
 
 export interface AssistantDocumentRef { path: string; name: string; kind: DocumentKind }
@@ -51,6 +51,7 @@ export interface AssistantLibraryContext {
   /** e.g. ["关键词“函数”", "年级：初三", "标签：二次函数 或 一次函数"]; empty while every question is listed. */
   conditions: string[];
   total: number | null;
+  solution?: QuestionSolutionFilter | null;
   selected: { path: string; questionId: string; number: string; document: string } | null;
 }
 
@@ -61,6 +62,8 @@ export interface AssistantQuestionSearch {
   grade?: number;
   type?: QuestionBankType;
   difficulty?: QuestionDifficulty;
+  solution?: QuestionSolutionFilter;
+  untagged?: boolean;
   /** Every one of them, as in question_search. */
   tags?: string[];
   total: number;
@@ -199,9 +202,11 @@ const library = (value: unknown): AssistantLibraryContext | null => {
   if (!item || !Array.isArray(item.conditions)) return null;
   const selected = item.selected && typeof item.selected === "object" ? item.selected as Record<string, unknown> : null;
   const path = text(selected?.path, 4096), questionId = text(selected?.questionId, 200), number = text(selected?.number, 40), document = text(selected?.document, 400);
+  const solution = typeof item.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, item.solution) ? item.solution as QuestionSolutionFilter : null;
   return {
     conditions: item.conditions.slice(0, 30).flatMap(condition => text(condition, 400) ?? []),
     total: Number.isInteger(item.total) && (item.total as number) >= 0 ? item.total as number : null,
+    ...(solution ? { solution } : {}),
     selected: path && questionId && number !== null && document !== null ? { path, questionId, number, document } : null
   };
 };

@@ -136,17 +136,17 @@ export function removeConversationTab(
 }
 
 /**
- * Picks which tab receives a request initiated elsewhere in the window (question menu, image OCR,
- * style panel): uses the current tab when idle, or opens a fresh tab when the current tab is busy.
+ * Picks a fresh tab for a request initiated elsewhere in the window (question menu, empty answer/analysis,
+ * image OCR, style panel): uses the current tab when it is an untouched empty "新对话", otherwise switches
+ * to an existing untouched empty tab or opens a new one so existing conversations and drafts stay intact.
  */
 export function targetTabForExternalRequest(
   state: AssistantTabsState,
-  isBusy: (tab: AssistantTab) => boolean,
   hasDraft: (tab: AssistantTab) => boolean = () => false,
   id: () => string = () => crypto.randomUUID()
 ): AssistantTabsState {
   const current = activeAssistantTab(state);
-  if (current && !isBusy(current)) return state;
+  if (current && current.conversationId === null && !hasDraft(current)) return state;
   const reusable = state.tabs.find(tab => tab.conversationId === null && !hasDraft(tab));
   if (reusable) return { ...state, activeTabId: reusable.tabId };
   const fresh = createAssistantTab(null, NEW_ASSISTANT_TAB_TITLE, id);

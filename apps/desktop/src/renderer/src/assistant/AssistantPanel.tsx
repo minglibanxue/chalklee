@@ -70,7 +70,7 @@ const STEP_ICONS: Record<string, LucideIcon> = {
   workspace_list: FolderTree, workspace_search: Search, workspace_create_folder: FolderPlus, document_show: FileText, document_versions: History, document_outline: FileText,
   document_questions: BookOpen, document_create: FilePlus2, content_insert: ListPlus, question_update: PencilLine, content_update: SquarePen, content_delete: Trash2, content_move: ArrowUpDown,
   document_style_read: Palette, document_style_update: Palette, document_preview: Eye, document_export: FileDown, file_move: FolderInput, file_copy: Copy, file_trash: Trash2,
-  file_organize: Folders, question_search: Search, question_basket: ShoppingBasket, question_insert: ListPlus, question_tags: Tags, conversion_start: RefreshCw, conversion_status: RefreshCw, conversion_tasks: RefreshCw,
+  file_organize: Folders, question_search: Search, question_fill_answers: PencilLine, question_basket: ShoppingBasket, question_insert: ListPlus, question_tags: Tags, conversion_start: RefreshCw, conversion_status: RefreshCw, conversion_tasks: RefreshCw,
   web_search: Globe, codemode: SquareCode, memory: Brain
 };
 
@@ -349,7 +349,6 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     handledRequest.current = request.id;
     const nextTabs = targetTabForExternalRequest(
       tabsStateRef.current,
-      isTabBusy,
       tab => draftHasContent(draftsRef.current.get(tab.tabId))
     );
     if (nextTabs !== tabsStateRef.current) setTabsState(nextTabs);
@@ -387,7 +386,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     if (!request.image) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
     void prepareAssistantImage(request.image).then(image => sendToTab(targetTab, request.text, scoped, [image], follow))
       .catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
-  }, [active, request, status, disabledReason, configured, context, assistant, isTabBusy, sendToTab, updateDraft]);
+  }, [active, request, status, disabledReason, configured, context, assistant, sendToTab, updateDraft]);
 
   const openLink = useCallback((href: string) => {
     const link = parseAssistantDocumentLink(href);

@@ -29,6 +29,8 @@ export interface AssistantServiceOptions {
   /** The window's current workspace; conversations live with their workspace. */
   root(): string | null;
   credentials(): Promise<ImportCredentials>;
+  /** Fallback API model credentials (e.g. conversion model) when the conversation uses a CLI tool. */
+  fillCredentials?(): Promise<ImportCredentials | null>;
   /** The workspace's documents and the window actions tools may use. */
   toolContext(root: string): { documents: AgentWorkspaceService; app: Omit<AppToolHost, "memory"> };
   memory: AssistantMemory;
@@ -563,12 +565,15 @@ export class AssistantService {
   }
 
   /** The tools' view of this conversation: its workspace, its pictures and the window, refused once the workspace changed. */
-  private toolHost(conversation: Conversation): ToolHost {
+  private toolHost(conversation: Conversation, credentials?: ImportCredentials, onProgress?: (activity: string | null) => void): ToolHost {
     const { documents, app } = this.options.toolContext(conversation.root);
     conversation.runDocuments = documents;
     this.lastRuns.set(conversation.id, documents);
     return { surface: "assistant", root: conversation.root, conversationId: conversation.id, documents,
-      attachment: index => conversation.pictures.get(index) ?? this.conversationPictures(conversation)[index - 1], app: { ...app, memory: this.options.memory, ui: action => {
+      attachment: index => conversation.pictures.get(index) ?? this.conversationPictures(conversation)[index - 1],
+      fillCredentials: async () => credentials && !credentials.cli && credentials.apiKey ? credentials : (await this.options.fillCredentials?.() ?? null),
+      progress: onProgress,
+      app: { ...app, memory: this.options.memory, ui: action => {
       if (this.options.root() !== conversation.root) return Promise.reject(new Error("工作区已切换，请回到原工作区或新建对话。"));
       return app.ui(action);
     } } };
@@ -600,12 +605,12 @@ export class AssistantService {
     return allowed ? undefined : "用户没有同意这项操作。不要重试，请询问用户接下来怎么做。";
   }
 
-  private async createSession(conversation: Conversation, credentials: ImportCredentials, signal: AbortSignal): Promise<AgentSession> {
+  private async createSession(conversation: Conversation, credentials: ImportCredentials, signal: AbortSignal, setActivity: (activity: string | null) => void): Promise<AgentSession> {
     signal.throwIfAborted();
     const { createAgentSession, createCodemodeExtension, DefaultResourceLoader, SettingsManager } = await import("@earendil-works/pi-coding-agent");
     signal.throwIfAborted();
     await this.loadPictures(conversation, signal);
-    const tools = createAssistantTools(this.toolHost(conversation));
+    const tools = createAssistantTools(this.toolHost(conversation, credentials, setActivity));
     // Destructive steps wait for the person, including calls a codemode script makes.
     const recentWrites: string[] = [];
     const approvals: ExtensionFactory = pi => {
@@ -742,9 +747,9 @@ export class AssistantService {
       if (credentials.cli) await this.runCli(conversation, credentials, trigger, controller.signal, count, flush, () => {
         if (flushTimer) return;
         flushTimer = setTimeout(flush, STREAM_INTERVAL_MS);
-      });
+      }, setActivity);
       else {
-        const session = await this.createSession(conversation, credentials, controller.signal);
+        const session = await this.createSession(conversation, credentials, controller.signal, setActivity);
         conversation.session = session;
         unsubscribe = session.subscribe(onEvent);
         if (!conversation.manager.getSessionName()) session.setSessionName(conversation.title);
@@ -809,7 +814,7 @@ export class AssistantService {
    * meanwhile wait for the run to end and are answered by the next one.
    */
   private async runCli(conversation: Conversation, credentials: ImportCredentials, trigger: RunTrigger, signal: AbortSignal,
-    count: (tokens: number) => void, flush: () => void, scheduleFlush: () => void) {
+    count: (tokens: number) => void, flush: () => void, scheduleFlush: () => void, setActivity: (activity: string | null) => void) {
     const cli = credentials.cli!;
     if (!this.options.openCliRun) throw new Error("ChalkLee 本地服务尚未就绪，请稍后再试。");
     const manager = conversation.manager;
@@ -824,7 +829,7 @@ export class AssistantService {
     // Messages sent while the run was being prepared belong to this request.
     for (const item of [...conversation.pending]) take(item);
     await this.loadPictures(conversation, signal);
-    const host = this.toolHost(conversation);
+    const host = this.toolHost(conversation, credentials, setActivity);
     const tools = chalkLeeTools("assistant");
     const recentWrites: string[] = [];
     const { runCliTurn, requestImages } = await import("../cli/run");

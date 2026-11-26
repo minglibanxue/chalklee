@@ -91,8 +91,8 @@ const CAPABILITIES: Record<string, Capability> = {
   "bank.search": {
     permission: "question-bank.read",
     run: async call => {
-      const { query, year, grade, type, difficulty, tags, limit } = call.params;
-      const found = await runTool(call, "question_search", Object.fromEntries(Object.entries({ query, year, grade, type, difficulty, tags, limit }).filter(([, value]) => value !== undefined)));
+      const { query, year, grade, type, difficulty, solution, untagged, tags, limit } = call.params;
+      const found = await runTool(call, "question_search", Object.fromEntries(Object.entries({ query, year, grade, type, difficulty, solution, untagged, tags, limit }).filter(([, value]) => value !== undefined)));
       return { total: found.total, questions: found.questions };
     }
   },
