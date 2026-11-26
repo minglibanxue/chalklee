@@ -18,6 +18,8 @@ const MAX_PENDING_ENTRIES = 2000;
 export type LogLevel = "info" | "warn" | "error";
 export interface LogFileOptions {
   directory: string;
+  /** A separate log for a process other than the desktop main process. */
+  basename?: string;
   /** Written as `~`, so the teacher's account name stays out of the file. */
   home?: string;
   maxBytes?: number;
@@ -57,8 +59,8 @@ export class LogFile {
   private dropped = 0;
 
   constructor(private readonly options: LogFileOptions) {
-    this.path = path.join(options.directory, LOG_FILE);
-    this.oldPath = path.join(options.directory, OLD_LOG_FILE);
+    this.path = path.join(options.directory, options.basename ? `${options.basename}.log` : LOG_FILE);
+    this.oldPath = path.join(options.directory, options.basename ? `${options.basename}.old.log` : OLD_LOG_FILE);
     this.maxBytes = options.maxBytes ?? MAX_FILE_BYTES;
     this.keepMs = options.keepMs ?? KEEP_MS;
     this.now = options.now ?? Date.now;

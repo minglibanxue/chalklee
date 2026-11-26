@@ -46,6 +46,13 @@ function record(root: string): void {
   bundled.set(key, { name: manifest.name, version: manifest.version ?? "", license: licenseName(manifest), texts });
 }
 
+export function recordBundledLicenseModules(ids: Iterable<string>): void {
+  for (const id of ids) {
+    const root = packageRoot(id);
+    if (root) record(root);
+  }
+}
+
 function render(): string {
   const rule = "=".repeat(80);
   const packages = [...bundled.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
@@ -80,10 +87,7 @@ export function thirdPartyLicenses(output: string): Plugin {
     generateBundle(_options, bundle) {
       for (const file of Object.values(bundle)) {
         if (file.type !== "chunk") continue;
-        for (const id of Object.keys(file.modules)) {
-          const root = packageRoot(id);
-          if (root) record(root);
-        }
+        recordBundledLicenseModules(Object.keys(file.modules));
       }
     },
     closeBundle() {

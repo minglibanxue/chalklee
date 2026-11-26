@@ -11,10 +11,21 @@ describe("MCP setup snippets", () => {
     const home = "/Users/teacher";
     const fallback = defaultBridgeDataDirectory("darwin", {}, home);
     expect(fallback).toBe("/Users/teacher/Library/Application Support/ChalkLee");
-    expect(defaultBridgeDataDirectory("win32", { APPDATA: "C:\\Users\\t\\AppData\\Roaming" }, home)).toContain("ChalkLee");
+    const windowsHome = "C:\\Users\\teacher";
+    const windowsData = windowsHome + "\\AppData\\Roaming\\ChalkLee";
+    expect(defaultBridgeDataDirectory("win32", { APPDATA: "C:\\Users\\teacher\\AppData\\Roaming" }, windowsHome)).toBe(windowsData);
+    expect(defaultBridgeDataDirectory("win32", {}, windowsHome)).toBe(windowsData);
     const config = { execPath: launch.command, bridgePath: launch.args[0], defaultDataDirectory: fallback };
     expect(mcpLaunchConfig({ ...config, dataDirectory: fallback })).toEqual(launch);
     expect(mcpLaunchConfig({ ...config, dataDirectory: "/tmp/qa profile" }).args).toEqual([launch.args[0], "--connection", "/tmp/qa profile/agent-connection.json"]);
+  });
+  it("names the Windows connection file explicitly even in the default directory", () => {
+    const dataDirectory = "C:\\Users\\teacher\\AppData\\Roaming\\ChalkLee";
+    const execPath = "C:\\Program Files\\ChalkLee\\ChalkLee.exe";
+    const bridgePath = "C:\\Program Files\\ChalkLee\\resources\\mcp-bridge.mjs";
+    expect(mcpLaunchConfig({ execPath, bridgePath, dataDirectory, defaultDataDirectory: dataDirectory }, "win32")).toEqual({
+      command: execPath, args: [bridgePath, "--connection", dataDirectory + "\\agent-connection.json"], env: { ELECTRON_RUN_AS_NODE: "1" }
+    });
   });
 
   it("formats the same launch for JSON clients and Claude Code", () => {

@@ -13,7 +13,7 @@ WorkBuddy、豆包工作、千问办公、Codex、Claude Code、Cursor 等支持
 3. 在“在外部 AI 应用中添加 ChalkLee”下选择你的应用，按页面上的步骤复制配置。列表里没有的应用选“其他”，里面有通用的 JSON 配置、逐项填写的命令和参数，以及 HTTP 连接方式。
 4. 在 AI 应用里新建对话，直接说要做的事，例如“把《期中练习》的第 3 题改成选择题”。
 
-配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后需要重新复制。连接不上时，请确认 ChalkLee 正在运行、已打开资料文件夹、外部连接已开启，并使用最新复制的配置。
+配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后需要重新复制。连接不上时，请确认 ChalkLee 正在运行、外部连接已开启，并使用最新复制的配置。可以先添加连接器，再在 ChalkLee 中打开资料文件夹；实际使用文档工具前需要打开资料文件夹。
 
 ## 连接方式
 
@@ -26,7 +26,7 @@ WorkBuddy、豆包工作、千问办公、Codex、Claude Code、Cursor 等支持
   "mcpServers": {
     "chalklee": {
       "command": "<ChalkLee 可执行文件>",
-      "args": ["<应用内的 mcp-bridge.js>"],
+      "args": ["<应用资源目录中的 mcp-bridge.mjs>"],
       "env": { "ELECTRON_RUN_AS_NODE": "1" }
     }
   }
@@ -40,6 +40,10 @@ WorkBuddy、豆包工作、千问办公、Codex、Claude Code、Cursor 等支持
 | macOS | `~/Library/Application Support/ChalkLee/` |
 | Windows | `%APPDATA%/ChalkLee/` |
 | Linux | `$XDG_CONFIG_HOME/ChalkLee/`，未设置时为 `~/.config/ChalkLee/` |
+
+安装版桥接程序是应用资源目录中的独立文件，不依赖 ASAR 文件系统或外部 Node 模块；已有的应用内 `mcp-bridge.js` 配置仍保留兼容入口。Windows 生成的配置还会在 `args` 中附上 `"--connection"` 和实际连接文件的完整路径，不依赖 AI 应用继承 `APPDATA`。桥接直接连接 ChalkLee 的本机回环地址，不经过系统或 AI 应用的 HTTP 代理。使用设置中生成的完整配置，无需自行填写凭据。
+
+如果客户端只提示连接关闭，可在 ChalkLee 的“设置 → 关于 → 问题记录”打开日志文件夹，查看 `chalklee.log` 中的本地服务状态及 `mcp-bridge.log` 中的桥接初始化状态。
 
 ### Streamable HTTP
 

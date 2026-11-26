@@ -2,13 +2,14 @@ import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import { precompileBoxStyleValidator } from "./scripts/box-style-validator";
+import { standaloneMcpBridge } from "./scripts/build-mcp-bridge";
 import { thirdPartyLicenses } from "./scripts/third-party-licenses";
 
 const licenses = thirdPartyLicenses(resolve("out/THIRD_PARTY_LICENSES.txt"));
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ["@chalklee/format", "@chalklee/word", "mathlive"] }), precompileBoxStyleValidator(), licenses],
+    plugins: [externalizeDepsPlugin({ exclude: ["@chalklee/format", "@chalklee/word", "mathlive"] }), precompileBoxStyleValidator(), standaloneMcpBridge(), licenses],
     build: {
       rollupOptions: {
         input: {

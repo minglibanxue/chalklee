@@ -152,6 +152,18 @@ export class LocalAgentServer {
   private async serveMcp(request: IncomingMessage, response: ServerResponse, createMcp: (body: unknown, signal?: AbortSignal) => McpServer | Promise<McpServer>, connections: Set<McpServer>, available: () => boolean, closedMessage: string, connection?: string) {
     if (request.method !== "POST") { response.writeHead(405, { Allow: "POST" }); response.end(); return; }
     const body = await readLocalJson(request, 10 * 1024 * 1024);
+    if (connections === this.mcpConnections && initializing(body)) {
+      const label = connection ? `[chalklee-mcp:${connection.slice(0, 8)}]` : "[chalklee-mcp]";
+      const started = Date.now();
+      console.info(`${label} 收到外部连接初始化请求`);
+      response.once("finish", () => {
+        const log = response.statusCode >= 400 ? console.warn : console.info;
+        log(`${label} 外部连接初始化响应：HTTP ${response.statusCode}（${Date.now() - started}ms）`);
+      });
+      response.once("close", () => {
+        if (!response.writableFinished) console.warn(`${label} 外部连接初始化未完成，连接已断开`);
+      });
+    }
     // Stateless HTTP creates a server per exchange. Route cancellation to the original
     // request, scoped to this bridge, instead of losing it in a fresh MCP server.
     if (connection && body?.method === "notifications/cancelled") {
@@ -194,7 +206,10 @@ export class LocalAgentServer {
         await this.serveMcp(request, response, () => run.createMcp(), run.connections, () => this.runs.get(runId) === run, "这次 ChalkLee AI 运行已结束。"); return;
       }
       if (url.pathname === "/mcp" || url.pathname === "/mcp/connection" || url.pathname.startsWith("/api/")) {
-        if (!this.authorized(request)) { this.json(response, 401, { error: "缺少有效的本地连接凭据。" }); return; }
+        if (!this.authorized(request)) {
+          if (url.pathname === "/mcp") console.warn("[chalklee-mcp] 外部连接凭据无效（HTTP 401）");
+          this.json(response, 401, { error: "缺少有效的本地连接凭据。" }); return;
+        }
       }
       if (url.pathname === "/mcp/connection") {
         if (!this.mcpEnabled) { this.json(response, 503, { error: "ChalkLee MCP 已关闭。" }); return; }
@@ -205,7 +220,10 @@ export class LocalAgentServer {
         this.json(response, 200, { ok: true }); return;
       }
       if (url.pathname === "/mcp") {
-        if (!this.mcpEnabled) { this.json(response, 503, { error: "ChalkLee MCP 已关闭，请在 ChalkLee 设置的「外部连接」页面中开启。" }); return; }
+        if (!this.mcpEnabled) {
+          console.warn("[chalklee-mcp] 外部连接已关闭（HTTP 503）");
+          this.json(response, 503, { error: "ChalkLee MCP 已关闭，请在 ChalkLee 设置的「外部连接」页面中开启。" }); return;
+        }
         const clientName = decodeClientName(request.headers[CLIENT_NAME_HEADER]);
         const id = request.headers[CONNECTION_ID_HEADER];
         await this.serveMcp(request, response, (body, requestSignal) => this.options.createMcp({ clientName, ...(connectionId(id) ? { connectionId: id } : {}), requestSignal, connecting: initializing(body) }), this.mcpConnections, () => this.mcpEnabled, "ChalkLee MCP 已关闭。", connectionId(id) ? id : undefined); return;

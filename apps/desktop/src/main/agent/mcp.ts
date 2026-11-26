@@ -41,7 +41,10 @@ export function externalAgentName(clientName?: string) {
  * each conversation, so later changes reach the agent through workspace_list, which the instructions point to.
  */
 export async function connectionSkills(service: ExternalImportService): Promise<string | null> {
-  const listed = skillsPrompt(await readSkills(await service.workspaceService.root()).catch(() => []), 3000);
+  // Connecting must not depend on a workspace being open (or its saved path still existing).
+  // Tools resolve the workspace when called; only the optional skill list is omitted here.
+  const skills = await service.workspaceService.root().then(root => readSkills(root)).catch(() => []);
+  const listed = skillsPrompt(skills, 3000);
   return listed && `${listed}\n以上是连接时的清单，之后新增或修改的技能以 workspace_list 为准。`;
 }
 

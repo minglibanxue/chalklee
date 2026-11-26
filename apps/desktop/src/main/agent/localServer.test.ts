@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHtmlPageServer } from "../workspace/htmlPages";
 import { LocalAgentServer } from "./localServer";
-import { createChalkLeeMcp, externalAgentName } from "./mcp";
+import { connectionSkills, createChalkLeeMcp, externalAgentName } from "./mcp";
 import { informativeClientName, launchingApp } from "./mcpBridgeClient";
 import type { ExternalImportService } from "../conversion/externalSession";
 import { encodeBrowserWire, decodeBrowserWire } from "../../shared/browserWire";
@@ -39,7 +39,7 @@ const connectionChanged = vi.fn(async (_id: string, _connected: boolean) => {});
 beforeEach(async () => {
   vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-mcp-http-"));
   await writeFile(path.join(root, "index.html"), "<html>ChalkLee</html>");
-  server = new LocalAgentServer({ port: 0, token: "test-local-token", rendererDirectory: root, createMcp: async context => createChalkLeeMcp(service, context), connectionChanged, invoke });
+  server = new LocalAgentServer({ port: 0, token: "test-local-token", rendererDirectory: root, createMcp: async ({ connecting, ...context }) => createChalkLeeMcp(service, { ...context, ...(connecting ? { skills: await connectionSkills(service) } : {}) }), connectionChanged, invoke });
   origin = (await server.start()).origin;
 });
 afterEach(async () => {
@@ -51,12 +51,21 @@ async function client() {
   await value.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { requestInit: { headers: { Authorization: "Bearer test-local-token" } } }));
   return value;
 }
+function bridgeTransport(connectionPath: string, env: Record<string, string> = {}) {
+  return new StdioClientTransport({
+    command: process.execPath, args: ["--import", "tsx/esm", fileURLToPath(new URL("../mcpBridge.ts", import.meta.url)), "--connection", connectionPath],
+    env: { HOME: root, USERPROFILE: root, ...env }, stderr: "pipe"
+  });
+}
+function bridgeLog() {
+  return readFile(path.join(root, ...(process.platform === "darwin" ? ["Library", "Logs", "ChalkLee"] : ["logs"]), "mcp-bridge.log"), "utf8");
+}
 describe("local external-agent MCP and browser editor", () => {
   it("authenticates bridge heartbeats and reports EOF from the actual stdio connection", async () => {
     const connectionPath = path.join(root, "connection.json");
     await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token" }));
     const agent = new Client({ name: "rmcp", version: "1" }); clients.push(agent);
-    await agent.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx/esm", fileURLToPath(new URL("../mcpBridge.ts", import.meta.url)), "--connection", connectionPath] }));
+    await agent.connect(bridgeTransport(connectionPath));
     await vi.waitFor(() => expect(connectionChanged).toHaveBeenCalledWith(expect.any(String), true));
     const id = connectionChanged.mock.calls[0][0];
     await agent.callTool({ name: "conversion_open", arguments: { path: "word.docx" } });
@@ -323,7 +332,7 @@ describe("local external-agent MCP and browser editor", () => {
     const connectionPath = path.join(root, "connection.json");
     await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token" }));
     const agent = new Client({ name: "workbuddy-acp-client", version: "1" }); clients.push(agent);
-    await agent.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx/esm", fileURLToPath(new URL("../mcpBridge.ts", import.meta.url)), "--connection", connectionPath] }));
+    await agent.connect(bridgeTransport(connectionPath));
     expect(agent.getInstructions()).toContain("教学文档工作区");
     expect(agent.getServerVersion()).toMatchObject({ name: "chalklee", version: desktopVersion });
     expect((await agent.listTools()).tools).toHaveLength(41);
@@ -337,11 +346,82 @@ describe("local external-agent MCP and browser editor", () => {
     expect((await agent.callTool({ name: "conversion_open", arguments: { path: "word.docx" } })).isError).not.toBe(true);
     expect(service.openDocument).toHaveBeenCalledWith("word.docx", "WorkBuddy");
   });
+  it("keeps STDIO initialization, tools and heartbeats on the local connection despite proxy settings", async () => {
+    // Node 24 may proxy even loopback requests when NODE_USE_ENV_PROXY is set.
+    const proxyHit = vi.fn();
+    const proxy = createServer((_request, response) => { proxyHit(); response.writeHead(502); response.end(); });
+    proxy.on("connect", (_request, socket) => { proxyHit(); socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"); });
+    await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+    const address = proxy.address();
+    if (!address || typeof address === "string") throw new Error("test proxy did not start");
+    const proxyUrl = `http://127.0.0.1:${address.port}`;
+    const connectionPath = path.join(root, "connection.json");
+    await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token" }));
+    const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
+    try {
+      await agent.connect(bridgeTransport(connectionPath, { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, NO_PROXY: "", no_proxy: "" }));
+      expect((await agent.listTools()).tools).toHaveLength(41);
+      expect((await agent.callTool({ name: "workspace_list", arguments: {} })).isError).not.toBe(true);
+      await vi.waitFor(() => expect(connectionChanged).toHaveBeenCalledWith(expect.any(String), true));
+      await agent.close();
+      await vi.waitFor(() => expect(connectionChanged).toHaveBeenCalledWith(expect.any(String), false));
+      expect(proxyHit).not.toHaveBeenCalled();
+    } finally {
+      proxy.closeAllConnections();
+      await new Promise<void>(resolve => proxy.close(() => resolve()));
+    }
+  });
+  it.each(["请先在 ChalkLee 打开工作区。", "ENOENT: workspace no longer exists"])("connects over stdio before a workspace is available: %s", async message => {
+    const workspace = vi.mocked(service.workspaceService.root);
+    workspace.mockRejectedValueOnce(new Error(message)).mockRejectedValueOnce(new Error(message));
+    const connectionPath = path.join(root, "connection.json");
+    await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token" }));
+    const agent = new Client({ name: "workbuddy-acp-client", version: "1" }); clients.push(agent);
+    await agent.connect(bridgeTransport(connectionPath));
+    expect(agent.getInstructions()).toContain("教学文档工作区");
+    expect((await agent.listTools()).tools).toContainEqual(expect.objectContaining({ name: "workspace_list" }));
+    expect(await agent.callTool({ name: "workspace_list", arguments: {} })).toMatchObject({ isError: true, content: [{ type: "text", text: message }] });
+    expect(service.workspaceService.list).not.toHaveBeenCalled();
+    // Once the teacher opens a workspace, the same connection can be used immediately.
+    expect((await agent.callTool({ name: "workspace_list", arguments: {} })).isError).not.toBe(true);
+    expect(service.workspaceService.list).toHaveBeenCalledOnce();
+    await vi.waitFor(async () => {
+      const log = await bridgeLog();
+      expect(log).toContain("桥接启动");
+      expect(log).toContain("连接文件已读取");
+      expect(log).toContain("本地服务初始化完成");
+      expect(log).toContain("STDIO 初始化完成");
+      expect(log).toContain("工具列表获取成功（41 个工具）");
+    });
+  });
+  it("records a rejected bridge startup without leaking connection credentials", async () => {
+    const connectionPath = path.join(root, "connection.json");
+    await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "wrong-test-secret" }));
+    const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
+    await expect(agent.connect(bridgeTransport(connectionPath))).rejects.toThrow();
+    const log = await bridgeLog();
+    expect(log).toContain("桥接启动");
+    expect(log).toContain("连接本地服务");
+    expect(log).toContain("缺少有效的本地连接凭据");
+    expect(log).not.toContain("wrong-test-secret");
+  });
+  it("records an unreadable connection file before ever reaching the local server", async () => {
+    const connectionPath = path.join(root, "connection.json");
+    await writeFile(connectionPath, '{"token": "secret-not-for-logs",');
+    const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
+    await expect(agent.connect(bridgeTransport(connectionPath))).rejects.toThrow();
+    const log = await bridgeLog();
+    expect(log).toContain("桥接启动");
+    expect(log).toContain("读取连接文件");
+    expect(log).not.toContain("正在初始化本地服务");
+    expect(log).toContain("连接文件格式错误");
+    expect(log).not.toContain("secret-not-for-logs");
+  });
   it("does not show the server name for clients that report it as their own", async () => {
     const connectionPath = path.join(root, "connection.json");
     await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token" }));
     const agent = new Client({ name: "chalklee", version: "1.0.0" }); clients.push(agent);
-    await agent.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx/esm", fileURLToPath(new URL("../mcpBridge.ts", import.meta.url)), "--connection", connectionPath] }));
+    await agent.connect(bridgeTransport(connectionPath));
     expect((await agent.callTool({ name: "conversion_open", arguments: { path: "word.docx" } })).isError).not.toBe(true);
     expect(service.openDocument).toHaveBeenCalledOnce();
     expect(vi.mocked(service.openDocument).mock.calls[0][1]).not.toMatch(/chalklee/i);

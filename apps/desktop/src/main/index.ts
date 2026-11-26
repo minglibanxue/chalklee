@@ -95,8 +95,16 @@ function startDiagnostics(): void {
   installLogging({ directory: app.getPath("logs"), home: os.homedir() });
   const about = aboutInfo();
   console.info(`[app] ${about.name} ${about.version} 启动（${about.os} ${about.arch}，Electron ${about.electron}，${app.isPackaged ? "安装版" : "开发版"}，时区 ${Intl.DateTimeFormat().resolvedOptions().timeZone}）`);
+  logMcpDesktopInvocation(process.argv);
   crashReporter.start({ uploadToServer: false });
   void removeOldCrashDumps(app.getPath("crashDumps"));
+}
+
+/** If a client drops ELECTRON_RUN_AS_NODE, the bridge command opens the desktop instead. */
+function logMcpDesktopInvocation(args: readonly string[]): void {
+  if (args.some(arg => /^mcp-bridge\.m?js$/i.test(path.basename(arg.replace(/^"|"$/g, ""))))) {
+    console.warn("[chalklee-mcp] 桥接命令进入了桌面应用，而不是 STDIO；请检查 ELECTRON_RUN_AS_NODE 环境变量。");
+  }
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -172,6 +180,7 @@ app.on("open-file", (event, file) => {
   systemDocuments.enqueue([file]);
 });
 app.on("second-instance", (_event, commandLine, workingDirectory) => {
+  logMcpDesktopInvocation(commandLine);
   systemDocuments.enqueue(systemDocumentPaths(commandLine, workingDirectory, process.defaultApp));
   if (app.isReady()) focusDesktopWindow();
 });
@@ -632,7 +641,7 @@ function mcpSettingsView(): McpSettingsView {
     running: Boolean(server?.listening),
     url: server?.origin ? `${server.origin}/mcp` : "",
     ...(localAgentServerError ? { error: localAgentServerError } : {}),
-    launch: mcpLaunchConfig({ execPath: process.execPath, bridgePath: path.join(__dirname, "mcp-bridge.js"), dataDirectory: app.getPath("userData"), defaultDataDirectory: defaultBridgeDataDirectory() }),
+    launch: mcpLaunchConfig({ execPath: process.execPath, bridgePath: app.isPackaged ? path.join(process.resourcesPath, "mcp-bridge.mjs") : path.join(__dirname, "mcp-bridge.js"), dataDirectory: app.getPath("userData"), defaultDataDirectory: defaultBridgeDataDirectory() }),
     activeAgentConversions: conversionQueue?.list().filter(task => task.agent && conversionIsActive(task)).length ?? 0,
     platform: process.platform
   };
@@ -718,6 +727,7 @@ function registerSettingsIpc(): void {
     fromWindow(event);
     const preferences = await updateAppPreferences({ mcpEnabled: enabled === true });
     await localAgentServer?.setMcpEnabled(preferences.mcpEnabled);
+    console.info(`[chalklee-mcp] 外部连接${preferences.mcpEnabled ? "已开启" : "已关闭"}`);
     return mcpSettingsView();
   });
   ipcMain.handle("settings:about", event => { fromWindow(event); return aboutInfo(); });
@@ -1352,7 +1362,7 @@ async function startLocalAgentServer() {
   }
   await mkdir(app.getPath("userData"), { recursive: true });
   await writeFile(path.join(app.getPath("userData"), "agent-connection.json"), JSON.stringify({ ...connection, pid: process.pid }, null, 2), { mode: 0o600 });
-  console.info(`[chalklee-mcp] ${connection.mcpUrl}`);
+  console.info(`[chalklee-mcp] ${connection.mcpUrl}（外部连接${localAgentServer.mcpAvailable ? "已开启" : "已关闭"}）`);
 }
 
 app.whenReady().then(() => {
