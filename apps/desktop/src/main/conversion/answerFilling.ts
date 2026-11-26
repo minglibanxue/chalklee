@@ -148,18 +148,9 @@ export function applyAnswers(document: ChalkLeeDocument, analysis: boolean, repl
     targets.delete(item.key);
     return [{ questionId: item.id, patch }];
   });
+  // Written as an agent writes them, so each part says it is ChalkLee AI's until the teacher has checked.
   let next = document;
   for (let start = 0; start < edits.length; start += 30) next = patchAgentQuestions(next, edits.slice(start, start + 30));
-  // The written parts say who wrote them until the teacher has checked.
-  const written = new Map(edits.map(edit => [edit.questionId, edit.patch]));
-  const mark = (node: Node) => {
-    const patch = node.type === "question" && written.get(node.attrs?.id);
-    if (patch) for (const part of node.content ?? []) {
-      if (part.type === "questionAnswer" && patch.answer || part.type === "questionAnalysis" && patch.analysis) part.attrs = { ...part.attrs, origin: "ai" };
-    }
-    node.content?.forEach(mark);
-  };
-  (next.content.content as Node[]).forEach(mark);
   document.content = next.content;
   if (next.provenance) document.provenance = next.provenance;
   return { answered: edits.length, skipped: targets.size };

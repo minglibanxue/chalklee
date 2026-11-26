@@ -14,6 +14,11 @@ export interface AgentQuestionPatch {
   analysis?: AgentRegionContent;
   /** How the options sit on the page, as the inspector's 选项排列. */
   optionLayout?: AgentOptionLayout;
+  /**
+   * The answer and analysis written are the teacher's or the original's, moved or copied as they are. Without it they
+   * are ChalkLee AI's own and show as “答案（AI）” until the teacher has checked them.
+   */
+  given?: boolean;
   attrs?: {
     kind?: string;
     score?: number | null;
@@ -155,7 +160,13 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
         if (previous) regions.splice(regions.indexOf(previous), 1);
         return;
       }
-      const replacement = { type, attrs: previous?.attrs ?? { id: createId() }, content: content.length ? content : blocks([""]) };
+      const attrs = { ...(previous?.attrs ?? { id: createId() }) };
+      // An answer or analysis an agent writes is its own unless it says it is the teacher's or the original's.
+      if (type === "questionAnswer" || type === "questionAnalysis") {
+        if (patch.given) delete attrs.origin;
+        else attrs.origin = "ai";
+      }
+      const replacement = { type, attrs, content: content.length ? content : blocks([""]) };
       if (previous) regions[regions.indexOf(previous)] = replacement;
       else regions.push(replacement);
     };

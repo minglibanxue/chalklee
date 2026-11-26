@@ -106,6 +106,8 @@ npm run mcp:config
 
 修改前先读取文档结构，用稳定的节点 ID 定位题目或内容。接口返回 `revision` 时，把它作为后续写入的 `expectedRevision`；遇到版本冲突时重新读取，不要用旧结果覆盖新内容。`document_read` 返回磁盘上的内容，不包含编辑器中尚未保存的输入。
 
+`question_update`、`content_insert` 和 `document_create` 写入的答案和解析带 `origin: "ai"`，显示为“答案（AI）”“解析（AI）”，老师核对后去掉；照老师给出或原稿印的答案填写、挪动时加 `given: true`，不标。
+
 `question_insert` 插入独立的题目副本，不改变来源文档。`content_insert`、`content_update` 和 `question_update` 中的图片可以写成 `{"type": "image", "path": "本机图片的绝对路径"}`（PNG 或 JPG），也可以用 `path` 加 `page` 裁取资料文件夹中 PDF 原稿的某一页。
 
 ### Markdown
