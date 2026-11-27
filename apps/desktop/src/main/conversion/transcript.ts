@@ -80,6 +80,60 @@ export function normalizeTranscriptBox(box: unknown, format: "xywh" | "xyxy" = "
   return value;
 }
 
+const FORMULA_CHARACTER = /[A-Za-z0-9+\-*/=<>()|\\^.'!]/;
+const OPERATOR = /[+\-*/=<>]/;
+/** A subscript's underscore ("x_1", "a_{n}"); a run of them is a blank to fill in, which stays outside the formula. */
+const subscript = (text: string, at: number) => text[at] === "_" && /[{A-Za-z0-9]/.test(text[at + 1] ?? "") && text[at - 1] !== "_";
+
+/**
+ * Formula markup read without its delimiters, as "若(m-3)x+2y^{|m-2|}+6=0是关于…": printed text never holds a LaTeX
+ * command or a braced super- or subscript, so the formula around one is set in $…$. It runs over formula characters,
+ * braces with what is in them, and spaces beside an operator; words around it are not taken in. Lines of a table and
+ * text already in a formula are left as they are.
+ */
+export function delimitBareFormulas(markdown: string): string {
+  return markdown.split("\n").map(line => /^\s*\|/.test(line) ? line
+    : line.split(/(\$\$[^$]*\$\$|\$[^$\n]*\$)/).map((part, index) => index % 2 ? part : delimitInText(part)).join("")).join("\n");
+}
+
+function delimitInText(text: string): string {
+  let result = "", done = 0;
+  // A space is part of the formula only beside an operator: "a^{2} + b", not the words around it.
+  const spaceJoins = (before: string | undefined, after: string | undefined) => !!before && !!after && (OPERATOR.test(before) || OPERATOR.test(after));
+  for (const trigger of text.matchAll(/\\[a-zA-Z]+|[\^_]\{/g)) {
+    if (trigger.index! < done) continue;
+    let left = trigger.index!, right = trigger.index!;
+    while (left > done) {
+      const previous = text[left - 1];
+      if (FORMULA_CHARACTER.test(previous) || previous === "{" || previous === "}" || subscript(text, left - 1)) { left--; continue; }
+      if (previous === " " && spaceJoins(text.slice(0, left - 1).trimEnd().at(-1), text[left])) { left--; continue; }
+      break;
+    }
+    while (right < text.length) {
+      const next = text[right];
+      if (next === "{") {
+        let depth = 0, at = right;
+        for (; at < text.length; at++) { depth += text[at] === "{" ? 1 : text[at] === "}" ? -1 : 0; if (!depth) break; }
+        if (depth) break;
+        right = at + 1; continue;
+      }
+      if (FORMULA_CHARACTER.test(next) || subscript(text, right)) { right++; continue; }
+      const after = text.slice(right + 1).trimStart()[0];
+      // The space ending a command ("\pi r") belongs to the formula too.
+      if (next === " " && (spaceJoins(text[right - 1], after) || /\\[a-zA-Z]+$/.test(text.slice(left, right)) && !!after && FORMULA_CHARACTER.test(after))) { right++; continue; }
+      break;
+    }
+    // A sentence's own period after the formula stays outside it.
+    const run = text.slice(left, right).replace(/[.\s]+$/, "");
+    const depth = [...run].reduce((sum, character) => sum + (character === "{" ? 1 : character === "}" ? -1 : 0), 0);
+    if (depth || !run.trim()) continue;
+    const start = left + (run.length - run.trimStart().length);
+    result += `${text.slice(done, start)}$${run.trim()}$`;
+    done = left + run.length;
+  }
+  return result + text.slice(done);
+}
+
 class UnresolvedTranscriptFigure extends Error {}
 
 /** A transcript in the model's own reply format, so the model can correct a reading made elsewhere, such as by OCR. */

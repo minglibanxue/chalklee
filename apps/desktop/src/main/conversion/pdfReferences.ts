@@ -15,7 +15,7 @@ import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
 import { runImportAgent, type ImportCredentials } from "./model";
-import { formatTranscript, lockTranscript, parseTranscript, TRANSCRIBE_PROMPT, type ImportTranscript } from "./transcript";
+import { delimitBareFormulas, formatTranscript, lockTranscript, parseTranscript, TRANSCRIBE_PROMPT, type ImportTranscript } from "./transcript";
 import { assignPdfSourceRoles, pdfTranscriptReferences } from "./pdfReferenceSource";
 import { ImportPageFailure, pageFailure, preserveImportPage, serviceFailure } from "./draft";
 import { restorePdfTextUnderlines } from "./pdfTextFormatting";
@@ -175,6 +175,8 @@ export async function preparePdfReferences(options: {
             if (blanks.length && !blanksAsked) {
               blanksAsked = true;
               throw new Error(`识别结果少了原稿文字层中的填空横线（漏掉了，或把答案填进了空里），须对照原图逐处保留横线，不在空里填任何内容：${blanks.map(line => `“${line}”`).join("；")}`);
+            // Any reading may leave a formula's delimiters out ("2y^{|m-2|}" in running text); the checks see it as a formula.
+            recognized = { ...recognized, markdown: delimitBareFormulas(recognized.markdown) };
             }
             let transcript = await checkPdfTranscriptFigures(credentials, text, figureSource, signal, observe);
             transcript = groupAdjacentPdfFigures(transcript, figureSource);

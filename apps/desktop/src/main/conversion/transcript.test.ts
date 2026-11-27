@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lockTranscript, normalizeTranscriptBox, parseTranscript, restoreTranscript, type ImportTranscript } from "./transcript";
+import { delimitBareFormulas, lockTranscript, normalizeTranscriptBox, parseTranscript, restoreTranscript, type ImportTranscript } from "./transcript";
 import { isPlausibleImportFormula } from "../../shared/conversion/importDocument";
 import { expandPdfImportBlocks } from "./pdfReply";
 
@@ -322,4 +322,17 @@ it("places an OCR end-of-page diagram beside its unique printed reference in the
   expect(source.markdown.indexOf("[[figure_1]]")).toBeLessThan(source.markdown.indexOf("(3)"));
   const ambiguous = parseTranscript(JSON.stringify({ ...input, markdown: input.markdown.replace("第三小问结论", "如图2，第三小问结论") }), continued);
   expect(ambiguous.markdown.indexOf("[[figure_1]]")).toBeGreaterThan(ambiguous.markdown.indexOf("(3)"));
+});
+
+describe("formulas read without their delimiters", () => {
+  it("sets the formula around LaTeX markup in $…$, and only that formula", () => {
+    expect(delimitBareFormulas("13. 若(m-3)x+2y^{|m-2|}+6=0是关于x, y的二元一次方程, 则m=____.")).toBe("13. 若$(m-3)x+2y^{|m-2|}+6=0$是关于x, y的二元一次方程, 则m=____.");
+    expect(delimitBareFormulas("面积为 a^{2} + b 平方米，周长为 2\\pi r。")).toBe("面积为 $a^{2} + b$ 平方米，周长为 $2\\pi r$。");
+    expect(delimitBareFormulas("The area is x^{2} square metres.")).toBe("The area is $x^{2}$ square metres.");
+    // A blank after the formula stays a blank.
+    expect(delimitBareFormulas("若2y^{3}=____，求y")).toBe("若$2y^{3}=$____，求y");
+  });
+  it("leaves formulas, tables, blanks and plain text as they are", () => {
+    for (const text of ["则$x^{2}+x$的值为____.", "| a^{2} | 4 |", "x_1 与 a_n 是下标", "[[figure_1]]", "\\_\\_\\_ 处填写", "价格为 3.5 元"]) expect(delimitBareFormulas(text)).toBe(text);
+  });
 });
