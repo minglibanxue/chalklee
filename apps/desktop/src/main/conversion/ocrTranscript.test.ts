@@ -103,6 +103,10 @@ describe("OCR page transcript", () => {
     ];
     expect(ocrPageTranscript(page(layouts), { firstPage: true }).markdown).toBe("## 哈尔滨市第六十九中学校2025--2026学年度（下）学期\n\n## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（）.");
     expect(ocrPageTranscript(page(layouts)).markdown).toBe("## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（）.");
+    // With a text layer, a header printed on this page only is the page's content, on any page; one repeated is not.
+    const printedOnce = (text: string) => text.startsWith("哈尔滨市第六十九中学校2025");
+    expect(ocrPageTranscript(page(layouts), { printedOnce }).markdown).toBe("## 哈尔滨市第六十九中学校2025--2026学年度（下）学期\n\n## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（）.");
+    expect(ocrPageTranscript(page(layouts), { firstPage: true, printedOnce: () => false }).markdown).toBe("## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（）.");
   });
   it("reads the steps of a proof to complete as lines of text with formulas and blanks, not as display formulas", () => {
     const result = ocrPageTranscript(page([

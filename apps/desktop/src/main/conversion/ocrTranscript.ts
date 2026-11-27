@@ -27,7 +27,11 @@ const sameLine = (left: Piece, right: Piece) => !STANDALONE.has(left.layout.type
 const distance = (a: OcrBox, b: OcrBox) => Math.hypot(a[0] + a[2] / 2 - (b[0] + b[2] / 2), a[1] + a[3] / 2 - (b[1] + b[3] / 2));
 
 /** Turns one recognized page into the same transcript a model returns, so text-layer checks and source refs stay shared. */
-export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boolean } = {}): ImportTranscript {
+/**
+ * `firstPage` tells the first page of the paper; `printedOnce`, where the PDF has a text layer, whether a line is
+ * printed on this page and on no other page.
+ */
+export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boolean; printedOnce?: (text: string) => boolean } = {}): ImportTranscript {
   const tables = new Map(page.tables.map(table => table as { id?: string; markdown?: string }).filter(table => table.id && table.markdown).map(table => [table.id!, table.markdown!]));
   const figures: (TranscriptFigure & { crop: OcrBox })[] = [];
   const pieces: Piece[] = [];
@@ -46,14 +50,15 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
     const holders = figureLayouts.filter(big => !repeated.has(big) && within(small, big) && (area(big.box) > area(small.box) || figureLayouts.indexOf(big) < figureLayouts.indexOf(small)));
     if (holders.length === 1 && (figureLayouts.filter(other => within(other, holders[0])).length === 1 || !lettered(holders[0]))) repeated.add(small);
   }
-  // What OCR takes for a running header at the top of the first page is the paper's own title, printed once: the
-  // school and term over the examination's name, a line across much of the page. The words on a school's badge are a
-  // small box beside it, and OCR has read a red round badge as a bank's name; they stay out, as does a page number.
+  // What OCR takes for a running header can be the paper's own title, printed once, as the school and term over the
+  // examination's name. Where the PDF has a text layer, it tells: a line printed on this page and on no other is the
+  // page's content. Without one, a line across much of the first page is taken for its title. The words on a school's
+  // badge are a small box beside the title, which OCR has read as a bank's name; they stay out, as does a page number.
   const headers = page.layouts.filter(layout => layout.type === "header").map(layout => stripDistributorPromo(layout.text ?? "").trim());
   const paperTitle = (layout: OcrLayout) => {
     const text = stripDistributorPromo(layout.text ?? "").trim();
-    return !!options.firstPage && layout.type === "header" && layout.box[2] >= 250 && text.length >= 4 && !/第\s*\d+\s*页|^\d+\s*[/／]\s*\d+$|^page\s*\d+/i.test(text)
-      && !headers.some(other => other !== text && other.includes(text));
+    if (layout.type !== "header" || text.length < 4 || /第\s*\d+\s*页|^\d+\s*[/／]\s*\d+$|^page\s*\d+/i.test(text) || headers.some(other => other !== text && other.includes(text))) return false;
+    return options.printedOnce ? options.printedOnce(text) : !!options.firstPage && layout.box[2] >= 250;
   };
   for (const read of page.layouts) {
     const layout = paperTitle(read) ? { ...read, type: "doc_title" } : read;

@@ -93,6 +93,16 @@ export async function preparePdfReferences(options: {
     assignPdfSourceRoles(early);
     options.textReady({ ...input, units: early });
   };
+  /**
+   * Whether a line is printed on this page and on no other, by the text layer: a running header repeats over the
+   * pages, a paper's title does not. Nothing without a text layer.
+   */
+  const printedOnce = (original: ImportUnit): { printedOnce?: (text: string) => boolean } => {
+    const here = original.pdfText?.lines.map(line => line.text) ?? [];
+    if (!here.length) return {};
+    const elsewhere = input.units.filter(unit => unit.id !== original.id).flatMap(unit => unit.pdfText?.lines.map(line => line.text) ?? []);
+    return { printedOnce: text => closestPrintedLine(text, here) >= 0 && closestPrintedLine(text, elsewhere) < 0 };
+  };
   const prepare = async (original: ImportUnit, index: number) => {
     signal.throwIfAborted();
     let pageCalls = 0, pageFigures = 0;
@@ -165,6 +175,8 @@ export async function preparePdfReferences(options: {
             // (an edge already moved once, a side already trimmed, a crop kept for the teacher) does not carry over.
             // Checks keyed by pixels still do.
             for (const key of figureAudits) if (/^(?:edges|trim|settled):/.test(key)) figureAudits.delete(key);
+            // Any reading may leave a formula's delimiters out ("2y^{|m-2|}" in running text); the checks see it as a formula.
+            recognized = { ...recognized, markdown: delimitBareFormulas(recognized.markdown) };
             const tabled = await checkPdfTranscriptTables(credentials, recognized, figureSource, signal, observe);
             const numbered = await checkPdfTranscriptNumbers(credentials, tabled, original, signal, observe);
             const text = await checkPdfTranscriptText(credentials, numbered, original, signal, observe, boxes => renderPdfTextDetails(input, original, boxes, signal));
@@ -175,8 +187,6 @@ export async function preparePdfReferences(options: {
             if (blanks.length && !blanksAsked) {
               blanksAsked = true;
               throw new Error(`识别结果少了原稿文字层中的填空横线（漏掉了，或把答案填进了空里），须对照原图逐处保留横线，不在空里填任何内容：${blanks.map(line => `“${line}”`).join("；")}`);
-            // Any reading may leave a formula's delimiters out ("2y^{|m-2|}" in running text); the checks see it as a formula.
-            recognized = { ...recognized, markdown: delimitBareFormulas(recognized.markdown) };
             }
             let transcript = await checkPdfTranscriptFigures(credentials, text, figureSource, signal, observe);
             transcript = groupAdjacentPdfFigures(transcript, figureSource);
@@ -273,7 +283,7 @@ export async function preparePdfReferences(options: {
           if (recognizer && !ocrUnavailable) {
             let reading = "";
             try {
-              const transcript = ocrPageTranscript(await recognizer.recognize(page.dataUrl.slice(page.dataUrl.indexOf(",") + 1), `${original.id}.png`, signal), { firstPage: original.page === 1 });
+              const transcript = ocrPageTranscript(await recognizer.recognize(page.dataUrl.slice(page.dataUrl.indexOf(",") + 1), `${original.id}.png`, signal), { firstPage: original.page === 1, ...printedOnce(original) });
               reading = formatTranscript(transcript);
               recognized = await references(transcript);
               recognizedByOcr = true;
