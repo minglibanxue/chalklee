@@ -47,12 +47,12 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
     if (holders.length === 1 && (figureLayouts.filter(other => within(other, holders[0])).length === 1 || !lettered(holders[0]))) repeated.add(small);
   }
   // What OCR takes for a running header at the top of the first page is the paper's own title, printed once: the
-  // school and term over the examination's name. A page number, or the school's name around its badge, already in
-  // that title, stays out.
+  // school and term over the examination's name, a line across much of the page. The words on a school's badge are a
+  // small box beside it, and OCR has read a red round badge as a bank's name; they stay out, as does a page number.
   const headers = page.layouts.filter(layout => layout.type === "header").map(layout => stripDistributorPromo(layout.text ?? "").trim());
   const paperTitle = (layout: OcrLayout) => {
     const text = stripDistributorPromo(layout.text ?? "").trim();
-    return !!options.firstPage && layout.type === "header" && text.length >= 4 && !/第\s*\d+\s*页|^\d+\s*[/／]\s*\d+$|^page\s*\d+/i.test(text)
+    return !!options.firstPage && layout.type === "header" && layout.box[2] >= 250 && text.length >= 4 && !/第\s*\d+\s*页|^\d+\s*[/／]\s*\d+$|^page\s*\d+/i.test(text)
       && !headers.some(other => other !== text && other.includes(text));
   };
   for (const read of page.layouts) {

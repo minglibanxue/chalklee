@@ -95,6 +95,7 @@ describe("OCR page transcript", () => {
   it("keeps the title OCR takes for a header on the first page, without the badge's words or a page number", () => {
     const layouts = [
       layout("header", [49, 60, 81, 55], "哈尔滨市第六十九中学校"),
+      layout("header", [40, 55, 90, 60], "中国银行股份有限公司"),
       layout("header", [160, 80, 675, 25], "哈尔滨市第六十九中学校2025--2026学年度（下）学期"),
       layout("header", [800, 30, 100, 15], "第1页 共6页"),
       layout("doc_title", [317, 119, 361, 23], "七年级期中测试数学学科试题"),
