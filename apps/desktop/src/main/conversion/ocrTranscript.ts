@@ -9,7 +9,7 @@ const TITLES = new Set(["doc_title", "paragraph_title"]);
 // These stay in a block of their own instead of joining the row beside them.
 const STANDALONE = new Set(["table", "display_formula", "figure_title", ...TITLES]);
 /** A caption that only names the question a figure belongs to, e.g. “第6题图”. */
-const QUESTION_CAPTION = /^[（(【]?\s*第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?\s*[）)】]?$/;
+export const QUESTION_CAPTION = /^[（(【]?\s*第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?\s*[）)】]?$/;
 /** An option letter printed alone, e.g. “A.” or “(B)”, before its figure. */
 const OPTION_LABEL = /^[（(]?([A-Ha-hＡ-Ｈ])[)）]?[.．、]?$/;
 const QUESTION_START = /^(\d{1,3})\s*[.．、]/;
@@ -147,12 +147,13 @@ export function ocrPageTranscript(page: OcrReference): ImportTranscript {
   }
   flush();
   let markdown = lines.join("\n\n");
-  // Move an owned figure into its question, as model transcription does; keep the caption if that is not certain.
+  // Move an owned figure into its question, as model transcription does. A figure printed on another page than its
+  // question stays where it is printed, on a line of its own with its caption right after it: in a row of captioned
+  // figures, the caption must not end up in front of the next figure and give it away to the wrong question.
   for (const [caption, figure] of owners) {
-    try {
-      markdown = placeTranscriptFigure(markdown, figure).replace(new RegExp(`\\s*\\[\\[${figure.id}\\]\\]\\s*`), `\n\n[[${figure.id}]]\n\n`);
-    }
-    catch { markdown = markdown.replace(`[[${figure.id}]]`, `[[${figure.id}]]\n\n${caption.text}`); }
+    const own = new RegExp(`\\s*\\[\\[${figure.id}\\]\\]\\s*`);
+    try { markdown = placeTranscriptFigure(markdown, figure).replace(own, `\n\n[[${figure.id}]]\n\n`); }
+    catch { markdown = markdown.replace(own, `\n\n[[${figure.id}]]\n\n${caption.text}\n\n`); }
   }
   return { markdown: markdown.replace(/\n{3,}/g, "\n\n").trim(), figures: figures.map(figure => ({ ...figure })), uncertainties: [], warnings: [] };
 }

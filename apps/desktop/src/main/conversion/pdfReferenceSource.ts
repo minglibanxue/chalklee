@@ -10,6 +10,7 @@ import type { ImportTranscript } from "./transcript";
 import { cropImportFigure } from "./sharpFigures";
 import { pixelCropBox } from "./crop";
 import { restorePdfTextUnderlines } from "./pdfTextFormatting";
+import { QUESTION_CAPTION } from "./ocrTranscript";
 
 // Printed numbers are source data. Markdown's list renumbering must not change them.
 const markdown = new MarkdownIt({ html: true, typographer: false }).use(markdownMath).disable("list");
@@ -65,12 +66,14 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
   for (const figure of transcript.figures) {
     const assetId = `${unit.id}_${figure.id}`;
     const original = figure.assetId && unit.images.find(image => image.id === figure.assetId);
-    if (original) figures.set(figure.id, { ...original, id: assetId });
+    // Only a printed question's own number: a subquestion's "(2)" is not how the paper's questions are told apart.
+    const owner = figure.questionNumber && /^\d{1,3}$/.test(figure.questionNumber) ? { questionNumber: figure.questionNumber } : {};
+    if (original) figures.set(figure.id, { ...original, id: assetId, ...owner });
     else if (figure.crop) {
       const { dataUrl, rect, size } = cropImportFigure(unit, page, figure.crop, figure.prefixMask, figure.eraseInk);
       const widthPt = Math.min(420, page.widthPt * rect.width / size.width);
       figures.set(figure.id, { id: assetId, dataUrl, widthPt, heightPt: widthPt * rect.height / rect.width, ...(figure.prefixMask ? { prefixMask: figure.prefixMask } : {}), ...(figure.eraseInk ? { eraseInk: figure.eraseInk } : {}),
-        pageBounds: pixelCropBox([rect.x, rect.y, rect.x + rect.width, rect.y + rect.height], size) });
+        pageBounds: pixelCropBox([rect.x, rect.y, rect.x + rect.width, rect.y + rect.height], size), ...owner });
     } else throw new Error(`题图 ${figure.id} 缺少原图或裁框。`);
   }
   const inline = (tokens: Token[]): ChalkLeeInlineNode[] => {
@@ -208,6 +211,16 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
   const original = wordSourceEntries(printed, undefined, undefined, answerStarts);
   const roles = Object.fromEntries(original.map(entry => [entry.ref, entry.role]));
   const numbers: Record<string, string> = Object.fromEntries(original.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
+  // A figure printed away from its question, as a row of figures captioned "第5题图" "第6题图" at the top of the next
+  // page, belongs to the question its caption names, not to the question it is printed after; so does that caption.
+  const captioned = new Map(units.flatMap(unit => unit.images.flatMap(image => image.questionNumber ? [[image.id, image.questionNumber] as const] : [])));
+  printed.forEach((block, index) => {
+    const number = captioned.get(figureOnly(block) ?? "");
+    if (!number) return;
+    numbers[block.attrs.id] = number;
+    const next = printed[index + 1];
+    if (next?.type === "paragraph" && QUESTION_CAPTION.test(wordSourceText(next).trim())) numbers[next.attrs.id] = number;
+  });
   const blocks = expandWordAnswerSources(printed, (ref, number) => {
     roles[ref] = number ? "answer" : "heading";
     if (number) numbers[ref] = number; else delete numbers[ref];
@@ -221,15 +234,23 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
   }
 }
 
+/** The image a paragraph holds and nothing else. */
+function figureOnly(block: ChalkLeeBlockNode): string | undefined {
+  if (block.type !== "paragraph" || !block.content?.length || block.content.some(node => node.type !== "imageInline" && !(node.type === "text" && !node.text.trim()))) return;
+  const images = block.content.filter(node => node.type === "imageInline");
+  return images.length === 1 && images[0].type === "imageInline" ? images[0].attrs.assetId : undefined;
+}
+
 /** Restore a printed row of detached figures, including images added during
- * crop repair. Keep text, options and vertically separated drawings intact. */
+ * crop repair. Keep text, options and vertically separated drawings intact.
+ * Figures whose captions name different questions stay apart, each to go to its own question. */
 function groupPdfFigureRows(unit: ImportUnit): ImportUnit["blocks"] {
   const figure = (block: any) => {
     if (block.type !== "paragraph" || block.content?.some((node: any) => node.type !== "imageInline" && !(node.type === "text" && !node.text.trim()))) return;
     const images = block.content?.filter((node: any) => node.type === "imageInline");
     if (images?.length !== 1) return;
     const bounds = unit.images.find(image => image.id === images[0].attrs.assetId)?.pageBounds;
-    return bounds ? { block, bounds } : undefined;
+    return bounds ? { block, bounds, asset: images[0].attrs.assetId as string } : undefined;
   };
   const blocks: ImportUnit["blocks"] = [];
   for (let index = 0; index < unit.blocks.length; index++) {
@@ -242,6 +263,8 @@ function groupPdfFigureRows(unit: ImportUnit): ImportUnit["blocks"] {
       const a = first.bounds, b = next.bounds;
       const overlap = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
       if (overlap < Math.min(a[3], b[3]) * .4) break;
+      const owners = new Set([first, next].map(item => unit.images.find(image => image.id === item.asset)?.questionNumber));
+      if (owners.size > 1) break;
       row.push(next); index++;
     }
     blocks.push(row.length === 1 ? first.block : { ...first.block,

@@ -150,6 +150,24 @@ describe("PDF content references", () => {
     }
     expect(runImportAgent).toHaveBeenCalledTimes(1);
   });
+  it("gives figures printed on the next page to the questions their captions name, each on its own", () => {
+    const first = pdfTranscriptReferences(unit(1), transcript("5. 如图，求距离。\n\nA. 甲\n\n6. 如图，求角。\n\nA. 乙\n\n8. 如图，将大正方形剪掉两个小正方形"));
+    // As transcribed by a model the captions are left out; as read by OCR each stays after its figure.
+    const row = (captions: boolean) => pdfTranscriptReferences(unit(2), { ...transcript(["则剩余部分的面积为（ ）.", "A. 86", ...[1, 2, 3].flatMap(n => [`[[figure_${n}]]`, ...captions ? [`第${[5, 6, 8][n - 1]}题图`] : []]), "9. 求点的坐标。"].join("\n\n")),
+      figures: [5, 6, 8].map((number, index) => ({ id: `figure_${index + 1}`, crop: [60 + index * 200, 150, 180, 110] as [number, number, number, number], alt: `第${number}题图`, questionNumber: String(number) })) });
+    for (const captions of [false, true]) {
+      const units = [{ ...unit(1), ...first }, { ...unit(2), ...row(captions) }];
+      assignPdfSourceRoles(units);
+      const owners = units[1].blocks.map(block => [wordSourceText(block), units[1].sourceQuestionNumbers?.[block.attrs.id]]);
+      expect(owners).toEqual([
+        ["则剩余部分的面积为（ ）.", "8"], ["A. 86", "8"],
+        ["[图片 page_2_figure_1]", "5"], ...captions ? [["第5题图", "5"]] : [],
+        ["[图片 page_2_figure_2]", "6"], ...captions ? [["第6题图", "6"]] : [],
+        ["[图片 page_2_figure_3]", "8"], ...captions ? [["第8题图", "8"]] : [],
+        ["9. 求点的坐标。", "9"]
+      ]);
+    }
+  });
   it("retains a visually identified answer key without an answer title, including misprinted numbers", () => {
     const source = { ...transcript("1. Read the passage.\n\nI. 选择题\n\n1. B 2. C 3. A\n\n· A篇：4. A 5. B\n\n第二节：6. D 7. A\n\nIII. 语法填空\n\n36. cleaner 37. her 38. the\n\n37. to make 42. so 43. are\n\nIV. 书面表达\n\nDear Alex,"), hasAnswers: true };
     const prepared = pdfTranscriptReferences(unit(1), source);

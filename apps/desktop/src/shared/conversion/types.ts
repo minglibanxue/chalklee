@@ -22,6 +22,8 @@ export interface ImportImage {
   prefixMask?: [number, number, number, number];
   /** Strokes of another figure or of the text erased from the source-page crop: one page-image pixel [x, y] of each. */
   eraseInk?: [number, number][];
+  /** The question a figure belongs to by its printed caption ("第5题图"), wherever on the paper it is printed. */
+  questionNumber?: string;
   role?: "formula-preview" | "inline-image";
 }
 

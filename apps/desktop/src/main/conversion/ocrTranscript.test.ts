@@ -92,4 +92,16 @@ describe("OCR page transcript", () => {
     expect(result.markdown).toBe("6. 如图，求线段的长。\n\n[[figure_1]]\n\n7. 计算面积。\n\n图1");
     expect(result.figures[0]).toMatchObject({ questionNumber: "6", alt: "第6题图" });
   });
+  it("keeps each figure of a captioned row with its own caption when the questions are on an earlier page", () => {
+    // The top of a page: the end of question 8, then the figures of questions 5, 6 and 8 in one row, captioned below.
+    const result = ocrPageTranscript(page([
+      layout("text", [79, 92, 353, 21], "则剩余部分的面积为( )"),
+      layout("image", [64, 156, 199, 107]), layout("figure_title", [131, 288, 85, 18], "第5题图"),
+      layout("image", [265, 156, 183, 110]), layout("figure_title", [322, 287, 83, 19], "第6题图"),
+      layout("image", [466, 158, 160, 108]), layout("figure_title", [514, 287, 83, 19], "第8题图"),
+      layout("text", [79, 319, 839, 53], "9. 求点C的坐标( )")
+    ]));
+    expect(result.markdown).toBe("则剩余部分的面积为( )\n\n[[figure_1]]\n\n第5题图\n\n[[figure_2]]\n\n第6题图\n\n[[figure_3]]\n\n第8题图\n\n9. 求点C的坐标( )");
+    expect(result.figures.map(figure => figure.questionNumber)).toEqual(["5", "6", "8"]);
+  });
 });
