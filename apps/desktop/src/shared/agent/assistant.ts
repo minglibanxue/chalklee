@@ -94,7 +94,7 @@ export interface AssistantSimilarQuestionSource {
 
 export interface AssistantSimilarQuestion {
   id: string;
-  /** Short label of the adaptation approach, e.g. "基础改编", "跨学科改编", "情境改编". */
+  /** Short label of the adaptation approach, e.g. "举一反三", "易错专练", "提高难度". */
   direction: string;
   /** Validated ChalkLee question or questionGroup node (with any SVG graphics inline). */
   node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] };

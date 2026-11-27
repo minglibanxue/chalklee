@@ -40,7 +40,7 @@ export const SIMILAR_QUESTION_TOOLS: ChalkLeeTool[] = [
     label: "生成相似题",
     surfaces: ASSISTANT,
     kind: "read",
-    description: `在右侧把出好的相似题显示成候选题卡（不改动任何文档），老师在卡上加入选题篮、存入题库或换一道。多道题（尤其带图题）每想好 1 道就立刻调用一次，逐道给出，避免单次输出过长被截断；纯文字短题也可一次传 1–${MAX_SIMILAR_QUESTIONS} 道。每道题都需完整、可解并附答案和分步解析；需要配图时在 stem 或 options 中用简洁的 graphic SVG 画出。questions 中每项写 {"direction":"基础改编|跨学科改编|情境改编|提升难度|降低难度|自定义说明","slot":2,"note":"请核对配图","question":{...}}：slot 是老师看到的第几道，换掉某一道时必填、写那道的序号，原地替换；新出的题省略 slot，依次排在后面；note 是写在这张卡上的一句核对提醒（20 字以内，没有就省略）。question 格式同 content_insert 的 question/questionGroup：${AGENT_CONTENT_FORMAT}`,
+    description: `在右侧把出好的相似题显示成候选题卡（不改动任何文档），老师在卡上加入选题篮、存入题库或换一道。多道题（尤其带图题）每想好 1 道就立刻调用一次，逐道给出，避免单次输出过长被截断；纯文字短题也可一次传 1–${MAX_SIMILAR_QUESTIONS} 道。每道题都需完整、可解并附答案和分步解析；需要配图时在 stem 或 options 中用简洁的 graphic SVG 画出。questions 中每项写 {"direction":"举一反三|易错专练|提高难度|改变题型|生活情境|降低难度|自定义说明","slot":2,"note":"请核对配图","question":{...}}：slot 是老师看到的第几道，换掉某一道时必填、写那道的序号，原地替换；新出的题省略 slot，依次排在后面；note 是写在这张卡上的一句核对提醒（20 字以内，没有就省略）。question 格式同 content_insert 的 question/questionGroup：${AGENT_CONTENT_FORMAT}`,
     parameters: Type.Object({
       source: Type.Optional(Type.Object({
         path: Type.String({ minLength: 1, description: "母题所在文档的工作区相对路径" }),

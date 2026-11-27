@@ -18,7 +18,7 @@ import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "..
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_SIMILAR_BASKET_PATH, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference } from "../../../shared/questionBank/search";
+import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { Inspector } from "../inspector/Inspector";
@@ -1909,6 +1909,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
       try {
         const saved = await window.chalkLee.collectQuestion(question.node);
+        notify(`已存入“${QUESTION_COLLECTION_FOLDER}”文件夹的《${saved.documentTitle}》`);
         void window.chalkLee.refreshWorkspace().then(refreshed => {
           if (workspaceRootRef.current === refreshed.root.path) setWorkspace(refreshed);
         }).catch(() => undefined);

@@ -256,7 +256,7 @@ export interface QuestionBasketDraft {
   node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] };
   /** Shown in the basket's source line, e.g. AI 改编自《期中卷》第 3 题. */
   sourceLabel: string;
-  /** The adaptation approach, e.g. 跨学科改编, shown when pointing at the source line. */
+  /** The adaptation approach, e.g. 易错专练, shown when pointing at the source line. */
   direction?: string;
   /** Original paper question this variant came from, if any, so the teacher can jump back to it. */
   origin?: { relativePath: string; questionId: string };

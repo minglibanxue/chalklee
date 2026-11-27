@@ -40,7 +40,7 @@ describe("similar_questions tool", () => {
       source: { path: "期中测试.chalklee", questionId: "q3", label: "第 3 题" },
       questions: [
         {
-          direction: "基础改编",
+          direction: "举一反三",
           question: {
             type: "question",
             kind: "choice",
@@ -54,7 +54,7 @@ describe("similar_questions tool", () => {
           }
         },
         {
-          direction: "跨学科改编",
+          direction: "生活情境",
           question: {
             kind: "solution",
             stem: [
@@ -65,7 +65,7 @@ describe("similar_questions tool", () => {
             analysis: ["串联电阻直接相加。"],
             difficulty: "medium",
             score: 6,
-            tags: ["跨学科", "电路"]
+            tags: ["生活情境", "电路"]
           }
         }
       ]
@@ -74,8 +74,8 @@ describe("similar_questions tool", () => {
     const batch = result.details?.similarQuestions;
     expect(batch?.source).toMatchObject({ relativePath: "期中测试.chalklee", documentTitle: "期中测试", questionId: "q3", label: "第 3 题" });
     expect(batch?.questions).toHaveLength(2);
-    expect(batch?.questions[0]).toMatchObject({ direction: "基础改编", type: "choice", difficulty: "easy", score: 3, tags: ["一元二次方程"], hasSolutions: true });
-    expect(batch?.questions[1]).toMatchObject({ direction: "跨学科改编", type: "solution", difficulty: "medium", score: 6, hasSolutions: true });
+    expect(batch?.questions[0]).toMatchObject({ direction: "举一反三", type: "choice", difficulty: "easy", score: 3, tags: ["一元二次方程"], hasSolutions: true });
+    expect(batch?.questions[1]).toMatchObject({ direction: "生活情境", type: "solution", difficulty: "medium", score: 6, hasSolutions: true });
     // Graphic SVG survives intact inside the candidate stem.
     const stem = (batch!.questions[1].node.content as any[]).find(part => part.type === "questionStem");
     expect(stem.content.some((block: any) => block.type === "graphic" && String(block.attrs?.svg).includes("<rect"))).toBe(true);
@@ -83,7 +83,7 @@ describe("similar_questions tool", () => {
 
   it("rejects non-question blocks", async () => {
     await expect(tool.execute({
-      questions: [{ direction: "基础改编", question: { type: "paragraph", text: "不是题目" } }]
+      questions: [{ direction: "举一反三", question: { type: "paragraph", text: "不是题目" } }]
     }, fakeHost())).rejects.toThrow("必须是题目");
   });
 
@@ -92,7 +92,7 @@ describe("similar_questions tool", () => {
     tempDirs.push(dir);
     const result = await tool.execute({
       questions: [{
-        direction: "情境改编",
+        direction: "生活情境",
         question: {
           type: "question",
           kind: "choice",
@@ -116,7 +116,7 @@ describe("similar_questions tool", () => {
       insertedInto: [],
       draft: {
         node: candidate.node,
-        sourceLabel: "AI 相似题 · 情境改编",
+        sourceLabel: "AI 相似题 · 生活情境",
         origin: { relativePath: "期中测试.chalklee", questionId: "q3" }
       }
     }]);
@@ -125,7 +125,7 @@ describe("similar_questions tool", () => {
       relativePath: AI_SIMILAR_BASKET_PATH,
       questionId: candidate.id,
       status: "ready",
-      entry: { type: "choice", score: 4, difficulty: "easy", documentTitle: "AI 相似题 · 情境改编" }
+      entry: { type: "choice", score: 4, difficulty: "easy", documentTitle: "AI 相似题 · 生活情境" }
     });
     expect(written[0].entry?.stem).toContain("新能源车");
 
@@ -134,15 +134,15 @@ describe("similar_questions tool", () => {
     await reopened.open(dir, (await scanWorkspace(dir)).root);
     const reloaded = await reopened.readBasket();
     expect(reloaded).toHaveLength(1);
-    expect(reloaded[0]).toMatchObject({ status: "ready", draft: { sourceLabel: "AI 相似题 · 情境改编" } });
+    expect(reloaded[0]).toMatchObject({ status: "ready", draft: { sourceLabel: "AI 相似题 · 生活情境" } });
     expect(reloaded[0].entry?.score).toBe(4);
   });
 
   it("keeps the card's slot and reminder so a revised question replaces its card", async () => {
     const result = await tool.execute({
       questions: [
-        { direction: "跨学科改编", slot: 2, note: "  请核对配图  ", question: { type: "question", kind: "solution", stem: ["换成整数解的新题"], answer: ["3"] } },
-        { direction: "情境改编", slot: 0, question: { type: "question", kind: "solution", stem: ["没有合法序号的题"], answer: ["1"] } }
+        { direction: "易错专练", slot: 2, note: "  请核对配图  ", question: { type: "question", kind: "solution", stem: ["换成整数解的新题"], answer: ["3"] } },
+        { direction: "生活情境", slot: 0, question: { type: "question", kind: "solution", stem: ["没有合法序号的题"], answer: ["1"] } }
       ]
     }, fakeHost());
     const [revised, appended] = result.details!.similarQuestions!.questions;
@@ -157,8 +157,8 @@ describe("similar_questions tool", () => {
     tempDirs.push(dir);
     const result = await tool.execute({
       questions: [
-        { direction: "基础改编", question: { type: "question", kind: "choice", stem: ["第一道相似题 $x+1=2$"], options: [{ label: "A", content: ["1"] }], answer: ["A"] } },
-        { direction: "跨学科改编", question: { type: "question", kind: "solution", stem: ["第二道跨学科题：求压强。"], answer: ["$100\\text{ Pa}$"] } }
+        { direction: "举一反三", question: { type: "question", kind: "choice", stem: ["第一道相似题 $x+1=2$"], options: [{ label: "A", content: ["1"] }], answer: ["A"] } },
+        { direction: "生活情境", question: { type: "question", kind: "solution", stem: ["第二道情境题：求压强。"], answer: ["$100\\text{ Pa}$"] } }
       ]
     }, fakeHost(dir));
     const [first, second] = result.details!.similarQuestions!.questions;
@@ -177,7 +177,7 @@ describe("similar_questions tool", () => {
     const index = new QuestionBankIndex();
     await index.open(dir, (await scanWorkspace(dir)).root);
     expect((await index.search({ query: "" })).total).toBe(3);
-    expect((await index.search({ query: "跨学科" })).items[0].documentTitle).toBe(questionCollectionDocumentName());
+    expect((await index.search({ query: "压强" })).items[0].documentTitle).toBe(questionCollectionDocumentName());
     // The month in the file name is when the questions were kept, not their year.
     expect((await index.search({ query: "", year: new Date().getFullYear() })).total).toBe(0);
     expect(index.locate([first.id, second.id, "missing"]).map(item => item.relativePath)).toEqual([month, month]);

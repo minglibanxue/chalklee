@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, CopyPlus, FolderPlus, LoaderCircle, Minus, Plus, RefreshCw, ShoppingBasket, SlidersHorizontal, Tag, X } from "lucide-react";
 import type { AssistantSimilarQuestion, AssistantSimilarQuestionSource } from "../../../shared/agent/assistant";
 import {
-  AI_SIMILAR_BASKET_PATH, QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, isQuestionContextTag,
+  AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, isQuestionContextTag,
   type QuestionBasketItem
 } from "../../../shared/questionBank/search";
 import { QuestionSnapshotView, QuestionTypeTag } from "../questionBank/QuestionBankContent";
@@ -10,7 +10,7 @@ import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import type { AssistantTurn } from "./assistantTurns";
 
-export type SimilarDirectionKey = "basic" | "interdisciplinary" | "context" | "harder" | "easier" | "custom";
+export type SimilarDirectionKey = "parallel" | "pitfall" | "harder" | "reformat" | "life" | "easier" | "custom";
 
 export interface SimilarDirectionSpec {
   kind: SimilarDirectionKey;
@@ -44,16 +44,17 @@ export const SIMILAR_MAX_COUNT = 5;
 const SIMILAR_MAX_SLOT = 20;
 
 export const SIMILAR_DIRECTION_OPTIONS: ReadonlyArray<{ value: SimilarDirectionKey; label: string }> = [
-  { value: "basic", label: "基础改编" },
-  { value: "interdisciplinary", label: "跨学科改编" },
-  { value: "context", label: "情境改编" },
-  { value: "harder", label: "提升难度" },
+  { value: "parallel", label: "举一反三" },
+  { value: "pitfall", label: "易错专练" },
+  { value: "harder", label: "提高难度" },
+  { value: "reformat", label: "改变题型" },
+  { value: "life", label: "生活情境" },
   { value: "easier", label: "降低难度" },
   { value: "custom", label: "自定义" }
 ];
 
 const SIMILAR_DIRECTION_LABELS = Object.fromEntries(SIMILAR_DIRECTION_OPTIONS.map(item => [item.value, item.label])) as Record<SimilarDirectionKey, string>;
-const DEFAULT_ROTATION: readonly SimilarDirectionKey[] = ["basic", "interdisciplinary", "context", "harder", "easier"];
+const DEFAULT_ROTATION: readonly SimilarDirectionKey[] = ["parallel", "pitfall", "harder", "reformat", "life", "easier"];
 const REMEMBERED_CONFIG_KEY = "chalklee.similarQuestions.config";
 
 const clampCount = (count: number) => Math.max(SIMILAR_MIN_COUNT, Math.min(SIMILAR_MAX_COUNT, Math.round(count)));
@@ -548,7 +549,7 @@ function SimilarCandidateItem({
             <button
               type="button"
               className="assistant-similar-quiet saved"
-              title={`打开《${collected.documentTitle}》定位这道题`}
+              title={`已存进“${collected.relativePath.replace(/\.chalklee$/i, "")}”，点击打开定位`}
               onClick={() => callbacks.onOpenDocument(collected.path, collected.questionId)}
             >
               <Check size={12} aria-hidden="true" />
@@ -560,7 +561,7 @@ function SimilarCandidateItem({
               type="button"
               className="assistant-similar-quiet"
               disabled={collecting}
-              title="存进收录题目，题库中可以搜到"
+              title={`存进“${QUESTION_COLLECTION_FOLDER}”文件夹的当月文档，题库中可以搜到`}
               onClick={() => void collect()}
             >
               {collecting ? <LoaderCircle size={12} className="assistant-spin" aria-hidden="true" /> : <FolderPlus size={12} aria-hidden="true" />}

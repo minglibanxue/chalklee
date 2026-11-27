@@ -6,26 +6,26 @@ import {
 } from "./SimilarQuestions";
 
 describe("similar question config", () => {
-  it("defaults to 3 distinct directions including interdisciplinary and context", () => {
+  it("defaults to 3 distinct directions covering practice, pitfalls, and harder", () => {
     const config = createDefaultSimilarConfig();
     expect(config.count).toBe(3);
-    expect(config.directions.map(item => item.kind)).toEqual(["basic", "interdisciplinary", "context"]);
+    expect(config.directions.map(item => item.kind)).toEqual(["parallel", "pitfall", "harder"]);
   });
 
   it("picks unused directions when increasing count and trims cleanly when decreasing", () => {
     const four = resizeSimilarConfig(createDefaultSimilarConfig(3), 4);
-    expect(four.directions.map(item => item.kind)).toEqual(["basic", "interdisciplinary", "context", "harder"]);
+    expect(four.directions.map(item => item.kind)).toEqual(["parallel", "pitfall", "harder", "reformat"]);
     const five = resizeSimilarConfig(four, 5);
-    expect(five.directions.map(item => item.kind)).toEqual(["basic", "interdisciplinary", "context", "harder", "easier"]);
+    expect(five.directions.map(item => item.kind)).toEqual(["parallel", "pitfall", "harder", "reformat", "life"]);
     const two = resizeSimilarConfig(five, 2);
-    expect(two.directions.map(item => item.kind)).toEqual(["basic", "interdisciplinary"]);
+    expect(two.directions.map(item => item.kind)).toEqual(["parallel", "pitfall"]);
   });
 
   it("writes a request whose first line names the tab and whose last line says where the mother question is", () => {
     const config = {
       count: 2,
       directions: [
-        { kind: "interdisciplinary" as const, custom: "" },
+        { kind: "pitfall" as const, custom: "" },
         { kind: "custom" as const, custom: "结合化学浓度计算" }
       ],
       note: "数据尽量用整数"
@@ -40,7 +40,7 @@ describe("similar question config", () => {
     const plan = parseSimilarQuestionPrompt(prompt)!;
     expect(plan).toMatchObject({
       title: "相似题 第 3 题", mother: "《期中》第 3 题", documentTitle: "期中", label: "第 3 题", count: 2,
-      directions: ["跨学科改编", "结合化学浓度计算"], note: "数据尽量用整数",
+      directions: ["易错专练", "结合化学浓度计算"], note: "数据尽量用整数",
       location: { relativePath: "数学/期中.chalklee", questionId: "q3" }
     });
     expect(similarConfigFromPlan(plan)).toEqual(config);
@@ -57,7 +57,7 @@ describe("similar question config", () => {
     const store = new Map<string, string>();
     const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) };
     expect(rememberedSimilarConfig(storage)).toEqual(createDefaultSimilarConfig());
-    rememberSimilarConfig({ count: 2, directions: [{ kind: "harder", custom: "" }, { kind: "custom", custom: "结合传统文化" }, { kind: "basic", custom: "" }], note: "不超纲" }, storage);
+    rememberSimilarConfig({ count: 2, directions: [{ kind: "harder", custom: "" }, { kind: "custom", custom: "结合传统文化" }, { kind: "parallel", custom: "" }], note: "不超纲" }, storage);
     expect(rememberedSimilarConfig(storage)).toEqual({ count: 2, directions: [{ kind: "harder", custom: "" }, { kind: "custom", custom: "结合传统文化" }], note: "" });
     store.set("chalklee.similarQuestions.config", "{broken");
     expect(rememberedSimilarConfig(storage)).toEqual(createDefaultSimilarConfig());
@@ -75,27 +75,27 @@ const similarCall = (id: string, questions: ReturnType<typeof question>[]) => ([
 ]);
 
 describe("similar question slots", () => {
-  const plan = { count: 3, directions: ["基础改编", "跨学科改编", "情境改编"] };
+  const plan = { count: 3, directions: ["举一反三", "易错专练", "提高难度"] };
 
   it("fills slots in order, keeps unfilled ones as places, and replaces a card that a later reply names", () => {
     const first = assistantTurns([
       { role: "user", id: "u1", text: "相似题 第 3 题", timestamp: 0 },
-      ...similarCall("c1", [question("n1", "基础改编")]),
-      ...similarCall("c2", [question("n2", "跨学科改编")])
+      ...similarCall("c1", [question("n1", "举一反三")]),
+      ...similarCall("c2", [question("n2", "易错专练")])
     ], false, null, null);
     expect(similarSlots(first, plan).map(slot => [slot.slot, slot.question?.id ?? null, slot.direction])).toEqual([
-      [1, "n1", "基础改编"], [2, "n2", "跨学科改编"], [3, null, "情境改编"]
+      [1, "n1", "举一反三"], [2, "n2", "易错专练"], [3, null, "提高难度"]
     ]);
 
     const later = assistantTurns([
       { role: "user", id: "u1", text: "相似题 第 3 题", timestamp: 0 },
-      ...similarCall("c1", [question("n1", "基础改编")]),
-      ...similarCall("c2", [question("n2", "跨学科改编")]),
-      ...similarCall("c3", [question("n3", "情境改编")]),
+      ...similarCall("c1", [question("n1", "举一反三")]),
+      ...similarCall("c2", [question("n2", "易错专练")]),
+      ...similarCall("c3", [question("n3", "提高难度")]),
       { role: "user", id: "u2", text: "第 2 道换成整数解", timestamp: 3 },
-      ...similarCall("c4", [question("n2b", "跨学科改编", 2)]),
+      ...similarCall("c4", [question("n2b", "易错专练", 2)]),
       { role: "user", id: "u3", text: "再来 1 道", timestamp: 4 },
-      ...similarCall("c5", [question("n4", "情境改编")])
+      ...similarCall("c5", [question("n4", "生活情境")])
     ], false, null, null);
     const slots = similarSlots(later, plan);
     expect(slots.map(slot => slot.question?.id)).toEqual(["n1", "n2b", "n3", "n4"]);
