@@ -1206,8 +1206,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (sourceBeside && inspectorVisible) closeSourceBeside(false);
   }, [inspectorVisible]);
 
-  /** Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both. */
-  function openSourceBeside(owner: OpenTab, file: WorkspaceFileNode, place: ImportFollowUpItem) {
+  /**
+   * Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both.
+   * `reveal` is the place to show in the document too, as the banner's places are; the properties' 查看原稿 has none.
+   */
+  function openSourceBeside(owner: OpenTab, file: WorkspaceFileNode, place: { page?: number; sourceText?: string }, reveal?: ImportFollowUpItem) {
     const { page, sourceText: text } = place, request = { page, text, seq: ++besideRequestRef.current };
     // Already open beside this document: only turn it to the place.
     if (besideShown && sourceBeside.ownerId === owner.file.fileId && sourceBeside.tab.file.fileId === file.fileId) {
@@ -1224,7 +1227,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     const tab: OpenTab = { ...createTab(file), loading: true };
-    setSourceBeside({ ownerId: owner.file.fileId, tab, place: { ...request, reveal: place }, restoreRight: sourceBeside?.restoreRight ?? inspectorVisible });
+    setSourceBeside({ ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) }, restoreRight: sourceBeside?.restoreRight ?? inspectorVisible });
     setBesideRuntime(null);
     if (inspectorVisible) hideRightPane();
     void loadSourceBeside(tab);
@@ -2665,7 +2668,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             onOpenSource={place => {
                               const kept = unfinishedTask.source;
                               const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-                              openSourceBeside(activeTab, file, place);
+                              openSourceBeside(activeTab, file, place, place);
                             }}
                             onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })} /> : null}
                         </> : null}
@@ -2796,8 +2799,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {!documentOnly && activeTab?.file.extension === "chalklee" ? <SingleImportControls key={activeTab.file.path} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={importControlsHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
         // Only the matching file beside this document is its live original; otherwise use the kept copy.
         const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-        openFile(file);
-        if (page) setSourcePageRequest({ fileId: file.fileId, page });
+        // Beside the document, as the banner's 看原稿 opens it.
+        openSourceBeside(activeTab, file, { page });
       }} /> : null}
       {documentOnly ? <GlobalStatusBar
         logoSource={themedLogoSource}
