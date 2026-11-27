@@ -3,7 +3,7 @@ export type AiApiStyle = "openai-completions" | "openai-responses" | "anthropic-
 export type AiProxyMode = "direct" | "system" | "custom";
 
 export type AiProviderId =
-  | "bailian-token-plan" | "bailian" | "deepseek" | "moonshot" | "zhipu" | "volcengine" | "tokenhub" | "minimax" | "siliconflow"
+  | "qianwen" | "qianwen-token-plan" | "bailian-token-plan" | "bailian" | "deepseek" | "moonshot" | "zhipu" | "volcengine" | "tokenhub" | "minimax" | "siliconflow"
   | "openai" | "anthropic" | "gemini" | "openrouter"
   | "ollama" | "openai-compatible" | "anthropic-compatible" | "custom" | AiCliProviderId;
 
@@ -128,6 +128,18 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     keyRequired: true, keyUrl: "https://aistudio.google.com/apikey"
   },
   {
+    id: "qianwen", official: true, label: "千问AI平台", mark: "千", description: "千问AI平台，按量付费",
+    baseUrl: "https://maas.qianwenaiapi.com/compatible-mode/v1", apis: CHAT,
+    model: "qwen3.8-flash", models: ["qwen3.8-flash", "qwen4-max", "qwen3.8-max", "qwen3.7-plus", "deepseek-v4.1-flash-1017"],
+    keyRequired: true, keyUrl: "https://platform.qianwenai.com/home/api-keys"
+  },
+  {
+    id: "qianwen-token-plan", label: "千问AI平台 Token Plan", mark: "千", description: "千问AI平台订阅套餐",
+    baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", apis: CHAT,
+    model: "qwen3.8-flash", models: ["qwen3.8-flash", "qwen4-max", "qwen3.8-max", "qwen3.7-plus", "deepseek-v4.1-flash-1017"],
+    keyRequired: true, keyUrl: "https://platform.qianwenai.com/home/api-keys"
+  },
+  {
     id: "bailian", official: true, label: "阿里云百炼", mark: "千", description: "通义千问系列，按量计费",
     regions: regions(
       { baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", keyUrl: "https://bailian.console.aliyun.com/" },
@@ -207,6 +219,13 @@ function cliPresets(items: ReadonlyArray<Pick<AiProviderPreset, "id" | "label" |
   return items.map(item => ({ ...item, baseUrl: "", apis: CHAT, model: "", models: [], keyRequired: false }));
 }
 
+/** Billing plans share one provider option in the settings form. */
+export function aiProviderGroup(provider: AiProviderId): AiProviderId {
+  if (provider === "bailian-token-plan") return "bailian";
+  if (provider === "qianwen-token-plan") return "qianwen";
+  return provider;
+}
+
 export const isAiCliProvider = (id: string): id is AiCliProviderId => Boolean(AI_PROVIDER_PRESETS.find(preset => preset.id === id)?.cli);
 
 export function aiProviderPreset(id: string): AiProviderPreset {
@@ -218,10 +237,10 @@ const AUTO_NAME_LENGTH = 56;
 
 /**
  * A configuration's automatic name: the model ID on the model maker's own service, the provider and model
- * elsewhere (Token Plan shares Bailian's provider name), and the provider alone until a model is chosen.
+ * elsewhere (Token Plan shares its provider name), and the provider alone until a model is chosen.
  */
 export function defaultAiServiceName(provider: AiProviderId, model?: string): string {
-  const label = aiProviderPreset(provider === "bailian-token-plan" ? "bailian" : provider).label;
+  const label = aiProviderPreset(aiProviderGroup(provider)).label;
   const id = model?.trim();
   if (!id || id === AI_CLI_DEFAULT_MODEL && isAiCliProvider(provider)) return label;
   return (aiProviderPreset(provider).official ? id : `${label} ${id}`).slice(0, AUTO_NAME_LENGTH).trim();
@@ -238,13 +257,8 @@ export function aiProviderRegion(preset: AiProviderPreset, baseUrl: string): AiP
 export const usesPresetAddress = (preset: AiProviderPreset, baseUrl: string) =>
   preset.regions ? Boolean(aiProviderRegion(preset, baseUrl)) : sameAddress(preset.baseUrl, baseUrl);
 
-const MAINLAND_TIME_ZONES = new Set(["Asia/Shanghai", "Asia/Chongqing", "Asia/Chungking", "Asia/Harbin", "Asia/Urumqi", "Asia/Kashgar", "PRC"]);
-/** New services start on the site that matches the computer's time zone; the form can switch it. */
-export function defaultAiRegion(timeZone: string | undefined): AiProviderRegion["id"] {
-  return timeZone && MAINLAND_TIME_ZONES.has(timeZone) ? "cn" : "global";
-}
-
-export function presetBaseUrl(preset: AiProviderPreset, region: AiProviderRegion["id"]): string {
+/** New configurations use the China Mainland site unless another region is chosen. */
+export function presetBaseUrl(preset: AiProviderPreset, region: AiProviderRegion["id"] = "cn"): string {
   return preset.regions?.find(item => item.id === region)?.baseUrl ?? preset.baseUrl;
 }
 

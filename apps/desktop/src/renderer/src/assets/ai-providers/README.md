@@ -19,4 +19,8 @@ under the same MIT license, with unmodified artwork.
 revision [`ea434b96e75813517b377825e01c0df61dee8836`](https://github.com/lobehub/lobe-icons/tree/ea434b96e75813517b377825e01c0df61dee8836/packages/static-svg/icons),
 under the same MIT license, with unmodified artwork.
 
+`qwen-color.svg` identifies the two Qianwen AI Platform billing plans. It is
+from the npm package [`@lobehub/icons-static-svg` 1.106.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.106.0.tgz),
+under the same MIT license, with unmodified artwork.
+
 Logos identify their respective services. Trademarks belong to their owners.

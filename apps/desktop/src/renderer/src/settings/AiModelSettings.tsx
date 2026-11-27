@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
-  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiModelMeta, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiRegion, defaultAiServiceName,
+  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
@@ -39,10 +39,11 @@ export interface LeaveGuard {
   save(): Promise<boolean>;
 }
 
-const localTimeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; } };
-const BAILIAN_PLAN_OPTIONS: AppSelectOption[] = [
-  { value: "bailian", label: "按量付费" },
-  { value: "bailian-token-plan", label: "Token Plan" }
+const defaultProviderPlan = (provider: AiProviderId): AiProviderId =>
+  provider === "qianwen" || provider === "bailian" ? `${provider}-token-plan` : provider;
+const planOptions = (provider: "bailian" | "qianwen"): AppSelectOption[] => [
+  { value: defaultProviderPlan(provider), label: "Token Plan" },
+  { value: provider, label: "按量付费" }
 ];
 
 export function defaultConfigName(label: string, others: readonly Pick<AiServiceView, "name">[]) {
@@ -308,7 +309,7 @@ function ServiceRow({ settingId, icon, name, kind, detail, warning, onOpen }: {
 function ConfigRow({ service, onOpen }: { service: AiServiceView; onOpen(): void }) {
   const preset = aiProviderPreset(service.provider);
   const region = aiProviderRegion(preset, service.baseUrl);
-  const label = aiProviderPreset(service.provider === "bailian-token-plan" ? "bailian" : service.provider).label;
+  const label = aiProviderPreset(aiProviderGroup(service.provider)).label;
   // A typed address tells two compatible services apart; a configuration named after its model or tool already shows it.
   const source = preset.cli ? service.name === label ? "" : label : region ? `${label}（${region.label}）` : label;
   const detail = [source, ...(preset.custom ? [hostOf(service.baseUrl)] : []),
@@ -337,7 +338,7 @@ function advancedChanged(service: AiServiceView | undefined) {
 }
 
 /** The provider decides the address, wire format and suggested model; switching resets them. */
-function providerFields(provider: AiProviderId, region = defaultAiRegion(localTimeZone())): Pick<FormFields, "provider" | "baseUrl" | "api" | "models"> {
+function providerFields(provider: AiProviderId, region: "cn" | "global" = "cn"): Pick<FormFields, "provider" | "baseUrl" | "api" | "models"> {
   const preset = aiProviderPreset(provider);
   // A command-line tool starts on its own default model, shown as an empty field.
   if (preset.cli) return { provider: preset.id, baseUrl: "", api: preset.apis[0], models: [] };
@@ -362,11 +363,11 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, jobs,
   const ids = useId();
   const others = services.filter(item => item.id !== service?.id);
   const initial = useMemo<FormFields>(() => {
-    const fields = providerFields(initialProvider);
+    const fields = providerFields(defaultProviderPlan(initialProvider));
     return service
     ? { name: service.name, nameIsCustom: service.nameIsCustom ?? true, provider: service.provider, baseUrl: service.baseUrl, api: service.api,
       models: service.models.slice(0, 1).filter(model => !(isAiCliProvider(service.provider) && model === AI_CLI_DEFAULT_MODEL)), proxy: service.proxy, proxyUrl: service.proxyUrl ?? "", command: service.command ?? "" }
-    : { ...fields, name: defaultConfigName(defaultAiServiceName(initialProvider, fields.models[0]), others), nameIsCustom: false, proxy: "direct", proxyUrl: "", command: "" };
+    : { ...fields, name: defaultConfigName(defaultAiServiceName(fields.provider, fields.models[0]), others), nameIsCustom: false, proxy: "direct", proxyUrl: "", command: "" };
   },
     // Fixed per form: the form is keyed by configuration, and saving returns to the list.
   [service?.id, initialProvider]);
@@ -381,8 +382,8 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, jobs,
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [models, setModels] = useState<{ key: string; items: string[]; loading: boolean; error?: string }>({ key: "", items: [], loading: false });
   const preset = aiProviderPreset(form.provider);
-  const isBailian = form.provider === "bailian" || form.provider === "bailian-token-plan";
-  const providerOption = isBailian ? "bailian" : form.provider;
+  const providerOption = aiProviderGroup(form.provider);
+  const planProvider = providerOption === "bailian" || providerOption === "qianwen" ? providerOption : undefined;
   // A saved key belongs to the provider it was entered for.
   const savedKeyApplies = Boolean(service?.hasApiKey) && form.provider === service?.provider;
   const savedKeyMasked = savedKeyApplies && !showKey && !keyTouched && !apiKey;
@@ -398,14 +399,17 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, jobs,
     setForm(current => withAutoName({ ...current, [key]: value, ...(key === "name" ? { nameIsCustom: true } : {}) }));
     changed();
   };
+  const clearEnteredKey = () => { setApiKey(""); setStoredKey(null); setShowKey(false); setKeyTouched(false); };
   const chooseProvider = (provider: AiProviderId) => {
     if (provider === providerOption) return;
-    setForm(current => withAutoName({ ...current, ...providerFields(provider) }));
+    if (provider === "qianwen" || providerOption === "qianwen") clearEnteredKey();
+    setForm(current => withAutoName({ ...current, ...providerFields(defaultProviderPlan(provider)) }));
     changed();
   };
-  const chooseBailianPlan = (provider: AiProviderId) => {
+  const choosePlan = (provider: AiProviderId) => {
     if (provider === form.provider) return;
-    const region = aiProviderRegion(preset, form.baseUrl)?.id ?? defaultAiRegion(localTimeZone());
+    if (planProvider === "qianwen") clearEnteredKey();
+    const region = aiProviderRegion(preset, form.baseUrl)?.id ?? "cn";
     setForm(current => withAutoName({ ...current, ...providerFields(provider, region) }));
     changed();
   };
@@ -508,12 +512,11 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, jobs,
   const canFetch = Boolean(form.baseUrl.trim()) && (Boolean(apiKey.trim()) || savedKeyApplies || !preset.keyRequired);
   const selectedModel = form.models[0] ?? "";
   const recommendedModels = presetModels(preset, form.baseUrl).models;
-  const fetched = models.key === modelKey ? models.items.filter(id => !recommendedModels.includes(id) && id !== selectedModel) : [];
+  const fetched = models.key === modelKey ? models.items.filter(id => !recommendedModels.includes(id)) : [];
   const modelOptions: AppSelectOption[] = [
-    ...(selectedModel && !recommendedModels.includes(selectedModel) ? [{ value: selectedModel, label: selectedModel, group: "当前模型" }] : []),
     ...recommendedModels.map(id => ({ value: id, label: id, group: "推荐模型" })),
     ...fetched.map(id => ({ value: id, label: id, group: "服务提供的模型" })),
-    { value: FETCH_MODELS, label: models.loading ? "正在获取模型列表…" : models.key === modelKey && !models.error ? "重新获取模型列表" : "获取服务提供的模型", group: "模型列表" }
+    { value: FETCH_MODELS, label: models.loading ? "正在获取模型列表…" : models.key === modelKey && !models.error ? "重新获取模型列表" : "获取服务提供的模型", group: "模型列表", action: true }
   ];
   const region = aiProviderRegion(preset, form.baseUrl);
   const keyUrl = region?.keyUrl ?? preset.keyUrl ?? preset.regions?.[0]?.keyUrl;
@@ -545,9 +548,9 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, jobs,
           renderOptionIcon={option => <ServiceIcon value={option.value} />}
           onChange={value => chooseProvider(value as AiProviderId)} />
       </SettingsRow>
-      {isBailian ? <SettingsRow id="ai-bailian-plan" label="服务方案" hint="两种方案的 Key 和地址不同">
-        <AppSelect className="settings-select" label="服务方案" value={form.provider} options={BAILIAN_PLAN_OPTIONS}
-          onChange={value => chooseBailianPlan(value as AiProviderId)} />
+      {planProvider ? <SettingsRow id={`ai-${planProvider}-plan`} label="服务方案" hint="两种方案的 Key 和地址不同">
+        <AppSelect className="settings-select" label="服务方案" value={form.provider} options={planOptions(planProvider)}
+          onChange={value => choosePlan(value as AiProviderId)} />
       </SettingsRow> : null}
       {preset.regions ? <SettingsRow id="ai-region" label="服务区域" hint="国内站和国际站的 Key 不通用">
         <AppSelect className="settings-select" label="服务区域" value={region?.id ?? "custom"}
@@ -569,13 +572,14 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, jobs,
         </div>
       </SettingsRow>
       <SettingsRow id="ai-model" label="模型" hint="需支持图片输入"
-        htmlFor={form.provider === "custom" ? `${ids}-model` : undefined} error={models.key === modelKey ? models.error : undefined}>
+        htmlFor={`${ids}-model`} error={models.key === modelKey ? models.error : undefined}>
         {form.provider === "custom" ? <input id={`${ids}-model`} type="text" className="settings-input" value={selectedModel} maxLength={180} spellCheck={false} autoComplete="off"
           placeholder="填写模型 ID" onChange={event => update("models", event.target.value ? [event.target.value] : [])} />
-        : <AppSelect className="settings-select" label="模型" placeholder="请选择模型" title={canFetch ? "选择模型，或获取服务提供的模型" : "选择推荐模型"} value={selectedModel}
+        : <AppSelect className="settings-select" editable inputId={`${ids}-model`} maxLength={180} label="模型" placeholder="选择或填写模型 ID"
+          title={canFetch ? "选择或填写模型 ID，也可获取服务提供的模型" : "选择或填写模型 ID"} value={selectedModel}
           options={modelOptions} menuWidth={300}
           onOpen={() => { if (canFetch) fetchModels(false); }}
-          onChange={value => value === FETCH_MODELS ? fetchModels(true) : update("models", [value])} />}
+          onChange={value => value === FETCH_MODELS ? fetchModels(true) : update("models", value ? [value] : [])} />}
       </SettingsRow>
       </>}
     </SettingsGroup>

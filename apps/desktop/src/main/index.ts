@@ -758,6 +758,10 @@ function registerSettingsIpc(): void {
     if (typeof text !== "string" || text.length > 20000) throw new Error("复制内容无效。");
     clipboard.writeText(text);
   });
+  ipcMain.handle("settings:read-text", event => {
+    fromWindow(event);
+    return clipboard.readText();
+  });
 }
 
 function registerIpc(): void {

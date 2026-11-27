@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_PROVIDER_PRESETS, aiProviderPreset, aiProviderRegion, defaultAiRegion, defaultAiServiceName, presetBaseUrl, presetModels } from "./aiProviders";
+import { AI_PROVIDER_PRESETS, aiProviderGroup, aiProviderPreset, aiProviderRegion, defaultAiServiceName, presetBaseUrl, presetModels } from "./aiProviders";
 
 describe("AI provider catalog", () => {
   it("only offers a wire-format choice where the provider accepts more than one", () => {
@@ -18,6 +18,23 @@ describe("AI provider catalog", () => {
     expect(defaultAiServiceName("bailian-token-plan", "deepseek-v4.1-flash")).toBe("阿里云百炼 deepseek-v4.1-flash");
     expect(defaultAiServiceName("ollama", "")).toBe("Ollama");
     expect(defaultAiServiceName("custom", "m".repeat(80)).length).toBeLessThanOrEqual(56);
+  });
+
+  it("keeps Qianwen AI Platform billing plans separate from Bailian with visual model suggestions", () => {
+    const pay = aiProviderPreset("qianwen");
+    const token = aiProviderPreset("qianwen-token-plan");
+    expect(pay.baseUrl).toBe("https://maas.qianwenaiapi.com/compatible-mode/v1");
+    expect(token.baseUrl).toBe("https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1");
+    expect(aiProviderGroup(token.id)).toBe(pay.id);
+    for (const preset of [pay, token]) {
+      expect(preset.keyRequired).toBe(true);
+      expect(preset.keyUrl).toBe("https://platform.qianwenai.com/home/api-keys");
+      expect(preset.models).toContain("qwen4-max");
+      expect(preset.apis).toEqual(["openai-completions"]);
+      expect(preset.regions).toBeUndefined();
+    }
+    expect(defaultAiServiceName(pay.id, "qwen3.8-flash")).toBe("qwen3.8-flash");
+    expect(defaultAiServiceName(token.id, "qwen3.8-flash")).toBe("千问AI平台 qwen3.8-flash");
   });
 
   it("offers TokenHub with separate regional endpoints and image-capable recommendations", () => {
@@ -48,10 +65,10 @@ describe("AI provider catalog", () => {
     }
   });
 
-  it("starts on the site for the computer's time zone and recognizes either site", () => {
-    expect(defaultAiRegion("Asia/Singapore")).toBe("global");
-    expect(defaultAiRegion("Asia/Shanghai")).toBe("cn");
-    expect(defaultAiRegion(undefined)).toBe("global");
+  it("defaults to China Mainland and recognizes either site", () => {
+    for (const preset of AI_PROVIDER_PRESETS) {
+      expect(presetBaseUrl(preset)).toBe(preset.regions?.find(region => region.id === "cn")?.baseUrl ?? preset.baseUrl);
+    }
     const kimi = aiProviderPreset("moonshot");
     expect(presetBaseUrl(kimi, "global")).toBe("https://api.moonshot.ai/v1");
     expect(aiProviderRegion(kimi, "https://api.moonshot.cn/v1/")?.id).toBe("cn");

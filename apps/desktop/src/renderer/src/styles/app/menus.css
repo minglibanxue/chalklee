@@ -17,6 +17,24 @@
 .app-select > .app-select-trigger[aria-expanded="true"] { border-color: var(--cm-theme-selection-border); }
 .app-select > .app-select-trigger:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 2px; }
 .app-select > .app-select-trigger:disabled { opacity: .48; cursor: default; }
+.app-select-editable { align-items: center; }
+.app-select > .app-select-input {
+  width: 100%; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 34px 0 9px;
+  border: 1px solid var(--cm-ui-divider); border-radius: 7px; outline: 0;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface-raised);
+  font: inherit; font-size: var(--cm-font-size-small); font-weight: 400; text-align: left;
+}
+.app-select > .app-select-input::placeholder { color: var(--cm-ui-muted); }
+.app-select[data-open="true"] > .app-select-input { border-color: var(--cm-theme-selection-border); }
+.app-select > .app-select-input:disabled { opacity: .48; cursor: default; }
+.app-select > .app-select-trigger.app-select-combo-toggle {
+  position: absolute; top: 3px; right: 3px; width: 28px; height: 28px; padding: 0;
+  justify-content: center; border: 0; border-radius: 5px; background: transparent;
+}
+.app-select > .app-select-trigger.app-select-combo-toggle[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
+}
+.app-select > .app-select-trigger.app-select-combo-toggle[aria-expanded="true"] > svg { color: inherit; }
 .app-select-menu {
   display: none; position: fixed; inset: auto; margin: 0; z-index: 100;
   width: 160px; max-height: 360px; box-sizing: border-box; overflow: auto;

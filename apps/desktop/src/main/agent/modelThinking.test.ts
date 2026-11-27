@@ -41,6 +41,14 @@ describe("thinking levels per model", () => {
     expect(thinking.model).toMatchObject({ reasoning: true, levelMap: { off: null, xhigh: "xhigh", max: "max" }, compat: { forceAdaptiveThinking: true, supportsTemperature: false } });
   });
 
+  it.each(["qianwen", "qianwen-token-plan"] as const)("offers Qwen4-Max's final release levels and the Qwen3.8 catalog on %s", async provider => {
+    const service = { provider, baseUrl: `https://${provider === "qianwen-token-plan" ? "token-plan." : ""}maas.qianwenaiapi.com/compatible-mode/v1`, api: "openai-completions" as const };
+    const max = await modelThinking(service, "qwen4-max");
+    expect(max.levels).toEqual(["off", "low", "high", "xhigh"]);
+    expect(max.model?.compat).toMatchObject({ thinkingFormat: "qwen", supportsReasoningEffort: true });
+    expect((await modelThinking(service, "qwen3.8-flash")).model?.compat).toMatchObject({ thinkingFormat: "qwen", supportsReasoningEffort: true });
+  });
+
   it("falls back to the common levels for models the catalog does not describe", async () => {
     expect(await modelThinking({ provider: "volcengine", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", api: "openai-completions" }, "doubao-seed-2-1-lite-260915"))
       .toEqual({ levels: ["off", "low", "medium", "high"] });

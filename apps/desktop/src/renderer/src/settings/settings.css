@@ -328,6 +328,34 @@
   font-size: var(--cm-font-size-body);
   transition: border-color 250ms ease-out, box-shadow 250ms ease-out, background-color 250ms ease-out;
 }
+.settings-select > .app-select-input {
+  height: 36px;
+  padding: 0 36px 0 11px;
+  border: .5px solid var(--settings-field-border);
+  border-radius: 8px;
+  color: var(--cm-ui-text);
+  background: var(--settings-field);
+  font-size: var(--cm-font-size-body);
+  transition: border-color 250ms ease-out, box-shadow 250ms ease-out, background-color 250ms ease-out;
+}
+.settings-select > .app-select-input::placeholder { color: var(--cm-ui-subtle); }
+.settings-select > .app-select-input:focus {
+  border-color: rgb(var(--cm-theme-accent-rgb) / .55);
+  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .1);
+}
+.settings-select > .app-select-trigger.app-select-combo-toggle {
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+.settings-select > .app-select-trigger.app-select-combo-toggle[aria-expanded="true"] {
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
 
 .settings-dialog :is(.settings-primary, .settings-secondary, .settings-danger, .settings-text-button) {
   height: 34px;

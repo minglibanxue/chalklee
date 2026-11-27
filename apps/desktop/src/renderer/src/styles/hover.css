@@ -108,6 +108,7 @@
     .chalklee-block-style-select > .app-select-trigger[aria-expanded="true"],
     .assistant-model-select > .app-select-trigger[aria-expanded="true"],
     .assistant-similar-select > .app-select-trigger[aria-expanded="true"],
+    .app-select-trigger.app-select-combo-toggle[aria-expanded="true"],
     .assistant-similar-action.selected,
     .assistant-header .question-bank-icon-button.active,
     .assistant-tab.active,

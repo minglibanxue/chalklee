@@ -293,6 +293,7 @@ export interface ChalkLeeDesktopApi {
   /** Opens the license text that ships with the app in the system's text viewer. */
   openLicense(): Promise<void>;
   copyText(text: string): Promise<void>;
+  readText(): Promise<string>;
   /** 我的样式: box styles saved from 盒子属性, shared by every workspace. */
   listBoxStyles(): Promise<SavedBoxStyle[]>;
   saveBoxStyle(style: ChalkLeeNamedBoxStyle): Promise<SavedBoxStyle[]>;

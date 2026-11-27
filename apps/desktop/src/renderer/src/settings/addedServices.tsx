@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertCircle, Check, Eye, EyeOff, Globe, LoaderCircle, Plus, ScanText, Sparkles, type LucideIcon } from "lucide-react";
-import { AI_PROVIDER_PRESETS, type AiProviderId } from "../../../shared/settings/aiProviders";
+import { AI_PROVIDER_PRESETS, aiProviderGroup, type AiProviderId } from "../../../shared/settings/aiProviders";
 import { OCR_PROVIDERS } from "../../../shared/settings/ocr";
 import { SEARCH_SERVICE_LABELS, type SearchProviderId } from "../../../shared/settings/webSearch";
 import { AppSelect } from "../ui/AppSelect";
@@ -29,7 +29,7 @@ const modelGroup = (preset: (typeof AI_PROVIDER_PRESETS)[number]) => preset.cli 
 export function providerOptions(type: ServiceType): AppSelectOption[] {
   if (type === "ocr") return OCR_PROVIDERS.map(provider => ({ value: `${OCR_PREFIX}${provider.id}`, label: provider.label }));
   if (type === "search") return (Object.keys(SEARCH_SERVICE_LABELS) as SearchProviderId[]).map(id => ({ value: `${SEARCH_PREFIX}${id}`, label: SEARCH_SERVICE_LABELS[id] }));
-  return AI_PROVIDER_PRESETS.filter(preset => preset.id !== "bailian-token-plan")
+  return AI_PROVIDER_PRESETS.filter(preset => aiProviderGroup(preset.id) === preset.id)
     .map(preset => ({ value: preset.id, label: preset.label, title: preset.description, group: modelGroup(preset) }));
 }
 /** The list's "添加": a menu of types, each opening its form. */

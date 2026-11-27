@@ -55,6 +55,17 @@ describe("AI service settings", () => {
     expect(remaining.current).toEqual({ serviceId: first.savedId, model: "deepseek-v4-flash" });
   });
 
+  it("stores Qianwen billing plans separately and never reuses a key at the other endpoint", async () => {
+    const pay = { provider: "qianwen", name: "qwen3.8-flash", baseUrl: "https://maas.qianwenaiapi.com/compatible-mode/v1", models: ["qwen3.8-flash"] };
+    const token = { provider: "qianwen-token-plan", name: "千问AI平台 qwen4-max", baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", models: ["qwen4-max"] };
+    const first = await saveAiService(draft({ ...pay, apiKey: "sk-ws-test" }));
+    await expect(saveAiService(draft({ ...token, id: first.savedId }))).rejects.toThrow("更换服务地址后，请重新输入该服务的 API Key");
+    const second = await saveAiService(draft({ ...token, apiKey: "sk-sp-test" }));
+    await selectAiModel(second.savedId, "qwen4-max");
+    expect(await getAiCredentials()).toMatchObject({ provider: token.provider, baseUrl: token.baseUrl, model: "qwen4-max", apiKey: "sk-sp-test" });
+    expect(await getAiCredentials("conversion")).toMatchObject({ provider: pay.provider, baseUrl: pay.baseUrl, model: "qwen3.8-flash", apiKey: "sk-ws-test" });
+  });
+
   it("keeps the conversion model apart from the AI panel's model", async () => {
     const chat = await saveAiService(draft({ apiKey: "sk-chat" }));
     const vision = await saveAiService(draft({ provider: "bailian", name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen3-vl-plus"], apiKey: "sk-vision" }));

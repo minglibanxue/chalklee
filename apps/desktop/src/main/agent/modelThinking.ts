@@ -39,6 +39,8 @@ function catalogsFor(provider: AiProviderId, baseUrl: string): CatalogId[] {
     case "moonshot": return regional("moonshotai-cn", "moonshotai");
     case "zhipu": return ["zai"];
     case "minimax": return regional("minimax-cn", "minimax");
+    case "qianwen":
+    case "qianwen-token-plan": return ["qwen-token-plan-cn"];
     case "bailian-token-plan": return regional("qwen-token-plan-cn", "qwen-token-plan");
     case "openrouter": return ["openrouter"];
     default: return [];
@@ -72,6 +74,15 @@ const CLI_LEVELS: Partial<Record<AiProviderId, AiThinkingLevel[]>> = {
 /** The levels a configured model accepts, from pi-ai's catalog where it describes the model. */
 export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle }, model: string): Promise<ModelThinking> {
   if (isAiCliProvider(service.provider)) return { levels: CLI_LEVELS[service.provider] ?? [] };
+  // Qwen4-Max shipped after the bundled catalog; its final release changed the effort levels.
+  // https://platform.qianwenai.com/docs/developer-guides/getting-started/latest-model
+  if ((service.provider === "qianwen" || service.provider === "qianwen-token-plan") && model === "qwen4-max") {
+    return {
+      levels: ["off", "low", "high", "xhigh"],
+      model: { reasoning: true, levelMap: { minimal: null, medium: null, xhigh: "xhigh", max: null }, compat: { thinkingFormat: "qwen", supportsReasoningEffort: true, requiresReasoningContentOnAssistantMessages: true } },
+      limits: { contextWindow: 1000000, maxTokens: 131072 }
+    };
+  }
   // M3.1 Flash requires adaptive thinking and does not accept a temperature.
   // https://platform.minimax.io/docs/api-reference/text-anthropic-api
   if (service.provider === "minimax" && model === "MiniMax-M3.1-Flash") {

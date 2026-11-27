@@ -581,6 +581,7 @@ describe("settings window", () => {
     expect(field("ai-base-url").value).toBe("https://api.deepseek.com/v1");
     expect(container.querySelector('[data-setting-id="ai-region"]')).toBeNull();
     await chooseProvider("阿里云百炼");
+    expect(trigger("ai-bailian-plan").textContent).toBe("Token Plan");
     expect(container.querySelector('[data-setting-id="ai-region"]')).not.toBeNull();
     await chooseProvider("腾讯云 TokenHub");
     expect(field("ai-name").value).toBe("hy4-flash");
@@ -606,12 +607,12 @@ describe("settings window", () => {
     expect(field("ai-name").value).toBe("学校中转");
     expect(field("ai-base-url").value).toBe("https://api.anthropic.com");
     expect(container.querySelector('[data-setting-id="ai-api"]')).toBeNull();
-    const modelSelect = () => container.querySelector('[data-setting-id="ai-model"] .app-select-trigger')!;
-    expect(modelSelect().textContent).toBe("claude-sonnet-5-5");
-    await click(modelSelect());
+    const modelInput = () => container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    const modelToggle = () => container.querySelector('[data-setting-id="ai-model"] .app-select-trigger')!;
+    expect(modelInput().value).toBe("claude-sonnet-5-5");
+    await click(modelToggle());
     await click(Array.from(container.querySelectorAll(".app-select-option")).find(option => option.textContent === "claude-opus-5-5")!);
-    expect(modelSelect().textContent).toBe("claude-opus-5-5");
-    expect(container.querySelector('[data-setting-id="ai-model"] input')).toBeNull();
+    expect(modelInput().value).toBe("claude-opus-5-5");
     await type(field("ai-key"), "sk-ant-test");
     await click(button("保存"));
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ name: "学校中转", provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com",
@@ -671,14 +672,19 @@ describe("settings window", () => {
     await flush();
     expect(container.querySelector(".settings-flash")?.getAttribute("data-setting-id")).toBe("ai-bailian-plan");
     const field = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] input`)!;
-    const selected = (id: string) => container.querySelector(`[data-setting-id="${id}"] .app-select-trigger`)!.textContent;
+    const selected = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] .app-select-input`)?.value
+      ?? container.querySelector(`[data-setting-id="${id}"] .app-select-trigger`)!.textContent;
     const choose = async (id: string, label: string) => {
       await click(container.querySelector(`[data-setting-id="${id}"] .app-select-trigger`)!);
       await click(Array.from(container.querySelectorAll(".app-select-option")).find(option => option.textContent === label)!);
     };
     expect(selected("ai-provider")).toBe("阿里云百炼");
-    await choose("ai-region", "中国大陆");
-    expect(selected("ai-bailian-plan")).toBe("按量付费");
+    expect(selected("ai-region")).toBe("中国大陆");
+    expect(selected("ai-bailian-plan")).toBe("Token Plan");
+    expect(field("ai-base-url").value).toBe("https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1");
+    expect(await menu("ai-bailian-plan")).toEqual(["Token Plan", "按量付费"]);
+    await pick("按量付费");
+    expect(field("ai-base-url").value).toBe("https://dashscope.aliyuncs.com/compatible-mode/v1");
     await choose("ai-bailian-plan", "Token Plan");
     expect(selected("ai-provider")).toBe("阿里云百炼");
     expect(selected("ai-region")).toBe("中国大陆");
@@ -700,10 +706,57 @@ describe("settings window", () => {
       baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", models: ["deepseek-v4.1-flash"], apiKey: "sk-token-plan" }));
   });
 
+  it("adds Qianwen AI Platform separately from Bailian, switches the billing endpoint and requires the corresponding key", async () => {
+    const { chalkLee } = await mount();
+    await addFromMenu();
+    await click(trigger("ai-provider"));
+    expect(menuOptions().map(item => item.textContent)).toContain("阿里云百炼");
+    expect(menuOptions().map(item => item.textContent)).not.toContain("千问AI平台 Token Plan");
+    await pick("千问AI平台");
+    const field = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] input`)!;
+    expect(trigger("ai-provider").textContent).toBe("千问AI平台");
+    expect(trigger("ai-qianwen-plan").textContent).toBe("Token Plan");
+    expect(field("ai-base-url").value).toBe("https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1");
+    expect(field("ai-model").value).toBe("qwen3.8-flash");
+    expect(field("ai-name").value).toBe("千问AI平台 qwen3.8-flash");
+    expect(container.querySelector('[data-setting-id="ai-region"]')).toBeNull();
+    expect(await menu("ai-qianwen-plan")).toEqual(["Token Plan", "按量付费"]);
+    await pick("按量付费");
+    expect(field("ai-base-url").value).toBe("https://maas.qianwenaiapi.com/compatible-mode/v1");
+    await type(field("ai-key"), "sk-ws-test");
+    await click(trigger("ai-qianwen-plan"));
+    await pick("Token Plan");
+    expect(field("ai-base-url").value).toBe("https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1");
+    expect(field("ai-key").value).toBe("");
+    expect(field("ai-name").value).toBe("千问AI平台 qwen3.8-flash");
+    await click(trigger("ai-model"));
+    await pick("qwen4-max");
+    await type(field("ai-key"), "sk-sp-test");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "qianwen-token-plan", api: "openai-completions", baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", models: ["qwen4-max"], apiKey: "sk-sp-test" }));
+  });
+
+  it("defaults regional providers to China Mainland when chosen, without changing an existing international configuration", async () => {
+    const chalkLee = api();
+    chalkLee.listAiServices.mockResolvedValue({ ...services, services: [{ ...services.services[0], provider: "moonshot", baseUrl: "https://api.moonshot.ai/v1", name: "国际 Kimi", models: ["kimi-k3"] }] });
+    await mount(chalkLee);
+    await click(container.querySelector(".settings-service-row")!);
+    expect(trigger("ai-region").textContent).toBe("国际");
+    expect(button("保存").disabled).toBe(true);
+    await click(container.querySelector(".settings-back")!);
+    await addFromMenu();
+    for (const provider of ["Kimi", "智谱", "MiniMax", "阿里云百炼", "火山方舟", "腾讯云 TokenHub", "硅基流动"]) {
+      await click(trigger("ai-provider"));
+      await pick(provider);
+      expect(trigger("ai-region").textContent).toBe("中国大陆");
+    }
+  });
+
   it("switches regional model suggestions and automatic names while preserving a typed name", async () => {
     await mount();
     await addFromMenu();
-    const selected = (id: string) => container.querySelector(`[data-setting-id="${id}"] .app-select-trigger`)!.textContent;
+    const selected = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] .app-select-input`)?.value
+      ?? container.querySelector(`[data-setting-id="${id}"] .app-select-trigger`)!.textContent;
     const name = () => container.querySelector<HTMLInputElement>('[data-setting-id="ai-name"] input')!;
     const choose = async (id: string, label: string) => {
       await click(container.querySelector(`[data-setting-id="${id}"] .app-select-trigger`)!);
@@ -726,6 +779,16 @@ describe("settings window", () => {
     await choose("ai-region", "中国大陆");
     expect(selected("ai-model")).toBe("doubao-seed-2-1-lite-260915");
     expect(name().value).toBe("学校方舟");
+  });
+
+  it("keeps an existing pay-as-you-go Bailian configuration on its saved plan", async () => {
+    const chalkLee = api();
+    chalkLee.listAiServices.mockResolvedValue({ ...services, services: [{ ...services.services[0], provider: "bailian", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", name: "国际百炼", models: ["qwen3.8-flash"] }] });
+    await mount(chalkLee);
+    await click(container.querySelector(".settings-service-row")!);
+    expect(trigger("ai-bailian-plan").textContent).toBe("按量付费");
+    expect(trigger("ai-region").textContent).toBe("国际");
+    expect(button("保存").disabled).toBe(true);
   });
 
   it("opens an existing Token Plan configuration under Bailian without changing its saved settings", async () => {
@@ -759,7 +822,7 @@ describe("settings window", () => {
     // Opening an existing configuration changes nothing, including its name.
     const name = () => container.querySelector<HTMLInputElement>('[data-setting-id="ai-name"] input')!;
     expect(name().value).toBe("claude-sonnet-5-Anthropic");
-    expect(container.querySelector('[data-setting-id="ai-model"] .app-select-trigger')?.textContent).toBe("claude-sonnet-5");
+    expect(container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')?.value).toBe("claude-sonnet-5");
     expect(button("保存").disabled).toBe(true);
     const chooseModel = async (model: string) => {
       await click(container.querySelector('[data-setting-id="ai-model"] .app-select-trigger')!);
@@ -830,5 +893,96 @@ describe("settings window", () => {
     await type(field("ai-command")!, "/opt/tools/codex");
     await click(button("保存"));
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "codex", name: "Codex CLI", models: [], command: "/opt/tools/codex" }));
+  });
+
+  it("supports themed right-click cut, copy, paste and select-all in AI model configuration inputs", async () => {
+    let clipboardText = "sk-pasted-key\n";
+    const copyText = vi.fn(async (text: string) => { clipboardText = text; });
+    const readText = vi.fn(async () => clipboardText);
+    const chalkLee = { ...api(), platform: "darwin", copyText, readText };
+    await mount(chalkLee);
+    await addFromMenu();
+    await click(container.querySelector('[data-setting-id="ai-provider"] .app-select-trigger')!);
+    await click(Array.from(container.querySelectorAll(".app-select-option")).find(option => option.textContent === "自定义")!);
+
+    const keyInput = container.querySelector<HTMLInputElement>('[data-setting-id="ai-key"] input')!;
+    const urlInput = container.querySelector<HTMLInputElement>('[data-setting-id="ai-base-url"] input')!;
+    const contextMenu = async (input: HTMLInputElement, start?: number, end?: number) => {
+      if (start !== undefined) Object.defineProperty(input, "selectionStart", { configurable: true, value: start });
+      if (end !== undefined) Object.defineProperty(input, "selectionEnd", { configurable: true, value: end });
+      const event = new window.Event("contextmenu", { bubbles: true, cancelable: true });
+      Object.assign(event, { clientX: 320, clientY: 260 });
+      await act(async () => { input.dispatchEvent(event); });
+      await flush();
+      return document.querySelector<HTMLElement>('[role="menu"]');
+    };
+    const item = (menuEl: HTMLElement, action: string) => menuEl.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
+
+    // Password input disables cut and copy while allowing paste; newlines are stripped for single-line fields.
+    let menuEl = await contextMenu(keyInput, 0, 0);
+    expect(menuEl).not.toBeNull();
+    expect(item(menuEl!, "cut").disabled).toBe(true);
+    expect(item(menuEl!, "copy").disabled).toBe(true);
+    expect(item(menuEl!, "paste").disabled).toBe(false);
+    expect(item(menuEl!, "select-all").disabled).toBe(true);
+    await click(item(menuEl!, "paste"));
+    await flush();
+    expect(keyInput.value).toBe("sk-pasted-key");
+
+    // Revealing the key allows selecting and copying it from the context menu.
+    await click(container.querySelector('[aria-label="显示 API Key"]')!);
+    menuEl = await contextMenu(keyInput, 0, keyInput.value.length);
+    expect(item(menuEl!, "copy").disabled).toBe(false);
+    expect(item(menuEl!, "cut").disabled).toBe(false);
+    expect(item(menuEl!, "select-all").disabled).toBe(false);
+    await click(item(menuEl!, "copy"));
+    await flush();
+    expect(copyText).toHaveBeenLastCalledWith("sk-pasted-key");
+
+    // Cutting removes the selected range and updates the clipboard, while an empty clipboard disables paste.
+    await type(urlInput, "https://api.example.com/v1");
+    menuEl = await contextMenu(urlInput, 8, 23);
+    await click(item(menuEl!, "cut"));
+    await flush();
+    expect(copyText).toHaveBeenLastCalledWith("api.example.com");
+    expect(urlInput.value).toBe("https:///v1");
+
+    clipboardText = "";
+    menuEl = await contextMenu(urlInput, 0, 0);
+    expect(item(menuEl!, "paste").disabled).toBe(true);
+  });
+
+  it("allows typing a model ID directly on preset providers before entering an API key and still picking from suggestions", async () => {
+    const { chalkLee } = await mount();
+    await addFromMenu();
+    await click(trigger("ai-provider"));
+    await pick("千问AI平台");
+
+    const modelInput = container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    const nameInput = container.querySelector<HTMLInputElement>('[data-setting-id="ai-name"] input')!;
+    expect(modelInput.value).toBe("qwen3.8-flash");
+
+    // Clicking opens the full list; typing filters suggestions and accepts any typed model ID without an API key.
+    await click(modelInput);
+    expect(menuOptions().map(item => item.textContent)).toContain("qwen4-max");
+    await type(modelInput, "max");
+    expect(menuOptions().map(item => item.textContent)).toEqual(["qwen4-max", "qwen3.8-max", "获取服务提供的模型"]);
+    await type(modelInput, "qwen-custom-vl");
+    expect(nameInput.value).toBe("千问AI平台 qwen-custom-vl");
+    expect(chalkLee.listAiModels).not.toHaveBeenCalled();
+
+    // Switching back to a suggested model from the dropdown still works.
+    await click(trigger("ai-model"));
+    expect(menuOptions().map(item => item.textContent)).toContain("qwen3.8-flash");
+    await pick("qwen4-max");
+    expect(modelInput.value).toBe("qwen4-max");
+
+    // Typing a custom ID again and saving preserves the typed model ID.
+    await type(modelInput, "qwen-custom-vl");
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ai-key"] input')!, "sk-qw");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "qianwen-token-plan", name: "千问AI平台 qwen-custom-vl", models: ["qwen-custom-vl"], apiKey: "sk-qw"
+    }));
   });
 });

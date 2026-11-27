@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Info, Plug, Search, Settings, Sparkles, X } from "lucide-react";
-import type { AiServicesView } from "../../../shared/settings/aiProviders";
+import { aiProviderGroup, type AiProviderId, type AiServicesView } from "../../../shared/settings/aiProviders";
 import type { AboutInfo, McpSettingsView } from "../../../shared/settings/app";
 import { highlightText } from "../ui/highlightText";
+import { useTextInputContextMenu } from "../ui/TextInputContextMenu";
 import { AiModelSettings, type AiRoute, type LeaveGuard } from "./AiModelSettings";
 import { McpSettings } from "./McpSettings";
 import { AboutSettings } from "./AboutSettings";
@@ -46,6 +47,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
+  const inputMenu = useTextInputContextMenu();
 
   useEffect(() => {
     let current = true;
@@ -121,7 +123,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     setQuery(""); setPage(target.page);
     if (target.page === "ai" && target.aiSection) setAiRoute({ view: target.aiSection, configId: "current" });
     else if (target.page === "ai") {
-      const matchesProvider = (provider: string) => !target.provider || provider === target.provider || (target.provider === "bailian" && provider === "bailian-token-plan");
+      const matchesProvider = (provider: AiProviderId) => !target.provider || provider === target.provider || aiProviderGroup(provider) === target.provider;
       const current = services?.services.find(service => service.id === services.current?.serviceId && matchesProvider(service.provider))
         ?? services?.services.find(service => matchesProvider(service.provider));
       const serviceId = target.service === "current" ? current?.id : target.service;
@@ -158,7 +160,10 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
-    <div ref={dialogRef} className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置" onKeyDown={event => {
+    <div ref={dialogRef} className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置"
+      onContextMenu={inputMenu.onContextMenu}
+      onKeyDown={event => {
+      if (inputMenu.onKeyDown(event)) return;
       // App shortcuts (⌘K, ⌘N…) must not act on the workspace behind the dialog; text editing keys keep their defaults.
       if (event.metaKey || event.ctrlKey) event.stopPropagation();
       if (event.key === "Escape" && !event.nativeEvent.isComposing && !composing.current) {
@@ -204,6 +209,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
         </header>
         <div ref={contentRef} className="settings-content">{content}</div>
       </section>
+      {inputMenu.menu}
       {leave ? <div className="settings-leave-layer" onMouseDown={event => { if (event.target === event.currentTarget) void resolveLeave("cancel"); }}>
         <div ref={leaveRef} className="settings-leave-dialog" role="alertdialog" aria-modal="true" aria-labelledby="settings-leave-title" aria-describedby="settings-leave-text">
           <strong id="settings-leave-title">是否保存对“{leave.label}”的修改？</strong>

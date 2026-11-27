@@ -8,6 +8,7 @@ import deepseek from "../assets/ai-providers/deepseek-color.svg";
 import kimi from "../assets/ai-providers/kimi.svg";
 import zhipu from "../assets/ai-providers/zhipu-color.svg";
 import minimax from "../assets/ai-providers/minimax-color.svg";
+import qwen from "../assets/ai-providers/qwen-color.svg";
 import alibabacloud from "../assets/ai-providers/alibabacloud-color.svg";
 import volcengine from "../assets/ai-providers/volcengine-color.svg";
 import tencentcloud from "../assets/ai-providers/tencentcloud-color.svg";
@@ -30,6 +31,8 @@ const LOGOS: Record<AiProviderId, { src: string; monochrome?: boolean } | null> 
   moonshot: { src: kimi, monochrome: true },
   zhipu: { src: zhipu },
   minimax: { src: minimax },
+  qianwen: { src: qwen },
+  "qianwen-token-plan": { src: qwen },
   bailian: { src: alibabacloud },
   "bailian-token-plan": { src: alibabacloud },
   volcengine: { src: volcengine },
