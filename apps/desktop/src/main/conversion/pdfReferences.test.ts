@@ -150,6 +150,12 @@ describe("PDF content references", () => {
     }
     expect(runImportAgent).toHaveBeenCalledTimes(1);
   });
+  it("puts parts printed side by side each on its own line, and leaves statements and references alone", () => {
+    const lines = (markdown: string) => pdfTranscriptReferences(unit(1), transcript(markdown)).blocks.map(wordSourceText);
+    expect(lines("21. 计算\n\n(1) $\\sqrt{9}$  (2) $\\sqrt{16}$\n\n（3）解方程组 $x+y=1$　（4）$2x=3$")).toEqual(["21. 计算", "(1) $\\sqrt{9}$", "(2) $\\sqrt{16}$", "（3）解方程组 $x+y=1$", "（4）$2x=3$"]);
+    expect(lines("①a>0    ②b<0")).toEqual(["①a>0", "②b<0"]);
+    for (const text of ["①a>0；②b<0；③c=0", "(1) 由 (3) 可知结论成立", "6. 由(1)(2)得 x=1"]) expect(lines(text)).toEqual([text]);
+  });
   it("reads a question number glued to the stem's first number by the paper's numbering, and leaves decimals alone", () => {
     const page = { ...unit(1), ...pdfTranscriptReferences(unit(1), transcript(["一、选择题", "1.36 的平方根是（ ）.", "A. 6", "2.计算：", "2.5×4 的值是", "3.求值。"].join("\n\n"))) };
     assignPdfSourceRoles([page]);

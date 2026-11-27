@@ -300,6 +300,25 @@ function vocabularyItemCuts(plain: string): number[] {
 }
 
 /** Split explicit exercise, choice and answer boundaries; retain rich runs verbatim. */
+/**
+ * Where each next part begins when a question's parts are printed side by side, "(1) √9+…    (2) √16+…": a line opening
+ * with a part's number and running on to the next numbers in turn. Circled numbers are cut only at a wide gap, as
+ * "①a>0；②b<0" lists statements on one line.
+ */
+function sideBySideParts(body: string): number[] {
+  const first = body.match(/^\s*(?:[（(]\s*(\d{1,2})\s*[）)]|([①-⑳]))/);
+  if (!first) return [];
+  const circled = !!first[2], value = (label: string) => circled ? label.charCodeAt(0) - 0x2460 + 1 : Number(label.replace(/\D/g, ""));
+  const cuts: number[] = [];
+  let expected = value(first[2] ?? first[1]) + 1;
+  for (const match of body.matchAll(circled ? /(?:[ \t\u3000]{2,}|\t)([①-⑳])/g : /\s([（(]\s*\d{1,2}\s*[）)])/g)) {
+    if (match.index! < first[0].length || value(match[1]) !== expected) continue;
+    cuts.push(match.index! + match[0].indexOf(match[1]));
+    expected++;
+  }
+  return cuts;
+}
+
 export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBlockNode[] {
   return blocks.flatMap((block, at): ChalkLeeBlockNode[] => {
     if (block.type === "table") {
@@ -336,6 +355,7 @@ export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBloc
       && numberedLines[0]?.[1] === "1" && (numberedLines.length === 1 || sequentialLines);
     const exerciseCuts = sectionThenExercises ? numberedLines.map(match => match.index!) : header && sequentialLines ? numberedLines.slice(1).map(match => match.index!) : [];
     const cuts = [0, ...vocabulary, ...blankExerciseCuts(plain), ...exerciseCuts, ...following, ...(ordered ? options.map(match => match.index! + match[0].indexOf(match[1])) : []),
+      ...sideBySideParts(body).map(cut => cut + afterHeader),
       ...[...plain.matchAll(/【(?:参考答案|答案|解析|分析|详解|解答|点睛)】/g)].map(match => match.index!), plain.length];
     const boundaries = [...new Set(cuts)].sort((a, b) => a - b);
     if (boundaries.length <= 2) return [block];
