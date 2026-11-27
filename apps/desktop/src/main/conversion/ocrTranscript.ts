@@ -61,6 +61,7 @@ export function ocrPageTranscript(page: OcrReference): ImportTranscript {
     const caption = layout.type === "figure_title" ? text.match(QUESTION_CAPTION)?.[1] : undefined;
     const content = layout.type === "table" ? (tables.get(layout.id) ?? text).trim()
       : TITLES.has(layout.type) ? `## ${text.split("\n").map(line => line.replace(/^\s*#{1,6}\s+/, "").trim()).filter(Boolean).join(" ")}`
+      : layout.type === "display_formula" ? proseFormulaLine(text) ?? text
       : text;
     if (content) pieces.push({ layout, text: content, ...(caption ? { caption } : {}) });
   }
@@ -156,6 +157,33 @@ export function ocrPageTranscript(page: OcrReference): ImportTranscript {
     catch { markdown = markdown.replace(own, `\n\n[[${figure.id}]]\n\n${caption.text}\n\n`); }
   }
   return { markdown: markdown.replace(/\n{3,}/g, "\n\n").trim(), figures: figures.map(figure => ({ ...figure })), uncertainties: [], warnings: [] };
+}
+
+/**
+ * A line read as a display formula that is a line of text: words in \\text{…} ("(已知)", "(等式的基本事实)") or a blank
+ * to fill in (\\text{________}), as the steps of a proof the student completes. It becomes a line of text with its
+ * symbols as inline formulas and its blanks as blanks to fill in. A formula without such words stays as it is.
+ */
+export function proseFormulaLine(text: string): string | undefined {
+  const body = text.trim().match(/^\$\$([\s\S]+)\$\$$/)?.[1];
+  if (!body) return;
+  const parts: { math: boolean; value: string }[] = [];
+  let at = 0, prose = false;
+  for (const found of body.matchAll(/\\(?:text|textrm|mbox)\s*\{/g)) {
+    if (found.index! < at) continue;
+    let depth = 1, end = found.index! + found[0].length;
+    for (; end < body.length && depth; end++) depth += body[end] === "{" ? 1 : body[end] === "}" ? -1 : 0;
+    if (depth) return;
+    const words = body.slice(found.index! + found[0].length, end - 1).replace(/\\_/g, "_");
+    prose ||= /\p{Script=Han}|_{3,}/u.test(words);
+    parts.push({ math: true, value: body.slice(at, found.index) }, { math: false, value: words });
+    at = end;
+  }
+  parts.push({ math: true, value: body.slice(at) });
+  if (!prose) return;
+  // A blank written inside the math ("= \\_\\_\\_") is a blank between two formulas.
+  const formula = (value: string) => value.split(/(?:\\_\s*){3,}/).map(piece => piece.trim() ? `$${piece.trim()}$` : "").join("______");
+  return parts.map(part => part.math ? (part.value.trim() ? formula(part.value) : part.value) : part.value).join("").replace(/\s{2,}/g, " ").trim();
 }
 
 /** Whether an option letter lies inside the left part of its option figure's crop, where OCR boxed it with the figure. */

@@ -92,6 +92,16 @@ describe("OCR page transcript", () => {
     expect(result.markdown).toBe("6. 如图，求线段的长。\n\n[[figure_1]]\n\n7. 计算面积。\n\n图1");
     expect(result.figures[0]).toMatchObject({ questionNumber: "6", alt: "第6题图" });
   });
+  it("reads the steps of a proof to complete as lines of text with formulas and blanks, not as display formulas", () => {
+    const result = ocrPageTranscript(page([
+      layout("text", [78, 265, 246, 22], "证明：∵ $AB // CD$ (已知)"),
+      layout("display_formula", [78, 297, 449, 23], " $$ \\therefore \\angle B = \\angle C \\text{ (____________________)} $$ "),
+      layout("display_formula", [78, 362, 354, 22], "$$ \\therefore \\angle C = \\text{________} \\text{ (等式的基本事实)} $$"),
+      layout("display_formula", [78, 395, 180, 21], "$$ \\because BC // DE \\text{ (已知)} $$"),
+      layout("display_formula", [78, 430, 300, 30], "$$ x^{2} = 4 \\text{ m} $$")
+    ]));
+    expect(result.markdown).toBe("证明：∵ $AB // CD$ (已知)\n\n$\\therefore \\angle B = \\angle C$ (____________________)\n\n$\\therefore \\angle C =$________ (等式的基本事实)\n\n$\\because BC // DE$ (已知)\n\n$$ x^{2} = 4 \\text{ m} $$");
+  });
   it("keeps each figure of a captioned row with its own caption when the questions are on an earlier page", () => {
     // The top of a page: the end of question 8, then the figures of questions 5, 6 and 8 in one row, captioned below.
     const result = ocrPageTranscript(page([
