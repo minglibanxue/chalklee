@@ -579,6 +579,16 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     return items;
   };
   const askedNumbers = new Set<string>();
+  // "证明：" or "解：" opening lines the student completes ("∴∠B=∠C（________）") belongs to the question: a solution
+  // has nothing left to fill in. The lines up to the next question, label or heading are looked at for a blank.
+  const fillIn = (index: number) => {
+    for (let at = index; at < blocks.length; at++) {
+      const line = wordSourceText(blocks[at]);
+      if (at > index && (numbered[at] || blocks[at].type === "heading" || wordAnswerLabel.test(line) || wordAnalysisLabel.test(line))) return false;
+      if (/_{3,}|＿{2,}|[（(]\s*[)）]/.test(line)) return true;
+    }
+    return false;
+  };
   return blocks.map((block, index) => {
     if (answerStarts.has(block.attrs.id)) { answerSection = true; scoringSection = false; }
     const text = wordSourceText(block);
@@ -614,7 +624,8 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     else if (/^\s*【导语】/.test(text)) questionNumber = undefined;
     if (wordAnswerLabel.test(text)) role = "answer";
     const worked = workedAnswer && role === "answer" && /^\s*(?:解|证明)\s*[:：]/.test(text);
-    if ((wordAnalysisLabel.test(text) && !worked) || knowledge.has(index)) role = "analysis";
+    const template = !answerSection && role === "body" && /^\s*(?:解|证明)\s*[:：]/.test(text) && fillIn(index);
+    if ((wordAnalysisLabel.test(text) && !worked && !template) || knowledge.has(index)) role = "analysis";
     workedAnswer = role === "answer" && (wordAnswerLabel.test(text) ? !text.replace(wordAnswerLabel, "").replace(/[（(]\s*\d{1,2}\s*[）)]/g, "").trim() : workedAnswer);
     if (shared.has(index)) questionNumber = undefined;
     if (scoringSection) { role = "body"; questionNumber = undefined; }

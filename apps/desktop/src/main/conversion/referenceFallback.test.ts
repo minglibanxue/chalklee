@@ -186,6 +186,14 @@ describe("organizing what the agent left", () => {
     expect(referenceFollowUp(input, [], [], [])?.rerun).toBeUndefined();
   });
 
+  it("keeps a proof the student completes in the question, and a worked proof in its analysis", () => {
+    const roles = (texts: string[]) => wordSourceEntries(paragraphs(texts)).map(entry => [entry.role, entry.questionNumber]);
+    expect(roles(["24. 如图，求证：∠AGF=∠D。在下列括号内填写推理过程或依据：", "证明：∵AB∥CD（已知）", "∴∠B=∠C（__________）", "∵∠AGH+________=180°（邻补角互补）", "25. 计算。"]))
+      .toEqual([["body", "24"], ["body", "24"], ["body", "24"], ["body", "24"], ["body", "25"]]);
+    expect(roles(["24. 求证：∠AGF=∠D。", "证明：∵AB∥CD（已知）", "∴∠B=∠C（两直线平行，内错角相等）", "25. 计算。"]))
+      .toEqual([["body", "24"], ["analysis", "24"], ["analysis", "24"], ["body", "25"]]);
+  });
+
   it("points to the question holding each figure kept as cropped, by what its check found", () => {
     const input = prepared(["17. 如图，求∠BGF。", "[图片 page_3_figure_1]", "18. 如图，求阴影面积。", "[图片 page_3_figure_2]"]);
     input.units[0].figureDoubts = [
