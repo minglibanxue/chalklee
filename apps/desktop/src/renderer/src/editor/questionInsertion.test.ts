@@ -109,6 +109,15 @@ describe("question bank insertion", () => {
   it("refuses a question whose image is missing from its snapshot", () => {
     expect(() => prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1", undefined, "img"))], target())).toThrow("题目图片缺失");
   });
+
+  it("inserts standalone AI similar-question snapshots without creating a fake paper provenance source", () => {
+    const destination = target();
+    const prepared = prepareQuestionInsertion([snapshot("@ai-similar", "sim_1", choice("sim_1"))], destination);
+    expect(prepared.nodes).toHaveLength(1);
+    expect((prepared.nodes[0] as any).attrs.number).toEqual({ mode: "auto" });
+    expect(prepared.provenance.sources.map(source => source.relativePath)).toEqual(["甲.chalklee"]);
+    expect(prepared.provenance.anchors).toEqual([]);
+  });
 });
 
 describe("question insertion anchors", () => {

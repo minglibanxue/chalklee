@@ -6,12 +6,13 @@ import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
 import { chalkLeeOwnAppearanceItems, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
-import { assertImportDocument, validatedImportArchive } from "../../shared/conversion/importDocument";
+import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { agentDocumentRevision, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
+import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName } from "../../shared/questionBank/search";
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
@@ -94,6 +95,14 @@ async function docxText(data: Uint8Array) {
 }
 
 /** General document operations, independent of conversion sessions and models. */
+/** Whether any node in the content already carries this ID. */
+function documentHasId(nodes: readonly unknown[], id: string): boolean {
+  return nodes.some(node => {
+    const value = node as { attrs?: { id?: unknown }; content?: unknown[] } | null;
+    return value?.attrs?.id === id || (Array.isArray(value?.content) && documentHasId(value.content, id));
+  });
+}
+
 export class AgentWorkspaceService {
   private pending: Promise<unknown> = Promise.resolve();
   /** Documents this run edited, in the order first edited. */
@@ -441,6 +450,34 @@ export class AgentWorkspaceService {
     const nodes = agentContentBlocks(value);
     return this.updateDocument(candidate, expectedRevision, document => insertAgentBlocks(document, nodes, position), [], "content", assets)
       .then(result => ({ ...result, insertedIds: nodes.map(node => node.attrs.id) }));
+  }
+  /** This month's document under 收录题目/, made (folder too) the first time something is kept. */
+  async collectionDocument(now = new Date()) {
+    const name = questionCollectionDocumentName(now), file = `${QUESTION_COLLECTION_FOLDER}/${name}.chalklee`;
+    const existing = await this.info(file).catch(() => null);
+    if (existing) return existing.path;
+    const folder = await this.info(QUESTION_COLLECTION_FOLDER).catch(() => null);
+    if (folder && folder.kind !== "directory") throw new Error(`工作区里已有名为“${QUESTION_COLLECTION_FOLDER}”的文件，无法建立收录题目文件夹。`);
+    if (!folder) await this.createFolder(".", QUESTION_COLLECTION_FOLDER);
+    return (await this.createDocument(QUESTION_COLLECTION_FOLDER, name)).path;
+  }
+  /**
+   * Keeps a ready-made question at the end of this month's collection document. Its own ID stays when the
+   * document has none like it, so whoever saved it can find it again.
+   */
+  async collectQuestionNode(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }) {
+    const target = await this.collectionDocument();
+    const [fresh] = regenerateImportIds([structuredClone(node)]) as ChalkLeeBlockNode[];
+    if (fresh.type !== "question" && fresh.type !== "questionGroup") throw new Error("只能存入题目或题组。");
+    const ownId = typeof node.attrs.id === "string" && node.attrs.id ? node.attrs.id : null;
+    let questionId = String(fresh.attrs.id);
+    const updated = await this.updateDocument(target, undefined, document => {
+      if (ownId && !documentHasId(document.content.content, ownId)) questionId = ownId;
+      fresh.attrs = { ...fresh.attrs, id: questionId, number: { mode: "auto" } };
+      return insertAgentBlocks(document, [fresh], { at: "end" });
+    }, [], "content");
+    const root = await this.root();
+    return { path: updated.path, relativePath: path.relative(root, updated.path).split(path.sep).join("/"), documentTitle: path.basename(updated.path).replace(/\.chalklee$/i, ""), questionId };
   }
   /** Deleting is undone like any other edit, and the paper before it is kept as a version; the result says what went. */
   removeContent(candidate: string, ids: string[], expectedRevision?: string) {

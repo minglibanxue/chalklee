@@ -1,6 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import { canonicalChalkLeeKind, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
+import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionPlaces } from "../document/numbering";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
 
@@ -248,6 +249,19 @@ export interface QuestionSnapshot {
   document?: ChalkLeeDocument;
 }
 
+export const AI_SIMILAR_BASKET_PATH = "@ai-similar";
+
+/** A self-contained AI-generated question staged in the basket before it lands in any paper. */
+export interface QuestionBasketDraft {
+  node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] };
+  /** Shown in the basket's source line, e.g. AI 改编自《期中卷》第 3 题. */
+  sourceLabel: string;
+  /** The adaptation approach, e.g. 跨学科改编, shown when pointing at the source line. */
+  direction?: string;
+  /** Original paper question this variant came from, if any, so the teacher can jump back to it. */
+  origin?: { relativePath: string; questionId: string };
+}
+
 export interface QuestionBasketReference {
   relativePath: string;
   questionId: string;
@@ -255,12 +269,34 @@ export interface QuestionBasketReference {
   addedAt: number;
   /** Workspace-relative ChalkLee paths this question was inserted into. */
   insertedInto: string[];
+  /** Present when the question is staged directly (e.g. from AI similar questions) rather than read from a paper. */
+  draft?: QuestionBasketDraft;
 }
 
 export interface QuestionBasketItem extends QuestionBasketReference {
   /** `pending`: the index has not reached this document yet. */
   status: "ready" | "changed" | "missing" | "pending";
   entry: QuestionBankEntry | null;
+}
+
+/** Extracts a normal QuestionBankEntry from a staged draft node so the basket treats it like any saved question. */
+export function extractDraftQuestionEntry(draft: QuestionBasketDraft, relativePath: string, questionId: string): QuestionBankEntry {
+  const node = { ...draft.node, attrs: { ...draft.node.attrs, id: questionId } };
+  const base = createEmptyChalkLeeDocument(draft.sourceLabel);
+  const synthetic = { ...base, content: { type: "doc", content: [node] } } as unknown as ChalkLeeDocument;
+  const [entry] = extractQuestionBankEntries(synthetic, { path: relativePath, relativePath, documentTitle: draft.sourceLabel });
+  return { ...entry, number: "" };
+}
+
+/** Builds a standalone QuestionSnapshot from a draft basket item or AI candidate node for previewing and paper insertion. */
+export function draftQuestionSnapshot(draft: QuestionBasketDraft, questionId: string, relativePath = AI_SIMILAR_BASKET_PATH): QuestionSnapshot {
+  const entry = extractDraftQuestionEntry(draft, relativePath, questionId);
+  return {
+    location: { path: relativePath, relativePath, documentTitle: draft.sourceLabel, questionId, number: "", contentHash: entry.contentHash },
+    contentHash: entry.contentHash,
+    node: { ...draft.node, attrs: { ...draft.node.attrs, id: questionId } },
+    assets: []
+  };
 }
 
 /** What the library's properties pane can change on one question. */
@@ -567,10 +603,23 @@ export function questionPaperLead(document: ChalkLeeDocument): string {
  * first), then document tags.
  */
 export function questionPaperDetected(lead: string, relativePath: string, documentTags: readonly string[] = []): { years: number[]; grades: number[] } {
+  // A collection document holds questions of any year and grade, and its name is the month they were kept.
+  if (isQuestionCollectionPath(relativePath)) return { years: [], grades: [] };
   const parts = relativePath.split("/");
   const sources = [lead, parts.at(-1)!.replace(/\.chalklee$/i, ""), ...parts.slice(0, -1).reverse(), documentTags.join(" ")];
   const first = <T>(read: (text: string) => T[]) => { for (const text of sources) { const found = read(text); if (found.length) return found; } return []; };
   return { years: first(text => questionPaperYears(text)), grades: first(questionPaperGrades) };
+}
+
+/** Where questions kept for later go: one document a month, e.g. 收录题目/2026年11月.chalklee. */
+export const QUESTION_COLLECTION_FOLDER = "收录题目";
+
+export function questionCollectionDocumentName(now = new Date()) {
+  return `${now.getFullYear()}年${now.getMonth() + 1}月`;
+}
+
+export function isQuestionCollectionPath(relativePath: string) {
+  return relativePath.replace(/\\/g, "/").split("/")[0] === QUESTION_COLLECTION_FOLDER;
 }
 
 /** The teacher's setting in document properties wins over what the paper names itself. */

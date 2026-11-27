@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, PenLine, Search, SearchX, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, CopyPlus, PenLine, Search, SearchX, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import {
   QUESTION_BANK_TYPE_LABELS,
@@ -40,6 +40,8 @@ export interface QuestionLibraryViewProps {
   onOpenPaper(location: QuestionBankLocation, highlight: QuestionBankHighlight): void;
   /** Selects the question and shows its properties, where every paper holding it is listed. */
   onShowSources(item: QuestionBankResult): void;
+  /** Opens ChalkLee AI's similar-question generator for this question. */
+  onAskSimilar?(item: QuestionBankResult): void;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -54,7 +56,7 @@ const CARD_FOOT = 28;
 const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, onToggleBasket, onOpenPaper, onShowSources }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ library, active, focusRequest, basket, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -398,6 +400,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
                       onToggleBasket={() => onToggleBasket(questionLocationOf(item), copiesOf(item))}
                       onOpenPaper={() => onOpenPaper(questionLocationOf(item), highlight)}
                       onShowSources={() => onShowSources(item)}
+                      onAskSimilar={onAskSimilar ? () => onAskSimilar(item) : undefined}
                       onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
                       onKeyDown={event => onCardKeyDown(event, item)}
                     />
@@ -445,7 +448,7 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onPickTag, onKeyDown }: {
+function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onPickTag, onKeyDown }: {
   item: QuestionBankResult;
   active: boolean;
   editing: boolean;
@@ -469,6 +472,7 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
   onToggleBasket(): void;
   onOpenPaper(): void;
   onShowSources(): void;
+  onAskSimilar?(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
 }) {
@@ -612,6 +616,11 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
         {canConfirmAi ? (
           <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
             <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>
+          </button>
+        ) : null}
+        {!editing && onAskSimilar ? (
+          <button type="button" className="question-card-similar" title="用 ChalkLee AI 出相似题" aria-label="用 ChalkLee AI 出相似题" onClick={onAskSimilar}>
+            <CopyPlus size={14} />
           </button>
         ) : null}
         {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>

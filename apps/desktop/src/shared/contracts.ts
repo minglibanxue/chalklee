@@ -356,6 +356,10 @@ export interface ChalkLeeDesktopApi {
   readQuestionBankEntry(path: string, questionId: string): Promise<QuestionBankEntry | null>;
   readQuestionBasket(): Promise<QuestionBasketItem[]>;
   writeQuestionBasket(items: QuestionBasketReference[]): Promise<QuestionBasketItem[]>;
+  /** Keeps a ready-made question at the end of this month's 收录题目 document (made on first use), keeping its ID when free, and indexes it. */
+  collectQuestion?(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }): Promise<{ path: string; relativePath: string; documentTitle: string; questionId: string }>;
+  /** Where questions with these IDs are saved in the workspace, as the library index knows them. */
+  locateQuestions?(questionIds: string[]): Promise<Array<{ path: string; relativePath: string; documentTitle: string; questionId: string }>>;
   /**
    * Changes tags, difficulty or score of a saved question from the library. An open paper
    * is saved first and updates in place (undoable); the paper before the change is kept as a version.

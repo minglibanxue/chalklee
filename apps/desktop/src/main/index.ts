@@ -1021,6 +1021,24 @@ function registerIpc(): void {
   handleDesktop("question-bank:entry", (_event, filePath: string, questionId: string) => questionBank.entry(String(filePath), String(questionId)));
   handleDesktop("question-basket:read", () => questionBank.readBasket());
   handleDesktop("question-basket:write", (_event, items: unknown) => questionBank.writeBasket(items));
+  handleDesktop("question-bank:collect", (_event, rawNode: unknown) => queueLibraryEdit(async () => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    const candidate = rawNode && typeof rawNode === "object" && !Array.isArray(rawNode) ? rawNode as Record<string, unknown> : null;
+    if (!candidate || (candidate.type !== "question" && candidate.type !== "questionGroup")
+      || !candidate.attrs || typeof candidate.attrs !== "object" || !Array.isArray(candidate.content)) {
+      throw new Error("题目格式无效，无法存入题库。");
+    }
+    const saved = await libraryDocuments(root).collectQuestionNode({
+      type: candidate.type,
+      attrs: candidate.attrs as Record<string, unknown>,
+      content: candidate.content
+    });
+    await reindex([saved.path]);
+    return saved;
+  }));
+  handleDesktop("question-bank:locate", (_event, questionIds: unknown) =>
+    questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));
   // The teacher's own edits in the library: the same path as the assistant's, so an open paper updates in place and
   // can be undone there. They run one at a time, so an edit reaching several papers never interleaves with the next.
   const queueLibraryEdit = <T>(task: () => Promise<T>) => { const next = libraryEditing.then(task, task); libraryEditing = next.catch(() => undefined); return next; };

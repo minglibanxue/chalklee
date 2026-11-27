@@ -1,6 +1,6 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Eye, FilePlus2, FileText, FolderInput,
+  ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
   FolderPlus, FolderTree, History, Image as ImageIcon, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, Plus, Redo2, RefreshCw, RotateCcw, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
@@ -26,6 +26,11 @@ import {
   loadAssistantTabs, newAssistantTab, openAssistantTab, reconcileAssistantTabs, removeConversationTab, saveAssistantTabs,
   targetTabForExternalRequest, type AssistantTab, type AssistantTabsState
 } from "./assistantTabs";
+import {
+  SimilarQuestionConfigCard, SimilarQuestionsBoard, buildSimilarQuestionPrompt, parseSimilarQuestionPrompt, rememberSimilarConfig,
+  rememberedSimilarConfig, similarConfigFromPlan, similarSlots,
+  type SimilarQuestionConfig, type SimilarQuestionTarget, type SimilarQuestionsCardCallbacks, type SimilarSessionPlan
+} from "./SimilarQuestions";
 
 export interface AssistantPanelRequest {
   id: number;
@@ -33,6 +38,8 @@ export interface AssistantPanelRequest {
   draft?: boolean;
   activeDocument?: string;
   question?: { id: string; label: string | null };
+  /** Opens the lightweight similar-question configuration card for this mother question. */
+  similarTarget?: SimilarQuestionTarget;
   /** Sent as the message's picture. */
   image?: File;
   selection?: AssistantSelection;
@@ -62,6 +69,8 @@ export interface AssistantPanelProps {
   onOpenDocument(path: string, questionId?: string): void;
   /** Lists a search's questions in the library, keeping the conversation open. */
   onShowSearch(search: AssistantQuestionSearch): void;
+  /** Callbacks for candidate similar-question cards (basket, question bank, paper insertion). */
+  similarCallbacks?: SimilarQuestionsCardCallbacks;
   /** Window state beyond the context that tailors the empty conversation's suggestions. */
   suggestionHints?: AssistantSuggestionHints;
 }
@@ -70,7 +79,7 @@ const STEP_ICONS: Record<string, LucideIcon> = {
   workspace_list: FolderTree, workspace_search: Search, workspace_create_folder: FolderPlus, document_show: FileText, document_versions: History, document_outline: FileText,
   document_questions: BookOpen, document_create: FilePlus2, content_insert: ListPlus, question_update: PencilLine, content_update: SquarePen, content_delete: Trash2, content_move: ArrowUpDown,
   document_style_read: Palette, document_style_update: Palette, document_preview: Eye, document_export: FileDown, file_move: FolderInput, file_copy: Copy, file_trash: Trash2,
-  file_organize: Folders, question_search: Search, question_fill_answers: PencilLine, question_basket: ShoppingBasket, question_insert: ListPlus, question_tags: Tags, conversion_start: RefreshCw, conversion_status: RefreshCw, conversion_tasks: RefreshCw,
+  file_organize: Folders, question_search: Search, question_fill_answers: PencilLine, similar_questions: CopyPlus, question_basket: ShoppingBasket, question_insert: ListPlus, question_tags: Tags, conversion_start: RefreshCw, conversion_status: RefreshCw, conversion_tasks: RefreshCw,
   web_search: Globe, codemode: SquareCode, memory: Brain
 };
 
@@ -91,7 +100,18 @@ export function historyGroups<T extends { updatedAt: number }>(items: T[], now =
 
 const NO_SKILL_FOLDERS: readonly string[] = [];
 
-export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, suggestionHints }: AssistantPanelProps) {
+/** A file's path inside the workspace, with forward slashes, as tools and messages name it. */
+function workspaceRelative(root: string | null, file: string) {
+  const normalized = file.replace(/\\/g, "/"), base = root?.replace(/\\/g, "/").replace(/\/+$/, "");
+  return base && normalized.startsWith(`${base}/`) ? normalized.slice(base.length + 1) : normalized;
+}
+
+function joinWorkspaceFile(root: string, relativePath: string) {
+  const separator = root.includes("\\") && !root.includes("/") ? "\\" : "/";
+  return `${root.replace(/[\\/]+$/, "")}${separator}${relativePath.split("/").join(separator)}`;
+}
+
+export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, similarCallbacks, suggestionHints }: AssistantPanelProps) {
   const assistant = useAssistant(workspaceRoot, active, settingsRevision);
   const { status } = assistant;
   const [tabsState, setTabsState] = useState<AssistantTabsState>(() => loadAssistantTabs(workspaceRoot));
@@ -100,6 +120,9 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ComposerDraft>>(new Map());
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
+  const [similarConfigs, setSimilarConfigs] = useState<ReadonlyMap<string, { target: SimilarQuestionTarget; config: SimilarQuestionConfig }>>(new Map());
+  const similarConfigsRef = useRef(similarConfigs);
+  similarConfigsRef.current = similarConfigs;
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const tabsScrollRef = useRef<HTMLDivElement>(null);
@@ -127,6 +150,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
   useEffect(() => {
     setTabsState(current => current.root === workspaceRoot ? current : loadAssistantTabs(workspaceRoot));
     setDrafts(new Map());
+    setSimilarConfigs(new Map());
     followedRun.current?.stop();
     followedRun.current = null;
     followedIdRef.current = null;
@@ -232,7 +256,14 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       selection: context.place !== "library" && context.activeDocument?.kind === "chalklee" && includeContext.document && includeContext.question ? describeSelection?.() ?? null : null,
       questionLibrary: library && includeContext.document ? { ...library, selected: includeContext.question ? library.selected : null } : null
     };
-    sendToTab(activeAssistantTab(tabsStateRef.current), text, scoped, attachments.images);
+    const activeTabNow = activeAssistantTab(tabsStateRef.current);
+    setSimilarConfigs(current => {
+      if (!current.has(activeTabNow.tabId)) return current;
+      const updated = new Map(current);
+      updated.delete(activeTabNow.tabId);
+      return updated;
+    });
+    sendToTab(activeTabNow, text, scoped, attachments.images);
   }, [context, describeSelection, sendToTab]);
 
   const openNewTab = useCallback(() => {
@@ -250,6 +281,12 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     const target = tabsStateRef.current.tabs.find(tab => tab.tabId === tabId);
     setTabsState(current => closeAssistantTab(current, tabId));
     setDrafts(current => {
+      if (!current.has(tabId)) return current;
+      const updated = new Map(current);
+      updated.delete(tabId);
+      return updated;
+    });
+    setSimilarConfigs(current => {
       if (!current.has(tabId)) return current;
       const updated = new Map(current);
       updated.delete(tabId);
@@ -349,10 +386,16 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     handledRequest.current = request.id;
     const nextTabs = targetTabForExternalRequest(
       tabsStateRef.current,
-      tab => draftHasContent(draftsRef.current.get(tab.tabId))
+      tab => draftHasContent(draftsRef.current.get(tab.tabId)) || similarConfigsRef.current.has(tab.tabId)
     );
     if (nextTabs !== tabsStateRef.current) setTabsState(nextTabs);
     const targetTab = activeAssistantTab(nextTabs);
+    if (request.similarTarget) {
+      const target = request.similarTarget;
+      setSimilarConfigs(current => new Map(current).set(targetTab.tabId, { target, config: rememberedSimilarConfig() }));
+      request.follow?.onEnded(false);
+      return;
+    }
     // Without a model, or for open-ended drafts, the words and picture wait in the message box.
     if (request.draft || disabledReason || !configured) {
       updateDraft(targetTab.tabId, current => ({
@@ -395,6 +438,56 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
   }, [onOpenDocument]);
 
   const activeDraft = drafts.get(activeTab.tabId) ?? EMPTY_DRAFT;
+  const activeSimilarConfig = similarConfigs.get(activeTab.tabId) ?? null;
+  const clearActiveSimilarConfig = useCallback(() => {
+    setSimilarConfigs(current => {
+      if (!current.has(activeTab.tabId)) return current;
+      const updated = new Map(current);
+      updated.delete(activeTab.tabId);
+      return updated;
+    });
+  }, [activeTab.tabId]);
+  const submitActiveSimilarConfig = useCallback(() => {
+    const entry = similarConfigsRef.current.get(activeTab.tabId);
+    if (!entry || disabledReason || !configured) return;
+    rememberSimilarConfig(entry.config);
+    const text = buildSimilarQuestionPrompt(entry.config, entry.target, workspaceRelative(workspaceRoot, entry.target.filePath));
+    const openDoc = context.openDocuments.find(item => item.path === entry.target.filePath);
+    const activeDocument = context.activeDocument?.path === entry.target.filePath
+      ? context.activeDocument
+      : openDoc ? { ...openDoc, dirty: false }
+        : { path: entry.target.filePath, name: `${entry.target.documentTitle}.chalklee`, kind: "chalklee" as const, dirty: false };
+    const scoped: AssistantUiContext = {
+      ...context,
+      place: "documents",
+      questionLibrary: null,
+      activeDocument,
+      selectedQuestion: { id: entry.target.questionId, label: entry.target.label },
+      selection: null
+    };
+    clearActiveSimilarConfig();
+    sendToTab(activeAssistantTab(tabsStateRef.current), text, scoped);
+  }, [activeTab.tabId, clearActiveSimilarConfig, configured, context, disabledReason, sendToTab, workspaceRoot]);
+  /** Asks again in a new tab, starting from what this tab asked for. */
+  const adjustSimilar = useCallback((plan: SimilarSessionPlan) => {
+    if (!plan.location || !workspaceRoot) return;
+    const target: SimilarQuestionTarget = {
+      filePath: joinWorkspaceFile(workspaceRoot, plan.location.relativePath),
+      documentTitle: plan.documentTitle,
+      questionId: plan.location.questionId,
+      label: plan.label
+    };
+    const nextTabs = targetTabForExternalRequest(
+      tabsStateRef.current,
+      tab => draftHasContent(draftsRef.current.get(tab.tabId)) || similarConfigsRef.current.has(tab.tabId)
+    );
+    if (nextTabs !== tabsStateRef.current) setTabsState(nextTabs);
+    const targetTab = activeAssistantTab(nextTabs);
+    setSimilarConfigs(current => new Map(current).set(targetTab.tabId, { target, config: similarConfigFromPlan(plan) }));
+  }, [workspaceRoot]);
+  const replaceSimilar = useCallback((slot: number, direction: string) => {
+    send(`第 ${slot} 道换一道，仍按“${direction}”出`, { document: false, question: false });
+  }, [send]);
   const onActiveDraftChange = useCallback((updater: (draft: ComposerDraft) => ComposerDraft) => {
     updateDraft(activeTab.tabId, updater);
   }, [activeTab.tabId, updateDraft]);
@@ -466,10 +559,20 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
 
       <AssistantMessages scrollKey={activeTab.conversationId ?? activeTab.tabId} loading={loadingConversation} turns={turns} running={running}
         approval={conversation?.approval ?? null} activity={conversation?.activity ?? null} requestedAt={conversation?.requestedAt ?? null}
-        empty={loadingConversation ? null : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason) || !configured} onPick={text => send(text, { document: true, question: true })} />}
+        empty={loadingConversation ? null : activeSimilarConfig ? (
+          <SimilarQuestionConfigCard
+            target={activeSimilarConfig.target}
+            config={activeSimilarConfig.config}
+            disabled={Boolean(disabledReason) || !configured}
+            onChange={next => setSimilarConfigs(current => new Map(current).set(activeTab.tabId, { target: activeSimilarConfig.target, config: next }))}
+            onSubmit={submitActiveSimilarConfig}
+            onCancel={clearActiveSimilarConfig}
+          />
+        ) : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason) || !configured} onPick={text => send(text, { document: true, question: true })} />}
         onApprove={(id, allow) => assistant.approve(activeTab.conversationId, id, allow)} onRetry={() => assistant.retry(activeTab.conversationId)}
         onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={openLink}
-        organize={organize} runUndo={runUndo} />
+        organize={organize} runUndo={runUndo} similarCallbacks={similarCallbacks}
+        canAsk={!running && !disabledReason && configured} onReplaceSimilar={replaceSimilar} onAdjustSimilar={adjustSimilar} />
 
       <footer className="assistant-footer">
         {assistant.notice ? <div className="assistant-notice" role="alert"><CircleAlert size={14} /><span>{assistant.notice}</span>
@@ -583,11 +686,15 @@ function useStickToBottom(
   return { stuck, toBottom };
 }
 
-function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo }: {
+function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similarCallbacks, canAsk, onReplaceSimilar, onAdjustSimilar }: {
   scrollKey: string; loading: boolean; turns: AssistantTurn[]; running: boolean; approval: AssistantApproval | null; activity: string | null; requestedAt: number | null; empty: ReactNode;
   onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
-  onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null;
+  onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null; similarCallbacks?: SimilarQuestionsCardCallbacks;
+  canAsk: boolean; onReplaceSimilar(slot: number, direction: string): void; onAdjustSimilar(plan: SimilarSessionPlan): void;
 }) {
+  // A tab opened from 出相似题 shows its candidates first and keeps the conversation to single lines under them.
+  const similarPlan = useMemo(() => parseSimilarQuestionPrompt(turns[0]?.user?.text), [turns]);
+  const slots = useMemo(() => similarPlan ? similarSlots(turns, similarPlan) : [], [turns, similarPlan]);
   const { scrollerRef, contentRef, barXRef, barYRef } = useOverlayScroll();
   const { stuck, toBottom } = useStickToBottom(scrollerRef, contentRef, scrollKey, loading);
   const lastUserId = turns.findLast(turn => turn.user)?.user?.id;
@@ -602,10 +709,12 @@ function AssistantMessages({ scrollKey, loading, turns, running, approval, activ
     <div className="sidebar-overlay-scroll-shell assistant-messages-shell">
       <div ref={scrollerRef} className="sidebar-overlay-scroll-area assistant-messages" role="log" aria-live="polite" aria-busy={running}>
         <div ref={contentRef} className="sidebar-overlay-scroll-content assistant-messages-content">
+          {similarPlan ? <SimilarQuestionsBoard plan={similarPlan} slots={slots} running={running} canAsk={canAsk} callbacks={similarCallbacks}
+            onReplace={onReplaceSimilar} onAdjust={similarPlan.location ? () => onAdjustSimilar(similarPlan) : null} /> : null}
           {turns.length ? turns.map((turn, index) => <AssistantTurnView key={turn.id} turn={turn} latest={index === turns.length - 1} approval={turn.active ? approval : null} activity={turn.active ? activity : null}
             since={turn.active ? Math.max(turn.startedAt ?? 0, requestedAt ?? 0) || null : null}
             onApprove={onApprove} onRetry={onRetry} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} organize={organize}
-            runUndo={index === turns.length - 1 ? runUndo : null} />) : empty}
+            runUndo={index === turns.length - 1 ? runUndo : null} similar={similarPlan ? (index === 0 ? "first" : "later") : null} />) : empty}
         </div>
       </div>
       <div ref={barYRef} className="sidebar-overlay-scrollbar sidebar-overlay-scrollbar-y" aria-hidden="true" />
@@ -640,23 +749,30 @@ function AssistantEmpty({ suggestions, disabled, onPick }: { suggestions: Assist
   );
 }
 
-const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approval, activity, since, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo }: {
+const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approval, activity, since, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similar }: {
   turn: AssistantTurn; latest: boolean; approval: AssistantApproval | null; activity: string | null;
   /** While the reply is under way, when it was asked for: the time so far counts up under it. */
   since: number | null;
   onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null;
+  /** In a similar-question tab the cards above stand for the work: the first request becomes their top line, the rest are single lines. */
+  similar: "first" | "later" | null;
 }) {
   // An organisation's confirmation shows on its own card; other confirmations follow the reply.
   const cardApproval = approval && turn.blocks.some(block => block.kind === "organize" && block.step.id === approval.toolCallId) ? approval : null;
   const waiting = turn.active && !turn.blocks.some(block => block.kind === "text" && block.streaming) && !turn.blocks.some(block => block.kind === "steps" && block.steps.some(step => step.status === "running" || step.status === "waiting"));
   return (
-    <article className="assistant-turn">
-      {turn.user ? <UserBubble message={turn.user} /> : null}
+    <article className={`assistant-turn${similar ? " similar" : ""}`}>
+      {turn.user && similar === "later" ? <p className="assistant-similar-line asked">{turn.user.text}</p>
+        : turn.user && !similar ? <UserBubble message={turn.user} /> : null}
       <div className="assistant-reply">
         {turn.blocks.map(block => block.kind === "organize"
           ? <OrganizeCard key={block.id} step={block.step} approval={cardApproval?.toolCallId === block.step.id ? cardApproval : null} organize={organize} onApprove={onApprove} />
-          : <AssistantBlockView key={block.id} block={block} finished={!turn.active} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} />)}
+          : block.kind === "similarQuestions" || similar && (block.kind === "thinking" || block.kind === "steps")
+            ? null
+            : similar && block.kind === "text"
+              ? <div key={block.id} className="assistant-similar-line"><AssistantMarkdown text={block.text} streaming={block.streaming} onLink={onLink} /></div>
+              : <AssistantBlockView key={block.id} block={block} finished={!turn.active} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} />)}
         {approval && !cardApproval ? <ApprovalCard approval={approval} onDecide={allow => onApprove(approval.id, allow)} /> : null}
         {activity && !approval ? <div className="assistant-activity" role="status"><LoaderCircle size={13} className="assistant-spin" aria-hidden="true" /><span>{activity}</span></div> : null}
         {turn.active && (since || waiting && !approval && !activity) ? <div className="assistant-turn-progress">
@@ -844,7 +960,7 @@ function UserBubble({ message }: { message: Extract<AssistantChatMessage, { role
 }
 
 function AssistantBlockView({ block, finished, onOpenSettings, onOpenDocument, onShowSearch, onLink }: {
-  block: Exclude<AssistantBlock, { kind: "organize" }>; finished: boolean; onOpenSettings(page?: "ai" | "search"): void;
+  block: Exclude<AssistantBlock, { kind: "organize" | "similarQuestions" }>; finished: boolean; onOpenSettings(page?: "ai" | "search"): void;
   onOpenDocument(path: string, questionId?: string): void; onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void;
 }) {
   if (block.kind === "text") return <AssistantMarkdown text={block.text} streaming={block.streaming} onLink={onLink} />;

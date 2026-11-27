@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
-import { AlertTriangle, CheckCircle2, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, ShoppingBasket, SquareLibrary, X } from "lucide-react";
-import { QUESTION_BANK_TYPES, type QuestionBankLocation, type QuestionBasketItem } from "../../../shared/questionBank/search";
+import { chalkLeeGraphicPicture } from "@chalklee/format";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, ShoppingBasket, SquareLibrary, X } from "lucide-react";
+import { QUESTION_BANK_TYPES, QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
 import { CHALKLEE_BASKET_DRAG_TYPE } from "../editor/questionBasket";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
-import { QuestionBankText, QuestionPreview, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
+import { QuestionBankText, QuestionPreview, QuestionSnapshotView, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
 import { basketItemKey, questionLocationOf } from "./questionPresentation";
 
 export interface QuestionBasketInsertTarget { title: string | null; reason: string | null }
@@ -53,6 +54,42 @@ async function compactThumbnail(blob: Blob): Promise<Blob> {
       return await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value ?? blob), "image/png"));
     } finally { image.close(); canvas.width = canvas.height = 0; }
   } catch { return blob; }
+}
+
+/** A staged question's first drawn figure, stem first, as an SVG picture; null when it has none. */
+export function draftFigureSvg(node: QuestionBasketDraft["node"]): string | null {
+  type Part = { type?: string; attrs?: { svg?: unknown }; content?: unknown[] };
+  const find = (parts: readonly unknown[] | undefined): string | null => {
+    for (const part of parts ?? []) {
+      const value = part as Part;
+      if (value?.type === "graphic" && typeof value.attrs?.svg === "string" && value.attrs.svg) return value.attrs.svg;
+      const inner = find(value?.content);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  const stem = (node.content as Part[]).find(part => part?.type === "questionStem" || part?.type === "questionMaterial");
+  return find(stem?.content) ?? find(node.content);
+}
+
+const hasSolutionText = (entry: QuestionBankEntry | null) => Boolean(entry?.answer || entry?.analysis);
+
+/** A staged question read from its own copy, answers and analysis folded like a saved question's preview. */
+function DraftPreview({ draft, questionId, relativePath, hasSolutions }: { draft: QuestionBasketDraft; questionId: string; relativePath: string; hasSolutions: boolean }) {
+  const [showSolutions, setShowSolutions] = useState(false);
+  const snapshot = useMemo(() => draftQuestionSnapshot(draft, questionId, relativePath), [draft, questionId, relativePath]);
+  return (
+    <div className="question-bank-preview">
+      <QuestionSnapshotView snapshot={snapshot} highlight={NO_HIGHLIGHT} showSolutions={{ answer: showSolutions, analysis: showSolutions }} />
+      {hasSolutions ? (
+        <div className="question-bank-preview-actions">
+          <button type="button" className="question-bank-link" aria-expanded={showSolutions} onClick={() => setShowSolutions(value => !value)}>
+            {showSolutions ? <ChevronDown size={12} /> : <ChevronRight size={12} />}答案与解析
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** The question's first figure as a small recognition cue in collapsed rows. */
@@ -152,9 +189,12 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
             {basket.map((item, index) => {
               const key = basketItemKey(item);
               const entry = item.entry;
-              const location = entry ? questionLocationOf(entry) : null;
+              const draft = item.draft;
+              const location = !draft && entry ? questionLocationOf(entry) : null;
               const insertedInto = item.insertedInto.at(-1)?.split("/").pop()?.replace(/\.chalklee$/i, "");
-              const expandedOpen = expanded === key && Boolean(location);
+              const canPreview = Boolean(draft || location);
+              const expandedOpen = expanded === key && canPreview;
+              const draftSvg = draft && !expandedOpen ? draftFigureSvg(draft.node) : null;
               return (
                 <li
                   key={key}
@@ -181,14 +221,14 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     role="button"
                     tabIndex={0}
                     aria-expanded={expandedOpen}
-                    aria-label={`第 ${index + 1} 题${entry ? `，${questionSourceLabel(entry)}` : ""}。回车展开预览，Option 加方向键调整顺序`}
-                    onClick={event => { if (location && !(event.target as HTMLElement).closest("button, .question-bank-preview")) setExpanded(current => current === key ? null : key); }}
+                    aria-label={`第 ${index + 1} 题${draft ? `，${draft.sourceLabel}` : entry ? `，${questionSourceLabel(entry)}` : ""}。回车展开预览，Option 加方向键调整顺序`}
+                    onClick={event => { if (canPreview && !(event.target as HTMLElement).closest("button, .question-bank-preview")) setExpanded(current => current === key ? null : key); }}
                     onKeyDown={event => {
                       if (event.target !== event.currentTarget) return;
                       if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
                         event.preventDefault();
                         move(index, index + (event.key === "ArrowUp" ? -1 : 1));
-                      } else if ((event.key === "Enter" || event.key === " ") && location) {
+                      } else if ((event.key === "Enter" || event.key === " ") && canPreview) {
                         event.preventDefault();
                         setExpanded(current => current === key ? null : key);
                       } else if (event.key === "Delete" || event.key === "Backspace") {
@@ -200,25 +240,29 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     <div className="question-basket-row-head">
                       <span className="question-basket-index" aria-hidden="true"><span>{index + 1}</span><GripVertical size={13} /></span>
                       {entry ? <QuestionTypeTag type={entry.type} /> : null}
+                      {entry?.difficulty ? <span className="question-basket-score">{QUESTION_DIFFICULTY_LABELS[entry.difficulty]}</span> : null}
                       {entry?.score != null ? <span className="question-basket-score">{entry.score} 分</span> : null}
                     </div>
-                    {expandedOpen && entry && location ? (
-                      <QuestionPreview path={location.path} questionId={location.questionId} contentHash={location.contentHash} fallback={entry.stem} highlight={NO_HIGHLIGHT} hasSolutions={false} />
+                    {expandedOpen && draft ? (
+                      <DraftPreview draft={draft} questionId={item.questionId} relativePath={item.relativePath} hasSolutions={hasSolutionText(entry)} />
+                    ) : expandedOpen && entry && location ? (
+                      <QuestionPreview path={location.path} questionId={location.questionId} contentHash={location.contentHash} fallback={entry.stem} highlight={NO_HIGHLIGHT} hasSolutions={hasSolutionText(entry)} />
                     ) : (
                       <div className="question-basket-stem-row">
                         <div className="question-basket-stem">
                           {entry ? <QuestionBankText text={entry.stem} highlight={NO_HIGHLIGHT} /> : item.status === "pending" ? "正在读取…" : "原题已删除"}
                         </div>
-                        {entry && location && entry.imageCount > 0 ? <BasketThumb path={location.path} questionId={location.questionId} contentHash={location.contentHash} /> : null}
+                        {!draft && entry && location && entry.imageCount > 0 ? <BasketThumb path={location.path} questionId={location.questionId} contentHash={location.contentHash} /> : null}
+                        {draft && draftSvg ? <img className="question-basket-thumb" src={chalkLeeGraphicPicture(draftSvg)} alt="" /> : null}
                       </div>
                     )}
-                    <p className="question-basket-source" title={entry?.relativePath ?? item.relativePath}>{entry ? questionSourceLabel(entry) : item.relativePath.split("/").pop()?.replace(/\.chalklee$/i, "")}</p>
+                    <p className="question-basket-source" title={draft ? [draft.sourceLabel, draft.direction].filter(Boolean).join("，") : entry?.relativePath ?? item.relativePath}>{draft ? draft.sourceLabel : entry ? questionSourceLabel(entry) : item.relativePath.split("/").pop()?.replace(/\.chalklee$/i, "")}</p>
                     {item.status === "changed" ? <p className="question-basket-note warning"><AlertTriangle size={11} />原题保存后有修改，将插入最新内容</p> : null}
                     {item.status === "missing" ? <p className="question-basket-note warning"><AlertTriangle size={11} />原题已删除或无法读取，插入时跳过</p> : null}
                     {insertedInto ? <p className="question-basket-note done"><CheckCircle2 size={11} />已插入《{insertedInto}》</p> : null}
                   </div>
                   <div className="question-basket-row-actions">
-                    {location ? <button type="button" title={target.title ? `插入到《${target.title}》` : target.reason ?? "插入到当前文档"} aria-label="插入这道题" disabled={!target.title || inserting} onClick={() => onInsert([key])}><CornerDownLeft size={13} /></button> : null}
+                    {canPreview ? <button type="button" title={target.title ? `插入到《${target.title}》` : target.reason ?? "插入到当前文档"} aria-label="插入这道题" disabled={!target.title || inserting} onClick={() => onInsert([key])}><CornerDownLeft size={13} /></button> : null}
                     {location ? <button type="button" title="在文档中定位" aria-label="在文档中定位" onClick={() => onLocate(location)}><LocateFixed size={13} /></button> : null}
                     <button type="button" title="移出选题篮" aria-label="移出选题篮" onClick={() => onChange(basket.filter(candidate => basketItemKey(candidate) !== key))}><X size={13} /></button>
                   </div>

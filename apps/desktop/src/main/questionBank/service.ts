@@ -55,6 +55,7 @@ export class QuestionBankService {
   snapshot(...args: QuestionBankArguments<"snapshot">) { return this.call("snapshot", ...args); }
   thumbnail(...args: QuestionBankArguments<"thumbnail">) { return this.call("thumbnail", ...args); }
   entry(...args: QuestionBankArguments<"entry">) { return this.call("entry", ...args); }
+  locate(...args: QuestionBankArguments<"locate">) { return this.call("locate", ...args); }
   copies(...args: QuestionBankArguments<"copies">) { return this.call("copies", ...args); }
   readBasket() { return this.call("readBasket"); }
   writeBasket(...args: QuestionBankArguments<"writeBasket">) { return this.call("writeBasket", ...args); }

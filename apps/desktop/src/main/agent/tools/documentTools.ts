@@ -247,10 +247,17 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_insert", label: "插入内容", surfaces: BOTH, kind: "write",
-    description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。小题要插入题组时用该题组某个小题的 id 作 after/before。blocks 格式：${AGENT_CONTENT_FORMAT}`,
-    parameters: Type.Object({ path: PathParam, blocks: Blocks(1), ...Position, expectedRevision: RevisionParam }, strict),
-    execute: async ({ path: candidate, blocks, expectedRevision, ...where }, host) => {
-      const updated = await host.documents.insertContent(candidate, blocks, position(where), expectedRevision, pictureSources(host));
+    description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。小题要插入题组时用该题组某个小题的 id 作 after/before。老师要把题“存到题库”“收起来”又没指定文档时，传 collect:true 代替 path 和位置：追加到工作区“收录题目”文件夹的当月文档末尾（没有时新建文件夹和文档）。blocks 格式：${AGENT_CONTENT_FORMAT}`,
+    parameters: Type.Object({
+      path: Type.Optional(PathParam),
+      collect: Type.Optional(Type.Boolean({ description: "存到题库：追加到“收录题目/YYYY年M月.chalklee”末尾，不传 path 与位置" })),
+      blocks: Blocks(1), ...Position, expectedRevision: RevisionParam
+    }, strict),
+    execute: async ({ path: named, collect, blocks, expectedRevision, ...where }, host) => {
+      if (collect && (named || where.after || where.before || expectedRevision)) throw new Error("collect 追加到收录题目当月文档末尾，不要同时传 path、位置或 expectedRevision。");
+      if (!collect && !named) throw new Error("请传 path 指定文档；存到题库时传 collect:true。");
+      const candidate = collect ? await host.documents.collectionDocument() : named!;
+      const updated = await host.documents.insertContent(candidate, blocks, collect ? { at: "end" } : position(where), expectedRevision, pictureSources(host));
       return output(written(host, updated, { insertedIds: updated.insertedIds }), { documents: [documentRef(updated.path, updated.insertedIds[0])] });
     }
   }),

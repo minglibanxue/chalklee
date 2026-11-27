@@ -109,12 +109,15 @@ export function prepareQuestionInsertion(
     const questionId = String(copy.attrs.id);
     questionIds.push(questionId);
 
-    let sourceRecord = sources.find(candidate => candidate.type === "chalklee" && candidate.relativePath === snapshot.location.relativePath);
-    if (!sourceRecord) {
-      sourceRecord = { id: createId(), type: "chalklee", fileName: snapshot.location.relativePath.split("/").pop() ?? snapshot.location.relativePath, relativePath: snapshot.location.relativePath };
-      sources.push(sourceRecord);
+    // Standalone snapshots (such as AI-generated similar questions) become first-class questions with no paper anchor.
+    if (snapshot.location.relativePath.toLowerCase().endsWith(".chalklee")) {
+      let sourceRecord = sources.find(candidate => candidate.type === "chalklee" && candidate.relativePath === snapshot.location.relativePath);
+      if (!sourceRecord) {
+        sourceRecord = { id: createId(), type: "chalklee", fileName: snapshot.location.relativePath.split("/").pop() ?? snapshot.location.relativePath, relativePath: snapshot.location.relativePath };
+        sources.push(sourceRecord);
+      }
+      anchors.push({ nodeId: questionId, sourceId: sourceRecord.id, locator: { kind: "chalklee", nodeId: snapshot.location.questionId } });
     }
-    anchors.push({ nodeId: questionId, sourceId: sourceRecord.id, locator: { kind: "chalklee", nodeId: snapshot.location.questionId } });
   }
 
   return { nodes, assets, provenance: { method: previous?.method ?? "manual", ...previous, sources, anchors }, questionIds };

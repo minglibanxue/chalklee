@@ -18,7 +18,9 @@ export type AssistantBlock =
   | { kind: "thinking"; id: string; text: string; streaming: boolean }
   | { kind: "steps"; id: string; steps: AssistantStep[] }
   /** A directory organisation: one card from confirmation through its undo. */
-  | { kind: "organize"; id: string; step: AssistantStep };
+  | { kind: "organize"; id: string; step: AssistantStep }
+  /** Generated candidate similar questions rendered directly in the panel for picking (merges incremental calls in one turn). */
+  | { kind: "similarQuestions"; id: string; steps: AssistantStep[] };
 
 export interface AssistantTurn {
   id: string;
@@ -103,6 +105,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
       if (count(args.questions)) return `给 ${count(args.questions)} 道题${action}`;
       return `批量${action}`;
     }
+    case "similar_questions": return count(args.questions) ? `生成 ${count(args.questions)} 道相似题` : "生成相似题";
     case "question_basket": return args.action === "add" ? `将 ${count(args.questions)} 道题加入选题篮` : args.action === "remove" ? `从选题篮移出 ${count(args.questions)} 道题` : args.action === "clear" ? "清空选题篮" : "查看选题篮";
     case "question_tags": {
       if (args.action === "undo") return "撤销标签整理";
@@ -188,12 +191,25 @@ export function assistantTurns(messages: readonly AssistantChatMessage[], runnin
           : running ? "running" : "stopped";
         const step: AssistantStep = { id: part.id, name: part.name, label: assistantStepLabel(part.name, part.arguments as Record<string, any>, skillFolders), args: part.arguments, status, ...(result ? { result: result.text, details: result.details } : {}) };
         if (part.name === "file_organize" && !part.arguments.undo) turn.blocks.push({ kind: "organize", id, step });
+        else if (part.name === "similar_questions") {
+          const existing = turn.blocks.findLast((block): block is Extract<AssistantBlock, { kind: "similarQuestions" }> => block.kind === "similarQuestions");
+          if (existing) existing.steps.push(step);
+          else turn.blocks.push({ kind: "similarQuestions", id, steps: [step] });
+        }
         else if (last?.kind === "steps") last.steps.push(step);
         else turn.blocks.push({ kind: "steps", id, steps: [step] });
       }
     });
     if (message.stopReason === "aborted") turn.stopped = true;
-    if (message.stopReason === "error" && message.errorMessage) turn.error = message.errorMessage;
+    else if (message.stopReason === "error" && message.errorMessage) turn.error = message.errorMessage;
+    else if (message.stopReason === "length") {
+      const produced = message.content.some(part => (part.type === "text" && part.text.trim()) || part.type === "toolCall");
+      turn.error = produced
+        ? "本次回答超过模型单次输出长度上限，后半部分已被截断，可点击重试。"
+        : "模型思考超过单次输出长度上限，未能输出内容，请点击重试（也可调低思考程度或减少题数）。";
+    } else if (message.stopReason === "stop" || message.stopReason === "toolUse") {
+      turn.error = null;
+    }
   }
   const last = turns.at(-1);
   if (last) {

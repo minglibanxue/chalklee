@@ -86,6 +86,8 @@ export function installBrowserApi() {
     exportChalkLeePdf: request => invoke("chalklee:export-pdf", request), exportChalkLeeDocx: request => invoke("chalklee:export-docx", request), onWorkspaceChange: listener => on("workspace:changed", listener),
     searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readQuestionSnapshot: (file, questionId, includeSolutionAssets) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
     readQuestionBasket: () => invoke("question-basket:read"), writeQuestionBasket: items => invoke("question-basket:write", items),
+    collectQuestion: node => invoke("question-bank:collect", node),
+    locateQuestions: questionIds => invoke("question-bank:locate", questionIds),
     updateQuestionAttributes: (file, questionId, attrs) => invoke("question-bank:update-question", file, questionId, attrs),
     undoQuestionAttributes: undoId => invoke("question-bank:undo-question-edit", undoId),
     readQuestionForEdit: (file, questionId) => invoke("question-bank:read-for-edit", file, questionId),

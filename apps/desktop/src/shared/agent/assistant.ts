@@ -84,6 +84,36 @@ export type AssistantChatMessage =
   | { role: "toolResult"; id: string; toolCallId: string; toolName: string; text: string; isError: boolean; details?: AssistantToolDetails; timestamp: number };
 
 /** Structured hints a tool returns for the panel, such as documents the step touched. */
+export interface AssistantSimilarQuestionSource {
+  path: string;
+  relativePath: string;
+  documentTitle: string;
+  questionId: string;
+  label?: string;
+}
+
+export interface AssistantSimilarQuestion {
+  id: string;
+  /** Short label of the adaptation approach, e.g. "基础改编", "跨学科改编", "情境改编". */
+  direction: string;
+  /** Validated ChalkLee question or questionGroup node (with any SVG graphics inline). */
+  node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] };
+  type: QuestionBankType;
+  difficulty: QuestionDifficulty | null;
+  score: number | null;
+  tags: string[];
+  hasSolutions: boolean;
+  /** The card this one fills or replaces, counted from 1 as the teacher sees them; absent takes the next free card. */
+  slot?: number;
+  /** A short reminder for the teacher on this card, e.g. 请核对配图. */
+  note?: string;
+}
+
+export interface AssistantSimilarQuestionBatch {
+  source?: AssistantSimilarQuestionSource;
+  questions: AssistantSimilarQuestion[];
+}
+
 export interface AssistantToolDetails {
   documents?: Array<{ path: string; name: string; questionId?: string }>;
   summary?: string;
@@ -92,6 +122,7 @@ export interface AssistantToolDetails {
   organize?: { id: string; moved: number; folders: number; lines: string[] };
   questionSearch?: AssistantQuestionSearch;
   webSearch?: { sources: WebSearchSource[]; message?: string; settings?: boolean };
+  similarQuestions?: AssistantSimilarQuestionBatch;
 }
 
 /** One directory organisation as the interface shows it, whoever ran or undid it. */

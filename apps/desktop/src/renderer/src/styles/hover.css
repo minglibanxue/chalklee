@@ -107,6 +107,8 @@
     .pane-sort-select > .app-select-trigger[aria-expanded="true"],
     .chalklee-block-style-select > .app-select-trigger[aria-expanded="true"],
     .assistant-model-select > .app-select-trigger[aria-expanded="true"],
+    .assistant-similar-select > .app-select-trigger[aria-expanded="true"],
+    .assistant-similar-action.selected,
     .assistant-header .question-bank-icon-button.active,
     .assistant-tab.active,
     .question-library-option[aria-pressed="true"]:not(.is-all),
@@ -177,7 +179,7 @@
   :root[data-appearance] .chalklee-toolbar-combo { border-radius: var(--chalklee-toolbar-radius); }
 
   /* Solid fills step from Radix 9 to 10 on hover. */
-  :root[data-appearance] body .start-page-primary:hover:not(:disabled) {
+  :root[data-appearance] body :is(.start-page-primary, .assistant-similar-submit, .assistant-similar-action.primary):hover:not(:disabled) {
     color: var(--cm-theme-on-accent);
     background: var(--cm-theme-step-10);
   }

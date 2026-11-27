@@ -32,8 +32,8 @@ describe("pictures whose questions ChalkLee AI can recognize", () => {
 });
 
 describe("question six-dot ChalkLee AI actions", () => {
-  it("opens similar-question generation as an editable 1-question draft and keeps direct actions immediate", () => {
-    expect(QUESTION_ASSISTANT_PROMPTS.similar).toBe("给这道题出 1 道相似题，难度相当，插在原题后面");
+  it("keeps similar-question generation interactive and direct actions immediate", () => {
+    expect(QUESTION_ASSISTANT_PROMPTS.similar).toBe("给这道题出 3 道不同思路的相似题，展示在右侧供我挑选");
     expect(questionAssistantUsesDraft("similar")).toBe(true);
     for (const action of ["easier", "harder", "solution", "answer", "analysis"] as const) {
       expect(questionAssistantUsesDraft(action)).toBe(false);

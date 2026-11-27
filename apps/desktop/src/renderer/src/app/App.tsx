@@ -14,10 +14,11 @@ import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, questionBankHighlight, type QuestionBankHighlight } from "../questionBank/questionPresentation";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
 import type { AssistantPanelRequest } from "../assistant/AssistantPanel";
+import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "../assistant/SimilarQuestions";
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
-import type { AssistantQuestionSearch, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference } from "../../../shared/questionBank/search";
+import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
+import { AI_SIMILAR_BASKET_PATH, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { Inspector } from "../inspector/Inspector";
@@ -1584,15 +1585,49 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showRightPane();
   }
 
-  /** A question's or picture's ChalkLee AI request: open-ended actions wait in the message box, direct actions send at once. */
+  /** A question's or picture's ChalkLee AI request: similar questions open the config card, direct actions send at once. */
   const askQuestionAssistant = useCallback((request: PaperAssistantRequest) => {
     setRightPanel("assistant");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
+    if (!("image" in request) && request.action === "similar") {
+      const fileName = request.filePath.split(/[\\/]/).pop() ?? request.filePath;
+      setAssistantRequest(current => ({
+        id: (current?.id ?? 0) + 1,
+        text: "",
+        activeDocument: request.filePath,
+        question: request.question,
+        similarTarget: {
+          filePath: request.filePath,
+          documentTitle: withoutDocumentExtension(fileName),
+          questionId: request.question.id,
+          label: request.question.label
+        }
+      }));
+      return;
+    }
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("image" in request
       ? { text: IMAGE_ASSISTANT_PROMPT, image: request.image, selection: request.selection }
       : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
   }, []);
+
+  /** From a question library card: open ChalkLee AI's similar-question config card for that question. */
+  const askLibrarySimilar = useCallback((item: QuestionBankResult) => {
+    library.select(item);
+    setRightPanel("assistant");
+    setInspectorOpen(true);
+    setInspectorExplicitOpen(true);
+    setAssistantRequest(current => ({
+      id: (current?.id ?? 0) + 1,
+      text: "",
+      similarTarget: {
+        filePath: item.path,
+        documentTitle: item.documentTitle,
+        questionId: item.questionId,
+        label: item.number ? `第 ${item.number} 题` : null
+      }
+    }));
+  }, [library]);
 
   /**
    * A request in the teacher's words from elsewhere in the window, sent with the current context; a draft waits
@@ -1656,7 +1691,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const version = ++questionBasketVersionRef.current;
     questionBasketRef.current = next;
     setQuestionBasket(next);
-    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto }) => ({ relativePath, questionId, contentHash, addedAt, insertedInto }));
+    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft }) => ({
+      relativePath, questionId, contentHash, addedAt, insertedInto, ...(draft ? { draft } : {})
+    }));
     window.chalkLee.writeQuestionBasket(references)
       .then(items => { if (questionBasketVersionRef.current === version) setQuestionBasket(items); })
       .catch(error => notify(`选题篮未保存：${errorMessage(error)}`));
@@ -1750,7 +1787,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!usable.length) return;
     setInsertingQuestions(true);
     try {
-      const results = await Promise.allSettled(usable.map(item => window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId)));
+      const results = await Promise.allSettled(usable.map(item => item.draft
+        ? Promise.resolve(draftQuestionSnapshot(item.draft, item.questionId, item.relativePath))
+        : window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId)));
       if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) {
         notify("当前文档已切换，未插入题目");
         return;
@@ -1789,7 +1828,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setInsertingQuestions(true);
     creatingEntryRef.current = true;
     try {
-      const results = await Promise.allSettled(usable.map(item => window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId)));
+      const results = await Promise.allSettled(usable.map(item => item.draft
+        ? Promise.resolve(draftQuestionSnapshot(item.draft, item.questionId, item.relativePath))
+        : window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId)));
       const snapshots = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
       if (!snapshots.length) {
         notify("选题篮中的题目都已无法读取，请重新搜索");
@@ -1820,6 +1861,63 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       setInsertingQuestions(false);
     }
   }
+
+  const makeSimilarBasketItem = (question: AssistantSimilarQuestion, source?: AssistantSimilarQuestionSource): QuestionBasketItem => {
+    const draft = {
+      node: question.node,
+      sourceLabel: similarBasketSourceLabel(source),
+      direction: question.direction,
+      ...(source ? { origin: { relativePath: source.relativePath, questionId: source.questionId } } : {})
+    };
+    const entry = extractDraftQuestionEntry(draft, AI_SIMILAR_BASKET_PATH, question.id);
+    return {
+      relativePath: AI_SIMILAR_BASKET_PATH,
+      questionId: question.id,
+      contentHash: entry.contentHash,
+      addedAt: Date.now(),
+      insertedInto: [],
+      draft,
+      status: "ready",
+      entry
+    };
+  };
+
+  const similarCallbacks: SimilarQuestionsCardCallbacks = {
+    basket: questionBasket,
+    onToggleBasket: (question, source) => {
+      const current = questionBasketRef.current;
+      const exists = current.some(item => item.relativePath === AI_SIMILAR_BASKET_PATH && item.questionId === question.id);
+      if (exists) {
+        persistQuestionBasket(current.filter(item => !(item.relativePath === AI_SIMILAR_BASKET_PATH && item.questionId === question.id)));
+        return;
+      }
+      persistQuestionBasket([...current, makeSimilarBasketItem(question, source)]);
+    },
+    onAddAllBasket: items => {
+      const current = questionBasketRef.current;
+      const existingIds = new Set(current.filter(item => item.relativePath === AI_SIMILAR_BASKET_PATH).map(item => item.questionId));
+      const additions = items.filter(item => !existingIds.has(item.question.id)).map(item => makeSimilarBasketItem(item.question, item.source));
+      if (additions.length) persistQuestionBasket([...current, ...additions]);
+    },
+    onCollect: async question => {
+      if (!window.chalkLee.collectQuestion) {
+        notify("当前环境不支持存入题库");
+        return null;
+      }
+      try {
+        const saved = await window.chalkLee.collectQuestion(question.node);
+        void window.chalkLee.refreshWorkspace().then(refreshed => {
+          if (workspaceRootRef.current === refreshed.root.path) setWorkspace(refreshed);
+        }).catch(() => undefined);
+        return saved;
+      } catch (error) {
+        notify(`未能存入题库：${errorMessage(error)}`);
+        return null;
+      }
+    },
+    locate: questionIds => window.chalkLee.locateQuestions?.(questionIds) ?? Promise.resolve([]),
+    onOpenDocument: openAssistantDocument
+  };
 
   function expandSidebar(side: SidebarSide) {
     if (side === "left") setSidebarOpen(true);
@@ -2507,7 +2605,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           <section className="unified-document-frame question-library-frame" style={{ display: libraryPlace ? undefined : "none" }}>
             <Suspense fallback={<LoadingState label="正在打开题库…" />}>
               <QuestionLibraryView library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
-                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
+                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
           </section>
@@ -2648,6 +2746,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onOpenSettings={page => { setSettingsAiSection(page === "search" ? "search" : undefined); setSettingsPage("ai"); }}
                 onOpenDocument={openAssistantDocument}
                 onShowSearch={showAssistantSearch}
+                similarCallbacks={similarCallbacks}
               />
             </Suspense>
           </aside>

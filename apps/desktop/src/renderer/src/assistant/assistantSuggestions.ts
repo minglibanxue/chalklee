@@ -30,6 +30,7 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
     }
     if (library?.selected) {
       const name = assistantQuestionLabel(library.selected.number);
+      add(ListPlus, `给${name}出 3 道不同思路的相似题`);
       add(Search, `找和${name}考点相同的题目`);
       add(Lightbulb, `讲讲${name}的解题思路和易错点`);
     }
@@ -50,9 +51,9 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
     const question = context.selectedQuestion, pointed = context.pointedAt;
     if (question) {
       const name = question.label ? assistantQuestionLabel(question.label) : "这道题";
-      add(ListPlus, `给${name}出 1 道相似题，插在原题后面`);
+      add(ListPlus, `给${name}出 3 道不同思路的相似题`);
       add(ListChecks, `核对${name}的答案，补上分步解析`);
-      add(TrendingUp, `把${name}改编得难一些，插在原题后面`);
+      add(TrendingUp, `把${name}改编得难一些`);
     } else if (pointed?.kind === "box") {
       const name = pointed.label ? `“${pointed.label}”盒子` : "这个盒子";
       add(PencilLine, `精简${name}里的文字，意思不变`);

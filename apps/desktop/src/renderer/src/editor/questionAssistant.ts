@@ -7,7 +7,7 @@ export type QuestionAssistantAction = "similar" | "easier" | "harder" | "solutio
 
 /** The teacher's own words, as they appear in the conversation. */
 export const QUESTION_ASSISTANT_PROMPTS: Record<QuestionAssistantAction, string> = {
-  similar: "给这道题出 1 道相似题，难度相当，插在原题后面",
+  similar: "给这道题出 3 道不同思路的相似题，展示在右侧供我挑选",
   easier: "降低这道题的难度，直接改写原题，答案和解析一起改",
   harder: "提高这道题的难度，直接改写原题，答案和解析一起改",
   solution: "给这道题写答案与解析，已有的先核对",
@@ -15,7 +15,7 @@ export const QUESTION_ASSISTANT_PROMPTS: Record<QuestionAssistantAction, string>
   analysis: "给这道题写解析，已有答案的先核对"
 };
 
-/** Open-ended generation waits in the message box so the teacher can adjust count or destination before sending. */
+/** Open-ended similar-question generation opens a lightweight configuration card instead of sending immediately. */
 export function questionAssistantUsesDraft(action: QuestionAssistantAction): boolean {
   return action === "similar";
 }

@@ -5,6 +5,7 @@ import { openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLe
 import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../shared/contracts";
 import {
   assignDuplicateGroups,
+  extractDraftQuestionEntry,
   extractQuestionBankEntries,
   indexQuestionBankEntry,
   joinWorkspacePath,
@@ -24,6 +25,7 @@ import {
   type QuestionBankOverview,
   type QuestionBankSearchRequest,
   type QuestionBankSearchResponse,
+  type QuestionBasketDraft,
   type QuestionBasketItem,
   type QuestionBasketReference,
   type QuestionSnapshot,
@@ -494,6 +496,10 @@ export class QuestionBankIndex {
   }
 
   private resolveBasketItem(reference: QuestionBasketReference): QuestionBasketItem {
+    if (reference.draft) {
+      const entry = extractDraftQuestionEntry(reference.draft, reference.relativePath, reference.questionId);
+      return { ...reference, contentHash: entry.contentHash, status: "ready", entry };
+    }
     // Per-document lookup sees a just re-indexed file before the debounced rebuild.
     const exact = this.findEntry(joinWorkspacePath(this.root ?? "", reference.relativePath), reference.questionId);
     // Renamed or moved documents keep their question IDs: follow the same content.
@@ -593,6 +599,22 @@ export class QuestionBankIndex {
     }
     this.overviewCache = undefined;
     return true;
+  }
+
+  /** Where questions with these IDs are saved, for cards that kept a question and look for it again. */
+  locate(questionIds: readonly string[]): Array<{ path: string; relativePath: string; documentTitle: string; questionId: string }> {
+    const wanted = new Set(questionIds);
+    if (!wanted.size) return [];
+    const found: Array<{ path: string; relativePath: string; documentTitle: string; questionId: string }> = [];
+    for (const document of this.documents.values()) {
+      for (const question of document.questions) {
+        if (!wanted.has(question.questionId)) continue;
+        wanted.delete(question.questionId);
+        found.push({ path: question.path, relativePath: question.relativePath, documentTitle: question.documentTitle, questionId: question.questionId });
+      }
+      if (!wanted.size) break;
+    }
+    return found;
   }
 
   private findEntry(filePath: string, questionId: string) {
@@ -973,22 +995,51 @@ function firstImageAssetId(node: JsonNode): string | null {
   return findImageAssetId(stem) ?? findImageAssetId(node);
 }
 
+const MAX_BASKET_DRAFT_BYTES = 512 * 1024;
+
+function sanitizeBasketDraft(input: unknown): QuestionBasketDraft | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const { node, sourceLabel, direction, origin } = input as Record<string, unknown>;
+  if (!node || typeof node !== "object" || Array.isArray(node)) return undefined;
+  const candidate = node as Record<string, unknown>;
+  if ((candidate.type !== "question" && candidate.type !== "questionGroup") || !candidate.attrs || typeof candidate.attrs !== "object" || !Array.isArray(candidate.content)) return undefined;
+  const label = typeof sourceLabel === "string" && sourceLabel.trim() ? sourceLabel.trim().slice(0, 200) : "AI 相似题";
+  let parsedOrigin: QuestionBasketDraft["origin"];
+  if (origin && typeof origin === "object" && !Array.isArray(origin)) {
+    const { relativePath, questionId } = origin as Record<string, unknown>;
+    if (typeof relativePath === "string" && relativePath && relativePath.length <= 1000 && !relativePath.split("/").includes("..") && !path.isAbsolute(relativePath)
+      && typeof questionId === "string" && questionId && questionId.length <= 200) {
+      parsedOrigin = { relativePath, questionId };
+    }
+  }
+  const draft: QuestionBasketDraft = {
+    node: { type: candidate.type, attrs: candidate.attrs as Record<string, unknown>, content: candidate.content },
+    sourceLabel: label,
+    ...(typeof direction === "string" && direction.trim() ? { direction: direction.trim().slice(0, 40) } : {}),
+    ...(parsedOrigin ? { origin: parsedOrigin } : {})
+  };
+  if (Buffer.byteLength(JSON.stringify(draft), "utf8") > MAX_BASKET_DRAFT_BYTES) return undefined;
+  return draft;
+}
+
 function sanitizeBasket(items: unknown): QuestionBasketReference[] {
   if (!Array.isArray(items)) throw new Error("选题篮内容无效。");
   const seen = new Set<string>();
   const result: QuestionBasketReference[] = [];
   for (const item of items.slice(0, MAX_BASKET_ITEMS)) {
     if (!item || typeof item !== "object") continue;
-    const { relativePath, questionId, contentHash, addedAt, insertedInto } = item as Record<string, unknown>;
+    const { relativePath, questionId, contentHash, addedAt, insertedInto, draft } = item as Record<string, unknown>;
     if (typeof relativePath !== "string" || !relativePath || relativePath.length > 1000 || relativePath.split("/").includes("..") || path.isAbsolute(relativePath)) continue;
     if (typeof questionId !== "string" || !questionId || questionId.length > 200 || typeof contentHash !== "string" || contentHash.length > 64) continue;
     const key = `${relativePath}\u0000${questionId}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const parsedDraft = sanitizeBasketDraft(draft);
     result.push({
       relativePath, questionId, contentHash,
       addedAt: typeof addedAt === "number" && Number.isFinite(addedAt) ? addedAt : Date.now(),
-      insertedInto: Array.isArray(insertedInto) ? [...new Set(insertedInto.filter((value): value is string => typeof value === "string" && value.length <= 1000))].slice(0, 50) : []
+      insertedInto: Array.isArray(insertedInto) ? [...new Set(insertedInto.filter((value): value is string => typeof value === "string" && value.length <= 1000))].slice(0, 50) : [],
+      ...(parsedDraft ? { draft: parsedDraft } : {})
     });
   }
   return result;
