@@ -9,7 +9,7 @@ import {
 } from "../../shared/settings/aiProviders";
 import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
-import { effectiveThinking, modelThinking } from "../agent/modelThinking";
+import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
 import { addCompanionOcr } from "./ocr";
 import { addCompanionSearch } from "./search";
@@ -376,8 +376,12 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   const credentials = await credentialsOf({ ...active, baseUrl: normalizeAiBaseUrl(active.baseUrl, active.api) }, model, active.encryptedApiKey ? decryptKey(active.encryptedApiKey) : undefined);
   if (purpose === "assistant") {
     const { thinking, reasoning } = await panelThinking(settings);
-    if (reasoning === "default") return { ...credentials, serviceThinking: true };
-    return { ...credentials, ...(thinking?.model ? { thinking: thinking.model } : {}), ...(reasoning === "off" ? {} : { reasoningEffort: reasoning }) };
+    const limits = thinking?.limits ? {
+      maxOutputTokens: Math.min(thinking.limits.maxTokens, ASSISTANT_MAX_OUTPUT_TOKENS),
+      contextWindow: thinking.limits.contextWindow
+    } : {};
+    if (reasoning === "default") return { ...credentials, ...limits, serviceThinking: true };
+    return { ...credentials, ...limits, ...(thinking?.model ? { thinking: thinking.model } : {}), ...(reasoning === "off" ? {} : { reasoningEffort: reasoning }) };
   }
   return { ...credentials, ...(settings.conversionTags === false ? { tagQuestions: false } : {}), ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {}) };
 }

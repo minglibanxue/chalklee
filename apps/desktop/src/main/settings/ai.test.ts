@@ -110,12 +110,12 @@ describe("AI service settings", () => {
     await saveAiService(draft({ apiKey: "sk", models: ["deepseek-flash"] }));
     // By default the service thinks as it usually does: no level, and thinking is not switched off.
     expect((await listAiServices()).reasoning).toBe("default");
-    expect(await getAiCredentials()).toMatchObject({ serviceThinking: true });
+    expect(await getAiCredentials()).toMatchObject({ serviceThinking: true, maxOutputTokens: 65536, contextWindow: 1000000 });
     expect((await getAiCredentials()).reasoningEffort).toBeUndefined();
     expect((await setAiReasoning("high")).reasoning).toBe("high");
-    expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "high" });
+    expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "high", maxOutputTokens: 65536, contextWindow: 1000000 });
     const conversion = await getAiCredentials("conversion");
-    expect([conversion.reasoningEffort, conversion.serviceThinking]).toEqual([undefined, undefined]);
+    expect([conversion.reasoningEffort, conversion.serviceThinking, conversion.maxOutputTokens]).toEqual([undefined, undefined, undefined]);
     expect(parseAiSettings(await stored()).reasoning).toBe("high");
     expect((await setAiReasoning("off")).reasoning).toBe("off");
     const off = await getAiCredentials();

@@ -9,6 +9,7 @@ describe("thinking levels per model", () => {
     const deepSeek = await modelThinking({ provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", api: "openai-completions" }, "deepseek-flash");
     expect(deepSeek.levels).toEqual(["off", "low", "high", "max"]);
     expect(deepSeek.model?.compat).toMatchObject({ thinkingFormat: "deepseek" });
+    expect(deepSeek.limits).toMatchObject({ maxTokens: 384000, contextWindow: 1000000 });
     const kimi = await modelThinking({ provider: "moonshot", baseUrl: "https://api.moonshot.cn/v1", api: "openai-completions" }, "kimi-k3");
     expect(kimi.levels).toEqual(["low", "high", "max"]);
     // Gemini is reached through its OpenAI endpoint: the levels apply, the native request format does not.

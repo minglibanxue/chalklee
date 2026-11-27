@@ -52,8 +52,10 @@ export type ImportCredentials = {
   reasoningEffort?: NonNullable<ImportExecutionOptions["reasoningEffort"]> | "xhigh" | "max";
   /** A command-line tool on this computer runs the AI panel's conversations instead of a model service. */
   cli?: { provider: AiCliProviderId; command?: string };
-  /** A lower limit for replies that are short when they go right, so a runaway one ends sooner. */
+  /** Output token budget for this request (falls back to 16000 for conversion or unknown models). */
   maxOutputTokens?: number;
+  /** Model context window from the catalog, so conversation compaction matches the chosen model. */
+  contextWindow?: number;
 } & Omit<ImportExecutionOptions, "reasoningEffort">;
 export type ImportCallObserver = (call: ImportModelCall) => void;
 type ImportApi = AiApiStyle;
@@ -64,7 +66,7 @@ export function importModel(credentials: ImportCredentials): Model<ImportApi> {
   const base = {
     id: credentials.model, name: credentials.model, provider: "chalklee", baseUrl: credentials.baseUrl,
     reasoning: thinking ? thinking.reasoning : Boolean(credentials.reasoningEffort), ...(thinking?.levelMap ? { thinkingLevelMap: thinking.levelMap } : {}),
-    input: ["text", "image"] as ("text" | "image")[], contextWindow: 128000, maxTokens: 16000,
+    input: ["text", "image"] as ("text" | "image")[], contextWindow: credentials.contextWindow ?? 128000, maxTokens: credentials.maxOutputTokens ?? 16000,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   };
   if (api === "openai-completions") return {

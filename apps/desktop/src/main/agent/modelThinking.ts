@@ -48,11 +48,16 @@ function catalogsFor(provider: AiProviderId, baseUrl: string): CatalogId[] {
 /** Request settings that decide how a level is sent; the rest of the catalog's compat stays out of ChalkLee's requests. */
 const THINKING_COMPAT = ["thinkingFormat", "supportsReasoningEffort", "forceAdaptiveThinking", "supportsTemperature", "requiresReasoningContentOnAssistantMessages"] as const;
 
+/** Upper bound for ChalkLee AI single-reply output tokens when the catalog allows more, safe for gateways and budgets. */
+export const ASSISTANT_MAX_OUTPUT_TOKENS = 65536;
+
 export interface ModelThinking {
   /** Levels the panel offers besides 默认, from 不思考 up. */
   levels: AiThinkingLevel[];
   /** How pi-ai sends these levels to this model; absent when the catalog does not know it. */
   model?: { reasoning: boolean; levelMap?: ThinkingLevelMap; compat?: Record<string, unknown> };
+  /** Native context and output limits from pi-ai's catalog, when known. */
+  limits?: { maxTokens: number; contextWindow: number };
 }
 
 /** Models the catalog does not know get the common levels; the service decides whether it accepts them. */
@@ -95,7 +100,14 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
     // The catalog's format only fits when the service is reached the same way, e.g. not Gemini through its OpenAI endpoint.
     const sameApi = found.api === service.api;
     const compat = sameApi && found.compat ? Object.fromEntries(THINKING_COMPAT.flatMap(key => key in found.compat! ? [[key, (found.compat as Record<string, unknown>)[key]]] : [])) : undefined;
-    return { levels, model: { reasoning, ...(levelMap ? { levelMap } : {}), ...(compat && Object.keys(compat).length ? { compat } : {}) } };
+    const limits = Number.isFinite(found.maxTokens) && found.maxTokens > 0 && Number.isFinite(found.contextWindow) && found.contextWindow > 0
+      ? { maxTokens: found.maxTokens, contextWindow: found.contextWindow }
+      : undefined;
+    return {
+      levels,
+      model: { reasoning, ...(levelMap ? { levelMap } : {}), ...(compat && Object.keys(compat).length ? { compat } : {}) },
+      ...(limits ? { limits } : {})
+    };
   }
   return UNKNOWN;
 }
