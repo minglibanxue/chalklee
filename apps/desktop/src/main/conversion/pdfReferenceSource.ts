@@ -3,8 +3,7 @@ import type Token from "markdown-it/lib/token.mjs";
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalklee/format";
 import { markdownMath } from "../../shared/markdown/math";
 import { compactImportAnswers, expandWordAnswerSources } from "../../shared/conversion/answerText";
-import { wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
-import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
+import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks } from "../../shared/conversion/wordSource";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
@@ -234,25 +233,6 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
     unit.sourceRoles = Object.fromEntries(entries.filter(entry => refs.has(entry.ref)).map(entry => [entry.ref, entry.role]));
     unit.sourceQuestionNumbers = Object.fromEntries(entries.filter(entry => refs.has(entry.ref) && entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   }
-}
-
-/**
- * "1.36 的平方根是" opens question 1; read alone it is the decimal 1.36, and the question loses its number. A line
- * opening with "N." and more digits is question N when the paper's numbering says so: the question before it is N − 1,
- * or there is none and N is 1, and the next is N + 1. Its number is set apart from the stem, "1. 36 的平方根是".
- */
-function separateGluedQuestionNumbers(blocks: ChalkLeeBlockNode[]): ChalkLeeBlockNode[] {
-  const texts = blocks.map(wordSourceText);
-  const numbers = texts.map(text => importQuestionAnchors(text).find(match => match.index === 0)?.[1]);
-  return blocks.map((block, index) => {
-    const glued = block.type === "paragraph" && !numbers[index] ? texts[index].match(/^\s*(\d{1,3})\.(?=\d)/) : null;
-    if (!glued || block.type !== "paragraph") return block;
-    const number = Number(glued[1]), before = numbers.slice(0, index).filter(Boolean).at(-1), after = numbers.slice(index + 1).find(Boolean);
-    if (!(before ? Number(before) === number - 1 : number === 1) || Number(after) !== number + 1) return block;
-    const [first, ...rest] = block.content ?? [];
-    if (first?.type !== "text" || !/^\s*\d{1,3}\.\d/.test(first.text)) return block;
-    return { ...block, content: [{ ...first, text: first.text.replace(/^(\s*\d{1,3}\.)/, "$1 ") }, ...rest] };
-  });
 }
 
 /** The image a paragraph holds and nothing else. */

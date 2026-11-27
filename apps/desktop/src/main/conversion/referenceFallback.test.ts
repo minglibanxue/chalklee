@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChalkLeeBlockNode } from "@chalklee/format";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
-import { wordSourceEntries } from "../../shared/conversion/wordSource";
+import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
@@ -186,6 +186,11 @@ describe("organizing what the agent left", () => {
     expect(referenceFollowUp(input, [], [], [])?.rerun).toBeUndefined();
   });
 
+  it("reads a question number glued to the stem's first number in any source, by the paper's numbering", () => {
+    const blocks = separateGluedQuestionNumbers(paragraphs(["一、选择题", "1.36 的平方根是（ ）", "A. 6", "2.计算：", "2.5×4 的值是", "3.求值。"]));
+    expect(blocks.map(wordSourceText)).toEqual(["一、选择题", "1. 36 的平方根是（ ）", "A. 6", "2.计算：", "2.5×4 的值是", "3.求值。"]);
+    expect(wordSourceEntries(blocks).map(entry => entry.questionNumber)).toEqual([undefined, "1", "1", "2", "2", "3"]);
+  });
   it("keeps a proof the student completes in the question, and a worked proof in its analysis", () => {
     const roles = (texts: string[]) => wordSourceEntries(paragraphs(texts)).map(entry => [entry.role, entry.questionNumber]);
     expect(roles(["24. 如图，求证：∠AGF=∠D。在下列括号内填写推理过程或依据：", "证明：∵AB∥CD（已知）", "∴∠B=∠C（__________）", "∵∠AGH+________=180°（邻补角互补）", "25. 计算。"]))
