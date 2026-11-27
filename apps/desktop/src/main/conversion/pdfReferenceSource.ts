@@ -4,6 +4,7 @@ import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalk
 import { markdownMath } from "../../shared/markdown/math";
 import { compactImportAnswers, expandWordAnswerSources } from "../../shared/conversion/answerText";
 import { wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
+import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks } from "../../shared/conversion/wordSource";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
@@ -191,7 +192,7 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
   // Answers continued on the next page inherit their role from the whole source.
   const owners = units.flatMap(unit => unit.blocks.map(block => ({ prefix: block.attrs.id, unitId: unit.id })));
   const answerStarts = new Set(units.flatMap(unit => unit.answerStartRef ? [unit.answerStartRef] : []));
-  const printed = units.flatMap(unit => unit.blocks.flatMap((block): ChalkLeeBlockNode[] => {
+  let printed = units.flatMap(unit => unit.blocks.flatMap((block): ChalkLeeBlockNode[] => {
     let sequence = 0;
     if (block.type !== "paragraph") return [block];
     const normalized = { ...block, content: mergeAdjacentBlanks(normalizeNumberedBlanks(block.content ?? [], () => `${block.attrs.id}_blank_${++sequence}`, true), true) };
@@ -205,6 +206,7 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
         { ...normalized, attrs: { ...normalized.attrs, id: `${block.attrs.id}_figure` }, content: normalized.content.slice(firstImage) }];
     return [normalized];
   }));
+  printed = separateGluedQuestionNumbers(printed);
   // Roles come from the lines as printed, as for Word. The label split off
   // "【答案】6．A　7．D" answers those questions; it is not the title of an
   // answer key that would claim every later question as an answer.
@@ -232,6 +234,25 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
     unit.sourceRoles = Object.fromEntries(entries.filter(entry => refs.has(entry.ref)).map(entry => [entry.ref, entry.role]));
     unit.sourceQuestionNumbers = Object.fromEntries(entries.filter(entry => refs.has(entry.ref) && entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   }
+}
+
+/**
+ * "1.36 的平方根是" opens question 1; read alone it is the decimal 1.36, and the question loses its number. A line
+ * opening with "N." and more digits is question N when the paper's numbering says so: the question before it is N − 1,
+ * or there is none and N is 1, and the next is N + 1. Its number is set apart from the stem, "1. 36 的平方根是".
+ */
+function separateGluedQuestionNumbers(blocks: ChalkLeeBlockNode[]): ChalkLeeBlockNode[] {
+  const texts = blocks.map(wordSourceText);
+  const numbers = texts.map(text => importQuestionAnchors(text).find(match => match.index === 0)?.[1]);
+  return blocks.map((block, index) => {
+    const glued = block.type === "paragraph" && !numbers[index] ? texts[index].match(/^\s*(\d{1,3})\.(?=\d)/) : null;
+    if (!glued || block.type !== "paragraph") return block;
+    const number = Number(glued[1]), before = numbers.slice(0, index).filter(Boolean).at(-1), after = numbers.slice(index + 1).find(Boolean);
+    if (!(before ? Number(before) === number - 1 : number === 1) || Number(after) !== number + 1) return block;
+    const [first, ...rest] = block.content ?? [];
+    if (first?.type !== "text" || !/^\s*\d{1,3}\.\d/.test(first.text)) return block;
+    return { ...block, content: [{ ...first, text: first.text.replace(/^(\s*\d{1,3}\.)/, "$1 ") }, ...rest] };
+  });
 }
 
 /** The image a paragraph holds and nothing else. */

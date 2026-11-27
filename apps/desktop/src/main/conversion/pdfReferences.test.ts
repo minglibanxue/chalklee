@@ -150,6 +150,13 @@ describe("PDF content references", () => {
     }
     expect(runImportAgent).toHaveBeenCalledTimes(1);
   });
+  it("reads a question number glued to the stem's first number by the paper's numbering, and leaves decimals alone", () => {
+    const page = { ...unit(1), ...pdfTranscriptReferences(unit(1), transcript(["一、选择题", "1.36 的平方根是（ ）.", "A. 6", "2.计算：", "2.5×4 的值是", "3.求值。"].join("\n\n"))) };
+    assignPdfSourceRoles([page]);
+    expect(page.blocks.map(block => [wordSourceText(block), page.sourceQuestionNumbers?.[block.attrs.id]])).toEqual([
+      ["一、选择题", undefined], ["1. 36 的平方根是（ ）.", "1"], ["A. 6", "1"], ["2.计算：", "2"], ["2.5×4 的值是", "2"], ["3.求值。", "3"]
+    ]);
+  });
   it("gives figures printed on the next page to the questions their captions name, each on its own", () => {
     const first = pdfTranscriptReferences(unit(1), transcript("5. 如图，求距离。\n\nA. 甲\n\n6. 如图，求角。\n\nA. 乙\n\n8. 如图，将大正方形剪掉两个小正方形"));
     // As transcribed by a model the captions are left out; as read by OCR each stays after its figure.
