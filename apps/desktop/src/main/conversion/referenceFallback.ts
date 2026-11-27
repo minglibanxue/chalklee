@@ -266,8 +266,8 @@ export function recognitionDoubtConcerns(input: PreparedImport): string[] {
     ...(unit.textDoubts ?? []).flatMap(doubt => {
       const entry = at(doubt.ref);
       if (!entry) return [];
-      const printed = doubt.issue.replace(/_{3,}|＿{2,}/g, "____").trim();
-      return [`${RECOGNITION_DOUBT}${entry.ref} “${printed.length > 24 ? `${printed.slice(0, 24)}…` : printed}”的填空横线可能漏掉了，或被填上了内容，请核对`];
+      const printed = doubt.issue.replace(/_{3,}|＿{2,}/g, "____").trim(), quoted = `“${printed.length > 24 ? `${printed.slice(0, 24)}…` : printed}”`;
+      return [`${RECOGNITION_DOUBT}${entry.ref} ${doubt.missing ? `原稿这附近的${quoted}可能没有识别出来，请核对` : `${quoted}的填空横线可能漏掉了，或被填上了内容，请核对`}`];
     })
   ]);
 }

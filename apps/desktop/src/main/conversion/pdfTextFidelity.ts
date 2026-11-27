@@ -105,16 +105,49 @@ const blankCount = (text: string) => (text.replace(/\\_/g, "_").match(/_{3,}|＿
  * Of the candidates, the one that holds the printed characters of `text`: most of its pairs of neighboring characters
  * are there, and among equals the closest in length. -1 when none holds enough of them to tell.
  */
-export function closestPrintedLine(text: string, candidates: string[]): number {
+export function closestPrintedLine(text: string, candidates: string[], least = .7): number {
   const chars = printedCharacters(text);
   if (chars.length < 3) return -1;
   const pairs = Array.from({ length: chars.length - 1 }, (_, index) => chars.slice(index, index + 2));
-  let best = -1, bestShare = .7, bestGap = Infinity;
+  let best = -1, bestShare = least, bestGap = Infinity;
   candidates.forEach((candidate, index) => {
     const other = printedCharacters(candidate), share = pairs.filter(pair => other.includes(pair)).length / pairs.length, gap = Math.abs(other.length - chars.length);
     if (share > bestShare || share === bestShare && best >= 0 && gap < bestGap) { best = index; bestShare = share; bestGap = gap; }
   });
   return best;
+}
+
+/**
+ * Lines of prose the text layer prints on this page and the reading left out, a title over the paper or a sentence
+ * between two others. Only a line printed once is judged: a running header or a watermark repeats over the pages
+ * (`elsewhere` holds the other pages' lines). Margins, lines inside figures, captions naming a question, lines of
+ * formulas and a distributor's advert are not, nor any line of a text layer the reading mostly does not match, as a
+ * layer whose characters do not decode.
+ */
+export function pdfMissingPrintedLines(unit: ImportUnit, transcript: ImportTranscript, elsewhere: string[]): string[] {
+  const lines = unit.pdfText?.lines ?? [];
+  if (!lines.length) return [];
+  const figureBoxes = transcript.figures.flatMap(figure => {
+    const box = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+    return box ? [box] : [];
+  });
+  const omitted = new Set((unit.pdfText?.omittedMargins ?? []).map(text => text.replace(/\s+/g, "")));
+  // The text layer's own formula strips are glyphs scattered over several baselines, not a line of prose.
+  const strips = new Set((unit.pdfText?.regions ?? []).map(region => region.ref));
+  // A footer or header repeats with its page number changed ("第1页（共 6 页）", "第2页（共 6 页）").
+  const numberless = (text: string) => text.replace(/\d+/g, "#"), others = elsewhere.map(numberless);
+  const readings = transcript.markdown.split("\n").filter(line => line.trim());
+  const prose = lines.flatMap(line => {
+    const text = stripDistributorPromo(line.text).trim(), [x, y, w, h] = line.box, cx = x + w / 2, cy = y + h / 2;
+    if (strips.has(line.ref) || text.includes("\n") || (text.match(/\p{Script=Han}/gu)?.length ?? 0) < 4 || y < 40 || y + h > 960 || omitted.has(line.text.replace(/\s+/g, ""))
+      || /^[（(]?\s*第\s*\d{1,3}\s*题\s*图?\s*\d{0,2}\s*[）)]?$/.test(text.replace(/\s/g, ""))
+      || figureBoxes.some(([fx, fy, fw, fh]) => cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh)
+      || closestPrintedLine(numberless(text), others) >= 0) return [];
+    return [text];
+  });
+  // Present when half of it is there: a line read with a few characters wrong is not a line left out.
+  const missing = prose.filter(text => closestPrintedLine(text, readings, .5) < 0);
+  return missing.length * 2 > prose.length ? [] : missing.slice(0, 8);
 }
 
 /**

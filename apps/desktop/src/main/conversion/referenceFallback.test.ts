@@ -215,6 +215,10 @@ describe("organizing what the agent left", () => {
     expect(referenceFollowUp(proof, [], recognitionDoubtConcerns(proof), [])!.items?.map(({ question, reason }) => ({ question, reason }))).toEqual([
       { question: "24", reason: "“∴∠C=____（等式的基本事实）”的填空横线可能漏掉了，或被填上了内容，请核对" }
     ]);
+    proof.units[0].textDoubts = [{ ref: "source_2", issue: "由已知可得两直线平行", missing: true }];
+    expect(referenceFollowUp(proof, [], recognitionDoubtConcerns(proof), [])!.items?.map(({ question, reason }) => ({ question, reason }))).toEqual([
+      { question: "24", reason: "原稿这附近的“由已知可得两直线平行”可能没有识别出来，请核对" }
+    ]);
   });
 
   it("says what is wrong in the teacher's words and where the line is printed", () => {

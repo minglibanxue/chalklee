@@ -52,9 +52,9 @@ export interface ImportUnit {
   /** Figures still found wrong after the repairs they are allowed, kept as cropped for the teacher to check: the
    * figure's asset and what the last check found. */
   figureDoubts?: { assetId: string; issue: string }[];
-  /** Paragraphs read with fewer blanks than the text layer prints, kept as read for the teacher to check: the
-   * paragraph and its text-layer line. */
-  textDoubts?: { ref: string; issue: string }[];
+  /** Lines where the reading and the text layer still disagree, kept as read for the teacher to check: the paragraph
+   * and the text-layer line, read with fewer blanks than printed, or left out (`missing`, at the paragraph after it). */
+  textDoubts?: { ref: string; issue: string; missing?: true }[];
   blocks: ChalkLeeBlockNode[];
   images: ImportImage[];
 }

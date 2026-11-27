@@ -8,7 +8,7 @@ import { conversionFailureText, conversionServiceProblem, isTransientImportFailu
 import { importAppearance } from "../../shared/conversion/importDocument";
 import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { checkPdfNativeText } from "./pdfNativeText";
-import { checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines } from "./pdfTextFidelity";
+import { checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines, pdfMissingPrintedLines } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
 import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, repairPdfTranscriptFigures, settledFigureKey } from "./pdfFigureFidelity";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
@@ -23,7 +23,7 @@ import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import { ocrPageTranscript } from "./ocrTranscript";
 import { restoreScannedWritingLines } from "./pdfWritingLines";
 import { omitVerifiedPdfWatermarks } from "./pdfWatermarks";
-import { stripDistributorPromoBlocks } from "../../shared/conversion/promo";
+import { stripDistributorPromo, stripDistributorPromoBlocks } from "../../shared/conversion/promo";
 import { removeSupersededCacheFiles } from "./cacheStorage";
 
 const VERSION = "pdf-references-56";
@@ -100,9 +100,11 @@ export async function preparePdfReferences(options: {
   const printedOnce = (original: ImportUnit): { printedOnce?: (text: string) => boolean } => {
     const here = original.pdfText?.lines.map(line => line.text) ?? [];
     if (!here.length) return {};
-    const elsewhere = input.units.filter(unit => unit.id !== original.id).flatMap(unit => unit.pdfText?.lines.map(line => line.text) ?? []);
-    return { printedOnce: text => closestPrintedLine(text, here) >= 0 && closestPrintedLine(text, elsewhere) < 0 };
+    const others = elsewhere(original);
+    return { printedOnce: text => closestPrintedLine(text, here) >= 0 && closestPrintedLine(text, others) < 0 };
   };
+  /** The text layer's lines of the other pages. */
+  const elsewhere = (original: ImportUnit) => input.units.filter(unit => unit.id !== original.id).flatMap(unit => unit.pdfText?.lines.map(line => line.text) ?? []);
   const prepare = async (original: ImportUnit, index: number) => {
     signal.throwIfAborted();
     let pageCalls = 0, pageFigures = 0;
@@ -122,7 +124,7 @@ export async function preparePdfReferences(options: {
         || !Array.isArray(value.warnings) || value.warnings.some((item: unknown) => typeof item !== "string")
         || !["native-text", "visual"].includes(value.recognition) || typeof value.recognitionReason !== "string"
         || value.figureDoubts !== undefined && (!Array.isArray(value.figureDoubts) || value.figureDoubts.some((doubt: any) => typeof doubt?.assetId !== "string" || typeof doubt.issue !== "string"))
-        || value.textDoubts !== undefined && (!Array.isArray(value.textDoubts) || value.textDoubts.some((doubt: any) => typeof doubt?.ref !== "string" || typeof doubt.issue !== "string"))
+        || value.textDoubts !== undefined && (!Array.isArray(value.textDoubts) || value.textDoubts.some((doubt: any) => typeof doubt?.ref !== "string" || typeof doubt.issue !== "string" || doubt.missing !== undefined && doubt.missing !== true))
         || value.images.some((image: any) => typeof image.id !== "string" || !/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image.dataUrl))) throw new SyntaxError("原稿识别缓存不完整。");
       if (chalkLeeSchemaErrors({ schemaVersion: CHALKLEE_SCHEMA_VERSION, id: "source", metadata: { title: "source", createdAt: now, updatedAt: now },
         appearance: importAppearance(), content: { type: "doc", content: value.blocks } }).length) throw new SyntaxError("原稿识别缓存格式无效。");
@@ -146,8 +148,8 @@ export async function preparePdfReferences(options: {
       const emit = (message: string) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message });
       // Figure checks that used up the page's rounds without naming a figure: another reading crops the same drawings.
       let figureRepairExhausted = false;
-      // Blanks the reading has fewer of than the text layer are asked to be put right once, against the page.
-      let blanksAsked = false;
+      // Where the reading and the text layer disagree, the page is read once more against it.
+      let textLayerAsked = false;
       // A page whose recognition does not pass its checks is recognized once more from the start: a second reading
       // usually passes, while keeping the page as an image would cost the whole paper a continued conversion.
       for (let round = 1; !saved; round++) try {
@@ -180,13 +182,16 @@ export async function preparePdfReferences(options: {
             const tabled = await checkPdfTranscriptTables(credentials, recognized, figureSource, signal, observe);
             const numbered = await checkPdfTranscriptNumbers(credentials, tabled, original, signal, observe);
             const text = await checkPdfTranscriptText(credentials, numbered, original, signal, observe, boxes => renderPdfTextDetails(input, original, boxes, signal));
-            // A reading can leave a blank out or write the answer into it, which the check by eye on a page of formulas
-            // may pass. The text layer prints each blank: the page is read once more against it; still short, the
-            // lines stay as read and are pointed out to the teacher.
-            const blanks = pdfMissingBlankLines(original, text);
-            if (blanks.length && !blanksAsked) {
-              blanksAsked = true;
-              throw new Error(`识别结果少了原稿文字层中的填空横线（漏掉了，或把答案填进了空里），须对照原图逐处保留横线，不在空里填任何内容：${blanks.map(line => `“${line}”`).join("；")}`);
+            // The text layer prints the page's words exactly, and a reading checked by eye on a page of formulas can
+            // still leave a blank out, write the answer into it, or skip a line such as a title. Where the two
+            // disagree the page is read once more, with those lines named; what still disagrees stays as read and is
+            // pointed out to the teacher.
+            const blanks = pdfMissingBlankLines(original, text), missing = pdfMissingPrintedLines(original, text, elsewhere(original));
+            if ((blanks.length || missing.length) && !textLayerAsked) {
+              textLayerAsked = true;
+              throw new Error(["识别结果与原稿文字层对不上，须对照原图逐行核对后完整输出",
+                ...blanks.length ? [`少了填空横线（漏掉了，或把答案填进了空里），须逐处保留横线，不在空里填任何内容：${blanks.map(line => `“${line}”`).join("；")}`] : [],
+                ...missing.length ? [`漏掉了这些行，须按原图补回原位：${missing.map(line => `“${line}”`).join("；")}`] : []].join("。"));
             }
             let transcript = await checkPdfTranscriptFigures(credentials, text, figureSource, signal, observe);
             transcript = groupAdjacentPdfFigures(transcript, figureSource);
@@ -270,13 +275,21 @@ export async function preparePdfReferences(options: {
             lockTranscript(transcript); // Validate formula syntax before making it an immutable reference.
             const kept = [...doubts].filter(([id]) => transcript.figures.some(figure => figure.id === id));
             const unit = pdfTranscriptReferences(figureSource, transcript), texts = unit.blocks.map(wordSourceText);
-            // Each blank still short, at the paragraph read for its line.
+            // Each blank still short, at the paragraph read for its line; a line still left out, at the paragraph read
+            // for the next line printed after it (or the one before, at the page's end).
             const blankDoubts = blanks.flatMap(line => { const at = closestPrintedLine(line, texts); return at >= 0 ? [{ ref: unit.blocks[at].attrs.id, issue: line.slice(0, 200) }] : []; });
+            const printed = (original.pdfText?.lines ?? []).map(line => line.text);
+            const missingDoubts = missing.flatMap(line => {
+              const at = printed.findIndex(text => text.trim() === line || stripDistributorPromo(text).trim() === line);
+              const near = [...printed.slice(at + 1), ...printed.slice(0, Math.max(0, at)).reverse()].map(text => closestPrintedLine(text, texts)).find(index => index >= 0);
+              return near !== undefined ? [{ ref: unit.blocks[near].attrs.id, issue: line.slice(0, 200), missing: true as const }] : [];
+            });
             return { unit,
               warnings: [...transcript.warnings, ...transcript.uncertainties.map(item => `${original.label}：${item.reason}`),
                 ...kept.length ? [`${original.label}有 ${kept.length} 张题图没有通过核对，已保留当前裁图`] : [],
-                ...blanks.length ? [`${original.label}有 ${blanks.length} 行的填空横线与原稿文字层对不上，已保留识别结果`] : []],
-              figureDoubts: kept.map(([id, issue]) => ({ assetId: `${figureSource.id}_${id}`, issue: issue.slice(0, 1000) })), textDoubts: blankDoubts };
+                ...blanks.length ? [`${original.label}有 ${blanks.length} 行的填空横线与原稿文字层对不上，已保留识别结果`] : [],
+                ...missing.length ? [`${original.label}有 ${missing.length} 行原稿文字没有识别出来：${missing.map(line => `“${line.slice(0, 30)}”`).join("、")}`] : []],
+              figureDoubts: kept.map(([id, issue]) => ({ assetId: `${figureSource.id}_${id}`, issue: issue.slice(0, 1000) })), textDoubts: [...blankDoubts, ...missingDoubts] };
           };
           let recognized: Awaited<ReturnType<typeof references>> | undefined;
           let repair: { error: string; previous: string } | undefined;

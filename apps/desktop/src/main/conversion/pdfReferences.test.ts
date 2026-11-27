@@ -393,6 +393,17 @@ describe("PDF content references", () => {
       expect((await prepare([page], true))!.input.units[0].textDoubts).toEqual(result.input.units[0].textDoubts);
     });
   });
+  it("reads a page once more for a line it left out, then points the teacher to the paragraph after it", async () => {
+    const title = "哈尔滨市第六十九中学校2025--2026学年度（下）学期";
+    const page: ImportUnit = { ...unit(1), pdfText: { candidate: false, reason: "公式较多", blocks: [], omittedMargins: [], lines: [
+      { ref: "l1", text: title, box: [80, 80, 700, 20] }, { ref: "l2", text: "七年级期中测试数学学科试题", box: [300, 120, 400, 20] }, { ref: "l3", text: "1. 36 的平方根是（ ）", box: [80, 300, 400, 20] }] } };
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（ ）")));
+    const result = (await prepare([page]))!;
+    expect(runImportAgent).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(vi.mocked(runImportAgent).mock.calls[1][1]).repair.error).toContain(`漏掉了这些行，须按原图补回原位：“${title}”`);
+    expect(result.input.units[0].textDoubts).toEqual([{ ref: "page_1_source_1", issue: title, missing: true }]);
+    expect(result.input.warnings.join(" ")).toContain("第1页有 1 行原稿文字没有识别出来");
+  });
   describe("a page that has used its model calls", () => {
     const source = { ...transcript("5. 如图 [[figure_1]]"), figures: [{ id: "figure_1", crop: [100, 100, 200, 200] as [number, number, number, number], alt: "第5题图", questionNumber: "5" }] };
     // Each check stands for that many model calls; one figure allows the page 30 + 10.

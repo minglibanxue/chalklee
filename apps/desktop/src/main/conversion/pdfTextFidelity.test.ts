@@ -6,7 +6,7 @@ vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 vi.mock("./pdfUnderlineCrops", () => ({ pdfUnderlineBoxes: vi.fn(() => []), pdfTextUnderlineBoxes: vi.fn(() => []) }));
 import { pdfTextUnderlineBoxes, pdfUnderlineBoxes } from "./pdfUnderlineCrops";
 import { runImportAgent } from "./model";
-import { applyPdfTextChecks, applyScannedTextEdits, checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines, pdfMissingTextLines, pdfTextConflicts } from "./pdfTextFidelity";
+import { applyPdfTextChecks, applyScannedTextEdits, checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines, pdfMissingPrintedLines, pdfMissingTextLines, pdfTextConflicts } from "./pdfTextFidelity";
 const unit = (text: string): ImportUnit => ({ id: "page_1", page: 1, label: "第1页", blocks: [], images: [{ id: "page_1", dataUrl: "source", widthPt: 600, heightPt: 800 }],
   pdfText: { candidate: true, reason: "", blocks: [], omittedMargins: [], lines: [{ ref: "line_1", text, box: [80, 200, 800, 20] }] } });
 const transcript = (markdown: string): ImportTranscript => ({ markdown, figures: [], uncertainties: [], warnings: [] });
@@ -255,5 +255,22 @@ describe("blanks of the text layer", () => {
     const margin = page(["姓名：__________ 班级：__________"]);
     margin.pdfText!.lines[0].box = [80, 20, 400, 15];
     expect(pdfMissingBlankLines(margin, reading("七年级期中测试"))).toEqual([]);
+  });
+});
+
+describe("lines of the text layer the reading left out", () => {
+  const layer = (lines: [string, number][]): ImportUnit => ({ ...unit(""), pdfText: { candidate: false, reason: "", blocks: [], omittedMargins: [],
+    lines: lines.map(([text, y], index) => ({ ref: `line_${index + 1}`, text, box: [80, y, 600, 20] as [number, number, number, number] })) } });
+  const reading = (markdown: string): ImportTranscript => ({ markdown, figures: [], uncertainties: [], warnings: [] });
+  const page = layer([["七年级数学期中试卷", 50], ["哈尔滨市第六十九中学校2025--2026学年度（下）学期", 80], ["七年级期中测试数学学科试题", 120],
+    ["1. 36 的平方根是（ ）", 300], ["第5题图", 400], ["3𝑥 − 2𝑦 = 7", 500], ["2. 在平面直角坐标系中，点位于第几象限", 600]]);
+  it("finds a single line printed once that the reading left out", () => {
+    const read = "## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（ ）\n\n2. 在平面直角坐标系中，点位于第几象限";
+    // The header repeats on the other pages; the caption and the formula line are not judged.
+    expect(pdfMissingPrintedLines(page, reading(read), ["七年级数学期中试卷", "3. 计算"])).toEqual(["哈尔滨市第六十九中学校2025--2026学年度（下）学期"]);
+    expect(pdfMissingPrintedLines(page, reading(`## 哈尔滨市第六十九中学校2025-2026学年度(下)学期\n\n${read}`), ["七年级数学期中试卷"])).toEqual([]);
+  });
+  it("judges nothing when the reading matches little of the text layer", () => {
+    expect(pdfMissingPrintedLines(page, reading("ⅠⅡⅢ"), [])).toEqual([]);
   });
 });
