@@ -271,7 +271,7 @@ export async function preparePdfReferences(options: {
           if (recognizer && !ocrUnavailable) {
             let reading = "";
             try {
-              const transcript = ocrPageTranscript(await recognizer.recognize(page.dataUrl.slice(page.dataUrl.indexOf(",") + 1), `${original.id}.png`, signal));
+              const transcript = ocrPageTranscript(await recognizer.recognize(page.dataUrl.slice(page.dataUrl.indexOf(",") + 1), `${original.id}.png`, signal), { firstPage: original.page === 1 });
               reading = formatTranscript(transcript);
               recognized = await references(transcript);
               recognizedByOcr = true;

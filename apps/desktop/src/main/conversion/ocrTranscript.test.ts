@@ -92,6 +92,17 @@ describe("OCR page transcript", () => {
     expect(result.markdown).toBe("6. 如图，求线段的长。\n\n[[figure_1]]\n\n7. 计算面积。\n\n图1");
     expect(result.figures[0]).toMatchObject({ questionNumber: "6", alt: "第6题图" });
   });
+  it("keeps the title OCR takes for a header on the first page, without the badge's words or a page number", () => {
+    const layouts = [
+      layout("header", [49, 60, 81, 55], "哈尔滨市第六十九中学校"),
+      layout("header", [160, 80, 675, 25], "哈尔滨市第六十九中学校2025--2026学年度（下）学期"),
+      layout("header", [800, 30, 100, 15], "第1页 共6页"),
+      layout("doc_title", [317, 119, 361, 23], "七年级期中测试数学学科试题"),
+      layout("text", [76, 271, 227, 17], "1. 36 的平方根是（）.")
+    ];
+    expect(ocrPageTranscript(page(layouts), { firstPage: true }).markdown).toBe("## 哈尔滨市第六十九中学校2025--2026学年度（下）学期\n\n## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（）.");
+    expect(ocrPageTranscript(page(layouts)).markdown).toBe("## 七年级期中测试数学学科试题\n\n1. 36 的平方根是（）.");
+  });
   it("reads the steps of a proof to complete as lines of text with formulas and blanks, not as display formulas", () => {
     const result = ocrPageTranscript(page([
       layout("text", [78, 265, 246, 22], "证明：∵ $AB // CD$ (已知)"),

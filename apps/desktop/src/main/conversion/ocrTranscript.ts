@@ -27,7 +27,7 @@ const sameLine = (left: Piece, right: Piece) => !STANDALONE.has(left.layout.type
 const distance = (a: OcrBox, b: OcrBox) => Math.hypot(a[0] + a[2] / 2 - (b[0] + b[2] / 2), a[1] + a[3] / 2 - (b[1] + b[3] / 2));
 
 /** Turns one recognized page into the same transcript a model returns, so text-layer checks and source refs stay shared. */
-export function ocrPageTranscript(page: OcrReference): ImportTranscript {
+export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boolean } = {}): ImportTranscript {
   const tables = new Map(page.tables.map(table => table as { id?: string; markdown?: string }).filter(table => table.id && table.markdown).map(table => [table.id!, table.markdown!]));
   const figures: (TranscriptFigure & { crop: OcrBox })[] = [];
   const pieces: Piece[] = [];
@@ -46,8 +46,18 @@ export function ocrPageTranscript(page: OcrReference): ImportTranscript {
     const holders = figureLayouts.filter(big => !repeated.has(big) && within(small, big) && (area(big.box) > area(small.box) || figureLayouts.indexOf(big) < figureLayouts.indexOf(small)));
     if (holders.length === 1 && (figureLayouts.filter(other => within(other, holders[0])).length === 1 || !lettered(holders[0]))) repeated.add(small);
   }
-  for (const layout of page.layouts) {
-    if (PAGE_FURNITURE.has(layout.type) || repeated.has(layout)) continue;
+  // What OCR takes for a running header at the top of the first page is the paper's own title, printed once: the
+  // school and term over the examination's name. A page number, or the school's name around its badge, already in
+  // that title, stays out.
+  const headers = page.layouts.filter(layout => layout.type === "header").map(layout => stripDistributorPromo(layout.text ?? "").trim());
+  const paperTitle = (layout: OcrLayout) => {
+    const text = stripDistributorPromo(layout.text ?? "").trim();
+    return !!options.firstPage && layout.type === "header" && text.length >= 4 && !/第\s*\d+\s*页|^\d+\s*[/／]\s*\d+$|^page\s*\d+/i.test(text)
+      && !headers.some(other => other !== text && other.includes(text));
+  };
+  for (const read of page.layouts) {
+    const layout = paperTitle(read) ? { ...read, type: "doc_title" } : read;
+    if (PAGE_FURNITURE.has(layout.type) || repeated.has(read)) continue;
     const text = stripDistributorPromo(layout.text ?? "").trim();
     if (FIGURES.has(layout.type)) {
       const figure = { id: `figure_${figures.length + 1}`, crop: layout.box, alt: "" };
