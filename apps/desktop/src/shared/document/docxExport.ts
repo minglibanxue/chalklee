@@ -74,7 +74,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "superscript": case "subscript": return `<w:vertAlign w:val="${mark.type}"/>`;
         case "textStyle": {
           const { fontFamily, fontSizePt, color: foreground, backgroundColor, fontWeight } = mark.attrs;
-          return (fontFamily ? `<w:rFonts w:ascii="${xml(fontFamily)}" w:hAnsi="${xml(fontFamily)}" w:eastAsia="${xml(fontFamily)}"/>` : "")
+          return (fontFamily ? docxInlineRunFonts(fontFamily) : "")
             // "Not bold" turns off the bold a heading's style gives it; Word expects it after the fonts.
             + (fontWeight === "normal" ? '<w:b w:val="0"/><w:bCs w:val="0"/>' : "")
             + (fontSizePt ? `<w:sz w:val="${Math.round(fontSizePt * 2)}"/><w:szCs w:val="${Math.round(fontSizePt * 2)}"/>` : "")
@@ -304,7 +304,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const cover = document.appearance.cover;
   const coverSection = cover ? await (async () => {
     const look = chalkLeeCoverLook(cover.style);
-    const fonts = look.fontFamilies?.[0] ? `<w:rFonts w:ascii="${xml(look.fontFamilies[0])}" w:hAnsi="${xml(look.fontFamilies[0])}" w:eastAsia="${xml(look.fontFamilies[0])}"/>` : "";
+    const coverFonts = look.fontFamilies?.length ? docxRunFonts(look.fontFamilies) : null;
+    const fonts = coverFonts ? `<w:rFonts w:ascii="${xml(coverFonts.ascii)}" w:hAnsi="${xml(coverFonts.ascii)}" w:eastAsia="${xml(coverFonts.eastAsia)}"/>` : "";
     const text = (value: string, sizePt: number, ink: string, bold = false, ownFonts = "") =>
       `<w:r><w:rPr>${ownFonts}${bold ? "<w:b/>" : ""}<w:sz w:val="${Math.round(sizePt * 2)}"/><w:color w:val="${color(ink, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
     const width = pageWidth - page.marginsPt.left - page.marginsPt.right;
@@ -394,20 +395,54 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
 }
 
 const DOCX_EAST_ASIA_NAMES: Record<string, string> = {
-  "Songti SC": "宋体", SimSun: "宋体", "Noto Serif SC": "宋体", "Noto Serif CJK SC": "宋体",
+  "Songti SC": "宋体", SimSun: "宋体", STSong: "宋体", "Noto Serif SC": "宋体", "Noto Serif CJK SC": "宋体",
   "Kaiti SC": "楷体", KaiTi: "楷体", STKaiti: "楷体",
   STFangsong: "仿宋", FangSong: "仿宋",
-  "Heiti SC": "黑体", SimHei: "黑体", "Noto Sans CJK SC": "黑体",
-  "Microsoft YaHei": "微软雅黑", "PingFang SC": "微软雅黑"
+  "Heiti SC": "黑体", SimHei: "黑体", STHeiti: "黑体", STXihei: "黑体", "Noto Sans CJK SC": "黑体",
+  "Microsoft YaHei": "微软雅黑", "PingFang SC": "微软雅黑",
+  DengXian: "等线",
+  FangSong_GB2312: "仿宋_GB2312",
+  KaiTi_GB2312: "楷体_GB2312",
+  "FZXiaoBiaoSong-B05S": "方正小标宋简体",
+  "Microsoft JhengHei": "微软正黑体",
+  PMingLiU: "新细明体"
 };
-const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"]);
+const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "-apple-system", "blinkmacsystemfont"]);
+const LATIN_ONLY_FONTS = new Set([
+  "times new roman", "liberation serif", "katex_main", "computer modern",
+  "arial", "liberation sans", "calibri", "carlito", "georgia", "verdana",
+  "tahoma", "cambria", "caladea", "garamond", "trebuchet ms", "segoe ui",
+  "courier new", "liberation mono", "impact", "helvetica", "helvetica neue"
+]);
+
+function normalizeDocxFontFamilies(fontFamilies: readonly string[] | undefined): string[] {
+  return (fontFamilies ?? [])
+    .map(name => name.trim().replace(/^(['"])(.*)\1$/, "$2").trim())
+    .filter(name => name && !GENERIC_FONTS.has(name.toLowerCase()))
+    // KaTeX_Main (Computer Modern) is bundled with ChalkLee; fall back to Times New Roman in Word.
+    .map(name => /^katex_main$/i.test(name) ? "Times New Roman" : name);
+}
 
 /** Splits a CSS fallback list into Word's Latin and East Asian body faces. */
 function docxRunFonts(fontFamilies: readonly string[] | undefined): { ascii: string; eastAsia: string } {
-  const concrete = (fontFamilies ?? []).map(name => name.trim()).filter(name => name && !GENERIC_FONTS.has(name.toLowerCase()));
+  const concrete = normalizeDocxFontFamilies(fontFamilies);
   const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
-  const ascii = concrete[0] ?? eastAsia ?? "宋体";
+  const latin = concrete.find(name => !(name in DOCX_EAST_ASIA_NAMES) && !/[\u4e00-\u9fff]/.test(name));
+  const ascii = latin ?? eastAsia ?? "宋体";
   return { ascii, eastAsia: eastAsia ?? ascii };
+}
+
+/** Splits an inline CSS font-family value into valid Word rFonts attributes. */
+function docxInlineRunFonts(fontFamily: string): string {
+  const concrete = normalizeDocxFontFamilies(fontFamily.split(","));
+  if (!concrete.length) return "";
+  const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
+  const latin = concrete.find(name => !(name in DOCX_EAST_ASIA_NAMES) && !/[\u4e00-\u9fff]/.test(name));
+  if (latin && eastAsia) return `<w:rFonts w:ascii="${xml(latin)}" w:hAnsi="${xml(latin)}" w:eastAsia="${xml(eastAsia)}"/>`;
+  if (eastAsia) return `<w:rFonts w:ascii="${xml(eastAsia)}" w:hAnsi="${xml(eastAsia)}" w:eastAsia="${xml(eastAsia)}"/>`;
+  // Known Latin-only faces omit w:eastAsia so Chinese characters in the same run keep the document's Chinese face.
+  if (LATIN_ONLY_FONTS.has(latin!.toLowerCase())) return `<w:rFonts w:ascii="${xml(latin!)}" w:hAnsi="${xml(latin!)}"/>`;
+  return `<w:rFonts w:ascii="${xml(latin!)}" w:hAnsi="${xml(latin!)}" w:eastAsia="${xml(latin!)}"/>`;
 }
 
 /** Word's own contents styles, one per level, with the leader to the page number at the right edge. */

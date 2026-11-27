@@ -47,53 +47,216 @@ export const CHALKLEE_FONT_SIZE_PRESETS = [
 export interface ChalkLeeFontFamilyPreset {
   label: string;
   value: string;
+  /** Chinese presets preserve the document's leading Latin face when applied to a selection. */
+  script?: "chinese" | "latin";
+  /** Optional section heading shown above the first option in this group. */
+  group?: string;
 }
 
 /**
- * Document font presets use CSS fallback chains for platform-specific family names.
+ * Core cross-platform document font presets (plus bundled Computer Modern).
+ * Additional fonts installed on the user's computer are appended dynamically.
  */
 export const CHALKLEE_FONT_FAMILY_PRESETS: readonly ChalkLeeFontFamilyPreset[] = [
-  { label: "等线", value: "DengXian, sans-serif" },
-  { label: "宋体", value: "Songti SC, SimSun, Noto Serif CJK SC, serif" },
-  { label: "黑体", value: "Heiti SC, SimHei, Noto Sans CJK SC, sans-serif" },
-  { label: "微软雅黑", value: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" },
-  { label: "楷体", value: "Kaiti SC, KaiTi, STKaiti, serif" },
-  { label: "仿宋", value: "STFangsong, FangSong, serif" },
-  { label: "仿宋_GB2312", value: "FangSong_GB2312, FangSong, STFangsong, serif" },
-  { label: "楷体_GB2312", value: "KaiTi_GB2312, KaiTi, Kaiti SC, serif" },
-  { label: "方正小标宋简体", value: "FZXiaoBiaoSong-B05S, 方正小标宋简体, Songti SC, serif" },
-  { label: "Calibri", value: "Calibri, Carlito, sans-serif" },
-  { label: "Arial", value: "Arial, Liberation Sans, sans-serif" },
-  { label: "Times New Roman", value: "Times New Roman, Liberation Serif, serif" },
-  { label: "Georgia", value: "Georgia, serif" },
-  { label: "Verdana", value: "Verdana, sans-serif" },
-  { label: "Tahoma", value: "Tahoma, sans-serif" },
-  { label: "Cambria", value: "Cambria, Caladea, serif" },
-  { label: "Garamond", value: "Garamond, serif" },
-  { label: "Trebuchet MS", value: "Trebuchet MS, sans-serif" },
-  { label: "Segoe UI", value: "Segoe UI, sans-serif" },
-  { label: "Courier New", value: "Courier New, Liberation Mono, monospace" },
-  { label: "Impact", value: "Impact, sans-serif" },
-  { label: "Yu Gothic", value: "Yu Gothic, sans-serif" },
-  { label: "Yu Mincho", value: "Yu Mincho, serif" },
-  { label: "Meiryo", value: "Meiryo, sans-serif" },
-  { label: "MS Gothic", value: "MS Gothic, monospace" },
-  { label: "MS Mincho", value: "MS Mincho, serif" },
-  { label: "Malgun Gothic", value: "Malgun Gothic, sans-serif" },
-  { label: "Batang", value: "Batang, serif" },
-  { label: "Gulim", value: "Gulim, sans-serif" },
-  { label: "Dotum", value: "Dotum, sans-serif" },
-  { label: "Microsoft JhengHei", value: "Microsoft JhengHei, sans-serif" },
-  { label: "PMingLiU", value: "PMingLiU, serif" }
+  { label: "宋体", value: "Songti SC, SimSun, Noto Serif CJK SC, serif", script: "chinese" },
+  { label: "黑体", value: "Heiti SC, SimHei, Noto Sans CJK SC, sans-serif", script: "chinese" },
+  { label: "楷体", value: "Kaiti SC, KaiTi, STKaiti, serif", script: "chinese" },
+  { label: "仿宋", value: "STFangsong, FangSong, serif", script: "chinese" },
+  { label: "微软雅黑", value: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif", script: "chinese" },
+  { label: "Times New Roman", value: "Times New Roman, Liberation Serif, serif", script: "latin" },
+  { label: "Computer Modern", value: "KaTeX_Main, serif", script: "latin" },
+  { label: "Arial", value: "Arial, Liberation Sans, sans-serif", script: "latin" },
+  { label: "Georgia", value: "Georgia, serif", script: "latin" },
+  { label: "Courier New", value: "Courier New, Liberation Mono, monospace", script: "latin" }
 ];
 
-/** Shows one concrete font name, preferring the Chinese face in a mixed-script fallback chain. */
-export function chalkLeeFontFamilyLabel(value: string) {
-  const families = value.split(",").map((family) => family.trim().replace(/^(['"])(.*)\1$/, "$2"));
-  const labels = CHALKLEE_FONT_FAMILY_PRESETS
-    .filter((preset) => families.includes(preset.value.split(",")[0].trim()))
-    .map((preset) => preset.label);
-  return labels[0] || families[0] || value;
+const GENERIC_FONT_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "-apple-system", "blinkmacsystemfont"]);
+
+const KNOWN_CHINESE_FONT_LABELS: Record<string, string> = {
+  "songti sc": "宋体", simsun: "宋体", stsong: "宋体", "noto serif sc": "宋体", "noto serif cjk sc": "宋体",
+  "heiti sc": "黑体", simhei: "黑体", stheiti: "黑体", stxihei: "黑体", "noto sans cjk sc": "黑体",
+  "kaiti sc": "楷体", kaiti: "楷体", stkaiti: "楷体",
+  stfangsong: "仿宋", fangsong: "仿宋",
+  "microsoft yahei": "微软雅黑",
+  "pingfang sc": "苹方",
+  dengxian: "等线",
+  fangsong_gb2312: "仿宋_GB2312",
+  kaiti_gb2312: "楷体_GB2312",
+  "fzxiaobiaosong-b05s": "方正小标宋简体",
+  "hiragino sans gb": "冬青黑体",
+  "lantinghei sc": "兰亭黑",
+  "source han serif cn": "思源宋体", "source han serif sc": "思源宋体",
+  "source han sans cn": "思源黑体", "source han sans sc": "思源黑体",
+  "lxgw wenkai": "霞鹜文楷"
+};
+
+const KNOWN_LATIN_FONT_LABELS: Record<string, string> = {
+  katex_main: "Computer Modern",
+  "times new roman": "Times New Roman",
+  arial: "Arial",
+  georgia: "Georgia",
+  "courier new": "Courier New"
+};
+
+/** Families already represented by the core presets, skipped when listing local fonts to avoid duplicates. */
+const PRESET_COVERED_LOCAL_FAMILIES = new Set([
+  "songti sc", "simsun", "stsong", "noto serif cjk sc", "noto serif sc",
+  "heiti sc", "simhei", "stheiti", "noto sans cjk sc",
+  "kaiti sc", "kaiti", "stkaiti",
+  "stfangsong", "fangsong",
+  "microsoft yahei",
+  "times new roman", "liberation serif",
+  "arial", "liberation sans",
+  "georgia",
+  "courier new", "liberation mono"
+]);
+
+function splitFontFamilies(value: string): string[] {
+  return value.split(",").map((family) => family.trim().replace(/^(['"])(.*)\1$/, "$2").trim()).filter(Boolean);
+}
+
+function isChineseFontName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower in KNOWN_CHINESE_FONT_LABELS || /[\u4e00-\u9fff]/.test(name);
+}
+
+function quoteCssFontFamily(name: string): string {
+  const cleaned = name.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+  if (/^[0-9]/.test(cleaned) || /[^A-Za-z0-9\s\u4e00-\u9fff_-]/.test(cleaned)) {
+    return `"${cleaned.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  }
+  return cleaned;
+}
+
+/** Extracts the leading non-Chinese face from a document's default font chain (e.g. Times New Roman or KaTeX_Main). */
+export function chalkLeeLeadingLatinFont(fontFamilies: readonly string[]): string | null {
+  for (const raw of fontFamilies) {
+    const family = raw.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+    if (!family || GENERIC_FONT_FAMILIES.has(family.toLowerCase())) continue;
+    if (isChineseFontName(family)) return null;
+    return family;
+  }
+  return null;
+}
+
+function withLeadingLatin(value: string, leadingLatin: string | null): string {
+  if (!leadingLatin) return value;
+  const families = splitFontFamilies(value);
+  if (families[0]?.toLowerCase() === leadingLatin.toLowerCase()) return value;
+  return `${quoteCssFontFamily(leadingLatin)}, ${value}`;
+}
+
+const CJK_SCRIPT_CHAR = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const LATIN_SCRIPT_CHAR = /[A-Za-z0-9\u00c0-\u024f]/;
+
+/**
+ * Decides whether the caret or selection sits on Latin/digit text or Chinese text,
+ * matching Word's font box behavior in mixed-script documents.
+ */
+export function chalkLeeTextFontScript(
+  beforeText: string,
+  afterText: string,
+  selectedText = ""
+): "chinese" | "latin" {
+  if (selectedText) {
+    if (CJK_SCRIPT_CHAR.test(selectedText)) return "chinese";
+    if (LATIN_SCRIPT_CHAR.test(selectedText)) return "latin";
+  }
+  for (let index = beforeText.length - 1; index >= 0; index -= 1) {
+    const ch = beforeText[index];
+    if (CJK_SCRIPT_CHAR.test(ch)) return "chinese";
+    if (LATIN_SCRIPT_CHAR.test(ch)) return "latin";
+  }
+  for (let index = 0; index < afterText.length; index += 1) {
+    const ch = afterText[index];
+    if (CJK_SCRIPT_CHAR.test(ch)) return "chinese";
+    if (LATIN_SCRIPT_CHAR.test(ch)) return "latin";
+  }
+  return "chinese";
+}
+
+/** Shows one concrete font name for the script under the caret (Chinese or Latin/digits). */
+export function chalkLeeFontFamilyLabel(value: string, script: "chinese" | "latin" = "chinese") {
+  const families = splitFontFamilies(value);
+  if (script === "latin") {
+    const first = families[0];
+    if (first && !isChineseFontName(first) && !GENERIC_FONT_FAMILIES.has(first.toLowerCase())) {
+      return KNOWN_LATIN_FONT_LABELS[first.toLowerCase()] ?? first;
+    }
+  }
+  for (const family of families) {
+    const label = KNOWN_CHINESE_FONT_LABELS[family.toLowerCase()];
+    if (label) return label;
+    if (/[\u4e00-\u9fff]/.test(family)) return family;
+  }
+  for (const family of families) {
+    const label = KNOWN_LATIN_FONT_LABELS[family.toLowerCase()];
+    if (label) return label;
+  }
+  return families[0] || value;
+}
+
+/** Builds grouped toolbar font options (core presets + installed local fonts) and resolves the active selection. */
+export function chalkLeeFontFamilyOptions(
+  defaultFontFamilies: readonly string[],
+  activeFontFamily: string,
+  localFamilies: readonly string[] = [],
+  script: "chinese" | "latin" = "chinese"
+): { options: ChalkLeeFontFamilyPreset[]; selectedValue: string } {
+  const defaultFontFamily = defaultFontFamilies.join(", ");
+  const defaultLabel = chalkLeeFontFamilyLabel(defaultFontFamily, "chinese");
+  const leadingLatin = chalkLeeLeadingLatinFont(defaultFontFamilies);
+
+  const presetOptions: ChalkLeeFontFamilyPreset[] = [
+    { value: defaultFontFamily, label: defaultLabel }
+  ];
+  for (const preset of CHALKLEE_FONT_FAMILY_PRESETS) {
+    if (preset.label === defaultLabel) continue;
+    const value = preset.script === "chinese" ? withLeadingLatin(preset.value, leadingLatin) : preset.value;
+    presetOptions.push({ ...preset, value });
+  }
+
+  const seenLabels = new Set(presetOptions.map((item) => item.label.toLowerCase()));
+  const localCjk: ChalkLeeFontFamilyPreset[] = [];
+  const localLatin: ChalkLeeFontFamilyPreset[] = [];
+  for (const raw of localFamilies) {
+    const family = raw.trim();
+    const lower = family.toLowerCase();
+    if (!family || family.startsWith(".") || lower.startsWith("katex_") || PRESET_COVERED_LOCAL_FAMILIES.has(lower)) continue;
+    const label = KNOWN_CHINESE_FONT_LABELS[lower] ?? family;
+    if (seenLabels.has(label.toLowerCase())) continue;
+    seenLabels.add(label.toLowerCase());
+    const chinese = isChineseFontName(family) || isChineseFontName(label);
+    const cssFamily = quoteCssFontFamily(family);
+    const fallback = /serif|song|kai|fangsong|wenkai|宋|楷|仿/i.test(`${family} ${label}`) ? "serif" : "sans-serif";
+    const value = chinese ? withLeadingLatin(`${cssFamily}, ${fallback}`, leadingLatin) : cssFamily;
+    (chinese ? localCjk : localLatin).push({ label, value, script: chinese ? "chinese" : "latin" });
+  }
+  localCjk.sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
+  localLatin.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
+  const localOptions = [...localCjk, ...localLatin];
+
+  const hasLocal = localOptions.length > 0;
+  const options: ChalkLeeFontFamilyPreset[] = [
+    ...presetOptions.map((item) => hasLocal ? { ...item, group: "常用字体" } : item),
+    ...localOptions.map((item) => ({ ...item, group: "本机字体" }))
+  ];
+
+  const displayed = activeFontFamily || defaultFontFamily;
+  const displayedLabel = chalkLeeFontFamilyLabel(displayed, script);
+  if (script === "latin") {
+    const byLabel = options.find((item) => item.label.toLowerCase() === displayedLabel.toLowerCase());
+    if (byLabel) return { options, selectedValue: byLabel.value };
+  }
+  const exact = options.find((item) => item.value === displayed);
+  if (exact) return { options, selectedValue: exact.value };
+  const byLabel = options.find((item) => item.label.toLowerCase() === displayedLabel.toLowerCase());
+  if (byLabel) return { options, selectedValue: byLabel.value };
+  const custom: ChalkLeeFontFamilyPreset = hasLocal
+    ? { value: displayed, label: displayedLabel, group: "常用字体" }
+    : { value: displayed, label: displayedLabel };
+  options.splice(presetOptions.length, 0, custom);
+  return { options, selectedValue: displayed };
 }
 
 export const CHALKLEE_THEME_COLORS = [

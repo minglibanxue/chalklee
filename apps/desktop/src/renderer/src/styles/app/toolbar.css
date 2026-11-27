@@ -363,6 +363,7 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  border-radius: var(--chalklee-toolbar-radius);
 }
 
 .chalklee-editor-toolbar button svg {
@@ -397,10 +398,7 @@
   text-align: center;
 }
 
-.chalklee-font-family:hover,
-.chalklee-block-style:hover,
-.chalklee-font-size:hover,
-.chalklee-toolbar-select:hover > :is(.chalklee-font-family, .chalklee-block-style, .chalklee-font-size):not(:disabled) {
+.chalklee-toolbar-combo:not(.active):not(:has(> input:focus)):not(:has(> input:disabled)):hover {
   background: var(--cm-theme-hover-bg);
 }
 
@@ -410,6 +408,16 @@
 
 .chalklee-toolbar-combo > input {
   outline: 0;
+}
+
+.chalklee-toolbar-combo > input::selection {
+  background: var(--cm-theme-step-4);
+  color: var(--cm-ui-text);
+}
+
+.chalklee-toolbar-combo:not(.active):has(> input:focus) {
+  background: var(--cm-ui-surface-raised);
+  box-shadow: inset 0 0 0 0.5px var(--cm-theme-selection-border);
 }
 
 .chalklee-toolbar-combo > .chalklee-toolbar-combo-trigger {
@@ -464,6 +472,28 @@
   color: var(--cm-ui-text);
   font-size: var(--cm-font-size-small);
   font-weight: 400;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30px;
+}
+
+.chalklee-toolbar-combo-divider {
+  height: 0.5px;
+  margin: 5px 0;
+  background: var(--cm-ui-divider);
+}
+
+.chalklee-toolbar-combo-group-label {
+  padding: 3px 8px 5px;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  line-height: 16px;
+}
+
+.chalklee-toolbar-combo-empty {
+  padding: 8px;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  text-align: center;
 }
 
 .chalklee-toolbar-combo-popover > button > span {
@@ -480,13 +510,29 @@
   opacity: 1;
 }
 
-/* Like AppSelect, menus with a check mark show the current item by the check alone. */
+/* Like AppSelect, menus with a check mark show the current item by the check and accent text alone. */
 .chalklee-editor-toolbar :is(.chalklee-toolbar-combo-popover, .chalklee-line-height-popover) > button.active {
+  color: var(--cm-ui-selected-fg);
   background: transparent;
+  box-shadow: none;
 }
 
-.chalklee-toolbar-combo.active > input {
+.chalklee-editor-toolbar :is(.chalklee-toolbar-combo-popover, .chalklee-line-height-popover) > button.active:hover:not(:disabled) {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-theme-hover-bg);
+  box-shadow: none;
+}
+
+.chalklee-toolbar-combo.active {
   background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+
+.chalklee-editor-toolbar .chalklee-toolbar-combo.active > input,
+.chalklee-editor-toolbar .chalklee-toolbar-combo.active > .chalklee-toolbar-combo-trigger,
+.chalklee-editor-toolbar .chalklee-toolbar-combo.active > .chalklee-toolbar-combo-trigger:hover:not(:disabled) {
+  color: var(--cm-ui-selected-fg);
+  background: transparent;
 }
 
 .chalklee-toolbar-color-menu {

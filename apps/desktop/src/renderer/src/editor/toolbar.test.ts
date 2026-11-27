@@ -9,6 +9,9 @@ import {
   CHALKLEE_TOOLBAR_OVERFLOW_ORDER,
   CHALKLEE_TOOLBAR_VISUAL_ORDER,
   chalkLeeFontFamilyLabel,
+  chalkLeeFontFamilyOptions,
+  chalkLeeLeadingLatinFont,
+  chalkLeeTextFontScript,
   chalkLeeToolbarCollapseLevel,
   chalkLeeToolbarHiddenItems,
   chalkLeeToolbarOccupiedWidth,
@@ -173,16 +176,76 @@ describe("ChalkLee toolbar formatting presets", () => {
     expect(normalizeChalkLeeFontSize(2000)).toBe(1638);
   });
 
-  it("includes Chinese, Latin and CJK font families", () => {
+  it("includes core cross-platform Chinese and Latin font presets", () => {
     const labels = CHALKLEE_FONT_FAMILY_PRESETS.map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(["宋体", "微软雅黑", "Times New Roman", "Arial", "Yu Gothic", "Malgun Gothic"]));
+    expect(labels).toEqual([
+      "宋体", "黑体", "楷体", "仿宋", "微软雅黑",
+      "Times New Roman", "Computer Modern", "Arial", "Georgia", "Courier New"
+    ]);
   });
 
   it("shows the Chinese font for the default mixed-script body style", () => {
     expect(chalkLeeFontFamilyLabel("Times New Roman, Songti SC, SimSun, Noto Serif SC, serif"))
       .toBe("宋体");
+    expect(chalkLeeFontFamilyLabel("KaTeX_Main, Songti SC, SimSun, Noto Serif SC, serif"))
+      .toBe("宋体");
     expect(chalkLeeFontFamilyLabel("Songti SC, SimSun, serif")).toBe("宋体");
     expect(chalkLeeFontFamilyLabel("Times New Roman, Liberation Serif, serif")).toBe("Times New Roman");
+    expect(chalkLeeFontFamilyLabel("KaTeX_Main, serif")).toBe("Computer Modern");
+    expect(chalkLeeFontFamilyLabel("KaTeX_Main, PingFang SC, sans-serif")).toBe("苹方");
+  });
+
+  it("preserves the document's Latin face on Chinese options and groups local fonts", () => {
+    const defaultBody = ["KaTeX_Main", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
+    expect(chalkLeeLeadingLatinFont(defaultBody)).toBe("KaTeX_Main");
+    const { options, selectedValue } = chalkLeeFontFamilyOptions(
+      defaultBody,
+      "Kaiti SC, KaiTi, STKaiti, serif",
+      [".SF NS", "KaTeX_Math", "Songti SC", "PingFang SC", "LXGW WenKai", "Helvetica Neue", "0xProto Nerd Font"]
+    );
+    const kaiti = options.find((item) => item.label === "楷体");
+    const cm = options.find((item) => item.label === "Computer Modern");
+    const pingfang = options.find((item) => item.label === "苹方");
+    const wenkai = options.find((item) => item.label === "霞鹜文楷");
+    const proto = options.find((item) => item.label === "0xProto Nerd Font");
+
+    expect(kaiti?.value).toBe("KaTeX_Main, Kaiti SC, KaiTi, STKaiti, serif");
+    expect(kaiti?.group).toBe("常用字体");
+    expect(selectedValue).toBe(kaiti?.value);
+    expect(cm?.value).toBe("KaTeX_Main, serif");
+    expect(pingfang).toMatchObject({ group: "本机字体", value: "KaTeX_Main, PingFang SC, sans-serif" });
+    expect(wenkai).toMatchObject({ group: "本机字体", value: "KaTeX_Main, LXGW WenKai, serif" });
+    expect(proto).toMatchObject({ group: "本机字体", value: '"0xProto Nerd Font"' });
+    expect(options.some((item) => item.label === ".SF NS" || item.label === "KaTeX_Math")).toBe(false);
+    expect(options.filter((item) => item.label === "宋体")).toHaveLength(1);
+    // Chinese local fonts appear before Latin local fonts.
+    const localLabels = options.filter((item) => item.group === "本机字体").map((item) => item.label);
+    expect(localLabels.indexOf("苹方")).toBeLessThan(localLabels.indexOf("Helvetica Neue"));
+  });
+
+  it("shows the Latin face when the caret or selection is on English text or digits", () => {
+    expect(chalkLeeTextFontScript("已知 ABC", " 和")).toBe("latin");
+    expect(chalkLeeTextFontScript("已知 ABC ", "和")).toBe("latin");
+    expect(chalkLeeTextFontScript("第 12", " 题")).toBe("latin");
+    expect(chalkLeeTextFontScript("", "Hello world")).toBe("latin");
+    expect(chalkLeeTextFontScript("已知 ", "ABC")).toBe("chinese");
+    expect(chalkLeeTextFontScript("已知 ", "ABC", "ABC")).toBe("latin");
+    expect(chalkLeeTextFontScript("已知 ", "ABC", "已知 ABC")).toBe("chinese");
+    expect(chalkLeeTextFontScript("", "")).toBe("chinese");
+
+    const timesBody = ["Times New Roman", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
+    const cmBody = ["KaTeX_Main", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
+    expect(chalkLeeFontFamilyLabel(timesBody.join(", "), "latin")).toBe("Times New Roman");
+    expect(chalkLeeFontFamilyLabel(cmBody.join(", "), "latin")).toBe("Computer Modern");
+    // A pure Chinese chain without a leading Latin face still reports that Chinese face for digits.
+    expect(chalkLeeFontFamilyLabel("Kaiti SC, KaiTi, STKaiti, serif", "latin")).toBe("楷体");
+
+    const timesOnLatin = chalkLeeFontFamilyOptions(timesBody, "", [], "latin");
+    expect(timesOnLatin.selectedValue).toBe("Times New Roman, Liberation Serif, serif");
+    const cmOnLatin = chalkLeeFontFamilyOptions(cmBody, "", [], "latin");
+    expect(cmOnLatin.selectedValue).toBe("KaTeX_Main, serif");
+    const timesOnChinese = chalkLeeFontFamilyOptions(timesBody, "", [], "chinese");
+    expect(timesOnChinese.selectedValue).toBe(timesBody.join(", "));
   });
 
   it("keeps the document text and highlight palettes", () => {

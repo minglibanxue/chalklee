@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import "mathlive/static.css";
 import { Check, ChevronDown, ListCollapse, Save } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { CHALKLEE_HIGHLIGHT_COLORS, CHALKLEE_STANDARD_COLORS, CHALKLEE_THEME_COLORS, CHALKLEE_THEME_COLOR_SHADES, type ChalkLeeFontFamilyPreset } from "./toolbar";
 import { normalizeToolbarColor, setSelectedBlockAttributes } from "./textFormatting";
 
@@ -94,6 +94,7 @@ export function ChalkLeeToolbarCombo({
   onCommit(value: string): void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const skipBlurCommitRef = useRef(false);
   const selectedOption = options.find((option) => option.value === value);
   const displayedValue = selectedOption?.label ?? value;
@@ -101,6 +102,10 @@ export function ChalkLeeToolbarCombo({
   const [open, setOpen] = useState(false);
 
   useEffect(() => setDraft(displayedValue), [displayedValue]);
+  useEffect(() => {
+    if (!open) return;
+    popoverRef.current?.querySelector<HTMLElement>("button.active")?.scrollIntoView({ block: "nearest" });
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
@@ -119,6 +124,14 @@ export function ChalkLeeToolbarCombo({
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [displayedValue, open]);
+
+  const query = draft.trim().toLocaleLowerCase();
+  const filtering = open && query.length > 0 && query !== displayedValue.toLocaleLowerCase();
+  const visibleOptions = filtering
+    ? options.filter((option) =>
+      option.label.toLocaleLowerCase().includes(query) || option.value.toLocaleLowerCase().includes(query)
+    )
+    : options;
 
   const commit = (force: boolean, fromBlur = false) => {
     const typed = draft.trim();
@@ -159,6 +172,7 @@ export function ChalkLeeToolbarCombo({
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
+            setOpen(false);
             commit(true);
           } else if (event.key === "ArrowDown") {
             event.preventDefault();
@@ -186,28 +200,33 @@ export function ChalkLeeToolbarCombo({
         }}
       ><ChevronDown size={12} /></button>
       {open ? (
-        <div className="chalklee-toolbar-combo-popover" role="listbox" aria-label={`${label}选项`}>
-          {options.map((option) => {
+        <div ref={popoverRef} className="chalklee-toolbar-combo-popover" role="listbox" aria-label={`${label}选项`}>
+          {visibleOptions.length ? visibleOptions.map((option, index) => {
             const active = option.value === value;
+            const prevGroup = index > 0 ? visibleOptions[index - 1].group : undefined;
+            const showGroup = option.group && option.group !== prevGroup;
             return (
-              <button
-                key={`${option.label}-${option.value}`}
-                type="button"
-                role="option"
-                aria-selected={active}
-                className={active ? "active" : ""}
-                style={renderOptionStyle?.(option)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  setDraft(option.label);
-                  setOpen(false);
-                  skipBlurCommitRef.current = true;
-                  onCommit(option.value);
-                  queueMicrotask(() => { skipBlurCommitRef.current = false; });
-                }}
-              ><Check size={12} className="chalklee-menu-check" /><span>{option.label}</span></button>
+              <Fragment key={`${option.group ?? ""}-${option.label}-${option.value}`}>
+                {showGroup && index > 0 ? <div className="chalklee-toolbar-combo-divider" role="separator" /> : null}
+                {showGroup ? <div className="chalklee-toolbar-combo-group-label" aria-hidden="true">{option.group}</div> : null}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={active ? "active" : ""}
+                  style={renderOptionStyle?.(option)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setDraft(option.label);
+                    setOpen(false);
+                    skipBlurCommitRef.current = true;
+                    onCommit(option.value);
+                    queueMicrotask(() => { skipBlurCommitRef.current = false; });
+                  }}
+                ><Check size={12} className="chalklee-menu-check" /><span>{option.label}</span></button>
+              </Fragment>
             );
-          })}
+          }) : <div className="chalklee-toolbar-combo-empty">无匹配项</div>}
         </div>
       ) : null}
     </div>

@@ -1412,6 +1412,20 @@ app.whenReady().then(() => {
     try { frameUrl = details.frame?.url ?? ""; } catch { /* the frame has gone */ }
     callback({ cancel: pluginServer.isPluginUrl(frameUrl) });
   });
+  // Allow only the main desktop window (never plugin or HTML page frames) to enumerate local fonts for the toolbar.
+  const allowsAppLocalFonts = (webContents: Electron.WebContents | null, origin: string) =>
+    Boolean(mainWindow && webContents === mainWindow.webContents && !pluginServer.isPluginUrl(origin) && !origin.startsWith(`${HTML_PAGE_SCHEME}:`));
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    if (permission === "local-fonts") return allowsAppLocalFonts(webContents, requestingOrigin);
+    if (pluginServer.isPluginUrl(requestingOrigin)) return false;
+    return permission === "clipboard-read" || permission === "clipboard-sanitized-write";
+  });
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const origin = details.requestingUrl || "";
+    if (permission === "local-fonts") { callback(allowsAppLocalFonts(webContents, origin)); return; }
+    if (pluginServer.isPluginUrl(origin)) { callback(false); return; }
+    callback(permission === "clipboard-read" || permission === "clipboard-sanitized-write");
+  });
   pluginHandlers = registerPluginHandlers({ window: () => mainWindow, store: pluginStore, capabilities: pluginCapabilities });
   conversionWorker = new ConversionWorkerHost();
   setPdfFigureRenderer((source, regions, signal) => conversionWorker.renderPdfFigures(source, regions, signal));

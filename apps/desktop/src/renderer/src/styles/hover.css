@@ -71,7 +71,7 @@
   :root[data-appearance] .chalklee-save-control:not(.active):hover,
   :root[data-appearance] .chalklee-toolbar-color-control:not(.active):hover,
   :root[data-appearance] .chalklee-toolbar-split-control:not(.active):hover,
-  :root[data-appearance] .chalklee-toolbar-combo:hover,
+  :root[data-appearance] .chalklee-toolbar-combo:not(.active):not(:has(> input:focus)):not(:has(> input:disabled)):hover,
   :root[data-appearance] .unified-tab-menu-row:not(.active):hover,
   :root[data-appearance] .chalklee-global-visibility-controls > label:not(:has(input:checked)):hover,
   :root[data-appearance] .complete-version-switcher:hover,

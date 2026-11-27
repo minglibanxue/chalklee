@@ -35,7 +35,8 @@ import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
 import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
-import { CHALKLEE_FONT_FAMILY_PRESETS, CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyLabel, normalizeChalkLeeFontSize, type ChalkLeeFontFamilyPreset, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
+import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
+import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext } from "./editorContext";
 import { useChalkLeeInspector } from "./inspectorContext";
@@ -2175,19 +2176,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const editorSurfaceStyle = useMemo(() => ({ clipPath: chalkLeePageContentClipPath(pageHeight, pageMarginTop, pageMetrics.pageCount) }),
     [pageHeight, pageMarginTop, pageMetrics.pageCount]);
   const pageBackground = useMemo(() => pageBackgroundStyle(layoutDocument, backgroundUrl), [layoutDocument, backgroundUrl]);
+  const { families: localFontFamilies, load: loadLocalFontFamilies } = useLocalFontFamilies();
   const activeTextStyle = editor?.getAttributes("textStyle") ?? {};
   const activeFontFamily = typeof activeTextStyle.fontFamily === "string" ? activeTextStyle.fontFamily : "";
   const activeFontSize = activeTextStyle.fontSizePt == null ? "" : String(activeTextStyle.fontSizePt);
   const defaultFontFamily = layoutDocument.appearance.body.fontFamilies.join(", ");
-  const defaultFontFamilyLabel = chalkLeeFontFamilyLabel(defaultFontFamily);
-  const displayedFontFamily = activeFontFamily || defaultFontFamily;
-  const fontFamilyOptions: ChalkLeeFontFamilyPreset[] = [
-    { value: defaultFontFamily, label: defaultFontFamilyLabel },
-    ...CHALKLEE_FONT_FAMILY_PRESETS.filter((item) => item.value !== defaultFontFamily && item.label !== defaultFontFamilyLabel)
-  ];
-  if (!fontFamilyOptions.some((item) => item.value === displayedFontFamily)) {
-    fontFamilyOptions.push({ value: displayedFontFamily, label: chalkLeeFontFamilyLabel(displayedFontFamily) });
-  }
+  const selectionFontScript = useMemo<"chinese" | "latin">(() => {
+    if (!caretPlaced || !editor) return "chinese";
+    const { doc, selection } = editor.state;
+    const selectedText = selection.empty ? "" : doc.textBetween(selection.from, selection.to, " ");
+    const { $from } = selection;
+    const beforeText = $from.parent.isTextblock ? $from.parent.textBetween(0, $from.parentOffset, " ") : "";
+    const afterText = $from.parent.isTextblock ? $from.parent.textBetween($from.parentOffset, $from.parent.content.size, " ") : "";
+    return chalkLeeTextFontScript(beforeText, afterText, selectedText);
+  }, [caretPlaced, editor, editor?.state]);
+  const { options: fontFamilyOptions, selectedValue: displayedFontFamily } = useMemo(
+    () => chalkLeeFontFamilyOptions(layoutDocument.appearance.body.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
+    [layoutDocument.appearance.body.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
+  );
   const defaultFontSize = String(layoutDocument.appearance.body.fontSizePt);
   const displayedFontSize = activeFontSize || defaultFontSize;
   const fontSizeOptions = Array.from(new Set([defaultFontSize, ...CHALKLEE_FONT_SIZE_PRESETS.map(String), displayedFontSize]))
@@ -2390,6 +2396,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             disabled={!editor}
             renderOptionStyle={(option) => ({ fontFamily: option.value })}
             onOpen={() => {
+              loadLocalFontFamilies();
               setSaveMenuOpen(false);
               setInsertMenuOpen(false);
               setFormatMenuOpen(false);
@@ -2398,11 +2405,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               setIndentMenuOpen(false);
               setAlignmentMenuOpen(false);
             }}
-            onCommit={(value) => editor && setTextStyleAttribute(
-              editor,
-              "fontFamily",
-              value === defaultFontFamily ? null : value
-            )}
+            onCommit={(value) => {
+              if (!editor || value === displayedFontFamily) return;
+              setTextStyleAttribute(
+                editor,
+                "fontFamily",
+                value === defaultFontFamily ? null : value
+              );
+            }}
           />
           ))}
         </div>

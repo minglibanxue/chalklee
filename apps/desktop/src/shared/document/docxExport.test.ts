@@ -291,12 +291,36 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(bytes))).toContain("正文第一段");
   });
 
-  it("writes separate Latin and Chinese default fonts into Word styles", async () => {
+  it("writes separate Latin and Chinese default and inline fonts into Word XML", async () => {
     const document = createEmptyChalkLeeDocument("语文");
     document.appearance.body.fontFamilies = ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"];
+    document.content.content = [
+      {
+        type: "paragraph",
+        attrs: { id: "p-fonts" },
+        content: [
+          { type: "text", text: "CM", marks: [{ type: "textStyle", attrs: { fontFamily: "KaTeX_Main, serif" } }] },
+          { type: "text", text: "楷体123", marks: [{ type: "textStyle", attrs: { fontFamily: "KaTeX_Main, Kaiti SC, KaiTi, STKaiti, serif" } }] },
+          { type: "text", text: "纯宋体", marks: [{ type: "textStyle", attrs: { fontFamily: "Songti SC, SimSun, Noto Serif CJK SC, serif" } }] },
+          { type: "text", text: "Arial", marks: [{ type: "textStyle", attrs: { fontFamily: "Arial, Liberation Sans, sans-serif" } }] },
+          { type: "text", text: "文楷", marks: [{ type: "textStyle", attrs: { fontFamily: "LXGW WenKai" } }] }
+        ]
+      }
+    ];
     const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
-    const styles = await (await JSZip.loadAsync(bytes)).file("word/styles.xml")!.async("text");
+    const zip = await JSZip.loadAsync(bytes);
+    const styles = await zip.file("word/styles.xml")!.async("text");
+    const body = await zip.file("word/document.xml")!.async("text");
     expect(XMLValidator.validate(styles)).toBe(true);
+    expect(XMLValidator.validate(body)).toBe(true);
     expect(styles).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
+    expect(body).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>');
+    expect(body).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
+    expect(body).toContain('<w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体"/>');
+    expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>');
+    expect(body).toContain('<w:rFonts w:ascii="LXGW WenKai" w:hAnsi="LXGW WenKai" w:eastAsia="LXGW WenKai"/>');
+    expect(body).not.toContain("KaTeX_Main");
+    expect(body).not.toContain("Songti SC");
+    expect(body).not.toContain("Liberation Sans");
   });
 });
