@@ -45,6 +45,9 @@ export interface ImportUnit {
   sourceQuestionNumbers?: Record<string, string>;
   /** Derived from the already validated preceding unit, never from OCR guesses. */
   continuation?: { type: "question" | "questionGroup"; number: string; parentNumbers?: string[] };
+  /** Figures still found wrong after the repairs they are allowed, kept as cropped for the teacher to check: the
+   * figure's asset and what the last check found. */
+  figureDoubts?: { assetId: string; issue: string }[];
   blocks: ChalkLeeBlockNode[];
   images: ImportImage[];
 }

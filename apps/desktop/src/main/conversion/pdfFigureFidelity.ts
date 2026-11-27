@@ -404,6 +404,9 @@ export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: 
   return cutEdges;
 }
 
+/** Marks in a page's audit memo a figure that keeps its crop after its repairs: it is not checked or repaired again. */
+export const settledFigureKey = (unitId: string, figureId: string) => `settled:${unitId}:${figureId}`;
+
 /** Both conversion executors use the same crop geometry checks. The built-in
  * executor additionally sends these exact crops to its configured model. */
 export async function assertPdfTranscriptFigures(credentials: ImportCredentials, transcript: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver, audited = new Set<string>()): Promise<ImportTranscript> {
@@ -434,7 +437,8 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     ])).digest("hex");
   };
   const keys = new Map(crops.map(crop => [crop.id, keyOf(transcript.markdown, crop.id)]));
-  const pending = crops.filter(crop => !audited.has(keys.get(crop.id)!));
+  const settled = (id: string) => audited.has(settledFigureKey(unit.id, id));
+  const pending = crops.filter(crop => !audited.has(keys.get(crop.id)!) && !settled(crop.id));
   const ids = new Set(pending.map(crop => crop.id));
   const checked = await auditImportContent(credentials, "figures", { ids: [...ids], context: { markdown: transcript.markdown, figures: transcript.figures.filter(figure => ids.has(figure.id))
     .map(figure => embeddedPdfImage(figure, unit) ? { ...figure, embedded: true } : figure) },
@@ -465,6 +469,7 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
   // looks at the crop with its surroundings, finds the crop complete, the edge check alone asks no more.
   const flagged = new Set(checked.map(issue => issue.id));
   const edges = cutEdges.filter(issue => {
+    if (settled(issue.id)) return false;
     if (flagged.has(issue.id)) return true;
     const retried = audited.has(`edges:${unit.id}:${issue.id}`);
     audited.add(`edges:${unit.id}:${issue.id}`);

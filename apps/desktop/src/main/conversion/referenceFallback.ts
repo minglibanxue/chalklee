@@ -249,8 +249,31 @@ function searchableText(text: string) {
 /** The question or sub-question a passage was put in against the number printed on it. */
 const movedTo = (concern: string) => concern.match(/不能移入第\s*(\S+?)\s*题/)?.[1];
 
+const FIGURE_DOUBT = "题图未通过核对：";
+
+/** Figures recognition kept as cropped after their repairs, each at the paragraph showing it, so the question holding it is named. */
+export function figureDoubtConcerns(input: PreparedImport): string[] {
+  const entries = referenceSourceEntries(input);
+  return input.units.flatMap(unit => (unit.figureDoubts ?? []).flatMap(doubt => {
+    const entry = entries.find(entry => entry.text.includes(`[图片 ${doubt.assetId}]`));
+    return entry ? [`${FIGURE_DOUBT}${entry.ref} ${figureDoubtReason(doubt.issue)}`] : [];
+  }));
+}
+
+/** What the last check of a figure found, as the teacher sees it on the crop. */
+function figureDoubtReason(issue: string) {
+  // The pixel check's own wording names a cut and strokes brought in at once; it only means an edge crosses ink.
+  const clauses = issue.replace(/裁框 [a-z、]+ 边穿过原稿的深色笔画，可能切断数字\/标签或带入相邻文字残笔；请对照原图将边界移到空白处，保留完整图形和刻度。/g, "")
+    .split(/[，；。]/).filter(clause => !/未见|没有|未发现|并无|无明显/.test(clause)).join("；");
+  const extra = /混入|带入|残笔|残片|残段|残字|多出/.test(clauses);
+  const missing = /缺少|缺失|遗漏|截断|切断|裁掉|裁去|不完整|未包含|未显示|不可见/.test(clauses);
+  return extra && missing ? "题图可能缺了一部分，也带进了旁边的内容，请核对"
+    : extra ? "题图可能带进了旁边的内容，请核对" : missing ? "题图可能缺了一部分，请核对" : "题图可能没有裁好，请核对";
+}
+
 /** What a check found, in the words of someone looking at the paper. */
 function concernReason(concern: string, textOf: (ref: string) => string | undefined): string {
+  if (concern.startsWith(FIGURE_DOUBT)) return concern.slice(FIGURE_DOUBT.length).replace(CONCERN_REF, "").trim();
   const passage = () => quoted(textOf(concern.match(CONCERN_REF)?.[0] ?? ""));
   const moved = movedTo(concern), from = concern.match(/属于第\s*(\S+?)\s*题(?:的小问\s*\((\S+?)\))?/);
   if (concern.includes("留在了题外")) return "没有整理成题目";

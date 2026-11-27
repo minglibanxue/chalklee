@@ -79,9 +79,9 @@ beforeEach(async () => {
   vi.mocked(repairPdfTranscriptFigures).mockReset();
 });
 afterEach(async () => { await rm(cacheDirectory, { recursive: true, force: true }); });
-const prepare = (units: ImportUnit[], cachedOnly = false, signal = new AbortController().signal, withOcr = false) => preparePdfReferences({
+const prepare = (units: ImportUnit[], cachedOnly = false, signal = new AbortController().signal, withOcr = false, progress: (event: { message?: string }) => void = () => {}) => preparePdfReferences({
   input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units, warnings: [] },
-  cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal, progress: () => {}, cachedOnly,
+  cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal, progress, cachedOnly,
   ...(withOcr ? { ocr: { provider: "baidu-paddleocr-vl" as const, credentials: { apiKey: "ocr-key", secretKey: "ocr-secret" } } } : {})
 });
 const ocrPage = (text: string): OcrReference => ({ unitId: "page_1", provider: "test", status: "unverified-reference", coordinateSystem: "whole-page-0..1000-[x,y,width,height]",
@@ -302,8 +302,67 @@ describe("PDF content references", () => {
     expect(result.failure).toContain("已保留原稿");
     expect(result.input.units[0].images.find(image => image.id.endsWith("unconverted_source"))?.dataUrl).toBe(original.images[0].dataUrl);
     expect(result.input.warnings.join(" ")).toContain("图外标注仍有遗漏");
+    // Reading the page again would crop the same drawing again.
+    expect(runImportAgent).toHaveBeenCalledTimes(1);
     expect(original).toEqual(before);
     expect(await prepare([original], true)).toBeUndefined();
+  });
+  it("keeps a figure that fails its check after four repairs as cropped, for the teacher, without reading the page again", async () => {
+    const source = { ...transcript("17. 如图 [[figure_1]]\n18. 如图 [[figure_2]]"), figures: [
+      { id: "figure_1", crop: [100, 100, 200, 200] as [number, number, number, number], alt: "第17题图", questionNumber: "17" },
+      { id: "figure_2", crop: [300, 100, 200, 200] as [number, number, number, number], alt: "第18题图", questionNumber: "18" }] };
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(source));
+    // Two drawings printed interlocked: figure_1 is never found right; figure_2 passes after its first repair.
+    let figure2Repaired = false;
+    vi.mocked(assertPdfTranscriptFigures).mockImplementation(async (_credentials, transcript, unit, _signal, _observe, audited) => {
+      const open = [
+        ...audited?.has(`settled:${unit.id}:figure_1`) ? [] : ["figure_1: 右下边缘混入邻题第18题的 B' 标注"],
+        ...figure2Repaired ? [] : ["figure_2: 左边缘混入第17题图的 G"]];
+      if (open.length) throw new Error(`实际题图核对：${open.join("；")}`);
+      return transcript;
+    });
+    vi.mocked(repairPdfTranscriptFigures).mockImplementation(async (_credentials, transcript, _unit, reason) => {
+      if (reason.includes("figure_2")) figure2Repaired = true;
+      return transcript;
+    });
+    const messages: string[] = [];
+    const result = (await prepare([unit(1)], false, undefined, false, event => event.message && messages.push(event.message)))!;
+    expect(result.failure).toBe("");
+    expect(messages.filter(message => message.startsWith("正在修第"))).toEqual(["正在修第 17、18 题的图（第 1 次）", "正在修第 17 题的图（第 2 次）", "正在修第 17 题的图（第 3 次）", "正在修第 17 题的图（第 4 次）"]);
+    expect(runImportAgent).toHaveBeenCalledTimes(1);
+    expect(repairPdfTranscriptFigures).toHaveBeenCalledTimes(4);
+    expect(vi.mocked(repairPdfTranscriptFigures).mock.calls.filter(call => call[3].includes("figure_2"))).toHaveLength(1);
+    expect(result.input.units[0].blocks.map(wordSourceText).join(" ")).toContain("page_1_figure_1");
+    expect(result.input.units[0].figureDoubts).toEqual([{ assetId: "page_1_figure_1", issue: "右下边缘混入邻题第18题的 B' 标注" }]);
+    expect(result.input.warnings.join(" ")).toContain("第1页有 1 张题图没有通过核对");
+    // Continuing the conversion takes the page from its cache, the doubt with it.
+    const cached = (await prepare([unit(1)], true))!;
+    expect(cached.cachedUnits).toBe(1);
+    expect(cached.input.units[0].figureDoubts).toEqual(result.input.units[0].figureDoubts);
+  });
+  describe("a page that has used its model calls", () => {
+    const source = { ...transcript("5. 如图 [[figure_1]]"), figures: [{ id: "figure_1", crop: [100, 100, 200, 200] as [number, number, number, number], alt: "第5题图", questionNumber: "5" }] };
+    // Each check stands for that many model calls; one figure allows the page 30 + 10.
+    const checksCosting = (calls: number, reason: string) => vi.mocked(assertPdfTranscriptFigures).mockImplementation(async (_credentials, _transcript, _unit, _signal, observe) => {
+      for (let index = 0; index < calls; index++) observe?.({ stage: "audit-figures", model: "test", input: 0, output: 0, cacheRead: 0, totalTokens: 0 });
+      throw new Error(reason);
+    });
+    it("stops repairing and keeps the figure for the teacher", async () => {
+      vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(source));
+      checksCosting(20, "实际题图核对：figure_1: 左边缘截断了标注");
+      vi.mocked(repairPdfTranscriptFigures).mockImplementation(async (_credentials, transcript) => transcript);
+      const result = (await prepare([unit(1)]))!;
+      expect(result.failure).toBe("");
+      expect(repairPdfTranscriptFigures).toHaveBeenCalledTimes(1);
+      expect(result.input.units[0].figureDoubts).toEqual([{ assetId: "page_1_figure_1", issue: "左边缘截断了标注" }]);
+    });
+    it("does not read the page again", async () => {
+      vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(source));
+      checksCosting(40, "题图归属不符：figure_1 不属于第 5 题");
+      const result = (await prepare([unit(1)]))!;
+      expect(result.failure).toContain("已保留原稿");
+      expect(runImportAgent).toHaveBeenCalledTimes(1);
+    });
   });
   it("preserves printed numbers, inline math, emphasis, blanks and separate source lines", () => {
     const result = pdfTranscriptReferences(unit(1), transcript("1. **原题** $\\frac{1}{2}$\n3. <u>不要改题号</u> ____46____\nA. 甲 B. 乙 C. 丙 D. 丁"));

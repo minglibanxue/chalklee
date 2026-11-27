@@ -9,7 +9,7 @@ import { importAppearance } from "../../shared/conversion/importDocument";
 import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { checkPdfNativeText } from "./pdfNativeText";
 import { checkPdfTranscriptText } from "./pdfTextFidelity";
-import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, groupAdjacentPdfFigures, repairPdfTranscriptFigures } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, repairPdfTranscriptFigures, settledFigureKey } from "./pdfFigureFidelity";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
@@ -28,6 +28,18 @@ import { removeSupersededCacheFiles } from "./cacheStorage";
 const VERSION = "pdf-references-56";
 /** Pages prepared at the same time. */
 const PAGES_AT_ONCE = 10;
+/**
+ * Repairs one figure gets in a reading. Across 178 real pages with figure repairs, every figure that passed in the end
+ * passed within four; one still failing after them is a crop a rectangle cannot make, such as two drawings printed
+ * interlocked, and each further round only costs the teacher's quota.
+ */
+const FIGURE_REPAIRS = 4;
+/**
+ * Model calls one page may make, whichever way its checks and repairs add up: a few readings of the text and each
+ * figure's checks and repairs. Across 87 recorded pages the most was 24 calls and four minutes; a page past this is
+ * going round in circles. It then keeps what it has: figures as cropped for the teacher, an unread page as its image.
+ */
+const PAGE_CALLS = 30, PAGE_CALLS_PER_FIGURE = 10;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export interface PdfReferences {
   input: PreparedImport; calls: ImportModelCall[]; cachedUnits: number;
@@ -82,12 +94,15 @@ export async function preparePdfReferences(options: {
   };
   const prepare = async (original: ImportUnit, index: number) => {
     signal.throwIfAborted();
-    const observe = (call: ImportModelCall) => calls.push({ ...call, unit: original.id });
+    let pageCalls = 0, pageFigures = 0;
+    const observe = (call: ImportModelCall) => { pageCalls++; calls.push({ ...call, unit: original.id }); };
+    /** The page has used the model calls it is allowed: no more repair rounds, no more readings. */
+    const overBudget = () => pageCalls >= PAGE_CALLS + PAGE_CALLS_PER_FIGURE * pageFigures;
     const page = original.images.find(image => image.id === original.id);
     if (!original.page || !page) throw new Error("PDF 缺少完整原稿页面。");
     const fingerprint = hash([VERSION, original.id, original.pdfText, original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image)]);
     const file = path.join(cacheDirectory, `${original.id}-${fingerprint}-references.json`);
-    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string } | undefined;
+    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; figureDoubts?: ImportUnit["figureDoubts"] } | undefined;
     try {
       if ((await lstat(file)).isSymbolicLink()) throw new Error("原稿识别缓存不能是符号链接。");
       const value = JSON.parse(await readFile(file, "utf8"));
@@ -95,6 +110,7 @@ export async function preparePdfReferences(options: {
       if (value.fingerprint !== fingerprint || !Array.isArray(value.blocks) || !value.blocks.length || !Array.isArray(value.images)
         || !Array.isArray(value.warnings) || value.warnings.some((item: unknown) => typeof item !== "string")
         || !["native-text", "visual"].includes(value.recognition) || typeof value.recognitionReason !== "string"
+        || value.figureDoubts !== undefined && (!Array.isArray(value.figureDoubts) || value.figureDoubts.some((doubt: any) => typeof doubt?.assetId !== "string" || typeof doubt.issue !== "string"))
         || value.images.some((image: any) => typeof image.id !== "string" || !/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image.dataUrl))) throw new SyntaxError("原稿识别缓存不完整。");
       if (chalkLeeSchemaErrors({ schemaVersion: CHALKLEE_SCHEMA_VERSION, id: "source", metadata: { title: "source", createdAt: now, updatedAt: now },
         appearance: importAppearance(), content: { type: "doc", content: value.blocks } }).length) throw new SyntaxError("原稿识别缓存格式无效。");
@@ -116,6 +132,8 @@ export async function preparePdfReferences(options: {
       if (modelDown) saved = imagePage(modelDown, `${original.label}未识别：${modelDown}`);
       let stage = "正在读取";
       const emit = (message: string) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message });
+      // Figure checks that used up the page's rounds without naming a figure: another reading crops the same drawings.
+      let figureRepairExhausted = false;
       // A page whose recognition does not pass its checks is recognized once more from the start: a second reading
       // usually passes, while keeping the page as an image would cost the whole paper a continued conversion.
       for (let round = 1; !saved; round++) try {
@@ -131,33 +149,65 @@ export async function preparePdfReferences(options: {
         }
         const decision = source ? await checkPdfNativeText(credentials, source, signal, observe)
           : { useNative: false, reason: `部分公式未能按文字层可靠识别，使用视觉识别（${rejectedStrips.map(detail => `${detail.ref}：${detail.error}`).join("；")}）` };
-        let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false;
+        let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false, figureDoubts: ImportUnit["figureDoubts"];
         if (decision.useNative) unit = { ...source!, nativeReferences: true, blocks: stripDistributorPromoBlocks(source!.pdfText!.blocks) };
         else {
           stage = "正在识别"; emit(`正在识别${original.label}的文字、公式和配图`);
           const figureSource = pdfFigureRepairCandidates(original);
           const figureAudits = new Set<string>();
           const figureRounds: { attempt: number; repairing: boolean; reason: string }[] = [];
-          let figureRepairExhausted = false;
           const references = async (recognized: ImportTranscript) => {
             // A new reading has new figures under the same ids: what was settled for the last reading's crops by id alone
-            // (an edge already moved once, a side already trimmed) does not carry over. Checks keyed by pixels still do.
-            for (const key of figureAudits) if (/^(?:edges|trim):/.test(key)) figureAudits.delete(key);
+            // (an edge already moved once, a side already trimmed, a crop kept for the teacher) does not carry over.
+            // Checks keyed by pixels still do.
+            for (const key of figureAudits) if (/^(?:edges|trim|settled):/.test(key)) figureAudits.delete(key);
             const tabled = await checkPdfTranscriptTables(credentials, recognized, figureSource, signal, observe);
             const numbered = await checkPdfTranscriptNumbers(credentials, tabled, original, signal, observe);
             const text = await checkPdfTranscriptText(credentials, numbered, original, signal, observe, boxes => renderPdfTextDetails(input, original, boxes, signal));
             let transcript = await checkPdfTranscriptFigures(credentials, text, figureSource, signal, observe);
             transcript = groupAdjacentPdfFigures(transcript, figureSource);
+            pageFigures = Math.max(pageFigures, transcript.figures.length);
             // The text is settled; the checks below change figures, and only rarely a line beside one.
             if (transcript.figures.length) {
               const early = pdfTranscriptReferences(figureSource, structuredClone(transcript));
               settle(index, pageUnit(original, page, early.blocks, early.images.filter(image => image.id !== original.id), early.answerStartRef, true));
             }
             let figureIssue = "";
+            // A figure still found wrong after its repairs keeps its crop and is pointed out to the teacher; the
+            // check passes it over from then on, and the page's other figures go on being repaired.
+            const repairs = new Map<string, number>(), doubts = new Map<string, string>();
+            const keepAsCropped = (id: string, issue: string) => { doubts.set(id, issue); figureAudits.add(settledFigureKey(figureSource.id, id)); };
+            // The findings by figure; one about the page, such as two figures on the same place, names both.
+            const findings = (text: string) => {
+              const parts = figureIssueParts(text);
+              if (!parts.size) for (const id of new Set(text.match(/figure_\d+/g) ?? [])) parts.set(id, text.replace(/^实际题图核对：/, ""));
+              return parts;
+            };
+            let lastError: unknown;
+            // No more rounds: the figures still in question keep their crops. Reading the page again would only crop the
+            // same drawings again; a check that never named a figure leaves nothing to point to, and the page stays an image.
+            const stopRepairing = (open: Map<string, string>) => {
+              if (!open.size) { figureRepairExhausted = true; throw lastError; }
+              open.forEach((issue, id) => keepAsCropped(id, issue));
+            };
+            // The questions whose figures are being repaired, as the teacher knows them.
+            const figureNames = (ids: string[]) => {
+              const numbers = ids.map(id => transcript.figures.find(figure => figure.id === id)?.questionNumber);
+              return ids.length && numbers.every(Boolean) ? `第 ${[...new Set(numbers)].join("、")} 题的图` : `${original.label}的题图`;
+            };
             for (let attempt = 0; ; attempt++) {
+              if (attempt && overBudget()) { stopRepairing(findings(figureIssue)); break; }
               let repairing = false;
               try {
-                if (figureIssue) { repairing = true; transcript = await repairPdfTranscriptFigures(credentials, transcript, figureSource, figureIssue, signal, observe, figureAudits); repairing = false; }
+                if (figureIssue) {
+                  repairing = true;
+                  const ids = [...findings(figureIssue).keys()];
+                  for (const id of ids) repairs.set(id, (repairs.get(id) ?? 0) + 1);
+                  // Each round says which figures and how many times, so a long repair is seen to be moving.
+                  emit(`正在修${figureNames(ids)}（第 ${Math.max(1, ...ids.map(id => repairs.get(id)!))} 次）`);
+                  transcript = await repairPdfTranscriptFigures(credentials, transcript, figureSource, figureIssue, signal, observe, figureAudits);
+                  repairing = false;
+                }
                 transcript = groupAdjacentPdfFigures(completePdfFigureStrokes(transcript, figureSource), figureSource);
                 transcript = await assertPdfTranscriptFigures(credentials, transcript, figureSource, signal, observe, figureAudits);
                 break;
@@ -169,11 +219,12 @@ export async function preparePdfReferences(options: {
                 // Splitting combined choices needs new text and per-option
                 // references, not another crop of the combined drawing.
                 if (error instanceof Error && /^(?:图形选项未拆分|图注重复转录|题图归属不符|图文类型不符)：/.test(error.message)) throw error;
+                lastError = error;
+                const reason = hidden(error instanceof Error ? error.message : String(error));
                 // Several independent drawings can each need a small repair.
                 // A fixed page-wide allowance prematurely stopped later figures
                 // even after earlier ones had passed their checks.
-                if (attempt >= Math.min(12, Math.max(5, transcript.figures.length * 3))) { figureRepairExhausted = true; throw error; }
-                const reason = hidden(error instanceof Error ? error.message : String(error));
+                if (attempt >= Math.min(12, Math.max(5, transcript.figures.length * 3))) { stopRepairing(findings(repairing ? figureIssue : reason)); break; }
                 // Kept beside the page cache for diagnosis: why this page's figures needed another round.
                 figureRounds.push({ attempt, repairing, reason: reason.slice(0, 2000) });
                 await writeFile(path.join(cacheDirectory, `figure-rounds-${original.id}.json`), JSON.stringify(figureRounds), { mode: 0o600 }).catch(() => undefined);
@@ -181,12 +232,23 @@ export async function preparePdfReferences(options: {
                 // Retry the check against the same pixels; only a concrete
                 // figure finding may trigger a crop mutation.
                 // Repairs made figure by figure already say which figure's repair failed.
-                figureIssue = repairing ? `${figureIssue}；${/^figure_\d+: /.test(reason) ? reason : `上次裁图修复未能应用：${reason}`}`
+                let next = repairing ? `${figureIssue}；${/^figure_\d+: /.test(reason) ? reason : `上次裁图修复未能应用：${reason}`}`
                   : reason.startsWith("实际题图核对：") ? reason : "";
+                const open = findings(next), spent = [...open].filter(([id]) => (repairs.get(id) ?? 0) >= FIGURE_REPAIRS);
+                if (spent.length) {
+                  for (const [id, issue] of spent) { keepAsCropped(id, issue); open.delete(id); }
+                  // With nothing left to repair, the next round only checks the figures not yet passed.
+                  next = open.size ? `实际题图核对：${[...open].map(([id, issue]) => `${id}: ${issue}`).join("；")}` : "";
+                }
+                figureIssue = next;
               }
             }
             lockTranscript(transcript); // Validate formula syntax before making it an immutable reference.
-            return { unit: pdfTranscriptReferences(figureSource, transcript), warnings: [...transcript.warnings, ...transcript.uncertainties.map(item => `${original.label}：${item.reason}`)] };
+            const kept = [...doubts].filter(([id]) => transcript.figures.some(figure => figure.id === id));
+            return { unit: pdfTranscriptReferences(figureSource, transcript),
+              warnings: [...transcript.warnings, ...transcript.uncertainties.map(item => `${original.label}：${item.reason}`),
+                ...kept.length ? [`${original.label}有 ${kept.length} 张题图没有通过核对，已保留当前裁图`] : []],
+              figureDoubts: kept.map(([id, issue]) => ({ assetId: `${figureSource.id}_${id}`, issue: issue.slice(0, 1000) })) };
           };
           let recognized: Awaited<ReturnType<typeof references>> | undefined;
           let repair: { error: string; previous: string } | undefined;
@@ -203,8 +265,9 @@ export async function preparePdfReferences(options: {
               if (error instanceof OcrError && error.account) {
                 if (!ocrUnavailable) warnings.push(`OCR 模型不可用（${reason}），${original.label}起改用转换模型识别。`);
                 ocrUnavailable ||= reason;
-              } else if (reading && serviceFailure(error)) {
-                // The OCR read the page; the conversion model checking it is what failed, which correcting the reading cannot fix.
+              } else if (reading && (serviceFailure(error) || figureRepairExhausted || overBudget())) {
+                // The OCR read the page; the conversion model checking it is what failed, or the figures used up their
+                // repairs, or the page its model calls, which correcting the reading cannot fix.
                 throw error;
               } else if (reading) {
                 // A reading that fails a check is corrected against the page rather than read again from the start.
@@ -231,7 +294,7 @@ export async function preparePdfReferences(options: {
                 break;
               } catch (error) {
                 signal.throwIfAborted();
-                if (attempt === 2 || figureRepairExhausted || serviceFailure(error)) throw error;
+                if (attempt === 2 || figureRepairExhausted || overBudget() || serviceFailure(error)) throw error;
                 repair = { error: hidden(error instanceof Error ? error.message : "转录格式未通过校验"), previous: raw };
                 emit(`正在修复${original.label}的识别结果`);
               }
@@ -239,9 +302,11 @@ export async function preparePdfReferences(options: {
           }
           unit = recognized!.unit;
           pageWarnings.push(...recognized!.warnings);
+          figureDoubts = recognized!.figureDoubts;
         }
         saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
-          recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；已用 OCR 模型识别` : correctedOcr ? `${decision.reason}；已用 OCR 模型识别，转换模型对照原页修正` : decision.reason };
+          recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；已用 OCR 模型识别` : correctedOcr ? `${decision.reason}；已用 OCR 模型识别，转换模型对照原页修正` : decision.reason,
+          ...(figureDoubts?.length ? { figureDoubts } : {}) };
         signal.throwIfAborted();
         const temporary = `${file}.${randomUUID()}.next`;
         await writeFile(temporary, JSON.stringify({ fingerprint, ...saved }), { flag: "wx", mode: 0o600 });
@@ -263,11 +328,12 @@ export async function preparePdfReferences(options: {
         }
         // Kept beside the page cache for diagnosis, like the figure rounds.
         await writeFile(path.join(cacheDirectory, `page-failure-${original.id}-${round}.json`), JSON.stringify({ stage, error: shown.slice(0, 4000) }), { mode: 0o600 }).catch(() => undefined);
-        if (round < 2) { emit(`正在重新识别${original.label}`); continue; }
+        if (round < 2 && !figureRepairExhausted && !overBudget()) { emit(`正在重新识别${original.label}`); continue; }
         saved = imagePage(`${original.label}内容识别未完成，已保留原稿，可继续转换。`, `${stage}${original.label}未完成：${shown}`);
       }
     }
-    units[index] = pageUnit(original, page, saved.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual");
+    units[index] = { ...pageUnit(original, page, saved.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"),
+      ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}) };
     settle(index, units[index]);
     warnings.push(...saved.warnings);
     reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason };
