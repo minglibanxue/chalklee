@@ -9,7 +9,9 @@ import { wordAnswerLabel, wordAnalysisLabel } from "../../shared/conversion/word
 import { importSubquestionAnchors, normalizeImportStructuredContent, restorePrintedImportScores, restoreImportWorkingBoxes, restorePrintedAnswerMarkers, stripImportPageFurniture } from "./structuredContent";
 
 export type ImportBox = [number, number, number, number];
-export interface TranscriptFigure { id: string; crop?: ImportBox; assetId?: string; alt: string; questionNumber?: string; materialLabel?: string; materialAnchor?: string; optionLabel?: string; prefixMask?: ImportBox }
+export interface TranscriptFigure { id: string; crop?: ImportBox; assetId?: string; alt: string; questionNumber?: string; materialLabel?: string; materialAnchor?: string; optionLabel?: string; prefixMask?: ImportBox;
+  /** Strokes of a neighboring figure or the text inside the crop, erased from it: one page-image pixel [x, y] of each. */
+  eraseInk?: [number, number][] }
 export interface ImportTranscript {
   markdown: string;
   figures: TranscriptFigure[];
@@ -143,6 +145,8 @@ export function parseTranscript(text: string, unit: ImportUnit, options: { defer
       if (!figure.optionLabel || !figure.crop) throw new Error("只有独立图形选项的裁片可以去掉选项前缀。");
       figure.prefixMask = normalizeTranscriptBox(figure.prefixMask, coordinateFormat);
     }
+    if (figure.eraseInk !== undefined && (!figure.crop || !Array.isArray(figure.eraseInk) || !figure.eraseInk.length || figure.eraseInk.length > 30
+      || figure.eraseInk.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(value => Number.isInteger(value) && value >= 0)))) throw new Error("题图擦去的笔画无效。");
     if (value.markdown.split(`[[${figure.id}]]`).length !== 2) throw new Error(`原文中题图 ${figure.id} 标记缺失或重复。`);
   }
   for (const token of value.markdown.match(/\[\[figure_\d+\]\]/g) ?? []) if (!ids.has(token.slice(2, -2))) throw new Error(`题图 ${token} 缺少位置。`);

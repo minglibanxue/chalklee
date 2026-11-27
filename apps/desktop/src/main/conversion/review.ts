@@ -1,6 +1,6 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type TSchema } from "typebox";
-import { adjustCropBox, cropComponentBox, cropInkComponents, cutCropEdges, importCropRect, maskCropPrefix, overlappingCropInk } from "./crop";
+import { adjustCropBox, cropComponentBox, cropEraseMarks, cropInkComponents, cutCropEdges, eraseCropInk, importCropRect, inkComponentsAt, maskCropPrefix, overlappingCropInk, type PixelPoint } from "./crop";
 import { isPlausibleImportFormula } from "../../shared/conversion/importDocument";
 import type { ImportUnit } from "../../shared/conversion/types";
 import { importCallReporter, importReviewModel, importReviewStream, runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
@@ -10,10 +10,11 @@ import { runImportWithRecovery } from "./retry";
 import { importVisionImage } from "./visionImage";
 import { auditImportContent, IMPORT_AUDIT_REGIONS, type ImportAuditIssue } from "./audit";
 
-export function cropImportImage(dataUrl: string, box: ImportBox, prefixMask?: ImportBox): string {
+export function cropImportImage(dataUrl: string, box: ImportBox, prefixMask?: ImportBox, eraseInk?: PixelPoint[]): string {
   assertImportBox(box);
-  const { image, rect } = importCropRect(dataUrl, box);
-  const cropped = prefixMask ? maskCropPrefix(image.crop(rect), rect, importCropRect(dataUrl, prefixMask).rect) : image.crop(rect);
+  const { image, size, rect } = importCropRect(dataUrl, box);
+  let cropped = prefixMask ? maskCropPrefix(image.crop(rect), rect, importCropRect(dataUrl, prefixMask).rect) : image.crop(rect);
+  if (eraseInk?.length) cropped = eraseCropInk(cropped, rect, cropEraseMarks(inkComponentsAt(image.toBitmap(), size, eraseInk), size, rect));
   // Do not upsample blurry source pixels and pretend they are new evidence.
   const cropSize = cropped.getSize();
   return (Math.max(cropSize.width, cropSize.height) > 1600 ? cropped.resize({ ...(cropSize.width >= cropSize.height ? { width: 1600 } : { height: 1600 }) }) : cropped).toDataURL();
@@ -187,7 +188,7 @@ async function reviewWithinBudget(credentials: ImportCredentials, original: Lock
       const { image, size, rect } = importCropRect(page.dataUrl, box);
       const components = cropInkComponents(image.toBitmap(), size, rect), regionId = `region_${inspectedRegions.length}`;
       regionComponents.set(regionId, { turn: turns, components, size });
-      return result({ box, reason, regionId, pixelRect: rect, pagePixelSize: size, components, note: "components是黑色笔画的连通块，按墨迹量排序，rect为整页原始像素边界。可用crop_figure_to_components直接框住所选连通块，无须估算坐标；图形通常是大块，A/B/C/D前缀、点名和图注是分离小块。选必要点名/图1等，排除重复选项前缀和旧题号图注。extendsRegion=true表示该连通块延伸到查看范围之外，rect已沿原稿追踪完整笔画；采用后查看完整裁片，另补分离点名。" }, dataUrl);
+      return result({ box, reason, regionId, pixelRect: rect, pagePixelSize: size, components: components.map(({ seed: _seed, ...component }) => component), note: "components是黑色笔画的连通块，按墨迹量排序，rect为整页原始像素边界。可用crop_figure_to_components直接框住所选连通块，无须估算坐标；图形通常是大块，A/B/C/D前缀、点名和图注是分离小块。选必要点名/图1等，排除重复选项前缀和旧题号图注。extendsRegion=true表示该连通块延伸到查看范围之外，rect已沿原稿追踪完整笔画；采用后查看完整裁片，另补分离点名。" }, dataUrl);
     }),
     tool("crop_figure_to_components", "使用inspect_region返回的连通块精确裁图。选择组成完整图形及必要点名、图注的全部componentIds，程序沿整页原稿追踪所选连通笔画，按完整像素边界加4像素留白；不重绘、不抹除框内像素。矩形等选项图通常是一个大连通块，排除旁边独立的A/B/C/D前缀。修改后必须inspect_figures确认。", Type.Object({ id: Type.String(), regionId: Type.String(), componentIds: Type.Array(Type.Integer(), { minItems: 1, maxItems: 100 }), reason: Type.String() }), async ({ id, regionId, componentIds, reason }) => {
       const figure = transcript.figures.find(item => item.id === id), region = regionComponents.get(regionId);

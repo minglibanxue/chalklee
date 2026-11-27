@@ -278,6 +278,40 @@ describe("PDF figure completeness", () => {
     expect(result.markdown).toBe(source.markdown);
     expect(source.figures[0].crop).toEqual([100, 100, 200, 100]);
   });
+  it("erases the strokes of a neighbor printed into the crop when the repair names them, never most of the figure", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source = { ...original, markdown: "17. 如图\n[[figure_1]]", figures: [{ id: "figure_1", crop: [100, 100, 200, 100] as [number, number, number, number], alt: "第17题图", questionNumber: "17" }] };
+    const pixels = new Uint8Array(1000 * 1400 * 4).fill(255);
+    const ink = (x: number, y: number) => pixels.fill(0, (y * 1000 + x) * 4, (y * 1000 + x) * 4 + 3);
+    // The figure, and the next figure's label and line printed into its crop.
+    for (let x = 150; x <= 280; x++) { ink(x, 110); ink(x, 190); }
+    for (let y = 110; y <= 190; y++) { ink(150, y); ink(280, y); }
+    for (let y = 150; y < 157; y++) for (let x = 285; x < 291; x++) ink(x, y);
+    for (let y = 170; y <= 260; y++) ink(295, y);
+    const fallback = vi.mocked(importCropRect).getMockImplementation()!;
+    vi.mocked(importCropRect).mockImplementation(() => ({ image: { toBitmap: () => pixels } as any, rect: { x: 100, y: 100, width: 200, height: 100 }, size: { width: 1000, height: 1400 } }));
+    try {
+      const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, reason = "实际题图核对：figure_1: 右边缘混入邻题第18题的 B' 标注及斜线";
+      vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify({ updates: [{ id: "figure_1", eraseComponentIds: [2, 3] }] }));
+      const result = await repairPdfTranscriptFigures(credentials, source, page, reason, new AbortController().signal);
+      // The strokes are kept as one pixel of each, found again on the page wherever the crop goes.
+      expect(result.figures[0]).toMatchObject({ crop: [100, 100, 200, 100], eraseInk: [[295, 170], [285, 150]] });
+      const sent = JSON.parse(vi.mocked(runImportAgent).mock.calls.at(-1)![1]);
+      expect(sent.cropContexts[0].components.map((component: { inkPixels: number }) => component.inkPixels)).toEqual([420, 91, 42]);
+      expect(JSON.stringify(sent)).not.toContain("seed");
+      vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify({ updates: [{ id: "figure_1", eraseComponentIds: [1] }] }));
+      await expect(repairPdfTranscriptFigures(credentials, source, page, reason, new AbortController().signal)).rejects.toThrow("大部分");
+    } finally { vi.mocked(importCropRect).mockImplementation(fallback); }
+  });
+  it("tells the check which crops had a neighbor's strokes erased, without the page pixels", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source = { ...original, markdown: "17. 如图\n[[figure_1]]", figures: [{ id: "figure_1", crop: [100, 100, 200, 100] as [number, number, number, number], alt: "第17题图", eraseInk: [[295, 170]] as [number, number][] }] };
+    vi.mocked(auditImportContent).mockClear();
+    await assertPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal);
+    const checked = (vi.mocked(auditImportContent).mock.calls.at(-1)![2].context as { figures: Record<string, unknown>[] }).figures[0];
+    expect(checked).toMatchObject({ id: "figure_1", erasedStrokes: true });
+    expect(checked.eraseInk).toBeUndefined();
+  });
   it("rejects a crop crossing source strokes even when a model would approve its clipped labels", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
     const source = { ...original, figures: [{ id: "figure_1", crop: [100, 100, 200, 100] as [number, number, number, number], alt: "坐标图" }] };

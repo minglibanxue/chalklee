@@ -359,7 +359,10 @@ export function adjustCropBox(rect: PixelRect, size: { width: number; height: nu
   return pageBox(x, y, right, bottom, size);
 }
 
-export interface InkComponent { id: number; rect: PixelRect; inkPixels: number; extendsRegion?: true }
+/** A page pixel, as [x, y] on the page image a figure is cropped from. */
+export type PixelPoint = [number, number];
+/** `seed` is one pixel of the component: erasing the component starts there. */
+export interface InkComponent { id: number; rect: PixelRect; inkPixels: number; extendsRegion?: true; seed?: PixelPoint }
 
 /** Offer the interiors of ruled grids as individual source crops. These are
  * candidates, never an automatic decision that a table is a set of choices. */
@@ -455,9 +458,106 @@ export function cropInkComponents(pixels: Uint8Array, size: { width: number; hei
         if (a >= 0 && b >= 0 && a < w && b < h && mask[i]) { mask[i] = 0; queue[tail++] = i; }
       }
     }
-    if (tail >= 8) found.push({ rect: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, inkPixels: tail, ...(left < rect.x || top < rect.y || right >= rect.x + rect.width || bottom >= rect.y + rect.height ? { extendsRegion: true as const } : {}) });
+    if (tail >= 8) found.push({ rect: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, inkPixels: tail, ...(left < rect.x || top < rect.y || right >= rect.x + rect.width || bottom >= rect.y + rect.height ? { extendsRegion: true as const } : {}), seed: [col, row] });
   }
   return found.sort((a, b) => b.inkPixels - a.inkPixels).slice(0, 100).map((component, index) => ({ id: index + 1, ...component }));
+}
+
+/**
+ * The ink components through the given page pixels, with the lighter edge pixels around them: what erasing another
+ * figure's strokes from a crop takes away, where two drawings are printed interlocked and no rectangle keeps one
+ * without the other. Ink not connected to them is never included, so the figure's own strokes stay whole however
+ * close the others run. 1 marks a page pixel to erase.
+ */
+export function inkComponentsAt(pixels: Uint8Array, size: { width: number; height: number }, seeds: PixelPoint[]): Uint8Array {
+  const { width: w, height: h } = size, ink = sourceInk(pixels, size);
+  const erase = new Uint8Array(w * h), queue: number[] = [];
+  let left = w, top = h, right = -1, bottom = -1;
+  for (const [x, y] of seeds) if (ink(x, y) && !erase[y * w + x]) { erase[y * w + x] = 1; queue.push(y * w + x); }
+  for (let head = 0; head < queue.length; head++) {
+    const at = queue[head], x = at % w, y = (at - x) / w;
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const a = x + dx, b = y + dy, i = b * w + a;
+      if (a >= 0 && b >= 0 && a < w && b < h && !erase[i] && ink(a, b)) { erase[i] = 1; queue.push(i); }
+    }
+  }
+  // Pieces too small to be offered as strokes of their own (the prime of B′, a bit of a letter split off it) go with
+  // the stroke printed right against them.
+  if (right >= 0) {
+    const near = 3, seen = new Uint8Array(w * h);
+    for (let y = Math.max(0, top - near); y <= Math.min(h - 1, bottom + near); y++) for (let x = Math.max(0, left - near); x <= Math.min(w - 1, right + near); x++) {
+      const start = y * w + x;
+      if (erase[start] || seen[start] || !ink(x, y)) continue;
+      const piece = [start];
+      seen[start] = 1;
+      // The whole piece is followed even past the size that rules it out, so none of it is taken for a piece later.
+      for (let head = 0; head < piece.length; head++) {
+        const at = piece[head], px = at % w, py = (at - px) / w;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const a = px + dx, b = py + dy, i = b * w + a;
+          if (a >= 0 && b >= 0 && a < w && b < h && !erase[i] && !seen[i] && ink(a, b)) { seen[i] = 1; piece.push(i); }
+        }
+      }
+      if (piece.length >= 8) continue;
+      const touches = piece.some(at => {
+        const px = at % w, py = (at - px) / w;
+        for (let b = Math.max(0, py - near); b <= Math.min(h - 1, py + near); b++) for (let a = Math.max(0, px - near); a <= Math.min(w - 1, px + near); a++) if (erase[b * w + a]) return true;
+        return false;
+      });
+      if (touches) for (const at of piece) erase[at] = 1;
+    }
+  }
+  // A stroke's anti-aliased edge is lighter than ink: two pixels of it go with the stroke, so no grey outline is left.
+  for (let pass = 0; pass < 2 && right >= 0; pass++) {
+    left = Math.max(0, left - 1); top = Math.max(0, top - 1); right = Math.min(w - 1, right + 1); bottom = Math.min(h - 1, bottom + 1);
+    const before = erase.slice();
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      const at = y * w + x;
+      if (!before[at] && !ink(x, y) && (x > 0 && before[at - 1] || x < w - 1 && before[at + 1] || y > 0 && before[at - w] || y < h - 1 && before[at + w])) erase[at] = 1;
+    }
+  }
+  return erase;
+}
+
+/** How much of a crop's ink the erased strokes are, to refuse an erasure that would take the figure itself. */
+export function erasedInkShare(pixels: Uint8Array, size: { width: number; height: number }, rect: PixelRect, erase: Uint8Array) {
+  const ink = sourceInk(pixels, size);
+  let total = 0, erased = 0;
+  for (let y = rect.y; y < rect.y + rect.height; y++) for (let x = rect.x; x < rect.x + rect.width; x++) {
+    if (!ink(x, y)) continue;
+    total++;
+    if (erase[y * size.width + x]) erased++;
+  }
+  return { total, erased };
+}
+
+/** Page pixels with the erased strokes turned to paper, for checks of a crop's edges that must not see them. */
+export function withoutErasedInk(pixels: Uint8Array, erase: Uint8Array): Uint8Array {
+  const result = Uint8Array.from(pixels);
+  for (let at = 0; at < erase.length; at++) if (erase[at]) result.fill(255, at * 4, at * 4 + 4);
+  return result;
+}
+
+/** The part of a page's erase marks a crop covers, row by row, to keep beside the crop. */
+export function cropEraseMarks(erase: Uint8Array, size: { width: number; height: number }, rect: PixelRect): Uint8Array {
+  const marks = new Uint8Array(rect.width * rect.height);
+  for (let y = 0; y < rect.height; y++) marks.set(erase.subarray((rect.y + y) * size.width + rect.x, (rect.y + y) * size.width + rect.x + rect.width), y * rect.width);
+  return marks;
+}
+
+/**
+ * Erases strokes from a crop of the page at any resolution, the crop drawn again from the PDF at print resolution
+ * as well: each of its pixels takes the mark of the page pixel under it. Erased strokes become white paper, as the
+ * crop is seen on the page; other pixels are kept as they are.
+ */
+export function eraseCropInk(image: Electron.NativeImage, crop: PixelRect, marks: Uint8Array): Electron.NativeImage {
+  const size = image.getSize(), pixels = Buffer.from(image.toBitmap());
+  for (let y = 0; y < size.height; y++) {
+    const row = Math.min(crop.height - 1, Math.floor(y * crop.height / size.height)) * crop.width;
+    for (let x = 0; x < size.width; x++) if (marks[row + Math.min(crop.width - 1, Math.floor(x * crop.width / size.width))]) pixels.fill(255, (y * size.width + x) * 4, (y * size.width + x) * 4 + 4);
+  }
+  return nativeImage.createFromBitmap(pixels, size);
 }
 
 export function cropComponentBox(components: InkComponent[], ids: number[], size: { width: number; height: number }): ImportBox {

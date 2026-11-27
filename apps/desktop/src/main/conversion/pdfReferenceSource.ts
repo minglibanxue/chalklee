@@ -67,9 +67,9 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
     const original = figure.assetId && unit.images.find(image => image.id === figure.assetId);
     if (original) figures.set(figure.id, { ...original, id: assetId });
     else if (figure.crop) {
-      const { dataUrl, rect, size } = cropImportFigure(unit, page, figure.crop, figure.prefixMask);
+      const { dataUrl, rect, size } = cropImportFigure(unit, page, figure.crop, figure.prefixMask, figure.eraseInk);
       const widthPt = Math.min(420, page.widthPt * rect.width / size.width);
-      figures.set(figure.id, { id: assetId, dataUrl, widthPt, heightPt: widthPt * rect.height / rect.width, ...(figure.prefixMask ? { prefixMask: figure.prefixMask } : {}),
+      figures.set(figure.id, { id: assetId, dataUrl, widthPt, heightPt: widthPt * rect.height / rect.width, ...(figure.prefixMask ? { prefixMask: figure.prefixMask } : {}), ...(figure.eraseInk ? { eraseInk: figure.eraseInk } : {}),
         pageBounds: pixelCropBox([rect.x, rect.y, rect.x + rect.width, rect.y + rect.height], size) });
     } else throw new Error(`题图 ${figure.id} 缺少原图或裁框。`);
   }

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import type { ImportImage, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import type { PdfFigureRegion } from "../../shared/conversion/tasks";
-import { importCropRect, maskCropPrefix, type PixelRect } from "./crop";
+import { cropEraseMarks, eraseCropInk, importCropRect, inkComponentsAt, maskCropPrefix, type PixelPoint, type PixelRect } from "./crop";
 import { nativeImage } from "electron";
 import type { ImportBox } from "./transcript";
 
@@ -13,7 +13,8 @@ import type { ImportBox } from "./transcript";
  * document is saved each figure can be drawn again from the PDF at print resolution, wherever in the
  * conversion it was cut, and however often a draft is compiled before then.
  */
-type CroppedFrom = { unitId: string; pageImage: string; rect: PixelRect; prefix?: PixelRect };
+/** `erase` marks, pixel by pixel of `rect`, the strokes of other figures taken out of the crop. */
+type CroppedFrom = { unitId: string; pageImage: string; rect: PixelRect; prefix?: PixelRect; erase?: Uint8Array };
 const croppedFrom = new Map<string, CroppedFrom>();
 const REMEMBERED = 5000;
 const pageImageKeys = new WeakMap<ImportImage, string>();
@@ -26,14 +27,17 @@ const pageImageKey = (image: ImportImage) => {
 };
 
 /** Cut a figure out of one of a unit's images; a cut from a PDF page image can later be drawn again sharper. */
-export function cropImportFigure(unit: Pick<ImportUnit, "id" | "page"> | undefined, image: ImportImage, box: ImportBox, prefixMask?: ImportBox) {
+export function cropImportFigure(unit: Pick<ImportUnit, "id" | "page"> | undefined, image: ImportImage, box: ImportBox, prefixMask?: ImportBox, eraseInk?: PixelPoint[]) {
   const { image: source, size, rect } = importCropRect(image.dataUrl, box);
   const prefix = prefixMask ? importCropRect(image.dataUrl, prefixMask).rect : undefined;
-  const dataUrl = (prefix ? maskCropPrefix(source.crop(rect), rect, prefix) : source.crop(rect)).toDataURL(), png = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  const erase = eraseInk?.length ? cropEraseMarks(inkComponentsAt(source.toBitmap(), size, eraseInk), size, rect) : undefined;
+  let cropped = prefix ? maskCropPrefix(source.crop(rect), rect, prefix) : source.crop(rect);
+  if (erase) cropped = eraseCropInk(cropped, rect, erase);
+  const dataUrl = cropped.toDataURL(), png = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
   if (unit?.page && image.id === unit.id) {
     const key = sha256(png);
     croppedFrom.delete(key);
-    croppedFrom.set(key, { unitId: unit.id, pageImage: pageImageKey(image), rect, ...(prefix ? { prefix } : {}) });
+    croppedFrom.set(key, { unitId: unit.id, pageImage: pageImageKey(image), rect, ...(prefix ? { prefix } : {}), ...(erase ? { erase } : {}) });
     if (croppedFrom.size > REMEMBERED) croppedFrom.delete(croppedFrom.keys().next().value!);
   }
   return { png, dataUrl, size, rect };
@@ -74,7 +78,7 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
     const image = unit.page ? unit.images.find(image => image.id === unit.id) : undefined;
     if (image) pages.set(unit.id, { page: unit.page!, key: pageImageKey(image) });
   }
-  const targets: { index: number; region: PdfFigureRegion; prefix?: PixelRect }[] = [];
+  const targets: { index: number; region: PdfFigureRegion; prefix?: PixelRect; erase?: Uint8Array }[] = [];
   assets.forEach((asset, index) => {
     if (asset.mediaType !== "image/png") return;
     const assetHash = sha256(asset.data);
@@ -92,14 +96,14 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
         if (!page || !image?.pageBounds) continue;
         try {
           if (sha256(Buffer.from(image.dataUrl.slice(image.dataUrl.indexOf(",") + 1), "base64")) !== assetHash) continue;
-          const crop = cropImportFigure(unit, page, image.pageBounds, image.prefixMask);
+          const crop = cropImportFigure(unit, page, image.pageBounds, image.prefixMask, image.eraseInk);
           if (sha256(crop.png) === assetHash) from = croppedFrom.get(assetHash);
         } catch { /* Invalid cached locations cannot change the saved figure. */ }
         if (from) break;
       }
     }
     const page = from && pages.get(from.unitId);
-    if (from && page && page.key === from.pageImage) targets.push({ index, region: { page: page.page, rect: from.rect }, ...(from.prefix ? { prefix: from.prefix } : {}) });
+    if (from && page && page.key === from.pageImage) targets.push({ index, region: { page: page.page, rect: from.rect }, ...(from.prefix ? { prefix: from.prefix } : {}), ...(from.erase ? { erase: from.erase } : {}) });
   });
   if (!targets.length) return assets;
   let figures: (string | null)[];
@@ -113,12 +117,15 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
     return assets;
   }
   const sharpened = [...assets];
-  targets.forEach(({ index, region, prefix }, order) => {
+  targets.forEach(({ index, region, prefix, erase }, order) => {
     const figure = figures[order];
     const match = typeof figure === "string" && figure.match(/^data:image\/png;base64,([a-zA-Z0-9+/=]+)$/);
     if (match) {
       try {
-        const data = prefix ? maskCropPrefix(nativeImage.createFromDataURL(figure!), region.rect, prefix).toPNG() : Buffer.from(match[1], "base64");
+        let sharp = prefix || erase ? nativeImage.createFromDataURL(figure!) : undefined;
+        if (sharp && prefix) sharp = maskCropPrefix(sharp, region.rect, prefix);
+        if (sharp && erase) sharp = eraseCropInk(sharp, region.rect, erase);
+        const data = sharp ? sharp.toPNG() : Buffer.from(match[1], "base64");
         sharpened[index] = { ...assets[index], data };
       } catch { /* Keep the reviewed pixels if the sharper crop cannot retain its mask. */ }
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ getSize: () => ({ width: 1190, height: 1684 }) }), createFromBitmap: () => ({ toDataURL: () => "data:image/png;base64,context" }), createFromBuffer: vi.fn() } }));
+vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ getSize: () => ({ width: 1190, height: 1684 }) }), createFromBitmap: vi.fn(() => ({ toDataURL: () => "data:image/png;base64,context" })), createFromBuffer: vi.fn() } }));
 import { nativeImage } from "electron";
-import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, importCropRect, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins } from "./crop";
+import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk } from "./crop";
 
 it("moves a side past body text left in the crop to the gap before the drawing, and only there", () => {
   const size = { width: 300, height: 200 }, rect = { x: 20, y: 20, width: 240, height: 160 };
@@ -215,7 +215,7 @@ it("keeps a grey photograph connected when extracting solid image regions", () =
     pixels.fill(130 + (x + y) % 50, at, at + 3);
   }
   const components = cropInkComponents(pixels, size, { x: 0, y: 0, ...size }, 220);
-  expect(components).toEqual([{ id: 1, rect: { x: 40, y: 50, width: 100, height: 80 }, inkPixels: 8000 }]);
+  expect(components).toEqual([{ id: 1, rect: { x: 40, y: 50, width: 100, height: 80 }, inkPixels: 8000, seed: [40, 50] }]);
 });
 
 it("offers exact connected geometry bounds independently from the option prefix and detached point labels", () => {
@@ -229,7 +229,8 @@ it("offers exact connected geometry bounds independently from the option prefix 
   expect(components).toHaveLength(3);
   expect(components[0].rect).toEqual({ x: 60, y: 40, width: 61, height: 41 });
   const partialView = cropInkComponents(pixels, size, { x: 50, y: 50, width: 30, height: 20 });
-  expect(partialView).toEqual([{ ...components[0], extendsRegion: true }]);
+  // Seen through a smaller region, the same stroke is found from another of its pixels.
+  expect(partialView).toEqual([{ ...components[0], extendsRegion: true, seed: [60, 50] }]);
   const box = cropComponentBox(components, [1, 3], size);
   expect(box[0]).toBe(280); expect(box[2]).toBe(415);
   expect(() => cropComponentBox(components, [99], size)).toThrow("存在");
@@ -277,4 +278,35 @@ it("reads prepared PNG dimensions without allocating a decoded bitmap", async ()
   expect(importImageSize("data:image/jpeg;base64,legacy")).toEqual({ width: 1190, height: 1684 });
   expect(decode).toHaveBeenCalledTimes(1);
   decode.mockRestore();
+});
+
+it("erases another figure's strokes from a crop, small pieces and grey edges with them, and none of the figure's own", () => {
+  const size = { width: 200, height: 120 }, pixels = new Uint8Array(size.width * size.height * 4).fill(255);
+  const paint = (x: number, y: number, tone = 0) => pixels.fill(tone, (y * size.width + x) * 4, (y * size.width + x) * 4 + 3);
+  const block = (left: number, top: number, right: number, bottom: number) => { for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) paint(x, y); };
+  // The figure: a line, its point label, and a lone dot of its own.
+  for (let x = 20; x <= 120; x++) paint(x, 30);
+  block(115, 40, 120, 46);
+  paint(60, 40); paint(60, 41);
+  // The neighbor printed into the crop: its label with a prime beside it, and its line coming up from below with a grey edge.
+  block(100, 50, 104, 55);
+  paint(106, 50); paint(106, 51);
+  for (let y = 60; y < 120; y++) paint(110, y);
+  paint(111, 62, 200);
+  const rect = { x: 15, y: 25, width: 110, height: 40 }, at = (x: number, y: number) => y * size.width + x;
+  const erase = inkComponentsAt(pixels, size, [[102, 52], [110, 100]]);
+  for (const [x, y] of [[102, 52], [106, 50], [110, 62], [111, 62], [110, 100]]) expect(erase[at(x, y)]).toBe(1);
+  for (const [x, y] of [[50, 30], [110, 30], [117, 43], [60, 40]]) expect(erase[at(x, y)]).toBe(0);
+  // The figure's line, label and dot are 101 + 42 + 2 pixels; the neighbor's label, prime and line end 30 + 2 + 5.
+  expect(erasedInkShare(pixels, size, rect, erase)).toEqual({ total: 182, erased: 37 });
+  const checked = withoutErasedInk(pixels, erase);
+  expect(checked[at(102, 52) * 4]).toBe(255);
+  expect(checked[at(50, 30) * 4]).toBe(0);
+  expect(pixels[at(102, 52) * 4]).toBe(0);
+  // Drawn again at twice the resolution, each pixel follows the page pixel under it.
+  const print = { getSize: () => ({ width: 220, height: 80 }), toBitmap: () => new Uint8Array(220 * 80 * 4) };
+  eraseCropInk(print as unknown as Electron.NativeImage, rect, cropEraseMarks(erase, size, rect));
+  const drawn = vi.mocked(nativeImage.createFromBitmap).mock.calls.at(-1)![0] as Uint8Array;
+  expect(drawn[(54 * 220 + 174) * 4]).toBe(255);
+  expect(drawn[(36 * 220 + 204) * 4]).toBe(0);
 });

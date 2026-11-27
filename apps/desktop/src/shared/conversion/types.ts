@@ -20,6 +20,8 @@ export interface ImportImage {
   pageBounds?: [number, number, number, number];
   /** An isolated printed option marker omitted from the source-page crop. */
   prefixMask?: [number, number, number, number];
+  /** Strokes of another figure or of the text erased from the source-page crop: one page-image pixel [x, y] of each. */
+  eraseInk?: [number, number][];
   role?: "formula-preview" | "inline-image";
 }
 
