@@ -8,7 +8,8 @@ import { conversionFailureText, conversionServiceProblem, isTransientImportFailu
 import { importAppearance } from "../../shared/conversion/importDocument";
 import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { checkPdfNativeText } from "./pdfNativeText";
-import { checkPdfTranscriptText } from "./pdfTextFidelity";
+import { checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines } from "./pdfTextFidelity";
+import { wordSourceText } from "../../shared/conversion/wordSource";
 import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, repairPdfTranscriptFigures, settledFigureKey } from "./pdfFigureFidelity";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
@@ -102,7 +103,7 @@ export async function preparePdfReferences(options: {
     if (!original.page || !page) throw new Error("PDF 缺少完整原稿页面。");
     const fingerprint = hash([VERSION, original.id, original.pdfText, original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image)]);
     const file = path.join(cacheDirectory, `${original.id}-${fingerprint}-references.json`);
-    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; figureDoubts?: ImportUnit["figureDoubts"] } | undefined;
+    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"] } | undefined;
     try {
       if ((await lstat(file)).isSymbolicLink()) throw new Error("原稿识别缓存不能是符号链接。");
       const value = JSON.parse(await readFile(file, "utf8"));
@@ -111,6 +112,7 @@ export async function preparePdfReferences(options: {
         || !Array.isArray(value.warnings) || value.warnings.some((item: unknown) => typeof item !== "string")
         || !["native-text", "visual"].includes(value.recognition) || typeof value.recognitionReason !== "string"
         || value.figureDoubts !== undefined && (!Array.isArray(value.figureDoubts) || value.figureDoubts.some((doubt: any) => typeof doubt?.assetId !== "string" || typeof doubt.issue !== "string"))
+        || value.textDoubts !== undefined && (!Array.isArray(value.textDoubts) || value.textDoubts.some((doubt: any) => typeof doubt?.ref !== "string" || typeof doubt.issue !== "string"))
         || value.images.some((image: any) => typeof image.id !== "string" || !/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image.dataUrl))) throw new SyntaxError("原稿识别缓存不完整。");
       if (chalkLeeSchemaErrors({ schemaVersion: CHALKLEE_SCHEMA_VERSION, id: "source", metadata: { title: "source", createdAt: now, updatedAt: now },
         appearance: importAppearance(), content: { type: "doc", content: value.blocks } }).length) throw new SyntaxError("原稿识别缓存格式无效。");
@@ -134,6 +136,8 @@ export async function preparePdfReferences(options: {
       const emit = (message: string) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message });
       // Figure checks that used up the page's rounds without naming a figure: another reading crops the same drawings.
       let figureRepairExhausted = false;
+      // Blanks the reading has fewer of than the text layer are asked to be put right once, against the page.
+      let blanksAsked = false;
       // A page whose recognition does not pass its checks is recognized once more from the start: a second reading
       // usually passes, while keeping the page as an image would cost the whole paper a continued conversion.
       for (let round = 1; !saved; round++) try {
@@ -149,7 +153,7 @@ export async function preparePdfReferences(options: {
         }
         const decision = source ? await checkPdfNativeText(credentials, source, signal, observe)
           : { useNative: false, reason: `部分公式未能按文字层可靠识别，使用视觉识别（${rejectedStrips.map(detail => `${detail.ref}：${detail.error}`).join("；")}）` };
-        let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false, figureDoubts: ImportUnit["figureDoubts"];
+        let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false, figureDoubts: ImportUnit["figureDoubts"], textDoubts: ImportUnit["textDoubts"];
         if (decision.useNative) unit = { ...source!, nativeReferences: true, blocks: stripDistributorPromoBlocks(source!.pdfText!.blocks) };
         else {
           stage = "正在识别"; emit(`正在识别${original.label}的文字、公式和配图`);
@@ -164,6 +168,14 @@ export async function preparePdfReferences(options: {
             const tabled = await checkPdfTranscriptTables(credentials, recognized, figureSource, signal, observe);
             const numbered = await checkPdfTranscriptNumbers(credentials, tabled, original, signal, observe);
             const text = await checkPdfTranscriptText(credentials, numbered, original, signal, observe, boxes => renderPdfTextDetails(input, original, boxes, signal));
+            // A reading can leave a blank out or write the answer into it, which the check by eye on a page of formulas
+            // may pass. The text layer prints each blank: the page is read once more against it; still short, the
+            // lines stay as read and are pointed out to the teacher.
+            const blanks = pdfMissingBlankLines(original, text);
+            if (blanks.length && !blanksAsked) {
+              blanksAsked = true;
+              throw new Error(`识别结果少了原稿文字层中的填空横线（漏掉了，或把答案填进了空里），须对照原图逐处保留横线，不在空里填任何内容：${blanks.map(line => `“${line}”`).join("；")}`);
+            }
             let transcript = await checkPdfTranscriptFigures(credentials, text, figureSource, signal, observe);
             transcript = groupAdjacentPdfFigures(transcript, figureSource);
             pageFigures = Math.max(pageFigures, transcript.figures.length);
@@ -245,10 +257,14 @@ export async function preparePdfReferences(options: {
             }
             lockTranscript(transcript); // Validate formula syntax before making it an immutable reference.
             const kept = [...doubts].filter(([id]) => transcript.figures.some(figure => figure.id === id));
-            return { unit: pdfTranscriptReferences(figureSource, transcript),
+            const unit = pdfTranscriptReferences(figureSource, transcript), texts = unit.blocks.map(wordSourceText);
+            // Each blank still short, at the paragraph read for its line.
+            const blankDoubts = blanks.flatMap(line => { const at = closestPrintedLine(line, texts); return at >= 0 ? [{ ref: unit.blocks[at].attrs.id, issue: line.slice(0, 200) }] : []; });
+            return { unit,
               warnings: [...transcript.warnings, ...transcript.uncertainties.map(item => `${original.label}：${item.reason}`),
-                ...kept.length ? [`${original.label}有 ${kept.length} 张题图没有通过核对，已保留当前裁图`] : []],
-              figureDoubts: kept.map(([id, issue]) => ({ assetId: `${figureSource.id}_${id}`, issue: issue.slice(0, 1000) })) };
+                ...kept.length ? [`${original.label}有 ${kept.length} 张题图没有通过核对，已保留当前裁图`] : [],
+                ...blanks.length ? [`${original.label}有 ${blanks.length} 行的填空横线与原稿文字层对不上，已保留识别结果`] : []],
+              figureDoubts: kept.map(([id, issue]) => ({ assetId: `${figureSource.id}_${id}`, issue: issue.slice(0, 1000) })), textDoubts: blankDoubts };
           };
           let recognized: Awaited<ReturnType<typeof references>> | undefined;
           let repair: { error: string; previous: string } | undefined;
@@ -303,10 +319,11 @@ export async function preparePdfReferences(options: {
           unit = recognized!.unit;
           pageWarnings.push(...recognized!.warnings);
           figureDoubts = recognized!.figureDoubts;
+          textDoubts = recognized!.textDoubts;
         }
         saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
           recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；已用 OCR 模型识别` : correctedOcr ? `${decision.reason}；已用 OCR 模型识别，转换模型对照原页修正` : decision.reason,
-          ...(figureDoubts?.length ? { figureDoubts } : {}) };
+          ...(figureDoubts?.length ? { figureDoubts } : {}), ...(textDoubts?.length ? { textDoubts } : {}) };
         signal.throwIfAborted();
         const temporary = `${file}.${randomUUID()}.next`;
         await writeFile(temporary, JSON.stringify({ fingerprint, ...saved }), { flag: "wx", mode: 0o600 });
@@ -333,7 +350,7 @@ export async function preparePdfReferences(options: {
       }
     }
     units[index] = { ...pageUnit(original, page, saved.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"),
-      ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}) };
+      ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}), ...(saved.textDoubts?.length ? { textDoubts: saved.textDoubts } : {}) };
     settle(index, units[index]);
     warnings.push(...saved.warnings);
     reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason };

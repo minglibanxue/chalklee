@@ -86,6 +86,62 @@ export function pdfMissingTextLines(unit: ImportUnit, transcript: ImportTranscri
   return missing;
 }
 
+const LATEX_SYMBOLS: [RegExp, string][] = [[/\\angle(?![a-zA-Z])/g, "∠"], [/\\because(?![a-zA-Z])/g, "∵"], [/\\therefore(?![a-zA-Z])/g, "∴"],
+  [/\\parallel(?![a-zA-Z])|\/\//g, "∥"], [/\\perp(?![a-zA-Z])/g, "⊥"], [/\\circ(?![a-zA-Z])/g, "°"], [/\\triangle(?![a-zA-Z])/g, "△"], [/\\times(?![a-zA-Z])/g, "×"],
+  [/\\div(?![a-zA-Z])/g, "÷"], [/\\pm(?![a-zA-Z])/g, "±"], [/\\(?:leq?|leqslant)(?![a-zA-Z])/g, "≤"], [/\\(?:geq?|geqslant)(?![a-zA-Z])/g, "≥"],
+  [/\\neq?(?![a-zA-Z])/g, "≠"], [/\\cdot(?![a-zA-Z])/g, "·"]];
+
+/** The printed characters of a line, without formula markup, spaces, punctuation or blanks: what tells a text-layer line's reading. */
+function printedCharacters(text: string): string {
+  let plain = text.normalize("NFKC");
+  for (const [pattern, symbol] of LATEX_SYMBOLS) plain = plain.replace(pattern, symbol);
+  return plain.replace(/\\[a-zA-Z]+/g, "").replace(/[\s$^{}\\_()[\]，,。.：:；;、"“”'‘’!！?？]/g, "");
+}
+
+/** Blanks to fill in: a run of underscores, written plainly, escaped or as an underline in a formula. */
+const blankCount = (text: string) => (text.replace(/\\_/g, "_").match(/_{3,}|＿{2,}/g)?.length ?? 0) + (text.match(/\\underline\s*\{/g)?.length ?? 0);
+
+/**
+ * Of the candidates, the one that holds the printed characters of `text`: most of its pairs of neighboring characters
+ * are there, and among equals the closest in length. -1 when none holds enough of them to tell.
+ */
+export function closestPrintedLine(text: string, candidates: string[]): number {
+  const chars = printedCharacters(text);
+  if (chars.length < 3) return -1;
+  const pairs = Array.from({ length: chars.length - 1 }, (_, index) => chars.slice(index, index + 2));
+  let best = -1, bestShare = .7, bestGap = Infinity;
+  candidates.forEach((candidate, index) => {
+    const other = printedCharacters(candidate), share = pairs.filter(pair => other.includes(pair)).length / pairs.length, gap = Math.abs(other.length - chars.length);
+    if (share > bestShare || share === bestShare && best >= 0 && gap < bestGap) { best = index; bestShare = share; bestGap = gap; }
+  });
+  return best;
+}
+
+/**
+ * Lines of the text layer with more blanks to fill in than their reading: a blank left out, or filled in with what
+ * belongs in it, as a visual reading of a proof to complete can do. Only text-layer lines whose reading can be told by
+ * their characters are compared; margins, lines inside figures and blanks drawn as underlined spaces are not.
+ */
+export function pdfMissingBlankLines(unit: ImportUnit, transcript: ImportTranscript): string[] {
+  const lines = unit.pdfText?.lines ?? [];
+  if (!lines.some(line => blankCount(line.text))) return [];
+  const figureBoxes = transcript.figures.flatMap(figure => {
+    const box = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+    return box ? [box] : [];
+  });
+  const omitted = new Set((unit.pdfText?.omittedMargins ?? []).map(text => text.replace(/\s+/g, "")));
+  const readings = transcript.markdown.split("\n").filter(line => line.trim());
+  const missing: string[] = [];
+  for (const line of lines) {
+    const blanks = blankCount(line.text), [x, y, w, h] = line.box, cx = x + w / 2, cy = y + h / 2;
+    if (!blanks || y < 40 || y + h > 960 || omitted.has(line.text.replace(/\s+/g, ""))
+      || figureBoxes.some(([fx, fy, fw, fh]) => cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh)) continue;
+    const reading = closestPrintedLine(line.text, readings);
+    if (reading >= 0 && blankCount(readings[reading]) < blanks) missing.push(line.text.trim());
+  }
+  return missing.slice(0, 8);
+}
+
 /** Align small, internally anchored disagreements only. The text layer is a
  * diagnostic clue, never authority to replace OCR without viewing the source. */
 export function pdfTextConflicts(unit: ImportUnit, markdown: string): PdfTextConflict[] {

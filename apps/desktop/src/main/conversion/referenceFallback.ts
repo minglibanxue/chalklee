@@ -249,15 +249,27 @@ function searchableText(text: string) {
 /** The question or sub-question a passage was put in against the number printed on it. */
 const movedTo = (concern: string) => concern.match(/不能移入第\s*(\S+?)\s*题/)?.[1];
 
-const FIGURE_DOUBT = "题图未通过核对：";
+const RECOGNITION_DOUBT = "识别存疑：";
 
-/** Figures recognition kept as cropped after their repairs, each at the paragraph showing it, so the question holding it is named. */
-export function figureDoubtConcerns(input: PreparedImport): string[] {
+/**
+ * What recognition kept for the teacher to check, each at its paragraph, so the question holding it is named: figures
+ * kept as cropped after their repairs, and lines read with fewer blanks than the text layer prints.
+ */
+export function recognitionDoubtConcerns(input: PreparedImport): string[] {
   const entries = referenceSourceEntries(input);
-  return input.units.flatMap(unit => (unit.figureDoubts ?? []).flatMap(doubt => {
-    const entry = entries.find(entry => entry.text.includes(`[图片 ${doubt.assetId}]`));
-    return entry ? [`${FIGURE_DOUBT}${entry.ref} ${figureDoubtReason(doubt.issue)}`] : [];
-  }));
+  const at = (ref: string) => entries.find(entry => entry.ref === ref || entry.ref.startsWith(`${ref}_`));
+  return input.units.flatMap(unit => [
+    ...(unit.figureDoubts ?? []).flatMap(doubt => {
+      const entry = entries.find(entry => entry.text.includes(`[图片 ${doubt.assetId}]`));
+      return entry ? [`${RECOGNITION_DOUBT}${entry.ref} ${figureDoubtReason(doubt.issue)}`] : [];
+    }),
+    ...(unit.textDoubts ?? []).flatMap(doubt => {
+      const entry = at(doubt.ref);
+      if (!entry) return [];
+      const printed = doubt.issue.replace(/_{3,}|＿{2,}/g, "____").trim();
+      return [`${RECOGNITION_DOUBT}${entry.ref} “${printed.length > 24 ? `${printed.slice(0, 24)}…` : printed}”的填空横线可能漏掉了，或被填上了内容，请核对`];
+    })
+  ]);
 }
 
 /** What the last check of a figure found, as the teacher sees it on the crop. */
@@ -273,7 +285,7 @@ function figureDoubtReason(issue: string) {
 
 /** What a check found, in the words of someone looking at the paper. */
 function concernReason(concern: string, textOf: (ref: string) => string | undefined): string {
-  if (concern.startsWith(FIGURE_DOUBT)) return concern.slice(FIGURE_DOUBT.length).replace(CONCERN_REF, "").trim();
+  if (concern.startsWith(RECOGNITION_DOUBT)) return concern.slice(RECOGNITION_DOUBT.length).replace(CONCERN_REF, "").trim();
   const passage = () => quoted(textOf(concern.match(CONCERN_REF)?.[0] ?? ""));
   const moved = movedTo(concern), from = concern.match(/属于第\s*(\S+?)\s*题(?:的小问\s*\((\S+?)\))?/);
   if (concern.includes("留在了题外")) return "没有整理成题目";
@@ -317,6 +329,8 @@ export function referenceFollowUp(input: PreparedImport, numbers: string[], conc
     located.set(expected, keyLines[line]);
   }
   const questionsOf = (concern: string) => {
+    // A recognition doubt is about its paragraph; the printed words it quotes may name other questions.
+    if (concern.startsWith(RECOGNITION_DOUBT)) { const number = owner.get(concern.match(CONCERN_REF)?.[0] ?? ""); return number ? [number] : []; }
     const named = [...concern.matchAll(/第\s*(\d{1,3})(?:\s*[–～~-]\s*\d{1,3})?\s*[题空]/g)].map(match => match[1]);
     const owned = [...concern.matchAll(/(?<![\w-])[\w-]*source_[\w-]+/g)].flatMap(match => owner.get(match[0]) ?? []);
     // A passage put in another question is looked at there, once, rather than also at the number printed on it.

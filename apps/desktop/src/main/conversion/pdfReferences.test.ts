@@ -6,7 +6,7 @@ import { importAppearance, importText } from "../../shared/conversion/importDocu
 import { wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
 vi.mock("./pdfNativeText", () => ({ checkPdfNativeText: vi.fn() }));
-vi.mock("./pdfTextFidelity", () => ({ checkPdfTranscriptText: async (_credentials: unknown, transcript: unknown) => transcript }));
+vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfTextFidelity")>(), checkPdfTranscriptText: async (_credentials: unknown, transcript: unknown) => transcript }));
 vi.mock("./pdfFigureFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfFigureFidelity")>(), checkPdfTranscriptFigures: async (_credentials: unknown, transcript: unknown) => transcript, completePdfFigureStrokes: (transcript: unknown) => transcript, groupAdjacentPdfFigures: (transcript: unknown) => transcript, assertPdfTranscriptFigures: vi.fn(), repairPdfTranscriptFigures: vi.fn() }));
 vi.mock("./pdfFigureCandidates", () => ({ pdfFigureRepairCandidates: (unit: unknown) => unit }));
 vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof import("./crop")>(),
@@ -357,6 +357,28 @@ describe("PDF content references", () => {
     const cached = (await prepare([unit(1)], true))!;
     expect(cached.cachedUnits).toBe(1);
     expect(cached.input.units[0].figureDoubts).toEqual(result.input.units[0].figureDoubts);
+  });
+  describe("a page read with fewer blanks than its text layer", () => {
+    const printed = "∴∠C=__________（等式的基本事实）";
+    const page: ImportUnit = { ...unit(1), pdfText: { candidate: false, reason: "公式较多", blocks: [], omittedMargins: [], lines: [{ ref: "l1", text: printed, box: [80, 300, 400, 20] }] } };
+    const filled = transcript("24. 如图，完成证明。\n\n$\\therefore \\angle C = \\angle B$ (等式的基本事实)");
+    it("is read once more against the page with the lines named", async () => {
+      vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify(filled)).mockResolvedValueOnce(JSON.stringify(transcript("24. 如图，完成证明。\n\n$\\therefore \\angle C =$__________ (等式的基本事实)")));
+      const result = (await prepare([page]))!;
+      expect(runImportAgent).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(vi.mocked(runImportAgent).mock.calls[1][1]).repair.error).toContain(`“${printed}”`);
+      expect(result.failure).toBe("");
+      expect(result.input.units[0].textDoubts).toBeUndefined();
+    });
+    it("keeps a reading still short of them and points the teacher to the line", async () => {
+      vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(filled));
+      const result = (await prepare([page]))!;
+      expect(runImportAgent).toHaveBeenCalledTimes(2);
+      expect(result.failure).toBe("");
+      expect(result.input.units[0].textDoubts).toEqual([{ ref: "page_1_source_2", issue: printed }]);
+      expect(result.input.warnings.join(" ")).toContain("第1页有 1 行的填空横线与原稿文字层对不上");
+      expect((await prepare([page], true))!.input.units[0].textDoubts).toEqual(result.input.units[0].textDoubts);
+    });
   });
   describe("a page that has used its model calls", () => {
     const source = { ...transcript("5. 如图 [[figure_1]]"), figures: [{ id: "figure_1", crop: [100, 100, 200, 200] as [number, number, number, number], alt: "第5题图", questionNumber: "5" }] };

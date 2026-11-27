@@ -6,7 +6,7 @@ vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 vi.mock("./pdfUnderlineCrops", () => ({ pdfUnderlineBoxes: vi.fn(() => []), pdfTextUnderlineBoxes: vi.fn(() => []) }));
 import { pdfTextUnderlineBoxes, pdfUnderlineBoxes } from "./pdfUnderlineCrops";
 import { runImportAgent } from "./model";
-import { applyPdfTextChecks, applyScannedTextEdits, checkPdfTranscriptText, pdfMissingTextLines, pdfTextConflicts } from "./pdfTextFidelity";
+import { applyPdfTextChecks, applyScannedTextEdits, checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines, pdfMissingTextLines, pdfTextConflicts } from "./pdfTextFidelity";
 const unit = (text: string): ImportUnit => ({ id: "page_1", page: 1, label: "第1页", blocks: [], images: [{ id: "page_1", dataUrl: "source", widthPt: 600, heightPt: 800 }],
   pdfText: { candidate: true, reason: "", blocks: [], omittedMargins: [], lines: [{ ref: "line_1", text, box: [80, 200, 800, 20] }] } });
 const transcript = (markdown: string): ImportTranscript => ({ markdown, figures: [], uncertainties: [], warnings: [] });
@@ -234,5 +234,26 @@ describe("source image verification of native/OCR differences", () => {
     expect(pdfTextConflicts(page, "**Keep** the  original text.")).toEqual([]);
     expect(pdfTextConflicts({ ...page, pdfText: { ...page.pdfText!, candidate: false } }, "Keep corrected text.")).toEqual([]);
     expect(pdfTextConflicts(page, "the original text.")).toEqual([]);
+  });
+});
+
+describe("blanks of the text layer", () => {
+  const page = (texts: string[]): ImportUnit => ({ ...unit(""), pdfText: { candidate: false, reason: "", blocks: [], omittedMargins: [],
+    lines: texts.map((text, index) => ({ ref: `line_${index + 1}`, text, box: [80, 200 + index * 30, 400, 20] as [number, number, number, number] })) } });
+  const reading = (markdown: string): ImportTranscript => ({ markdown, figures: [], uncertainties: [], warnings: [] });
+  const proof = ["证明：∵AB∥CD（已知）", "∴∠B=∠C（______________________________）", "∴∠C=__________（等式的基本事实）", "∵∠AGH+__________=180°（邻补角互补）"];
+  it("finds the lines a reading left a blank out of or wrote the answer into, matching formulas to printed symbols", () => {
+    const read = ["证明：∵ $AB // CD$ (已知)", "$\\therefore \\angle B = \\angle C$ (已知)", "$\\therefore \\angle C =$________ (等式的基本事实)", "$\\because \\angle AGH + \\angle AGF = 180^{\\circ}$ (邻补角互补)"];
+    expect(pdfMissingBlankLines(page(proof), reading(read.join("\n\n")))).toEqual([proof[1], proof[3]]);
+    expect(closestPrintedLine(proof[3], read)).toBe(3);
+  });
+  it("passes a reading that keeps every blank, however it writes them", () => {
+    const read = ["证明：∵ $AB // CD$ (已知)", "$\\therefore \\angle B = \\angle C$ (\\_\\_\\_\\_)", "$\\therefore \\angle C = \\underline{\\qquad}$ (等式的基本事实)", "$\\because \\angle AGH +$______$= 180^{\\circ}$ (邻补角互补)"];
+    expect(pdfMissingBlankLines(page(proof), reading(read.join("\n\n")))).toEqual([]);
+    // A line the reading cannot be told for, and lines in the margins, are not judged.
+    expect(pdfMissingBlankLines(page(["__________"]), reading("没有横线"))).toEqual([]);
+    const margin = page(["姓名：__________ 班级：__________"]);
+    margin.pdfText!.lines[0].box = [80, 20, 400, 15];
+    expect(pdfMissingBlankLines(margin, reading("七年级期中测试"))).toEqual([]);
   });
 });

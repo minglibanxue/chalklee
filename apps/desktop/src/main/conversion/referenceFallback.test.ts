@@ -6,7 +6,7 @@ import { wordSourceEntries } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
-import { figureDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
+import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
 
 const paragraphs = (texts: string[]) => texts.map((text, index) => ({ type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "text", text }] })) as ChalkLeeBlockNode[];
 const prepared = (texts: string[]): PreparedImport => {
@@ -200,9 +200,15 @@ describe("organizing what the agent left", () => {
       { assetId: "page_3_figure_1", issue: "右边缘缺少原稿中的 G 点标注；右下边缘混入邻题第18题的 B' 标注及残线；裁框 right 边穿过原稿的深色笔画，可能切断数字/标签或带入相邻文字残笔；请对照原图将边界移到空白处，保留完整图形和刻度。" },
       { assetId: "page_3_figure_2", issue: "左边缘混入第17题图的“G”“E”字母；主图完整，其余边缘未见截断" }
     ];
-    expect(referenceFollowUp(input, [], figureDoubtConcerns(input), [])!.items?.map(({ question, reason }) => ({ question, reason }))).toEqual([
+    expect(referenceFollowUp(input, [], recognitionDoubtConcerns(input), [])!.items?.map(({ question, reason }) => ({ question, reason }))).toEqual([
       { question: "17", reason: "题图可能缺了一部分，也带进了旁边的内容，请核对" },
       { question: "18", reason: "题图可能带进了旁边的内容，请核对" }
+    ]);
+    // A line read with fewer blanks than printed is told at its paragraph, whatever numbers its words name.
+    const proof = prepared(["24. 如图，在括号内填写依据。", "∴∠C=∠B（等式的基本事实）", "25. 计算第3题的结果。"]);
+    proof.units[0].textDoubts = [{ ref: "source_2", issue: "∴∠C=__________（等式的基本事实）" }];
+    expect(referenceFollowUp(proof, [], recognitionDoubtConcerns(proof), [])!.items?.map(({ question, reason }) => ({ question, reason }))).toEqual([
+      { question: "24", reason: "“∴∠C=____（等式的基本事实）”的填空横线可能漏掉了，或被填上了内容，请核对" }
     ]);
   });
 
