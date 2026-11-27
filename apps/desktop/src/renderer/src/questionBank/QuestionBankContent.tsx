@@ -80,6 +80,19 @@ const blockStyle = (attrs: Record<string, any> | undefined): CSSProperties => ({
 });
 const figureAlign = (align: unknown) => align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
 
+/** Gives a viewBox-only SVG explicit pixel dimensions at its target preview width so shrink-to-fit containers do not collapse it. */
+export function questionBankGraphicPicture(svg: string, widthPx: number) {
+  const sized = svg.replace(/^(\s*<svg\b)([^>]*)(>)/i, (tag, open: string, attributes: string, close: string) => {
+    const box = attributes.match(/\sviewBox\s*=\s*["']\s*[+-]?[\d.eE+-]+[\s,]+[+-]?[\d.eE+-]+[\s,]+([+-]?[\d.eE+-]+)[\s,]+([+-]?[\d.eE+-]+)/i);
+    if (!box) return tag;
+    const width = Number(box[1]), height = Number(box[2]);
+    if (!(width > 0 && height > 0)) return tag;
+    const cleaned = attributes.replace(/\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, "");
+    return `${open}${cleaned} width="${Math.round(widthPx)}" height="${Math.max(1, Math.round(widthPx * height / width))}"${close}`;
+  });
+  return chalkLeeGraphicPicture(sized);
+}
+
 const region = (node: Node, type: string) => node.content?.find(child => child.type === type);
 const plainLength = (node: Node | undefined): number => !node ? 0 : node.type === "text" ? (node.text ?? "").length
   : node.type === "image" || node.type === "imageInline" ? 99 : node.type === "mathInline" ? 6 : (node.content ?? []).reduce((total, child) => total + plainLength(child), 0);
@@ -178,9 +191,13 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
       </p>;
       case "heading": return <p key={index} className="question-bank-heading" style={blockStyle(node.attrs)}>{inline(node.content)}</p>;
       case "blockMath": return <div key={index} className="question-bank-math-row" style={{ textAlign: node.attrs?.textAlign ?? "center" }}><Formula latex={String(node.attrs?.latex ?? "")} highlight={highlight} block /></div>;
-      case "image": return <div key={index} className="question-bank-figure" style={{ justifyContent: figureAlign(node.attrs?.textAlign) }}>{image(node, index)}</div>;
-      case "graphic": return <div key={index} className="question-bank-figure" style={{ justifyContent: figureAlign(node.attrs?.textAlign) }}><img className="question-bank-image" src={chalkLeeGraphicPicture(String(node.attrs?.svg ?? ""))}
-        alt={String(node.attrs?.alt ?? node.attrs?.caption ?? "图形")} style={{ "--question-image-width": `${Number(node.attrs?.widthPercent ?? 100) * 4}px` } as CSSProperties} draggable={false} /></div>;
+      case "image": return <div key={index} className="question-bank-figure" style={node.attrs?.textAlign ? { justifyContent: figureAlign(node.attrs.textAlign) } : undefined}>{image(node, index)}</div>;
+      case "graphic": {
+        const percent = Number(node.attrs?.widthPercent);
+        const widthPx = Math.max(40, Math.round((Number.isFinite(percent) && percent > 0 ? percent : 100) * 4));
+        return <div key={index} className="question-bank-figure" style={node.attrs?.textAlign ? { justifyContent: figureAlign(node.attrs.textAlign) } : undefined}><img className="question-bank-image" src={questionBankGraphicPicture(String(node.attrs?.svg ?? ""), widthPx)}
+          alt={String(node.attrs?.alt ?? node.attrs?.caption ?? "图形")} style={{ "--question-image-width": `${widthPx}px` } as CSSProperties} draggable={false} /></div>;
+      }
       case "table": return (
         <div key={index} className="question-bank-table"><table style={node.attrs?.widthPt ? { width: `${node.attrs.widthPt}pt`, maxWidth: "100%" } : undefined}>{tableColumns(node)}<tbody>{(node.content ?? []).map((row, rowIndex) => (
           <tr key={rowIndex}>{(row.content ?? []).map((cell, cellIndex) => (

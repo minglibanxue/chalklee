@@ -517,6 +517,8 @@
 .question-bank-options.flow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px 14px; }
 .question-bank-options.flow > div { flex: 0 1 auto; min-width: min(72px, 100%); max-width: 100%; }
 .question-bank-options > div { display: flex; gap: 4px; min-width: 0; }
+.question-bank-options > div > div { flex: 1; min-width: 0; }
+.question-bank-options .question-bank-figure { justify-content: flex-start; }
 .question-bank-options b { flex: none; font-weight: 600; color: var(--cm-ui-heading); }
 .question-bank-subquestions { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .question-bank-subquestions > li { display: flex; gap: 5px; }
