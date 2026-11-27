@@ -159,12 +159,12 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
   flush();
   let markdown = lines.join("\n\n");
   // Move an owned figure into its question, as model transcription does. A figure printed on another page than its
-  // question stays where it is printed, on a line of its own with its caption right after it: in a row of captioned
-  // figures, the caption must not end up in front of the next figure and give it away to the wrong question.
-  for (const [caption, figure] of owners) {
+  // question stays where it is printed, on a line of its own: the question its caption names goes with it to the
+  // paper's assembly, and the caption, which only told which question that is, stays out like any other.
+  for (const figure of owners.values()) {
     const own = new RegExp(`\\s*\\[\\[${figure.id}\\]\\]\\s*`);
     try { markdown = placeTranscriptFigure(markdown, figure).replace(own, `\n\n[[${figure.id}]]\n\n`); }
-    catch { markdown = markdown.replace(own, `\n\n[[${figure.id}]]\n\n${caption.text}\n\n`); }
+    catch { markdown = markdown.replace(own, `\n\n[[${figure.id}]]\n\n`); }
   }
   return { markdown: markdown.replace(/\n{3,}/g, "\n\n").trim(), figures: figures.map(figure => ({ ...figure })), uncertainties: [], warnings: [] };
 }

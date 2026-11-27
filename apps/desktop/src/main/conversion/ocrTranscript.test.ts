@@ -114,7 +114,7 @@ describe("OCR page transcript", () => {
     ]));
     expect(result.markdown).toBe("证明：∵ $AB // CD$ (已知)\n\n$\\therefore \\angle B = \\angle C$ (____________________)\n\n$\\therefore \\angle C =$________ (等式的基本事实)\n\n$\\because BC // DE$ (已知)\n\n$$ x^{2} = 4 \\text{ m} $$");
   });
-  it("keeps each figure of a captioned row with its own caption when the questions are on an earlier page", () => {
+  it("keeps each figure of a captioned row on its own line, owned by its caption's question, when the questions are on an earlier page", () => {
     // The top of a page: the end of question 8, then the figures of questions 5, 6 and 8 in one row, captioned below.
     const result = ocrPageTranscript(page([
       layout("text", [79, 92, 353, 21], "则剩余部分的面积为( )"),
@@ -123,7 +123,7 @@ describe("OCR page transcript", () => {
       layout("image", [466, 158, 160, 108]), layout("figure_title", [514, 287, 83, 19], "第8题图"),
       layout("text", [79, 319, 839, 53], "9. 求点C的坐标( )")
     ]));
-    expect(result.markdown).toBe("则剩余部分的面积为( )\n\n[[figure_1]]\n\n第5题图\n\n[[figure_2]]\n\n第6题图\n\n[[figure_3]]\n\n第8题图\n\n9. 求点C的坐标( )");
+    expect(result.markdown).toBe("则剩余部分的面积为( )\n\n[[figure_1]]\n\n[[figure_2]]\n\n[[figure_3]]\n\n9. 求点C的坐标( )");
     expect(result.figures.map(figure => figure.questionNumber)).toEqual(["5", "6", "8"]);
   });
 });
