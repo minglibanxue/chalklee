@@ -164,9 +164,57 @@ export function settleStrandedParts(input: PreparedImport, template: ChalkLeeDoc
   catch { return draft; }
 }
 
+/**
+ * A figure whose caption names its question, as in a row "第5题图 第6题图 第8题图" printed after a later question,
+ * goes to that question when the draft left it outside every question or put it in another one: the caption was read
+ * with the figure, so it says where the figure belongs. A number a figure takes only from where it is printed moves
+ * nothing, nor does a number the draft does not have exactly once; a draft that would no longer compile is kept.
+ */
+export function settleCaptionedFigures(input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft): AutonomousDraft {
+  const working = workingReferenceInput(input, draft.sourceRevisions);
+  const key = (number: unknown) => String(number ?? "").replace(/[.．、\s]/g, "");
+  const captions = new Map<string, string>();
+  for (const unit of working.units) for (const block of unit.blocks) {
+    if (block.type !== "paragraph" || !block.content?.length || block.content.some(node => node.type !== "imageInline" && !(node.type === "text" && !node.text.trim()))) continue;
+    const numbers = new Set(block.content.flatMap(node => node.type === "imageInline" ? [unit.images.find(image => image.id === node.attrs.assetId)?.questionNumber] : []));
+    const [number] = numbers;
+    if (numbers.size === 1 && number) captions.set(block.attrs.id, key(number));
+  }
+  if (!captions.size) return draft;
+  const fragments = draft.fragments.map(fragment => structuredClone(fragment));
+  const owners = new Map<string, { fragment: AutonomousFragment; block: any } | null>();
+  for (const fragment of fragments) for (const block of fragment.blocks as any[]) {
+    if (!["question", "questionGroup"].includes(block?.type) || !key(block.number)) continue;
+    owners.set(key(block.number), owners.has(key(block.number)) ? null : { fragment, block });
+  }
+  const entries = new Map(referenceSourceEntries(working).map(entry => [entry.ref, entry]));
+  const moves: { item: any; from: any[]; to: { fragment: AutonomousFragment; block: any } }[] = [];
+  const consider = (item: any, from: any[], within?: string) => {
+    const number = typeof item?.ref === "string" && !item.type ? captions.get(item.ref) : undefined;
+    const to = number && number !== within ? owners.get(number) : undefined;
+    if (to) moves.push({ item, from, to });
+  };
+  for (const fragment of fragments) for (const block of fragment.blocks as any[]) {
+    if (["question", "questionGroup"].includes(block?.type)) for (const list of [block.stem, block.material]) (Array.isArray(list) ? [...list] : []).forEach(item => consider(item, list, key(block.number)));
+    else consider(block, fragment.blocks);
+  }
+  if (!moves.length) return draft;
+  for (const { item, from, to } of moves) {
+    from.splice(from.indexOf(item), 1);
+    const region = to.block.type === "questionGroup" ? "material" : "stem";
+    to.block[region] = [...(Array.isArray(to.block[region]) ? to.block[region] : []), item];
+    const unit = entries.get(item.ref)?.unitId;
+    if (unit && !to.fragment.unitIds.includes(unit)) to.fragment.unitIds.push(unit);
+  }
+  const kept = fragments.filter(fragment => fragment.blocks.length);
+  const settled = { ...draft, fragments: kept, sourceChecks: draft.sourceChecks.map(check => ({ ...check, fragmentKeys: kept.filter(fragment => fragment.unitIds.includes(check.unitId)).map(fragment => fragment.key) })) };
+  try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, settled), true).document); return settled; }
+  catch { return draft; }
+}
+
 /** What the program puts right before a draft is delivered, without retyping a word. */
 export const settleReferenceDraft = (input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft) =>
-  settleStrandedParts(input, template, settleNumberedChoices(input, template, draft));
+  settleCaptionedFigures(input, template, settleStrandedParts(input, template, settleNumberedChoices(input, template, draft)));
 
 export interface ReferenceFill {
   draft: AutonomousDraft;

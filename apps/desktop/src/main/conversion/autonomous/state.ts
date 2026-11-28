@@ -371,7 +371,9 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
     const crops = figures.map(figure => ({ ...importCropRect(source.dataUrl, figure.crop), id: figure.id, owner: figure.id }));
     for (const [a, b] of overlappingCropInk(crops[0].image.toBitmap(), crops[0].size, crops)) issues.push(`题图 ${a} 与 ${b} 重复包含原稿笔画，请去掉混入的邻图；若本来是同一共享主图，请完整裁成一张并复用该ID。`);
   }
-  issues.push(...sharedMaterialIssues(compiled.document.content.content as any[]), ...splitStatementIssues(compiled.document.content.content as any[]));
+  // Figures whose captions name their questions are put there before delivery; they are no shared material.
+  const captioned = new Set(input.units.flatMap(unit => unit.images.flatMap(image => image.questionNumber ? [image.id] : [])));
+  issues.push(...sharedMaterialIssues(compiled.document.content.content as any[], captioned), ...splitStatementIssues(compiled.document.content.content as any[]));
   const positions = new Map<string, number>();
   for (const unit of input.units) for (const block of unit.blocks) positions.set(block.attrs.id, positions.size);
   issues.push(...interleavedFragmentIssues(draft.fragments.map(fragment => ({ key: fragment.key, blocks: autonomousFragmentBlocks(fragment) })), positions));
@@ -381,17 +383,20 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
 /**
  * A passage printed before its questions is their shared material: several paragraphs left outside any question
  * right before a run of standalone questions are asked about, not refused. So is a shorter material, with its
- * figures, that says which questions it is for ("…据此完成3~4题。") when exactly those questions follow.
+ * figures, that says which questions it is for ("…据此完成3~4题。") when exactly those questions follow. Figures whose
+ * captions name their own questions (`captioned` asset ids) are not counted.
  */
-export function sharedMaterialIssues(blocks: any[]): string[] {
+export function sharedMaterialIssues(blocks: any[], captioned: ReadonlySet<string> = new Set()): string[] {
   const issues: string[] = [];
   const label = (node: any) => node.attrs?.number?.mode === "fixed" ? node.attrs.number.label : "";
+  const ownFigure = (block: any) => block.type === "paragraph" && !!block.content?.length
+    && block.content.every((node: any) => node.type === "imageInline" ? captioned.has(node.attrs.assetId) : node.type === "text" && !node.text.trim());
   for (let start = 0; start < blocks.length;) {
     let end = start;
     while (end < blocks.length && ["paragraph", "image"].includes(blocks[end].type)) end++;
     let last = end;
     while (last < blocks.length && blocks[last].type === "question") last++;
-    const paragraphs = blocks.slice(start, end).filter(block => block.type === "paragraph").length;
+    const paragraphs = blocks.slice(start, end).filter(block => block.type === "paragraph" && !ownFigure(block)).length;
     const lines = blocks.slice(start, end).map(block => block.type === "paragraph" ? importText(block).trim() : "");
     const range = lines.map(line => line.match(/完成\s*(\d{1,3})\s*[～~—–-]\s*(\d{1,3})\s*(?:小)?题\s*[。.]?$/)).find(Boolean);
     const size = range ? Number(range[2]) - Number(range[1]) + 1 : 0;

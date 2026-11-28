@@ -42,3 +42,10 @@ it("asks when one fragment's printed range wraps another's question", () => {
     { key: "q1", blocks: [{ type: "question", stem: [{ ref: "s1" }], answer: [{ ref: "key" }] }] },
     { key: "q2", blocks: [{ type: "question", stem: [{ ref: "s2" }] }] }], positions)).toEqual([]);
 });
+
+it("does not take a row of figures captioned for their own questions for shared material", () => {
+  const figure = (id: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "imageInline", attrs: { id: `node_${id}`, assetId: id } }] });
+  const row = [figure("page_2_figure_1"), figure("page_2_figure_2"), figure("page_2_figure_3"), question("9"), question("10")];
+  expect(sharedMaterialIssues(row)[0]).toContain("第9–10题前");
+  expect(sharedMaterialIssues(row, new Set(["page_2_figure_1", "page_2_figure_2", "page_2_figure_3"]))).toEqual([]);
+});

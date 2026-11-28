@@ -168,10 +168,12 @@ describe("PDF content references", () => {
   it("gives figures printed on the next page to the questions their captions name, each on its own", () => {
     const first = pdfTranscriptReferences(unit(1), transcript("5. 如图，求距离。\n\nA. 甲\n\n6. 如图，求角。\n\nA. 乙\n\n8. 如图，将大正方形剪掉两个小正方形"));
     // As transcribed by a model the captions are left out; as read by OCR each stays after its figure.
-    const row = (captions: boolean) => pdfTranscriptReferences(unit(2), { ...transcript(["则剩余部分的面积为（ ）.", "A. 86", ...[1, 2, 3].flatMap(n => [`[[figure_${n}]]`, ...captions ? [`第${[5, 6, 8][n - 1]}题图`] : []]), "9. 求点的坐标。"].join("\n\n")),
+    // A model may also write the whole row on one line.
+    const row = (captions: boolean, oneLine = false) => pdfTranscriptReferences(unit(2), { ...transcript(["则剩余部分的面积为（ ）.", "A. 86",
+      ...oneLine ? ["[[figure_1]] [[figure_2]] [[figure_3]]"] : [1, 2, 3].flatMap(n => [`[[figure_${n}]]`, ...captions ? [`第${[5, 6, 8][n - 1]}题图`] : []]), "9. 求点的坐标。"].join("\n\n")),
       figures: [5, 6, 8].map((number, index) => ({ id: `figure_${index + 1}`, crop: [60 + index * 200, 150, 180, 110] as [number, number, number, number], alt: `第${number}题图`, questionNumber: String(number) })) });
-    for (const captions of [false, true]) {
-      const units = [{ ...unit(1), ...first }, { ...unit(2), ...row(captions) }];
+    for (const [captions, oneLine] of [[false, false], [true, false], [false, true]]) {
+      const units = [{ ...unit(1), ...first }, { ...unit(2), ...row(captions, oneLine) }];
       assignPdfSourceRoles(units);
       const owners = units[1].blocks.map(block => [wordSourceText(block), units[1].sourceQuestionNumbers?.[block.attrs.id]]);
       expect(owners).toEqual([

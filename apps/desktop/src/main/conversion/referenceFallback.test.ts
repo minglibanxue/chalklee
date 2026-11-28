@@ -6,7 +6,7 @@ import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from 
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
-import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
+import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleCaptionedFigures, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
 
 const paragraphs = (texts: string[]) => texts.map((text, index) => ({ type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "text", text }] })) as ChalkLeeBlockNode[];
 const prepared = (texts: string[]): PreparedImport => {
@@ -127,6 +127,37 @@ describe("organizing what the agent left", () => {
       const notes = prepared(["1. A. 这是说明", "这一行不是选项"]);
       const draft = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "notes", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [{ ref: "source_1" }, { ref: "source_2" }] }] };
       expect(settleNumberedChoices(notes, template(notes), draft as any)).toBe(draft);
+    });
+  });
+
+  describe("figures whose captions name their questions", () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    // Questions 5, 6 and 8, then a row of their figures printed after question 8, then question 9 with a figure of its own.
+    const paper = () => {
+      const input = prepared(["5. 甲图中求距离。", "6. 乙图中求角。", "8. 丙图中求面积。", "", "", "", "9. 求坐标。", ""]), unit = input.units[0];
+      const figure = (index: number, id: string) => { unit.blocks[index] = { type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "imageInline", attrs: { id: `node_${id}`, assetId: id, widthPt: 60, heightPt: 40 } }] } as ChalkLeeBlockNode; };
+      [["page_1_figure_1", 3], ["page_1_figure_2", 4], ["page_1_figure_3", 5], ["page_1_figure_4", 7]].forEach(([id, index]) => figure(index as number, id as string));
+      unit.images = [["page_1_figure_1", "5"], ["page_1_figure_2", "6"], ["page_1_figure_3", "8"], ["page_1_figure_4", undefined]].map(([id, questionNumber]) => ({ id: id!, dataUrl: png, widthPt: 60, heightPt: 40, ...(questionNumber ? { questionNumber } : {}) }));
+      return input;
+    };
+    const question = (number: string, stem: unknown[]) => ({ type: "question", number, kind: "free-response", stem });
+    const fragment = (key: string, order: number, blocks: unknown[]) => ({ key, order, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks });
+
+    it("go to those questions when the draft left them outside or put them in another question", () => {
+      const input = paper(), base = template(input);
+      const draft = { ...newAutonomousDraft(), seenUnits: ["part_1"], sourceChecks: [{ unitId: "part_1", fragmentKeys: ["q5", "q6", "q8", "figures", "q9"], questionNumbers: [], note: "按片段来源自动统计" }], fragments: [
+        fragment("q5", 0, [question("5", [{ ref: "source_1", stripPrefix: "5." }])]), fragment("q6", 1, [question("6", [{ ref: "source_2", stripPrefix: "6." }])]),
+        fragment("q8", 2, [question("8", [{ ref: "source_3", stripPrefix: "8." }, { ref: "source_5" }])]),
+        fragment("figures", 3, [{ ref: "source_4" }, { ref: "source_6" }]),
+        fragment("q9", 4, [question("9", [{ ref: "source_7", stripPrefix: "9." }, { ref: "source_8" }])])
+      ] };
+      const settled = settleCaptionedFigures(input, base, draft as any);
+      expect(settled.fragments.map(item => item.key)).toEqual(["q5", "q6", "q8", "q9"]);
+      const stems = Object.fromEntries(settled.fragments.map(item => [item.key, (item.blocks[0] as any).stem.map((part: any) => part.ref)]));
+      expect(stems).toEqual({ q5: ["source_1", "source_4"], q6: ["source_2", "source_5"], q8: ["source_3", "source_6"], q9: ["source_7", "source_8"] });
+      expect(settled.sourceChecks[0].fragmentKeys).toEqual(["q5", "q6", "q8", "q9"]);
+      // A figure with no caption stays where the draft put it, as does a draft whose captions already match.
+      expect(settleCaptionedFigures(input, base, settled)).toBe(settled);
     });
   });
 

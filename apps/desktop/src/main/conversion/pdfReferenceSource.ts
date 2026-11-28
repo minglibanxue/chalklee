@@ -244,8 +244,17 @@ function figureOnly(block: ChalkLeeBlockNode): string | undefined {
 
 /** Restore a printed row of detached figures, including images added during
  * crop repair. Keep text, options and vertically separated drawings intact.
- * Figures whose captions name different questions stay apart, each to go to its own question. */
+ * Figures whose captions name different questions stay apart, each to go to its own question,
+ * also when the row was written as one line. */
 function groupPdfFigureRows(unit: ImportUnit): ImportUnit["blocks"] {
+  const owner = (asset: string) => unit.images.find(image => image.id === asset)?.questionNumber;
+  const lines = unit.blocks.flatMap((block): ImportUnit["blocks"] => {
+    if (block.type !== "paragraph" || !block.content) return [block];
+    const images = block.content.filter(node => node.type === "imageInline");
+    if (images.length < 2 || block.content.some(node => node.type !== "imageInline" && !(node.type === "text" && !node.text.trim()))) return [block];
+    if (new Set(images.map(node => node.type === "imageInline" ? owner(node.attrs.assetId) : undefined)).size < 2) return [block];
+    return images.map((node, index) => ({ ...block, attrs: { ...block.attrs, id: index ? `${block.attrs.id}_figure_${index + 1}` : block.attrs.id }, content: [node] }));
+  });
   const figure = (block: any) => {
     if (block.type !== "paragraph" || block.content?.some((node: any) => node.type !== "imageInline" && !(node.type === "text" && !node.text.trim()))) return;
     const images = block.content?.filter((node: any) => node.type === "imageInline");
@@ -254,17 +263,17 @@ function groupPdfFigureRows(unit: ImportUnit): ImportUnit["blocks"] {
     return bounds ? { block, bounds, asset: images[0].attrs.assetId as string } : undefined;
   };
   const blocks: ImportUnit["blocks"] = [];
-  for (let index = 0; index < unit.blocks.length; index++) {
-    const first = figure(unit.blocks[index]);
-    if (!first) { blocks.push(unit.blocks[index]); continue; }
+  for (let index = 0; index < lines.length; index++) {
+    const first = figure(lines[index]);
+    if (!first) { blocks.push(lines[index]); continue; }
     const row = [first];
-    while (index + 1 < unit.blocks.length) {
-      const next = figure(unit.blocks[index + 1]);
+    while (index + 1 < lines.length) {
+      const next = figure(lines[index + 1]);
       if (!next) break;
       const a = first.bounds, b = next.bounds;
       const overlap = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
       if (overlap < Math.min(a[3], b[3]) * .4) break;
-      const owners = new Set([first, next].map(item => unit.images.find(image => image.id === item.asset)?.questionNumber));
+      const owners = new Set([first, next].map(item => owner(item.asset)));
       if (owners.size > 1) break;
       row.push(next); index++;
     }
