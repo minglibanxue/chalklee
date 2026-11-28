@@ -37,6 +37,12 @@ describe("which originals are laid out page by page", () => {
     expect(runImportAgent).toHaveBeenCalledTimes(1);
   });
 
+  it("asks about a scan whose text layer is the hidden one a scanner adds", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue('{"layout":"illustrated","reason":"插图和方框作答很多"}');
+    const units = [1, 2].map(index => ({ ...page(index, "1. 计算下面各题，并写出简便运算的过程和结果。\n".repeat(5)), scanned: true }));
+    expect(await illustratedScan(paper(units), credentials, cache, new AbortController().signal, [])).toBe(true);
+  });
+
   it("asks once about a scan, from at most three sample pages, and keeps the answer", async () => {
     vi.mocked(runImportAgent).mockResolvedValue('{"layout":"illustrated","reason":"插图和方框作答很多"}');
     const units = Array.from({ length: 8 }, (_, index) => page(index + 1));

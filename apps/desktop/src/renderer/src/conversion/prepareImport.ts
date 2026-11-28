@@ -51,9 +51,10 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           const w = Math.abs((item.width ?? 0) * viewport.scale);
           return w > 0 ? [{ left: vx, right: vx + w, text: item.str }] : [];
         });
-        // Only scans are split. A page with a text layer, such as an A3 exam in two columns, keeps it whole: its
-        // words are read from the layer, which the split halves would not carry.
-        const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join(""));
+        // Only scans are split, a scanner's hidden text layer being no text to read from. A page with a text layer,
+        // such as an A3 exam in two columns, keeps it whole: its words are read from the layer, which the halves would not carry.
+        const geometry = await pdfNativeGeometry(page);
+        const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join("")) || geometry.fullPageImage && geometry.invisibleText;
         const spread = scanned ? detectPdfSpread(
           context.getImageData(0, 0, canvas.width, canvas.height).data,
           canvas.width,
@@ -109,6 +110,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
               label: half.label,
               page: pageNumber,
               sourceRegion: half.region,
+              scanned: true,
               blocks: [],
               text: halfText,
               images: [
@@ -121,11 +123,12 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         } else {
           const images = [{ id: `page_${pageNumber}`, dataUrl: canvas.toDataURL("image/png"), widthPt: original.width, heightPt: original.height }, ...extractedFigures]
             .map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale }));
-          const pdfText = extractPdfNativeText(text, await pdfNativeGeometry(page), pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
+          const pdfText = extractPdfNativeText(text, geometry, pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
           result.units.push({
             id: `page_${pageNumber}`, label: `第 ${pageNumber} 页`, page: pageNumber, blocks: [],
             text: text.items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "").join(""),
             pdfText,
+            ...(scanned ? { scanned: true } : {}),
             images
           });
         }

@@ -17,8 +17,8 @@ import type { saveImportDocument } from "./documentImport";
 /** Pages at a time: enough to finish a workbook in minutes, few enough for a service's rate limits. */
 const PAGES_AT_ONCE = 4;
 
-/** A page with no text layer to speak of: only its picture tells what it holds. */
-const scanned = (unit: ImportUnit) => !!unit.page && pdfTextLayerThin(unit.text ?? "");
+/** A scanned page: only its picture tells what it holds, whatever hidden text a scanner put on it. */
+const scanned = (unit: ImportUnit) => !!unit.page && (!!unit.scanned || pdfTextLayerThin(unit.text ?? ""));
 const pageImage = (unit: ImportUnit) => unit.images.find(image => image.id === unit.id);
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 

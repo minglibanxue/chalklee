@@ -34,6 +34,8 @@ export interface ImportUnit {
   /** Normalized [x, y, width, height] (0..1) of the source PDF page when a spread was split into halves. */
   sourceRegion?: [number, number, number, number];
   text?: string;
+  /** A scanned page, read from its picture: one with no text layer, or only the hidden one a scanner adds. */
+  scanned?: boolean;
   /** Optional cached OCR data; never substitutes for original pixels or review. */
   ocrReference?: { status: "unverified-reference"; coordinateSystem: string; [key: string]: unknown };
   /** Positioned native PDF text. A candidate still needs an independent layout check. */
