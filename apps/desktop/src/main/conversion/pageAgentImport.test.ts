@@ -66,37 +66,73 @@ describe("an illustrated scan converted page by page", () => {
   let cache = "";
   beforeEach(async () => { cache = await mkdtemp(path.join(tmpdir(), "page-agent-")); vi.mocked(runPageAgent).mockReset(); });
   afterEach(() => rm(cache, { recursive: true, force: true }));
-  const run = (units: ImportUnit[], save = vi.fn(async () => ({ saved: true }) as any)) => importIllustratedPages({
-    session: {} as any, input: paper(units), template: { ...createEmptyChalkLeeDocument("小学报"), provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "workbook.pdf" }], anchors: [] } },
+  const run = (units: ImportUnit[], options: { deliverUnfinished?: boolean } = {}, save = vi.fn(async () => ({ saved: true }) as any)) => importIllustratedPages({
+    session: {} as any, input: { ...paper(units), ...options }, template: { ...createEmptyChalkLeeDocument("小学报"), provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "workbook.pdf" }], anchors: [] } },
     credentials, cacheDirectory: cache, signal: new AbortController().signal, progress: () => {}, calls: [], save }).then(result => ({ result, save }));
+  const pages = (count: number) => Array.from({ length: count }, (_, index) => page(index + 1));
+  const saved = (save: ReturnType<typeof vi.fn>) => { const [, document, , notices, record] = save.mock.calls[0] as any[]; return { content: document.content.content, notices, record }; };
+  const laidOut = (number: string) => ({ finished: true, turns: 2, figures: [], blocks: [{ question: { number, stem: ["数一数。"] } }] });
 
-  it("keeps a page the model could not finish as its image, joins a question across pages and offers the page again", async () => {
+  it("keeps a page the model could not finish as its image in a draft the conversion continues, doing only that page again", async () => {
     vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => {
       if (unit.id === "page_1") return { finished: true, turns: 3, figures: [], blocks: [{ heading: "一、算一算。", level: 2 }, { group: { number: "1", material: ["看图填一填。"], questions: [{ number: "(1)", stem: ["[□]+[□]=[□]"] }] } }] };
       if (unit.id === "page_2") return { finished: true, turns: 2, figures: [], blocks: [{ continued: { questions: [{ number: "(2)", stem: ["[□]−[□]=[□]"] }] } }, { question: { number: "2", stem: ["7+2 [○] 9−1"] } }] };
       if (unit.id === "page_3") throw new Error("连不上模型服务");
-      return { finished: true, turns: 2, figures: [], blocks: [{ question: { number: "3", stem: ["数一数。"] } }] };
+      return laidOut("3");
     });
-    const { save } = await run([1, 2, 3, 4].map(index => page(index)));
-    const [, document, , notices, record] = save.mock.calls[0] as any[];
-    const content = document.content.content;
-    expect(content.map((block: any) => block.type)).toEqual(["heading", "questionGroup", "question", "heading", "paragraph", "image", "question"]);
-    expect(content[1].content[1].content.map((sub: any) => sub.attrs.number.label)).toEqual(["(1)", "(2)"]);
-    expect(record.followUp.pages).toEqual([3]);
-    expect(record.units.map((unit: any) => unit.status)).toEqual(["converted", "converted", "source-preserved", "converted"]);
-    expect(notices.map((notice: any) => notice.message)).toContainEqual(expect.stringContaining("第 3 页没有整理完"));
-    // Continuing the conversion does only the page left as its image.
+    const first = saved((await run(pages(4))).save);
+    expect(first.content.map((block: any) => block.type)).toEqual(["heading", "questionGroup", "question", "heading", "paragraph", "image", "question"]);
+    expect(first.content[1].content[1].content.map((sub: any) => sub.attrs.number.label)).toEqual(["(1)", "(2)"]);
+    expect(first.record.status).toBe("draft");
+    expect(first.record.followUp).toBeUndefined();
+    expect(first.record.units.map((unit: any) => unit.status)).toEqual(["converted", "converted", "source-preserved", "converted"]);
+    expect(first.notices.map((notice: any) => notice.message)).toContainEqual(expect.stringContaining("第 3 页没有整理完"));
     vi.mocked(runPageAgent).mockClear();
-    vi.mocked(runPageAgent).mockResolvedValue({ finished: true, turns: 1, figures: [], blocks: [{ question: { number: "2.5", stem: ["补上的一页"] } }] });
-    await run([1, 2, 3, 4].map(index => page(index)));
+    vi.mocked(runPageAgent).mockResolvedValue(laidOut("2.5"));
+    const second = saved((await run(pages(4))).save);
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_3"]);
+    expect(second.record).toMatchObject({ status: "converted", cachedUnits: 3 });
+    expect(second.record.followUp).toBeUndefined();
   });
 
-  it("leaves the original to the usual conversion when the model cannot lay out its first page", async () => {
+  it("delivers the pages left over on the last run, when continuing moved nothing, or when the Key stopped it", async () => {
+    const page2Fails = (failure: () => Promise<never> | { finished: false; turns: number; figures: []; blocks: [] }) =>
+      vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => unit.id === "page_2" ? failure() : laidOut(unit.id));
+    page2Fails(() => ({ finished: false, turns: 12, figures: [], blocks: [] }));
+    expect(saved((await run(pages(3), { deliverUnfinished: true })).save).record).toMatchObject({ status: "converted", followUp: { pages: [2] } });
+    await rm(cache, { recursive: true, force: true }); cache = await mkdtemp(path.join(tmpdir(), "page-agent-"));
+    expect(saved((await run(pages(3))).save).record.status).toBe("draft");
+    // Continuing gets no further with the page: it is delivered instead of tried a third time.
+    expect(saved((await run(pages(3))).save).record).toMatchObject({ status: "converted", followUp: { pages: [2] } });
+    await rm(cache, { recursive: true, force: true }); cache = await mkdtemp(path.join(tmpdir(), "page-agent-"));
+    page2Fails(() => Promise.reject(new Error("401 invalid api key")));
+    expect(saved((await run(pages(3))).save).record).toMatchObject({ status: "converted", followUp: { pages: [2], service: "模型的 Key 无法使用" } });
+  });
+
+  it("lays out again a page whose content the document refused, rather than reading it back", async () => {
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => unit.id === "page_2" ? { finished: true, turns: 2, figures: [], blocks: [{ question: { number: "2", stem: [{ table: [] }] } }] } : laidOut(unit.id));
+    expect(saved((await run(pages(3))).save).record).toMatchObject({ status: "draft", units: [{ status: "converted" }, { status: "source-preserved" }, { status: "converted" }] });
+    vi.mocked(runPageAgent).mockClear();
+    await run(pages(3));
+    expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_2"]);
+  });
+
+  it("leaves the original to the usual conversion when the model cannot lay out its first page, and does not try it again", async () => {
     vi.mocked(runPageAgent).mockResolvedValue({ finished: false, turns: 12, figures: [], blocks: [] });
-    const { result, save } = await run([1, 2, 3].map(index => page(index)));
+    const { result, save } = await run(pages(3));
     expect(result).toBeUndefined();
     expect(save).not.toHaveBeenCalled();
     expect(runPageAgent).toHaveBeenCalledTimes(1);
+    expect((await run(pages(3))).result).toBeUndefined();
+    expect(runPageAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the run when the first page is lost to the connection, and tries the page again next time", async () => {
+    vi.mocked(runPageAgent).mockRejectedValue(new Error("fetch failed"));
+    await expect(run(pages(2))).rejects.toThrow("fetch failed");
+    vi.mocked(runPageAgent).mockReset();
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => laidOut(unit.id));
+    expect(saved((await run(pages(2))).save).record.status).toBe("converted");
+    expect(runPageAgent).toHaveBeenCalledTimes(2);
   });
 });

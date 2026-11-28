@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { nativeImage } from "electron";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import type { ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
+import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
 import { pageAgentDocumentBlocks, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageFigure } from "./pageAgent";
@@ -72,9 +73,10 @@ interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; fig
 
 /**
  * Convert an illustrated scan page by page. A page the model could not finish is kept as its image, as other
- * conversions keep a failed page, and continuing the conversion tries it again; finished pages are kept with the
- * source and are not done twice. Returns nothing when the model cannot lay out pages at all, as when its first pages
- * all fail, so the original goes the usual way instead.
+ * conversions keep a failed page, and the result is an unfinished draft the conversion continues, as the usual
+ * conversion's is; finished pages are kept with the source and are not done twice. Returns nothing when the model
+ * cannot lay out the first page, so the original goes the usual way instead, and remembers that for this model; a
+ * first page lost to the connection or the service fails the run instead.
  */
 export async function importIllustratedPages(options: {
   session: Parameters<typeof saveImportDocument>[0]; input: PreparedImport; template: ChalkLeeDocument; credentials: ImportCredentials;
@@ -85,6 +87,9 @@ export async function importIllustratedPages(options: {
   const started = Date.now();
   const units = input.units.filter(unit => pageImage(unit));
   const records = new Map<string, PageRecord>(), failed = new Map<string, string>();
+  // The cache folder belongs to this original and this model: another model is tried afresh.
+  const unableFile = path.join(options.cacheDirectory, `page-agent-unable-${PAGE_AGENT_VERSION}.json`);
+  if (await readCache(unableFile)) return undefined;
   const cacheFile = (unit: ImportUnit) => path.join(options.cacheDirectory, `page-agent-${unit.id}-${hash(JSON.stringify([PAGE_AGENT_VERSION, credentials.model, pageImage(unit)!.dataUrl]))}.json`);
   for (const unit of units) {
     const record = await readCache<PageRecord>(cacheFile(unit));
@@ -112,13 +117,14 @@ export async function importIllustratedPages(options: {
   };
 
   const queue = units.filter(unit => !records.has(unit.id));
+  const done = new Set<string>();
   const convert = async (unit: ImportUnit) => {
     report(`正在整理${unit.label}`);
     try {
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push(call), preview: preview(unit), progress: report });
       if (!result.finished) throw new Error("没有在限定轮数内整理完");
       const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.note ? { note: result.note } : {}) };
-      records.set(unit.id, record);
+      records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
     } catch (error) {
       signal.throwIfAborted();
@@ -128,8 +134,16 @@ export async function importIllustratedPages(options: {
   try {
     // The first page alone shows whether the model can lay out pages at all; one that cannot is not given the rest.
     if (!cachedUnits && queue.length) {
-      await convert(queue.shift()!);
-      if (!records.size) return undefined;
+      const first = queue.shift()!;
+      await convert(first);
+      if (!records.size) {
+        // A dropped connection or a Key stops this run, to be tried again, rather than send the original the usual way;
+        // a model that ran and could not lay the page out is not given it again.
+        const reason = failed.get(first.id) ?? "";
+        if (isTransientImportFailure(reason) || conversionServiceProblem(reason)) throw new Error(reason);
+        await writeCache(unableFile, { unitId: first.id, reason });
+        return undefined;
+      }
     }
     await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, queue.length) }, async () => { for (let unit = queue.shift(); unit; unit = queue.shift()) await convert(unit); }));
   } finally { host.close(); }
@@ -154,7 +168,7 @@ export async function importIllustratedPages(options: {
       const kept = preserveImportPage(unit, pageImage(unit)!);
       draft.figures.push({ id: kept.asset.id, unitId: unit.id, crop: [0, 0, 1000, 1000], alt: `${unit.label}未完成转换的原稿`, widthPt: pageImage(unit)!.widthPt });
       entries.push(...kept.blocks.map(node => ({ node, unitIds: [unit.id] })));
-      if (!notes.has(unit.id)) notes.set(unit.id, `${unit.label}没有整理完（${failed.get(unit.id) ?? "识别未完成"}），已保留原稿图像，可继续转换。`);
+      if (!notes.has(unit.id)) notes.set(unit.id, `${unit.label}没有整理完（${failed.get(unit.id) ?? "识别未完成"}），先保留原稿图像。`);
     }
     flush();
     // Consecutive blocks of the same pages make one fragment, so each knows its place in the original.
@@ -176,17 +190,26 @@ export async function importIllustratedPages(options: {
     });
     if (!refused.length) break;
     for (const { unitId, reason } of refused) {
+      const unit = units.find(item => item.id === unitId)!;
       records.delete(unitId); failed.set(unitId, reason);
-      notes.set(unitId, `${units.find(unit => unit.id === unitId)!.label}的内容没能放进文档，已保留原稿图像，可继续转换。`);
+      // Not kept with the source either, so continuing lays the page out again rather than reading back what was refused.
+      await rm(cacheFile(unit), { force: true });
+      notes.set(unitId, `${unit.label}的内容没能放进文档，先保留原稿图像。`);
     }
     draft = assemble();
   }
   const compiled = compileAutonomousDraft(input, template, draft);
-  compiled.notices.push(...[...notes.values()].map(message => ({ message })));
   const keptPages = units.filter(unit => !records.has(unit.id)).map(unit => unit.page!).filter(Boolean);
+  // As the usual conversion does, pages left over make an unfinished draft the conversion continues by itself. It is
+  // delivered with those pages listed when it is the last run, when only settings can help, or when a run that
+  // continued moved no page forward and would only repeat itself.
+  const service = [...failed.values()].map(conversionServiceProblem).find(Boolean);
+  const stalled = cachedUnits > 0 && ![...done].some(id => records.has(id));
+  const unfinished = keptPages.length > 0 && !input.deliverUnfinished && !service && !stalled;
+  if (unfinished) compiled.notices.push(...[...notes.values()].map(message => ({ message })));
   return options.save(options.session, compiled.document, compiled.assets, compiled.notices, {
-    strategy: "autonomous-v1", status: "converted", structureModel: credentials.model, calls, cachedUnits, answers: compiled.answers,
-    ...(keptPages.length ? { followUp: { questions: [], pages: keptPages, items: keptPages.map(page => ({ page, reason: "这一页还没整理好，保留了原稿图像" })) } } : {}),
+    strategy: "autonomous-v1", status: unfinished ? "draft" : "converted", structureModel: credentials.model, calls, cachedUnits, answers: compiled.answers,
+    ...(keptPages.length && !unfinished ? { followUp: { questions: [], pages: keptPages, ...(service ? { service } : {}), items: keptPages.map(page => ({ page, reason: "这一页还没整理好，保留了原稿图像" })) } } : {}),
     agent: { rounds: [...records.values()].reduce((sum, record) => sum + record.turns, 0), resumed: cachedUnits > 0, actions: [], previewPages: 0 },
     timing: { prepareMs, assembleMs: Date.now() - assembling },
     units: input.units.map(unit => ({ id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), recognition: "visual" as const,
