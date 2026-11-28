@@ -383,7 +383,13 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
     if (reasoning === "default") return { ...credentials, ...limits, serviceThinking: true };
     return { ...credentials, ...limits, ...(thinking?.model ? { thinking: thinking.model } : {}), ...(reasoning === "off" ? {} : { reasoningEffort: reasoning }) };
   }
-  return { ...credentials, ...(settings.conversionTags === false ? { tagQuestions: false } : {}), ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {}) };
+  // Each step of a conversion asks for its own level of thought; the catalog says how this model takes it, the nearest
+  // level it has, or none for a model that does not think, as the AI panel's requests do.
+  const { model: thinking } = await modelThinking(active, model);
+  return {
+    ...credentials, ...(thinking ? { thinking } : {}),
+    ...(settings.conversionTags === false ? { tagQuestions: false } : {}), ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
+  };
 }
 
 /** Credentials for testing (one per listed model) or listing models from an unsaved form. */

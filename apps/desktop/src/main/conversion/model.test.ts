@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as streamResponses } from "@earendil-works/pi-ai/api/openai-responses";
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { normalizeContext } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, normalizeContext } from "@earendil-works/pi-ai";
 import { importModel, importStream, importReviewModel, importReviewStream } from "./model";
 
 vi.mock("@earendil-works/pi-ai/api/openai-completions", () => ({ streamSimple: vi.fn() }));
@@ -108,6 +108,15 @@ describe("import model request compatibility", async () => {
     const claude = importModel({ model: "claude-sonnet-5-5", baseUrl: "https://api.anthropic.com", apiKey: "test-only", api: "anthropic-messages", reasoningEffort: "max",
       thinking: { reasoning: true, compat: { forceAdaptiveThinking: true, supportsTemperature: false } } });
     expect(claude).toMatchObject({ reasoning: true, compat: { forceAdaptiveThinking: true } });
+  });
+
+  it("takes a step's level as the nearest one a catalogued model has, and none for a model that does not think", () => {
+    const qwen = { reasoning: true, levelMap: { minimal: null, medium: null, xhigh: "xhigh" as const, max: null }, compat: { thinkingFormat: "qwen", supportsReasoningEffort: true } };
+    const page = importReviewModel({ model: "qwen4-max", baseUrl: "https://example.invalid/v1", apiKey: "test-only", reasoningEffort: "medium", thinking: qwen });
+    expect(clampThinkingLevel(page, "medium")).toBe("high");
+    expect(clampThinkingLevel(page, "low")).toBe("low");
+    const plain = importReviewModel({ model: "vision-plus", baseUrl: "https://example.invalid/v1", apiKey: "test-only", reasoningEffort: "medium", thinking: { reasoning: false } });
+    expect(clampThinkingLevel(plain, "medium")).toBe("off");
   });
 
   it.each([["deepseek-flash", "https://api.deepseek.com/v1"], ["qwen3.8-flash", "https://example.invalid/v1"]])("leaves %s thinking at the service's default when asked to", async (model, baseUrl) => {

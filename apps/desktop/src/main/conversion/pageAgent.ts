@@ -278,7 +278,7 @@ export async function runPageAgent(options: {
   const { unit, signal } = options;
   const page = unit.images.find(image => image.id === unit.id);
   if (!page) throw new Error(`${unit.label}没有原稿图像。`);
-  // Laying out a page well takes the model's thinking; a service that would switch it off is asked for some.
+  // Laying out a page well takes the model's thinking: a moderate level, sent as the nearest one the model has.
   const credentials = { ...options.credentials, reasoningEffort: options.credentials.reasoningEffort ?? "medium" as const };
   const figures = new Map<string, PageFigure>(), recrops = new Map<string, number>();
   let blocks: PageBlock[] | undefined, finished = false, turns = 0, toolCalls = 0, note: string | undefined;

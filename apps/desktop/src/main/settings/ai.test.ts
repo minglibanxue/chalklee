@@ -127,6 +127,8 @@ describe("AI service settings", () => {
     expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "high", maxOutputTokens: 65536, contextWindow: 1000000 });
     const conversion = await getAiCredentials("conversion");
     expect([conversion.reasoningEffort, conversion.serviceThinking, conversion.maxOutputTokens]).toEqual([undefined, undefined, undefined]);
+    // Conversion steps choose their own levels; the catalog says how this model takes them.
+    expect(conversion.thinking).toMatchObject({ reasoning: true, compat: { thinkingFormat: "deepseek" } });
     expect(parseAiSettings(await stored()).reasoning).toBe("high");
     expect((await setAiReasoning("off")).reasoning).toBe("off");
     const off = await getAiCredentials();
