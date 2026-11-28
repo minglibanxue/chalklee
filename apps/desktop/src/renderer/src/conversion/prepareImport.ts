@@ -6,6 +6,8 @@ import { extractPdfFigures } from "./pdfImages";
 import { extractPdfNativeText, pdfNativeGeometry } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { clipPdfPageBounds, detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
+import { measurePdfColumns, pdfDocumentColumnCount, type PdfPageColumns } from "../../../shared/conversion/pdfColumns";
+import { chalkLeeColumnLayout } from "../../../shared/document/columnLayout";
 import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibility";
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
@@ -26,6 +28,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
     try {
       const pdf = await task.promise;
       if (pdf.numPages > 120) throw new Error("单篇转换目前支持最多 120 页，请先拆分这份文档。");
+      const pageColumns: (PdfPageColumns | undefined)[] = [];
       for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
         check();
         progress(`正在准备第 ${pageNumber} / ${pdf.numPages} 页`);
@@ -55,12 +58,8 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         // such as an A3 exam in two columns, keeps it whole: its words are read from the layer, which the halves would not carry.
         const geometry = await pdfNativeGeometry(page);
         const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join("")) || geometry.fullPageImage && geometry.invisibleText;
-        const spread = scanned ? detectPdfSpread(
-          context.getImageData(0, 0, canvas.width, canvas.height).data,
-          canvas.width,
-          canvas.height,
-          { widthPt: original.width, heightPt: original.height, textRuns }
-        ) : undefined;
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const spread = scanned ? detectPdfSpread(pixels, canvas.width, canvas.height, { widthPt: original.width, heightPt: original.height, textRuns }) : undefined;
         const extractedFigures = await extractPdfFigures(page, pageNumber, signal);
         if (spread) {
           // A landscape two-page spread splits into two portrait pages, laid out on portrait A4; a sheet printed on
@@ -75,6 +74,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           for (const half of halves) {
             check();
             const [rx, ry, rw, rh] = half.region;
+            pageColumns.push(measurePdfColumns(pixels, canvas.width, canvas.height, { fromX: rx * canvas.width, toX: (rx + rw) * canvas.width }));
             const halfWidthPt = original.width * rw, halfHeightPt = original.height * rh;
             const halfPaper = importPdfPageSize(halfWidthPt, halfHeightPt);
             const halfScale = importPdfPageImageScale(halfWidthPt, halfHeightPt);
@@ -121,6 +121,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
             halfCanvas.width = halfCanvas.height = 1;
           }
         } else {
+          pageColumns.push(measurePdfColumns(pixels, canvas.width, canvas.height));
           const images = [{ id: `page_${pageNumber}`, dataUrl: canvas.toDataURL("image/png"), widthPt: original.width, heightPt: original.height }, ...extractedFigures]
             .map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale }));
           const pdfText = extractPdfNativeText(text, geometry, pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
@@ -135,6 +136,10 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         canvas.width = canvas.height = 1;
         page.cleanup();
       }
+      // Laid out in the columns the original is printed in, as on its paper: a two-column workbook page in two, an A3
+      // exam in three. A spread's columns are those of each of its pages.
+      const columnCount = Math.min(pdfDocumentColumnCount(pageColumns), chalkLeeColumnLayout(result.page).maxCount);
+      if (columnCount > 1) result.page = { ...result.page, columnCount };
     } finally {
       signal.removeEventListener("abort", abort);
       await task.destroy();

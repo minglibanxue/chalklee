@@ -1,6 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { patchAgentDesign } from "../agent/design";
 import { AGENT_OPTION_LAYOUTS, type AgentOptionLayout } from "../agent/editing";
+import { chalkLeeColumnLayout } from "../document/columnLayout";
 
 /**
  * The teacher's 转换要求 (the instructions they used to give AI when turning papers into LaTeX), as ChalkLee AI reads
@@ -138,8 +139,13 @@ export function applyRequirementLayout(document: ChalkLeeDocument, layout: Requi
   let changed = 0;
   const page = document.appearance.page;
   if (layout.pageSize && page.size !== layout.pageSize || layout.orientation && page.orientation !== layout.orientation) {
+    const paper = { ...(layout.pageSize ? { size: layout.pageSize } : {}), ...(layout.orientation ? { orientation: layout.orientation } : {}) };
+    // Columns taken from the original keep their width on the new paper: an A3 exam in three is one column on A4.
+    const columns = chalkLeeColumnLayout(page);
+    const fits = chalkLeeColumnLayout({ ...page, ...paper, columnCount: 1 });
+    const columnCount = columns.count > 1 ? { columnCount: Math.max(1, Math.min(fits.maxCount, Math.round((fits.widthPt + columns.gapPt) / (columns.widthPt + columns.gapPt)))) } : {};
     try {
-      document.appearance = patchAgentDesign(document, { page: { ...(layout.pageSize ? { size: layout.pageSize } : {}), ...(layout.orientation ? { orientation: layout.orientation } : {}) } }).appearance;
+      document.appearance = patchAgentDesign(document, { page: { ...paper, ...columnCount } }).appearance;
       changed++;
     } catch { /* A paper whose margins do not fit the new size keeps its own. */ }
   }

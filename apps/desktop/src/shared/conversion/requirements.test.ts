@@ -41,6 +41,16 @@ describe("conversion requirements", () => {
     expect(applyRequirementLayout(document, { pageSize: "A3", fontSizePt: 12 })).toBe(0);
   });
 
+  it("keeps the original's column width when the paper changes", () => {
+    const document = paper(paragraph("p1", text("题")));
+    document.appearance.page = { ...document.appearance.page, size: "A3", orientation: "landscape", columnCount: 3 };
+    applyRequirementLayout(document, { pageSize: "A4", orientation: "portrait" });
+    expect(document.appearance.page).toMatchObject({ size: "A4", orientation: "portrait", columnCount: 1 });
+    document.appearance.page = { ...document.appearance.page, columnCount: 2 };
+    applyRequirementLayout(document, { pageSize: "A3", orientation: "landscape" });
+    expect(document.appearance.page).toMatchObject({ size: "A3", orientation: "landscape", columnCount: 4 });
+  });
+
   it("makes Chinese punctuation full-width and leaves English, numbers and formulas", () => {
     const document = paper(
       paragraph("p1", text("已知"), math("a,b"), text(","), math("b>0"), text(",求证:"), math("a+b>2"), text(" . 下列说法正确的是( )")),
