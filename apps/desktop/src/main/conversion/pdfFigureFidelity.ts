@@ -152,6 +152,21 @@ export function embeddedPdfImage(figure: TranscriptFigure, unit: ImportUnit): bo
   });
 }
 
+/**
+ * Whether the text layer prints `text` only away from a crop: on some line of the page, and on none the crop reaches.
+ * A check that says a crop still holds such a text read it from the page around the crop. Without a line holding the
+ * text, as on a scan or for words inside a picture, the text layer cannot tell and the check stands.
+ */
+export function printedAwayFromCrop(lines: readonly { text: string; box: readonly number[] }[], crop: readonly number[] | undefined, text: string): boolean {
+  const plain = (value: string) => value.replace(/[\s()（）【】[\]]/g, "");
+  const wanted = plain(text);
+  if (!crop || !wanted) return false;
+  const holding = lines.filter(line => plain(line.text).includes(wanted));
+  const margin = 4;
+  return holding.length > 0 && !holding.some(({ box }) => box[0] < crop[0] + crop[2] + margin && box[0] + box[2] > crop[0] - margin
+    && box[1] < crop[1] + crop[3] + margin && box[1] + box[3] > crop[1] - margin);
+}
+
 export function duplicatePdfFigureBounds(a?: readonly number[], b?: readonly number[]): boolean {
   if (!a || !b) return false;
   const areaA = a[2] * a[3], areaB = b[2] * b[3];
@@ -480,8 +495,12 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     if (!figure.crop && !asset) throw new Error(`实际题图核对：${figure.id} 缺少原图。`);
     return { ...page, id: figure.id, dataUrl: figure.crop ? cropImportImage(page.dataUrl, figure.crop, figure.prefixMask, figure.eraseInk) : asset!.dataUrl };
   });
+  const boundsOf = (id: string) => {
+    const figure = transcript.figures.find(figure => figure.id === id);
+    return figure && (figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds);
+  };
   const neighbors = transcript.figures.flatMap(figure => {
-    const bounds = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+    const bounds = boundsOf(figure.id);
     if (!bounds) return [];
     const { image, size, rect } = importCropRect(page.dataUrl, bounds);
     return [{ ...page, id: `source_${figure.id}`, dataUrl: cropContextBitmap(image.toBitmap(), size, rect, neighboringFigureRects(figure, transcript, unit)).dataUrl }];
@@ -504,7 +523,8 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
   const ids = new Set(pending.map(crop => crop.id));
   const checked = await auditImportContent(credentials, "figures", { ids: [...ids], context: { markdown: transcript.markdown, figures: transcript.figures.filter(figure => ids.has(figure.id))
     .map(({ eraseInk, ...figure }) => ({ ...figure, ...embeddedPdfImage(figure, unit) ? { embedded: true } : {}, ...eraseInk?.length ? { erasedStrokes: true } : {} })) },
-    images: [...pending, ...neighbors.filter(image => ids.has(image.id.replace(/^source_/, "")))] }, signal, observe);
+    images: [...pending, ...neighbors.filter(image => ids.has(image.id.replace(/^source_/, "")))],
+    printedAway: (id, text) => printedAwayFromCrop(unit.pdfText?.lines ?? [], boundsOf(id), text) }, signal, observe);
   // Once the actual crop confirms a duplicated adjacent label, remove only
   // that exact standalone line. Re-transcribing a page can damage good crops.
   const result = structuredClone(transcript), removed = new Set<string>();

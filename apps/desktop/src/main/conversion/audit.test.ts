@@ -25,6 +25,15 @@ describe("independent pixel audit coverage", () => {
       expect(await audit("3. 天气过程是\n[[figure_1]]\nA.\n图 2\n4. 变化是\n图 2")).toEqual([]);
     } finally { call.mockRestore(); }
   });
+  it("drops a caption or text the check says the crop holds when the page prints it only away from the crop", async () => {
+    const call = vi.spyOn(agent, "runImportAgent").mockResolvedValue(reply({ oldQuestionCaptions: ["第6题图"], outsideBodyText: ["则∠BGF="] }));
+    try {
+      const audit = (printedAway?: (id: string, text: string) => boolean) => auditImportContent({ model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only" }, "figures", {
+        ids: ["figure_1"], context: {}, images: [], printedAway }, new AbortController().signal);
+      expect(await audit(() => true)).toEqual([]);
+      expect(await audit(() => false)).toEqual([expect.objectContaining({ reason: expect.stringContaining("则∠BGF=") }), expect.objectContaining({ reason: expect.stringContaining("第6题图") })]);
+    } finally { call.mockRestore(); }
+  });
   it.each([["A", ""], ["", "B"], ["A", "B"]])("rejects a crop assigned to a different source region (%s/%s)", async (expected, actual) => {
     const call = vi.spyOn(agent, "runImportAgent").mockResolvedValue(reply({ sourceOptionLabel: actual }));
     try {

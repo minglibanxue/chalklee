@@ -8,7 +8,7 @@ vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof impo
 import { cutCropEdges, importCropRect, trimCropTextSides } from "./crop";
 import { runImportAgent } from "./model";
 import { auditImportContent } from "./audit";
-import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue } from "./pdfFigureFidelity";
+import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
 
 const unit: ImportUnit = { id: "page_2", label: "第2页", page: 2, blocks: [], images: [] };
 const original: ImportTranscript = { markdown: "18. 如图，求三角形的面积。\n条件为 $a=3$。\n19. 如图1，求抛物线的顶点。", figures: [], uncertainties: [], warnings: [] };
@@ -493,5 +493,18 @@ describe("stray marks left after a figure repair", () => {
     expect(strayMarkFigureIssue("原稿周边实际可见的子图标注 (2) 未出现在实际裁片中，须保留这些标注。")).toBe(false);
     expect(strayMarkFigureIssue("实际裁片混入图外正文：2. 一共有几只小鸟？。缩回对应边缘以去掉正文，完整保留图形、单位及图内说明。")).toBe(false);
     expect(strayMarkFigureIssue("裁片顶部残留上方表格的黑色笔画；表格最右侧竖框线在裁片右边缘缺失")).toBe(false);
+  });
+});
+
+describe("text the text layer places", () => {
+  const lines = [{ text: "第 5 题图    第 6 题图", box: [100, 292, 400, 12] }, { text: "19．如图，则∠BGF=", box: [60, 330, 500, 14] }];
+  it("tells a caption printed under the crop from one the crop reaches", () => {
+    expect(printedAwayFromCrop(lines, [281, 172, 162, 96], "第6题图")).toBe(true);
+    expect(printedAwayFromCrop(lines, [281, 172, 162, 124], "第6题图")).toBe(false);
+    expect(printedAwayFromCrop(lines, [281, 172, 162, 96], "则∠BGF=")).toBe(true);
+  });
+  it("cannot tell without a line holding the text", () => {
+    expect(printedAwayFromCrop(lines, [281, 172, 162, 96], "第7题图")).toBe(false);
+    expect(printedAwayFromCrop([], [281, 172, 162, 96], "第6题图")).toBe(false);
   });
 });

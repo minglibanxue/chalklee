@@ -38,7 +38,11 @@ export function importFormulaAuditBatches(ids: string[], formulas: Record<string
 }
 
 /** An independent reading of the actual pixels, without the crop editor's prior conclusions. */
-export async function auditImportContent(credentials: ImportCredentials, kind: "figures" | "formulas", input: { ids: string[]; context: unknown; images: ImportImage[] }, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportAuditIssue[]> {
+/** What a figure check is given. `printedAway` says whether the source's text layer prints a text only away from a
+ * figure's crop, so a claim that the crop holds it can be checked against the page rather than taken on trust. */
+export interface ImportAuditInput { ids: string[]; context: unknown; images: ImportImage[]; printedAway?: (id: string, text: string) => boolean }
+
+export async function auditImportContent(credentials: ImportCredentials, kind: "figures" | "formulas", input: ImportAuditInput, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportAuditIssue[]> {
   if (!input.ids.length) return [];
   if (kind === "formulas") {
     const context = input.context as { formulas: Record<string, string>; bands?: unknown };
@@ -71,7 +75,7 @@ export const isFigureNumberCaption = (label: string) => /^图\d{1,2}$/.test(labe
 
 /** Read a crop and its source once. Explicit observations keep the checks
  * verifiable without three competing model calls for the same pixels. */
-async function auditFigure(credentials: ImportCredentials, input: { ids: string[]; context: unknown; images: ImportImage[] }, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportAuditIssue[]> {
+async function auditFigure(credentials: ImportCredentials, input: ImportAuditInput, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportAuditIssue[]> {
   const id = input.ids[0];
   const figure = (input.context as { figures?: { id: string; optionLabel?: string; embedded?: boolean }[] }).figures?.find(figure => figure.id === id);
   const visualCredentials = !credentials.reasoningEffort
@@ -119,14 +123,18 @@ async function auditFigure(credentials: ImportCredentials, input: { ids: string[
       if (!actual.containsFigure && !figure?.embedded) issues.push({ id, reason: "图文类型不符：实际裁片只有文字、公式、表格或空白，没有题图。请对照原页重新确定原文与配图；文字、公式和表格应完整转录为可编辑内容，不能重复作为题图。" });
       if (!Array.isArray(actual.outsideBodyText) || actual.outsideBodyText.length > 20 || actual.outsideBodyText.some((text: unknown) => typeof text !== "string" || text.length > 500)) throw new Error("裁图核对未提供图外正文清单。");
       // A stray "。" is no sentence: real leftovers of text have characters, and a cut stroke is caught by the edge check.
-      const bodyText = actual.outsideBodyText.filter((text: string) => /[\p{L}\p{N}]/u.test(text));
+      // A text the text layer prints only away from the crop was read from the page around it: moving the crop's
+      // edges for it cuts into the drawing round after round.
+      const away = (text: string) => !!input.printedAway?.(id, text);
+      const bodyText = actual.outsideBodyText.filter((text: string) => /[\p{L}\p{N}]/u.test(text) && !away(text));
       if (bodyText.length) issues.push({ id, reason: `实际裁片混入图外正文：${bodyText.join("；")}。缩回对应边缘以去掉正文，完整保留图形、单位及图内说明。` });
       if (actual.combinedOptionLabels.length > 1) issues.push({ id, reason: `图形选项未拆分：裁片包含独立选项 ${actual.combinedOptionLabels.join("、")}。每个选项须独立引用对应图片；共用表格按单元格保留图形及行标题。` });
       const prefixes = parseFigureLabelOptions(raw, labels.sourceFigureLabels.filter(label => /^\([A-H]\)$/.test(label)));
       const missing = labels.sourceFigureLabels.filter(label => !labels.cropFigureLabels.includes(label) && !prefixes.includes(label));
       if (missing.length) issues.push({ id, reason: `原稿周边实际可见的子图标注 ${missing.join("、")} 未出现在实际裁片中，须保留这些标注。它们不是纯题号图注；请对照原稿扩大对应边缘，不改图形。` });
       if (figure?.optionLabel && text.outsideOptionPrefixes.length) issues.push({ id, reason: `实际裁片仍包含独立选项前缀 ${text.outsideOptionPrefixes.join("、")}，文档已提供选项编号，须裁去该前缀并保留完整图形。` });
-      if (text.oldQuestionCaptions.length) issues.push({ id, reason: `实际裁片仍有纯原题号图注 ${text.oldQuestionCaptions.join("、")}，裁去这些图外文字，保留完整图形及子图标识。` });
+      const captions = text.oldQuestionCaptions.filter(caption => !away(caption));
+      if (captions.length) issues.push({ id, reason: `实际裁片仍有纯原题号图注 ${captions.join("、")}，裁去这些图外文字，保留完整图形及子图标识。` });
       return issues;
     } catch (error) {
       if (attempt) throw error;
