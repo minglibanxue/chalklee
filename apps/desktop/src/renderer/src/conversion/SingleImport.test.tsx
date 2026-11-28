@@ -10,7 +10,7 @@ import { useImportHistory } from "./useImportHistory";
 let root: Root;
 let host: HTMLElement;
 const file = { path: "/a.chalklee", extension: "chalklee", modifiedAt: 1 } as WorkspaceFileNode;
-const history = (path = file.path): ImportHistory => ({ source: { ...file, path }, record: {
+const history = (path = file.path): ImportHistory => ({ source: { ...file, path, name: "原稿.docx" }, record: {
   documentId: "doc", sourceName: "原稿.docx", sourcePath: "原稿.docx", sourceHash: "hash", model: "test", createdAt: "2026-09-11T00:00:00Z", questionCount: 46, unitCount: 1,
   warnings: [{ message: "第2题公式不清", questionIds: ["q2"] }, { message: "第2题选项不清", questionIds: ["q2"] }, { message: "页眉页脚保留在原稿中", questionIds: [] }]
 } });
@@ -24,7 +24,13 @@ afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 describe("conversion review presentation", () => {
   it("keeps conversion reminders in the record instead of counting questions to check", () => {
     const value = history();
-    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    const onOpenSource = vi.fn();
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} onStart={vi.fn()} onOpenSource={onOpenSource} />));
+    const originalButton = Array.from(host.querySelectorAll("button")).find(button => button.querySelector("span")?.textContent === "原稿");
+    expect(originalButton?.querySelector("small")?.textContent).toBe("原稿.docx");
+    expect(originalButton?.getAttribute("title")).toBe("原稿.docx");
+    act(() => originalButton!.click());
+    expect(onOpenSource).toHaveBeenCalledWith(value.source);
     expect(host.textContent).toContain("已转换，46 道题");
     expect(host.textContent).not.toContain("待核对");
     act(() => Array.from(host.querySelectorAll("button")).find(button => button.textContent?.startsWith("转换记录"))!.click());

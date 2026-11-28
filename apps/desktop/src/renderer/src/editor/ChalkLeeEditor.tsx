@@ -2132,7 +2132,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, insertImageData, replaceImageData]);
 
   const sourcePlace = useCallback((): { page?: number; sourceText?: string } | null => {
-    if (!editor || editor.isDestroyed) return null;
+    if (!editor || editor.isDestroyed || !editorFocusedRef.current) return null;
     const { selection } = editor.state;
     const candidateIds: string[] = [];
     let questionNode: ProseMirrorNode | null = null;

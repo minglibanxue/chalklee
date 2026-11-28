@@ -69,9 +69,9 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
           <span>{displayedError || (busy ? "正在处理…" : "转换记录不可用")}</span>
         </div> : null}
         {history ? <>
-          {origin ? <button type="button" className="chalklee-property-row chalklee-property-link" title={note ? `由《${origin.name}》转换` : undefined} onClick={() => onOpenSource(origin)}>
-            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{note ? "打开 Markdown" : "查看原稿"}</span>
-            {note && !history.source ? <small>转换后改过</small> : null}<ChevronRight size={14} aria-hidden="true" />
+          {origin ? <button type="button" className="chalklee-property-row chalklee-property-link" title={note ? `由《${origin.name}》转换` : origin.name} onClick={() => onOpenSource(origin)}>
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{note ? "打开 Markdown" : "原稿"}</span>
+            {note ? (!history.source ? <small>转换后改过</small> : null) : <small>{origin.name}</small>}<ChevronRight size={14} aria-hidden="true" />
           </button> : <div className="chalklee-property-row ai-conversion-status">
             <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{gone}</span>
           </div>}

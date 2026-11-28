@@ -64,14 +64,14 @@ describe("unfinished conversion banner on a document", () => {
     expect(container.querySelector("strong")!.textContent).toBe("转换完成");
     expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("第 18 题：请检查");
     expect(container.querySelector(".has-error")).toBeNull();
-    expect(labels()).toEqual(["第 18 题：请检查", "", "", "看原稿", "没问题", "继续整理", ""]);
+    expect(labels()).toEqual(["第 18 题：请检查", "", "", "没问题", "继续整理", ""]);
     await click("继续整理");
     expect(handlers.onContinue).toHaveBeenCalledWith("t1");
   });
   it("offers continuing for a page kept as an image, and goes to it in the document", async () => {
     const page = { page: 4, reason: "保留为原图" };
     const handlers = render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 3, model: "flash", conversion: { followUp: { questions: [], pages: [4], items: [page], rerun: true } } } } as unknown as ConversionTask["result"] }));
-    expect(labels()).toEqual(["第 4 页：保留为原图", "看原稿", "没问题", "继续整理", ""]);
+    expect(labels()).toEqual(["第 4 页：保留为原图", "没问题", "继续整理", ""]);
     await click("第 4 页：保留为原图");
     expect(handlers.onReveal).toHaveBeenLastCalledWith(page);
   });
@@ -98,8 +98,6 @@ describe("unfinished conversion banner on a document", () => {
     expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("第 37 题：结构可能不对");
     await click("第 37 题：结构可能不对");
     expect(handlers.onReveal).toHaveBeenLastCalledWith(expect.objectContaining({ question: "37" }));
-    await click("看原稿");
-    expect(handlers.onOpenSource).toHaveBeenLastCalledWith(expect.objectContaining({ question: "37", page: 7 }));
     await click("ChalkLee AI 修改");
     expect(handlers.onAsk).toHaveBeenLastCalledWith("对照原稿第 7 页检查第 37 题：结构可能不对。有错直接改在这份文档里，没错告诉我。只处理这一处，不要新建文档。", expect.anything());
     await act(async () => (handlers.onAsk.mock.lastCall![1 as never] as unknown as { onEnded(edited: boolean): void }).onEnded(false));
@@ -110,18 +108,19 @@ describe("unfinished conversion banner on a document", () => {
     expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("第 41 题：原稿答案的题号印成了 37");
   });
 
-  it("turns the original open beside the document to each place, and closes it from 看原稿", async () => {
+  it("turns the original open beside the document to each place and reports the current place", async () => {
     const followUp = { questions: ["5", "8"], pages: [], items: [{ question: "5", page: 2, reason: "没有整理成题目" }, { question: "8", page: 3, reason: "答案没有归到题目里" }] };
     const delivered = task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 9, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] });
-    const handlers = { ...callbacks(), onCloseSource: vi.fn() };
+    const handlers = { ...callbacks(), onCurrentPlace: vi.fn() };
     act(() => root.render(<ConversionUnfinishedBanner task={delivered} model="flash" {...handlers} sourceShown />));
-    expect(container.querySelector("button[aria-pressed='true']")!.textContent).toBe("看原稿");
+    expect(handlers.onCurrentPlace).toHaveBeenLastCalledWith(expect.objectContaining({ question: "5", page: 2 }));
     await act(async () => { container.querySelector<HTMLButtonElement>("button[aria-label='下一处']")!.click(); });
     expect(handlers.onReveal).toHaveBeenLastCalledWith(expect.objectContaining({ question: "8" }));
     expect(handlers.onOpenSource).toHaveBeenLastCalledWith(expect.objectContaining({ question: "8", page: 3 }));
-    await click("看原稿");
-    expect(handlers.onCloseSource).toHaveBeenCalledTimes(1);
-    expect(handlers.onOpenSource).toHaveBeenCalledTimes(1);
+    expect(handlers.onCurrentPlace).toHaveBeenLastCalledWith(expect.objectContaining({ question: "8", page: 3 }));
+    act(() => root.unmount());
+    expect(handlers.onCurrentPlace).toHaveBeenLastCalledWith(undefined);
+    root = createRoot(container);
   });
   it("follows the conversion while it continues into the document", async () => {
     const handlers = render(task({ status: "running", into: path, startedAt: Date.now() - 2 * 60_000, progress: { sourcePath: source.path, completed: 1, total: 2, message: "正在接着上次的进度转换，已完成的题目会保留" } }));
