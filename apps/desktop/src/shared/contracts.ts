@@ -12,6 +12,7 @@ import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
 import type { AssistantConversation, AssistantConversationSummary, AssistantEvent, AssistantSendRequest, AssistantStatus, AssistantUiReply, AssistantUiRequest, OrganizeRecord } from "./agent/assistant";
+import type { WhiteboardBlobData, WhiteboardBlobResult, WhiteboardData, WhiteboardExportPdfRequest, WhiteboardExportPngRequest, WhiteboardExportResult } from "./whiteboard/types";
 
 
 
@@ -345,6 +346,18 @@ export interface ChalkLeeDesktopApi {
   chooseChalkLeeImage(): Promise<ChooseChalkLeeImageResult>;
   exportChalkLeePdf(request: ExportChalkLeePdfRequest): Promise<ExportChalkLeePdfResult>;
   exportChalkLeeDocx(request: ExportChalkLeeDocxRequest): Promise<ExportChalkLeePdfResult>;
+  /** Reads persisted whiteboard strokes and layout for one question in one workspace document. */
+  readWhiteboard(filePath: string, documentId: string, questionId: string): Promise<WhiteboardData | null>;
+  /** Saves persisted whiteboard data under `.chalklee/whiteboard/`, isolated per document path. */
+  writeWhiteboard(filePath: string, data: WhiteboardData): Promise<WhiteboardData>;
+  exportWhiteboardPng(request: WhiteboardExportPngRequest): Promise<WhiteboardExportResult>;
+  exportWhiteboardPdf(request: WhiteboardExportPdfRequest): Promise<WhiteboardExportResult>;
+  /** Saves a pasted image as a content-addressed file under `.chalklee/whiteboard/blobs/`. */
+  saveWhiteboardBlob?(bytes: ArrayBuffer, mimeType: string): Promise<WhiteboardBlobResult>;
+  /** Reads a content-addressed image from `.chalklee/whiteboard/blobs/`. */
+  readWhiteboardBlob?(blobId: string): Promise<WhiteboardBlobData | null>;
+  /** Copies a rendered whiteboard PNG image directly to the system clipboard. */
+  copyWhiteboardPng?(png: ArrayBuffer): Promise<void>;
   onWorkspaceChange(listener: (change: WorkspaceChange) => void): () => void;
   searchQuestionBank(request: QuestionBankSearchRequest): Promise<QuestionBankSearchResponse>;
   /** Revalidate a result for the same request. Null means the index and its tag groups are unchanged. */

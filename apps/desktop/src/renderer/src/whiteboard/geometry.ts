@@ -1,0 +1,412 @@
+import type {
+  WhiteboardItem,
+  WhiteboardShapeItem,
+  WhiteboardShapeKind,
+  WhiteboardStrokeItem,
+  WhiteboardStrokePoint
+} from "../../../shared/whiteboard/types";
+
+export interface RectBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(bx - ax, by - ay);
+
+/** Snaps a line endpoint to the nearest angle multiple (default 15 deg: 0, 15, 30, 45, 60, 90...). */
+export function snapLineEndpoint(
+  origin: [number, number],
+  target: [number, number],
+  stepDegrees = 15
+): [number, number] {
+  const dx = target[0] - origin[0];
+  const dy = target[1] - origin[1];
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-4) return target;
+  const stepRad = (stepDegrees * Math.PI) / 180;
+  const snapped = Math.round(Math.atan2(dy, dx) / stepRad) * stepRad;
+  return [origin[0] + Math.cos(snapped) * length, origin[1] + Math.sin(snapped) * length];
+}
+
+function pointToSegmentDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) return dist(px, py, ax, ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return dist(px, py, ax + t * dx, ay + t * dy);
+}
+
+/** Builds a tapered polygon outline from stroke samples so mouse and pen input feel smooth and natural. */
+export function buildStrokeOutline(points: readonly WhiteboardStrokePoint[], baseWidth: number): Array<[number, number]> {
+  if (!points.length) return [];
+  if (points.length === 1) {
+    const [x, y] = points[0];
+    const r = Math.max(0.8, baseWidth * 0.5);
+    const circle: Array<[number, number]> = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      circle.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
+    }
+    return circle;
+  }
+
+  // Lightly smooth noisy pointer samples before offsetting left/right edges.
+  const smoothed: WhiteboardStrokePoint[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1], curr = points[i], next = points[i + 1];
+    const x = prev[0] * 0.2 + curr[0] * 0.6 + next[0] * 0.2;
+    const y = prev[1] * 0.2 + curr[1] * 0.6 + next[1] * 0.2;
+    const p = curr[2];
+    smoothed.push(p === undefined ? [x, y] : [x, y, p]);
+  }
+  smoothed.push(points[points.length - 1]);
+
+  const left: Array<[number, number]> = [];
+  const right: Array<[number, number]> = [];
+  let prevRadius = baseWidth * 0.45;
+
+  for (let i = 0; i < smoothed.length; i++) {
+    const curr = smoothed[i];
+    const prev = smoothed[Math.max(0, i - 1)];
+    const next = smoothed[Math.min(smoothed.length - 1, i + 1)];
+    let tx = next[0] - prev[0];
+    let ty = next[1] - prev[1];
+    const tLen = Math.hypot(tx, ty);
+    if (tLen < 1e-4) { tx = 1; ty = 0; }
+    else { tx /= tLen; ty /= tLen; }
+    const nx = -ty, ny = tx;
+
+    const step = i === 0 ? 0 : dist(prev[0], prev[1], curr[0], curr[1]);
+    const hasRealPressure = curr[2] !== undefined && curr[2] > 0 && curr[2] !== 0.5;
+    // Faster strokes thin slightly; explicit pen pressure takes precedence when reported.
+    const velocityFactor = Math.max(0.55, Math.min(1.12, 1.08 - step / 42));
+    const pressureFactor = hasRealPressure ? 0.45 + curr[2]! * 0.9 : velocityFactor;
+    const endTaper = i === 0 || i === smoothed.length - 1 ? 0.68 : i === 1 || i === smoothed.length - 2 ? 0.86 : 1;
+    const targetRadius = Math.max(0.65, baseWidth * 0.5 * pressureFactor * endTaper);
+    const radius = prevRadius * 0.55 + targetRadius * 0.45;
+    prevRadius = radius;
+
+    left.push([curr[0] + nx * radius, curr[1] + ny * radius]);
+    right.push([curr[0] - nx * radius, curr[1] - ny * radius]);
+  }
+
+  return [...left, ...right.reverse()];
+}
+
+function rdpSimplify(points: Array<[number, number]>, epsilon: number): Array<[number, number]> {
+  if (points.length <= 2) return points;
+  let maxDist = 0, index = 0;
+  const first = points[0], last = points[points.length - 1];
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = pointToSegmentDist(points[i][0], points[i][1], first[0], first[1], last[0], last[1]);
+    if (d > maxDist) { maxDist = d; index = i; }
+  }
+  if (maxDist > epsilon) {
+    const left = rdpSimplify(points.slice(0, index + 1), epsilon);
+    const right = rdpSimplify(points.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+export interface RecognizedShape {
+  shapeType: WhiteboardShapeKind;
+  points: Array<[number, number]>;
+}
+
+/**
+ * Recognizes a clean geometric shape when the teacher pauses at the end of a pen stroke:
+ * line, circle, ellipse, triangle, or axis-aligned rectangle.
+ */
+export function recognizeHeldShape(rawPoints: readonly WhiteboardStrokePoint[]): RecognizedShape | null {
+  if (rawPoints.length < 4) return null;
+  const pts: Array<[number, number]> = rawPoints.map(p => [p[0], p[1]]);
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let pathLength = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i];
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (i > 0) pathLength += dist(pts[i - 1][0], pts[i - 1][1], x, y);
+  }
+  const width = maxX - minX, height = maxY - minY;
+  const diag = Math.hypot(width, height);
+  if (diag < 24 || pathLength < 24) return null;
+
+  const start = pts[0], end = pts[pts.length - 1];
+  const endGap = dist(start[0], start[1], end[0], end[1]);
+
+  // 1. Straight line check (open stroke with low perpendicular deviation).
+  if (endGap >= 24 && pathLength <= endGap * 1.25) {
+    let maxDev = 0;
+    for (const [x, y] of pts) {
+      const d = pointToSegmentDist(x, y, start[0], start[1], end[0], end[1]);
+      if (d > maxDev) maxDev = d;
+    }
+    if (maxDev / endGap <= 0.075) {
+      // Snap near-horizontal or near-vertical lines within 4 degrees.
+      const angle = Math.atan2(end[1] - start[1], end[0] - start[0]);
+      const deg = (angle * 180) / Math.PI;
+      const snappedEnd: [number, number] =
+        Math.abs(deg) < 4 || Math.abs(Math.abs(deg) - 180) < 4 ? [end[0], start[1]]
+        : Math.abs(Math.abs(deg) - 90) < 4 ? [start[0], end[1]]
+        : end;
+      return { shapeType: "line", points: [start, snappedEnd] };
+    }
+  }
+
+  // 2. Closed shape checks: require end point reasonably close to start point.
+  if (endGap > Math.max(36, diag * 0.34) || width < 16 || height < 16) return null;
+
+  // Polygon simplification (treat as closed loop).
+  const closed = [...pts, start];
+  const simplified = rdpSimplify(closed, Math.max(8, diag * 0.06));
+  const vertices = simplified.length > 1 && dist(simplified[0][0], simplified[0][1], simplified[simplified.length - 1][0], simplified[simplified.length - 1][1]) < diag * 0.14
+    ? simplified.slice(0, -1)
+    : simplified;
+
+  // 2a. Triangle (3 distinct vertices with reasonable perimeter coverage).
+  if (vertices.length === 3) {
+    return { shapeType: "triangle", points: vertices };
+  }
+
+  // 2b. Rectangle (4 vertices whose interior angles are near 90 deg, or close to bounding box).
+  if (vertices.length === 4) {
+    let rightAngles = 0;
+    for (let i = 0; i < 4; i++) {
+      const p0 = vertices[(i + 3) % 4], p1 = vertices[i], p2 = vertices[(i + 1) % 4];
+      const v1x = p0[0] - p1[0], v1y = p0[1] - p1[1];
+      const v2x = p2[0] - p1[0], v2y = p2[1] - p1[1];
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 > 10 && l2 > 10) {
+        const cos = Math.abs((v1x * v2x + v1y * v2y) / (l1 * l2));
+        if (cos < 0.36) rightAngles += 1;
+      }
+    }
+    if (rightAngles >= 3) {
+      return { shapeType: "rect", points: [[minX, minY], [maxX, maxY]] };
+    }
+  }
+
+  // 2c. Circle / Ellipse fit using normalized radial distance from bounding-box center.
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const rx = width / 2, ry = height / 2;
+  if (rx > 8 && ry > 8) {
+    let sum = 0, sumSq = 0;
+    for (const [x, y] of pts) {
+      const rNorm = Math.hypot((x - cx) / rx, (y - cy) / ry);
+      sum += rNorm;
+      sumSq += rNorm * rNorm;
+    }
+    const mean = sum / pts.length;
+    const variance = Math.max(0, sumSq / pts.length - mean * mean);
+    const std = Math.sqrt(variance);
+    if (Math.abs(mean - 1) < 0.16 && std < 0.17) {
+      const ratio = rx / ry;
+      if (ratio >= 0.82 && ratio <= 1.22) {
+        const r = (rx + ry) / 2;
+        return { shapeType: "circle", points: [[cx - r, cy - r], [cx + r, cy + r]] };
+      }
+      return { shapeType: "ellipse", points: [[minX, minY], [maxX, maxY]] };
+    }
+  }
+
+  return null;
+}
+
+export function itemBounds(item: WhiteboardItem): RectBounds {
+  if (item.kind === "stroke") {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of item.points) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    const pad = item.width * 0.5;
+    return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+  }
+  if (item.kind === "shape") {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of item.points) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    const pad = item.width * 0.5;
+    return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+  }
+  if (item.kind === "text") {
+    const lines = Math.max(1, item.text.split("\n").length);
+    const estHeight = Math.max(item.fontSize * 1.6, lines * item.fontSize * 1.45 + 12);
+    return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + estHeight };
+  }
+  return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height };
+}
+
+export function unionBounds(items: readonly WhiteboardItem[]): RectBounds | null {
+  if (!items.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const item of items) {
+    const b = itemBounds(item);
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export function hitTestItem(item: WhiteboardItem, x: number, y: number, tolerance = 8): boolean {
+  const b = itemBounds(item);
+  if (x < b.minX - tolerance || x > b.maxX + tolerance || y < b.minY - tolerance || y > b.maxY + tolerance) return false;
+
+  if (item.kind === "text" || item.kind === "image") return true;
+
+  if (item.kind === "stroke") {
+    const hitDist = Math.max(tolerance, item.width * 0.65);
+    if (item.points.length === 1) return dist(x, y, item.points[0][0], item.points[0][1]) <= hitDist;
+    for (let i = 1; i < item.points.length; i++) {
+      if (pointToSegmentDist(x, y, item.points[i - 1][0], item.points[i - 1][1], item.points[i][0], item.points[i][1]) <= hitDist) return true;
+    }
+    return false;
+  }
+
+  return hitTestShape(item, x, y, Math.max(tolerance, item.width * 0.65));
+}
+
+function hitTestShape(shape: WhiteboardShapeItem, x: number, y: number, tol: number): boolean {
+  if (shape.shapeType === "line" || shape.shapeType === "arrow") {
+    const [a, b] = shape.points;
+    return pointToSegmentDist(x, y, a[0], a[1], b[0], b[1]) <= tol;
+  }
+  if (shape.shapeType === "rect") {
+    const [a, b] = shape.points;
+    const minX = Math.min(a[0], b[0]), maxX = Math.max(a[0], b[0]);
+    const minY = Math.min(a[1], b[1]), maxY = Math.max(a[1], b[1]);
+    return (
+      pointToSegmentDist(x, y, minX, minY, maxX, minY) <= tol ||
+      pointToSegmentDist(x, y, maxX, minY, maxX, maxY) <= tol ||
+      pointToSegmentDist(x, y, maxX, maxY, minX, maxY) <= tol ||
+      pointToSegmentDist(x, y, minX, maxY, minX, minY) <= tol
+    );
+  }
+  if (shape.shapeType === "triangle") {
+    const [a, b, c] = shape.points;
+    return (
+      pointToSegmentDist(x, y, a[0], a[1], b[0], b[1]) <= tol ||
+      pointToSegmentDist(x, y, b[0], b[1], c[0], c[1]) <= tol ||
+      pointToSegmentDist(x, y, c[0], c[1], a[0], a[1]) <= tol
+    );
+  }
+  const [a, b] = shape.points;
+  const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+  const rx = Math.max(1, Math.abs(b[0] - a[0]) / 2), ry = Math.max(1, Math.abs(b[1] - a[1]) / 2);
+  const norm = Math.hypot((x - cx) / rx, (y - cy) / ry);
+  const approxDist = Math.abs(norm - 1) * Math.min(rx, ry);
+  return approxDist <= tol;
+}
+
+export function rectsIntersect(a: RectBounds, b: RectBounds): boolean {
+  return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
+}
+
+export function translateItem(item: WhiteboardItem, dx: number, dy: number): WhiteboardItem {
+  if (item.kind === "stroke") {
+    return { ...item, points: item.points.map(p => (p[2] === undefined ? [p[0] + dx, p[1] + dy] : [p[0] + dx, p[1] + dy, p[2]])) };
+  }
+  if (item.kind === "shape") {
+    return { ...item, points: item.points.map(([x, y]) => [x + dx, y + dy]) };
+  }
+  return { ...item, x: item.x + dx, y: item.y + dy };
+}
+
+export function scaleItem(
+  item: WhiteboardItem,
+  originX: number,
+  originY: number,
+  scaleX: number,
+  scaleY: number
+): WhiteboardItem {
+  const sx = Number.isFinite(scaleX) && Math.abs(scaleX) > 0.05 ? scaleX : 1;
+  const sy = Number.isFinite(scaleY) && Math.abs(scaleY) > 0.05 ? scaleY : 1;
+  const avg = (Math.abs(sx) + Math.abs(sy)) / 2;
+
+  if (item.kind === "stroke") {
+    return {
+      ...item,
+      points: item.points.map(p => {
+        const nx = originX + (p[0] - originX) * sx;
+        const ny = originY + (p[1] - originY) * sy;
+        return p[2] === undefined ? [nx, ny] : [nx, ny, p[2]];
+      })
+    };
+  }
+  if (item.kind === "shape") {
+    return {
+      ...item,
+      points: item.points.map(([x, y]) => [originX + (x - originX) * sx, originY + (y - originY) * sy])
+    };
+  }
+  if (item.kind === "text") {
+    return {
+      ...item,
+      x: originX + (item.x - originX) * sx,
+      y: originY + (item.y - originY) * sy,
+      width: Math.max(80, item.width * Math.abs(sx)),
+      fontSize: Math.max(12, Math.min(72, Math.round(item.fontSize * avg)))
+    };
+  }
+  return {
+    ...item,
+    x: originX + (item.x - originX) * sx,
+    y: originY + (item.y - originY) * sy,
+    width: Math.max(32, item.width * Math.abs(sx)),
+    height: Math.max(32, item.height * Math.abs(sy))
+  };
+}
+
+/**
+ * Splits a stroke around the erased disc `(x, y, radius)` so partial erasing keeps remaining segments editable.
+ * Returns null when the stroke was untouched.
+ */
+export function partialEraseStroke(
+  stroke: WhiteboardStrokeItem,
+  x: number,
+  y: number,
+  radius: number,
+  makeId: () => string
+): WhiteboardStrokeItem[] | null {
+  const threshold = radius + stroke.width * 0.35;
+  let touched = false;
+  const segments: WhiteboardStrokePoint[][] = [];
+  let current: WhiteboardStrokePoint[] = [];
+
+  for (let i = 0; i < stroke.points.length; i++) {
+    const pt = stroke.points[i];
+    const inside = dist(pt[0], pt[1], x, y) <= threshold;
+    const prev = i > 0 ? stroke.points[i - 1] : null;
+    const crosses = !inside && prev !== null && current.length > 0 && pointToSegmentDist(x, y, prev[0], prev[1], pt[0], pt[1]) <= threshold;
+
+    if (inside) {
+      touched = true;
+      if (current.length >= 2) segments.push(current);
+      current = [];
+    } else if (crosses) {
+      touched = true;
+      if (current.length >= 2) segments.push(current);
+      current = [pt];
+    } else {
+      current.push(pt);
+    }
+  }
+  if (current.length >= 2) segments.push(current);
+  if (!touched) return null;
+  return segments.map(points => ({ ...stroke, id: makeId(), points }));
+}

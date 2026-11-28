@@ -1,10 +1,14 @@
 import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName, validatedPdfPage } from "./workspace/pdfExport";
 import { renderChalkLeeDocx } from "./workspace/docxExport";
+import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
+import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
+import { readWorkspaceDocumentIdentity } from "./conversion/workspaceLinks";
+import type { WhiteboardData, WhiteboardExportPdfRequest, WhiteboardExportPngRequest } from "../shared/whiteboard/types";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
-import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import type { ExportChalkLeeDocxRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
@@ -823,6 +827,7 @@ function registerIpc(): void {
     if ((result.kind === "move" || result.kind === "rename") && result.targetPath) {
       for (const move of [{ sourcePath: result.sourcePath, targetPath: result.targetPath }, ...(result.attached ?? [])]) {
         await conversionQueue.relocatePaths(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:conversion-paths]", error));
+        await relocateQuestionWhiteboards(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:whiteboard-paths]", error));
       }
     }
     // The disk operation has succeeded even if a concurrent external change makes the full scan fail.
@@ -1025,6 +1030,70 @@ function registerIpc(): void {
   handleDesktop("question-bank:entry", (_event, filePath: string, questionId: string) => questionBank.entry(String(filePath), String(questionId)));
   handleDesktop("question-basket:read", () => questionBank.readBasket());
   handleDesktop("question-basket:write", (_event, items: unknown) => questionBank.writeBasket(items));
+  handleDesktop("whiteboard:read", async (_event, filePath: string, documentId: string, questionId: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const root = workspaceRoot;
+    const sourcePath = assertWorkspaceChalkLeePath(root, filePath);
+    const exact = await readQuestionWhiteboard(root, sourcePath, String(documentId), String(questionId), { uniqueDocumentInWorkspace: false });
+    if (exact) return exact;
+    // Only attempt to adopt an orphaned board after external move/rename if this documentId is unique in the workspace.
+    let uniqueDocumentInWorkspace = false;
+    try {
+      const snapshot = await scanWorkspace(root);
+      let matches = 0;
+      const visit = async (nodes: typeof snapshot.root.children): Promise<void> => {
+        for (const node of nodes) {
+          if (matches > 1) return;
+          if (node.kind === "directory") { await visit(node.children); continue; }
+          if (node.extension !== "chalklee" || node.unreadable) continue;
+          const identity = await readWorkspaceDocumentIdentity(node.path).catch(() => null);
+          if (identity?.id === documentId) matches += 1;
+        }
+      };
+      await visit(snapshot.root.children);
+      uniqueDocumentInWorkspace = matches === 1;
+    } catch { uniqueDocumentInWorkspace = false; }
+    return readQuestionWhiteboard(root, sourcePath, String(documentId), String(questionId), { uniqueDocumentInWorkspace });
+  });
+  handleDesktop("whiteboard:write", async (_event, filePath: string, data: WhiteboardData) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const sourcePath = assertWorkspaceChalkLeePath(workspaceRoot, filePath);
+    return writeQuestionWhiteboard(workspaceRoot, sourcePath, data);
+  });
+  handleDesktop("whiteboard:export-png", async (event, request: WhiteboardExportPngRequest) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const sourcePath = assertWorkspaceChalkLeePath(workspaceRoot, request.sourcePath);
+    const parentWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
+    return exportWhiteboardPngFile(parentWindow, sourcePath, request);
+  });
+  handleDesktop("whiteboard:export-pdf", async (event, request: WhiteboardExportPdfRequest) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const sourcePath = assertWorkspaceChalkLeePath(workspaceRoot, request.sourcePath);
+    const parentWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
+    return exportWhiteboardPdfFile(parentWindow, sourcePath, request);
+  });
+  handleDesktop("whiteboard:save-blob", async (_event, rawBytes: ArrayBuffer, mimeType: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const bytes = rawBytes instanceof ArrayBuffer ? new Uint8Array(rawBytes) : rawBytes && typeof rawBytes === "object" && "buffer" in rawBytes ? new Uint8Array((rawBytes as ArrayBufferView).buffer) : null;
+    if (!bytes) throw new Error("粘贴的图片内容无效。");
+    return saveWhiteboardBlob(workspaceRoot, bytes, String(mimeType || "image/png"));
+  });
+  handleDesktop("whiteboard:read-blob", async (_event, blobId: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const result = await readWhiteboardBlob(workspaceRoot, String(blobId));
+    if (!result) return null;
+    return {
+      bytes: result.bytes.buffer.slice(result.bytes.byteOffset, result.bytes.byteOffset + result.bytes.byteLength),
+      mimeType: result.mimeType
+    };
+  });
+  handleDesktop("whiteboard:copy-png", async (_event, rawPng: ArrayBuffer) => {
+    const bytes = rawPng instanceof ArrayBuffer ? new Uint8Array(rawPng) : null;
+    if (!bytes || bytes.byteLength < 8) throw new Error("板书图片内容无效。");
+    await clipboard.write([new ElectronClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
+  });
   handleDesktop("question-bank:collect", (_event, rawNode: unknown) => queueLibraryEdit(async () => {
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");
@@ -1339,6 +1408,12 @@ function settingsPath(): string {
   return path.join(app.getPath("userData"), "workspace-state.json");
 }
 
+/** Testing conversions in a development build: one thinking level for every step, from CHALKLEE_CONVERSION_REASONING. */
+function conversionThinkingForTesting(): { reasoningEffort?: "low" | "medium" | "high" } {
+  const level = process.env.CHALKLEE_CONVERSION_REASONING;
+  return !app.isPackaged && (level === "low" || level === "medium" || level === "high") ? { reasoningEffort: level } : {};
+}
+
 async function startLocalAgentServer() {
   const workspace = async () => {
     if (!workspaceRoot) {
@@ -1438,7 +1513,7 @@ app.whenReady().then(() => {
   conversionQueue = new ConversionTaskQueue({
     filePath: path.join(app.getPath("userData"), "conversion-tasks.json"),
     prepare: (task, signal, progress) => conversionWorker.prepare(task, signal, progress),
-    convert: (task, input, signal, progress) => importSingleDocument(task.workspaceRoot, input, signal, progress),
+    convert: (task, input, signal, progress) => importSingleDocument(task.workspaceRoot, input, signal, progress, conversionThinkingForTesting()),
     // Testing conversion quality: every new conversion recognizes the original again.
     freshCache: process.env.CHALKLEE_CONVERSION_CACHE === "fresh",
     proofread: async (task, input, signal, progress) => {

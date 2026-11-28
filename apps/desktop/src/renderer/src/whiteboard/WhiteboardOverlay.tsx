@@ -1,0 +1,1746 @@
+import type { ChalkLeeDocument } from "@chalklee/format";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Eraser,
+  Grid2x2,
+  Hand,
+  Highlighter,
+  Lock,
+  Maximize2,
+  Minimize2,
+  MousePointer2,
+  PenTool,
+  Plus,
+  Pointer,
+  Redo2,
+  RotateCcw,
+  Trash2,
+  Type,
+  Undo2,
+  Unlock,
+  ZoomIn,
+  ZoomOut
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import {
+  createEmptyWhiteboardData,
+  DEFAULT_WHITEBOARD_QUESTION_LAYOUT,
+  type WhiteboardBackground,
+  type WhiteboardData,
+  type WhiteboardEraserMode,
+  type WhiteboardImageItem,
+  type WhiteboardItem,
+  type WhiteboardPage,
+  type WhiteboardQuestionLayout,
+  type WhiteboardShapeItem,
+  type WhiteboardStrokeItem,
+  type WhiteboardTextItem,
+  type WhiteboardTool
+} from "../../../shared/whiteboard/types";
+import { exportWhiteboardPageToPng, renderWhiteboardCanvas, selectionBoundsForIds, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
+import { hitTestItem, partialEraseStroke, recognizeHeldShape, rectsIntersect, scaleItem, snapLineEndpoint, translateItem, itemBounds, type RectBounds } from "./geometry";
+import { clonePages, createWhiteboardHistory, pushWhiteboardHistory, redoWhiteboardHistory, undoWhiteboardHistory, type WhiteboardHistoryState } from "./history";
+import { penSwatchesForBackground, resolveReadableInkColor, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
+import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
+import { inspectQuestionSolutions, WhiteboardQuestionView, type WhiteboardAssetBinary } from "./WhiteboardQuestionView";
+
+const PREFS_STORAGE_KEY = "chalklee:whiteboard:prefs:v3";
+const HOLD_SHAPE_DELAY_MS = 750;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 4;
+
+interface WhiteboardPrefs {
+  /** null means follow app appearance (light -> light, dark -> chalkboard) until manually switched. */
+  background: WhiteboardBackground | null;
+  showGrid: boolean;
+  penColor: string;
+  penWidth: number;
+  penDashed: boolean;
+  penArrow: boolean;
+  highlighterColor: string;
+  highlighterWidth: number;
+  eraserMode: WhiteboardEraserMode;
+  eraserSize: number;
+  defaultQuestionWidth: number;
+  defaultFontScale: number;
+}
+
+function defaultBackgroundForAppearance(appearance: "light" | "dark"): WhiteboardBackground {
+  return appearance === "dark" ? "chalkboard" : "light";
+}
+
+function createDefaultPrefs(fallbackBackground: WhiteboardBackground): WhiteboardPrefs {
+  return {
+    background: null,
+    showGrid: false,
+    penColor: WHITEBOARD_SURFACES[fallbackBackground].defaultInk,
+    penWidth: 3,
+    penDashed: false,
+    penArrow: false,
+    highlighterColor: WHITEBOARD_HIGHLIGHTER_SWATCHES[0].color,
+    highlighterWidth: 18,
+    eraserMode: "stroke",
+    eraserSize: 20,
+    defaultQuestionWidth: DEFAULT_WHITEBOARD_QUESTION_LAYOUT.width,
+    defaultFontScale: DEFAULT_WHITEBOARD_QUESTION_LAYOUT.fontScale
+  };
+}
+
+function readWhiteboardPrefs(fallbackBackground: WhiteboardBackground): WhiteboardPrefs {
+  const defaults = createDefaultPrefs(fallbackBackground);
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || "null") as Partial<WhiteboardPrefs> | null;
+    if (!raw || typeof raw !== "object") return defaults;
+    const background: WhiteboardBackground | null =
+      raw.background === "light" || raw.background === "warm" || raw.background === "chalkboard"
+        ? raw.background
+        : null;
+    const activeBackground = background ?? fallbackBackground;
+    const rawPenColor = typeof raw.penColor === "string" && raw.penColor ? raw.penColor : WHITEBOARD_SURFACES[activeBackground].defaultInk;
+    return {
+      background,
+      showGrid: raw.showGrid === true,
+      penColor: resolveReadableInkColor(rawPenColor, activeBackground).color,
+      penWidth: typeof raw.penWidth === "number" ? raw.penWidth : defaults.penWidth,
+      penDashed: raw.penDashed === true,
+      penArrow: raw.penArrow === true,
+      highlighterColor: typeof raw.highlighterColor === "string" ? raw.highlighterColor : defaults.highlighterColor,
+      highlighterWidth: typeof raw.highlighterWidth === "number" ? raw.highlighterWidth : defaults.highlighterWidth,
+      eraserMode: raw.eraserMode === "partial" ? "partial" : "stroke",
+      eraserSize: typeof raw.eraserSize === "number" ? raw.eraserSize : defaults.eraserSize,
+      defaultQuestionWidth: typeof raw.defaultQuestionWidth === "number" ? Math.max(360, Math.min(1400, raw.defaultQuestionWidth)) : defaults.defaultQuestionWidth,
+      defaultFontScale: typeof raw.defaultFontScale === "number" ? Math.max(0.7, Math.min(2, raw.defaultFontScale)) : defaults.defaultFontScale
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function writeWhiteboardPrefs(prefs: WhiteboardPrefs): void {
+  try { localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
+}
+
+const nextId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+export interface WhiteboardQuestionDescriptor {
+  questionId: string;
+  number?: string;
+}
+
+export interface WhiteboardSession {
+  source: "library" | "document" | "presentation";
+  documentPath: string;
+  documentTitle: string;
+  questionId: string;
+  questionNumber?: string;
+  /** When opened from an active document or presentation, provides live document state + sibling question list. */
+  liveDocument?: ChalkLeeDocument;
+  liveAssets?: ReadonlyMap<string, WhiteboardAssetBinary>;
+  questionList?: WhiteboardQuestionDescriptor[];
+}
+
+export interface WhiteboardOverlayProps {
+  session: WhiteboardSession;
+  appearance?: "light" | "dark";
+  onClose(): void;
+}
+
+interface LoadedQuestionBundle {
+  document: ChalkLeeDocument;
+  assets: Map<string, WhiteboardAssetBinary>;
+  questionId: string;
+  questionNumber?: string;
+}
+
+type OpenPopover = "pen" | "eraser" | "pages" | "surface" | "export" | null;
+
+export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOverlayProps) {
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const questionElRef = useRef<HTMLElement | null>(null);
+
+  const resolvedAppearance: "light" | "dark" =
+    appearance ?? (typeof document !== "undefined" && document.documentElement.dataset.appearance === "dark" ? "dark" : "light");
+  const fallbackBackground = defaultBackgroundForAppearance(resolvedAppearance);
+
+  const [prefs, setPrefs] = useState<WhiteboardPrefs>(() => readWhiteboardPrefs(fallbackBackground));
+  const [tool, setTool] = useState<WhiteboardTool>("pen");
+  const [popover, setPopover] = useState<OpenPopover>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [currentQuestionId, setCurrentQuestionId] = useState(session.questionId);
+  const [loaded, setLoaded] = useState<LoadedQuestionBundle | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [pages, setPages] = useState<WhiteboardPage[]>([{ id: "page_1", items: [] }]);
+  const [activePageIndex, setActivePageIndex] = useState(0);
+  const [questionLayout, setQuestionLayout] = useState<WhiteboardQuestionLayout>({
+    ...DEFAULT_WHITEBOARD_QUESTION_LAYOUT,
+    width: prefs.defaultQuestionWidth,
+    fontScale: prefs.defaultFontScale
+  });
+  const [questionUnlocked, setQuestionUnlocked] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [showAnalysis, setShowAnalysis] = useState(false);
+  const [viewport, setViewport] = useState<WhiteboardViewport>({ x: 0, y: 0, zoom: 1 });
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [history, setHistory] = useState<WhiteboardHistoryState>(() => createWhiteboardHistory());
+  const [exporting, setExporting] = useState(false);
+
+  // Runtime refs for smooth 60fps pointer interaction without React re-render per pointermove.
+  const activeStrokeRef = useRef<WhiteboardStrokeItem | null>(null);
+  const previewShapeRef = useRef<WhiteboardShapeItem | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdAnchorRef = useRef<[number, number] | null>(null);
+  const shapeOriginRef = useRef<[number, number] | null>(null);
+  const laserRef = useRef<LaserTrailPoint[]>([]);
+  const marqueeRef = useRef<RectBounds | null>(null);
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const dirtyRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  const boardMetaRef = useRef<{ relativePath: string; documentId: string; questionId: string } | null>(null);
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const activePageIndexRef = useRef(activePageIndex);
+  activePageIndexRef.current = activePageIndex;
+  const questionLayoutRef = useRef(questionLayout);
+  questionLayoutRef.current = questionLayout;
+
+  const [renderTick, setRenderTick] = useState(0);
+  const requestRedraw = useCallback(() => setRenderTick(t => t + 1), []);
+
+  const flashNotice = useCallback((message: string) => {
+    setNotice(message);
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const updatePrefs = useCallback((patch: Partial<WhiteboardPrefs>) => {
+    setPrefs(current => {
+      const next = { ...current, ...patch };
+      writeWhiteboardPrefs(next);
+      return next;
+    });
+  }, []);
+
+  const flushSave = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const meta = boardMetaRef.current;
+    if (!dirtyRef.current || !meta) return;
+    dirtyRef.current = false;
+    const payload: WhiteboardData = {
+      version: 1,
+      relativePath: meta.relativePath,
+      documentId: meta.documentId,
+      questionId: meta.questionId,
+      updatedAt: Date.now(),
+      questionLayout: questionLayoutRef.current,
+      pages: pagesRef.current,
+      activePageIndex: activePageIndexRef.current
+    };
+    try {
+      await window.chalkLee.writeWhiteboard(session.documentPath, payload);
+    } catch (error) {
+      dirtyRef.current = true;
+      flashNotice(`板书保存失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [flashNotice, session.documentPath]);
+
+  const scheduleSave = useCallback(() => {
+    dirtyRef.current = true;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => { void flushSave(); }, 600);
+  }, [flushSave]);
+
+  // Ensure pending board changes save if window closes unexpectedly.
+  useEffect(() => {
+    const onBeforeUnload = () => { void flushSave(); };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      void flushSave();
+    };
+  }, [flushSave]);
+
+  const currentQuestionIndex = useMemo(() => {
+    if (!session.questionList?.length) return -1;
+    return session.questionList.findIndex(item => item.questionId === currentQuestionId);
+  }, [session.questionList, currentQuestionId]);
+
+  // Load current question snapshot + persisted board state.
+  useEffect(() => {
+    let cancelled = false;
+    setLoadError(null);
+    setSelectedIds(new Set());
+    setEditingTextId(null);
+    setQuestionUnlocked(false);
+    setShowAnswer(false);
+    setShowAnalysis(false);
+    setViewport({ x: 0, y: 0, zoom: 1 });
+    setHistory(createWhiteboardHistory());
+
+    (async () => {
+      try {
+        let doc: ChalkLeeDocument;
+        const assetMap = new Map<string, WhiteboardAssetBinary>();
+        const questionNumber = session.questionList?.find(q => q.questionId === currentQuestionId)?.number ?? session.questionNumber;
+
+        if (session.liveDocument && session.liveAssets) {
+          doc = session.liveDocument;
+          session.liveAssets.forEach((value, key) => assetMap.set(key, value));
+        } else {
+          const snapshot = await window.chalkLee.readQuestionSnapshot(session.documentPath, currentQuestionId, true);
+          if (!snapshot.document) throw new Error("未能读取题目内容，请重新打开后再试。");
+          doc = snapshot.document;
+          for (const asset of snapshot.assets) {
+            assetMap.set(asset.id, { id: asset.id, mediaType: asset.mediaType, data: new Uint8Array(asset.data) });
+          }
+        }
+        if (cancelled) return;
+
+        // Preload HTMLImageElement cache for any extracted document images.
+        imageCacheRef.current.clear();
+        for (const [id, asset] of assetMap) {
+          const blob = new Blob([asset.data.slice().buffer], { type: asset.mediaType });
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => { requestRedraw(); };
+          img.src = url;
+          imageCacheRef.current.set(id, img);
+        }
+
+        const persisted = await window.chalkLee.readWhiteboard(session.documentPath, doc.id, currentQuestionId).catch(() => null);
+        if (cancelled) return;
+
+        const base = persisted ?? createEmptyWhiteboardData(session.documentPath, doc.id, currentQuestionId);
+        boardMetaRef.current = { relativePath: base.relativePath, documentId: doc.id, questionId: currentQuestionId };
+        dirtyRef.current = false;
+
+        // Preload any workspace-stored pasted images referenced via `blobId`.
+        const blobPairs = new Map<string, string>();
+        for (const page of base.pages) {
+          for (const item of page.items) {
+            if (item.kind === "image" && item.blobId && !imageCacheRef.current.has(item.assetId)) {
+              blobPairs.set(item.assetId, item.blobId);
+            }
+          }
+        }
+        if (blobPairs.size > 0 && window.chalkLee.readWhiteboardBlob) {
+          await Promise.all([...blobPairs.entries()].map(async ([assetKey, blobId]) => {
+            try {
+              const loadedBlob = await window.chalkLee.readWhiteboardBlob!(blobId);
+              if (!loadedBlob || cancelled) return;
+              const url = URL.createObjectURL(new Blob([loadedBlob.bytes], { type: loadedBlob.mimeType }));
+              const img = new Image();
+              img.onload = () => { requestRedraw(); };
+              img.src = url;
+              imageCacheRef.current.set(assetKey, img);
+            } catch { /* ignore unreadable blob */ }
+          }));
+        }
+        if (cancelled) return;
+
+        setLoaded({ document: doc, assets: assetMap, questionId: currentQuestionId, questionNumber });
+        setPages(base.pages.length ? base.pages : [{ id: "page_1", items: [] }]);
+        setActivePageIndex(Math.max(0, Math.min(base.pages.length - 1, base.activePageIndex)));
+        setQuestionLayout(persisted ? base.questionLayout : {
+          ...DEFAULT_WHITEBOARD_QUESTION_LAYOUT,
+          width: prefs.defaultQuestionWidth,
+          fontScale: prefs.defaultFontScale
+        });
+      } catch (error) {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const img of imageCacheRef.current.values()) {
+        if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+      }
+      imageCacheRef.current.clear();
+    };
+  }, [currentQuestionId, session.documentPath, session.liveDocument, session.liveAssets, session.questionList, session.questionNumber, requestRedraw]);
+
+  const solutionsInfo = useMemo(
+    () => (loaded ? inspectQuestionSolutions(loaded.document, loaded.questionId) : { hasAnswer: false, hasAnalysis: false }),
+    [loaded]
+  );
+
+  const activePage = pages[activePageIndex] ?? pages[0];
+  const effectiveBackground: WhiteboardBackground = prefs.background ?? fallbackBackground;
+  const surface = WHITEBOARD_SURFACES[effectiveBackground];
+  const effectivePenColor = useMemo(
+    () => resolveReadableInkColor(prefs.penColor, effectiveBackground).color,
+    [prefs.penColor, effectiveBackground]
+  );
+
+  const commitPages = useCallback((updater: (prev: WhiteboardPage[]) => WhiteboardPage[], recordUndo = true) => {
+    setPages(prev => {
+      if (recordUndo) setHistory(h => pushWhiteboardHistory(h, prev));
+      return updater(clonePages(prev));
+    });
+    scheduleSave();
+  }, [scheduleSave]);
+
+  const updateActivePageItems = useCallback((updater: (items: WhiteboardItem[]) => WhiteboardItem[], recordUndo = true) => {
+    const pageIdx = activePageIndexRef.current;
+    commitPages(prev => {
+      const target = prev[pageIdx];
+      if (!target) return prev;
+      target.items = updater(target.items);
+      return prev;
+    }, recordUndo);
+  }, [commitPages]);
+
+  const handleUndo = useCallback(() => {
+    const result = undoWhiteboardHistory(history, pagesRef.current);
+    if (!result) return;
+    setHistory(result.history);
+    setPages(result.pages);
+    setActivePageIndex(idx => Math.min(idx, result.pages.length - 1));
+    setSelectedIds(new Set());
+    scheduleSave();
+  }, [history, scheduleSave]);
+
+  const handleRedo = useCallback(() => {
+    const result = redoWhiteboardHistory(history, pagesRef.current);
+    if (!result) return;
+    setHistory(result.history);
+    setPages(result.pages);
+    setActivePageIndex(idx => Math.min(idx, result.pages.length - 1));
+    setSelectedIds(new Set());
+    scheduleSave();
+  }, [history, scheduleSave]);
+
+  const handleClearCurrentPage = useCallback(() => {
+    const pageIdx = activePageIndexRef.current;
+    const current = pagesRef.current[pageIdx];
+    if (!current || !current.items.length) return;
+    commitPages(prev => {
+      const target = prev[pageIdx];
+      if (!target) return prev;
+      // Persist last cleared snapshot so it stays recoverable even after closing the board.
+      target.clearedBackup = clonePages([target])[0].items;
+      target.items = [];
+      return prev;
+    }, true);
+    setSelectedIds(new Set());
+    setEditingTextId(null);
+    setPopover(null);
+    flashNotice("已清空本页板书，可撤销或在橡皮菜单中恢复");
+  }, [commitPages, flashNotice]);
+
+  const handleRestoreClearedBackup = useCallback(() => {
+    const pageIdx = activePageIndexRef.current;
+    const current = pagesRef.current[pageIdx];
+    if (!current?.clearedBackup?.length) return;
+    commitPages(prev => {
+      const target = prev[pageIdx];
+      if (!target?.clearedBackup?.length) return prev;
+      target.items = [...target.items, ...target.clearedBackup];
+      delete target.clearedBackup;
+      return prev;
+    }, true);
+    setPopover(null);
+    flashNotice("已恢复清空前的板书");
+  }, [commitPages, flashNotice]);
+
+  const handleAddPage = useCallback(() => {
+    commitPages(prev => {
+      prev.push({ id: nextId("page"), items: [] });
+      return prev;
+    }, true);
+    setActivePageIndex(pagesRef.current.length);
+    setSelectedIds(new Set());
+    setEditingTextId(null);
+    setPopover(null);
+  }, [commitPages]);
+
+  const handleDeletePage = useCallback((index: number) => {
+    if (index <= 0 || pagesRef.current.length <= 1 || index >= pagesRef.current.length) return;
+    commitPages(prev => {
+      prev.splice(index, 1);
+      return prev;
+    }, true);
+    setActivePageIndex(curr => {
+      if (curr === index) return Math.max(0, index - 1);
+      if (curr > index) return curr - 1;
+      return curr;
+    });
+    setSelectedIds(new Set());
+    setEditingTextId(null);
+    flashNotice(`已删除第 ${index + 1} 页，可撤销恢复`);
+  }, [commitPages, flashNotice]);
+
+  const handleSwitchQuestion = useCallback(async (delta: -1 | 1) => {
+    if (!session.questionList?.length) return;
+    const nextIdx = currentQuestionIndex + delta;
+    if (nextIdx < 0 || nextIdx >= session.questionList.length) return;
+    await flushSave();
+    setCurrentQuestionId(session.questionList[nextIdx].questionId);
+  }, [currentQuestionIndex, flushSave, session.questionList]);
+
+  const handleClose = useCallback(async () => {
+    await flushSave();
+    if (document.fullscreenElement === overlayRef.current) {
+      await document.exitFullscreen().catch(() => undefined);
+    }
+    onClose();
+  }, [flushSave, onClose]);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = overlayRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void el.requestFullscreen?.().catch(() => undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(document.fullscreenElement === overlayRef.current);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  // Keep canvas sized to stage container and redraw whenever state or animations update.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const stage = stageRef.current;
+    if (!canvas || !stage) return;
+
+    const paint = () => {
+      const rect = stage.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const targetW = Math.max(1, Math.round(rect.width * dpr));
+      const targetH = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      renderWhiteboardCanvas({
+        ctx,
+        width: rect.width,
+        height: rect.height,
+        dpr,
+        background: effectiveBackground,
+        showGrid: prefs.showGrid,
+        viewport,
+        items: activePage?.items ?? [],
+        activeStroke: activeStrokeRef.current,
+        previewShape: previewShapeRef.current,
+        laserPoints: laserRef.current,
+        selectedIds,
+        marquee: marqueeRef.current,
+        imageCache: imageCacheRef.current,
+        editingTextId,
+        skipCanvasText: true
+      });
+    };
+
+    paint();
+    const ro = new ResizeObserver(paint);
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [activePage, editingTextId, effectiveBackground, prefs.showGrid, renderTick, selectedIds, viewport]);
+
+  // Laser animation loop while laser trail has active points.
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const now = Date.now();
+      const before = laserRef.current.length;
+      if (before) {
+        laserRef.current = laserRef.current.filter(p => now - p.time <= 950);
+        requestRedraw();
+      }
+      if (laserRef.current.length) raf = window.requestAnimationFrame(step);
+    };
+    if (laserRef.current.length) raf = window.requestAnimationFrame(step);
+    return () => { if (raf) window.cancelAnimationFrame(raf); };
+  }, [renderTick, requestRedraw]);
+
+  // Keyboard shortcuts (Esc never directly closes the board; exits system fullscreen first or cancels active state).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = Boolean(target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable));
+
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        if (document.fullscreenElement === overlayRef.current) {
+          event.preventDefault();
+          void document.exitFullscreen().catch(() => undefined);
+          return;
+        }
+        event.preventDefault();
+        if (editingTextId) { setEditingTextId(null); return; }
+        if (popover) { setPopover(null); return; }
+        if (selectedIds.size) { setSelectedIds(new Set()); return; }
+        if (questionUnlocked) { setQuestionUnlocked(false); return; }
+        return;
+      }
+
+      if (typing) return;
+
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.size > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        const doomed = new Set(selectedIds);
+        updateActivePageItems(items => items.filter(item => !doomed.has(item.id)), true);
+        setSelectedIds(new Set());
+        return;
+      }
+      if (mod || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "v") { setTool("select"); setPopover(null); }
+      else if (key === "h") { setTool("hand"); setPopover(null); }
+      else if (key === "p") { setTool("pen"); setPopover(null); }
+      else if (key === "e") { setTool("eraser"); setPopover(null); }
+      else if (key === "l") { setTool("laser"); setPopover(null); }
+      else if (key === "t") { setTool("text"); setPopover(null); }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [editingTextId, handleRedo, handleUndo, popover, questionUnlocked, selectedIds, updateActivePageItems]);
+
+  const clientToWorld = useCallback((clientX: number, clientY: number): [number, number] => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return [0, 0];
+    return [
+      (clientX - rect.left - viewport.x) / viewport.zoom,
+      (clientY - rect.top - viewport.y) / viewport.zoom
+    ];
+  }, [viewport]);
+
+  const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const pivotX = clientX !== undefined ? clientX - rect.left : rect.width / 2;
+    const pivotY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
+    setViewport(prev => {
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((prev.zoom * factor).toFixed(3))));
+      const ratio = nextZoom / prev.zoom;
+      return {
+        zoom: nextZoom,
+        x: pivotX - (pivotX - prev.x) * ratio,
+        y: pivotY - (pivotY - prev.y) * ratio
+      };
+    });
+  }, []);
+
+  const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (event.ctrlKey || event.metaKey) {
+      const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomAt(factor, event.clientX, event.clientY);
+    } else {
+      setViewport(prev => ({ ...prev, x: prev.x - event.deltaX, y: prev.y - event.deltaY }));
+    }
+  };
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".wb-toolbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn")) {
+      return;
+    }
+    if (popover) setPopover(null);
+    if (editingTextId) setEditingTextId(null);
+
+    const [wx, wy] = clientToWorld(event.clientX, event.clientY);
+
+    // Hand tool or Ctrl/Cmd + drag pans the viewport regardless of active tool.
+    if (tool === "hand" || event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const startX = event.clientX, startY = event.clientY;
+      const origX = viewport.x, origY = viewport.y;
+      const onMove = (e: PointerEvent) => {
+        setViewport(prev => ({ ...prev, x: origX + (e.clientX - startX), y: origY + (e.clientY - startY) }));
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // Text tool: click on canvas creates an editable text box (or opens existing text item).
+    if (tool === "text") {
+      event.preventDefault();
+      const existing = [...(activePage?.items ?? [])].reverse().find(item => item.kind === "text" && hitTestItem(item, wx, wy, 6)) as WhiteboardTextItem | undefined;
+      if (existing) {
+        setEditingTextId(existing.id);
+        setSelectedIds(new Set([existing.id]));
+        return;
+      }
+      const ink = resolveReadableInkColor(effectivePenColor, effectiveBackground);
+      const item: WhiteboardTextItem = {
+        id: nextId("txt"),
+        kind: "text",
+        x: wx,
+        y: wy,
+        width: 260,
+        text: "",
+        color: ink.color,
+        fontSize: 18
+      };
+      updateActivePageItems(items => [...items, item], true);
+      setEditingTextId(item.id);
+      setSelectedIds(new Set([item.id]));
+      return;
+    }
+
+    // Laser pointer: ephemeral red trail.
+    if (tool === "laser") {
+      event.preventDefault();
+      laserRef.current.push({ x: wx, y: wy, time: Date.now() });
+      requestRedraw();
+      const onMove = (e: PointerEvent) => {
+        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+        laserRef.current.push({ x: nx, y: ny, time: Date.now() });
+        requestRedraw();
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // Pen & Highlighter: draw smoothly, with dashed/arrow/Shift straight-line and hold-to-snap shape recognition.
+    if (tool === "pen" || tool === "highlighter") {
+      event.preventDefault();
+      const chosenColor = tool === "highlighter" ? prefs.highlighterColor : effectivePenColor;
+      const checked = tool === "pen" ? resolveReadableInkColor(chosenColor, effectiveBackground) : { color: chosenColor, adjusted: false };
+      if (checked.adjusted && checked.notice) {
+        updatePrefs({ penColor: checked.color });
+        flashNotice(checked.notice);
+      }
+
+      // Arrow mode or holding Shift with pen draws a crisp straight line/arrow immediately.
+      if (tool === "pen" && (prefs.penArrow || event.shiftKey)) {
+        const shapeType = prefs.penArrow ? "arrow" : "line";
+        const origin: [number, number] = [wx, wy];
+        const shape: WhiteboardShapeItem = {
+          id: nextId("shape"),
+          kind: "shape",
+          shapeType,
+          color: checked.color,
+          width: prefs.penWidth,
+          ...(prefs.penDashed ? { dashed: true } : {}),
+          points: [origin, origin]
+        };
+        activeStrokeRef.current = null;
+        previewShapeRef.current = shape;
+        shapeOriginRef.current = origin;
+        requestRedraw();
+
+        const onMove = (e: PointerEvent) => {
+          const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+          const end = e.shiftKey ? snapLineEndpoint(origin, [nx, ny], 15) : [nx, ny] as [number, number];
+          previewShapeRef.current = { ...shape, points: [origin, end] };
+          requestRedraw();
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          const finished = previewShapeRef.current;
+          previewShapeRef.current = null;
+          if (finished) {
+            const [a, b] = finished.points;
+            if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 4 / viewport.zoom) {
+              updateActivePageItems(items => [...items, finished], true);
+            }
+          }
+          requestRedraw();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        return;
+      }
+
+      const stroke: WhiteboardStrokeItem = {
+        id: nextId("stroke"),
+        kind: "stroke",
+        tool,
+        color: checked.color,
+        width: tool === "highlighter" ? prefs.highlighterWidth : prefs.penWidth,
+        ...(tool === "pen" && prefs.penDashed ? { dashed: true } : {}),
+        points: [[wx, wy, event.pressure]]
+      };
+      activeStrokeRef.current = stroke;
+      previewShapeRef.current = null;
+      holdAnchorRef.current = [wx, wy];
+      shapeOriginRef.current = null;
+      requestRedraw();
+
+      const armHoldShape = () => {
+        clearHoldTimer();
+        if (tool !== "pen") return;
+        holdTimerRef.current = window.setTimeout(() => {
+          const current = activeStrokeRef.current;
+          if (!current) return;
+          const recognized = recognizeHeldShape(current.points);
+          if (!recognized) return;
+          previewShapeRef.current = {
+            id: nextId("shape"),
+            kind: "shape",
+            shapeType: recognized.shapeType,
+            color: current.color,
+            width: current.width,
+            ...(current.dashed ? { dashed: true } : {}),
+            points: recognized.points
+          };
+          const b = itemBounds(previewShapeRef.current);
+          shapeOriginRef.current = recognized.shapeType === "line" ? recognized.points[0] : [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
+          flashNotice("已修正形状，拖动可调整大小");
+          requestRedraw();
+        }, HOLD_SHAPE_DELAY_MS);
+      };
+      armHoldShape();
+
+      const onMove = (e: PointerEvent) => {
+        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+        if (previewShapeRef.current && shapeOriginRef.current) {
+          // Once snapped, dragging scales or repositions the shape's end point cleanly.
+          const shape = previewShapeRef.current;
+          if (shape.shapeType === "line" || shape.shapeType === "arrow") {
+            const end = e.shiftKey ? snapLineEndpoint(shape.points[0], [nx, ny], 15) : [nx, ny] as [number, number];
+            previewShapeRef.current = { ...shape, points: [shape.points[0], end] };
+          } else {
+            const [cx, cy] = shapeOriginRef.current;
+            const prevB = itemBounds(shape);
+            const prevR = Math.max(12, Math.hypot(prevB.maxX - cx, prevB.maxY - cy));
+            const nextR = Math.max(12, Math.hypot(nx - cx, ny - cy));
+            const ratio = nextR / prevR;
+            previewShapeRef.current = scaleItem(shape, cx, cy, ratio, ratio) as WhiteboardShapeItem;
+          }
+          requestRedraw();
+          return;
+        }
+        const current = activeStrokeRef.current;
+        if (!current) return;
+        const last = current.points[current.points.length - 1];
+        if (Math.hypot(nx - last[0], ny - last[1]) < 1.2 / viewport.zoom) return;
+        current.points.push([nx, ny, e.pressure]);
+        if (holdAnchorRef.current && Math.hypot(nx - holdAnchorRef.current[0], ny - holdAnchorRef.current[1]) > 7 / viewport.zoom) {
+          holdAnchorRef.current = [nx, ny];
+          armHoldShape();
+        }
+        requestRedraw();
+      };
+
+      const onUp = () => {
+        clearHoldTimer();
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        const snapped = previewShapeRef.current;
+        const finished = activeStrokeRef.current;
+        activeStrokeRef.current = null;
+        previewShapeRef.current = null;
+        if (snapped) {
+          updateActivePageItems(items => [...items, snapped], true);
+        } else if (finished && finished.points.length > 0) {
+          updateActivePageItems(items => [...items, finished], true);
+        }
+        requestRedraw();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // Eraser: whole-stroke or partial erasing.
+    if (tool === "eraser") {
+      event.preventDefault();
+      let recorded = false;
+      const eraseAt = (ex: number, ey: number) => {
+        const radius = prefs.eraserSize / viewport.zoom;
+        const pageIdx = activePageIndexRef.current;
+        const currentItems = pagesRef.current[pageIdx]?.items ?? [];
+        let changed = false;
+        const nextItems: WhiteboardItem[] = [];
+        for (const item of currentItems) {
+          if (prefs.eraserMode === "partial" && item.kind === "stroke") {
+            const split = partialEraseStroke(item, ex, ey, radius, () => nextId("stroke"));
+            if (split !== null) {
+              changed = true;
+              nextItems.push(...split);
+              continue;
+            }
+          } else if (hitTestItem(item, ex, ey, radius)) {
+            changed = true;
+            continue;
+          }
+          nextItems.push(item);
+        }
+        if (changed) {
+          if (!recorded) {
+            setHistory(h => pushWhiteboardHistory(h, pagesRef.current));
+            recorded = true;
+          }
+          setPages(prev => {
+            const copy = clonePages(prev);
+            if (copy[pageIdx]) copy[pageIdx].items = nextItems;
+            return copy;
+          });
+          scheduleSave();
+        }
+      };
+      eraseAt(wx, wy);
+      const onMove = (e: PointerEvent) => {
+        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+        eraseAt(nx, ny);
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // Select tool: scale handle drag, item drag, double-click text edit, or marquee selection.
+    if (tool === "select") {
+      event.preventDefault();
+      const pageIdx = activePageIndexRef.current;
+      const itemsNow = pagesRef.current[pageIdx]?.items ?? [];
+
+      // Check corner scale handle on existing selection first.
+      const selBounds = selectionBoundsForIds(itemsNow, selectedIds);
+      if (selBounds) {
+        const pad = 6 / viewport.zoom;
+        const hitR = 10 / viewport.zoom;
+        const corners: Array<{ x: number; y: number; oppX: number; oppY: number }> = [
+          { x: selBounds.minX - pad, y: selBounds.minY - pad, oppX: selBounds.maxX + pad, oppY: selBounds.maxY + pad },
+          { x: selBounds.maxX + pad, y: selBounds.minY - pad, oppX: selBounds.minX - pad, oppY: selBounds.maxY + pad },
+          { x: selBounds.maxX + pad, y: selBounds.maxY + pad, oppX: selBounds.minX - pad, oppY: selBounds.minY - pad },
+          { x: selBounds.minX - pad, y: selBounds.maxY + pad, oppX: selBounds.maxX + pad, oppY: selBounds.minY - pad }
+        ];
+        const corner = corners.find(c => Math.hypot(wx - c.x, wy - c.y) <= hitR);
+        if (corner) {
+          const snapshotItems = clonePages([pagesRef.current[pageIdx]])[0].items;
+          const origDx = corner.x - corner.oppX;
+          const origDy = corner.y - corner.oppY;
+          let pushed = false;
+          const onMove = (e: PointerEvent) => {
+            const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+            const rawSx = Math.abs(origDx) > 4 ? (nx - corner.oppX) / origDx : 1;
+            const rawSy = Math.abs(origDy) > 4 ? (ny - corner.oppY) / origDy : 1;
+            const uniform = Math.max(0.15, Math.min(8, (Math.abs(rawSx) + Math.abs(rawSy)) / 2));
+            const sx = e.shiftKey ? Math.max(0.15, Math.min(8, Math.abs(rawSx))) : uniform;
+            const sy = e.shiftKey ? Math.max(0.15, Math.min(8, Math.abs(rawSy))) : uniform;
+            if (!pushed) { setHistory(h => pushWhiteboardHistory(h, pagesRef.current)); pushed = true; }
+            setPages(prev => {
+              const copy = clonePages(prev);
+              copy[pageIdx].items = snapshotItems.map(item => (selectedIds.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
+              return copy;
+            });
+            scheduleSave();
+          };
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          return;
+        }
+      }
+
+      const hit = [...itemsNow].reverse().find(item => hitTestItem(item, wx, wy, 8 / viewport.zoom));
+      if (hit) {
+        const nextSelection = event.shiftKey
+          ? new Set([...selectedIds, hit.id])
+          : selectedIds.has(hit.id) ? new Set(selectedIds) : new Set([hit.id]);
+        setSelectedIds(nextSelection);
+
+        const snapshotItems = clonePages([pagesRef.current[pageIdx]])[0].items;
+        let pushed = false;
+        const onMove = (e: PointerEvent) => {
+          const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+          const dx = nx - wx, dy = ny - wy;
+          if (!pushed && Math.hypot(dx, dy) < 2 / viewport.zoom) return;
+          if (!pushed) { setHistory(h => pushWhiteboardHistory(h, pagesRef.current)); pushed = true; }
+          setPages(prev => {
+            const copy = clonePages(prev);
+            copy[pageIdx].items = snapshotItems.map(item => (nextSelection.has(item.id) ? translateItem(item, dx, dy) : item));
+            return copy;
+          });
+          scheduleSave();
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        return;
+      }
+
+      // Empty area drag -> marquee selection.
+      setSelectedIds(new Set());
+      marqueeRef.current = { minX: wx, minY: wy, maxX: wx, maxY: wy };
+      requestRedraw();
+      const onMove = (e: PointerEvent) => {
+        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+        marqueeRef.current = { minX: Math.min(wx, nx), minY: Math.min(wy, ny), maxX: Math.max(wx, nx), maxY: Math.max(wy, ny) };
+        requestRedraw();
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        const box = marqueeRef.current;
+        marqueeRef.current = null;
+        if (box && (box.maxX - box.minX > 4 || box.maxY - box.minY > 4)) {
+          const picked = new Set(itemsNow.filter(item => rectsIntersect(itemBounds(item), box)).map(item => item.id));
+          setSelectedIds(picked);
+        }
+        requestRedraw();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    }
+  };
+
+  const handleStageDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (tool !== "select") return;
+    const [wx, wy] = clientToWorld(event.clientX, event.clientY);
+    const hit = [...(activePage?.items ?? [])].reverse().find(item => item.kind === "text" && hitTestItem(item, wx, wy, 8 / viewport.zoom));
+    if (hit) setEditingTextId(hit.id);
+  };
+
+  const handleExtractImageToCanvas = useCallback((info: { assetId: string; sha256?: string; width: number; height: number }) => {
+    const placeX = questionLayoutRef.current.x + questionLayoutRef.current.width * questionLayoutRef.current.fontScale + 32;
+    const placeY = questionLayoutRef.current.y + 12;
+    const item: WhiteboardImageItem = {
+      id: nextId("img"),
+      kind: "image",
+      x: placeX,
+      y: placeY,
+      width: info.width,
+      height: info.height,
+      assetId: info.assetId,
+      ...(info.sha256 ? { sha256: info.sha256 } : {})
+    };
+    updateActivePageItems(items => [...items, item], true);
+    setTool("select");
+    setSelectedIds(new Set([item.id]));
+    flashNotice("已将图片放到画布，可拖动或缩放标注");
+  }, [flashNotice, updateActivePageItems]);
+
+  // Paste clipboard image (Cmd/Ctrl+V) directly onto the whiteboard, stored as a workspace blob.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if (editingTextId) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)) return;
+
+      const items = Array.from(event.clipboardData?.items ?? []);
+      const imageEntry = items.find(entry => entry.kind === "file" && entry.type.startsWith("image/"));
+      const file = imageEntry?.getAsFile() ?? Array.from(event.clipboardData?.files ?? []).find(f => f.type.startsWith("image/"));
+      if (!file) return;
+      event.preventDefault();
+
+      void (async () => {
+        try {
+          const bytes = await file.arrayBuffer();
+          const mimeType = file.type || "image/png";
+          const saved = await window.chalkLee.saveWhiteboardBlob?.(bytes, mimeType);
+          if (!saved) {
+            flashNotice("当前环境不支持粘贴板书图片");
+            return;
+          }
+          const assetKey = `blob:${saved.blobId}`;
+          const url = URL.createObjectURL(new Blob([bytes], { type: saved.mimeType }));
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = reject;
+            image.src = url;
+          });
+          imageCacheRef.current.set(assetKey, img);
+
+          const maxW = 420;
+          const maxH = 340;
+          const natW = img.naturalWidth || 320;
+          const natH = img.naturalHeight || 240;
+          const ratio = Math.min(1, maxW / natW, maxH / natH);
+          const drawW = Math.max(48, Math.round(natW * ratio));
+          const drawH = Math.max(48, Math.round(natH * ratio));
+
+          const stageRect = stageRef.current?.getBoundingClientRect();
+          const centerX = stageRect ? (stageRect.width * 0.5 - viewport.x) / viewport.zoom : 420;
+          const centerY = stageRect ? (stageRect.height * 0.5 - viewport.y) / viewport.zoom : 280;
+
+          const item: WhiteboardImageItem = {
+            id: nextId("img"),
+            kind: "image",
+            x: Math.round(centerX - drawW / 2),
+            y: Math.round(centerY - drawH / 2),
+            width: drawW,
+            height: drawH,
+            assetId: assetKey,
+            blobId: saved.blobId,
+            sha256: saved.sha256
+          };
+          updateActivePageItems(list => [...list, item], true);
+          setTool("select");
+          setSelectedIds(new Set([item.id]));
+          requestRedraw();
+          flashNotice("已粘贴图片到画布");
+        } catch (error) {
+          flashNotice(`粘贴图片失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      })();
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [editingTextId, flashNotice, requestRedraw, updateActivePageItems, viewport.x, viewport.y, viewport.zoom]);
+
+  const handleCopyPng = useCallback(async () => {
+    if (exporting || !stageRef.current) return;
+    setPopover(null);
+    setExporting(true);
+    try {
+      const rect = stageRef.current.getBoundingClientRect();
+      const png = await exportWhiteboardPageToPng({
+        width: rect.width,
+        height: rect.height,
+        background: effectiveBackground,
+        showGrid: prefs.showGrid,
+        viewport,
+        items: activePage?.items ?? [],
+        imageCache: imageCacheRef.current,
+        questionElement: activePageIndex === 0 ? questionElRef.current : null,
+        questionLayout: activePageIndex === 0 ? questionLayout : null
+      });
+      if (window.chalkLee.copyWhiteboardPng) {
+        await window.chalkLee.copyWhiteboardPng(png);
+      } else if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([png], { type: "image/png" }) })]);
+      } else {
+        throw new Error("当前环境不支持复制图片到剪贴板。");
+      }
+      flashNotice("已复制当前页板书图片");
+    } catch (error) {
+      flashNotice(`复制失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, prefs.showGrid, questionLayout, viewport]);
+
+  const handleExportPng = useCallback(async () => {
+    if (exporting || !stageRef.current) return;
+    setPopover(null);
+    setExporting(true);
+    try {
+      const rect = stageRef.current.getBoundingClientRect();
+      const png = await exportWhiteboardPageToPng({
+        width: rect.width,
+        height: rect.height,
+        background: effectiveBackground,
+        showGrid: prefs.showGrid,
+        viewport,
+        items: activePage?.items ?? [],
+        imageCache: imageCacheRef.current,
+        questionElement: activePageIndex === 0 ? questionElRef.current : null,
+        questionLayout: activePageIndex === 0 ? questionLayout : null
+      });
+      const numPart = loaded?.questionNumber ? `-第${loaded.questionNumber}题` : "";
+      const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.png`;
+      const result = await window.chalkLee.exportWhiteboardPng({ sourcePath: session.documentPath, suggestedName, png });
+      if (!result.canceled) flashNotice("已导出当前页板书图片");
+    } catch (error) {
+      flashNotice(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, loaded?.questionNumber, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
+
+  const handleExportPdf = useCallback(async () => {
+    if (exporting || !stageRef.current) return;
+    setPopover(null);
+    setExporting(true);
+    try {
+      const rect = stageRef.current.getBoundingClientRect();
+      const renderedPages: Array<{ png: ArrayBuffer; width: number; height: number }> = [];
+      for (let i = 0; i < pages.length; i++) {
+        const png = await exportWhiteboardPageToPng({
+          width: rect.width,
+          height: rect.height,
+          background: effectiveBackground,
+          showGrid: prefs.showGrid,
+          viewport,
+          items: pages[i].items,
+          imageCache: imageCacheRef.current,
+          questionElement: i === 0 ? questionElRef.current : null,
+          questionLayout: i === 0 ? questionLayout : null
+        });
+        renderedPages.push({ png, width: rect.width, height: rect.height });
+      }
+      const numPart = loaded?.questionNumber ? `-第${loaded.questionNumber}题` : "";
+      const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.pdf`;
+      const result = await window.chalkLee.exportWhiteboardPdf({ sourcePath: session.documentPath, suggestedName, pages: renderedPages });
+      if (!result.canceled) flashNotice("已导出本题板书 PDF");
+    } catch (error) {
+      flashNotice(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [effectiveBackground, exporting, flashNotice, loaded?.questionNumber, pages, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
+
+  const editingTextItem = useMemo(
+    () => (editingTextId ? (activePage?.items.find(item => item.id === editingTextId && item.kind === "text") as WhiteboardTextItem | undefined) : undefined),
+    [activePage, editingTextId]
+  );
+
+  const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text";
+
+  const overlayThemeVars = {
+    background: surface.backgroundCss,
+    "--wb-chrome-bg": surface.chromeBg,
+    "--wb-chrome-border": surface.chromeBorder,
+    "--wb-chrome-text": surface.chromeText,
+    "--wb-chrome-muted": surface.chromeMuted,
+    "--wb-chrome-hover": surface.chromeHoverBg,
+    "--wb-chrome-fill": surface.chromeFillBg,
+    "--wb-chrome-selected-bg": surface.chromeSelectedBg,
+    "--wb-chrome-selected-fg": surface.chromeSelectedFg,
+    "--wb-chrome-selected-border": surface.chromeSelectedBorder,
+    "--wb-chrome-danger": surface.chromeDanger,
+    "--wb-question-accent": surface.questionAccentColor,
+    "--wb-question-muted": surface.questionMutedColor
+  } as React.CSSProperties;
+
+  return (
+    <div
+      ref={overlayRef}
+      className={`wb-overlay${surface.isDark ? " is-dark-surface" : ""}`}
+      style={overlayThemeVars}
+      role="dialog"
+      aria-modal="true"
+      aria-label="讲解白板"
+    >
+      <div
+        ref={stageRef}
+        className={`wb-stage wb-tool-${tool}`}
+        onPointerDown={handleStagePointerDown}
+        onDoubleClick={handleStageDoubleClick}
+        onWheel={handleWheel}
+      >
+        {/* Question layer sits on page 1 and follows the canvas viewport. */}
+        {loaded && activePageIndex === 0 ? (
+          <div
+            className="wb-question-layer"
+            style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
+          >
+            <WhiteboardQuestionView
+              document={loaded.document}
+              questionId={loaded.questionId}
+              questionNumber={loaded.questionNumber}
+              assets={loaded.assets}
+              background={effectiveBackground}
+              layout={questionLayout}
+              zoom={viewport.zoom}
+              unlocked={questionUnlocked}
+              showAnswer={showAnswer}
+              showAnalysis={showAnalysis}
+              canvasInteractive={canvasInteractive}
+              paperElementRef={el => { questionElRef.current = el; }}
+              onChangeLayout={next => {
+                setQuestionLayout(next);
+                updatePrefs({ defaultQuestionWidth: next.width, defaultFontScale: next.fontScale });
+                scheduleSave();
+              }}
+              onExtractImage={handleExtractImageToCanvas}
+            />
+          </div>
+        ) : null}
+
+        {loadError ? <div className="wb-error-banner" role="alert">{loadError}</div> : null}
+
+        <canvas ref={canvasRef} className="wb-canvas" />
+
+        {/* Rendered text annotations (supports inline/display $LaTeX$ via KaTeX). */}
+        <div
+          className="wb-text-layer"
+          style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
+          aria-hidden="true"
+        >
+          {(activePage?.items ?? []).map(item => {
+            if (item.kind !== "text" || item.id === editingTextId || !item.text.trim()) return null;
+            return (
+              <div
+                key={item.id}
+                className="wb-text-item"
+                style={{
+                  left: `${item.x}px`,
+                  top: `${item.y}px`,
+                  width: `${item.width}px`,
+                  color: item.color,
+                  fontSize: `${item.fontSize}px`
+                }}
+                dangerouslySetInnerHTML={{ __html: renderWhiteboardRichTextHtml(item.text) }}
+              />
+            );
+          })}
+        </div>
+
+        {/* In-place text editor overlay for the active text item. */}
+        {editingTextItem ? (
+          <div
+            className="wb-text-editor-box"
+            style={{
+              left: `${viewport.x + editingTextItem.x * viewport.zoom}px`,
+              top: `${viewport.y + editingTextItem.y * viewport.zoom}px`,
+              width: `${Math.max(160, editingTextItem.width * viewport.zoom)}px`
+            }}
+          >
+            <textarea
+              autoFocus
+              value={editingTextItem.text}
+              placeholder="输入文字，支持 $LaTeX$ 公式"
+              style={{
+                color: editingTextItem.color,
+                fontSize: `${editingTextItem.fontSize * viewport.zoom}px`
+              }}
+              onChange={event => {
+                const value = event.target.value;
+                updateActivePageItems(items => items.map(item => (item.id === editingTextItem.id && item.kind === "text" ? { ...item, text: value } : item)), false);
+              }}
+              onBlur={() => {
+                if (!editingTextItem.text.trim()) {
+                  updateActivePageItems(items => items.filter(item => item.id !== editingTextItem.id), false);
+                }
+                setEditingTextId(null);
+              }}
+            />
+            {hasWhiteboardMath(editingTextItem.text) ? (
+              <div
+                className="wb-text-math-preview"
+                style={{ color: editingTextItem.color, fontSize: `${Math.max(13, editingTextItem.fontSize * viewport.zoom * 0.92)}px` }}
+                dangerouslySetInnerHTML={{ __html: renderWhiteboardRichTextHtml(editingTextItem.text) }}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Left-bottom Back button */}
+      <button type="button" className="wb-corner-btn wb-corner-left" title="返回" aria-label="返回" onClick={() => void handleClose()}>
+        <ArrowLeft size={18} />
+      </button>
+
+      {/* Right-bottom Fullscreen button */}
+      <button
+        type="button"
+        className="wb-corner-btn wb-corner-right"
+        title={isFullscreen ? "退出全屏" : "全屏"}
+        aria-label={isFullscreen ? "退出全屏" : "全屏"}
+        onClick={toggleFullscreen}
+      >
+        {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+      </button>
+
+      {/* Right floating toolbar (lean MVP set) */}
+      <aside className="wb-toolbar" aria-label="白板工具">
+        <button type="button" className={tool === "select" ? "active" : ""} title="选择 (V)" aria-label="选择" onClick={() => { setTool("select"); setPopover(null); }}>
+          <MousePointer2 size={16} />
+        </button>
+        <button type="button" className={tool === "hand" ? "active" : ""} title="抓手平移 (H)" aria-label="抓手平移" onClick={() => { setTool("hand"); setPopover(null); }}>
+          <Hand size={16} />
+        </button>
+        <button
+          type="button"
+          className={tool === "pen" || tool === "highlighter" ? "active" : ""}
+          title="画笔与荧光笔 (P)"
+          aria-label="画笔"
+          onClick={() => {
+            if (tool !== "pen" && tool !== "highlighter") { setTool("pen"); setPopover("pen"); }
+            else setPopover(current => (current === "pen" ? null : "pen"));
+          }}
+        >
+          {tool === "highlighter" ? <Highlighter size={16} /> : <PenTool size={16} />}
+        </button>
+        <button
+          type="button"
+          className={tool === "eraser" ? "active" : ""}
+          title="橡皮与清空 (E)"
+          aria-label="橡皮"
+          onClick={() => {
+            if (tool !== "eraser") { setTool("eraser"); setPopover("eraser"); }
+            else setPopover(current => (current === "eraser" ? null : "eraser"));
+          }}
+        >
+          <Eraser size={16} />
+        </button>
+        <button type="button" className={tool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => { setTool("laser"); setPopover(null); }}>
+          <Pointer size={16} />
+        </button>
+        <button type="button" className={tool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => { setTool("text"); setPopover(null); }}>
+          <Type size={16} />
+        </button>
+        <span className="wb-toolbar-sep" aria-hidden="true" />
+        <button type="button" title="撤销" aria-label="撤销" disabled={!history.past.length} onClick={handleUndo}>
+          <Undo2 size={16} />
+        </button>
+        <button type="button" title="重做" aria-label="重做" disabled={!history.future.length} onClick={handleRedo}>
+          <Redo2 size={16} />
+        </button>
+      </aside>
+
+      {/* Pen & Highlighter popover */}
+      {popover === "pen" ? (
+        <div className="wb-popover wb-popover-right" style={{ top: "50%", transform: "translateY(-50%)" }} role="dialog" aria-label="画笔设置">
+          <div className="wb-popover-row wb-segmented">
+            <button type="button" className={tool === "pen" ? "active" : ""} onClick={() => setTool("pen")}>画笔</button>
+            <button type="button" className={tool === "highlighter" ? "active" : ""} onClick={() => setTool("highlighter")}>荧光笔</button>
+          </div>
+          {tool === "pen" ? (
+            <>
+              <div className="wb-popover-label">线型</div>
+              <div className="wb-popover-row wb-segmented">
+                <button type="button" className={!prefs.penDashed ? "active" : ""} onClick={() => updatePrefs({ penDashed: false })}>实线</button>
+                <button type="button" className={prefs.penDashed ? "active" : ""} onClick={() => updatePrefs({ penDashed: true })}>虚线</button>
+                <button
+                  type="button"
+                  className={prefs.penArrow ? "active" : ""}
+                  title="开启后直接拖出带箭头的直线"
+                  onClick={() => updatePrefs({ penArrow: !prefs.penArrow })}
+                >
+                  <ArrowUpRight size={13} /><span>箭头</span>
+                </button>
+              </div>
+            </>
+          ) : null}
+          <div className="wb-popover-label">粗细</div>
+          <div className="wb-popover-row">
+            {WHITEBOARD_PEN_WIDTHS.map(w => {
+              const targetW = tool === "highlighter" ? w * 3 + 6 : w;
+              const selected = tool === "highlighter" ? prefs.highlighterWidth === targetW : prefs.penWidth === w;
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  className={`wb-width-btn${selected ? " active" : ""}`}
+                  aria-label={`粗细 ${w}`}
+                  onClick={() => updatePrefs(tool === "highlighter" ? { highlighterWidth: targetW } : { penWidth: w })}
+                >
+                  <span style={{ width: `${Math.min(14, w + 3)}px`, height: `${Math.min(14, w + 3)}px` }} />
+                </button>
+              );
+            })}
+          </div>
+          <div className="wb-popover-label">颜色</div>
+          <div className="wb-swatch-grid">
+            {(tool === "highlighter" ? WHITEBOARD_HIGHLIGHTER_SWATCHES : penSwatchesForBackground(effectiveBackground)).map(swatch => {
+              const currentColor = tool === "highlighter" ? prefs.highlighterColor : effectivePenColor;
+              return (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  className={`wb-swatch-btn${currentColor === swatch.color ? " active" : ""}`}
+                  style={{ backgroundColor: swatch.color }}
+                  title={swatch.label}
+                  aria-label={swatch.label}
+                  onClick={() => {
+                    if (tool === "highlighter") {
+                      updatePrefs({ highlighterColor: swatch.color });
+                    } else {
+                      const checked = resolveReadableInkColor(swatch.color, effectiveBackground);
+                      updatePrefs({ penColor: checked.color });
+                      if (checked.adjusted && checked.notice) flashNotice(checked.notice);
+                    }
+                  }}
+                />
+              );
+            })}
+          </div>
+          {tool === "pen" ? (
+            <p className="wb-popover-hint">
+              {prefs.penArrow ? "拖动绘制带箭头的直线，按住 Shift 吸附角度" : "停笔片刻自动修形，按住 Shift 直接拉直线"}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Eraser popover */}
+      {popover === "eraser" ? (
+        <div className="wb-popover wb-popover-right" style={{ top: "50%", transform: "translateY(-50%)" }} role="dialog" aria-label="橡皮设置">
+          <div className="wb-popover-row wb-segmented">
+            <button type="button" className={prefs.eraserMode === "stroke" ? "active" : ""} onClick={() => updatePrefs({ eraserMode: "stroke" })}>整笔擦除</button>
+            <button type="button" className={prefs.eraserMode === "partial" ? "active" : ""} onClick={() => updatePrefs({ eraserMode: "partial" })}>局部擦除</button>
+          </div>
+          <button type="button" className="wb-popover-action danger" disabled={!activePage?.items.length} onClick={handleClearCurrentPage}>
+            <Trash2 size={14} /><span>清空本页板书</span>
+          </button>
+          {activePage?.clearedBackup?.length ? (
+            <button type="button" className="wb-popover-action" onClick={handleRestoreClearedBackup}>
+              <RotateCcw size={14} /><span>恢复清空前的板书</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Bottom control capsule */}
+      <footer className="wb-bottom-bar" aria-label="白板控制栏">
+        {session.questionList && session.questionList.length > 1 ? (
+          <div className="wb-bar-group">
+            <button type="button" title="上一题" aria-label="上一题" disabled={currentQuestionIndex <= 0} onClick={() => void handleSwitchQuestion(-1)}>
+              <ChevronLeft size={15} />
+            </button>
+            <span className="wb-bar-meta">
+              {loaded?.questionNumber ? `第 ${loaded.questionNumber} 题` : `${currentQuestionIndex + 1} / ${session.questionList.length}`}
+            </span>
+            <button type="button" title="下一题" aria-label="下一题" disabled={currentQuestionIndex < 0 || currentQuestionIndex >= session.questionList.length - 1} onClick={() => void handleSwitchQuestion(1)}>
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        ) : null}
+
+        <div className="wb-bar-group">
+          <button
+            type="button"
+            className={questionUnlocked ? "active" : ""}
+            title={questionUnlocked ? "锁定题面" : "解锁移动题面"}
+            aria-label={questionUnlocked ? "锁定题面" : "解锁移动题面"}
+            onClick={() => { setQuestionUnlocked(v => !v); if (!questionUnlocked) setTool("select"); }}
+          >
+            {questionUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
+          </button>
+          <button
+            type="button"
+            title="缩小字号"
+            aria-label="缩小字号"
+            onClick={() => {
+              const nextScale = Math.max(0.7, Number((questionLayout.fontScale - 0.1).toFixed(2)));
+              setQuestionLayout(prev => ({ ...prev, fontScale: nextScale }));
+              updatePrefs({ defaultFontScale: nextScale });
+              scheduleSave();
+            }}
+          >
+            A-
+          </button>
+          <button
+            type="button"
+            className="wb-bar-text-btn"
+            title="恢复默认字号"
+            onClick={() => {
+              setQuestionLayout(prev => ({ ...prev, fontScale: 1 }));
+              updatePrefs({ defaultFontScale: 1 });
+              scheduleSave();
+            }}
+          >
+            {Math.round(questionLayout.fontScale * 100)}%
+          </button>
+          <button
+            type="button"
+            title="放大字号"
+            aria-label="放大字号"
+            onClick={() => {
+              const nextScale = Math.min(2, Number((questionLayout.fontScale + 0.1).toFixed(2)));
+              setQuestionLayout(prev => ({ ...prev, fontScale: nextScale }));
+              updatePrefs({ defaultFontScale: nextScale });
+              scheduleSave();
+            }}
+          >
+            A+
+          </button>
+        </div>
+
+        <div className="wb-bar-group">
+          <button
+            type="button"
+            className={`wb-bar-text-btn${showAnswer ? " active" : ""}`}
+            disabled={!solutionsInfo.hasAnswer}
+            title={solutionsInfo.hasAnswer ? (showAnswer ? "隐藏答案" : "显示答案") : "这道题没有答案"}
+            onClick={() => setShowAnswer(v => !v)}
+          >
+            {showAnswer ? "隐藏答案" : "显示答案"}
+          </button>
+          <button
+            type="button"
+            className={`wb-bar-text-btn${showAnalysis ? " active" : ""}`}
+            disabled={!solutionsInfo.hasAnalysis}
+            title={solutionsInfo.hasAnalysis ? (showAnalysis ? "隐藏解析" : "显示解析") : "这道题没有解析"}
+            onClick={() => setShowAnalysis(v => !v)}
+          >
+            {showAnalysis ? "隐藏解析" : "显示解析"}
+          </button>
+        </div>
+
+        <div className="wb-bar-group">
+          <button type="button" title="上一页" aria-label="上一页" disabled={activePageIndex <= 0} onClick={() => setActivePageIndex(i => Math.max(0, i - 1))}>
+            <ChevronLeft size={15} />
+          </button>
+          <button
+            type="button"
+            className={`wb-bar-text-btn${popover === "pages" ? " active" : ""}`}
+            title="切换或删除板书页"
+            onClick={() => setPopover(current => (current === "pages" ? null : "pages"))}
+          >
+            {activePageIndex + 1} / {pages.length} 页
+          </button>
+          <button type="button" title="下一页" aria-label="下一页" disabled={activePageIndex >= pages.length - 1} onClick={() => setActivePageIndex(i => Math.min(pages.length - 1, i + 1))}>
+            <ChevronRight size={15} />
+          </button>
+          <button type="button" className="wb-bar-text-btn" title="新增一页板书" onClick={handleAddPage}>
+            <Plus size={13} /><span>加页</span>
+          </button>
+        </div>
+
+        <div className="wb-bar-group">
+          <button type="button" title="缩小画布" aria-label="缩小画布" onClick={() => zoomAt(1 / 1.2)}>
+            <ZoomOut size={15} />
+          </button>
+          <button type="button" className="wb-bar-text-btn" title="恢复 100% 视野" onClick={() => setViewport({ x: 0, y: 0, zoom: 1 })}>
+            {Math.round(viewport.zoom * 100)}%
+          </button>
+          <button type="button" title="放大画布" aria-label="放大画布" onClick={() => zoomAt(1.2)}>
+            <ZoomIn size={15} />
+          </button>
+        </div>
+
+        <div className="wb-bar-group">
+          <button
+            type="button"
+            className={`wb-bar-text-btn${popover === "surface" ? " active" : ""}`}
+            title="底色与网格"
+            onClick={() => setPopover(current => (current === "surface" ? null : "surface"))}
+          >
+            <Grid2x2 size={14} /><span>底色</span>
+          </button>
+          <button
+            type="button"
+            className={`wb-bar-text-btn${popover === "export" ? " active" : ""}`}
+            disabled={exporting}
+            title="导出板书"
+            onClick={() => setPopover(current => (current === "export" ? null : "export"))}
+          >
+            <Download size={14} /><span>{exporting ? "导出中…" : "导出"}</span>
+          </button>
+        </div>
+      </footer>
+
+      {/* Surface & grid popover */}
+      {popover === "surface" ? (
+        <div className="wb-popover wb-popover-bottom" role="dialog" aria-label="底色与网格">
+          <div className="wb-popover-label">白板底色</div>
+          <div className="wb-popover-row">
+            {(Object.values(WHITEBOARD_SURFACES)).map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className={`wb-surface-option${effectiveBackground === item.id ? " active" : ""}`}
+                onClick={() => {
+                  const checked = resolveReadableInkColor(effectivePenColor, item.id);
+                  updatePrefs({ background: item.id, penColor: checked.color });
+                  if (checked.adjusted && checked.notice) flashNotice(checked.notice);
+                }}
+              >
+                <span className="wb-surface-dot" style={{ backgroundColor: item.background }} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <label className="wb-popover-check">
+            <input type="checkbox" checked={prefs.showGrid} onChange={event => updatePrefs({ showGrid: event.target.checked })} />
+            <span>显示方格底纹</span>
+          </label>
+        </div>
+      ) : null}
+
+      {/* Pages management popover */}
+      {popover === "pages" ? (
+        <div className="wb-popover wb-popover-bottom wb-pages-popover" role="dialog" aria-label="板书页面">
+          <div className="wb-popover-label">板书页面</div>
+          <div className="wb-pages-list">
+            {pages.map((page, index) => (
+              <div key={page.id} className={`wb-page-row${index === activePageIndex ? " active" : ""}`}>
+                <button
+                  type="button"
+                  className="wb-page-jump"
+                  onClick={() => { setActivePageIndex(index); setSelectedIds(new Set()); setEditingTextId(null); setPopover(null); }}
+                >
+                  <span>{index === 0 ? "第 1 页（题面）" : `第 ${index + 1} 页`}</span>
+                  <span className="wb-page-count">{page.items.length ? `${page.items.length} 项` : "空白"}</span>
+                </button>
+                {index > 0 ? (
+                  <button
+                    type="button"
+                    className="wb-page-delete"
+                    title={`删除第 ${index + 1} 页`}
+                    aria-label={`删除第 ${index + 1} 页`}
+                    onClick={() => handleDeletePage(index)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          <button type="button" className="wb-popover-action" onClick={handleAddPage}>
+            <Plus size={14} /><span>新增一页</span>
+          </button>
+        </div>
+      ) : null}
+
+      {/* Export popover */}
+      {popover === "export" ? (
+        <div className="wb-popover wb-popover-bottom" role="dialog" aria-label="导出板书">
+          <button type="button" className="wb-popover-action" onClick={() => void handleCopyPng()}>
+            <Copy size={14} /><span>复制当前页为图片</span>
+          </button>
+          <button type="button" className="wb-popover-action" onClick={() => void handleExportPng()}>
+            <Download size={14} /><span>导出当前页（PNG）</span>
+          </button>
+          <button type="button" className="wb-popover-action" onClick={() => void handleExportPdf()}>
+            <Download size={14} /><span>导出本题讲义（PDF）</span>
+          </button>
+        </div>
+      ) : null}
+
+      {notice ? <div className="wb-notice" role="status" aria-live="polite">{notice}</div> : null}
+    </div>
+  );
+}

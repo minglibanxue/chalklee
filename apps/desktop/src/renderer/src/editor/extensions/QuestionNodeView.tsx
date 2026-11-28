@@ -5,13 +5,14 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, GripVertical, PanelTop, PenLine, SquareArrowOutUpRight, Plus, Settings2, ShoppingBasket, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, GripVertical, PanelTop, PenLine, Presentation, SquareArrowOutUpRight, Plus, Settings2, ShoppingBasket, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
+import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 import { ChalkLeeQuestionNumberingStyles } from "../ChalkLeeQuestionNumbering";
@@ -65,6 +66,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const inspector = useChalkLeePropertiesToggle();
   const basket = useChalkLeeQuestionBasket();
   const askAssistant = useChalkLeeQuestionAssistant();
+  const openWhiteboard = useChalkLeeQuestionWhiteboard();
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
   const position = typeof resolvedPosition === "number" ? resolvedPosition : false;
   // Plain text changes do not rebuild the React wrapper. Always resolve
@@ -293,6 +295,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             })}><Check size={13} strokeWidth={2.2} /><span>核对无误</span></button> : null}
         </div> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}>
+          {openWhiteboard && position !== false && !isNestedQuestion(editor, position) ? (
+            <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
+              <Presentation size={14} /><span>讲解白板</span>
+            </button>
+          ) : null}
           {inspector.propertiesAvailable !== false && !inspector.propertiesVisible ? <button
             type="button"
             title="题目属性"

@@ -147,6 +147,13 @@ const api: ChalkLeeDesktopApi = {
   chooseChalkLeeImage: () => ipcRenderer.invoke("chalklee:choose-image"),
   exportChalkLeePdf: (request) => ipcRenderer.invoke("chalklee:export-pdf", request),
   exportChalkLeeDocx: (request) => ipcRenderer.invoke("chalklee:export-docx", request),
+  readWhiteboard: (filePath, documentId, questionId) => ipcRenderer.invoke("whiteboard:read", filePath, documentId, questionId),
+  writeWhiteboard: (filePath, data) => ipcRenderer.invoke("whiteboard:write", filePath, data),
+  exportWhiteboardPng: (request) => ipcRenderer.invoke("whiteboard:export-png", request),
+  exportWhiteboardPdf: (request) => ipcRenderer.invoke("whiteboard:export-pdf", request),
+  saveWhiteboardBlob: (bytes, mimeType) => ipcRenderer.invoke("whiteboard:save-blob", bytes, mimeType),
+  readWhiteboardBlob: (blobId) => ipcRenderer.invoke("whiteboard:read-blob", blobId),
+  copyWhiteboardPng: (png) => ipcRenderer.invoke("whiteboard:copy-png", png),
   onWorkspaceChange: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, change: WorkspaceChange) => listener(change);
     ipcRenderer.on("workspace:changed", handler);

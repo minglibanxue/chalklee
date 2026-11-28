@@ -60,6 +60,9 @@ import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/e
 import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
+import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
+import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
+import type { WhiteboardQuestionDescriptor } from "../whiteboard/WhiteboardOverlay";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
@@ -883,6 +886,58 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const basketDropLine = useChalkLeeBasketDrop(editor, scrollerRef, basketControls, filePath);
 
   const askAssistant = useContext(QuestionAssistantContext);
+  const openWhiteboard = useContext(QuestionWhiteboardContext);
+  const openDocumentQuestionInWhiteboard = useCallback((questionId: string | null, source: "document" | "presentation", onAfterClose?: () => void) => {
+    if (!openWhiteboard || !editor) return;
+    const content = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
+    const documentTitle = chalkLeeTitleFromContent(content, archiveRef.current.document.metadata.title);
+    const liveDocument = {
+      ...archiveRef.current.document,
+      metadata: { ...archiveRef.current.document.metadata, title: documentTitle },
+      content
+    };
+    const liveAssets = new Map<string, WhiteboardAssetBinary>();
+    for (const descriptor of archiveRef.current.manifest.assets) {
+      const bytes = archiveRef.current.assets[descriptor.id];
+      if (bytes) liveAssets.set(descriptor.id, { id: descriptor.id, mediaType: descriptor.mediaType, data: bytes, sha256: descriptor.sha256 });
+    }
+    const questionList: WhiteboardQuestionDescriptor[] = [];
+    let autoCounter = 0;
+    const collect = (nodes: unknown[]) => {
+      for (const raw of nodes) {
+        const node = raw as { type?: string; attrs?: { id?: string; number?: { mode?: string; label?: string } }; content?: unknown[] };
+        if (node?.type === "box" && Array.isArray(node.content)) { collect(node.content); continue; }
+        if ((node?.type === "question" || node?.type === "questionGroup") && typeof node.attrs?.id === "string") {
+          autoCounter += 1;
+          const numMode = node.attrs.number?.mode;
+          const label = numMode === "fixed" && node.attrs.number?.label ? node.attrs.number.label : numMode === "none" ? undefined : String(autoCounter);
+          questionList.push({ questionId: node.attrs.id, number: label });
+        }
+      }
+    };
+    collect(Array.isArray(content.content) ? content.content : []);
+    const targetId = (questionId && questionList.some(q => q.questionId === questionId)) ? questionId : questionList[0]?.questionId;
+    if (!targetId) {
+      setEditorNotice("当前文档中还没有可讲解的题目");
+      onAfterClose?.();
+      return;
+    }
+    const targetNumber = questionList.find(q => q.questionId === targetId)?.number;
+    openWhiteboard({
+      source,
+      documentPath: filePath,
+      documentTitle: documentTitle || filePath.split(/[\\/]/).pop()?.replace(/\.chalklee$/i, "") || "未命名文档",
+      questionId: targetId,
+      questionNumber: targetNumber,
+      liveDocument,
+      liveAssets,
+      questionList
+    }, onAfterClose);
+  }, [editor, filePath, openWhiteboard]);
+  const whiteboardBinding = useMemo(
+    () => (openWhiteboard ? (questionId: string) => openDocumentQuestionInWhiteboard(questionId, "document") : null),
+    [openDocumentQuestionInWhiteboard, openWhiteboard]
+  );
   const assistantBinding = useMemo(() => askAssistant
     ? (question: { id: string; label: string | null }, action: QuestionAssistantAction) => askAssistant({ filePath, question, action })
     : null, [askAssistant, filePath]);
@@ -2003,8 +2058,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor]);
 
   const present = useCallback(() => {
-    if (paperRef.current && paginationReady) presentChalkLeePaper(paperRef.current, pageSizePx(layoutDocument), pageMetricsRef.current.pageCount, pageMetricsRef.current.currentPage);
-  }, [layoutDocument, paginationReady]);
+    if (paperRef.current && paginationReady) {
+      presentChalkLeePaper(
+        paperRef.current,
+        pageSizePx(layoutDocument),
+        pageMetricsRef.current.pageCount,
+        pageMetricsRef.current.currentPage,
+        undefined,
+        openWhiteboard ? (questionId, resume) => openDocumentQuestionInWhiteboard(questionId, "presentation", resume) : undefined
+      );
+    }
+  }, [layoutDocument, openDocumentQuestionInWhiteboard, openWhiteboard, paginationReady]);
 
   // Save the reading position while the pane is visible: a hidden pane may
   // temporarily report no layout. Recreate only a pristine, quiescent model.
@@ -2823,6 +2887,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>
               <ChalkLeeQuestionBasketBindingContext.Provider value={basketBinding}>
+                <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
                   <ChalkLeeImageAssistantBindingContext.Provider value={imageAssistantBinding}>
                     <ChalkLeeBoxStylePreviewContext.Provider value={boxStylePreview}>
@@ -2832,6 +2897,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     </ChalkLeeBoxStylePreviewContext.Provider>
                   </ChalkLeeImageAssistantBindingContext.Provider>
                 </ChalkLeeQuestionAssistantBindingContext.Provider>
+                </ChalkLeeQuestionWhiteboardBindingContext.Provider>
               </ChalkLeeQuestionBasketBindingContext.Provider>
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={layoutDocument.appearance.body}
                 selected={selectedPaperElement} onSelect={setPaperElement} onAdd={editor?.isEditable ? addPaperElement : undefined}

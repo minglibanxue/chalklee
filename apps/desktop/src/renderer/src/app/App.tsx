@@ -21,6 +21,8 @@ import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimila
 import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
+import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
+import type { WhiteboardSession } from "../whiteboard/WhiteboardOverlay";
 import { Inspector } from "../inspector/Inspector";
 import { PaneResizer } from "../ui/PaneResizer";
 import { WorkspaceTree } from "../workspace/WorkspaceTree";
@@ -83,6 +85,7 @@ const QuestionTagTreePanel = lazy(() => import("../questionBank/QuestionTagTreeP
 const QuestionLibraryView = lazy(() => import("../questionBank/QuestionLibraryView").then(module => ({ default: module.QuestionLibraryView })));
 const QuestionBasketPanel = lazy(() => import("../questionBank/QuestionBasketPanel").then(module => ({ default: module.QuestionBasketPanel })));
 const AssistantPanel = lazy(() => import("../assistant/AssistantPanel").then(module => ({ default: module.AssistantPanel })));
+const WhiteboardOverlay = lazy(() => import("../whiteboard/WhiteboardOverlay").then(module => ({ default: module.WhiteboardOverlay })));
 
 const INSPECTOR_COLLAPSE_MEDIA = "(max-width: 1060px)";
 const SIDEBAR_RESIZE_TARGETS = {
@@ -2251,8 +2254,25 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   useAssistantUiActions(handleAssistantUiAction, !documentOnly);
 
+  const [whiteboardEntry, setWhiteboardEntry] = useState<{ session: WhiteboardSession; onAfterClose?: () => void } | null>(null);
+  const openWhiteboardSession = useCallback<OpenWhiteboardSession>((session, onAfterClose) => {
+    setWhiteboardEntry({ session, onAfterClose });
+  }, []);
+  const openLibraryWhiteboard = useCallback((item: QuestionBankResult) => {
+    setWhiteboardEntry({
+      session: {
+        source: "library",
+        documentPath: item.path,
+        documentTitle: item.documentTitle,
+        questionId: item.questionId,
+        questionNumber: item.number || undefined
+      }
+    });
+  }, []);
+
   return (
     <QuestionBasketContext.Provider value={questionBasketControls}>
+    <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
     <ChalkLeeInspectorContext.Provider value={questionInspector}>
     <ChalkLeePropertiesToggleContext.Provider value={propertiesToggle}>
@@ -2609,7 +2629,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           <section className="unified-document-frame question-library-frame" style={{ display: libraryPlace ? undefined : "none" }}>
             <Suspense fallback={<LoadingState label="正在打开题库…" />}>
               <QuestionLibraryView library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
-                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar}
+                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
           </section>
@@ -2819,12 +2839,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
         onClose={() => { setSettingsPage(null); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setAiSettingsRevision(value => value + 1); }} /> : null}
+      {whiteboardEntry ? (
+        <Suspense fallback={<LoadingState label="正在打开讲解白板…" />}>
+          <WhiteboardOverlay
+            session={whiteboardEntry.session}
+            appearance={effectiveAppearance}
+            onClose={() => {
+              const after = whiteboardEntry.onAfterClose;
+              setWhiteboardEntry(null);
+              after?.();
+            }}
+          />
+        </Suspense>
+      ) : null}
       <IconTooltipLayer />
       {toast ? <div className="complete-toast">{toast.alert ? <AlertCircle size={16} /> : <CircleCheck size={16} />}{toast.message}</div> : null}
     </main>
     </ChalkLeePropertiesToggleContext.Provider>
     </ChalkLeeInspectorContext.Provider>
     </QuestionAssistantContext.Provider>
+    </QuestionWhiteboardContext.Provider>
     </QuestionBasketContext.Provider>
   );
 }

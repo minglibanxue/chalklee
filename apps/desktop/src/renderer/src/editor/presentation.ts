@@ -90,7 +90,14 @@ export function chalkLeePresentationGeometry(screen: { width: number; height: nu
  * Keys (chalkLeePresentationMove) and the wheel or trackpad (chalkLeePresentationWheel) move through the pages;
  * Esc or leaving full screen ends it.
  */
-export function presentChalkLeePaper(paper: HTMLElement, page: { width: number; height: number }, pageCount: number, startPage = 1, onEnd?: () => void) {
+export function presentChalkLeePaper(
+  paper: HTMLElement,
+  page: { width: number; height: number },
+  pageCount: number,
+  startPage = 1,
+  onEnd?: () => void,
+  onOpenWhiteboard?: (questionId: string | null, resumePresentation: () => void) => void
+) {
   const overlay = document.createElement("div");
   overlay.className = "chalklee-presentation";
   overlay.tabIndex = -1;
@@ -105,8 +112,50 @@ export function presentChalkLeePaper(paper: HTMLElement, page: { width: number; 
   stage.append(copy);
   const counter = document.createElement("output");
   counter.className = "chalklee-presentation-counter";
-  overlay.append(stage, counter);
+
+  let pausedForWhiteboard = false;
+  const exitBtn = document.createElement("button");
+  exitBtn.type = "button";
+  exitBtn.className = "chalklee-presentation-action-btn chalklee-presentation-exit-btn";
+  exitBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg><span>退出放映</span>`;
+  exitBtn.title = "退出放映（Esc）";
+  exitBtn.setAttribute("aria-label", "退出放映");
+
+  const rightBar = document.createElement("div");
+  rightBar.className = "chalklee-presentation-right";
+  rightBar.append(counter);
+
+  let whiteboardBtn: HTMLButtonElement | null = null;
+  if (onOpenWhiteboard) {
+    whiteboardBtn = document.createElement("button");
+    whiteboardBtn.type = "button";
+    whiteboardBtn.className = "chalklee-presentation-action-btn chalklee-presentation-whiteboard-btn";
+    whiteboardBtn.textContent = "讲解白板";
+    whiteboardBtn.title = "讲解白板";
+    whiteboardBtn.setAttribute("aria-label", "讲解白板");
+    rightBar.append(whiteboardBtn);
+  }
+  overlay.append(stage, exitBtn, rightBar);
   document.body.append(overlay);
+
+  const visibleQuestionId = (): string | null => {
+    const stageRect = stage.getBoundingClientRect();
+    const candidates = Array.from(copy.querySelectorAll<HTMLElement>("[data-chalklee-question], [data-chalklee-question-group]"))
+      .filter(el => !el.parentElement?.closest("[data-chalklee-question], [data-chalklee-question-group]"));
+    if (!candidates.length) return null;
+    let best: { id: string; score: number } | null = null;
+    for (const el of candidates) {
+      const id = el.dataset.nodeId;
+      if (!id) continue;
+      const r = el.getBoundingClientRect();
+      const visibleTop = Math.max(r.top, stageRect.top);
+      const visibleBottom = Math.min(r.bottom, stageRect.bottom);
+      if (visibleBottom <= visibleTop) continue;
+      const score = Math.abs(r.top - stageRect.top);
+      if (!best || score < best.score) best = { id, score };
+    }
+    return best?.id ?? candidates[0]?.dataset.nodeId ?? null;
+  };
 
   let view: ChalkLeePresentationView = { page: Math.max(1, Math.min(pageCount, startPage)), top: 0 };
   let geometry = chalkLeePresentationGeometry({ width: 1, height: 1 }, page);
@@ -133,8 +182,30 @@ export function presentChalkLeePaper(paper: HTMLElement, page: { width: number; 
     overlay.remove();
     onEnd?.();
   };
-  const leftFullscreen = () => { if (!document.fullscreenElement) end(); };
+  const leftFullscreen = () => { if (!document.fullscreenElement && !pausedForWhiteboard) end(); };
+  exitBtn.addEventListener("click", event => {
+    event.stopPropagation();
+    end();
+  });
+  whiteboardBtn?.addEventListener("click", event => {
+    event.stopPropagation();
+    if (!onOpenWhiteboard || pausedForWhiteboard) return;
+    pausedForWhiteboard = true;
+    const targetQuestionId = visibleQuestionId();
+    const wasFs = document.fullscreenElement === overlay;
+    overlay.style.display = "none";
+    if (wasFs) void document.exitFullscreen().catch(() => undefined);
+    onOpenWhiteboard(targetQuestionId, () => {
+      if (ended) return;
+      overlay.style.display = "";
+      pausedForWhiteboard = false;
+      show();
+      overlay.focus();
+      if (wasFs) void overlay.requestFullscreen?.().then(() => show()).catch(() => undefined);
+    });
+  });
   overlay.addEventListener("keydown", event => {
+    if (pausedForWhiteboard) return;
     event.stopPropagation();
     // Copying a selection and other shortcuts keep working; the page keys and Tab (nothing to reach) do not.
     if (event.metaKey || event.ctrlKey || event.altKey || !PRESENTATION_KEYS.has(event.key)) return;
@@ -142,8 +213,16 @@ export function presentChalkLeePaper(paper: HTMLElement, page: { width: number; 
     move(event.key);
   });
   // Links and buttons left in the paper do nothing here; selecting text still works.
-  overlay.addEventListener("mousedown", event => { if ((event.target as Element).closest?.("a, button, input, select, textarea, label")) event.preventDefault(); }, true);
-  overlay.addEventListener("click", event => { if ((event.target as Element).closest?.("a, button, input, select, textarea, label")) event.preventDefault(); }, true);
+  overlay.addEventListener("mousedown", event => {
+    const el = event.target as Element;
+    if (el.closest?.(".chalklee-presentation-action-btn")) return;
+    if (el.closest?.("a, button, input, select, textarea, label")) event.preventDefault();
+  }, true);
+  overlay.addEventListener("click", event => {
+    const el = event.target as Element;
+    if (el.closest?.(".chalklee-presentation-action-btn")) return;
+    if (el.closest?.("a, button, input, select, textarea, label")) event.preventDefault();
+  }, true);
   const wheel = chalkLeePresentationWheel(120);
   overlay.addEventListener("wheel", event => {
     event.preventDefault();
