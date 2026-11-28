@@ -41,20 +41,19 @@ describe("AI provider catalog", () => {
     const tokenhub = aiProviderPreset("tokenhub");
     expect(tokenhub.apis).toEqual(["openai-completions", "openai-responses"]);
     expect(tokenhub.model).toBe("hy4-flash");
-    expect(tokenhub.models).toEqual(["hy4-flash", "hy4", "kimi-k3.1-pro-highspeed", "kimi-k3.1-pro"]);
+    expect(tokenhub.models).toEqual(["hy4-flash", "hy4", "deepseek/deepseek-flash"]);
     expect(defaultAiServiceName("tokenhub", "hy4-flash")).toBe("hy4-flash");
     expect(presetBaseUrl(tokenhub, "cn")).toBe("https://tokenhub.tencentmaas.com/v1");
     expect(presetBaseUrl(tokenhub, "global")).toBe("https://tokenhub-intl.tencentmaas.com/v1");
     expect(tokenhub.regions?.map(region => region.keyUrl)).toEqual(["https://console.cloud.tencent.com/tokenhub/apikey", "https://console.cloud.tencent.com/tokenhub/apikey"]);
   });
 
-  it("resolves site-specific catalogs without mixing domestic and international model IDs", () => {
+  it("uses the model catalog for each configured service region", () => {
     const ark = aiProviderPreset("volcengine");
     const cn = presetModels(ark, presetBaseUrl(ark, "cn"));
     const global = presetModels(ark, `${presetBaseUrl(ark, "global")}/`);
-    expect(cn.model).toBe("doubao-seed-2-1-lite-260915");
-    expect(global.model).toBe("dola-seed-2-1-turbo-260628");
-    expect(global.models.some(id => cn.models.includes(id))).toBe(false);
+    expect(cn.model).toBe("deepseek-v4-1-flash-261017");
+    expect(global).toEqual(cn);
     expect(presetModels(ark, "https://custom.example.com/v3")).toEqual(cn);
     for (const preset of AI_PROVIDER_PRESETS) {
       for (const baseUrl of [preset.baseUrl, ...(preset.regions?.map(region => region.baseUrl) ?? [])]) {

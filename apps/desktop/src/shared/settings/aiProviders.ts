@@ -89,7 +89,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
       { baseUrl: "https://api.moonshot.cn/v1", keyUrl: "https://platform.moonshot.cn/console/api-keys" },
       { baseUrl: "https://api.moonshot.ai/v1", keyUrl: "https://platform.moonshot.ai/console/api-keys" }),
     baseUrl: "https://api.moonshot.cn/v1", apis: CHAT,
-    model: "kimi-k3.1-pro", models: ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3"], keyRequired: true
+    model: "kimi-k3.1-pro", models: ["kimi-k3.1-pro", "kimi-k3"], keyRequired: true
   },
   {
     id: "zhipu", official: true, label: "智谱", mark: "智", description: "GLM 系列，国际站为 Z.AI",
@@ -109,9 +109,9 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   },
   {
     id: "openai", official: true, label: "OpenAI", mark: "O", description: "GPT 系列",
-    // GPT-6.1 Sol function calling requires Responses.
+    // GPT-6.2 function calling requires Responses.
     baseUrl: "https://api.openai.com/v1", apis: ["openai-responses", "openai-completions"],
-    model: "gpt-6.1-sol", models: ["gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-luna"],
+    model: "gpt-6.2-sol", models: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"],
     keyRequired: true, keyUrl: "https://platform.openai.com/api-keys"
   },
   {
@@ -124,7 +124,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     id: "gemini", official: true, label: "Gemini", mark: "G", description: "Google Gemini 系列",
     // Google's OpenAI-compatible endpoint keeps JSON mode and proxy support available.
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apis: CHAT,
-    model: "gemini-3.8-flash", models: ["gemini-3.8-flash", "gemini-4-argon", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"],
+    model: "gemini-4-neon", models: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"],
     keyRequired: true, keyUrl: "https://aistudio.google.com/apikey"
   },
   {
@@ -136,7 +136,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   {
     id: "qianwen-token-plan", label: "千问AI平台 Token Plan", mark: "千", description: "千问AI平台订阅套餐",
     baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", apis: CHAT,
-    model: "qwen3.8-flash", models: ["qwen3.8-flash", "qwen4-max", "qwen3.8-max", "qwen3.7-plus", "deepseek-v4.1-flash-1017"],
+    model: "qwen3.8-flash", models: ["qwen4-max", "qwen3.8-flash", "deepseek-v4.1-flash"],
     keyRequired: true, keyUrl: "https://platform.qianwenai.com/home/api-keys"
   },
   {
@@ -145,7 +145,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
       { baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", keyUrl: "https://bailian.console.aliyun.com/" },
       { baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", keyUrl: "https://modelstudio.console.alibabacloud.com/" }),
     baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", apis: CHAT,
-    model: "qwen3.8-flash", models: ["qwen3.8-flash", "qwen3.8-max", "qwen3.7-plus"], keyRequired: true
+    model: "qwen3.8-flash", models: ["qwen3.8-flash", "qwen4-max", "qwen3.8-max", "qwen3.7-plus", "deepseek-v4.1-flash-1017"], keyRequired: true
   },
   {
     id: "bailian-token-plan", label: "阿里云百炼 Token Plan", mark: "百", description: "一个 Key 使用千问、DeepSeek 等模型",
@@ -153,16 +153,15 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
       { baseUrl: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", keyUrl: "https://bailian.console.aliyun.com/" },
       { baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", keyUrl: "https://modelstudio.console.alibabacloud.com/" }),
     baseUrl: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", apis: CHAT,
-    model: "deepseek-v4.1-flash", models: ["deepseek-v4.1-flash", "qwen3.8-flash", "qwen3.8-max", "qwen3.7-plus"], keyRequired: true
+    model: "qwen3.8-flash", models: ["qwen4-max", "qwen3.8-flash", "deepseek-v4.1-flash"], keyRequired: true
   },
   {
     id: "volcengine", official: true, label: "火山方舟", mark: "豆", description: "豆包等模型，国际站为 BytePlus ModelArk",
     regions: regions(
       { baseUrl: "https://ark.cn-beijing.volces.com/api/v3", keyUrl: "https://console.volcengine.com/ark" },
-      { baseUrl: "https://ark.ap-southeast.bytepluses.com/api/v3", keyUrl: "https://console.byteplus.com/ark",
-        model: "dola-seed-2-1-turbo-260628", models: ["dola-seed-2-1-turbo-260628", "seed-2-0-lite-260428", "seed-2-0-mini-260428", "seed-2-0-pro-260328"] }, "国际（BytePlus）"),
+      { baseUrl: "https://ark.ap-southeast.bytepluses.com/api/v3", keyUrl: "https://console.byteplus.com/ark" }, "国际（BytePlus）"),
     baseUrl: "https://ark.cn-beijing.volces.com/api/v3", apis: CHAT,
-    model: "doubao-seed-2-1-lite-260915", models: ["doubao-seed-2-1-lite-260915", "doubao-seed-2-1-pro-260915", "doubao-seed-2-1-turbo-260628"], keyRequired: true
+    model: "deepseek-v4-1-flash-261017", models: ["deepseek-v4-1-flash-261017", "glm-5-3-flash-260828"], keyRequired: true
   },
   {
     id: "tokenhub", official: true, label: "腾讯云 TokenHub", mark: "T", description: "混元及多家模型，按量计费",
@@ -170,27 +169,26 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
       { baseUrl: "https://tokenhub.tencentmaas.com/v1", keyUrl: "https://console.cloud.tencent.com/tokenhub/apikey" },
       { baseUrl: "https://tokenhub-intl.tencentmaas.com/v1", keyUrl: "https://console.cloud.tencent.com/tokenhub/apikey" }),
     baseUrl: "https://tokenhub.tencentmaas.com/v1", apis: OPENAI_APIS,
-    model: "hy4-flash", models: ["hy4-flash", "hy4", "kimi-k3.1-pro-highspeed", "kimi-k3.1-pro"], keyRequired: true
+    model: "hy4-flash", models: ["hy4-flash", "hy4", "deepseek/deepseek-flash"], keyRequired: true
   },
   {
     id: "openrouter", label: "OpenRouter", mark: "R", description: "一个 Key 使用多家模型",
     baseUrl: "https://openrouter.ai/api/v1", apis: CHAT,
-    model: "google/gemini-3.8-flash", models: ["google/gemini-3.8-flash", "google/gemini-4-argon", "anthropic/claude-sonnet-5.5", "anthropic/claude-fable-5.2", "openai/gpt-6.1-sol", "deepseek/deepseek-v4.1-flash", "moonshotai/kimi-k3.1-pro", "qwen/qwen3.8-flash"],
+    model: "openai/gpt-6.2-sol", models: ["openai/gpt-6.2-sol", "google/gemini-4-neon", "anthropic/claude-sonnet-5.5"],
     keyRequired: true, keyUrl: "https://openrouter.ai/keys"
   },
   {
     id: "siliconflow", label: "硅基流动", mark: "硅", description: "多家开源模型的聚合服务",
     regions: regions(
       { baseUrl: "https://api.siliconflow.cn/v1", keyUrl: "https://cloud.siliconflow.cn/account/ak" },
-      { baseUrl: "https://api.siliconflow.com/v1", keyUrl: "https://cloud.siliconflow.com/account/ak",
-        model: "moonshotai/Kimi-K2.6", models: ["moonshotai/Kimi-K2.6"] }),
+      { baseUrl: "https://api.siliconflow.com/v1", keyUrl: "https://cloud.siliconflow.com/account/ak" }),
     baseUrl: "https://api.siliconflow.cn/v1", apis: CHAT,
-    model: "moonshotai/Kimi-K2.7-Code", models: ["moonshotai/Kimi-K2.7-Code"], keyRequired: true
+    model: "deepseek-ai/DeepSeek-V4.1-Flash", models: ["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash"], keyRequired: true
   },
   {
-    id: "ollama", label: "Ollama", mark: "L", description: "本机运行的开源模型，无需 Key",
+    id: "ollama", label: "Ollama", mark: "L", description: "通过本机 Ollama 使用本地或云端模型",
     // Suggestions do not imply installation; start with no model until the person picks one.
-    baseUrl: "http://localhost:11434/v1", apis: CHAT, model: "", models: ["qwen3.8:27b", "qwen3.6:35b", "qwen3.6:27b", "qwen3.5:9b"],
+    baseUrl: "http://localhost:11434/v1", apis: CHAT, model: "", models: ["deepseek-v4.1-flash:cloud", "glm-5.3-flash:cloud"],
     keyRequired: false, keyUrl: "https://ollama.com/download"
   },
   {
@@ -206,8 +204,8 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     baseUrl: "", apis: [...OPENAI_APIS, ...MESSAGES], model: "", models: [], keyRequired: false, custom: true
   },
   ...cliPresets([
-    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", examples: "sonnet、opus" } },
     { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login" } },
+    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", examples: "sonnet、opus" } },
     { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy" } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },

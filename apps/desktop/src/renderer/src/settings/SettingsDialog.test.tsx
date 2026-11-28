@@ -688,9 +688,9 @@ describe("settings window", () => {
     await choose("ai-bailian-plan", "Token Plan");
     expect(selected("ai-provider")).toBe("阿里云百炼");
     expect(selected("ai-region")).toBe("中国大陆");
-    expect(field("ai-name").value).toBe("阿里云百炼 deepseek-v4.1-flash");
+    expect(field("ai-name").value).toBe("阿里云百炼 qwen3.8-flash");
     expect(field("ai-base-url").value).toBe("https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1");
-    expect(selected("ai-model")).toBe("deepseek-v4.1-flash");
+    expect(selected("ai-model")).toBe("qwen3.8-flash");
     await choose("ai-region", "国际");
     await choose("ai-bailian-plan", "按量付费");
     expect(selected("ai-region")).toBe("国际");
@@ -703,7 +703,7 @@ describe("settings window", () => {
     await type(field("ai-key"), "sk-token-plan");
     await click(button("保存"));
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ name: "学校百炼", provider: "bailian-token-plan",
-      baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", models: ["deepseek-v4.1-flash"], apiKey: "sk-token-plan" }));
+      baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", models: ["qwen3.8-flash"], apiKey: "sk-token-plan" }));
   });
 
   it("adds Qianwen AI Platform separately from Bailian, switches the billing endpoint and requires the corresponding key", async () => {
@@ -752,7 +752,7 @@ describe("settings window", () => {
     }
   });
 
-  it("switches regional model suggestions and automatic names while preserving a typed name", async () => {
+  it("keeps a shared regional model selected and preserves a typed name", async () => {
     await mount();
     await addFromMenu();
     const selected = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] .app-select-input`)?.value
@@ -764,20 +764,20 @@ describe("settings window", () => {
     };
     await choose("ai-provider", "火山方舟");
     await choose("ai-region", "中国大陆");
-    expect(selected("ai-model")).toBe("doubao-seed-2-1-lite-260915");
-    expect(name().value).toBe("doubao-seed-2-1-lite-260915");
-    await choose("ai-model", "doubao-seed-2-1-pro-260915");
+    expect(selected("ai-model")).toBe("deepseek-v4-1-flash-261017");
+    expect(name().value).toBe("deepseek-v4-1-flash-261017");
+    await choose("ai-model", "glm-5-3-flash-260828");
     await choose("ai-region", "国际（BytePlus）");
-    expect(selected("ai-model")).toBe("dola-seed-2-1-turbo-260628");
-    expect(name().value).toBe("dola-seed-2-1-turbo-260628");
+    expect(selected("ai-model")).toBe("glm-5-3-flash-260828");
+    expect(name().value).toBe("glm-5-3-flash-260828");
     await click(container.querySelector('[data-setting-id="ai-model"] .app-select-trigger')!);
     const options = Array.from(container.querySelectorAll(".app-select-option")).map(option => option.textContent);
-    expect(options).toContain("seed-2-0-lite-260428");
-    expect(options).not.toContain("doubao-seed-2-1-pro-260915");
-    await click(Array.from(container.querySelectorAll(".app-select-option")).find(option => option.textContent === "seed-2-0-lite-260428")!);
+    expect(options).toContain("glm-5-3-flash-260828");
+    expect(options).toContain("deepseek-v4-1-flash-261017");
+    await click(Array.from(container.querySelectorAll(".app-select-option")).find(option => option.textContent === "glm-5-3-flash-260828")!);
     await type(name(), "学校方舟");
     await choose("ai-region", "中国大陆");
-    expect(selected("ai-model")).toBe("doubao-seed-2-1-lite-260915");
+    expect(selected("ai-model")).toBe("glm-5-3-flash-260828");
     expect(name().value).toBe("学校方舟");
   });
 
@@ -966,7 +966,7 @@ describe("settings window", () => {
     await click(modelInput);
     expect(menuOptions().map(item => item.textContent)).toContain("qwen4-max");
     await type(modelInput, "max");
-    expect(menuOptions().map(item => item.textContent)).toEqual(["qwen4-max", "qwen3.8-max", "获取服务提供的模型"]);
+    expect(menuOptions().map(item => item.textContent)).toEqual(["qwen4-max", "获取服务提供的模型"]);
     await type(modelInput, "qwen-custom-vl");
     expect(nameInput.value).toBe("千问AI平台 qwen-custom-vl");
     expect(chalkLee.listAiModels).not.toHaveBeenCalled();
