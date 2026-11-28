@@ -400,7 +400,8 @@
             "id": { "$ref": "#/$defs/id" },
             "label": { "type": "string", "minLength": 1 },
             "widthPt": { "$ref": "#/$defs/positive" },
-            "answer": { "type": "string" }
+            "answer": { "type": "string" },
+            "shape": { "enum": ["box", "circle"] }
           }
         }
       }

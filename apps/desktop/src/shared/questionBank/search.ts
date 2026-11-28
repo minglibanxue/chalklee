@@ -423,7 +423,10 @@ function nodeText(node: JsonNode | undefined): string {
     case "text": return (node.text ?? "").replace(/\$/g, "＄");
     case "mathInline": return `$${node.attrs?.latex ?? ""}$`;
     case "blockMath": return ` $${node.attrs?.latex ?? ""}$ `;
-    case "blank": return node.attrs?.label ? `____(${node.attrs.label})` : "____";
+    case "blank": {
+      const mark = node.attrs?.shape === "box" ? "□" : node.attrs?.shape === "circle" ? "○" : "____";
+      return node.attrs?.label ? `${mark}(${node.attrs.label})` : mark;
+    }
     case "hardBreak": return " ";
     case "image": case "imageInline": return "";
     case "graphic": return node.attrs?.caption ?? "";

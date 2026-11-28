@@ -235,6 +235,8 @@ function caretAt(node: ProseMirrorNode, x: number, geometry: ReturnType<typeof b
   return left + edges.reduce((best, edge, index) => Math.abs(edge - x) < Math.abs(edges[best] - x) ? index : best, 0);
 }
 
+const labelled = (name: string, label: unknown) => label ? `${name}：${String(label)}` : name;
+
 /** Draws a blank as its saved HTML does, and places the caret when it stands inside. */
 export function chalkLeeBlankNodeView(initial: ProseMirrorNode, decorations: readonly Decoration[]): NodeView {
   const dom = document.createElement("span");
@@ -244,8 +246,10 @@ export function chalkLeeBlankNodeView(initial: ProseMirrorNode, decorations: rea
     dom.setAttribute("data-chalklee-blank", "");
     if (next.attrs.id) dom.setAttribute("data-node-id", String(next.attrs.id)); else dom.removeAttribute("data-node-id");
     dom.setAttribute("role", "img");
-    dom.setAttribute("aria-label", next.attrs.label ? `填空线：${String(next.attrs.label)}` : "填空线");
-    dom.style.width = `${next.attrs.widthPt ?? DEFAULT_WIDTH}pt`;
+    if (next.attrs.shape) dom.setAttribute("data-shape", String(next.attrs.shape)); else dom.removeAttribute("data-shape");
+    dom.setAttribute("aria-label", next.attrs.shape === "box" ? labelled("方框", next.attrs.label) : next.attrs.shape === "circle" ? labelled("圆圈", next.attrs.label) : labelled("填空线", next.attrs.label));
+    // A box or a circle keeps its own size and grows only with what is written in it.
+    if (next.attrs.shape) dom.style.removeProperty("width"); else dom.style.width = `${next.attrs.widthPt ?? DEFAULT_WIDTH}pt`;
     const label = next.attrs.label == null ? "" : String(next.attrs.label);
     if (dom.textContent !== label) dom.textContent = label;
     const offset = decos.find(decoration => typeof (decoration.spec as { chalkLeeBlankCaret?: unknown }).chalkLeeBlankCaret === "number")?.spec.chalkLeeBlankCaret as number | undefined;

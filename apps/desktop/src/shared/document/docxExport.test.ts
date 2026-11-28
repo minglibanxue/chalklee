@@ -360,4 +360,16 @@ describe("editable Word export", () => {
     expect(plain).toContain("10个 □");
     expect(plain).not.toContain("A. 5个");
   });
+
+  it("exports answer boxes as bordered cells and an empty answer circle as ○", async () => {
+    const document = createEmptyChalkLeeDocument("比较大小");
+    document.content.content.push({ type: "paragraph", attrs: { id: "row" }, content: [
+      { type: "blank", attrs: { id: "box", shape: "box" } }, { type: "text", text: "+3=7　10+0" },
+      { type: "blank", attrs: { id: "circle", shape: "circle" } }, { type: "text", text: "10−0" }] });
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toContain('<w:bdr w:val="single"');
+    expect(text(await parseDocx(bytes))).toContain("○10−0");
+  });
 });

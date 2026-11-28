@@ -152,6 +152,23 @@
   vertical-align: baseline;
 }
 
+/* A box or a circle to write in (“□+□=□”, “10 ○ 9”): about one character square, growing with what is written in it. */
+[data-chalklee-blank][data-shape] {
+  box-sizing: border-box;
+  min-width: 1.45em;
+  height: 1.45em;
+  margin: 0 .12em;
+  padding: 0 .2em;
+  border: .8pt solid currentColor;
+  font-size: 1em;
+  line-height: calc(1.45em - 1.6pt);
+  vertical-align: -.38em;
+}
+
+[data-chalklee-blank][data-shape="circle"] {
+  border-radius: .725em;
+}
+
 /* The caret between a blank's underscores is drawn by the editor, at the same color and blink as the text caret. */
 .chalklee-editor-content [data-chalklee-blank] {
   position: relative;

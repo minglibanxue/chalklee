@@ -198,19 +198,27 @@ export const ChalkLeeInlineMathNode = Node.create({
   }
 });
 
+/** What a screen reader says for a blank: its shape, then what is written in it. */
+export const blankAriaLabel = (attrs: { label?: unknown; shape?: unknown }) => {
+  const name = attrs.shape === "box" ? "方框" : attrs.shape === "circle" ? "圆圈" : "填空线";
+  return attrs.label ? `${name}：${String(attrs.label)}` : name;
+};
+
 export const ChalkLeeBlankNode = Node.create({
   name: "blank",
   group: "inline",
   inline: true,
   atom: true,
-  addAttributes: () => ({ id: { default: null }, label: { default: null }, widthPt: { default: 72 }, answer: { default: null } }),
+  addAttributes: () => ({ id: { default: null }, label: { default: null }, widthPt: { default: 72 }, answer: { default: null },
+    shape: { default: null, parseHTML: element => ["box", "circle"].includes(element.getAttribute("data-shape") ?? "") ? element.getAttribute("data-shape") : null } }),
   parseHTML: () => [{ tag: "span[data-chalklee-blank]" }],
   renderHTML: ({ node }) => ["span", {
     "data-chalklee-blank": "",
     "data-node-id": node.attrs.id,
+    ...(node.attrs.shape ? { "data-shape": node.attrs.shape } : {}),
     role: "img",
-    "aria-label": node.attrs.label ? `填空线：${String(node.attrs.label)}` : "填空线",
-    style: `width:${node.attrs.widthPt ?? 72}pt`
+    "aria-label": blankAriaLabel(node.attrs),
+    ...(node.attrs.shape ? {} : { style: `width:${node.attrs.widthPt ?? 72}pt` })
   }, node.attrs.label ?? ""],
   addNodeView: () => ({ node, decorations }) => chalkLeeBlankNodeView(node, decorations)
 });

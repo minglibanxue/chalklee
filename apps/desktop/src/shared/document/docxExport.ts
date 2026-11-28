@@ -98,6 +98,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "mathInline": parts.push(docxMath(node.attrs.latex)); break;
         case "imageInline": parts.push(await image(node.attrs)); break;
         case "blank": {
+          // A box or a circle prints as a bordered character cell; Word has no round border, so a circle without
+          // writing is the ○ character itself.
+          if (node.attrs.shape === "circle" && !node.attrs.label) { parts.push(run("○", [{ type: "textStyle", attrs: { fontSizePt: body.fontSizePt * 1.4 } }])); break; }
+          if (node.attrs.shape) { parts.push(run(node.attrs.label ?? "\u3000", []).replace("<w:r>", '<w:r><w:rPr><w:bdr w:val="single" w:sz="6" w:space="0" w:color="000000"/></w:rPr>')); break; }
           const count = Math.max(3, Math.round((node.attrs.widthPt ?? 60) / (body.fontSizePt * .5)));
           const label = node.attrs.label ?? "", left = Math.max(0, Math.floor((count - label.length) / 2));
           parts.push(run("\u00a0".repeat(left) + label + "\u00a0".repeat(Math.max(0, count - label.length - left)), [{ type: "underline" }]));

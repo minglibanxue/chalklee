@@ -264,6 +264,8 @@ export type ChalkLeeBlankNode = {
     label?: string;
     widthPt?: number;
     answer?: string;
+    /** A box or a circle to write in, as primary-school papers print “□+□=□” or “10 ○ 9”; a line when absent. */
+    shape?: "box" | "circle";
   };
 };
 

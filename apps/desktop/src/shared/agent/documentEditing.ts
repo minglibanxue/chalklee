@@ -10,9 +10,12 @@ type Container = { nodes: any[]; parentId: string | null; kind: "body" | "group"
 /** What a box can hold: no headings or questions. */
 const BOX_CONTENT = ["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"];
 
+/** A blank as text: its box or circle, or a line. */
+const blankText = (node: any) => node.attrs?.shape === "box" ? "□" : node.attrs?.shape === "circle" ? "○" : "____";
+
 const plain = (node: any): string => node.type === "text" ? node.text ?? ""
   : ["mathInline", "blockMath"].includes(node.type) ? `$${node.attrs?.latex ?? ""}$`
-  : node.type === "blank" ? "____"
+  : node.type === "blank" ? blankText(node)
   : (node.content ?? []).map(plain).join(["paragraph", "heading", "answerLine"].includes(node.type) ? "" : " ");
 
 function containers(document: ChalkLeeDocument): Container[] {
@@ -96,7 +99,7 @@ export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_T
   const places = chalkLeeQuestionPlaces(document.content.content);
   const inline = (nodes: any[] = []): string => nodes.map(node => node.type === "text" ? node.text ?? ""
     : node.type === "mathInline" ? `$${node.attrs?.latex ?? ""}$`
-    : node.type === "blank" ? "____"
+    : node.type === "blank" ? blankText(node)
     : node.type === "hardBreak" ? "\n"
     : node.type === "imageInline" ? "[图片]" : "").join("");
   const flat = (nodes: any[] = []) => lines(nodes).join(" ");

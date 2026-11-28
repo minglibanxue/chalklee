@@ -157,7 +157,9 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
         return <Fragment key={index}>{content}</Fragment>;
       }
       case "mathInline": return <Formula key={index} latex={String(node.attrs?.latex ?? "")} highlight={highlight} />;
-      case "blank": return <span key={index} className="question-bank-blank" style={{ width: `${Number(node.attrs?.widthPt ?? 72)}pt` }}>{node.attrs?.label ?? ""}</span>;
+      case "blank": return node.attrs?.shape
+        ? <span key={index} className="question-bank-blank" data-shape={String(node.attrs.shape)}>{node.attrs?.label ?? ""}</span>
+        : <span key={index} className="question-bank-blank" style={{ width: `${Number(node.attrs?.widthPt ?? 72)}pt` }}>{node.attrs?.label ?? ""}</span>;
       case "hardBreak": return <br key={index} />;
       case "imageInline": return image(node, index, true);
       default: return <Fragment key={index}>{inline(node.content)}</Fragment>;

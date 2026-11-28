@@ -70,7 +70,7 @@ function inlineEm(node: PaperNode, type: PaperType): number {
   switch (node.type) {
     case "text": return textEm(node.text ?? "");
     case "mathInline": return mathEm(String(node.attrs?.latex ?? ""));
-    case "blank": return Number(node.attrs?.widthPt) / type.font || 4;
+    case "blank": return node.attrs?.shape ? 1.5 : Number(node.attrs?.widthPt) / type.font || 4;
     case "imageInline": return Number(node.attrs?.widthPt) / type.font || 3;
     default: return (node.content ?? []).reduce((sum, child) => sum + inlineEm(child, type), 0);
   }

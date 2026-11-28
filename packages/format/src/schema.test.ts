@@ -55,4 +55,10 @@ it("keeps fragment and complete validation independent, including errors on nest
     ]
   });
   expect(chalkLeeSchemaErrors(checkboxChoice)).toEqual([]);
+
+  const slots = (shape: string) => paper({ type: "paragraph", attrs: { id: "sum" }, content: [
+    { type: "blank", attrs: { id: "b1", shape } }, { type: "text", text: "+3=7" }] });
+  expect(chalkLeeSchemaErrors(slots("box"))).toEqual([]);
+  expect(chalkLeeSchemaErrors(slots("circle"))).toEqual([]);
+  expect(chalkLeeSchemaErrors(slots("triangle"))).not.toEqual([]);
 });

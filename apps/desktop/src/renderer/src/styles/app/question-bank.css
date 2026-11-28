@@ -504,6 +504,8 @@
 .question-bank-image.inline { max-height: 2.4em; vertical-align: middle; }
 .question-bank-figure-missing { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); }
 .question-bank-blank { display: inline-block; max-width: 100%; min-height: 1em; margin: 0 2px; border-bottom: 1px solid currentColor; text-align: center; vertical-align: baseline; }
+.question-bank-blank[data-shape] { box-sizing: border-box; min-width: 1.45em; height: 1.45em; padding: 0 .2em; border: .8pt solid currentColor; line-height: calc(1.45em - 1.6pt); vertical-align: -.38em; }
+.question-bank-blank[data-shape="circle"] { border-radius: .725em; }
 .question-bank-heading { font-weight: 600; }
 .question-bank-list-item { position: relative; padding-left: 1.6em; }
 .question-bank-list-mark { position: absolute; left: 0; width: 1.3em; text-align: right; text-indent: 0; }
