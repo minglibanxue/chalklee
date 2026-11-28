@@ -26,11 +26,20 @@ const pageImageKey = (image: ImportImage) => {
   return key;
 };
 
-/** Cut a figure out of one of a unit's images; a cut from a PDF page image can later be drawn again sharper. */
-export function cropImportFigure(unit: Pick<ImportUnit, "id" | "page"> | undefined, image: ImportImage, box: ImportBox, prefixMask?: ImportBox, eraseInk?: PixelPoint[]) {
+/** Cut a figure out of one of a unit's images; a cut from a PDF page image can later be drawn again sharper.
+ * `eraseBoxes` whiten whole areas of the page inside the crop, such as a speech bubble's tail beside a drawing. */
+export function cropImportFigure(unit: Pick<ImportUnit, "id" | "page"> | undefined, image: ImportImage, box: ImportBox, prefixMask?: ImportBox, eraseInk?: PixelPoint[], eraseBoxes?: ImportBox[]) {
   const { image: source, size, rect } = importCropRect(image.dataUrl, box);
   const prefix = prefixMask ? importCropRect(image.dataUrl, prefixMask).rect : undefined;
-  const erase = eraseInk?.length ? cropEraseMarks(inkComponentsAt(source.toBitmap(), size, eraseInk), size, rect) : undefined;
+  let erase = eraseInk?.length ? cropEraseMarks(inkComponentsAt(source.toBitmap(), size, eraseInk), size, rect) : undefined;
+  if (eraseBoxes?.length) {
+    erase ??= new Uint8Array(rect.width * rect.height);
+    for (const area of eraseBoxes) {
+      const { rect: at } = importCropRect(image.dataUrl, area);
+      for (let y = Math.max(at.y, rect.y); y < Math.min(at.y + at.height, rect.y + rect.height); y++)
+        erase.fill(1, (y - rect.y) * rect.width + Math.max(at.x, rect.x) - rect.x, (y - rect.y) * rect.width + Math.min(at.x + at.width, rect.x + rect.width) - rect.x);
+    }
+  }
   let cropped = prefix ? maskCropPrefix(source.crop(rect), rect, prefix) : source.crop(rect);
   if (erase) cropped = eraseCropInk(cropped, rect, erase);
   const dataUrl = cropped.toDataURL(), png = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");

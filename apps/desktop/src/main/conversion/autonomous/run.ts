@@ -22,6 +22,7 @@ import { conversionFailureText, conversionServiceProblem, isTransientImportFailu
 import { draftParagraph, preserveImportFragment, preserveImportPage } from "../draft";
 import { wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLayout } from "./layout";
+import { illustratedScan, importIllustratedPages } from "../pageAgentImport";
 import { preparePdfReferences } from "../pdfReferences";
 import { conversionOcr } from "../../settings/ocr";
 import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, startReferencePlan, withOriginalParagraphs, type EarlyReferencePlan } from "../referenceAgent";
@@ -321,6 +322,15 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   signal.throwIfAborted();
   const retry = proofreading && input.retryOf ? await readImportRetryHistory(session.root, input.retryOf, input.sourceHash) : undefined;
   const preparing = Date.now();
+  // A scan laid out with pictures throughout, such as a primary-school workbook, is laid out page by page by looking
+  // at each page. Calls spent finding out, or on a model that could not do it, count toward this conversion either way.
+  const layoutCalls: ImportModelCall[] = [];
+  if (!proofreading && await illustratedScan(input, session.credentials, cacheDirectory, signal, layoutCalls)) {
+    const template = makeDocument(session.title, input, path.relative(session.root, session.sourceFile).split(path.sep).join("/"));
+    template.provenance!.sources[0].fileName = session.sourceName;
+    const result = await importIllustratedPages({ session, input, template, credentials: session.credentials, cacheDirectory, signal, progress, calls: layoutCalls, save: saveImportDocument });
+    if (result) return result;
+  }
   let earlyPlan: EarlyReferencePlan | undefined;
   const pdfReferences = input.units.every(unit => unit.page) && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
     input, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
@@ -347,7 +357,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   const earlierCheckpoints = new RegExp(`^${editableInput ? "proofread" : "document"}-[a-f0-9]{64}\\.json$`);
   let draft = newAutonomousDraft(), resumed = false, finished = false, rounds = 0, toolCalls = 0;
   let sourceReviews: SourceReviewRecords = {};
-  const calls: ImportModelCall[] = [...(pdfReferences?.calls ?? [])], actions: ImportReviewAction[] = [];
+  const calls: ImportModelCall[] = [...layoutCalls, ...(pdfReferences?.calls ?? [])], actions: ImportReviewAction[] = [];
   try {
     const candidates = [checkpoint, ...(await readdir(cacheDirectory)).filter(name => /^document-[a-f0-9]{64}\.json$/.test(name)).map(name => path.join(cacheDirectory, name)).filter(file => file !== checkpoint)];
     for (const file of candidates) {

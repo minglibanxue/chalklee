@@ -32,7 +32,8 @@ export function autonomousFragmentBlocks(fragment: { blocks: unknown[]; answerFo
   }
   return fragment.blocks.map(block => block === questions[0] ? { ...questions[0], answerFor: fragment.answerFor } : block);
 }
-export interface AutonomousFigure { id: string; unitId: string; sourceImageId?: string; crop: ImportBox; alt: string; widthPt?: number }
+/** `erase`: areas of the page inside the crop whitened out, as [x, y, width, height] like `crop`. */
+export interface AutonomousFigure { id: string; unitId: string; sourceImageId?: string; crop: ImportBox; alt: string; widthPt?: number; erase?: ImportBox[] }
 export interface AutonomousSourceCheck { unitId: string; fragmentKeys: string[]; questionNumbers: string[]; note: string }
 export interface AutonomousDraft {
   version: string; revision: number; plan: string; fragments: AutonomousFragment[]; figures: AutonomousFigure[];
@@ -52,7 +53,7 @@ export function autonomousFigureImage(input: PreparedImport, figure: AutonomousF
   const unit = input.units.find(unit => unit.id === figure.unitId);
   const page = unit?.images.find(image => image.id === (figure.sourceImageId ?? unit.id));
   if (!unit || !page) throw new Error(`裁图原稿不存在：${figure.unitId}`);
-  const { dataUrl, rect, size } = cropImportFigure(unit, page, figure.crop);
+  const { dataUrl, rect, size } = cropImportFigure(unit, page, figure.crop, undefined, undefined, figure.erase);
   const widthPt = figure.widthPt ?? Math.min(page.widthPt * rect.width / size.width, 420);
   return { id: figure.id, dataUrl, widthPt, heightPt: widthPt * rect.height / rect.width };
 }

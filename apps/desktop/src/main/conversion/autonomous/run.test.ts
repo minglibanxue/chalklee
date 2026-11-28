@@ -19,6 +19,8 @@ vi.mock("../model", () => ({ IMPORT_PROMPT_VERSION: "legacy", importReviewModel:
 // These exercise saved autonomous drafts and their compatibility path. The
 // default PDF reference preparation is covered by referenceImport.test.ts.
 vi.mock("../pdfReferences", () => ({ preparePdfReferences: async () => undefined }));
+// These scans are the usual kind of paper: the illustrated-workbook route is covered in pageAgentImport.test.ts.
+vi.mock("../pageAgentImport", () => ({ illustratedScan: async () => false, importIllustratedPages: async () => undefined }));
 // Knowledge-point tagging has its own tests; these count the conversion's own model calls.
 vi.mock("../tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
 vi.mock("../previewHost", () => ({ ImportPreviewHost: class {
