@@ -195,6 +195,14 @@
   display: none;
 }
 
+/* Tables (in the editor's node-table wrapper) line up with the stem text as well: one that opens a stem would
+   otherwise run under the question number.
+   A numbered group's material that opens with a table keeps the group's number clear the same way. */
+.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > .node-table,
+.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > .node-table:first-child {
+  margin-inline-start: var(--chalklee-number-slot, 18pt);
+}
+
 /* Options line up with the stem text too, leaving the left column to the question numbers. */
 .chalklee-question-object:not(.group):not([data-inline-number="true"]) .chalklee-option-grid {
   padding-left: var(--chalklee-number-slot, 18pt);
