@@ -2175,14 +2175,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     revealConversionPlace: ({ question, page }) => {
       if (!editor) return false;
       const heading = keptPageHeading(page);
+      // A number can come again in one document, as in a workbook numbering each part from 1: of the questions with
+      // it, the one converted from the page the place is on comes first.
+      const pages = new Map((archiveRef.current.document.provenance?.anchors ?? []).flatMap(anchor => anchor.locator?.kind === "pdf" ? [[anchor.nodeId, anchor.locator.page] as const] : []));
+      const first = (ids: string[]) => ids.find(candidate => page !== undefined && pages.get(candidate) === page) ?? ids[0];
       // Most questions are numbered by their place on the paper, so the number is the one the outline shows.
-      let id = question ? buildChalkLeeOutline(editor.state.doc).find(item => item.kind === "question" && item.number === question)?.id : undefined;
-      if (!id) editor.state.doc.descendants(node => {
-        const matches = question ? ["question", "questionGroup"].includes(node.type.name) && node.attrs.number?.label === question
-          : node.type.name === "heading" && node.textContent === heading;
-        if (!id && matches) id = node.attrs.id;
-        return !id;
-      });
+      let id = question ? first(buildChalkLeeOutline(editor.state.doc).flatMap(item => item.kind === "question" && item.number === question ? [item.id] : [])) : undefined;
+      if (!id) {
+        const found: string[] = [];
+        editor.state.doc.descendants(node => {
+          const matches = question ? ["question", "questionGroup"].includes(node.type.name) && node.attrs.number?.label === question
+            : node.type.name === "heading" && node.textContent === heading;
+          if (matches) found.push(node.attrs.id);
+          return true;
+        });
+        id = first(found);
+      }
       if (!id) return false;
       // A question answered at its blank has no height of its own; going to it as an outline item lands on the blank,
       // which is marked so it stands out in the passage around it.

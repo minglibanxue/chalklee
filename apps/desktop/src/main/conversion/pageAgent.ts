@@ -33,7 +33,7 @@ export const PAGE_AGENT_PROMPT = `你是把扫描的教辅、练习册、试卷�
 4. 页首如果不是新的标题或新题号，而是上一页最后一道题的后续（续写的题干、接着的小题、续页的图），用 continued 块写在最前面。
 5. 例题后面印好的“分析”“解答”“答案”照原文写进这道题的 analysis，不要自己作答。
 6. 整页没有题目也没有标题（空白页、纯广告页）时，直接 finish 并在 note 里说明。
-7. 图裁好后用 write_page 写出整页内容。写完会看到按你的内容排出的预览，对照原页检查：有没有漏题漏字、题号对不对、图和文字的位置关系对不对。有问题就再次 write_page（整页替换）。确认无误后调用 finish。
+7. 图裁好后用 write_page 写出整页内容。写完会看到按你的内容排出的预览，对照原页检查：有没有漏题漏字、题号对不对、图和文字的位置关系对不对。有问题就再次 write_page（整页替换）。确认无误后调用 finish。有拿不准、需要老师看一眼的地方（看不清的字、裁不干净或缺一块的图、拿不准的结构），在 finish 的 doubts 里写题号和一句原因，最多 3 条；没有就不写。
 
 文字规则：
 - 照原稿逐字转录，不改写、不补充、不作答，不加原稿没有的说明。
@@ -266,7 +266,16 @@ function pageBox(value: unknown): ImportBox {
   return [Math.min(left, right), Math.min(top, bottom), Math.abs(right - left), Math.abs(bottom - top)];
 }
 
-export interface PageAgentResult { blocks: PageBlock[]; figures: PageFigure[]; finished: boolean; turns: number; note?: string }
+/** A place on the page worth the teacher's look: the question's printed number where there is one, and why. */
+export interface PageDoubt { number?: string; reason: string }
+export interface PageAgentResult { blocks: PageBlock[]; figures: PageFigure[]; finished: boolean; turns: number; note?: string; doubts?: PageDoubt[] }
+
+/** The printed number of the question on the page that shows a figure; none for the continuation of the page before. */
+export function figureQuestion(blocks: PageBlock[], id: string): string | undefined {
+  const block = (blocks as any[]).find(item => { const text = JSON.stringify(item); return text.includes(`{${id}}`) || text.includes(`"img":"${id}"`); });
+  const number = block?.question?.number ?? block?.group?.number;
+  return typeof number === "string" && number.trim() ? number.trim() : undefined;
+}
 
 /** Lay out one page. A run that ends without the page written leaves `finished` false; the caller keeps the page as an image. */
 export async function runPageAgent(options: {
@@ -280,8 +289,8 @@ export async function runPageAgent(options: {
   if (!page) throw new Error(`${unit.label}没有原稿图像。`);
   // Laying out a page well takes the model's thinking: a moderate level, sent as the nearest one the model has.
   const credentials = { ...options.credentials, reasoningEffort: options.credentials.reasoningEffort ?? "medium" as const };
-  const figures = new Map<string, PageFigure>(), recrops = new Map<string, number>();
-  let blocks: PageBlock[] | undefined, finished = false, turns = 0, toolCalls = 0, note: string | undefined;
+  const figures = new Map<string, PageFigure>(), recrops = new Map<string, number>(), exhausted = new Set<string>();
+  let blocks: PageBlock[] | undefined, finished = false, turns = 0, toolCalls = 0, note: string | undefined, reported: PageDoubt[] = [];
   const text = (value: unknown) => ({ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) });
   const tool = (name: string, description: string, parameters: TSchema, execute: (args: any) => Promise<{ content: any[] }>): AgentTool => ({
     name, label: name, description, parameters, executionMode: "sequential",
@@ -303,7 +312,7 @@ export async function runPageAgent(options: {
     }), async ({ id, box: value, erase = [] }) => {
       if (!FIGURE_ID.test(id)) throw new Error("id 只能用字母、数字、下划线，如 fig_1。");
       const count = (recrops.get(id) ?? 0) + 1;
-      if (count > MAX_RECROPS + 1) throw new Error(`${id} 已经重裁 ${MAX_RECROPS} 次，保留当前裁片。`);
+      if (count > MAX_RECROPS + 1) { exhausted.add(id); throw new Error(`${id} 已经重裁 ${MAX_RECROPS} 次，保留当前裁片。`); }
       const crop = pageBox(value), areas = (erase as unknown[]).map(pageBox);
       if (crop[2] < 8 || crop[3] < 8) throw new Error("裁框太小。");
       const { dataUrl, rect, size } = cropImportFigure(unit, page, crop, undefined, undefined, areas);
@@ -322,9 +331,13 @@ export async function runPageAgent(options: {
       const images = options.preview ? await options.preview(blocks, [...figures.values()], signal).catch(() => []) : [];
       return { content: [text(`已写入 ${blocks.length} 个块。${unused.length ? `这些裁片没有用到：${unused.join("、")}。` : ""}${images.length ? "下面是按内容排出的预览，请对照原页检查。" : ""}`), ...images.slice(0, 2).map(importVisionImage)] };
     }),
-    tool("finish", "整页确认无误后调用。", Type.Object({ note: Type.Optional(Type.String({ maxLength: 600 })) }), async ({ note: value }) => {
+    tool("finish", "整页确认无误后调用。", Type.Object({
+      note: Type.Optional(Type.String({ maxLength: 600 })),
+      doubts: Type.Optional(Type.Array(Type.Object({ number: Type.Optional(Type.String({ maxLength: 20 })), reason: Type.String({ maxLength: 80 }) }), { maxItems: 3, description: "拿不准、需要老师看一眼的地方：题号和一句原因" }))
+    }), async ({ note: value, doubts = [] }) => {
       if (!blocks && !/空白|没有/.test(value ?? "")) throw new Error("还没有 write_page；整页确实没有内容时在 note 里说明。");
       finished = true; note = value;
+      reported = (doubts as PageDoubt[]).flatMap(doubt => doubt.reason?.trim() ? [{ ...(doubt.number?.trim() ? { number: doubt.number.trim() } : {}), reason: doubt.reason.trim() }] : []);
       return { content: [text("已完成。")], terminate: true } as any;
     })
   ];
@@ -356,5 +369,7 @@ export async function runPageAgent(options: {
     if (last?.role === "assistant" && (last.stopReason === "error" || last.stopReason === "aborted") && !finished)
       throw new Error((last.errorMessage || "模型连接未完成。").split(credentials.apiKey).join("[已隐藏]").slice(0, 400));
   } finally { signal.removeEventListener("abort", abort); }
-  return { blocks: blocks ?? [], figures: [...figures.values()], finished: finished && (!!blocks || /空白|没有/.test(note ?? "")), turns, ...(note ? { note } : {}) };
+  // A figure still asked to be cropped again after the last recrop may not be right yet.
+  const doubts = [...reported, ...[...exhausted].filter(id => figures.has(id)).map(id => ({ ...(blocks && figureQuestion(blocks, id) ? { number: figureQuestion(blocks, id) } : {}), reason: "这张图重裁了几次仍可能没裁好，请核对" }))];
+  return { blocks: blocks ?? [], figures: [...figures.values()], finished: finished && (!!blocks || /空白|没有/.test(note ?? "")), turns, ...(note ? { note } : {}), ...(doubts.length ? { doubts } : {}) };
 }

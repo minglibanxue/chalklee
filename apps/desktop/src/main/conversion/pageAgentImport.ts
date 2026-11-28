@@ -3,13 +3,13 @@ import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { nativeImage } from "electron";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
-import type { ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
+import type { ImportFollowUpItem, ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
-import { pageAgentDocumentBlocks, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageFigure } from "./pageAgent";
+import { pageAgentDocumentBlocks, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
 import { cropImportFigure } from "./sharpFigures";
 import { preserveImportPage } from "./draft";
 import { ImportPreviewHost } from "./previewHost";
@@ -69,7 +69,35 @@ export async function illustratedScan(input: PreparedImport, credentials: Import
   }
 }
 
-interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; note?: string }
+interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; note?: string; doubts?: PageDoubt[] }
+
+/**
+ * Places in the assembled questions worth the teacher's look, found without a model: a question that points at a figure
+ * ("如图") and shows none, counting what continued from the next page, and a printed number skipped in a run of
+ * questions, as when a question was left out. Numbering starting again is a new run, as is a page kept as its image.
+ */
+export function assembledDoubts(fragments: { unitIds: string[]; blocks: unknown[] }[], pageOf: (unitId: string) => number | undefined, kept: (unitId: string) => boolean): ImportFollowUpItem[] {
+  const items: ImportFollowUpItem[] = [];
+  const text = (node: any): string => node?.type === "text" ? node.text : (node?.content ?? []).map(text).join("");
+  const pictured = (node: any): boolean => ["image", "imageInline"].includes(node?.type) || (node?.content ?? []).some(pictured);
+  let previous: number | undefined;
+  for (const fragment of fragments) {
+    if (fragment.unitIds.some(kept)) { previous = undefined; continue; }
+    const page = pageOf(fragment.unitIds[0]);
+    for (const node of fragment.blocks as any[]) {
+      if (!["question", "questionGroup"].includes(node?.type)) continue;
+      const label = node.attrs?.number?.mode === "fixed" ? String(node.attrs.number.label ?? "").trim() : "";
+      const at = { ...(label ? { question: label } : {}), ...(page ? { page } : {}) };
+      if (/如图|见图/.test(text(node)) && !pictured(node)) items.push({ ...at, reason: "题目写着“如图”，但没有图，请核对" });
+      const number = /^\d{1,3}[.．、]?$/.test(label) ? parseInt(label, 10) : undefined;
+      if (number === undefined) continue;
+      if (previous !== undefined && number - previous >= 2 && number - previous <= 3)
+        items.push({ ...at, reason: `第 ${Array.from({ length: number - previous - 1 }, (_, index) => previous! + index + 1).join("、")} 题可能漏了，请核对` });
+      previous = number;
+    }
+  }
+  return items;
+}
 
 /**
  * Convert an illustrated scan page by page. A page the model could not finish is kept as its image, as other
@@ -123,7 +151,8 @@ export async function importIllustratedPages(options: {
     try {
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push(call), preview: preview(unit), progress: report });
       if (!result.finished) throw new Error("没有在限定轮数内整理完");
-      const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.note ? { note: result.note } : {}) };
+      const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns,
+        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}) };
       records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
     } catch (error) {
@@ -207,9 +236,19 @@ export async function importIllustratedPages(options: {
   const stalled = cachedUnits > 0 && ![...done].some(id => records.has(id));
   const unfinished = keptPages.length > 0 && !input.deliverUnfinished && !service && !stalled;
   if (unfinished) compiled.notices.push(...[...notes.values()].map(message => ({ message })));
+  // What the model was unsure of on each page, and what the program finds in the assembled questions, for the teacher to look at.
+  const pageOf = (unitId: string) => units.find(unit => unit.id === unitId)?.page;
+  const doubts: ImportFollowUpItem[] = [
+    ...units.flatMap(unit => (records.get(unit.id)?.doubts ?? []).map(doubt => ({ ...(doubt.number ? { question: doubt.number } : {}), ...(unit.page ? { page: unit.page } : {}), reason: doubt.reason }))),
+    ...assembledDoubts(draft.fragments, pageOf, unitId => !records.has(unitId))
+  ];
+  const followUp = !unfinished && (keptPages.length || doubts.length) ? {
+    questions: [...new Set(doubts.flatMap(item => item.question ? [item.question] : []))], pages: keptPages, ...(service ? { service } : {}),
+    items: [...doubts, ...keptPages.map(page => ({ page, reason: "这一页还没整理好，保留了原稿图像" }))]
+  } : undefined;
   return options.save(options.session, compiled.document, compiled.assets, compiled.notices, {
     strategy: "autonomous-v1", status: unfinished ? "draft" : "converted", structureModel: credentials.model, calls, cachedUnits, answers: compiled.answers,
-    ...(keptPages.length && !unfinished ? { followUp: { questions: [], pages: keptPages, ...(service ? { service } : {}), items: keptPages.map(page => ({ page, reason: "这一页还没整理好，保留了原稿图像" })) } } : {}),
+    ...(followUp ? { followUp } : {}),
     agent: { rounds: [...records.values()].reduce((sum, record) => sum + record.turns, 0), resumed: cachedUnits > 0, actions: [], previewPages: 0 },
     timing: { prepareMs, assembleMs: Date.now() - assembling },
     units: input.units.map(unit => ({ id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), recognition: "visual" as const,

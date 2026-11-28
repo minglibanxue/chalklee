@@ -117,6 +117,24 @@ describe("an illustrated scan converted page by page", () => {
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_2"]);
   });
 
+  it("points the teacher at what the model was unsure of, a question that says 如图 without a figure, and a skipped number", async () => {
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => {
+      if (unit.id === "page_1") return { finished: true, turns: 3, figures: [], doubts: [{ number: "2", reason: "数字看不清，请核对" }], blocks: [
+        { question: { number: "1", stem: ["如图，数一数有几个。"] } }, { question: { number: "2", stem: ["如图，再画几个就同样多？"] } }] };
+      return { finished: true, turns: 2, figures: [{ id: "fig_1", box: [100, 100, 200, 100], erase: [], widthPt: 120, heightPt: 60 }], blocks: [
+        { continued: { stem: ["{fig_1}"] } }, { question: { number: "4", stem: ["算一算。"] } }] };
+    });
+    const { record } = saved((await run(pages(2))).save);
+    expect(record.status).toBe("converted");
+    // Question 2's figure is at the top of the next page, so only question 1 lacks one.
+    expect(record.followUp.items).toEqual([
+      { question: "2", page: 1, reason: "数字看不清，请核对" },
+      { question: "1", page: 1, reason: "题目写着“如图”，但没有图，请核对" },
+      { question: "4", page: 2, reason: "第 3 题可能漏了，请核对" }
+    ]);
+    expect(record.followUp.questions).toEqual(["2", "1", "4"]);
+  });
+
   it("leaves the original to the usual conversion when the model cannot lay out its first page, and does not try it again", async () => {
     vi.mocked(runPageAgent).mockResolvedValue({ finished: false, turns: 12, figures: [], blocks: [] });
     const { result, save } = await run(pages(3));
