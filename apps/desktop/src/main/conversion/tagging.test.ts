@@ -69,7 +69,7 @@ describe("conversion course", () => {
 
 describe("tagging reply", () => {
   it("keeps up to three clean tags for questions of this paper", () => {
-    const tags = parseTaggingReply('好的 {"tags":{"q1":["一次函数"," 一次函数 ","九年级","2024","选择题","函数图像","平方根","立方根"],"q9":["实数"],"q2":[]}}', new Set(["q1", "q2"]));
+    const tags = parseTaggingReply('好的 {"tags":{"q1":["一次函数"," 一次函数 ","九年级","2024","选择题","函数图像","平方根","立方根"],"q9":["实数"],"q2":[]}} 以上是标签 {"note":"无"}', new Set(["q1", "q2"]));
     expect([...tags.tags]).toEqual([["q1", ["一次函数", "函数图像", "平方根"]]]);
   });
 
@@ -105,6 +105,7 @@ describe("tagging converted questions", () => {
     let settled = 0;
     runImportAgent.mockImplementation(async (_credentials, input) => {
       const batch = JSON.parse(input).questions;
+      // Asked again once; a batch that fails twice leaves the paper untagged.
       if (batch[0].id === "q40") throw new Error("service unavailable");
       await new Promise(resolve => setTimeout(resolve, 1)); settled++;
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
@@ -112,6 +113,18 @@ describe("tagging converted questions", () => {
     await expect(tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal)).rejects.toThrow("service unavailable");
     expect(settled).toBe(2);
     expect(document).toEqual(before);
+  });
+  it("asks a batch once more when its reply cannot be read", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const document = paper("九年级数学练习", Array.from({ length: 3 }, (_, i) => question(`q${i}`, "求平方根")));
+    let calls = 0;
+    runImportAgent.mockImplementation(async (_credentials, input) => {
+      const batch = JSON.parse(input).questions;
+      return ++calls === 1 ? "{\"tags\": {\"q0\": [\"平方根\"" : JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
+    });
+    const result = await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
+    expect(calls).toBe(2);
+    expect(result?.tagged).toBe(3);
   });
   it("files a new wording in a validated preset branch without moving existing teacher tags", async () => {
     const own = { id: "own", name: "我的专题", children: ["老师用名"] };

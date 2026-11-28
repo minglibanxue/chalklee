@@ -127,12 +127,27 @@ function questionDigest(entry: QuestionBankEntry) {
   };
 }
 
+/** The first complete JSON object in a reply, whatever words or a second object come after it. */
+function firstJsonObject(raw: string): string {
+  const start = raw.indexOf("{");
+  if (start < 0) return raw;
+  let depth = 0, quoted = false, escaped = false;
+  for (let index = start; index < raw.length; index++) {
+    const char = raw[index];
+    if (quoted) { if (escaped) escaped = false; else if (char === "\\") escaped = true; else if (char === '"') quoted = false; continue; }
+    if (char === '"') quoted = true;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return raw.slice(start, index + 1);
+  }
+  return raw.slice(start);
+}
+
 /**
  * The model's reply: clean tags by question id, and the group path chosen for each new tag. Anything
  * outside the paper or the rules is dropped.
  */
 export function parseTaggingReply(raw: string, ids: ReadonlySet<string>, clean: (tag: string) => string = tag => tag): { tags: Map<string, string[]>; groups: Map<string, string[]> } {
-  const reply = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  const reply = JSON.parse(firstJsonObject(raw));
   const parsed = reply?.tags;
   const result = new Map<string, string[]>();
   const groups = new Map<string, string[]>();
@@ -242,12 +257,14 @@ export async function tagConvertedQuestions(root: string, document: ChalkLeeDocu
     const batches = [0, 1, 2].map(offset => entries.slice(start + offset * BATCH, start + (offset + 1) * BATCH)).filter(batch => batch.length);
     // Independent questions share one vocabulary. Read concurrently, then
     // merge in document order; no document or tag-tree writes happen midway.
-    const replies = await Promise.allSettled(batches.map(async batch => {
+    // A batch whose reply cannot be read is asked once more before the paper goes untagged.
+    const ask = async (batch: typeof entries) => {
       const raw = await runImportAgent(credentials, JSON.stringify({
         paper: document.metadata.title, ...(course ? { course: course.id } : {}), ...vocabulary, knowledgePoints: knowledgeTree(knowledge), questions: batch.map(questionDigest)
       }), [], signal, taggingPrompt(own), call => calls.push(call), "tagging", "json");
       return parseTaggingReply(raw, new Set(batch.map(entry => entry.questionId)), clean);
-    }));
+    };
+    const replies = await Promise.allSettled(batches.map(batch => ask(batch).catch(() => { signal.throwIfAborted(); return ask(batch); })));
     signal.throwIfAborted();
     for (const reply of replies) {
       if (reply.status === "rejected") throw reply.reason;
