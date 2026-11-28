@@ -603,6 +603,22 @@ describe("paper year and grade", () => {
     expect(questionPaperContext(bare, "练习.chalklee")).toEqual({ years: [], grades: [] });
   });
 
+  it("reads a primary grade shortened as 一上 or 二下 in file and folder names only", () => {
+    const bare = documentWith([choice("q1", [text("题目")], ["1"])]);
+    expect(questionPaperContext(bare, "小学报/一上五星学霸（25-50）.chalklee").grades).toEqual([1]);
+    expect(questionPaperContext(bare, "26秋 一上小数报（苏教版）A4.chalklee").grades).toEqual([1]);
+    expect(questionPaperContext(bare, "三下/口算.chalklee").grades).toEqual([3]);
+    expect(questionPaperContext(bare, "数学2上期末.chalklee").grades).toEqual([2]);
+    expect(questionPaperContext(bare, "一上午练习.chalklee").grades).toEqual([]);
+    expect(questionPaperContext(bare, "统一下载/练习.chalklee").grades).toEqual([]);
+    expect(questionPaperContext(bare, "2026下学期/练习.chalklee").grades).toEqual([]);
+    expect(questionPaperContext(bare, "2026-2027学年高三上学期开学考.chalklee").grades).toEqual([12]);
+    expect(questionPaperContext(bare, "深圳高级中学2022-2023学年高一下.chalklee").grades).toEqual([10]);
+    const said = documentWith([{ type: "paragraph", attrs: { id: "p1" }, content: [text("先看一下图")] }, choice("q1", [text("题目")], ["1"])]);
+    said.metadata.title = "二下单元练习";
+    expect(questionPaperContext(said, "练习.chalklee").grades).toEqual([]);
+  });
+
   it("uses the year and grade set in document properties over what the paper says", () => {
     const document = documentWith([choice("q1", [text("题目")], ["1"])]);
     document.metadata.title = "2025-2026学年第二学期 九年级期中";

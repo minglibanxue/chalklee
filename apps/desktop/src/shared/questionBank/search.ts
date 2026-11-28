@@ -554,6 +554,18 @@ export function questionPaperGrades(text: string): number[] {
   return [...grades].sort((left, right) => left - right);
 }
 
+/**
+ * Grades in a file or folder name, which may also shorten a primary grade and term as 一上、二下 or 1上 (一年级上册).
+ * Only names: in a paper's own words “看一下” is no grade. Words such as 一上午、一下子、统一下载 are left out, and
+ * 高三上、初一下 name their own grades.
+ */
+function questionNameGrades(text: string): number[] {
+  const value = fullWidthToHalfWidth(text);
+  const grades = new Set(questionPaperGrades(value));
+  for (const match of value.matchAll(/(?<![高初])(?:(?<![一二三四五六七八九十])([一二三四五六])|(?<!\d)([1-6]))[上下](?![午面来去子课车班载发])/g)) grades.add(digit(match[1] ?? match[2]));
+  return [...grades].sort((left, right) => left - right);
+}
+
 const AUTUMN = /第一学期|上学期|秋季|秋学期|上册|(?:[七八九]|年级|高[一二三]|初[一二三])\s*上(?!午)/;
 const SPRING = /第二学期|下学期|春季|春学期|下册|寒假|(?:[七八九]|年级|高[一二三]|初[一二三])\s*下(?!午)/;
 
@@ -609,9 +621,13 @@ export function questionPaperDetected(lead: string, relativePath: string, docume
   // A collection document holds questions of any year and grade, and its name is the month they were kept.
   if (isQuestionCollectionPath(relativePath)) return { years: [], grades: [] };
   const parts = relativePath.split("/");
-  const sources = [lead, parts.at(-1)!.replace(/\.chalklee$/i, ""), ...parts.slice(0, -1).reverse(), documentTags.join(" ")];
-  const first = <T>(read: (text: string) => T[]) => { for (const text of sources) { const found = read(text); if (found.length) return found; } return []; };
-  return { years: first(text => questionPaperYears(text)), grades: first(questionPaperGrades) };
+  const names = [parts.at(-1)!.replace(/\.chalklee$/i, ""), ...parts.slice(0, -1).reverse()];
+  const sources = [lead, ...names, documentTags.join(" ")];
+  const first = <T>(read: (text: string, index: number) => T[]) => { for (const [index, text] of sources.entries()) { const found = read(text, index); if (found.length) return found; } return []; };
+  return {
+    years: first(text => questionPaperYears(text)),
+    grades: first((text, index) => index >= 1 && index <= names.length ? questionNameGrades(text) : questionPaperGrades(text))
+  };
 }
 
 /** Where questions kept for later go: one document a month, e.g. 收录题目/2026年11月.chalklee. */
