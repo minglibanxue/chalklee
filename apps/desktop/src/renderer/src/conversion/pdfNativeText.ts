@@ -1,6 +1,7 @@
 import { OPS, type PDFPageProxy } from "pdfjs-dist";
 import type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalklee/format";
+import { pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import type { ImportImage, ImportUnit } from "../../../shared/conversion/types";
 import { joinWrappedLines, normalizeNumberedBlanks, splitWordSourceBlocks, wordSourceText } from "../../../shared/conversion/wordSource";
 
@@ -206,7 +207,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     return true;
   });
   const plain = items.map(i => i.str).join("");
-  if (plain.length < 100 || (plain.match(/[\p{Script=Han}A-Za-z]/gu)?.length ?? 0) < 50) return result;
+  if (pdfTextLayerThin(plain)) return result;
   if (geometry.invisibleText || geometry.fullPageImage) return { ...result, reason: "整页图像或隐藏文字层，需核对扫描原稿" };
   const positioned = items.map(item => {
     const matrix = multiply(geometry.transform, item.transform);

@@ -24,6 +24,15 @@ export function importPdfPageSize(widthPt: number, heightPt: number) {
     normalized, imageScale: Math.min(width / widthPt, height / heightPt) };
 }
 
+/**
+ * Whether a page's text layer is too thin to carry its words, as on a scan: under 100 characters, or under 50 letters
+ * and Chinese characters. A scan can still carry a little text, such as a platform's tracking code or a page number.
+ */
+export function pdfTextLayerThin(text: string) {
+  const plain = text.replace(/\s/g, "");
+  return plain.length < 100 || (plain.match(/[\p{Script=Han}A-Za-z]/gu)?.length ?? 0) < 50;
+}
+
 /** Pixels per PDF point of the page image a conversion reads, transcribes and crops from: about 144 DPI on A4. */
 export function importPdfPageImageScale(widthPt: number, heightPt: number) {
   return Math.min(2, 1800 / Math.max(widthPt, heightPt));

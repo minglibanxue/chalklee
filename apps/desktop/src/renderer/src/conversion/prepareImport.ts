@@ -4,7 +4,7 @@ import { importAppearance } from "../../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../../shared/conversion/types";
 import { extractPdfFigures } from "./pdfImages";
 import { extractPdfNativeText, pdfNativeGeometry } from "./pdfNativeText";
-import { importPdfPageImageScale, importPdfPageSize } from "../../../shared/conversion/pdfPage";
+import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { clipPdfPageBounds, detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibility";
 
@@ -53,7 +53,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         });
         // Only scans are split. A page with a text layer, such as an A3 exam in two columns, keeps it whole: its
         // words are read from the layer, which the split halves would not carry.
-        const scanned = textRuns.reduce((count, run) => count + run.text.trim().length, 0) < 20;
+        const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join(""));
         const spread = scanned ? detectPdfSpread(
           context.getImageData(0, 0, canvas.width, canvas.height).data,
           canvas.width,
