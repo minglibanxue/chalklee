@@ -89,7 +89,7 @@ questionGroup                   题组
 
 ## 表格
 
-`table.attrs.columnWidthsPt` 为每个逻辑列保存一个正数宽度，合并单元格按它覆盖的列计算；省略时按内容决定列宽。行的 `attrs.heightPt` 是目标最小高度，内容需要更多空间时不会被截掉。
+`table.attrs.columnWidthsPt` 为每个逻辑列保存一个正数宽度，合并单元格按它覆盖的列计算；省略时按内容决定列宽。`table.attrs.borderless: true` 隐藏打印、PDF 和 Word 中的单元格边框（编辑时保留浅色虚线引导），用于口算阵列、比较大小或并排看图题等无框排版格。行的 `attrs.heightPt` 是目标最小高度，内容需要更多空间时不会被截掉。
 
 开头连续的若干行可以设 `attrs.repeatAsHeader: true`。重复的表头只出现在分页后的显示中，不保存在文档树里。表头的跨行合并必须在这组行之内，编辑行时保持这组行连续。
 
@@ -120,7 +120,7 @@ PDF、DOC 和 DOCX 原稿的来源类型及定位器类型分别为 `pdf`、`doc
 
 ## 标准样式
 
-`appearance` 只保存文档改过的部分。`appearance.page`、`appearance.body`、`appearance.defaults` 中的每一项，以及 `questionStyles`、`optionStyles`、`answerStyles`、`analysisStyles` 中的每个命名样式，要么省略，要么整项属于文档自己：页边距、字体列表和一个命名样式各算一项。
+`appearance` 只保存文档改过的部分。`appearance.page`、`appearance.body`、`appearance.defaults` 中的每一项，以及 `questionStyles`、`optionStyles`、`answerStyles`、`analysisStyles` 中的每个命名样式，要么省略，要么整项属于文档自己：页边距、字体列表和一个命名样式各算一项。标准选项样式包含 `option.exam`（字母标号）、`option.checkbox`（选项后方框 `marker: "square-after"`，用于小学画“√”选择题）与 `option.plain`（无标号 `marker: "none"`）。
 
 省略的项取应用的标准样式，即 [appearance.ts](../packages/format/src/appearance.ts) 中的 `CHALKLEE_STANDARD_APPEARANCE`。因此标准样式改变时，从未改过这些项的文档随之变化；完全使用标准样式的文档保存为 `"appearance": {}`。读取时用 `chalkLeeResolvedAppearance` 得到完整样式，写入时用 `chalkLeeAppearanceChanges` 只保留差异。
 

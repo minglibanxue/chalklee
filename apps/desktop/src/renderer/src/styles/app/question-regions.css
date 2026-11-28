@@ -893,7 +893,8 @@
 }
 
 [data-chalklee-option][data-marker="circle"] > .chalklee-option-marker,
-[data-chalklee-option][data-marker="square"] > .chalklee-option-marker {
+[data-chalklee-option][data-marker="square"] > .chalklee-option-marker,
+[data-chalklee-option][data-marker="square-after"] > .chalklee-option-marker {
   width: 10pt;
   height: 10pt;
   box-sizing: border-box;
@@ -905,9 +906,11 @@
 }
 
 [data-chalklee-option][data-marker="circle"] > .chalklee-option-marker { border-radius: 50%; }
-[data-chalklee-option][data-marker="square"] > .chalklee-option-marker { border-radius: 1pt; }
+[data-chalklee-option][data-marker="square"] > .chalklee-option-marker,
+[data-chalklee-option][data-marker="square-after"] > .chalklee-option-marker { border-radius: 1pt; }
 [data-chalklee-option][data-marker="circle"] > .chalklee-option-marker::after,
-[data-chalklee-option][data-marker="square"] > .chalklee-option-marker::after { content: none; }
+[data-chalklee-option][data-marker="square"] > .chalklee-option-marker::after,
+[data-chalklee-option][data-marker="square-after"] > .chalklee-option-marker::after { content: none; }
 
 .chalklee-option-content {
   min-width: 0;
@@ -923,6 +926,23 @@
   color: var(--chalklee-placeholder-color);
   pointer-events: none;
   user-select: none;
+}
+
+/* A box after each choice (“5个□”): the choice first, its box beside it. */
+[data-chalklee-option][data-marker="square-after"] {
+  grid-template-columns: max-content max-content;
+  align-items: center;
+}
+
+[data-chalklee-option][data-marker="square-after"] > .chalklee-option-content,
+[data-chalklee-option][data-marker="square-after"] > .chalklee-option-empty-hint {
+  grid-column: 1;
+}
+
+[data-chalklee-option][data-marker="square-after"] > .chalklee-option-marker {
+  grid-column: 2;
+  grid-row: 1;
+  margin-top: 0;
 }
 
 :is(#chalklee-print-root, #chalklee-paginated-print-root) .chalklee-option-empty-hint {

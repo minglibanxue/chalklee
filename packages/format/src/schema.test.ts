@@ -34,4 +34,25 @@ it("keeps fragment and complete validation independent, including errors on nest
   expect(chalkLeeSchemaErrors(misplacedHeading)).toContain(diagnostic);
   expect(chalkLeeSchemaErrors(misplacedHeading, { fragment: true })).toContain(diagnostic);
   expect(chalkLeeSchemaErrors(incomplete, { fragment: true })).toEqual([]);
+
+  const borderlessTable = paper({
+    type: "table",
+    attrs: { id: "grid", borderless: true },
+    content: [{ type: "tableRow", attrs: { id: "r1" }, content: [{ type: "tableCell", attrs: { id: "c1" }, content: [paragraph] }] }]
+  });
+  expect(chalkLeeSchemaErrors(borderlessTable)).toEqual([]);
+
+  const checkboxChoice = paper({
+    ...question,
+    attrs: { ...question.attrs, kind: "choice" },
+    content: [
+      { ...stem, content: [paragraph] },
+      {
+        type: "optionGroup",
+        attrs: { id: "opts", layout: "auto", styleRef: "option.checkbox" },
+        content: [{ type: "option", attrs: { id: "opt1", label: "A" }, content: [{ type: "paragraph", attrs: { id: "op1" }, content: [{ type: "text", text: "5个" }] }] }]
+      }
+    ]
+  });
+  expect(chalkLeeSchemaErrors(checkboxChoice)).toEqual([]);
 });

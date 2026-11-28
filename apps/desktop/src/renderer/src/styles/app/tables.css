@@ -7,6 +7,15 @@
   transition: background-color 100ms ease, box-shadow 100ms ease;
 }
 
+/* Borderless layout grids keep a faint guide while editing and print with no lines. */
+[data-chalklee-table][data-borderless="true"] td {
+  border: 1px dashed var(--cm-theme-border-subtle, rgb(0 0 0 / .14));
+}
+
+:is(#chalklee-print-root, #chalklee-paginated-print-root) [data-chalklee-table][data-borderless="true"] td {
+  border: 0;
+}
+
 [data-chalklee-table] td:hover {
   background: var(--cm-theme-hover-bg);
 }

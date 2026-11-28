@@ -179,6 +179,8 @@ export type ChalkLeeTableNode = {
     id: ChalkLeeId;
     widthPt?: number;
     columnWidthsPt?: number[];
+    /** Omit cell borders on print and export; useful for aligned arithmetic grids and figure rows. */
+    borderless?: boolean;
   };
   content: ChalkLeeTableRowNode[];
 };
@@ -616,7 +618,7 @@ export type ChalkLeeQuestionFrame = {
 };
 
 export type ChalkLeeOptionStyle = {
-  marker: "label" | "circle" | "square" | "none";
+  marker: "label" | "circle" | "square" | "square-after" | "none";
   layout: ChalkLeeOptionLayout;
   columnGapPt?: number;
   rowGapPt?: number;

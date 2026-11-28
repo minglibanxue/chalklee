@@ -302,7 +302,8 @@
               "type": "array",
               "minItems": 1,
               "items": { "$ref": "#/$defs/positive" }
-            }
+            },
+            "borderless": { "type": "boolean" }
           }
         },
         "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tableRow" } }
@@ -826,7 +827,7 @@
       "additionalProperties": false,
       "required": ["marker", "layout"],
       "properties": {
-        "marker": { "enum": ["label", "circle", "square", "none"] },
+        "marker": { "enum": ["label", "circle", "square", "square-after", "none"] },
         "layout": { "$ref": "#/$defs/optionLayout" },
         "columnGapPt": { "$ref": "#/$defs/nonNegative" },
         "rowGapPt": { "$ref": "#/$defs/nonNegative" },

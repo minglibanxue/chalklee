@@ -25,7 +25,11 @@ export const CHALKLEE_STANDARD_APPEARANCE: Readonly<ChalkLeeAppearance> = deepFr
     analysisStyleRef: "analysis.standard"
   },
   questionStyles: { "question.exam": { gapPt: 0, breakInside: "auto" } },
-  optionStyles: { "option.exam": { marker: "label", layout: "auto", columnGapPt: 16, rowGapPt: 0, labelGapPt: 4 } },
+  optionStyles: {
+    "option.exam": { marker: "label", layout: "auto", columnGapPt: 16, rowGapPt: 0, labelGapPt: 4 },
+    "option.checkbox": { marker: "square-after", layout: "auto", columnGapPt: 16, rowGapPt: 0, labelGapPt: 6 },
+    "option.plain": { marker: "none", layout: "auto", columnGapPt: 16, rowGapPt: 0, labelGapPt: 4 }
+  },
   answerStyles: { "answer.standard": { label: "答案", text: { color: "#1F5F98" } } },
   analysisStyles: { "analysis.standard": { label: "解析", text: { color: "#3C4653" } } }
 });

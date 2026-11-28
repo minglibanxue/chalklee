@@ -174,7 +174,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const weights = saved ?? (content.length === columns ? content : Array.from({ length: columns }, () => 1));
     const tableWidth = Math.min(node.attrs.widthPt ?? width, width), total = weights.reduce((sum, value) => sum + value, 0);
     const widths = weights.map(value => tableWidth * value / total);
-    const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} w:val="single" w:sz="4" w:color="000000"/>`).join("");
+    const borderRule = node.attrs.borderless === true ? 'w:val="nil"' : 'w:val="single" w:sz="4" w:color="000000"';
+    const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} ${borderRule}/>`).join("");
     const spans = new Map<number, { remaining: number; colspan: number }>();
     const rows: string[] = [];
     for (const row of node.content) {
@@ -276,7 +277,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const cells: string[] = [];
           for (let i = 0; i < count; i++) {
             const option = part.content[start + i];
-            const text = option ? await blocks(option.content, style?.marker === "none" ? "" : `${option.attrs.label}. `, width / count) : "<w:p/>";
+            const marker = style?.marker ?? "label";
+            const prefix = marker === "none" || marker === "square-after" ? "" : marker === "square" ? "□ " : marker === "circle" ? "○ " : `${option?.attrs.label ?? ""}. `;
+            let text = option ? await blocks(option.content, prefix, width / count) : "<w:p/>";
+            if (option && marker === "square-after") {
+              const closing = text.lastIndexOf("</w:p>");
+              text = closing >= 0 ? `${text.slice(0, closing)}${run(" □")}${text.slice(closing)}` : `${text}${paragraph(run("□"))}`;
+            }
             cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(width / count)}" w:type="dxa"/></w:tcPr>${text || "<w:p/>"}</w:tc>`);
           }
           rows.push(`<w:tr>${cells.join("")}</w:tr>`);

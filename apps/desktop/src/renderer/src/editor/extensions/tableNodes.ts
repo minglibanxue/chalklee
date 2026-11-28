@@ -18,6 +18,10 @@ export const ChalkLeeTableNode = Node.create({
     columnWidthsPt: {
       default: null,
       parseHTML: (element: HTMLElement) => parseTableColumnWidths(element.getAttribute("data-column-widths-pt"))
+    },
+    borderless: {
+      default: null,
+      parseHTML: (element: HTMLElement) => element.getAttribute("data-borderless") === "true" ? true : null
     }
   }),
   parseHTML: () => [{ tag: "table[data-chalklee-table]" }],
@@ -28,6 +32,7 @@ export const ChalkLeeTableNode = Node.create({
       "data-chalklee-table": "",
       "data-node-id": node.attrs.id,
       ...(savedWidths ? { "data-column-widths-pt": savedWidths.join(",") } : {}),
+      ...(node.attrs.borderless === true ? { "data-borderless": "true" } : {}),
       style: tableStyle(node.attrs)
     }, ...(widths ? [["colgroup", {}, ...tableColumnPercentages(widths).map((width) => ["col", { style: `width:${width}%` }])]] : []), ["tbody", 0]];
   },

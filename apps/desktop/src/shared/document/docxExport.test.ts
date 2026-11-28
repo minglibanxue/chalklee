@@ -323,4 +323,41 @@ describe("editable Word export", () => {
     expect(body).not.toContain("Songti SC");
     expect(body).not.toContain("Liberation Sans");
   });
+
+  it("exports borderless layout tables without grid rules and checkbox options with trailing squares", async () => {
+    const document = createEmptyChalkLeeDocument("小学一年级数学");
+    const row = (id: string, cells: string[]) => ({
+      type: "tableRow" as const,
+      attrs: { id },
+      content: cells.map((value, index) => ({ type: "tableCell" as const, attrs: { id: `${id}-${index}` }, content: [paragraph(`${id}-${index}-p`, value)] }))
+    });
+    document.content.content.push(
+      { type: "table", attrs: { id: "calc-grid", borderless: true }, content: [row("r1", ["10-4=", "2+5=", "6-1="])] },
+      {
+        type: "question",
+        attrs: { id: "q-check", kind: "choice", number: { mode: "fixed", label: "1" } },
+        content: [
+          { type: "questionStem", attrs: { id: "q-check-stem" }, content: [paragraph("q-check-p", "估一估，大盒最多能装多少个球？")] },
+          {
+            type: "optionGroup",
+            attrs: { id: "q-check-opts", layout: "auto", styleRef: "option.checkbox" },
+            content: ["5个", "7个", "10个"].map((labelText, index) => ({
+              type: "option" as const,
+              attrs: { id: `opt-${index}`, label: String.fromCharCode(65 + index) },
+              content: [paragraph(`opt-${index}-p`, labelText)]
+            }))
+          }
+        ]
+      }
+    );
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toContain('<w:top w:val="nil"/>');
+    const plain = text(await parseDocx(bytes));
+    expect(plain).toContain("5个 □");
+    expect(plain).toContain("7个 □");
+    expect(plain).toContain("10个 □");
+    expect(plain).not.toContain("A. 5个");
+  });
 });

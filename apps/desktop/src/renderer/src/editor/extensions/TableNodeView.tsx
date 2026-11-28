@@ -552,6 +552,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
                   <TableToolsMenuItem icon={<Rows3 size={14} />} label="恢复所选行自动高度" disabled={!canResetSelectedRowHeight || position === false} onClick={runMenuAction(() => {
                     if (position !== false) resetTableRowHeights(editor, position, selectedRowTop, selectedRowBottom);
                   })} />
+                  <TableToolsMenuItem icon={<Grip size={14} />} label={node.attrs.borderless === true ? "显示边框" : "隐藏边框"} onClick={runMenuAction(() => updateAttributes({ borderless: node.attrs.borderless === true ? null : true }))} />
                   <div className="chalklee-table-tools-menu-separator" role="separator" />
                   <TableToolsMenuItem icon={<Trash2 size={14} />} label="删除整张表格" danger onClick={(event) => {
                     event.preventDefault();
@@ -571,7 +572,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
         className={`chalklee-table-grid${resizingBoundary == null ? "" : " resizing-columns"}${resizingRow == null ? "" : " resizing-rows"}`}
         style={node.attrs.widthPt == null ? undefined : { width: `${node.attrs.widthPt}pt`, maxWidth: "100%" }}
       >
-        <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" />
+        <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" data-borderless={node.attrs.borderless === true ? "true" : undefined} />
         <button
           type="button"
           className={`chalklee-table-select-all${cellSelection?.rowSelection && cellSelection.columnSelection ? " active" : ""}`}
