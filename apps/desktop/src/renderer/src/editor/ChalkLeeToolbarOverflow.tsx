@@ -10,7 +10,7 @@ import {
   type ChalkLeeToolbarOverflowItem
 } from "./toolbar";
 
-export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>, rowRef: RefObject<HTMLDivElement>, reveal: (open: boolean) => void) {
+export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>, rowRef: RefObject<HTMLDivElement>, reveal: (open: boolean) => void, layoutKey?: unknown) {
   const [hidden, setHidden] = useState<ChalkLeeToolbarOverflowItem[]>([]);
   const [level, setLevel] = useState<ChalkLeeToolbarCollapseLevel>(3);
   useLayoutEffect(() => {
@@ -43,7 +43,9 @@ export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>
         const spacer = row.querySelector(".chalklee-toolbar-spacer");
         const metrics = {
           availableWidth: row.getBoundingClientRect().width,
-          pinnedWidth: readBox(row.querySelector(".chalklee-toolbar-file-group")) + readBox(row.querySelector(".chalklee-toolbar-history-group")),
+          pinnedWidth: readBox(row.querySelector(".chalklee-toolbar-file-group"))
+            + readBox(row.querySelector(".chalklee-toolbar-history-group"))
+            + readBox(row.querySelector(".chalklee-toolbar-source-group")),
           overflowButtonWidth: readBox(row.querySelector(".chalklee-toolbar-overflow-menu")),
           paddingWidth: (parseFloat(rowStyle.paddingLeft) || 0) + (parseFloat(rowStyle.paddingRight) || 0)
             + (spacer ? parseFloat(getComputedStyle(spacer).minWidth) || 0 : 0),
@@ -65,13 +67,13 @@ export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>
     update();
     const observer = new ResizeObserver(update);
     observer.observe(row);
-    toolbar.querySelectorAll("[data-toolbar-item], .chalklee-toolbar-file-group, .chalklee-toolbar-history-group").forEach(element => observer.observe(element));
+    toolbar.querySelectorAll("[data-toolbar-item], .chalklee-toolbar-file-group, .chalklee-toolbar-history-group, .chalklee-toolbar-source-group").forEach(element => observer.observe(element));
     document.fonts.addEventListener("loadingdone", update);
     return () => {
       observer.disconnect();
       document.fonts.removeEventListener("loadingdone", update);
     };
-  }, [toolbarRef, rowRef, reveal]);
+  }, [toolbarRef, rowRef, reveal, layoutKey]);
   return { hidden, level };
 }
 

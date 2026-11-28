@@ -539,3 +539,37 @@
   position: relative;
   flex: 0 0 auto;
 }
+
+/* Side-by-side original comparison toggle at the right end of converted papers' toolbar. */
+.chalklee-toolbar-source-group {
+  flex: 0 0 auto;
+}
+
+.chalklee-editor-toolbar[data-overflow-hidden=""] .chalklee-toolbar-source-group > .chalklee-toolbar-separator {
+  display: none;
+}
+
+.chalklee-editor-toolbar .chalklee-toolbar-source-trigger {
+  height: var(--chalklee-toolbar-h);
+  padding: 0 8px;
+  gap: 5px;
+  font-size: var(--cm-font-size-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chalklee-editor-toolbar .chalklee-toolbar-source-trigger:not(.active) {
+  color: var(--cm-ui-text);
+}
+
+@container (max-width: 720px) {
+  .chalklee-editor-toolbar .chalklee-toolbar-source-trigger {
+    width: var(--chalklee-toolbar-h);
+    min-width: var(--chalklee-toolbar-h);
+    padding: 0;
+  }
+
+  .chalklee-editor-toolbar .chalklee-toolbar-source-trigger > span {
+    display: none;
+  }
+}

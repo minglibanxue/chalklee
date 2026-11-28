@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, FolderRoot, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, FolderRoot, Palette, PanelLeft, PanelRight, Scissors, Search, Settings, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing } from "@chalklee/format";
@@ -45,6 +45,7 @@ import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from 
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
+import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
 import { BatchConversionDialog, conversionTargets, importedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
@@ -273,6 +274,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // The original open beside its document while the teacher checks places against it.
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
+  const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
   const besideRequestRef = useRef(0);
   const besideShownRequestRef = useRef(0);
   const documentFrameRef = useRef<HTMLElement>(null);
@@ -1230,6 +1232,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     const tab: OpenTab = { ...createTab(file), loading: true };
+    setSourceCaptureActive(false);
     setSourceBeside({ ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) }, restoreRight: sourceBeside?.restoreRight ?? inspectorVisible });
     setBesideRuntime(null);
     if (inspectorVisible) hideRightPane();
@@ -1247,8 +1250,31 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
+  const activeSourceOriginal = useMemo(() => {
+    if (documentOnly || !activeTab || activeTab.file.extension !== "chalklee" || activeTab.loading || activeTab.stale || activeTab.missing) return null;
+    const kept = importHistory?.history?.source;
+    if (!kept || !isOriginalKind(kept.extension)) return null;
+    return workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
+  }, [activeTab, documentOnly, importHistory, workspaceIndex]);
+
+  const activeSourceCompare = useMemo(() => {
+    if (!activeSourceOriginal || !activeTab) return undefined;
+    return {
+      shown: besideShown,
+      onToggle: () => {
+        if (besideShown) {
+          closeSourceBeside();
+          return;
+        }
+        const place = viewerController?.sourcePlace?.() ?? {};
+        openSourceBeside(activeTab, activeSourceOriginal, place);
+      }
+    };
+  }, [activeSourceOriginal, activeTab, besideShown, viewerController]);
+
   function closeSourceBeside(restoreRight = true) {
     if (restoreRight && sourceBeside?.restoreRight) showRightPane();
+    setSourceCaptureActive(false);
     setSourceBeside(null);
     setBesideRuntime(null);
   }
@@ -2673,6 +2699,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         tab={tab}
                         active={tab.file.fileId === activeTabId}
                         showToolbar={!documentOnly}
+                        sourceCompare={tab === activeTab ? activeSourceCompare : undefined}
                         markdownConversion={tab === activeTab ? activeMarkdownConversion : undefined}
                         onMarkdownPaper={handleMarkdownPaper}
                         banner={tab === activeTab && (tab.stale || proofreadTask || unfinishedTask)
@@ -2718,6 +2745,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               <DocumentFileIcon kind={sourceBeside.tab.file.extension} />
               <strong title={sourceBeside.tab.file.name}>{sourceBeside.tab.file.name}</strong>
               <span className="sidebar-pane-actions">
+                {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
+                  <button
+                    type="button"
+                    className="source-beside-capture-trigger"
+                    aria-pressed={sourceCaptureActive}
+                    disabled={sourceBeside.tab.loading || Boolean(sourceBeside.tab.error) || (besideRuntime?.state.pageCount ?? 0) === 0}
+                    title="从原稿框选截图，替换选中图片或插入到光标处"
+                    onClick={() => setSourceCaptureActive(active => !active)}
+                  >
+                    <Scissors size={14} aria-hidden="true" />
+                    <span>截图</span>
+                  </button>
+                ) : null}
                 <button type="button" title="关闭原稿" aria-label="关闭原稿" onClick={() => closeSourceBeside()}><X size={15} aria-hidden="true" /></button>
               </span>
             </header>
@@ -2731,6 +2771,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 </div>
               </section>
               <DocumentViewControls file={sourceBeside.tab.file} state={besideRuntime?.state ?? DEFAULT_PREVIEW_STATE} controller={besideRuntime?.controller ?? null} />
+              {sourceCaptureActive ? (
+                <SourceCaptureOverlay
+                  sourceController={besideRuntime?.controller ?? null}
+                  documentController={viewerController}
+                  onClose={() => setSourceCaptureActive(false)}
+                  onNotice={(message, alert) => notify(message, alert)}
+                />
+              ) : null}
             </section>
           </section>
         ) : null}

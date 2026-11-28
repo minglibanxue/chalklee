@@ -48,11 +48,12 @@ export function prepareDocumentViewer(kind: DocumentKind) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, banner, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
   banner?: ReactNode;
+  sourceCompare?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
   /** Whether the Markdown open here reads like a paper for students. */
   onMarkdownPaper?(filePath: string, paper: boolean): void;
@@ -177,6 +178,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             active={active}
             showToolbar={showToolbar}
             banner={banner}
+            sourceCompare={sourceCompare}
             onController={handleController}
             onState={handlePreviewState}
             onOutline={handleOutline}

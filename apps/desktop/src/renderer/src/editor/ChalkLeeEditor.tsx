@@ -9,12 +9,12 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
-import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, ZoomPoint } from "../viewers/types";
+import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
@@ -107,6 +107,7 @@ interface ChalkLeeEditorProps {
   initialDormantView?: DormantPaperView;
   agentConnection?: PaperAgentConnection;
   banner?: ReactNode;
+  sourceCompare?: { shown: boolean; onToggle(): void };
   onController(controller: PreviewController | null): void;
   onState(state: Partial<PreviewState>): void;
   onOutline(items: OutlineItem[]): void;
@@ -147,6 +148,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   initialDormantView,
   agentConnection,
   banner,
+  sourceCompare,
   onController,
   onState,
   onOutline,
@@ -288,7 +290,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [lastAlignmentAction, setLastAlignmentAction] = useState<"left" | "center" | "right" | "justify">("center");
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const [overflowHost, setOverflowHost] = useState<HTMLDivElement | null>(null);
-  const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen);
+  const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen, Boolean(sourceCompare));
   useChalkLeeToolbarPopovers(toolbarRef);
   const overflowFocusRef = useRef<"first" | "last" | null>(null);
   const overflowPanelId = useId();
@@ -2100,11 +2102,87 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { zoom: zoomRef.current, zoomMode, scrollTop: lastViewportScroll.current.top, scrollLeft: lastViewportScroll.current.left,
       showAnswers, showAnalysis, selection: editor.state.selection.toJSON(), caretPlaced, editorFocused: editorFocusedRef.current };
   };
+  const imageCaptureTarget = useCallback((): ImageCaptureTarget => {
+    if (!editor || editor.isDestroyed) return { mode: "copy", label: "复制" };
+    const { selection } = editor.state;
+    if (selection instanceof NodeSelection && (selection.node.type.name === "image" || selection.node.type.name === "imageInline")) {
+      return { mode: "replace", label: "替换所选图片" };
+    }
+    if (editorFocusedRef.current && !(selection instanceof NodeSelection) && editorBlockInsertionDestination(editor).scope !== "unsupported") {
+      return { mode: "insert", label: "插入到光标处" };
+    }
+    return { mode: "copy", label: "复制" };
+  }, [editor]);
+
+  const applyCapturedImage = useCallback((image: SourceCapturedImage, mode: "replace" | "insert"): boolean => {
+    if (!editor || editor.isDestroyed) return false;
+    const { selection } = editor.state;
+    if (mode === "replace") {
+      if (!(selection instanceof NodeSelection) || (selection.node.type.name !== "image" && selection.node.type.name !== "imageInline")) return false;
+      const nodeId = String(selection.node.attrs.id ?? "");
+      if (!nodeId) return false;
+      replaceImageData(nodeId, { fileName: image.fileName, mediaType: image.mediaType, data: image.data });
+      editor.view.focus();
+      return true;
+    }
+    const inOption = Array.from({ length: selection.$from.depth + 1 }, (_, depth) => selection.$from.node(depth).type.name).includes("option");
+    const maxWidthPt = inOption ? 100 : 300;
+    const widthPt = Math.round(Math.min(maxWidthPt, Math.max(24, image.widthPt || maxWidthPt)) * 10) / 10;
+    return insertImageData({ fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt }, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
+  }, [editor, insertImageData, replaceImageData]);
+
+  const sourcePlace = useCallback((): { page?: number; sourceText?: string } | null => {
+    if (!editor || editor.isDestroyed) return null;
+    const { selection } = editor.state;
+    const candidateIds: string[] = [];
+    let questionNode: ProseMirrorNode | null = null;
+    let paragraphText = "";
+    if (selection instanceof NodeSelection) {
+      const id = selection.node.attrs?.id;
+      if (typeof id === "string" && id) candidateIds.push(id);
+      if (selection.node.type.name === "question" || selection.node.type.name === "questionGroup") questionNode = selection.node;
+    }
+    for (let depth = selection.$from.depth; depth >= 1; depth--) {
+      const node = selection.$from.node(depth);
+      const id = node.attrs?.id;
+      if (typeof id === "string" && id && !candidateIds.includes(id)) candidateIds.push(id);
+      if (!questionNode && (node.type.name === "question" || node.type.name === "questionGroup")) questionNode = node;
+      if (!paragraphText && node.type.name === "paragraph") paragraphText = node.textContent;
+    }
+    const anchors = archiveRef.current.document.provenance?.anchors ?? [];
+    let page: number | undefined;
+    for (const id of candidateIds) {
+      const match = anchors.find(anchor => anchor.nodeId === id && anchor.locator?.kind === "pdf" && typeof anchor.locator.page === "number");
+      if (match?.locator.page) { page = match.locator.page; break; }
+    }
+    let rawSnippet = "";
+    if (questionNode) {
+      questionNode.descendants(child => {
+        if (rawSnippet) return false;
+        if (child.type.name === "questionStem" || child.type.name === "questionMaterial") {
+          const text = child.textContent.replace(/\s+/g, " ").trim();
+          if (text.length >= 6) rawSnippet = text;
+          return false;
+        }
+        return true;
+      });
+    }
+    if (!rawSnippet && paragraphText) {
+      const text = paragraphText.replace(/\s+/g, " ").trim();
+      if (text.length >= 6) rawSnippet = text;
+    }
+    const sourceText = rawSnippet ? rawSnippet.slice(0, 32).trim() : undefined;
+    return page !== undefined || sourceText ? { page, sourceText } : null;
+  }, [editor]);
+
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
     present,
     waitForPrintLayout,
+    imageCaptureTarget,
+    applyCapturedImage,
+    sourcePlace,
     layoutReport: () => editor && paperRef.current ? chalkLeeLayoutReport(paperRef.current, pageAppearanceRef.current, chalkLeeLayoutLabels(editor.state.doc)) : null,
     describeSelection: () => {
       if (!editor || editor.isDestroyed) return null;
@@ -2226,7 +2304,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [applyZoom, editor, fitPageToWidth, insertQuestions, present, waitForPrintLayout]);
+  }), [applyCapturedImage, applyZoom, editor, fitPageToWidth, imageCaptureTarget, insertQuestions, present, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.
@@ -2792,6 +2870,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }}
           ><Ellipsis size={16} /></button>
         </div>
+        {sourceCompare ? (
+          <div className="chalklee-toolbar-group chalklee-toolbar-source-group">
+            <i className="chalklee-toolbar-separator" aria-hidden="true" />
+            <button
+              type="button"
+              className={`chalklee-toolbar-source-trigger${sourceCompare.shown ? " active" : ""}`}
+              aria-pressed={sourceCompare.shown}
+              title={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
+              onMouseDown={event => event.preventDefault()}
+              onClick={sourceCompare.onToggle}
+            >
+              <Columns2 size={15} aria-hidden="true" />
+              <span>对比原稿</span>
+            </button>
+          </div>
+        ) : null}
         </div>
         <div id={overflowPanelId} className="chalklee-toolbar-overflow-panel" role="group" aria-label="更多编辑工具"
           hidden={!overflowMenuOpen || toolbarOverflowHidden.length === 0}

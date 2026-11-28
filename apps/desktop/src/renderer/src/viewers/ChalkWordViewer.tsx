@@ -1,6 +1,7 @@
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import type { PreviewController, PreviewState, ViewerCallbacks, ZoomPoint } from "./types";
+import type { PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, ZoomPoint } from "./types";
+import { intersectWithPage } from "../conversion/sourceCapture";
 import { layoutWord, loadWord, visibleWordPages, wordAnchorAt, wordAnchorPoint, wordPageGeometry, type ChalkWordLayout, type ChalkWordPage, type WordPageBox, type WordPageRange } from "@chalklee/word";
 import { DOCUMENT_PAGE_GAP_PX } from "./pageAppearance";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
@@ -139,9 +140,41 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
       wheel.delta += normalizeWheelDelta(event, viewport.clientHeight); wheel.time = now;
       mode = "manual"; commit(wheelZoomPercent(wheel.base, wheel.delta)); restore(wheel.anchor); schedule();
     };
+    const captureRect = async (rect: SourceCaptureRect): Promise<SourceCapturedImage | null> => {
+      if (!window.chalkLee?.captureWindowRect) return null;
+      const pageNodes = Array.from(root.querySelectorAll<HTMLElement>(".chalk-word-page[data-page-number]"));
+      const byPage = new Map<number, HTMLElement>();
+      const candidates = pageNodes.map(el => {
+        const pageNumber = Number(el.dataset.pageNumber);
+        byPage.set(pageNumber, el);
+        const box = el.getBoundingClientRect();
+        return { pageNumber, rect: { left: box.left, top: box.top, width: box.width, height: box.height } };
+      }).filter(item => Number.isFinite(item.pageNumber) && item.pageNumber >= 1);
+      const viewportBox = viewport.getBoundingClientRect();
+      const hit = intersectWithPage(rect, candidates, { left: viewportBox.left, top: viewportBox.top, width: viewportBox.width, height: viewportBox.height });
+      if (!hit) return null;
+      const pageElement = byPage.get(hit.pageNumber);
+      const pageBox = pageElement?.getBoundingClientRect();
+      const pageScale = pageElement && pageBox && pageElement.offsetWidth > 0 ? pageBox.width / pageElement.offsetWidth : zoom / 100;
+      const widthPt = Math.round((hit.clipped.width / Math.max(0.1, pageScale)) * 0.75 * 10) / 10;
+      const raw = await window.chalkLee.captureWindowRect({
+        x: hit.clipped.left,
+        y: hit.clipped.top,
+        width: hit.clipped.width,
+        height: hit.clipped.height
+      });
+      return {
+        data: new Uint8Array(raw),
+        mediaType: "image/png",
+        widthPt,
+        fileName: `原稿第${hit.pageNumber}页截图.png`,
+        clippedRect: hit.clipped
+      };
+    };
     const controller: PreviewController = { zoomIn: point => setZoom(zoom + 5, point), zoomOut: point => setZoom(zoom - 5, point), setZoom,
       beginZoomGesture: point => { gesture = capture(point); }, endZoomGesture: () => { gesture = null; }, fitWidth: fit, goToPage, goToText,
-      goToOutline: target => { if (typeof target === "object" && target !== null && "page" in target) goToPage(Number(target.page)); } };
+      goToOutline: target => { if (typeof target === "object" && target !== null && "page" in target) goToPage(Number(target.page)); },
+      scrollElement: () => viewport, captureRect, captureNeedsCleanViewport: true };
     refreshLayout.current = () => {
       if (!latest.current.layout || !latest.current.geometry) return;
       const anchor = capture(); layout = latest.current.layout; geometry = latest.current.geometry;

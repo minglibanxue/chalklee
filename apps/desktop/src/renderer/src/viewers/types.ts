@@ -100,6 +100,28 @@ export interface QuestionInsertionResult {
 /** Default: after the caret's block when the editor has been focused, otherwise at the end. */
 export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true };
 
+export interface SourceCaptureRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface SourceCapturedImage {
+  data: Uint8Array;
+  mediaType: "image/png";
+  /** Real physical width on the original paper in typographic points. */
+  widthPt: number;
+  fileName: string;
+  /** The actual screen rectangle that was captured (after clipping to the matched page). */
+  clippedRect: SourceCaptureRect;
+}
+
+export type ImageCaptureTarget =
+  | { mode: "replace"; label: string }
+  | { mode: "insert"; label: string }
+  | { mode: "copy"; label: string };
+
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
   zoomOut(anchor?: ZoomPoint): void;
@@ -113,8 +135,18 @@ export interface PreviewController {
   /** Word originals only: go to these printed words and mark them; false when they are not in the document. */
   goToText?(text: string): boolean;
   goToOutline(target: unknown): void;
-  /** ChalkLee editors only: the paper's scroll area, whose right edge carries the outline rail. */
+  /** The viewer's scroll area (ChalkLee outline rail and source capture wheel forwarding). */
   scrollElement?(): HTMLElement | null;
+  /** PDF and Word originals: capture a viewport rectangle from the rendered source page as PNG. */
+  captureRect?(rect: SourceCaptureRect): Promise<SourceCapturedImage | null>;
+  /** True when `captureRect` snapshots the window pixels and needs selection overlays hidden first. */
+  captureNeedsCleanViewport?: boolean;
+  /** ChalkLee editors only: where a screenshot captured from the side-by-side original will land. */
+  imageCaptureTarget?(): ImageCaptureTarget;
+  /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
+  applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
+  /** ChalkLee editors only: original page or printed passage for the current selection. */
+  sourcePlace?(): { page?: number; sourceText?: string } | null;
   /** A pristine paper can recreate its view from the unchanged archive. */
   captureDormantView?(): DormantPaperView | null;
   /** ChalkLee editors only: select a question, mark the search terms in it and bring the first match into view. */

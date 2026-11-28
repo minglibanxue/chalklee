@@ -154,6 +154,8 @@ const api: ChalkLeeDesktopApi = {
   saveWhiteboardBlob: (bytes, mimeType) => ipcRenderer.invoke("whiteboard:save-blob", bytes, mimeType),
   readWhiteboardBlob: (blobId) => ipcRenderer.invoke("whiteboard:read-blob", blobId),
   copyWhiteboardPng: (png) => ipcRenderer.invoke("whiteboard:copy-png", png),
+  captureWindowRect: (rect) => ipcRenderer.invoke("window:capture-rect", rect),
+  copyImagePng: (png) => ipcRenderer.invoke("clipboard:write-png", png),
   onWorkspaceChange: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, change: WorkspaceChange) => listener(change);
     ipcRenderer.on("workspace:changed", handler);

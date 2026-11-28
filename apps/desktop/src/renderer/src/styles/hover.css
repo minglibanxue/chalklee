@@ -103,6 +103,7 @@
     .chalklee-line-insert-trigger[aria-expanded="true"],
     .app-global-zoom-controls button[aria-pressed="true"],
     .chalklee-question-grip[aria-expanded="true"],
+    .source-beside-capture-trigger[aria-pressed="true"],
     .chalklee-image-tools button.active,
     .chalklee-table-select-all.active,
     .chalklee-table-tools button.active,
@@ -182,7 +183,7 @@
   :root[data-appearance] .chalklee-toolbar-combo { border-radius: var(--chalklee-toolbar-radius); }
 
   /* Solid fills step from Radix 9 to 10 on hover. */
-  :root[data-appearance] body :is(.start-page-primary, .assistant-similar-submit, .assistant-similar-action.primary):hover:not(:disabled) {
+  :root[data-appearance] body :is(.start-page-primary, .assistant-similar-submit, .assistant-similar-action.primary, .source-capture-bar button.primary):hover:not(:disabled) {
     color: var(--cm-theme-on-accent);
     background: var(--cm-theme-step-10);
   }

@@ -1094,6 +1094,20 @@ function registerIpc(): void {
     if (!bytes || bytes.byteLength < 8) throw new Error("板书图片内容无效。");
     await clipboard.write([new ElectronClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
   });
+  handleDesktop("clipboard:write-png", async (_event, rawPng: ArrayBuffer) => {
+    const bytes = rawPng instanceof ArrayBuffer ? new Uint8Array(rawPng) : null;
+    if (!bytes || bytes.byteLength < 8) throw new Error("图片内容无效。");
+    await clipboard.write([new ElectronClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
+  });
+  handleDesktop("window:capture-rect", async (event, rawRect: { x: number; y: number; width: number; height: number }) => {
+    const x = Math.max(0, Math.round(Number(rawRect?.x) || 0));
+    const y = Math.max(0, Math.round(Number(rawRect?.y) || 0));
+    const width = Math.max(1, Math.round(Number(rawRect?.width) || 0));
+    const height = Math.max(1, Math.round(Number(rawRect?.height) || 0));
+    const image = await event.sender.capturePage({ x, y, width, height });
+    const png = image.toPNG();
+    return png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength);
+  });
   handleDesktop("question-bank:collect", (_event, rawNode: unknown) => queueLibraryEdit(async () => {
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");

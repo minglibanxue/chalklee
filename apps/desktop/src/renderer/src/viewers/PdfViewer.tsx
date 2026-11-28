@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EventBus, PDFLinkService, PDFViewer as PdfJsViewer, RenderingStates, ScrollMode, SpreadMode, type PDFPageView } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
-import type { OutlineItem, PreviewController, PreviewState, ViewerCallbacks, ZoomPoint } from "./types";
+import type { OutlineItem, PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, ZoomPoint } from "./types";
+import { intersectWithPage } from "../conversion/sourceCapture";
 import { nearestZoomPage, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "./zoomAnchor";
 import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
@@ -260,6 +261,51 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       }
     });
 
+    let loadedDocument: PDFDocumentProxy | null = null;
+    const captureRect = async (rect: SourceCaptureRect): Promise<SourceCapturedImage | null> => {
+      if (disposed || !loadedDocument) return null;
+      const pageNodes = Array.from(viewerElement.querySelectorAll<HTMLElement>(".page[data-page-number]"));
+      const candidates = pageNodes.map(el => {
+        const box = el.getBoundingClientRect();
+        return { pageNumber: Number(el.dataset.pageNumber), rect: { left: box.left, top: box.top, width: box.width, height: box.height } };
+      }).filter(item => Number.isFinite(item.pageNumber) && item.pageNumber >= 1);
+      const viewportBox = container.getBoundingClientRect();
+      const hit = intersectWithPage(rect, candidates, { left: viewportBox.left, top: viewportBox.top, width: viewportBox.width, height: viewportBox.height });
+      if (!hit) return null;
+      const pdfPage = await loadedDocument.getPage(hit.pageNumber);
+      if (disposed) return null;
+      const baseViewport = pdfPage.getViewport({ scale: 1 });
+      const targetWidthPt = hit.fraction.width * baseViewport.width;
+      const targetHeightPt = hit.fraction.height * baseViewport.height;
+      // Render at 300 DPI regardless of the split-pane preview zoom, capped to keep memory bounded.
+      const scale = Math.min(300 / 72, 3200 / Math.max(targetWidthPt, targetHeightPt, 1));
+      const fullViewport = pdfPage.getViewport({ scale });
+      const sx = Math.floor(hit.fraction.x * fullViewport.width);
+      const sy = Math.floor(hit.fraction.y * fullViewport.height);
+      const outW = Math.max(1, Math.min(Math.ceil(fullViewport.width) - sx, Math.round(hit.fraction.width * fullViewport.width)));
+      const outH = Math.max(1, Math.min(Math.ceil(fullViewport.height) - sy, Math.round(hit.fraction.height * fullViewport.height)));
+      const cropViewport = pdfPage.getViewport({ scale, offsetX: -sx, offsetY: -sy });
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, outW, outH);
+      await pdfPage.render({ canvasContext: ctx, canvas, viewport: cropViewport, background: "#ffffff" }).promise;
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+      canvas.width = 1;
+      canvas.height = 1;
+      if (!blob) return null;
+      return {
+        data: new Uint8Array(await blob.arrayBuffer()),
+        mediaType: "image/png",
+        widthPt: Math.round(targetWidthPt * 10) / 10,
+        fileName: `原稿第${hit.pageNumber}页截图.png`,
+        clippedRect: hit.clipped
+      };
+    };
+
     const controller: PreviewController = {
       zoomIn: (point) => nudgeZoom(5, point),
       zoomOut: (point) => nudgeZoom(-5, point),
@@ -280,7 +326,10 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       goToOutline: (target) => {
         finishWheelZoom();
         if (target) void linkService.goToDestination(target as string | unknown[]);
-      }
+      },
+      scrollElement: () => container,
+      captureRect,
+      captureNeedsCleanViewport: false
     };
 
     const handlePagesInit = () => {
@@ -310,6 +359,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     void loadingTask.promise
       .then(async (pdfDocument) => {
         if (disposed) return;
+        loadedDocument = pdfDocument;
         const firstTextLayer = pdfDocument.isPureXfa ? null : new Promise<void>(resolve => {
           firstTextLayerReady = resolve;
           eventBus.on("textlayerrendered", resolve, { once: true });
@@ -342,6 +392,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     return () => {
       retainedScrollRef.current = { top: container.scrollTop, left: container.scrollLeft };
       disposed = true;
+      loadedDocument = null;
       releaseOffscreenCanvases.current = null;
       onController(null);
       eventBus.off("pagesinit", handlePagesInit);

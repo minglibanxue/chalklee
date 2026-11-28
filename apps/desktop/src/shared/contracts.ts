@@ -358,6 +358,10 @@ export interface ChalkLeeDesktopApi {
   readWhiteboardBlob?(blobId: string): Promise<WhiteboardBlobData | null>;
   /** Copies a rendered whiteboard PNG image directly to the system clipboard. */
   copyWhiteboardPng?(png: ArrayBuffer): Promise<void>;
+  /** Captures a region of the current window (CSS pixels relative to viewport) as PNG bytes. */
+  captureWindowRect?(rect: { x: number; y: number; width: number; height: number }): Promise<ArrayBuffer>;
+  /** Copies PNG bytes directly to the system clipboard. */
+  copyImagePng?(png: ArrayBuffer): Promise<void>;
   onWorkspaceChange(listener: (change: WorkspaceChange) => void): () => void;
   searchQuestionBank(request: QuestionBankSearchRequest): Promise<QuestionBankSearchResponse>;
   /** Revalidate a result for the same request. Null means the index and its tag groups are unchanged. */
