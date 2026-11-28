@@ -69,5 +69,29 @@ export async function extractPdfFigures(page: PDFPageProxy, pageNumber: number, 
       } catch { /* The page image remains available when a PDF image cannot be decoded separately. */ }
     }
   }
+  // Scanned PDFs often store a full page as several horizontal/tiled bitmap strips whose individual areas stay
+  // below 65% of the page. When extracted bitmaps together cover most of the page as a tiled scan, none of them
+  // is an isolated illustration; drop them so recognition crops real drawings from the rendered page instead.
+  if (isTiledPageScan(images)) return [];
   return images;
+}
+
+/** Whether extracted PDF image objects tile most of the page like scanner strips rather than separate drawings. */
+export function isTiledPageScan(images: readonly Pick<ImportImage, "pageBounds">[]): boolean {
+  if (images.length < 2) return false;
+  const boxes = images.flatMap(image => image.pageBounds ? [image.pageBounds] : []);
+  if (boxes.length < 2) return false;
+  const totalArea = boxes.reduce((sum, box) => sum + box[2] * box[3], 0);
+  if (totalArea < 600_000) return false;
+  // Require low pairwise overlap so genuine overlapping vector/bitmap layers are not confused with scan tiles.
+  let overlapArea = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const ox = Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]));
+      const oy = Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+      overlapArea += ox * oy;
+    }
+  }
+  return overlapArea < totalArea * 0.15;
 }

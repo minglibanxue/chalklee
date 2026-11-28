@@ -339,6 +339,60 @@ function sideBySideParts(body: string): number[] {
   return cuts;
 }
 
+/**
+ * Primary-school checkbox options printed on one line ("5个□  7个□  10个□", "$10$ $\\square$ $8$ $\\square$ $6$ $\\square$",
+ * or figure-plus-checkbox choices). Splits into one paragraph per option while keeping arithmetic equations ("10 > □",
+ * "□ + □ = □") and prose sentences ("在□里填数") untouched.
+ */
+function checkboxOptionCuts(content: ChalkLeeInlineNode[]): number[] {
+  const plain = content.map(node => node.type === "text" ? node.text : node.type === "hardBreak" ? "\n" : "\uFFFC").join("");
+  // Locate each standalone checkbox marker (text char □/☐ or mathInline \square/\Box) in plain-index coordinates.
+  const boxes: number[] = [];
+  let offset = 0;
+  for (const node of content) {
+    if (node.type === "text") {
+      for (let i = 0; i < node.text.length; i++) {
+        if (/[□☐◻◽]/.test(node.text[i])) boxes.push(offset + i);
+      }
+      offset += node.text.length;
+    } else if (node.type === "mathInline") {
+      if (/^\\(?:square|Box)$/.test(node.attrs.latex.trim())) boxes.push(offset);
+      offset += 1;
+    } else {
+      offset += 1;
+    }
+  }
+  if (boxes.length < 2 || boxes.length > 6) return [];
+  const lastBoxEnd = boxes.at(-1)! + 1;
+  const tailText = plain.slice(lastBoxEnd);
+  let trailingFigureCut: number | undefined;
+  if (tailText.trim()) {
+    // Allow a floated illustration sitting to the right of the checkbox row (e.g. "7颗□  6颗□  5颗□  [IMG]"):
+    // split the trailing figure into its own paragraph so the options stay clean.
+    const tailNodes = sliceInlineContent(content, lastBoxEnd, plain.length);
+    const firstNonSpace = tailNodes.find(node => node.type !== "text" || node.text.trim());
+    if (firstNonSpace?.type !== "imageInline") return [];
+    trailingFigureCut = lastBoxEnd + tailText.search(/\S/);
+  }
+  // Reject sentences or equations with comparison/equality signs within the options span.
+  const optionsSpan = sliceInlineContent(content, 0, lastBoxEnd);
+  const optionsText = optionsSpan.map(node => node.type === "text" ? node.text : node.type === "mathInline" ? node.attrs.latex : node.type === "imageInline" ? "[img]" : " ").join("");
+  if (/[。？?！!：:=<>]|\\(?:gt|lt|ge|le|neq|approx)\b/.test(optionsText)) return [];
+  const cuts: number[] = [];
+  let prevEnd = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const segment = plain.slice(prevEnd, boxes[i]);
+    const trimmed = segment.trim();
+    // Each option must have content before its box, not end in an operator (like "3 + □"), and stay option-sized.
+    if (!trimmed || trimmed.length > 30 || /[+＋\-−×÷,，、]$/.test(trimmed)) return [];
+    const leadStart = prevEnd + segment.search(/\S/);
+    if (i > 0) cuts.push(leadStart);
+    prevEnd = boxes[i] + 1;
+  }
+  if (trailingFigureCut !== undefined) cuts.push(trailingFigureCut);
+  return cuts;
+}
+
 export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBlockNode[] {
   return blocks.flatMap((block, at): ChalkLeeBlockNode[] => {
     if (block.type === "table") {
@@ -374,7 +428,9 @@ export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBloc
     const sectionThenExercises = sectionPrefix.length < 120 && /^[一二三四五六七八九十百]+[.．、]/.test(sectionPrefix)
       && numberedLines[0]?.[1] === "1" && (numberedLines.length === 1 || sequentialLines);
     const exerciseCuts = sectionThenExercises ? numberedLines.map(match => match.index!) : header && sequentialLines ? numberedLines.slice(1).map(match => match.index!) : [];
+    const checkboxCuts = !header && !ordered ? checkboxOptionCuts(block.content) : [];
     const cuts = [0, ...vocabulary, ...blankExerciseCuts(plain), ...exerciseCuts, ...following, ...(ordered ? options.map(match => match.index! + match[0].indexOf(match[1])) : []),
+      ...checkboxCuts,
       ...sideBySideParts(body).map(cut => cut + afterHeader),
       ...[...plain.matchAll(/【(?:参考答案|答案|解析|分析|详解|解答|点睛)】/g)].map(match => match.index!), plain.length];
     const boundaries = [...new Set(cuts)].sort((a, b) => a - b);

@@ -2,17 +2,86 @@ import type { OcrBox, OcrLayout, OcrReference } from "./ocrReference";
 import { placeTranscriptFigure, prefixMaskFits, type ImportTranscript, type TranscriptFigure } from "./transcript";
 import { stripDistributorPromo } from "../../shared/conversion/promo";
 
-// Running headers, footers, page numbers, margin logos and seals repeat on every page.
-const PAGE_FURNITURE = new Set(["header", "footer", "number", "header_image", "footer_image", "seal"]);
+// Running headers, footers, page numbers, margin logos and seals repeat on every page; text printed in the side margin
+// (a newspaper's or workbook's vertical slogan strip) is no part of the questions either.
+const PAGE_FURNITURE = new Set(["header", "footer", "number", "header_image", "footer_image", "seal", "aside_text"]);
 const FIGURES = new Set(["image", "chart"]);
 const TITLES = new Set(["doc_title", "paragraph_title"]);
 // These stay in a block of their own instead of joining the row beside them.
 const STANDALONE = new Set(["table", "display_formula", "figure_title", ...TITLES]);
-/** A caption that only names the question a figure belongs to, e.g. “第6题图”. */
-export const QUESTION_CAPTION = /^[（(【]?\s*第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?\s*[）)】]?$/;
+/** A caption that only names the question a figure belongs to, e.g. “第6题图”, or “题1图” in primary-school papers. */
+export const QUESTION_CAPTION = /^[（(【]?\s*(?:第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?|题\s*(\d{1,3})\s*图)\s*[）)】]?$/;
+/** The question number a caption such as “第6题图” or “题1图” names. */
+export const questionCaptionNumber = (text: string) => { const match = text.match(QUESTION_CAPTION); return match ? match[1] ?? match[2] : undefined; };
 /** An option letter printed alone, e.g. “A.” or “(B)”, before its figure. */
 const OPTION_LABEL = /^[（(]?([A-Ha-hＡ-Ｈ])[)）]?[.．、]?$/;
+/** A standalone checkbox printed beside a figure option in primary-school papers. */
+const CHECKBOX_TOKEN = /^(?:[□☐◻◽]|\$\\(?:square|Box)\$)$/;
+/** “第 1 页 共 4 页”: a page's place in the paper, printed only in a running header or footer. */
+const PAGE_OF = /第\s*\d{1,3}\s*页\s*[,，/／]?\s*共\s*\d{1,3}\s*页/;
 const QUESTION_START = /^(\d{1,3})\s*[.．、]/;
+/** A line where students write: a question's own text, never a running line. */
+const ANSWER_SPACE = /[（(]\s*[)）]|[□☐]|_{2,}|\\square/;
+
+/**
+ * OCR sometimes hallucinates a long run of circled numbers or empty boxes over a row of small drawings
+ * (e.g. "① ② … ㉟ ㉟ ㉟ …"). Drop purely degenerate runs so they do not pollute the transcript.
+ */
+export function isDegenerateOcrSymbolRun(text: string): boolean {
+  const compact = text.replace(/\s+/g, "");
+  if (compact.length < 10) return false;
+  // Same special symbol repeated 8+ times in a row.
+  if (/([①-㊿□☐○△☆])\1{7,}/.test(compact)) {
+    const nonSymbol = compact.replace(/[①-㊿□☐○△☆]/g, "");
+    if (nonSymbol.length <= 2) return true;
+  }
+  return false;
+}
+
+/**
+ * Vertical text running along the outer margin, read as ordinary text by an OCR without a margin class: a tall,
+ * narrow block at the page's edge that holds no question number, blank or arithmetic.
+ */
+function isSideMarginText(layout: OcrLayout, text: string): boolean {
+  const [x, , w, h] = layout.box;
+  const atEdge = x <= 105 || x + w >= 895;
+  if (!atEdge || w > 85 || h < 220 || h < w * 3.5) return false;
+  return !QUESTION_START.test(text) && !ANSWER_SPACE.test(text) && !/[=+\-×÷<>]/.test(text);
+}
+
+/**
+ * A page's running lines read as ordinary text: a line in the top or bottom margin that gives the page's place in
+ * the paper, any line stacked right against it (a footer's second line, such as a slogan), and a lone page number at
+ * the foot. Neither a question number nor a blank is ever part of them.
+ */
+function runningTextLayouts(layouts: OcrLayout[]): Set<OcrLayout> {
+  const text = (layout: OcrLayout) => stripDistributorPromo(layout.text ?? "").trim();
+  const candidate = (layout: OcrLayout) => layout.type === "text" && layout.box[3] <= 95 && !QUESTION_START.test(text(layout)) && !ANSWER_SPACE.test(text(layout));
+  const bottom = (layout: OcrLayout) => layout.box[1] >= 800, top = (layout: OcrLayout) => layout.box[1] + layout.box[3] <= 130;
+  const found = new Set(layouts.filter(layout => candidate(layout) && (bottom(layout) || top(layout))
+    && (PAGE_OF.test(text(layout)) || layout.box[1] >= 880 && /^\d{1,3}$/.test(text(layout)))));
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const layout of layouts) {
+      if (found.has(layout) || !candidate(layout)) continue;
+      const touching = [...found].some(line => (bottom(line) ? bottom(layout) : top(layout))
+        && Math.max(line.box[1], layout.box[1]) - Math.min(line.box[1] + line.box[3], layout.box[1] + layout.box[3]) <= 15);
+      if (touching) { found.add(layout); grown = true; }
+    }
+  }
+  return found;
+}
+
+/**
+ * A small drawing beside a page's footer, such as a mascot in the corner, sits level with the footer lines: it is
+ * page decoration, not a question figure. Question figures above the footer keep their place.
+ */
+function isFooterDecoration(layout: OcrLayout, footer: OcrLayout[]): boolean {
+  const lines = footer.filter(line => line.box[1] >= 800);
+  if (!lines.length) return false;
+  const [, y, w, h] = layout.box, footerTop = Math.min(...lines.map(line => line.box[1]));
+  return w * h <= 25_000 && y + h / 2 >= footerTop - 10;
+}
 /** A figure's own number printed under it, e.g. “图 1”, “图A”, “图3（a）”, “图 4 某城市工业用地变化”: the figure keeps it. */
 const FIGURE_NUMBER = /^图\s*(?:\d{1,2}|[A-Ha-h甲乙丙丁])(?:\s*[（(][a-z\d][)）])?(?:\s+[^\n]{1,28})?$/;
 
@@ -60,11 +129,14 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
     if (layout.type !== "header" || text.length < 4 || /第\s*\d+\s*页|^\d+\s*[/／]\s*\d+$|^page\s*\d+/i.test(text) || headers.some(other => other !== text && other.includes(text))) return false;
     return options.printedOnce ? options.printedOnce(text) : !!options.firstPage && layout.box[2] >= 250;
   };
+  const running = runningTextLayouts(page.layouts);
+  const footer = [...running, ...page.layouts.filter(layout => layout.type === "footer" || layout.type === "number")];
   for (const read of page.layouts) {
     const layout = paperTitle(read) ? { ...read, type: "doc_title" } : read;
-    if (PAGE_FURNITURE.has(layout.type) || repeated.has(read)) continue;
+    if (PAGE_FURNITURE.has(layout.type) || repeated.has(read) || running.has(read)) continue;
     const text = stripDistributorPromo(layout.text ?? "").trim();
     if (FIGURES.has(layout.type)) {
+      if (isFooterDecoration(layout, footer)) continue;
       const figure = { id: `figure_${figures.length + 1}`, crop: layout.box, alt: "" };
       figures.push(figure);
       const piece = { layout, text: `[[${figure.id}]]` };
@@ -73,7 +145,8 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
       continue;
     }
     if (!text && layout.type !== "table") continue;
-    const caption = layout.type === "figure_title" ? text.match(QUESTION_CAPTION)?.[1] : undefined;
+    if (layout.type !== "table" && (isDegenerateOcrSymbolRun(text) || isSideMarginText(layout, text))) continue;
+    const caption = layout.type === "figure_title" ? questionCaptionNumber(text) : undefined;
     const content = layout.type === "table" ? (tables.get(layout.id) ?? text).trim()
       : TITLES.has(layout.type) ? `## ${text.split("\n").map(line => line.replace(/^\s*#{1,6}\s+/, "").trim()).filter(Boolean).join(" ")}`
       : layout.type === "display_formula" ? proseFormulaLine(text) ?? text
@@ -150,7 +223,10 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
       else { label = undefined; options.push([piece]); }
     }
     const grouped = row.some(piece => figureOf.get(piece)?.optionLabel);
-    for (const line of grouped ? options : [row]) {
+    // Primary-school checkbox options printed side by side ("[[figure_1]] □  [[figure_2]] □" or "16□  10□  20□"):
+    // put each checkbox item on its own line so figure options stay separate and never collapse into one option.
+    const checkboxGroups = !grouped ? splitCheckboxRow(row) : undefined;
+    for (const line of grouped ? options : checkboxGroups ?? [row]) {
       lines.push(line.map(piece => piece.text).join("  "));
       question = lines[lines.length - 1].match(QUESTION_START)?.[1] ?? question;
     }
@@ -199,6 +275,39 @@ export function proseFormulaLine(text: string): string | undefined {
   // A blank written inside the math ("= \\_\\_\\_") is a blank between two formulas.
   const formula = (value: string) => value.split(/(?:\\_\s*){3,}/).map(piece => piece.trim() ? `$${piece.trim()}$` : "").join("______");
   return parts.map(part => part.math ? (part.value.trim() ? formula(part.value) : part.value) : part.value).join("").replace(/\s{2,}/g, " ").trim();
+}
+
+/**
+ * Splits a row of side-by-side checkbox choices (each piece ending with □/☐ or followed by a standalone □)
+ * into one line per choice. Avoids splitting equations such as "10 > □" or "□ + □ = □".
+ */
+function splitCheckboxRow(row: Piece[]): Piece[][] | undefined {
+  if (row.length < 2) return undefined;
+  const groups: Piece[][] = [];
+  let current: Piece[] = [];
+  for (const piece of row) {
+    const trimmed = piece.text.trim();
+    if (CHECKBOX_TOKEN.test(trimmed)) {
+      if (!current.length) return undefined;
+      current.push(piece);
+      groups.push(current);
+      current = [];
+    } else if (/(?:[□☐◻◽]|\$\\(?:square|Box)\$)\s*$/.test(trimmed) && !/[=<>＋+\-−×÷]\s*(?:[□☐◻◽]|\$\\(?:square|Box)\$)\s*$/.test(trimmed)) {
+      current.push(piece);
+      groups.push(current);
+      current = [];
+    } else {
+      current.push(piece);
+    }
+  }
+  if (current.length || groups.length < 2 || groups.length > 6) return undefined;
+  // Require every group to have meaningful content before its checkbox, and reject arithmetic expressions with =/</>.
+  const valid = groups.every(group => {
+    const joined = group.map(p => p.text.trim()).join(" ");
+    const before = joined.replace(/\s*(?:[□☐◻◽]|\$\\(?:square|Box)\$)\s*$/, "").trim();
+    return before.length > 0 && before.length <= 40 && !/[=<>。？?！!]/.test(before);
+  });
+  return valid ? groups : undefined;
 }
 
 /** Whether an option letter lies inside the left part of its option figure's crop, where OCR boxed it with the figure. */

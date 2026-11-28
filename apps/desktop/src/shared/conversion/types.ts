@@ -31,6 +31,8 @@ export interface ImportUnit {
   id: string;
   label: string;
   page?: number;
+  /** Normalized [x, y, width, height] (0..1) of the source PDF page when a spread was split into halves. */
+  sourceRegion?: [number, number, number, number];
   text?: string;
   /** Optional cached OCR data; never substitutes for original pixels or review. */
   ocrReference?: { status: "unverified-reference"; coordinateSystem: string; [key: string]: unknown };

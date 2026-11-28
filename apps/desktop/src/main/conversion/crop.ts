@@ -567,3 +567,41 @@ export function cropComponentBox(components: InkComponent[], ids: number[], size
   const right = Math.min(size.width, Math.max(...selected.map(r => r.x + r.width)) + 4), bottom = Math.min(size.height, Math.max(...selected.map(r => r.y + r.height)) + 4);
   return pageBox(x, y, right, bottom, size);
 }
+
+/**
+ * The tallest band of a page, in 0..1000 of its height, that holds printed ink none of an OCR reading's blocks covers.
+ * A reading that stops partway down the page, without saying it is unfinished, leaves the rest of the questions out;
+ * the gaps between a whole reading's blocks are blank paper. Only the page's middle is looked at, so margin strips
+ * and binding marks do not count, and a row needs more than a speck of ink.
+ */
+export function uncoveredInkBand(pixels: Uint8Array, size: { width: number; height: number }, boxes: ImportBox[]): number {
+  const { width, height } = size;
+  if (!width || !height) return 0;
+  const covered = new Uint8Array(height);
+  for (const [, top, , boxHeight] of boxes) {
+    // Blocks sit a little loose or tight on their lines; a small margin keeps line spacing from counting as a gap.
+    const from = Math.max(0, Math.floor((top - 12) * height / 1000)), to = Math.min(height, Math.ceil((top + boxHeight + 12) * height / 1000));
+    covered.fill(1, from, to);
+  }
+  const left = Math.floor(width * .12), right = Math.ceil(width * .88), step = Math.max(1, Math.floor((right - left) / 400));
+  let longest = 0, run = 0, blank = 0;
+  for (let y = Math.floor(height * .04); y < Math.ceil(height * .96); y++) {
+    let dark = 0, total = 0;
+    for (let x = left; x < right; x += step, total++) {
+      const offset = (y * width + x) * 4;
+      if (pixels[offset + 3] > 32 && Math.min(pixels[offset], pixels[offset + 1], pixels[offset + 2]) < 140) dark++;
+    }
+    const inked = !covered[y] && dark / total > .01;
+    // A band of questions has blank line spacing inside it; it ends at a long stretch of blank or covered rows.
+    if (inked) { run += blank + 1; blank = 0; }
+    else if (run && ++blank > height * .03) { longest = Math.max(longest, run); run = blank = 0; }
+  }
+  longest = Math.max(longest, run);
+  return Math.round(longest * 1000 / height);
+}
+
+/** {@link uncoveredInkBand} of a page image. */
+export function uncoveredPageInk(dataUrl: string, boxes: ImportBox[]): number {
+  const image = decodePage(dataUrl), size = image.getSize();
+  return size.width && size.height ? uncoveredInkBand(new Uint8Array(image.toBitmap()), size, boxes) : 0;
+}

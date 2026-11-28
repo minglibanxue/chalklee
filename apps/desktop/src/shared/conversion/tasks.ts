@@ -59,7 +59,7 @@ export interface StartConversionRequest { sourcePath: string; expectedModifiedAt
 /** What the batch card does to every task of one batch at once. */
 export type ConversionBatchAction = "stop" | "resume" | "proofread" | "skip-proofread";
 /** A figure's place on a PDF page, in pixels of the page image the conversion cropped it from. */
-export interface PdfFigureRegion { page: number; rect: { x: number; y: number; width: number; height: number } }
+export interface PdfFigureRegion { page: number; rect: { x: number; y: number; width: number; height: number }; sourceRegion?: [number, number, number, number] }
 /** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder. */
 export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array> } | { requestId: string; cancel: true }
   | { requestId: string; figures: { data: ArrayBuffer; regions: PdfFigureRegion[] } };

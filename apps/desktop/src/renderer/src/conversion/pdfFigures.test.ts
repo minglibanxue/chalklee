@@ -27,3 +27,16 @@ it("caps the longest side and skips a figure that would hardly gain", () => {
   expect(Math.max(capped.width, capped.height)).toBe(4000);
   expect(pdfFigureRendering({ widthPt: 595, heightPt: 842 }, { x: 0, y: 0, width: 3500, height: 100 })).toBeNull();
 });
+
+it("maps figure coordinates back onto the original PDF sheet when a landscape spread was split", () => {
+  const rendering = pdfFigureRendering({ widthPt: 841.92, heightPt: 595.32 }, { x: 80, y: 120, width: 200, height: 100 }, [0.5, 0, 0.5, 1])!;
+  expect(rendering).not.toBeNull();
+  const halfWidthPt = 841.92 * 0.5;
+  const base = 2;
+  const factor = (300 / 72) / base;
+  expect(rendering.scale).toBeCloseTo(300 / 72, 2);
+  expect(rendering.offsetX).toBeCloseTo(-(halfWidthPt * rendering.scale + 80 * factor), 0);
+  expect(rendering.offsetY).toBeCloseTo(-120 * factor, 0);
+  expect(rendering.width).toBe(Math.round(200 * factor));
+  expect(rendering.height).toBe(Math.round(100 * factor));
+});

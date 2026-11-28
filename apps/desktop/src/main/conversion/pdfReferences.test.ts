@@ -10,6 +10,7 @@ vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<
 vi.mock("./pdfFigureFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfFigureFidelity")>(), checkPdfTranscriptFigures: async (_credentials: unknown, transcript: unknown) => transcript, completePdfFigureStrokes: (transcript: unknown) => transcript, groupAdjacentPdfFigures: (transcript: unknown) => transcript, assertPdfTranscriptFigures: vi.fn(), repairPdfTranscriptFigures: vi.fn() }));
 vi.mock("./pdfFigureCandidates", () => ({ pdfFigureRepairCandidates: (unit: unknown) => unit }));
 vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof import("./crop")>(),
+  uncoveredPageInk: vi.fn(() => 0),
   importCropRect: (_url: string, box: number[]) => ({ image: { crop: () => ({ toDataURL: () => "data:image/png;base64,Y3JvcA==", getSize: () => ({ width: 10, height: 10 }) }) }, size: { width: 1000, height: 1000 }, rect: { x: box[0], y: box[1], width: box[2], height: box[3] } }) }));
 vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 const ocr = vi.hoisted(() => ({ recognize: vi.fn() }));
@@ -21,6 +22,7 @@ import { BaiduOcrError } from "./baiduOcr";
 import type { OcrReference } from "./ocrReference";
 import { checkPdfNativeText } from "./pdfNativeText";
 import { runImportAgent } from "./model";
+import { uncoveredPageInk } from "./crop";
 import { assignPdfSourceRoles, pdfTranscriptReferences } from "./pdfReferenceSource";
 import { preparePdfReferences } from "./pdfReferences";
 import { assertPdfTranscriptFigures, repairPdfTranscriptFigures } from "./pdfFigureFidelity";
@@ -614,6 +616,24 @@ describe("PDF content references", () => {
     expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
     expect(result.input.warnings.join("")).not.toContain("OCR 识别未完成");
     expect(result.units[0].recognitionReason).toContain("转换模型对照原页修正");
+  });
+
+  it("reads a page again when OCR stops partway down it, and gives it to the conversion model when it stops again", async () => {
+    ocr.recognize.mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
+    vi.mocked(uncoveredPageInk).mockReturnValueOnce(300).mockReturnValueOnce(0);
+    const reread = (await prepare([unit(1)], false, undefined, true))!;
+    expect(ocr.recognize).toHaveBeenCalledTimes(2);
+    expect(runImportAgent).not.toHaveBeenCalled();
+    expect(importText({ content: reread.input.units[0].blocks })).toContain("计算");
+
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    ocr.recognize.mockClear();
+    vi.mocked(uncoveredPageInk).mockReturnValueOnce(300).mockReturnValueOnce(250);
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 由转换模型识别")));
+    const fallback = (await prepare([unit(1)], false, undefined, true))!;
+    expect(ocr.recognize).toHaveBeenCalledTimes(2);
+    expect(importText({ content: fallback.input.units[0].blocks })).toContain("由转换模型识别");
+    expect(fallback.input.warnings.join("")).toContain("OCR 漏读了页面上约 25% 高度的内容");
   });
 
   it("does not recognize again during proofreading, keeps pages as images without the model, and propagates cancellation and storage failures", async () => {

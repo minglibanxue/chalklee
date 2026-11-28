@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PDFPageProxy } from "pdfjs-dist";
 vi.mock("pdfjs-dist", () => ({ OPS: { save: 1, restore: 2, transform: 3, paintImageXObject: 4, paintInlineImageXObject: 5 } }));
-import { extractPdfFigures } from "./pdfImages";
+import { extractPdfFigures, isTiledPageScan } from "./pdfImages";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -52,5 +52,16 @@ describe("PDF import figures", () => {
     const { page, get } = pageFixture(40, 40, x, y);
     expect(await extractPdfFigures(page, 1)).toEqual([]);
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it("identifies tiled horizontal scan strips that cover the page while keeping separate figures", () => {
+    const strips = Array.from({ length: 6 }, (_, index) => ({
+      pageBounds: [0, index * 166, 1000, 166] as [number, number, number, number]
+    }));
+    expect(isTiledPageScan(strips)).toBe(true);
+    expect(isTiledPageScan([
+      { pageBounds: [80, 100, 200, 140] },
+      { pageBounds: [360, 100, 200, 140] }
+    ])).toBe(false);
   });
 });

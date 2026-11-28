@@ -5,6 +5,7 @@ import type { PreparedImport } from "../../../shared/conversion/types";
 import { extractPdfFigures } from "./pdfImages";
 import { extractPdfNativeText, pdfNativeGeometry } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize } from "../../../shared/conversion/pdfPage";
+import { clipPdfPageBounds, detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibility";
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
@@ -40,18 +41,94 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
-        await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport }).promise;
+        const context = canvas.getContext("2d")!;
+        await page.render({ canvas, canvasContext: context, viewport }).promise;
         check();
         const text = await page.getTextContent();
-        const images = [{ id: `page_${pageNumber}`, dataUrl: canvas.toDataURL("image/png"), widthPt: original.width, heightPt: original.height }, ...await extractPdfFigures(page, pageNumber, signal)]
-          .map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale }));
-        const pdfText = extractPdfNativeText(text, await pdfNativeGeometry(page), pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
-        result.units.push({
-          id: `page_${pageNumber}`, label: `第 ${pageNumber} 页`, page: pageNumber, blocks: [],
-          text: text.items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "").join(""),
-          pdfText,
-          images
+        const textRuns = text.items.flatMap(item => {
+          if (!("str" in item) || !item.str.trim()) return [];
+          const [vx] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+          const w = Math.abs((item.width ?? 0) * viewport.scale);
+          return w > 0 ? [{ left: vx, right: vx + w, text: item.str }] : [];
         });
+        // Only scans are split. A page with a text layer, such as an A3 exam in two columns, keeps it whole: its
+        // words are read from the layer, which the split halves would not carry.
+        const scanned = textRuns.reduce((count, run) => count + run.text.trim().length, 0) < 20;
+        const spread = scanned ? detectPdfSpread(
+          context.getImageData(0, 0, canvas.width, canvas.height).data,
+          canvas.width,
+          canvas.height,
+          { widthPt: original.width, heightPt: original.height, textRuns }
+        ) : undefined;
+        const extractedFigures = await extractPdfFigures(page, pageNumber, signal);
+        if (spread) {
+          // A landscape two-page spread splits into two portrait pages, laid out on portrait A4; a sheet printed on
+          // one half only is that half alone.
+          if (pageNumber === 1) result.page = { ...result.page, size: "A4", orientation: "portrait" };
+          const { split } = spread;
+          const halves = spread.halves.map(suffix => ({
+            suffix,
+            label: spread.halves.length === 1 ? `第 ${pageNumber} 页` : `第 ${pageNumber} 页（${suffix === "left" ? "左" : "右"}）`,
+            region: (suffix === "left" ? [0, 0, split, 1] : [split, 0, 1 - split, 1]) as PdfSourceRegion
+          }));
+          for (const half of halves) {
+            check();
+            const [rx, ry, rw, rh] = half.region;
+            const halfWidthPt = original.width * rw, halfHeightPt = original.height * rh;
+            const halfPaper = importPdfPageSize(halfWidthPt, halfHeightPt);
+            const halfScale = importPdfPageImageScale(halfWidthPt, halfHeightPt);
+            const halfCanvas = document.createElement("canvas");
+            halfCanvas.width = Math.max(1, Math.ceil(halfWidthPt * halfScale));
+            halfCanvas.height = Math.max(1, Math.ceil(halfHeightPt * halfScale));
+            const halfViewport = page.getViewport({
+              scale: halfScale,
+              offsetX: -rx * original.width * halfScale,
+              offsetY: -ry * original.height * halfScale
+            });
+            await page.render({ canvas: halfCanvas, canvasContext: halfCanvas.getContext("2d")!, viewport: halfViewport }).promise;
+            const unitId = `page_${pageNumber}_${half.suffix}`;
+            const halfFigures = extractedFigures.flatMap(image => {
+              const clipped = image.pageBounds ? clipPdfPageBounds(image.pageBounds, half.region) : undefined;
+              if (!clipped) return [];
+              return [{
+                ...image,
+                id: `${image.id}_${half.suffix}`,
+                pageBounds: clipped,
+                widthPt: image.widthPt * halfPaper.imageScale,
+                heightPt: image.heightPt * halfPaper.imageScale
+              }];
+            });
+            const halfText = text.items.flatMap(item => {
+              if (!("str" in item)) return [];
+              const [vx] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+              const center = (vx + Math.abs((item.width ?? 0) * viewport.scale) / 2) / canvas.width;
+              return center >= rx && center <= rx + rw ? [`${item.str}${item.hasEOL ? "\n" : " "}`] : [];
+            }).join("");
+            result.units.push({
+              id: unitId,
+              label: half.label,
+              page: pageNumber,
+              sourceRegion: half.region,
+              blocks: [],
+              text: halfText,
+              images: [
+                { id: unitId, dataUrl: halfCanvas.toDataURL("image/png"), widthPt: halfWidthPt * halfPaper.imageScale, heightPt: halfHeightPt * halfPaper.imageScale },
+                ...halfFigures
+              ]
+            });
+            halfCanvas.width = halfCanvas.height = 1;
+          }
+        } else {
+          const images = [{ id: `page_${pageNumber}`, dataUrl: canvas.toDataURL("image/png"), widthPt: original.width, heightPt: original.height }, ...extractedFigures]
+            .map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale }));
+          const pdfText = extractPdfNativeText(text, await pdfNativeGeometry(page), pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
+          result.units.push({
+            id: `page_${pageNumber}`, label: `第 ${pageNumber} 页`, page: pageNumber, blocks: [],
+            text: text.items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "").join(""),
+            pdfText,
+            images
+          });
+        }
         canvas.width = canvas.height = 1;
         page.cleanup();
       }

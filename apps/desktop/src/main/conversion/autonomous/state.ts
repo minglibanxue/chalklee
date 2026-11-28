@@ -71,6 +71,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   const transcription = new Map<string, string>();
   const questionSources: ImportQuestionSource[] = [];
   const doubts: string[] = [];
+  const normalizedRemovedFormulas = new Map<string, number>();
   // Found over the whole paper: a fragment may hold only some of the key's lines, and none of an answer key printed at the end.
   const paperEntries = input.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
   const misprinted = misprintedAnswerKeys(paperEntries), paper = wordPaperContext(paperEntries);
@@ -119,6 +120,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
       sourceQuestionNumbers: Object.assign({}, ...units.map(unit => unit.sourceQuestionNumbers)) };
     const reply = { blocks: normalizeImportStructuredContent(structuredClone(fragment.blocks)), continuesPrevious: fragment.continuesPrevious, warnings: fragment.warnings };
     const prepared = prepareReply(reply, unit, importContinuationTarget(document.content.content), index, doubts, misprinted, paper);
+    for (const [latex, count] of prepared.removedFormulas) normalizedRemovedFormulas.set(latex, (normalizedRemovedFormulas.get(latex) ?? 0) + count);
     questionSources.push(...prepared.questions);
     for (const [id, value] of captureImportContent(prepared.blocks, new Set(prepared.answers.map(entry => entry.nodeId)))) transcription.set(id, value);
     assertImportDocument({ ...document, content: { type: "doc", content: prepared.blocks }, provenance: { ...document.provenance!, anchors: [] } }, true);
@@ -144,8 +146,9 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   // These exact repeated title paragraphs were verified against the retained
   // front matter, and removed only after all following answers were moved.
   for (const id of answerResult.redundantIds) transcription.delete(id);
-  // Formulas of what was left out on purpose (a reprinted stem, a repeated copy) are not missing from the paper.
+  // Formulas of what was left out on purpose (a reprinted stem, a repeated copy, or a checkbox marker moved to option.checkbox) are not missing from the paper.
   for (const [latex, count] of answerResult.removedFormulas) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
+  for (const [latex, count] of normalizedRemovedFormulas) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
   const repeatedAnswers = settleRepeatedAnswers(document);
   for (const id of repeatedAnswers.settledIds) transcription.delete(id);
   doubts.push(...repeatedAnswers.doubts);

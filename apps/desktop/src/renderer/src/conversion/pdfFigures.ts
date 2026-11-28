@@ -9,12 +9,21 @@ GlobalWorkerOptions.workerSrc = workerUrl;
  * How much larger than the page image a figure is drawn again, and where it starts. Null when that would add
  * too little to be worth a bigger file, as on a page already rendered near print resolution.
  */
-export function pdfFigureRendering(page: { widthPt: number; heightPt: number }, rect: PdfFigureRegion["rect"]) {
-  const base = importPdfPageImageScale(page.widthPt, page.heightPt);
-  const factor = Math.min(importPdfFigureScale(page.widthPt, page.heightPt) / base, IMPORT_PDF_FIGURE_MAX_PIXELS / Math.max(rect.width, rect.height));
+export function pdfFigureRendering(
+  page: { widthPt: number; heightPt: number },
+  rect: PdfFigureRegion["rect"],
+  sourceRegion?: PdfFigureRegion["sourceRegion"]
+) {
+  const [rx, ry, rw, rh] = sourceRegion ?? [0, 0, 1, 1];
+  const regionWidthPt = page.widthPt * rw, regionHeightPt = page.heightPt * rh;
+  const base = importPdfPageImageScale(regionWidthPt, regionHeightPt);
+  const factor = Math.min(importPdfFigureScale(regionWidthPt, regionHeightPt) / base, IMPORT_PDF_FIGURE_MAX_PIXELS / Math.max(rect.width, rect.height));
   if (!(factor >= 1.2)) return null;
+  const scale = base * factor;
   return {
-    scale: base * factor, offsetX: -rect.x * factor, offsetY: -rect.y * factor,
+    scale,
+    offsetX: -(rx * page.widthPt * scale + rect.x * factor),
+    offsetY: -(ry * page.heightPt * scale + rect.y * factor),
     width: Math.max(1, Math.round(rect.width * factor)), height: Math.max(1, Math.round(rect.height * factor))
   };
 }
@@ -34,7 +43,7 @@ export async function renderPdfFigures(data: ArrayBuffer, regions: PdfFigureRegi
       const page = pages.get(region.page) ?? await pdf.getPage(region.page);
       pages.set(region.page, page);
       const original = page.getViewport({ scale: 1 });
-      const rendering = pdfFigureRendering({ widthPt: original.width, heightPt: original.height }, region.rect);
+      const rendering = pdfFigureRendering({ widthPt: original.width, heightPt: original.height }, region.rect, region.sourceRegion);
       if (!rendering) { results.push(null); continue; }
       const canvas = document.createElement("canvas");
       canvas.width = rendering.width;

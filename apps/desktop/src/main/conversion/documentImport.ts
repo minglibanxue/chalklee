@@ -188,10 +188,30 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
     collect(block);
     return [{ nodeId: blocks[index].attrs.id, refs, answerFor: block.answerFor as string | undefined }];
   });
+  const removedFormulas = new Map<string, number>();
   if (unit.nativeReferences) {
     // Answers are located by position above; omitted and joined paragraphs leave the top level only now.
     blocks = settleRefLayout(blocks as Record<string, any>[]) as ChalkLeeBlockNode[];
-    walk(blocks, node => { if (node.type === "optionGroup") clearStrayOptionMarks(node); });
+    walk(blocks, node => {
+      if (node.type === "optionGroup") clearStrayOptionMarks(node);
+      if (!Array.isArray(node.content)) return;
+      for (const group of node.content.filter((child: Record<string, any>) => child.type === "optionGroup")) {
+        // Problems to work out ("1 + 4 =", "5 - 2 =") are not choices, however they were grouped.
+        const stem = node.content.find((child: Record<string, any>) => child.type === "questionStem" || child.type === "questionMaterial");
+        if (stem && unansweredEquationOptions(group)) {
+          stem.content = [...stem.content ?? [], ...group.content.flatMap((option: Record<string, any>) => option.content ?? [])];
+          node.content = node.content.filter((child: Record<string, any>) => child !== group);
+          if (node.type === "question" && /choice/.test(node.attrs?.kind ?? "")) node.attrs = { ...node.attrs, kind: "fill-blank" };
+          continue;
+        }
+        const illustration = normalizeCheckboxOptionGroup(group, removedFormulas);
+        // A drawing printed after the row of boxed choices is the question's own, as a counter beside "7颗□ 6颗□ 5颗□".
+        if (illustration.length && stem) {
+          group.content = group.content.slice(0, group.content.length - illustration.length);
+          stem.content = [...stem.content ?? [], ...illustration.flatMap(option => option.content ?? [])];
+        }
+      }
+    });
     walk(blocks, node => { if (node.type === "questionMaterial") evenPassageBlanks(node); });
     keepPassageIndents(blocks);
   }
@@ -199,7 +219,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   if (unit.nativeReferences || unit.page) walk(blocks, node => {
     if (node.type === "questionStem" && !node.content?.length) node.content = [{ type: "paragraph", attrs: { id: `node_${randomUUID()}` }, content: [] }];
   });
-  return { blocks, assets, answers, questions };
+  return { blocks, assets, answers, questions, removedFormulas };
 }
 
 /**
@@ -219,6 +239,88 @@ function sourceFormatOnly(node: Record<string, any>): void {
     child.marks = child.marks.filter((mark: { type: string }) => mark.type !== "textStyle");
     if (!child.marks.length) delete child.marks;
   });
+}
+
+/**
+ * Detects and tidies primary-school checkbox choice groups (e.g. "5个□", "7个□", "10个□" or figure + □).
+ * When every option ends with a standalone checkbox (or the group already uses "option.checkbox"), apply
+ * the `option.checkbox` style (`marker: "square-after"`) and strip the redundant trailing box glyph so
+ * all checkboxes render uniformly without printing invented A/B/C prefixes.
+ */
+function optionHasTrailingCheckbox(option: Record<string, any>): boolean {
+  const lastBlock = option.content?.at(-1);
+  if (lastBlock?.type !== "paragraph" || !Array.isArray(lastBlock.content) || !lastBlock.content.length) return false;
+  let lastIndex = lastBlock.content.length - 1;
+  while (lastIndex >= 0 && lastBlock.content[lastIndex]?.type === "text" && !lastBlock.content[lastIndex].text.trim()) lastIndex--;
+  if (lastIndex < 0) return false;
+  const tail = lastBlock.content[lastIndex];
+  const hasCheckbox = tail.type === "text"
+    ? /[□☐◻◽]\s*$/.test(tail.text)
+    : tail.type === "mathInline" && /^\\(?:square|Box)$/.test(String(tail.attrs?.latex ?? "").trim());
+  if (!hasCheckbox) return false;
+  // Ensure stripping the trailing box leaves real content (text, formula or image).
+  const before = lastBlock.content.slice(0, lastIndex);
+  const restText = tail.type === "text" ? tail.text.replace(/\s*[□☐◻◽]\s*$/, "").trim() : "";
+  return Boolean(restText) || before.some((n: any) => n.type !== "text" || n.text.trim()) || option.content.length > 1;
+}
+
+function stripTrailingOptionCheckbox(option: Record<string, any>, removedFormulas?: Map<string, number>): void {
+  const lastBlock = option.content?.at(-1);
+  if (lastBlock?.type !== "paragraph" || !Array.isArray(lastBlock.content) || !lastBlock.content.length) return;
+  while (lastBlock.content.length && lastBlock.content.at(-1)?.type === "text" && !lastBlock.content.at(-1).text.trim()) {
+    lastBlock.content.pop();
+  }
+  const tail = lastBlock.content.at(-1);
+  if (!tail) return;
+  if (tail.type === "mathInline" && /^\\(?:square|Box)$/.test(String(tail.attrs?.latex ?? "").trim())) {
+    const latex = String(tail.attrs.latex);
+    removedFormulas?.set(latex, (removedFormulas.get(latex) ?? 0) + 1);
+    lastBlock.content.pop();
+  } else if (tail.type === "text") {
+    const cleaned = tail.text.replace(/[ \t\u3000]*[□☐◻◽][ \t\u3000]*$/, "");
+    if (cleaned) tail.text = cleaned;
+    else lastBlock.content.pop();
+  }
+  while (lastBlock.content.length && lastBlock.content.at(-1)?.type === "text" && !lastBlock.content.at(-1).text.trim()) {
+    lastBlock.content.pop();
+  }
+}
+
+/** Every option is a single equation left open after its "=", as in a row of mental-arithmetic problems. */
+function unansweredEquationOptions(group: Record<string, any>): boolean {
+  const options: Record<string, any>[] = Array.isArray(group.content) ? group.content : [];
+  if (options.length < 3) return false;
+  const open = (latex: string) => /=\s*(?:\\quad|\\qquad|\\,|\\ |\s)*$/.test(latex) && /\d/.test(latex);
+  return options.every(option => {
+    const blocks = (option.content ?? []).filter((block: Record<string, any>) => block.type !== "paragraph" || (block.content ?? []).some((node: Record<string, any>) => node.type !== "text" || node.text.trim()));
+    if (blocks.length !== 1) return false;
+    const [block] = blocks;
+    if (block.type === "blockMath") return open(String(block.attrs?.latex ?? ""));
+    if (block.type !== "paragraph") return false;
+    const text = (block.content as Record<string, any>[]).map(node => node.type === "text" ? node.text : node.type === "mathInline" ? node.attrs?.latex ?? "" : "\uFFFC").join("").trim();
+    return !text.includes("\uFFFC") && open(text);
+  });
+}
+
+/**
+ * Returns the options at the end of a boxed-choice row that have no box of their own but hold a drawing: the
+ * question's illustration printed to the right of the choices, not another choice.
+ */
+function normalizeCheckboxOptionGroup(group: Record<string, any>, removedFormulas?: Map<string, number>): Record<string, any>[] {
+  const options: Record<string, any>[] = Array.isArray(group.content) ? group.content : [];
+  if (options.length < 2) return [];
+  const boxed = options.map(optionHasTrailingCheckbox);
+  const explicit = group.attrs?.styleRef === "option.checkbox";
+  if (!explicit && !boxed.every(Boolean)) return [];
+  const lastBoxed = boxed.lastIndexOf(true);
+  const holdsImage = (node: Record<string, any>): boolean => node.type === "imageInline" || node.type === "image" || (Array.isArray(node.content) && node.content.some(holdsImage));
+  const illustration = boxed.filter(Boolean).length >= 2 && lastBoxed < options.length - 1 && options.slice(lastBoxed + 1).every(holdsImage)
+    ? options.slice(lastBoxed + 1) : [];
+  group.attrs = { ...(group.attrs ?? {}), styleRef: "option.checkbox" };
+  for (const option of options) {
+    if (optionHasTrailingCheckbox(option)) stripTrailingOptionCheckbox(option, removedFormulas);
+  }
+  return illustration;
 }
 
 const OMITTED = "omittedSource";

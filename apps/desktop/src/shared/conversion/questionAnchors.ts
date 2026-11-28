@@ -2,7 +2,14 @@
 export function importQuestionAnchors(text: string): RegExpMatchArray[] {
   // "11.2010—2020年江苏省…", "1.5月20日为中国学生营养日": a number before a year or a date is the question's
   // number, not a decimal.
-  return [...text.matchAll(/^[^\S\r\n]*(?:\*{1,2})?(?:[（(][^\S\r\n]*[）)][^\S\r\n]*)?(\d{1,3})(?:(?:\.(?!\d)|\.(?=(?:19|20)\d\d(?:年|[^\S\r\n]*[—–~～-])|1?\d月\d{1,2}日)|[．、])[^\S\r\n]*|[^\S\r\n]+)(?:\*{1,2})?/gm)];
+  // A bare number followed by a checkbox of its own ("16 □", "10 $\\square$", a row "10 □  8 □  6 □") is a primary-school
+  // choice, never a question number.
+  return [...text.matchAll(/^[^\S\r\n]*(?:\*{1,2})?(?:[（(][^\S\r\n]*[）)][^\S\r\n]*)?(\d{1,3})(?:(?:\.(?!\d)|\.(?=(?:19|20)\d\d(?:年|[^\S\r\n]*[—–~～-])|1?\d月\d{1,2}日)|[．、])[^\S\r\n]*|[^\S\r\n]+)(?:\*{1,2})?/gm)]
+    .filter(match => {
+      if (/[.．、]/.test(match[0])) return true;
+      const rest = text.slice(match.index! + match[0].length).split(/\r?\n/, 1)[0].trim();
+      return !/^(?:[□☐◻◽]|\$\\(?:square|Box)\$|\\(?:square|Box))(?:\s|$)/.test(rest);
+    });
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OcrLayout, OcrReference } from "./ocrReference";
-import { ocrPageTranscript } from "./ocrTranscript";
+import { ocrPageTranscript, questionCaptionNumber } from "./ocrTranscript";
 
 const layout = (type: string, box: [number, number, number, number], text = "", id = `${type}-${box.join("-")}`): OcrLayout => ({ id, type, box, ...(text ? { text } : {}) });
 const page = (layouts: OcrLayout[], tables: unknown[] = []): OcrReference => ({
@@ -129,5 +129,56 @@ describe("OCR page transcript", () => {
     ]));
     expect(result.markdown).toBe("则剩余部分的面积为( )\n\n[[figure_1]]\n\n[[figure_2]]\n\n[[figure_3]]\n\n9. 求点C的坐标( )");
     expect(result.figures.map(figure => figure.questionNumber)).toEqual(["5", "6", "8"]);
+  });
+  it("splits side-by-side primary-school checkbox options and drops degenerate symbol runs", () => {
+    const result = ocrPageTranscript(page([
+      layout("text", [80, 140, 500, 30], "1. 估一估，大盒最多能装多少个球？"),
+      layout("text", [80, 190, 110, 28], "5个□"),
+      layout("text", [260, 190, 110, 28], "7个□"),
+      layout("text", [440, 190, 120, 28], "10个□"),
+      layout("text", [80, 260, 500, 30], "2. 下面哪种摆法正确？"),
+      layout("image", [80, 310, 140, 80]),
+      layout("text", [225, 345, 25, 25], "□"),
+      layout("image", [300, 310, 140, 80]),
+      layout("text", [445, 345, 25, 25], "□"),
+      layout("text", [80, 440, 500, 28], "① ② ③ ④ ㉟ ㉟ ㉟ ㉟ ㉟ ㉟ ㉟ ㉟ ㉟")
+    ]));
+    expect(result.markdown).toBe([
+      "1. 估一估，大盒最多能装多少个球？",
+      "5个□",
+      "7个□",
+      "10个□",
+      "2. 下面哪种摆法正确？",
+      "[[figure_1]]  □",
+      "[[figure_2]]  □"
+    ].join("\n\n"));
+  });
+  it("leaves out margin text, running footer lines and the drawing beside the footer", () => {
+    const result = ocrPageTranscript(page([
+      layout("aside_text", [60, 40, 40, 300], "勤学善思 天天向上"),
+      layout("text", [930, 100, 45, 720], "某某编辑部 单元练习"),
+      layout("text", [220, 240, 500, 30], "1. 数一数，填一填。"),
+      layout("image", [260, 290, 300, 120]),
+      layout("text", [220, 780, 560, 50], "2. 一共有( )只小鸟。"),
+      layout("image", [140, 830, 100, 80]),
+      layout("text", [340, 863, 410, 18], "一年级（上）第三单元使用 第2页 共4页"),
+      layout("text", [400, 884, 270, 16], "多读多练 快乐成长"),
+      layout("number", [460, 950, 20, 14], "18")
+    ]));
+    expect(result.markdown).toBe(["1. 数一数，填一填。", "[[figure_1]]", "2. 一共有( )只小鸟。"].join("\n\n"));
+    expect(result.figures).toHaveLength(1);
+  });
+  it("keeps a question's last line near the foot and its figure when no running line is printed", () => {
+    const result = ocrPageTranscript(page([
+      layout("text", [220, 820, 500, 30], "3. 看图写数。"),
+      layout("image", [240, 860, 120, 70]),
+      layout("text", [400, 900, 300, 20], "共有( )个苹果")
+    ]));
+    expect(result.markdown).toContain("3. 看图写数。");
+    expect(result.markdown).toContain("共有( )个苹果");
+    expect(result.figures).toHaveLength(1);
+  });
+  it("reads the question a caption names in both its printed forms", () => {
+    expect(["第6题图", "（第12题）", "题1图", "题 2 图", "图1", "题目"].map(questionCaptionNumber)).toEqual(["6", "12", "1", "2", undefined, undefined]);
   });
 });

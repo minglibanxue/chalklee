@@ -8,7 +8,7 @@ vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof impo
 import { cutCropEdges, importCropRect, trimCropTextSides } from "./crop";
 import { runImportAgent } from "./model";
 import { auditImportContent } from "./audit";
-import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates } from "./pdfFigureFidelity";
+import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue } from "./pdfFigureFidelity";
 
 const unit: ImportUnit = { id: "page_2", label: "第2页", page: 2, blocks: [], images: [] };
 const original: ImportTranscript = { markdown: "18. 如图，求三角形的面积。\n条件为 $a=3$。\n19. 如图1，求抛物线的顶点。", figures: [], uncertainties: [], warnings: [] };
@@ -466,5 +466,32 @@ describe("PDF figure completeness", () => {
       { ref: "unknown_scope", crop: [10, 20, 100, 200], alt: "图" },
       { ref: "scope_1", crop: [100, 100, 50, 200], alt: "图" }
     ]) expect(() => applyPdfFigureCheck(original, unit, JSON.stringify({ figures: [figure] }))).toThrow();
+  });
+  it("downgrades a misclassified duplicate-caption error on an answer line with blanks to a normal crop defect", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source = {
+      ...original,
+      markdown: "年龄最大的标①。\n[[figure_1]]\n小红( ) 小兰( ) 小丽( )",
+      figures: [{ id: "figure_1", crop: [100, 100, 300, 150] as [number, number, number, number], alt: "三人对话图" }]
+    };
+    vi.mocked(auditImportContent).mockResolvedValueOnce([{
+      id: "figure_1",
+      reason: "图注重复转录：小红( ) 小兰( ) 小丽( )；该行在裁片底边完整可见"
+    }]);
+    // Must throw as an ordinary crop defect ("实际题图核对：") rather than a fatal "图注重复转录：" full-page retry.
+    await expect(assertPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal))
+      .rejects.toThrow(/^实际题图核对：figure_1: 实际裁片混入图外正文：/);
+  });
+});
+
+describe("stray marks left after a figure repair", () => {
+  it("tells a speck or a bracket's arc at the edge from a figure cut off or missing its labels", () => {
+    expect(strayMarkFigureIssue("裁片右上边缘约x=95–108处混入小问“（1）”的左括号黑色残笔，应裁掉；卡通狗本体完整")).toBe(true);
+    expect(strayMarkFigureIssue("实际裁片混入图外正文：（1）。缩回对应边缘以去掉正文，完整保留图形、单位及图内说明。")).toBe(true);
+    expect(strayMarkFigureIssue("裁框 top、left 边穿过原稿的深色笔画，可能切断数字/标签或带入相邻文字残笔；请对照原图将边界移到空白处，保留完整图形和刻度。")).toBe(true);
+    expect(strayMarkFigureIssue("裁片右边缘仅到第4列圆圈，第5列两个圆圈未裁入，图形右侧被截断")).toBe(false);
+    expect(strayMarkFigureIssue("原稿周边实际可见的子图标注 (2) 未出现在实际裁片中，须保留这些标注。")).toBe(false);
+    expect(strayMarkFigureIssue("实际裁片混入图外正文：2. 一共有几只小鸟？。缩回对应边缘以去掉正文，完整保留图形、单位及图内说明。")).toBe(false);
+    expect(strayMarkFigureIssue("裁片顶部残留上方表格的黑色笔画；表格最右侧竖框线在裁片右边缘缺失")).toBe(false);
   });
 });

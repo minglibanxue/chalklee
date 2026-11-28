@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ getSize: () => ({ width: 1190, height: 1684 }) }), createFromBitmap: vi.fn(() => ({ toDataURL: () => "data:image/png;base64,context" })), createFromBuffer: vi.fn() } }));
 import { nativeImage } from "electron";
-import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk } from "./crop";
+import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, uncoveredInkBand, withoutErasedInk } from "./crop";
 
 it("moves a side past body text left in the crop to the gap before the drawing, and only there", () => {
   const size = { width: 300, height: 200 }, rect = { x: 20, y: 20, width: 240, height: 160 };
@@ -309,4 +309,18 @@ it("erases another figure's strokes from a crop, small pieces and grey edges wit
   const drawn = vi.mocked(nativeImage.createFromBitmap).mock.calls.at(-1)![0] as Uint8Array;
   expect(drawn[(54 * 220 + 174) * 4]).toBe(255);
   expect(drawn[(36 * 220 + 204) * 4]).toBe(0);
+});
+
+it("finds printed lines an OCR reading left without blocks, and nothing in the blank space between its blocks", () => {
+  const size = { width: 400, height: 1000 };
+  const pixels = new Uint8Array(size.width * size.height * 4).fill(255);
+  // Twenty lines of text down the page, each 12 pixels tall, 40 apart.
+  const lines = Array.from({ length: 20 }, (_, index) => 80 + index * 42);
+  for (const top of lines) for (let y = top; y < top + 12; y++) for (let x = 60; x < 340; x += 2) pixels.fill(0, (y * size.width + x) * 4, (y * size.width + x) * 4 + 3);
+  const box = (top: number): [number, number, number, number] => [50, top, 300, 12];
+  expect(uncoveredInkBand(pixels, size, lines.map(box))).toBe(0);
+  // The reading stopped after the eighth line: the twelve lines below are unread.
+  expect(uncoveredInkBand(pixels, size, lines.slice(0, 8).map(box))).toBeGreaterThan(400);
+  // One line missed in the middle is less than the band a reading may leave.
+  expect(uncoveredInkBand(pixels, size, lines.filter((_, index) => index !== 10).map(box))).toBeLessThan(30);
 });

@@ -59,7 +59,7 @@ export async function renderPdfTextDetails(input: Pick<PreparedImport, "sourcePa
     // The file this conversion read, which is where the original was found even if it has moved since it was queued.
     const source = await readFile(input.sourceSnapshotPath ?? input.sourcePath);
     if (sha256(source) !== input.sourceHash) return [];
-    return await renderer(source, boxes.map(box => ({ page: unit.page!, rect: importCropRect(page.dataUrl, box).rect })), AbortSignal.any([signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)]));
+    return await renderer(source, boxes.map(box => ({ page: unit.page!, rect: importCropRect(page.dataUrl, box).rect, ...(unit.sourceRegion ? { sourceRegion: unit.sourceRegion } : {}) })), AbortSignal.any([signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)]));
   } catch {
     signal.throwIfAborted();
     return [];
@@ -73,10 +73,10 @@ export async function renderPdfTextDetails(input: Pick<PreparedImport, "sourcePa
  */
 export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeArchiveAssetInput[], readSource: () => Promise<Uint8Array>, signal: AbortSignal, render = renderer): Promise<ChalkLeeArchiveAssetInput[]> {
   if (!render || !/\.pdf$/i.test(input.sourcePath)) return assets;
-  const pages = new Map<string, { page: number; key: string }>();
+  const pages = new Map<string, { page: number; key: string; sourceRegion?: [number, number, number, number] }>();
   for (const unit of input.units) {
     const image = unit.page ? unit.images.find(image => image.id === unit.id) : undefined;
-    if (image) pages.set(unit.id, { page: unit.page!, key: pageImageKey(image) });
+    if (image) pages.set(unit.id, { page: unit.page!, key: pageImageKey(image), ...(unit.sourceRegion ? { sourceRegion: unit.sourceRegion } : {}) });
   }
   const targets: { index: number; region: PdfFigureRegion; prefix?: PixelRect; erase?: Uint8Array }[] = [];
   assets.forEach((asset, index) => {
@@ -103,7 +103,7 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
       }
     }
     const page = from && pages.get(from.unitId);
-    if (from && page && page.key === from.pageImage) targets.push({ index, region: { page: page.page, rect: from.rect }, ...(from.prefix ? { prefix: from.prefix } : {}), ...(from.erase ? { erase: from.erase } : {}) });
+    if (from && page && page.key === from.pageImage) targets.push({ index, region: { page: page.page, rect: from.rect, ...(page.sourceRegion ? { sourceRegion: page.sourceRegion } : {}) }, ...(from.prefix ? { prefix: from.prefix } : {}), ...(from.erase ? { erase: from.erase } : {}) });
   });
   if (!targets.length) return assets;
   let figures: (string | null)[];

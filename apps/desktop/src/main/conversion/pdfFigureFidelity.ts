@@ -241,6 +241,24 @@ export function applyPdfFigureRepair(original: ImportTranscript, unit: ImportUni
 }
 
 /** A figure check's findings by figure: "实际题图核对：figure_1: …；figure_2: …" gives each figure its own. */
+/**
+ * Whether all a figure check still finds is a stray mark at the crop's edge: a bit of a neighbour's stroke or bracket,
+ * a speck where an edge crosses ink, or a body-text leftover of a character or two such as “(1)”. Nothing is cut off,
+ * missing or misplaced, so the crop is usable as it is; a repair that left such a mark rarely clears it the next time.
+ */
+export function strayMarkFigureIssue(issue: string): boolean {
+  const clauses = issue.split(/[；;]/).map(clause => clause.trim()).filter(Boolean);
+  if (!clauses.length) return false;
+  return clauses.every(clause => {
+    const leftover = clause.match(/混入图外正文：(.+?)。缩回/);
+    if (leftover) return leftover[1].split(/[；;、]/).every(text => text.replace(/[^\p{L}\p{N}]/gu, "").length <= 3);
+    if (/截断|缺失|缺少|遗漏|未包含|未出现|不完整|未闭合|中断|子图标注|选项|归属|重复引用|图文类型|题号图注|图注重复|混入图外正文|裁掉了|切断了/.test(clause)) return false;
+    if (/残笔|残片|残弧|残留|污迹|斑点|杂线|噪点|穿过原稿的深色笔画|括号/.test(clause)) return true;
+    // A reassurance beside the complaint, such as “卡通狗本体完整”.
+    return /完整|无几何缺失/.test(clause);
+  });
+}
+
 export function figureIssueParts(reason: string): Map<string, string> {
   const body = reason.replace(/^实际题图核对：/, "");
   const starts = [...body.matchAll(/(?:^|；)(figure_\d+): /g)];
@@ -422,11 +440,14 @@ export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: 
   const page = unit.images.find(image => image.id === unit.id);
   if (!page || !transcript.figures.length) return [] as { id: string; reason: string }[];
   const bounds = (figure: TranscriptFigure) => figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+  // Every pair at once: one repair round merges them all, where a pair a round took a page ten rounds.
+  const duplicates: string[] = [];
   for (let index = 0; index < transcript.figures.length; index++) for (const other of transcript.figures.slice(index + 1)) {
     const figure = transcript.figures[index];
-    if (duplicatePdfFigureBounds(bounds(figure), bounds(other)))
-      throw new Error(`实际题图核对：${figure.id} 与 ${other.id} 重复引用了原稿同一位置。请对照原页保留正确题目位置的一个标记，用 duplicateOf 合并重复引用；局部小图已包含在完整大图中时，保留大图，移除重复小图。`);
+    if (duplicatePdfFigureBounds(bounds(figure), bounds(other))) duplicates.push(`${figure.id} 与 ${other.id}`);
   }
+  if (duplicates.length)
+    throw new Error(`实际题图核对：${duplicates.join("、")} 重复引用了原稿同一位置。请对照原页保留正确题目位置的一个标记，用 duplicateOf 合并重复引用；局部小图已包含在完整大图中时，保留大图，移除重复小图。`);
   const crossedFrames = new Map<string, Set<string>>();
   const cutEdges = transcript.figures.flatMap(figure => {
     const bounds = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
@@ -487,7 +508,20 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
   // Once the actual crop confirms a duplicated adjacent label, remove only
   // that exact standalone line. Re-transcribing a page can damage good crops.
   const result = structuredClone(transcript), removed = new Set<string>();
-  for (const issue of checked) if (issue.duplicateCaptions?.length) {
+  const normalizedChecked = checked.map(issue => {
+    // A student answer line under an illustration ("小红( ) 小兰( ) 小丽( )") is editable body text, not a caption.
+    // Downgrade it to a normal crop defect so the bottom edge can be trimmed or kept without failing the whole page.
+    if (issue.reason.startsWith("图注重复转录：") && !issue.duplicateCaptions?.length && /[（(]\s*[)）]|[□☐]|_{3,}/.test(issue.reason)) {
+      return { ...issue, reason: `实际裁片混入图外正文：${issue.reason.replace(/^图注重复转录：/, "")}。缩回对应边缘以去掉正文，完整保留图形、单位及图内说明。` };
+    }
+    // A caption that only names the question ("题2图", "第6题图") left in the crop is trimmed off, as the check's
+    // old-caption finding asks; reading the page again would only crop it the same way.
+    if (issue.reason.startsWith("图注重复转录：") && !issue.duplicateCaptions?.length && /纯题号|第\s*\d+\s*题\s*图?|题\s*\d+\s*图/.test(issue.reason)) {
+      return { ...issue, reason: `实际裁片仍有纯原题号图注，裁去这些图外文字，保留完整图形及子图标识：${issue.reason.replace(/^图注重复转录：/, "")}` };
+    }
+    return issue;
+  });
+  for (const issue of normalizedChecked) if (issue.duplicateCaptions?.length) {
     const lines = result.markdown.split("\n"), nonempty = lines.flatMap((text, index) => text.trim() ? [index] : []);
     const marker = nonempty.findIndex(index => lines[index].trim() === `[[${issue.id}]]`);
     if (marker < 0) continue;
@@ -508,7 +542,7 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
   // The pixel edge check cannot tell strokes to keep from strokes the audit asked to leave out, such as a
   // "第8题图" caption right under the drawing. Once a crop's edges were moved for it and the audit, which
   // looks at the crop with its surroundings, finds the crop complete, the edge check alone asks no more.
-  const flagged = new Set(checked.map(issue => issue.id));
+  const flagged = new Set(normalizedChecked.map(issue => issue.id));
   const edges = cutEdges.filter(issue => {
     if (settled(issue.id)) return false;
     if (flagged.has(issue.id)) return true;
@@ -516,7 +550,7 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     audited.add(`edges:${unit.id}:${issue.id}`);
     return !retried;
   });
-  const details = [...checked.filter(issue => !(removed.has(issue.id) && issue.reason.startsWith("图注重复转录："))), ...edges];
+  const details = [...normalizedChecked.filter(issue => !(removed.has(issue.id) && issue.reason.startsWith("图注重复转录："))), ...edges];
   // A repair of one image does not invalidate another image's unchanged
   // pixels and source context. Never memoize a rejected or incomplete check.
   // A figure whose repeated caption was taken off passed for the text without it: if another figure fails and this
@@ -663,12 +697,15 @@ export function uncoveredPdfFigureCandidates(transcript: ImportTranscript, unit:
   return unit.images.filter(image => {
     const box = image.pageBounds;
     if (!box || image.id === unit.id || image.id.endsWith("_context") || box[2] * box[3] > 350_000) return false;
+    // Skip full-width horizontal scan strips that span almost the whole sheet width.
+    if (box[2] >= 880 && box[3] >= 90) return false;
     return !transcript.figures.some(figure => {
       const other = figure.crop ?? unit.images.find(asset => asset.id === figure.assetId)?.pageBounds;
       if (!other) return false;
       const intersection = Math.max(0, Math.min(box[0] + box[2], other[0] + other[2]) - Math.max(box[0], other[0]))
         * Math.max(0, Math.min(box[1] + box[3], other[1] + other[3]) - Math.max(box[1], other[1]));
-      return intersection >= box[2] * box[3] * .8;
+      const otherArea = other[2] * other[3];
+      return intersection >= box[2] * box[3] * .8 || (otherArea > 0 && intersection >= otherArea * .85);
     });
   }).slice(0, 16);
 }

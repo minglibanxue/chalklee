@@ -12,7 +12,9 @@ const REQUEST_TIMEOUT_MS = 190000;
 // DeepSeek's block types under PaddleOCR-VL's names, so one transcript builder serves both.
 const TYPES: Record<string, string> = {
   title: "doc_title", sub_title: "paragraph_title", image: "image", image_caption: "figure_title", table: "table",
-  header: "header", footer: "footer", page_number: "number", equation: "display_formula", formula: "display_formula"
+  header: "header", footer: "footer", page_number: "number", equation: "display_formula", formula: "display_formula",
+  // Text in the side margin, such as a newspaper's vertical slogan strip.
+  aside_text: "aside_text"
 };
 const BLOCK = /<｜ref｜>([^<]*)<｜\/ref｜><｜box｜>([^<]*)<｜\/box｜>/g;
 /** An option letter printed alone, e.g. “A.” or “(B)”. */

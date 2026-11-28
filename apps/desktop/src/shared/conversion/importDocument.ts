@@ -10,7 +10,11 @@ export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppeara
     body: { fontFamilies: [...CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies], fontSizePt: 10.5, lineHeight: 1.5, color: "#000000" },
     defaults: { questionStyleRef: "question.exam", optionStyleRef: "option.exam", answerStyleRef: "answer.standard", analysisStyleRef: "analysis.standard" },
     questionStyles: { "question.exam": { gapPt: 6, breakInside: "auto" } },
-    optionStyles: { "option.exam": { marker: "label", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 4 } },
+    optionStyles: {
+      "option.exam": { marker: "label", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 4 },
+      "option.checkbox": { marker: "square-after", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 6 },
+      "option.plain": { marker: "none", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 4 }
+    },
     answerStyles: { "answer.standard": { label: "答案", paddingPt: { top: 18, right: 0, bottom: 4, left: 0 } } },
     analysisStyles: { "analysis.standard": { label: "解析", paddingPt: { top: 18, right: 0, bottom: 4, left: 0 } } }
   };

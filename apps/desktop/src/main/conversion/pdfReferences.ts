@@ -10,7 +10,7 @@ import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from
 import { checkPdfNativeText } from "./pdfNativeText";
 import { checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines, pdfMissingPrintedLines } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
-import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, repairPdfTranscriptFigures, settledFigureKey } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue } from "./pdfFigureFidelity";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
@@ -21,12 +21,14 @@ import { ImportPageFailure, pageFailure, preserveImportPage, serviceFailure } fr
 import { restorePdfTextUnderlines } from "./pdfTextFormatting";
 import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import { ocrPageTranscript } from "./ocrTranscript";
+import { uncoveredPageInk } from "./crop";
+import type { OcrReference } from "./ocrReference";
 import { restoreScannedWritingLines } from "./pdfWritingLines";
 import { omitVerifiedPdfWatermarks } from "./pdfWatermarks";
 import { stripDistributorPromo, stripDistributorPromoBlocks } from "../../shared/conversion/promo";
 import { removeSupersededCacheFiles } from "./cacheStorage";
 
-const VERSION = "pdf-references-56";
+const VERSION = "pdf-references-58";
 /** Pages prepared at the same time. */
 const PAGES_AT_ONCE = 10;
 /**
@@ -39,8 +41,12 @@ const FIGURE_REPAIRS = 4;
  * Model calls one page may make, whichever way its checks and repairs add up: a few readings of the text and each
  * figure's checks and repairs. Across 87 recorded pages the most was 24 calls and four minutes; a page past this is
  * going round in circles. It then keeps what it has: figures as cropped for the teacher, an unread page as its image.
+ * A primary-school page of twenty small drawings spent 179 calls this way and still failed; whatever its figures,
+ * a page stops at 60, two and a half times the most an ordinary page has needed.
  */
-const PAGE_CALLS = 30, PAGE_CALLS_PER_FIGURE = 10;
+const PAGE_CALLS = 30, PAGE_CALLS_PER_FIGURE = 8, MAX_PAGE_CALLS = 60;
+/** The tallest band of printed but unread page, in 0..1000 of its height, an OCR reading may leave: a few lines. */
+const UNREAD_BAND = 80;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export interface PdfReferences {
   input: PreparedImport; calls: ImportModelCall[]; cachedUnits: number;
@@ -110,7 +116,7 @@ export async function preparePdfReferences(options: {
     let pageCalls = 0, pageFigures = 0;
     const observe = (call: ImportModelCall) => { pageCalls++; calls.push({ ...call, unit: original.id }); };
     /** The page has used the model calls it is allowed: no more repair rounds, no more readings. */
-    const overBudget = () => pageCalls >= PAGE_CALLS + PAGE_CALLS_PER_FIGURE * pageFigures;
+    const overBudget = () => pageCalls >= Math.min(MAX_PAGE_CALLS, PAGE_CALLS + PAGE_CALLS_PER_FIGURE * pageFigures);
     const page = original.images.find(image => image.id === original.id);
     if (!original.page || !page) throw new Error("PDF 缺少完整原稿页面。");
     const fingerprint = hash([VERSION, original.id, original.pdfText, original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image)]);
@@ -263,7 +269,10 @@ export async function preparePdfReferences(options: {
                 // Repairs made figure by figure already say which figure's repair failed.
                 let next = repairing ? `${figureIssue}；${/^figure_\d+: /.test(reason) ? reason : `上次裁图修复未能应用：${reason}`}`
                   : reason.startsWith("实际题图核对：") ? reason : "";
-                const open = findings(next), spent = [...open].filter(([id]) => (repairs.get(id) ?? 0) >= FIGURE_REPAIRS);
+                // A figure repaired once that is left only with a stray mark at its edge keeps its crop: further rounds
+                // over a speck or a bracket's arc cost the page's calls and seldom clear it.
+                const open = findings(next), spent = [...open].filter(([id, issue]) => (repairs.get(id) ?? 0) >= FIGURE_REPAIRS
+                  || (repairs.get(id) ?? 0) >= 1 && strayMarkFigureIssue(issue));
                 if (spent.length) {
                   for (const [id, issue] of spent) { keepAsCropped(id, issue); open.delete(id); }
                   // With nothing left to repair, the next round only checks the figures not yet passed.
@@ -296,7 +305,16 @@ export async function preparePdfReferences(options: {
           if (recognizer && !ocrUnavailable) {
             let reading = "";
             try {
-              const transcript = ocrPageTranscript(await recognizer.recognize(page.dataUrl.slice(page.dataUrl.indexOf(",") + 1), `${original.id}.png`, signal), { firstPage: original.page === 1, ...printedOnce(original) });
+              // An OCR reading can stop partway down a page and still say it is finished; the questions below it would
+              // be lost without a word, as a scan has no text layer to tell. It stops at random, so the page is read once
+              // more, which costs little; a page still left half read goes to the conversion model.
+              let recognition: OcrReference | undefined, unread = 0;
+              for (let reading = 0; reading < 2 && (!recognition || unread > UNREAD_BAND); reading++) {
+                recognition = await recognizer.recognize(page.dataUrl.slice(page.dataUrl.indexOf(",") + 1), `${original.id}.png`, signal);
+                unread = uncoveredPageInk(page.dataUrl, recognition.layouts.map(layout => layout.box));
+              }
+              if (!recognition || unread > UNREAD_BAND) throw new OcrError(`OCR 漏读了页面上约 ${Math.round(unread / 10)}% 高度的内容`);
+              const transcript = ocrPageTranscript(recognition, { firstPage: index === 0, ...printedOnce(original) });
               reading = formatTranscript(transcript);
               recognized = await references(transcript);
               recognizedByOcr = true;
