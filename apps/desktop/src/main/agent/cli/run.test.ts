@@ -70,7 +70,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
       root: () => root, memory: new AssistantMemory(path.join(state, "memory.json")), stateDirectory: state, emit: event => events.push(event),
       credentials: async () => ({ baseUrl: "", model: "default", apiKey: "", cli: { provider: "claude-code", ...(command ? { command } : {}) } }),
       toolContext: () => ({
-        documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), editedDocuments: () => [] } as any,
+        documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), editedDocuments: () => [], undoneDocuments: () => [] } as any,
         app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
       }),
       openCliRun: createMcp => server.registerRun(createMcp),
