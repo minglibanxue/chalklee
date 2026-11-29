@@ -33,7 +33,7 @@ export const PAGE_AGENT_PROMPT = `你是把扫描的教辅、练习册、试卷�
 4. 页首如果不是新的标题或新题号，而是上一页最后一道题的后续（续写的题干、接着的小题、续页的图），用 continued 块写在最前面。
 5. 例题后面印好的“分析”“解答”“答案”照原文写进这道题的 analysis，不要自己作答。
 6. 整页没有题目也没有标题（空白页、纯广告页）时，直接 finish 并在 note 里说明。
-7. 图裁好后用 write_page 写出整页内容。写完会看到按你的内容排出的预览，对照原页检查：有没有漏题漏字、题号对不对、图和文字的位置关系对不对。有问题就再次 write_page（整页替换）。确认无误后调用 finish。有拿不准、需要老师看一眼的地方（看不清的字、裁不干净或缺一块的图、拿不准的结构），在 finish 的 doubts 里写题号和一句原因，最多 3 条；没有就不写。
+7. 图裁好后用 write_page 写出整页内容。写完会看到按你的内容排出的预览，对照原页检查：有没有漏题漏字、题号对不对、图有没有放错题或放错句子。预览按文档的栏宽重新排版，换行位置、图的大小、图排到下一栏或下一页都和原页不同，这是正常的，不用为此重写。有上面那几类问题才再次 write_page（整页替换）。确认无误后调用 finish。有拿不准、需要老师看一眼的地方（看不清的字、裁不干净或缺一块的图、拿不准的结构），在 finish 的 doubts 里写题号和一句原因，最多 3 条；没有就不写。
 
 文字规则：
 - 照原稿逐字转录，不改写、不补充、不作答，不加原稿没有的说明。
@@ -48,11 +48,12 @@ export const PAGE_AGENT_PROMPT = `你是把扫描的教辅、练习册、试卷�
 - 原稿印有边框的信息卡片，用有框表格（"border": true）。
 - 几张图并排、每张图下面各有一个括号的，用两行的无框表格：第一行放图，第二行放括号。
 
-write_page 的 blocks 是一个数组，元素是下面几种对象之一：
+write_page 的 blocks 是一个数组，元素是下面几种之一：
 - {"heading": "第二单元练习", "level": 1}　level 取 1 到 3。
 - {"question": 题目}
 - {"group": {"number": "2", "material": [内容...], "questions": [题目, ...]}}　有小题的题。material 放小题前共用的题干和图，没有就写 []。
 - {"continued": {"stem": [内容...], "questions": [题目, ...]}}　只能放在最前面：上一页最后一道题在本页的后续。stem 是续写的题干或图，questions 是接着的小题，没有的写 []。
+- 一段内容（写法见下面的“内容”）：不属于任何题目、也不是标题的文字或图，如标题下的说明。
 题目的写法：{"number": "1"，小题写 "(1)"，原稿没有题号写 null, "kind": "fill-blank" | "choice" | "free-response", "stem": [内容...], "options": {"style": "checkbox" | "letter", "items": [{"label": "A", "content": [内容...]}]}, "analysis": [内容...]}　题号只写在 number 里，stem 开头不再重复。options 只用于选择题：印有 A、B、C 字母的用 "letter"；没有字母、每个选项后面或下面印一个方框让学生打“√”的用 "checkbox"，方框不再写进选项内容。analysis 只放原稿印好的分析、解答。两者都可以省略。
 内容是一个数组，每个元素是下面一种：
 - 字符串：一段文字。文字中间要插小图时写 {图的id}，如 "再画（　　）个{fig_3}就和{fig_4}同样多。"；只写 "{fig_1}" 的一段就是单独一张图。
@@ -65,7 +66,7 @@ write_page 的 blocks 是一个数组，元素是下面几种对象之一：
 
 export type PageContent = string | { p: string; align?: string } | { img: string } | { table: unknown[][]; border?: boolean };
 export interface PageQuestion { number?: string | null; kind?: string; stem?: PageContent[]; options?: { style?: string; items: { label?: string; content?: PageContent[] }[] }; analysis?: PageContent[] }
-export type PageBlock = { heading: string; level: number } | { question: PageQuestion }
+export type PageBlock = { heading: string; level: number } | { question: PageQuestion } | PageContent
   | { group: { number?: string | null; material?: PageContent[]; questions: PageQuestion[] } } | { continued: { stem?: PageContent[]; questions?: PageQuestion[] } };
 /** A crop of the page: `box` and `erase` as [x, y, width, height] in page 0..1000, its size on paper in points. */
 export interface PageFigure { id: string; box: ImportBox; erase: ImportBox[]; widthPt: number; heightPt: number }
@@ -111,13 +112,13 @@ export function pageBlockIssues(blocks: unknown, figures: ReadonlySet<string>): 
         } else if (item && typeof item === "object" && typeof item.p === "string") content([item.p], where);
         else if (item && typeof item === "object" && typeof item.img === "string") { if (!figures.has(item.img)) issues.push(`${where} 引用的 ${item.img} 还没有裁出`); }
         else if (item && typeof item === "object" && "table" in item) {
-          if (!Array.isArray(item.table) || !item.table.length || item.table.some((row: unknown) => !Array.isArray(row) || !row.length)) issues.push(`${where}.table 要是行的数组，每行是格子字符串的数组`);
+          if (!Array.isArray(item.table) || !item.table.length || item.table.some((row: unknown) => !Array.isArray(row) || !row.length)) issues.push(`${where}.table 要是行的数组，每行是格子字符串的数组，如 [["a", "b"], ["c", "d"]]，收到的是 ${JSON.stringify(item.table)?.slice(0, 120)}`);
           else item.table.forEach((row: unknown[], r: number) => row.forEach((cell, c) => content(Array.isArray(cell) ? cell : [cell], `${where}.table[${r}][${c}]`)));
         } else issues.push(`${where} 只能是字符串、p 或 table`);
       });
     };
     const question = (value: any, at: string) => {
-      if (!value || typeof value !== "object") return issues.push(`${at} 不是题目对象`);
+      if (!value || typeof value !== "object") return issues.push(`${at} 不是题目对象，收到的是 ${JSON.stringify(value)?.slice(0, 120)}`);
       if (value.number != null && typeof value.number !== "string") issues.push(`${at}.number 要是文字或 null`);
       content(value.stem ?? [], `${at}.stem`);
       if (value.analysis !== undefined) content(value.analysis, `${at}.analysis`);
@@ -134,13 +135,14 @@ export function pageBlockIssues(blocks: unknown, figures: ReadonlySet<string>): 
         content(block.continued.stem ?? [], `${at}.continued.stem`);
         (block.continued.questions ?? []).forEach((value: unknown, child: number) => question(value, `${at}.continued.questions[${child}]`));
       } else if (block?.heading !== undefined) {
-        if (typeof block.heading !== "string" || ![1, 2, 3].includes(block.level)) issues.push(`${at} 标题要有文字和 1 到 3 的 level`);
+        if (typeof block.heading !== "string" || block.level !== undefined && ![1, 2, 3].includes(Number(block.level))) issues.push(`${at} 标题要有文字，level 取 1 到 3，收到的是 ${JSON.stringify(block).slice(0, 120)}`);
       } else if (block?.question) question(block.question, `${at}.question`);
       else if (block?.group) {
         content(block.group.material ?? [], `${at}.group.material`);
         if (!Array.isArray(block.group.questions) || !block.group.questions.length) issues.push(`${at}.group.questions 不能为空`);
         else block.group.questions.forEach((value: unknown, child: number) => question(value, `${at}.group.questions[${child}]`));
-      } else issues.push(`${at} 只能是 heading、question、group 或 continued`);
+      } else if (typeof block === "string" || typeof block?.p === "string" || block?.table) content([block], at);
+      else issues.push(`${at} 只能是 heading、question、group、continued 或一段内容，收到的是 ${JSON.stringify(block)?.slice(0, 120)}`);
     });
   } catch (error) {
     issues.push(`内容结构无法读取（${error instanceof Error ? error.message : "格式错误"}），请检查括号和字段是否成对、完整`);
@@ -245,6 +247,8 @@ export function pageAgentDocumentBlocks(pages: { unitId: string; blocks: PageBlo
         result.push({ node: { type: "heading", attrs: { id: createId(), level: Math.min(3, Math.max(1, Number(block.level) || 2)) }, ...(text.length ? { content: text } : {}) } as any, unitIds: [page.unitId] });
       } else if (block.question) result.push({ node: question(block.question), unitIds: [page.unitId] });
       else if (block.group) result.push({ node: group(block.group.number, content(withoutNumber(block.group.material, block.group.number)), block.group.questions.map(question)), unitIds: [page.unitId] });
+      // A line of its own outside any question, such as a note under a heading, stays as it is printed.
+      else result.push(...content([block]).map(node => ({ node, unitIds: [page.unitId] })));
     }
   }
   // A group whose only subquestion has neither a number nor a stem is one question, its material the stem.
@@ -270,6 +274,9 @@ function pageBox(value: unknown): ImportBox {
 export interface PageDoubt { number?: string; reason: string }
 export interface PageAgentResult { blocks: PageBlock[]; figures: PageFigure[]; finished: boolean; turns: number; note?: string; doubts?: PageDoubt[] }
 
+/** Why a page written but never confirmed is worth the teacher's look. */
+export const UNCHECKED_PAGE_REASON = "这一页整理到最后还没核对完，请对照原稿看一眼";
+
 /** The printed number of the question on the page that shows a figure; none for the continuation of the page before. */
 export function figureQuestion(blocks: PageBlock[], id: string): string | undefined {
   const block = (blocks as any[]).find(item => { const text = JSON.stringify(item); return text.includes(`{${id}}`) || text.includes(`"img":"${id}"`); });
@@ -283,6 +290,8 @@ export async function runPageAgent(options: {
   /** The page's content as the document shows it, as page images, for the model to compare with the original. */
   preview?: (blocks: PageBlock[], figures: PageFigure[], signal: AbortSignal) => Promise<string[]>;
   progress?: (message: string) => void;
+  /** Called once the page's content is first written, which shows the model can lay out a page. */
+  written?: () => void;
 }): Promise<PageAgentResult> {
   const { unit, signal } = options;
   const page = unit.images.find(image => image.id === unit.id);
@@ -291,14 +300,22 @@ export async function runPageAgent(options: {
   const credentials = { ...options.credentials, reasoningEffort: options.credentials.reasoningEffort ?? "medium" as const };
   const figures = new Map<string, PageFigure>(), recrops = new Map<string, number>(), exhausted = new Set<string>();
   let blocks: PageBlock[] | undefined, finished = false, turns = 0, toolCalls = 0, note: string | undefined, reported: PageDoubt[] = [];
+  // Calls of this round and the one before: a service may refuse a conversation that repeats the same call round after round.
+  let calledBefore = new Set<string>(), calledNow = new Set<string>();
+  // A page written once and then sent again in a form refused: the model was still writing the page it meant.
+  let rewriting = false;
   const text = (value: unknown) => ({ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) });
   const tool = (name: string, description: string, parameters: TSchema, execute: (args: any) => Promise<{ content: any[] }>): AgentTool => ({
     name, label: name, description, parameters, executionMode: "sequential",
     execute: async (_id, args) => {
       signal.throwIfAborted();
       if (++toolCalls > MAX_TURNS * 8 || finished) throw new Error("本页的工具调用已结束。");
-      try { return { ...(await execute(args)), details: {} }; }
-      catch (error) {
+      const call = `${name}:${JSON.stringify(args)}`, repeated = calledBefore.has(call);
+      calledNow.add(call);
+      try {
+        if (repeated) throw new Error("这次调用和上一轮的完全一样，结果不会变。请换一种做法，或者写出整页内容。");
+        return { ...(await execute(args)), details: {} };
+      } catch (error) {
         signal.throwIfAborted();
         return { content: [text({ error: String(error instanceof Error ? error.message : error).slice(0, 2000) })], details: {}, isError: true } as any;
       }
@@ -325,7 +342,9 @@ export async function runPageAgent(options: {
     }),
     tool("write_page", "写出整页内容（整页替换），返回按内容排出的预览。", Type.Object({ blocks: Type.Array(Type.Any(), { maxItems: 200 }) }), async ({ blocks: value }) => {
       const issues = pageBlockIssues(value, new Set(figures.keys()));
+      rewriting = issues.length > 0;
       if (issues.length) throw new Error(`内容格式有误：${issues.slice(0, 12).join("；")}`);
+      if (!blocks) options.written?.();
       blocks = value as PageBlock[];
       const used = JSON.stringify(blocks), unused = [...figures.keys()].filter(id => !used.includes(`{${id}}`) && !used.includes(`"img":"${id}"`));
       const images = options.preview ? await options.preview(blocks, [...figures.values()], signal).catch(() => []) : [];
@@ -348,7 +367,7 @@ export async function runPageAgent(options: {
     streamFn, toolExecution: "sequential",
     // The page stays in view; of the crops and previews only the latest are sent again.
     transformContext: async messages => compactReviewImages(messages),
-    finishTurn: () => { turns++; return finished || turns >= MAX_TURNS ? { action: "end" as const } : undefined; },
+    finishTurn: () => { turns++; calledBefore = calledNow; calledNow = new Set(); return finished || turns >= MAX_TURNS ? { action: "end" as const } : undefined; },
     prepareNextTurnWithContext: ({ context }) => turns >= MAX_TURNS - 3 && !finished ? {
       context: { ...context, messages: [...context.messages, { role: "user", content: `只剩 ${MAX_TURNS - turns} 轮。${blocks ? "检查无误就调用 finish。" : "请现在就用 write_page 写出整页内容，然后 finish。"}`, timestamp: Date.now() }] }
     } : undefined
@@ -366,10 +385,16 @@ export async function runPageAgent(options: {
       quota => options.progress?.(quota ? "AI 服务提示额度或用量受限，1 分钟后自动重试" : "AI 服务连接不稳定，正在自动重试"), true);
     signal.throwIfAborted();
     const last = agent.state.messages.at(-1);
-    if (last?.role === "assistant" && (last.stopReason === "error" || last.stopReason === "aborted") && !finished)
+    // A page already written is kept when the service stops the rest of the run.
+    if (last?.role === "assistant" && (last.stopReason === "error" || last.stopReason === "aborted") && !finished && !blocks)
       throw new Error((last.errorMessage || "模型连接未完成。").split(credentials.apiKey).join("[已隐藏]").slice(0, 400));
   } finally { signal.removeEventListener("abort", abort); }
   // A figure still asked to be cropped again after the last recrop may not be right yet.
   const doubts = [...reported, ...[...exhausted].filter(id => figures.has(id)).map(id => ({ ...(blocks && figureQuestion(blocks, id) ? { number: figureQuestion(blocks, id) } : {}), reason: "这张图重裁了几次仍可能没裁好，请核对" }))];
-  return { blocks: blocks ?? [], figures: [...figures.values()], finished: finished && (!!blocks || /空白|没有/.test(note ?? "")), turns, ...(note ? { note } : {}), ...(doubts.length ? { doubts } : {}) };
+  // A page written and still being checked when the rounds ran out, or the service stopped the run, is kept as
+  // written, for the teacher to look over, rather than laid out again from the start; not when its last writing was
+  // refused, as the page kept may be an outline the model went on to fill.
+  const unchecked = !finished && !!blocks && !rewriting;
+  if (unchecked) doubts.unshift({ reason: UNCHECKED_PAGE_REASON });
+  return { blocks: blocks ?? [], figures: [...figures.values()], finished: unchecked || finished && (!!blocks || /空白|没有/.test(note ?? "")), turns, ...(note ? { note } : {}), ...(doubts.length ? { doubts } : {}) };
 }

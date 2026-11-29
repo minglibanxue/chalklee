@@ -256,6 +256,7 @@ function optionHasTrailingCheckbox(option: Record<string, any>): boolean {
   const tail = lastBlock.content[lastIndex];
   const hasCheckbox = tail.type === "text"
     ? /[□☐◻◽]\s*$/.test(tail.text)
+    : tail.type === "blank" ? tail.attrs?.shape === "box"
     : tail.type === "mathInline" && /^\\(?:square|Box)$/.test(String(tail.attrs?.latex ?? "").trim());
   if (!hasCheckbox) return false;
   // Ensure stripping the trailing box leaves real content (text, formula or image).
@@ -276,6 +277,10 @@ function stripTrailingOptionCheckbox(option: Record<string, any>, removedFormula
     const latex = String(tail.attrs.latex);
     removedFormulas?.set(latex, (removedFormulas.get(latex) ?? 0) + 1);
     lastBlock.content.pop();
+  } else if (tail.type === "blank" && tail.attrs?.shape === "box") {
+    lastBlock.content.pop();
+    const text = lastBlock.content.at(-1);
+    if (text?.type === "text") text.text = text.text.replace(/[ \t\u3000]+$/, "");
   } else if (tail.type === "text") {
     const cleaned = tail.text.replace(/[ \t\u3000]*[□☐◻◽][ \t\u3000]*$/, "");
     if (cleaned) tail.text = cleaned;

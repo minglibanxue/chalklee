@@ -2,10 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { nativeImage } from "electron";
-import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeePageSize, type ChalkLeeArchiveAssetInput, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportFollowUpItem, ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
+import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
@@ -16,7 +17,7 @@ import { ImportPreviewHost } from "./previewHost";
 import type { saveImportDocument } from "./documentImport";
 
 /** Pages at a time: enough to finish a workbook in minutes, few enough for a service's rate limits. */
-const PAGES_AT_ONCE = 4;
+const PAGES_AT_ONCE = 8;
 
 /** A scanned page: only its picture tells what it holds, whatever hidden text a scanner put on it. */
 const scanned = (unit: ImportUnit) => !!unit.page && (!!unit.scanned || pdfTextLayerThin(unit.text ?? ""));
@@ -56,18 +57,41 @@ export async function illustratedScan(input: PreparedImport, credentials: Import
     const scale = Math.min(1, 900 / Math.max(size.width, size.height));
     return { ...image, dataUrl: (scale < 1 ? picture.resize({ width: Math.round(size.width * scale), height: Math.round(size.height * scale), quality: "good" }) : picture).toDataURL() };
   });
-  try {
-    const raw = await runImportAgent(credentials, `样张共 ${samples.length} 页，取自全书 ${pages.length} 页。`, samples, signal, PAGE_ROUTE_PROMPT, call => calls.push(call), "page-route", "json");
-    const layout = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")).layout;
-    if (layout !== "illustrated" && layout !== "exam") return false;
-    await writeCache(file, { layout });
-    return layout === "illustrated";
-  } catch {
-    signal.throwIfAborted();
-    // Without an answer the original keeps the usual conversion.
-    return false;
-  }
+  // The same question three times, the answer most of them give: a single answer now and then goes the other way, and a
+  // workbook sent the usual way, or a paper sent page by page, costs far more than two more short questions.
+  const ask = async () => {
+    try {
+      const raw = await runImportAgent(credentials, `样张共 ${samples.length} 页，取自全书 ${pages.length} 页。`, samples, signal, PAGE_ROUTE_PROMPT, call => calls.push(call), "page-route", "json");
+      const layout = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")).layout;
+      return layout === "illustrated" || layout === "exam" ? layout as string : undefined;
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  };
+  const answers = (await Promise.all([ask(), ask(), ask()])).filter(Boolean);
+  const illustrated = answers.filter(layout => layout === "illustrated").length, exam = answers.length - illustrated;
+  // Without a clear answer the original keeps the usual conversion, and is asked about again next time.
+  if (illustrated === exam) return false;
+  const layout = illustrated > exam ? "illustrated" : "exam";
+  await writeCache(file, { layout });
+  return layout === "illustrated";
 }
+
+/**
+ * The paper a page's preview is drawn on. Half of a spread is drawn on half the sheet, in half its columns, so the model
+ * compares a page of the original's shape and columns, laid out as the document lays it out.
+ */
+export function pagePreviewTemplate(template: ChalkLeeDocument, unit: Pick<ImportUnit, "sourceRegion">): ChalkLeeDocument {
+  const page = template.appearance.page, layout = chalkLeeColumnLayout(page);
+  if (!unit.sourceRegion || layout.count < 2 || layout.count % 2) return template;
+  const columnCount = layout.count / 2;
+  const widthPt = columnCount * layout.widthPt + (columnCount - 1) * layout.gapPt + page.marginsPt.left + page.marginsPt.right;
+  return { ...template, appearance: { ...template.appearance,
+    page: { ...page, size: "custom", orientation: "portrait", widthPt, heightPt: chalkLeePageSize(page).height, columnCount } } };
+}
+
+const UNFINISHED = "没有在限定轮数内整理完";
 
 interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; note?: string; doubts?: PageDoubt[] }
 
@@ -127,12 +151,12 @@ export async function importIllustratedPages(options: {
   const report = (message: string) => options.progress({ sourcePath: input.sourcePath, completed: records.size + failed.size, total: units.length, message });
 
   // One preview window draws every page's content in turn.
-  const host = new ImportPreviewHost();
+  const host = new ImportPreviewHost({ reuseWindow: true });
   let drawing: Promise<unknown> = Promise.resolve();
   const preview = (unit: ImportUnit) => (blocks: PageBlock[], figures: PageFigure[], previewSignal: AbortSignal) => {
     const run = drawing.then(async () => {
       const page = pageImage(unit)!;
-      const document = structuredClone(template);
+      const document = structuredClone(pagePreviewTemplate(template, unit));
       document.content.content = pageAgentDocumentBlocks([{ unitId: unit.id, blocks, figures }]).map(entry => entry.node);
       const assets: ChalkLeeArchiveAssetInput[] = figures.map(figure => ({ id: `${unit.id}_${figure.id}`, path: `assets/${unit.id}_${figure.id}.png`, mediaType: "image/png",
         data: cropImportFigure(unit, page, figure.box, undefined, undefined, figure.erase).png }));
@@ -146,11 +170,11 @@ export async function importIllustratedPages(options: {
 
   const queue = units.filter(unit => !records.has(unit.id));
   const done = new Set<string>();
-  const convert = async (unit: ImportUnit) => {
+  const convert = async (unit: ImportUnit, written?: () => void) => {
     report(`正在整理${unit.label}`);
     try {
-      const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push(call), preview: preview(unit), progress: report });
-      if (!result.finished) throw new Error("没有在限定轮数内整理完");
+      const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push(call), preview: preview(unit), progress: report, written });
+      if (!result.finished) throw new Error(UNFINISHED);
       const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns,
         ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}) };
       records.set(unit.id, record); done.add(unit.id);
@@ -161,11 +185,24 @@ export async function importIllustratedPages(options: {
     }
   };
   try {
-    // The first page alone shows whether the model can lay out pages at all; one that cannot is not given the rest.
+    // The first page alone shows whether the model can lay out pages at all; one that cannot is not given the rest. Once
+    // it has written the page, the model can, and the other pages start while it checks its work.
+    const drain = async () => { for (let unit = queue.shift(); unit; unit = queue.shift()) await convert(unit); };
+    let firstRun: Promise<void> = Promise.resolve();
     if (!cachedUnits && queue.length) {
       const first = queue.shift()!;
-      await convert(first);
-      if (!records.size) {
+      let wrote = false, release!: () => void;
+      const released = new Promise<void>(resolve => { release = resolve; });
+      const written = () => { wrote = true; release(); };
+      // A first page the service refused partway is tried once more before the model is judged by it.
+      firstRun = convert(first, written).then(async () => {
+        const reason = failed.get(first.id);
+        if (wrote || records.has(first.id) || !reason || reason === UNFINISHED || isTransientImportFailure(reason) || conversionServiceProblem(reason)) return;
+        failed.delete(first.id);
+        await convert(first, written);
+      });
+      await Promise.race([firstRun, released]);
+      if (!wrote && !records.size) {
         // A dropped connection or a Key stops this run, to be tried again, rather than send the original the usual way;
         // a model that ran and could not lay the page out is not given it again.
         const reason = failed.get(first.id) ?? "";
@@ -174,7 +211,8 @@ export async function importIllustratedPages(options: {
         return undefined;
       }
     }
-    await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, queue.length) }, async () => { for (let unit = queue.shift(); unit; unit = queue.shift()) await convert(unit); }));
+    // The first page's turn goes on to the next pages once it is done.
+    await Promise.all([firstRun.then(drain), ...Array.from({ length: PAGES_AT_ONCE - 1 }, drain)]);
   } finally { host.close(); }
   signal.throwIfAborted();
   const prepareMs = Date.now() - started, assembling = Date.now();

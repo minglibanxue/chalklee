@@ -42,9 +42,14 @@ async function printPdf(window: BrowserWindow, page: Parameters<typeof validated
 
 export class ImportPreviewHost {
   private window?: BrowserWindow;
+  private preloaded = false;
+  /** With `reuseWindow`, one window draws preview after preview instead of starting afresh for each. */
+  constructor(private readonly options: { reuseWindow?: boolean } = {}) {}
   private async open(signal: AbortSignal, preload?: string): Promise<BrowserWindow> {
     signal.throwIfAborted();
+    if (this.options.reuseWindow && !preload && !this.preloaded && this.window && !this.window.isDestroyed()) return this.window;
     this.close();
+    this.preloaded = !!preload;
     const window = new BrowserWindow({ show: false, width: 1200, height: 1800,
       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
     this.window = window;

@@ -47,6 +47,14 @@ function closeFormulasBeforeBlanks(source: string): string {
   return source.replace(/(?<!\\)\$\$[\s\S]*?\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, (whole, latex: string | undefined, offset: number) =>
     latex && OPEN_EXPRESSION.test(latex) && !/\d/.test(source[offset + whole.length] ?? "") ? `$${latex.trim()}$` : whole);
 }
+// A box or circle printed for the answer ("[□]+3=7", "7+2 [○] 9") is a blank of that shape, not a link's brackets.
+markdown.inline.ruler.before("link", "pdf_shape_blank", (state, silent) => {
+  const match = state.src.slice(state.pos).match(/^\[([□○])\]/);
+  if (!match) return false;
+  if (!silent) state.push("pdf_shape_blank", "", 0).content = match[1] === "□" ? "box" : "circle";
+  state.pos += match[0].length;
+  return true;
+});
 markdown.inline.ruler.before("emphasis", "pdf_blank", (state, silent) => {
   const match = state.src.slice(state.pos).match(/^_{2,}(\d{1,3})_{2,}|^_{3,}/);
   if (!match) return false;
@@ -96,6 +104,7 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
         if (closing) { const at = marks.map(mark => mark.type).lastIndexOf(type); if (at >= 0) marks.splice(at, 1); }
         else marks.push({ type });
       } else if (token.type === "math_inline") result.push({ type: "mathInline", attrs: { latex: token.content } });
+      else if (token.type === "pdf_shape_blank") result.push({ type: "blank", attrs: { id: id(), shape: token.content as "box" | "circle" } });
       else if (token.type === "pdf_blank") result.push({ type: "blank", attrs: { id: id(), ...(token.content ? { label: token.content } : {}), widthPt: 60 } });
       else if (["softbreak", "hardbreak"].includes(token.type) || token.type === "html_inline" && /^<br\s*\/?>$/i.test(token.content)) result.push({ type: "hardBreak" });
       else if (token.type === "image") throw new Error("PDF 转录中的图片必须使用已定位的题图编号。");

@@ -54,6 +54,8 @@ describe("primary-school checkbox options and borderless grids", () => {
 
   it("never misreads numeric checkbox choices like '16 □' as question numbers", () => {
     expect(importQuestionAnchors("16 □")).toEqual([]);
+    expect(importQuestionAnchors("16 [□]")).toEqual([]);
+    expect(importQuestionAnchors("3 [○] 5")).toEqual([]);
     expect(importQuestionAnchors("14 $\\square$")).toEqual([]);
     expect(importQuestionAnchors("16. 求下面图形的周长")).toHaveLength(1);
     expect(importQuestionAnchors("10 □    8 □    6 □")).toEqual([]);
@@ -132,6 +134,21 @@ describe("primary-school checkbox options and borderless grids", () => {
       const table = stem.content.find(block => block.type === "table");
       expect(table?.type === "table" && table.attrs.borderless).toBe(true);
     }
+  });
+
+  it("shows the box once when each choice was read with a box to tick", () => {
+    const box = () => ({ type: "blank" as const, attrs: { id: "b", shape: "box" as const } });
+    const unit: ImportUnit = { id: "page_1", label: "第 1 页", page: 1, nativeReferences: true, images: [], blocks: [
+      { type: "paragraph", attrs: { id: "s1" }, content: [{ type: "text", text: "1. 哪个最重？" }] },
+      { type: "paragraph", attrs: { id: "s2" }, content: [{ type: "text", text: "西瓜 " }, box()] },
+      { type: "paragraph", attrs: { id: "s3" }, content: [{ type: "text", text: "苹果 " }, box()] }
+    ] };
+    const reply = { continuesPrevious: false, warnings: [], blocks: [{ type: "question", number: "1", kind: "choice", stem: [{ ref: "s1", stripPrefix: "1." }],
+      options: [{ label: "A", content: [{ ref: "s2" }] }, { label: "B", content: [{ ref: "s3" }] }] }] };
+    const [question] = prepareReply(reply, unit, undefined, 0).blocks as any[];
+    const group = question.content.find((part: any) => part.type === "optionGroup");
+    expect(group.attrs.styleRef).toBe("option.checkbox");
+    expect(group.content.map((option: any) => option.content[0].content)).toEqual([[{ type: "text", text: "西瓜" }], [{ type: "text", text: "苹果" }]]);
   });
 
   it("puts a drawing printed after the boxed choices back in the question, not in another choice", () => {

@@ -15,6 +15,13 @@ describe("a page laid out by looking at it", () => {
     expect(pageBlockIssues([{ heading: "一、算一算。", level: 2 }, { continued: { stem: ["接着"] } }], known)).toEqual(["blocks[1] continued 只能放在最前面"]);
     expect(pageBlockIssues([{ question: { stem: [{ table: [["a"], "b"] }] } }], known)[0]).toContain("table 要是行的数组");
     expect(pageBlockIssues([], known)).toEqual(["blocks 不能为空"]);
+    expect(pageBlockIssues([{ type: "paragraph", text: "说明" }], known)[0]).toContain('收到的是 {"type":"paragraph","text":"说明"}');
+  });
+
+  it("keeps a line outside any question as it is printed", () => {
+    const blocks: PageBlock[] = [{ heading: "第3关 练思维", level: 2 }, "（每组算式每个数只能用一次）", { question: { number: "1", stem: ["数一数。"] } }];
+    expect(pageBlockIssues(blocks, new Set())).toEqual([]);
+    expect(pageAgentDocumentBlocks([{ unitId: "page_1", blocks, figures: [] }], ids()).map(entry => entry.node.type)).toEqual(["heading", "paragraph", "question"]);
   });
 
   it("writes boxes, circles, pictures in a line, formulas and tables as the document's own content", () => {

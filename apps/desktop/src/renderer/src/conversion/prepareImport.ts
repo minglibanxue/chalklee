@@ -29,6 +29,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       const pdf = await task.promise;
       if (pdf.numPages > 120) throw new Error("单篇转换目前支持最多 120 页，请先拆分这份文档。");
       const pageColumns: (PdfPageColumns | undefined)[] = [];
+      let spreadSheet = false;
       for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
         check();
         progress(`正在准备第 ${pageNumber} / ${pdf.numPages} 页`);
@@ -62,9 +63,9 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         const spread = scanned ? detectPdfSpread(pixels, canvas.width, canvas.height, { widthPt: original.width, heightPt: original.height, textRuns }) : undefined;
         const extractedFigures = await extractPdfFigures(page, pageNumber, signal);
         if (spread) {
-          // A landscape two-page spread splits into two portrait pages, laid out on portrait A4; a sheet printed on
-          // one half only is that half alone.
-          if (pageNumber === 1) result.page = { ...result.page, size: "A4", orientation: "portrait" };
+          // A landscape two-page spread splits into two portrait pages, each read on its own and laid out again side by
+          // side on the sheet they were printed on; a sheet printed on one half only is that half alone.
+          if (pageNumber === 1) spreadSheet = true;
           const { split } = spread;
           const halves = spread.halves.map(suffix => ({
             suffix,
@@ -137,8 +138,9 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         page.cleanup();
       }
       // Laid out in the columns the original is printed in, as on its paper: a two-column workbook page in two, an A3
-      // exam in three. A spread's columns are those of each of its pages.
-      const columnCount = Math.min(pdfDocumentColumnCount(pageColumns), chalkLeeColumnLayout(result.page).maxCount);
+      // exam in three. A spread's sheet holds the columns of both its pages, as a landscape A4 of two pages in two columns
+      // each is printed in four.
+      const columnCount = Math.min(pdfDocumentColumnCount(pageColumns) * (spreadSheet ? 2 : 1), chalkLeeColumnLayout(result.page).maxCount);
       if (columnCount > 1) result.page = { ...result.page, columnCount };
     } finally {
       signal.removeEventListener("abort", abort);

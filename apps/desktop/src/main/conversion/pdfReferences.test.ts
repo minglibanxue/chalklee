@@ -37,6 +37,13 @@ it("keeps a formula that ends at a printed blank as a formula, and money as text
   expect(nodes("It costs $5 and $10.").join("")).toBe("It costs $5 and $10.");
   expect(nodes("Change $5 = $10 today.").join("")).toBe("Change $5 = $10 today.");
 });
+it("reads printed boxes and circles to fill in as blanks of that shape, one choice per box", () => {
+  const prepared = pdfTranscriptReferences(unit(1), transcript("(1)[□]+3=7\n\n7+2 [○] 9−1\n\n5个[□]  7个[□]  10个[□]\n\n在□里画√。"));
+  expect(prepared.blocks.map(wordSourceText)).toEqual(["(1)[□]+3=7", "7+2 [○] 9−1", "5个[□]", "7个[□]", "10个[□]", "在□里画√。"]);
+  // The printed "(1)" before a box stays the subquestion's number, not the blank's.
+  expect((prepared.blocks[0] as any).content).toMatchObject([{ type: "text", text: "(1)" }, { type: "blank", attrs: { shape: "box" } }, { type: "text", text: "+3=7" }]);
+  expect((prepared.blocks[1] as any).content[1]).toMatchObject({ type: "blank", attrs: { shape: "circle" } });
+});
 it("preserves bold bracket labels next to Chinese prose without printing markup", () => {
   const result = pdfTranscriptReferences(unit(1), transcript("**【活动准备】**准备量尺。\n**【活动地点】**操场。"));
   expect(result.blocks[0]).toMatchObject({ content: [{ type: "text", text: "【活动准备】", marks: [{ type: "bold" }] }, { type: "text", text: "准备量尺。" }] });

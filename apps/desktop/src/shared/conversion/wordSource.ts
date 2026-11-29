@@ -226,7 +226,8 @@ export function mergeAdjacentBlanks(content: ChalkLeeInlineNode[], unbracketed =
   const output = [...content];
   for (let index = 0; index < output.length; index++) {
     const node = output[index];
-    if (node.type !== "blank" || node.attrs.label) continue;
+    // A box or circle to fill in is its own blank, never one of a numbered blank's lines.
+    if (node.type !== "blank" || node.attrs.label || node.attrs.shape) continue;
     let before = index - 1;
     while (before >= 0 && output[before].type === "text" && !(output[before] as { text: string }).text.trim()) before--;
     let after = index + 1;
@@ -278,7 +279,7 @@ export function wordSourceText(node: any): string {
   if (node.type === "text") return node.text;
   if (node.type === "mathInline" || node.type === "blockMath") return `$${node.attrs.latex}$`;
   if (node.type === "image" || node.type === "imageInline") return `[图片 ${node.attrs.assetId}]`;
-  if (node.type === "blank") return `____${node.attrs.label ?? ""}____`;
+  if (node.type === "blank") return node.attrs.shape ? node.attrs.shape === "box" ? "[□]" : "[○]" : `____${node.attrs.label ?? ""}____`;
   if (node.type === "answerLines") {
     const lines = node.content ?? [];
     const words = lines.map(wordSourceText).filter((text: string) => text.trim());
@@ -339,13 +340,17 @@ function sideBySideParts(body: string): number[] {
   return cuts;
 }
 
+/** One character per inline node, so offsets match sliceInlineContent; a box or circle to fill in reads as printed. */
+const inlinePlain = (node: ChalkLeeInlineNode) => node.type === "text" ? node.text : node.type === "hardBreak" ? "\n"
+  : node.type === "blank" && node.attrs.shape ? node.attrs.shape === "box" ? "□" : "○" : "\uFFFC";
+
 /**
  * Primary-school checkbox options printed on one line ("5个□  7个□  10个□", "$10$ $\\square$ $8$ $\\square$ $6$ $\\square$",
  * or figure-plus-checkbox choices). Splits into one paragraph per option while keeping arithmetic equations ("10 > □",
  * "□ + □ = □") and prose sentences ("在□里填数") untouched.
  */
 function checkboxOptionCuts(content: ChalkLeeInlineNode[]): number[] {
-  const plain = content.map(node => node.type === "text" ? node.text : node.type === "hardBreak" ? "\n" : "\uFFFC").join("");
+  const plain = content.map(inlinePlain).join("");
   // Locate each standalone checkbox marker (text char □/☐ or mathInline \square/\Box) in plain-index coordinates.
   const boxes: number[] = [];
   let offset = 0;
@@ -355,8 +360,8 @@ function checkboxOptionCuts(content: ChalkLeeInlineNode[]): number[] {
         if (/[□☐◻◽]/.test(node.text[i])) boxes.push(offset + i);
       }
       offset += node.text.length;
-    } else if (node.type === "mathInline") {
-      if (/^\\(?:square|Box)$/.test(node.attrs.latex.trim())) boxes.push(offset);
+    } else if (node.type === "mathInline" || node.type === "blank") {
+      if (node.type === "blank" ? node.attrs.shape === "box" : /^\\(?:square|Box)$/.test(node.attrs.latex.trim())) boxes.push(offset);
       offset += 1;
     } else {
       offset += 1;
@@ -400,7 +405,7 @@ export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBloc
       return options ? splitWordSourceBlocks(options) : [block];
     }
     if (block.type !== "paragraph" || !block.content?.length) return [block];
-    const plain = block.content.map(node => node.type === "text" ? node.text : node.type === "hardBreak" ? "\n" : "\uFFFC").join("");
+    const plain = block.content.map(inlinePlain).join("");
     const header = importQuestionAnchors(plain).find(match => match.index === 0);
     const afterHeader = header ? header[0].length : 0;
     const body = plain.slice(afterHeader);

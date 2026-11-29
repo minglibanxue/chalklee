@@ -12,7 +12,7 @@ vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 vi.mock("./pageAgent", async original => ({ ...await original<typeof import("./pageAgent")>(), runPageAgent: vi.fn() }));
 const { runImportAgent } = await import("./model");
 const { runPageAgent } = await import("./pageAgent");
-const { illustratedScan, importIllustratedPages } = await import("./pageAgentImport");
+const { illustratedScan, importIllustratedPages, pagePreviewTemplate } = await import("./pageAgentImport");
 
 const page = (index: number, text = ""): ImportUnit => ({ id: `page_${index}`, label: `第 ${index} 页`, page: index, text, blocks: [],
   images: [{ id: `page_${index}`, dataUrl: "data:image/png;base64,page", widthPt: 420, heightPt: 595 }] });
@@ -34,7 +34,7 @@ describe("which originals are laid out page by page", () => {
     vi.mocked(runImportAgent).mockResolvedValue('{"layout":"exam","reason":"文字公式为主"}');
     const units = [1, 2].map(index => page(index, "{#{QQABZw4kggQoQBAAAgRCAQWQCkAQkAEACKgGgEAAMAAAyQNABAA=}#}"));
     expect(await illustratedScan(paper(units), credentials, cache, new AbortController().signal, [])).toBe(false);
-    expect(runImportAgent).toHaveBeenCalledTimes(1);
+    expect(runImportAgent).toHaveBeenCalled();
   });
 
   it("asks about a scan whose text layer is the hidden one a scanner adds", async () => {
@@ -43,13 +43,15 @@ describe("which originals are laid out page by page", () => {
     expect(await illustratedScan(paper(units), credentials, cache, new AbortController().signal, [])).toBe(true);
   });
 
-  it("asks once about a scan, from at most three sample pages, and keeps the answer", async () => {
-    vi.mocked(runImportAgent).mockResolvedValue('{"layout":"illustrated","reason":"插图和方框作答很多"}');
+  it("asks about a scan from at most three sample pages, goes by the answer most replies give, and keeps it", async () => {
+    vi.mocked(runImportAgent).mockResolvedValueOnce('{"layout":"exam","reason":"题号为主"}')
+      .mockResolvedValue('{"layout":"illustrated","reason":"插图和方框作答很多"}');
     const units = Array.from({ length: 8 }, (_, index) => page(index + 1));
     expect(await illustratedScan(paper(units), credentials, cache, new AbortController().signal, [])).toBe(true);
     expect(vi.mocked(runImportAgent).mock.calls[0][2]).toHaveLength(3);
+    const asked = vi.mocked(runImportAgent).mock.calls.length;
     expect(await illustratedScan(paper(units), credentials, cache, new AbortController().signal, [])).toBe(true);
-    expect(runImportAgent).toHaveBeenCalledTimes(1);
+    expect(runImportAgent).toHaveBeenCalledTimes(asked);
   });
 
   it("keeps the usual conversion for a paper of text and formulas, or when the model cannot say", async () => {
@@ -145,6 +147,32 @@ describe("an illustrated scan converted page by page", () => {
     expect(runPageAgent).toHaveBeenCalledTimes(1);
   });
 
+  it("starts the other pages once the first page is written, while it is still being checked", async () => {
+    const order: string[] = [];
+    let checked!: () => void;
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit, written }) => {
+      order.push(`start ${unit.id}`);
+      // The first page is checked only after the second has started, so it would never end if the others waited for it.
+      if (unit.id === "page_1") { written?.(); await new Promise<void>(resolve => { checked = resolve; }); }
+      else checked();
+      return laidOut(unit.id);
+    });
+    const { record } = saved((await run(pages(3))).save);
+    expect(order).toEqual(["start page_1", "start page_2", "start page_3"]);
+    expect(record.status).toBe("converted");
+  });
+
+  it("tries a first page the service refused partway once more before judging the model by it", async () => {
+    let tries = 0;
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => {
+      if (unit.id === "page_1" && !tries++) throw new Error("400 invalid_parameter_error: repetitive tool calls");
+      return laidOut(unit.id);
+    });
+    const { record } = saved((await run(pages(2))).save);
+    expect(record.status).toBe("converted");
+    expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_1", "page_1", "page_2"]);
+  });
+
   it("stops the run when the first page is lost to the connection, and tries the page again next time", async () => {
     vi.mocked(runPageAgent).mockRejectedValue(new Error("fetch failed"));
     await expect(run(pages(2))).rejects.toThrow("fetch failed");
@@ -152,5 +180,19 @@ describe("an illustrated scan converted page by page", () => {
     vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => laidOut(unit.id));
     expect(saved((await run(pages(2))).save).record.status).toBe("converted");
     expect(runPageAgent).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the paper a page's preview is drawn on", () => {
+  const template = createEmptyChalkLeeDocument("小学报");
+  template.appearance.page = { ...template.appearance.page, size: "A4", orientation: "landscape", columnCount: 4 };
+  it("draws half of a spread on half the sheet, in half its columns of the same width", () => {
+    const page = pagePreviewTemplate(template, { sourceRegion: [0, 0, 0.5, 1] }).appearance.page;
+    const { left, right } = template.appearance.page.marginsPt, gap = 24, column = (841.89 - left - right - 3 * gap) / 4;
+    expect(page).toMatchObject({ size: "custom", orientation: "portrait", columnCount: 2, heightPt: 595.28 });
+    expect(page.widthPt).toBeCloseTo(2 * column + gap + left + right, 1);
+  });
+  it("draws a whole page on the document's own paper", () => {
+    expect(pagePreviewTemplate(template, {})).toBe(template);
   });
 });
