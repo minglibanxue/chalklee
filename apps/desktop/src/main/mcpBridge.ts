@@ -1,10 +1,17 @@
 import { readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import type { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
+import type { CallToolResult, Prompt, Resource, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { version as desktopVersion } from "../../package.json";
 import { bridgeHostApp, informativeClientName } from "./agent/mcpBridgeClient";
 import { defaultBridgeDataDirectory } from "./agent/mcpConnectionFile";
+import {
+  BridgeLink, ChalkLeeNotRunning, bridgeLaunchTarget, errorCode, readBridgeCatalog, writeBridgeCatalog,
+  type BridgeCatalog, type BridgeConnection
+} from "./agent/mcpBridgeLink";
 import { mcpLoopbackFetch } from "./agent/mcpLoopbackFetch";
 import { LogFile, redactLogText } from "./diagnostics/log";
 import { EXTERNAL_CONNECTION_HEARTBEAT_MS } from "../shared/conversion/tasks";
@@ -13,30 +20,53 @@ const argument = process.argv.indexOf("--connection");
 const defaultDirectory = defaultBridgeDataDirectory();
 const explicitConnection = argument >= 0 ? process.argv[argument + 1] : undefined;
 const connectionPath = explicitConnection || path.join(defaultDirectory, "agent-connection.json");
+const catalogPath = path.join(path.dirname(connectionPath), "mcp-catalog.json");
 
 let stage = "读取连接文件";
-let token: string | undefined;
+/** Every token read from the connection file; ChalkLee writes a new one on each launch. */
+const tokens = new Set<string>();
+const hideTokens = (text: string) => [...tokens].reduce((result, token) => result.replaceAll(token, "***"), text);
 // Keep this separate from the desktop's log so the two processes do not
 // share a file rotation. stdout belongs exclusively to MCP.
 const logDirectory = process.platform === "darwin" ? path.join(os.homedir(), "Library", "Logs", "ChalkLee") : path.join(path.dirname(connectionPath), "logs");
 const log = new LogFile({ directory: logDirectory, home: os.homedir(), basename: "mcp-bridge" });
 const connectionId = randomUUID();
 const record = (level: "info" | "warn" | "error", message: string) => {
-  log.write(level, `[mcp-bridge:${connectionId.slice(0, 8)}] ${token ? message.replaceAll(token, "***") : message}`);
+  log.write(level, `[mcp-bridge:${connectionId.slice(0, 8)}] ${hideTokens(message)}`);
 };
+const messageOf = (error: unknown) => error instanceof Error ? error.message : "未知错误";
+/** HTTP errors arrive as the server's JSON body; use its sentence instead of the transport wrapper. */
+const serverSentence = (error: unknown) => messageOf(error).match(/"error"\s*:\s*"([^"]+)"/)?.[1];
+
+async function readConnection(): Promise<BridgeConnection | null> {
+  let text: string;
+  try { text = await readFile(connectionPath, "utf8"); }
+  catch (error) {
+    if (errorCode(error) === "ENOENT") return null;
+    throw error;
+  }
+  let connection: { mcpUrl?: unknown; token?: unknown; pid?: unknown };
+  // ChalkLee replaces the file whole, so a parse error means it is damaged. The parser's message can quote the token.
+  try { connection = JSON.parse(text); } catch { throw new Error("连接文件格式错误"); }
+  const token = typeof connection.token === "string" ? connection.token : "";
+  if (token) tokens.add(token);
+  const url = new URL(String(connection.mcpUrl));
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.pathname !== "/mcp" || url.username || url.password || url.search || url.hash) throw new Error("连接文件必须指向本机 ChalkLee MCP。");
+  return { mcpUrl: url.href, token, ...(typeof connection.pid === "number" && Number.isInteger(connection.pid) ? { pid: connection.pid } : {}) };
+}
+
+const processAlive = (pid: number) => {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return errorCode(error) === "EPERM"; }
+};
+
 try {
   record("info", `桥接启动（ChalkLee ${desktopVersion}，${process.platform} ${process.arch}，PID ${process.pid}，${argument >= 0 ? "显式连接路径" : "默认连接路径"}${process.platform === "win32" ? process.env.APPDATA ? "，APPDATA 可用" : "，APPDATA 缺失" : ""}）`);
   if (argument >= 0 && !explicitConnection) throw new Error("--connection 需要连接文件路径。");
-  const connection = JSON.parse(await readFile(connectionPath, "utf8"));
-  token = typeof connection.token === "string" ? connection.token : undefined;
-  stage = "校验连接文件";
-  const url = new URL(connection.mcpUrl);
-  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.pathname !== "/mcp" || url.username || url.password || url.search || url.hash) throw new Error("连接文件必须指向本机 ChalkLee MCP。");
-  const localFetch = mcpLoopbackFetch(url.origin);
+  record("info", await readConnection() ? "连接文件已读取，正在加载 MCP" : "还没有连接文件，正在加载 MCP");
   // Load the SDK after the diagnostic log is available, so an installation
   // with an unavailable runtime component also leaves a startup error.
   stage = "加载 MCP 运行组件";
-  record("info", "连接文件已读取，正在加载 MCP");
   const [{ Client }, { StreamableHTTPClientTransport }, { Server }, { StdioServerTransport }, {
     CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, ListPromptsRequestSchema, GetPromptRequestSchema
   }] = await Promise.all([
@@ -47,51 +77,143 @@ try {
   // Clients that report just the server name fall back to the app that launched the bridge.
   let clientName = "";
   const hostApp = bridgeHostApp();
-  const remote = new Client({ name: "chalklee-stdio-bridge", version: desktopVersion });
-  stage = "连接本地服务";
-  record("info", "正在初始化本地服务");
-  await remote.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${connection.token}` } }, fetch: async (input, init) => {
-    const headers = new Headers(init?.headers);
-    headers.set("X-ChalkLee-Connection", connectionId);
-    const name = clientName || await hostApp;
-    if (name) headers.set("X-ChalkLee-Client", encodeURIComponent(name));
-    return localFetch(input, { ...init, headers });
-  } }));
-  record("info", "本地服务初始化完成，等待 STDIO 客户端");
-  const server = new Server(remote.getServerVersion() ?? { name: "chalklee", version: desktopVersion }, { capabilities: { tools: {}, resources: {}, prompts: {} }, instructions: remote.getInstructions() });
-  stage = "启动 STDIO";
-  const requestOptions = { timeout: 180000, resetTimeoutOnProgress: true, maxTotalTimeout: 1800000 };
-  let listed = false;
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+
+  interface Remote { client: McpClient; url: URL; token: string; fetch: ReturnType<typeof mcpLoopbackFetch> }
+  const open = async (connection: BridgeConnection): Promise<Remote> => {
+    const url = new URL(connection.mcpUrl);
+    const localFetch = mcpLoopbackFetch(url.origin);
+    const client = new Client({ name: "chalklee-stdio-bridge", version: desktopVersion });
     try {
-      const result = await remote.listTools();
-      if (!listed) { listed = true; record("info", `工具列表获取成功（${result.tools.length} 个工具）`); }
-      return result;
+      await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${connection.token}` } }, fetch: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("X-ChalkLee-Connection", connectionId);
+        const name = clientName || await hostApp;
+        if (name) headers.set("X-ChalkLee-Client", encodeURIComponent(name));
+        return localFetch(input, { ...init, headers });
+      } }));
     } catch (error) {
-      record("warn", `工具列表获取失败：${error instanceof Error ? error.message : "未知错误"}`);
+      await client.close().catch(() => undefined);
       throw error;
     }
-  });
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => remote.callTool(request.params, undefined, { ...requestOptions, signal: extra.signal }));
-  server.setRequestHandler(ListResourcesRequestSchema, async () => remote.listResources());
-  server.setRequestHandler(ReadResourceRequestSchema, async request => remote.readResource(request.params));
-  server.setRequestHandler(ListPromptsRequestSchema, async () => remote.listPrompts());
-  server.setRequestHandler(GetPromptRequestSchema, async request => remote.getPrompt(request.params));
-  let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let reporting = false, closed = false, initialized = false;
-  const reportConnection = async (connected: boolean) => {
+    return { client, url, token: connection.token, fetch: localFetch };
+  };
+  const reportConnection = async (remote: Remote, connected: boolean) => {
     try {
-      const response = await localFetch(new URL("/mcp/connection", url), { method: "POST", signal: AbortSignal.timeout(5000),
-        headers: { Authorization: `Bearer ${connection.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ id: connectionId, connected }) });
+      const response = await remote.fetch(new URL("/mcp/connection", remote.url), { method: "POST", signal: AbortSignal.timeout(5000),
+        headers: { Authorization: `Bearer ${remote.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ id: connectionId, connected }) });
       await response.arrayBuffer();
     }
     catch { /* A missing bridge heartbeat expires in ChalkLee; keep MCP stdout clean. */ }
   };
+
+  let catalog = await readBridgeCatalog(catalogPath);
+  /** The tool list last given to the agent, to tell it when a restarted or updated ChalkLee offers different tools. */
+  let servedTools: string | null = null;
+  let initialized = false;
+  const snapshot = async (remote: Remote): Promise<BridgeCatalog> => {
+    const [tools, resources, prompts] = await Promise.all([remote.client.listTools(), remote.client.listResources(), remote.client.listPrompts()]);
+    const next: BridgeCatalog = {
+      version: remote.client.getServerVersion()?.version ?? desktopVersion, tools: tools.tools, resources: resources.resources, prompts: prompts.prompts,
+      ...(remote.client.getInstructions() ? { instructions: remote.client.getInstructions() } : {})
+    };
+    if (JSON.stringify(next) !== JSON.stringify(catalog)) {
+      catalog = next;
+      await writeBridgeCatalog(catalogPath, next).catch(error => record("warn", `工具清单保存失败：${messageOf(error)}`));
+    }
+    return next;
+  };
+  /** The agent's lists come from ChalkLee when it is running, and from the last saved catalog otherwise; listing never opens ChalkLee. */
+  const listed = async () => {
+    try { return await snapshot(await link.remote(false)); }
+    catch (error) {
+      if (catalog) return catalog;
+      throw error;
+    }
+  };
+
+  const target = bridgeLaunchTarget({ execPath: process.execPath, script: process.argv[1] ?? "", connectionPath, defaultDirectory });
+  const link = new BridgeLink<Remote>({
+    read: readConnection, open, close: remote => remote.client.close(), alive: processAlive,
+    wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    ...(target ? { launch: async () => {
+      record("info", "ChalkLee 未运行，正在打开");
+      const env = { ...process.env };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const child = spawn(target.command, target.args, { detached: true, stdio: "ignore", env });
+      await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+      child.unref();
+    } } : {}),
+    attached: remote => {
+      record("info", "已连接 ChalkLee 本地服务");
+      if (!initialized) return;
+      void reportConnection(remote, true);
+      void snapshot(remote).then(next => {
+        const tools = JSON.stringify(next.tools);
+        if (servedTools !== null && tools !== servedTools) void server.sendToolListChanged().catch(() => undefined);
+      }, () => undefined);
+    }
+  });
+
+  stage = "连接本地服务";
+  record("info", "正在初始化本地服务");
+  let instructions: string | undefined;
+  let serverInfo = { name: "chalklee", version: desktopVersion };
+  try {
+    // Without a saved catalog there is nothing to offer the agent until ChalkLee answers, so open it now.
+    const remote = await link.remote(!catalog);
+    instructions = remote.client.getInstructions();
+    serverInfo = remote.client.getServerVersion() ?? serverInfo;
+    record("info", "本地服务初始化完成，等待 STDIO 客户端");
+  } catch (error) {
+    if (!catalog || !(error instanceof ChalkLeeNotRunning)) throw error;
+    instructions = catalog.instructions;
+    serverInfo = { name: "chalklee", version: catalog.version };
+    record("info", "ChalkLee 未运行，先提供上次的工具清单，调用工具时再连接");
+  }
+  const server = new Server(serverInfo, { capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} }, instructions });
+  stage = "启动 STDIO";
+  const requestOptions = { timeout: 180000, resetTimeoutOnProgress: true, maxTotalTimeout: 1800000 };
+  let toolsLogged = false;
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    try {
+      const { tools } = await listed();
+      servedTools = JSON.stringify(tools);
+      if (!toolsLogged) { toolsLogged = true; record("info", `工具列表获取成功（${tools.length} 个工具）`); }
+      return { tools: tools as Tool[] };
+    } catch (error) {
+      record("warn", `工具列表获取失败：${messageOf(error)}`);
+      throw error;
+    }
+  });
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
+    try { return await link.run(remote => remote.client.callTool(request.params, undefined, { ...requestOptions, signal: extra.signal })) as CallToolResult; }
+    catch (error) {
+      // Tell the agent in words it can pass on, instead of a protocol error it may only report as "tool failed".
+      const sentence = error instanceof ChalkLeeNotRunning ? error.message : serverSentence(error);
+      if (!sentence) throw error;
+      record("warn", `工具调用未完成：${sentence}`);
+      return { isError: true, content: [{ type: "text", text: sentence }] };
+    }
+  });
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: (await listed()).resources as Resource[] }));
+  server.setRequestHandler(ReadResourceRequestSchema, async request => link.run(remote => remote.client.readResource(request.params)));
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: (await listed()).prompts as Prompt[] }));
+  server.setRequestHandler(GetPromptRequestSchema, async request => link.run(remote => remote.client.getPrompt(request.params)));
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let reporting = false, closed = false;
   server.oninitialized = () => {
     initialized = true;
     record("info", "ChalkLee MCP STDIO 初始化完成");
     const client = server.getClientVersion(); clientName = informativeClientName(client?.title) || informativeClientName(client?.name);
-    const tick = async () => { if (reporting || closed) return; reporting = true; try { await reportConnection(true); } finally { reporting = false; } };
+    // Each beat also follows ChalkLee across restarts, without opening it.
+    const tick = async () => {
+      if (reporting || closed) return;
+      reporting = true;
+      try {
+        const remote = await link.remote(false).catch(() => null);
+        if (remote) await reportConnection(remote, true);
+      } finally { reporting = false; }
+    };
     void tick(); heartbeat = setInterval(() => { void tick(); }, EXTERNAL_CONNECTION_HEARTBEAT_MS); heartbeat.unref();
   };
   server.onclose = () => {
@@ -99,7 +221,8 @@ try {
     if (!initialized) record("warn", "ChalkLee MCP STDIO 在初始化完成前关闭");
     else record("info", "ChalkLee MCP STDIO 已断开");
     void log.flush();
-    void reportConnection(false).finally(() => remote.close());
+    const remote = link.connected;
+    void (remote ? reportConnection(remote, false) : Promise.resolve()).finally(() => link.close());
   };
   server.onerror = () => {
     // Do not record the raw protocol payload (it could contain document data).
@@ -110,14 +233,11 @@ try {
   process.stdin.once("close", () => { if (!closed) void server.close(); });
   await server.connect(new StdioServerTransport());
 } catch (error) {
-  // JSON parse errors can quote the connection file itself, including its token.
-  const raw = error instanceof SyntaxError && stage === "读取连接文件" ? "连接文件格式错误" : error instanceof Error ? error.message : "未知连接错误";
-  // HTTP errors arrive as the server's JSON body; show its sentence instead of the transport wrapper.
-  const reason = raw.match(/"error"\s*:\s*"([^"]+)"/)?.[1] ?? raw;
-  const cause = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  const reason = error instanceof ChalkLeeNotRunning ? error.brief : serverSentence(error) ?? messageOf(error);
+  const cause = errorCode(error);
   const detail = typeof cause === "string" && /^[A-Z0-9_]+$/.test(cause) ? `（${cause}）` : "";
   const message = `ChalkLee MCP 连接失败（${stage}）：${reason.replace(/。$/, "")}${detail}。`;
-  const safeMessage = redactLogText(token ? message.replaceAll(token, "***") : message, os.homedir());
+  const safeMessage = redactLogText(hideTokens(message), os.homedir());
   // The client may hide stderr and only report "Connection closed".
   record("error", safeMessage);
   await log.flush();

@@ -132,14 +132,18 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "workspace_list", label: "查看目录", surfaces: BOTH, kind: "read",
     description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/LaTeX 已转换出的 ChalkLee（convertedTo）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
-    notes: { mcp: "相对路径属于应用工作区，不是客户端任务目录。" },
+    notes: { mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。" },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ description: "子目录，省略为工作区根目录" })),
       depth: Type.Optional(Type.Integer({ minimum: 1, maximum: 6, default: 3, description: "展开层数" }))
     }, strict),
     execute: async ({ directory, depth }, host) => {
       const snapshot = await host.documents.list(directory ?? ".");
-      return output({ directory: relative(host.root, snapshot.root.path), documents: snapshot.fileCount, ...listing(host.root, snapshot.root, depth ?? 3) });
+      return output({
+        // An agent whose own folder is (or holds) the workspace needs the full path to tell the two are one.
+        ...(host.surface === "mcp" ? { root: host.root } : {}),
+        directory: relative(host.root, snapshot.root.path), documents: snapshot.fileCount, ...listing(host.root, snapshot.root, depth ?? 3)
+      });
     }
   }),
   defineTool({

@@ -218,6 +218,8 @@ const api: ChalkLeeDesktopApi = {
     onUiRequest: listener => {
       const handler = (_event: Electron.IpcRendererEvent, request: AssistantUiRequest) => listener(request);
       ipcRenderer.on("assistant:ui-request", handler);
+      // Requests made while the page was loading wait in the main process until this subscription exists.
+      ipcRenderer.send("assistant:ui-ready");
       return () => ipcRenderer.removeListener("assistant:ui-request", handler);
     },
     replyUiRequest: reply => ipcRenderer.invoke("assistant:ui-reply", reply)

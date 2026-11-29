@@ -2193,6 +2193,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   async function handleAssistantUiAction(action: AssistantUiAction): Promise<unknown> {
+    // A request can arrive as the window opens (an agent's call may have just launched ChalkLee); wait for the workspace it acts on.
+    if (action.action !== "plugin-review" && action.action !== "assistant-draft") {
+      await waitUntil(() => Boolean(workspaceSnapshotRef.current), 20_000, "工作区还没有载入完成，请稍后重试。");
+    }
     if (action.action === "open") {
       const file = await revealAssistantFile(action.path, action.questionId, action.page);
       return { path: file.path };

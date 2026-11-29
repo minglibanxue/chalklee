@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHtmlPageServer } from "../workspace/htmlPages";
 import { LocalAgentServer } from "./localServer";
-import { connectionSkills, createChalkLeeMcp, externalAgentName } from "./mcp";
+import { connectionNotes, createChalkLeeMcp, externalAgentName } from "./mcp";
 import { informativeClientName, launchingApp } from "./mcpBridgeClient";
 import type { ExternalImportService } from "../conversion/externalSession";
 import { encodeBrowserWire, decodeBrowserWire } from "../../shared/browserWire";
@@ -39,7 +39,7 @@ const connectionChanged = vi.fn(async (_id: string, _connected: boolean) => {});
 beforeEach(async () => {
   vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-mcp-http-"));
   await writeFile(path.join(root, "index.html"), "<html>ChalkLee</html>");
-  server = new LocalAgentServer({ port: 0, token: "test-local-token", rendererDirectory: root, createMcp: async ({ connecting, ...context }) => createChalkLeeMcp(service, { ...context, ...(connecting ? { skills: await connectionSkills(service) } : {}) }), connectionChanged, invoke });
+  server = new LocalAgentServer({ port: 0, token: "test-local-token", rendererDirectory: root, createMcp: async ({ connecting, ...context }) => createChalkLeeMcp(service, { ...context, ...(connecting ? { notes: await connectionNotes(service) } : {}) }), connectionChanged, invoke });
   origin = (await server.start()).origin;
 });
 afterEach(async () => {
@@ -135,7 +135,7 @@ describe("local external-agent MCP and browser editor", () => {
     const connects: boolean[] = [];
     server = new LocalAgentServer({ port: 0, token: "test-local-token", rendererDirectory: root, invoke, createMcp: async ({ connecting, ...context }) => {
       connects.push(Boolean(connecting));
-      return createChalkLeeMcp(service, { ...context, ...(connecting ? { skills: "- 《出单元巩固练习》技能/出单元巩固练习.md：学完一个单元后出巩固练习" } : {}) });
+      return createChalkLeeMcp(service, { ...context, ...(connecting ? { notes: "- 《出单元巩固练习》技能/出单元巩固练习.md：学完一个单元后出巩固练习" } : {}) });
     } });
     origin = (await server.start()).origin;
     const agent = await client();
@@ -393,6 +393,31 @@ describe("local external-agent MCP and browser editor", () => {
       expect(log).toContain("STDIO 初始化完成");
       expect(log).toContain("工具列表获取成功（42 个工具）");
     });
+  });
+  it("follows a restarted ChalkLee over stdio and offers the last tool list while it is closed", async () => {
+    const connectionPath = path.join(root, "connection.json");
+    await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token", pid: process.pid }));
+    const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
+    await agent.connect(bridgeTransport(connectionPath));
+    expect((await agent.listTools()).tools).toHaveLength(42);
+    // ChalkLee quits and starts again; each launch has a new address and token.
+    await server.close();
+    server = new LocalAgentServer({ port: 0, token: "next-local-token", rendererDirectory: root, createMcp: async context => createChalkLeeMcp(service, context), connectionChanged, invoke });
+    origin = (await server.start()).origin;
+    await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "next-local-token", pid: process.pid }));
+    expect((await agent.callTool({ name: "workspace_list", arguments: {} })).isError).not.toBe(true);
+    expect(service.workspaceService.list).toHaveBeenCalledOnce();
+
+    // While ChalkLee is closed, an agent starting a new session still sees its tools; a call asks for ChalkLee
+    // (a development bridge does not launch the app).
+    await server.close();
+    const later = new Client({ name: "test-agent", version: "1" }); clients.push(later);
+    await later.connect(bridgeTransport(connectionPath));
+    expect(later.getInstructions()).toContain("教学文档工作区");
+    expect((await later.listTools()).tools).toHaveLength(42);
+    expect(await later.callTool({ name: "workspace_list", arguments: {} })).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringContaining("请先打开 ChalkLee") }] });
+    expect(service.workspaceService.list).toHaveBeenCalledOnce();
+    expect(await bridgeLog()).not.toContain("next-local-token");
   });
   it("records a rejected bridge startup without leaking connection credentials", async () => {
     const connectionPath = path.join(root, "connection.json");

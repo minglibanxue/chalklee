@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExternalImportService } from "../../conversion/externalSession";
-import { connectionSkills, createChalkLeeMcp } from "../mcp";
+import { connectionNotes, createChalkLeeMcp } from "../mcp";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
 
@@ -35,14 +35,18 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     expect(client.getInstructions()).toContain("“技能”文件夹中是老师教会的做法");
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
     const connected = new Client({ name: "WorkBuddy", version: "1" });
-    await Promise.all([createChalkLeeMcp(service, { skills: await connectionSkills(service) }).connect(serverSide), connected.connect(clientSide)]);
+    await Promise.all([createChalkLeeMcp(service, { notes: await connectionNotes(service) }).connect(serverSide), connected.connect(clientSide)]);
     const instructions = connected.getInstructions()!;
     expect(instructions).toContain("- 《出单元巩固练习》技能/出单元巩固练习.md：学完一个单元后出巩固练习");
     expect(instructions).toContain("以 workspace_list 为准");
     expect(instructions).not.toContain("第一步");
+    // An agent working in the same folder can tell it is the workspace.
+    expect(instructions).toContain(`ChalkLee 当前工作区的完整路径：${root}`);
     await connected.close();
 
-    const entries = (await call("workspace_list")).entries as Array<{ path: string; skill?: string }>;
+    const listed = await call("workspace_list");
+    expect(listed.root).toBe(root);
+    const entries = listed.entries as Array<{ path: string; skill?: string }>;
     expect(entries.find(entry => entry.path === "技能/出单元巩固练习.md")?.skill).toBe("学完一个单元后出巩固练习");
     expect(entries.find(entry => entry.path === "英语/技能/别的.md")).not.toHaveProperty("skill");
     // Listing a folder inside the workspace does not make its own 技能 folder count.

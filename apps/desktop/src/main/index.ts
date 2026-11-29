@@ -223,7 +223,7 @@ const assistantUi = new AssistantUiBridge(request => {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   mainWindow.webContents.send("assistant:ui-request", request);
   return true;
-});
+}, () => Boolean(mainWindow && !mainWindow.isDestroyed()));
 /** Layouts teachers saved, shared by every workspace; built-in ones come with the app. */
 const layoutLibrary = new LayoutLibrary(path.join(app.getPath("userData"), "layouts.json"));
 /** 我的样式: box styles teachers saved, shared by every workspace. */
@@ -371,6 +371,7 @@ function windowControlState(window: BrowserWindow): WindowControlState {
 
 function createWindow(): void {
   desktopDocumentLinks.notReady();
+  assistantUi.notReady();
   // The page's title bar replaces the system one: macOS keeps its traffic lights at the left; Windows shows neither a
   // caption nor a menu bar, and the page draws the window buttons at the right end instead.
   const windowChrome = process.platform === "darwin"
@@ -414,6 +415,7 @@ function createWindow(): void {
     unsavedClose.reset();
     if (mainWindow) agentEditors.unregisterOwner(`desktop:${mainWindow.webContents.id}`);
     desktopDocumentLinks.notReady();
+    assistantUi.notReady();
     console.error(`[renderer:gone] ${details.reason} (exit ${details.exitCode})`);
   });
   let unresponsiveSince: number | undefined;
@@ -437,7 +439,7 @@ function createWindow(): void {
     window.on("leave-full-screen", reportState);
   }
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
-    if (isMainFrame && !inPlace) { unsavedClose.reset(); desktopDocumentLinks.notReady(); }
+    if (isMainFrame && !inPlace) { unsavedClose.reset(); desktopDocumentLinks.notReady(); assistantUi.notReady(); }
   });
   // Unsaved documents hold the close until the teacher decides in the app; the page's own guard then lets go.
   mainWindow.on("close", event => { if (unsavedClose.hold(quitting ? "quit" : "close")) event.preventDefault(); });
@@ -447,6 +449,7 @@ function createWindow(): void {
     unsavedClose.reset();
     agentEditors.unregisterOwner(editorOwner);
     desktopDocumentLinks.notReady();
+    assistantUi.notReady();
     mainWindow = null;
     if (process.platform !== "darwin") app.quit();
   });
@@ -595,6 +598,7 @@ function registerAssistantIpc(): void {
   ipcMain.handle("assistant:approve", (event, id: unknown, approvalId: unknown, allow: unknown) => { fromWindow(event); assistant.approve(String(id), String(approvalId), allow === true); });
   ipcMain.handle("assistant:delete", (event, id: unknown) => { fromWindow(event); return assistant.remove(String(id)); });
   ipcMain.handle("assistant:ui-reply", (event, reply: AssistantUiReply) => { fromWindow(event); assistantUi.reply(reply); });
+  ipcMain.on("assistant:ui-ready", event => { if (event.sender === mainWindow?.webContents) assistantUi.ready(); });
   organizeEvents.on("changed", (root, record) => {
     if (root === workspaceRoot && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("organize:changed", record);
   });
@@ -1481,7 +1485,7 @@ async function startLocalAgentServer() {
     rendererDirectory: path.join(__dirname, "../renderer"),
     pages: { resolve: url => htmlPages.resolve(url), reportMiss: url => htmlPages.reportMiss(url) },
     connectionChanged: (id, connected) => conversionQueue.updateExternalConnection(id, connected),
-    createMcp: async ({ connecting, ...context }) => { const mcp = await import("./agent/mcp"); return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { skills: await mcp.connectionSkills(externalImports!) } : {}), app: () => {
+    createMcp: async ({ connecting, ...context }) => { const mcp = await import("./agent/mcp"); return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { notes: await mcp.connectionNotes(externalImports!) } : {}), app: () => {
       if (!workspaceRoot) throw new Error("尚未打开工作区。");
       return windowToolApp(workspaceRoot);
     } }); },
@@ -1521,7 +1525,11 @@ async function startLocalAgentServer() {
     throw error;
   }
   await mkdir(app.getPath("userData"), { recursive: true });
-  await writeFile(path.join(app.getPath("userData"), "agent-connection.json"), JSON.stringify({ ...connection, pid: process.pid }, null, 2), { mode: 0o600 });
+  // Replace the file whole: a bridge reads it again before each request and must never see half of it.
+  const connectionFile = path.join(app.getPath("userData"), "agent-connection.json");
+  const nextConnectionFile = `${connectionFile}.${process.pid}.next`;
+  await writeFile(nextConnectionFile, JSON.stringify({ ...connection, pid: process.pid }, null, 2), { mode: 0o600 });
+  await rename(nextConnectionFile, connectionFile);
   console.info(`[chalklee-mcp] ${connection.mcpUrl}（外部连接${localAgentServer.mcpAvailable ? "已开启" : "已关闭"}）`);
 }
 

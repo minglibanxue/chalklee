@@ -120,7 +120,7 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings }: {
         <span className={`settings-state ${state.tone}`}><span aria-hidden="true" />{state.text}</span>
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="在外部 AI 应用中添加 ChalkLee" plain footnote="使用时请保持 ChalkLee 打开。配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后请重新复制。">
+    <SettingsGroup title="在外部 AI 应用中添加 ChalkLee" plain footnote="配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后请重新复制。">
       <div className="settings-tabs" role="tablist" aria-label="外部 AI 应用">
         {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={item.id === active.id}
           className={item.id === active.id ? "active" : ""} onClick={() => onTab(item.id)}>
