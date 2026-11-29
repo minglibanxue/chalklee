@@ -395,9 +395,10 @@
     .chalklee-table-column-resize-layer, .ProseMirror-gapcursor
   ) { visibility: hidden !important; }
 
+  /* An empty stem hides only its own placeholder: a group counts as having none, and its subquestions keep their numbers. */
   .chalklee-print-sheet td.selectedCell::after,
   .chalklee-print-sheet .chalklee-question-frame-label-text:empty::before,
-  .chalklee-print-sheet [data-stem-empty="true"] [data-chalklee-region="stem"] > p:first-of-type::before {
+  .chalklee-print-sheet .chalklee-question-object[data-stem-empty="true"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-of-type::before {
     visibility: hidden;
   }
 
