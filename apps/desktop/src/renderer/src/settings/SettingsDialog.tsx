@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Info, Plug, Search, Settings, Sparkles, X } from "lucide-react";
 import { aiProviderGroup, type AiProviderId, type AiServicesView } from "../../../shared/settings/aiProviders";
-import type { AboutInfo, McpSettingsView } from "../../../shared/settings/app";
+import { hasUnseenAppUpdate, type AboutInfo, type AppUpdateState, type McpSettingsView } from "../../../shared/settings/app";
 import { highlightText } from "../ui/highlightText";
 import { useTextInputContextMenu } from "../ui/TextInputContextMenu";
 import { AiModelSettings, type AiRoute, type LeaveGuard } from "./AiModelSettings";
@@ -23,10 +23,12 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
-export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, onClose }: {
+export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onClose }: {
   initialPage?: SettingsPage; initialAiSection?: "search"; conversionGuide?: boolean; logoSrc: string;
   /** The same appearance the top bar's theme menu changes. */
   appearance: AppearanceControls;
+  updateState?: AppUpdateState | null;
+  onUpdateState?(state: AppUpdateState): void;
   onClose(): void;
 }) {
   const [page, setPage] = useState<SettingsPage>(initialPage);
@@ -36,6 +38,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const [services, setServices] = useState<AiServicesView | null>(null);
   const [mcp, setMcp] = useState<McpSettingsView | null>(null);
   const [about, setAbout] = useState<AboutInfo | null>(null);
+  const [localUpdate, setLocalUpdate] = useState<AppUpdateState | null>(updateState ?? null);
   const [errors, setErrors] = useState<Partial<Record<SettingsPage, string>>>({});
   // Conversations that need search lead to the row where its service is chosen.
   const [focus, setFocus] = useState<{ anchor: string; fallback: string; nonce: number } | null>(initialAiSection === "search" ? { anchor: "ai-search", fallback: FALLBACK_ANCHOR.ai, nonce: 0 } : null);
@@ -49,13 +52,23 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const composing = useRef(false);
   const inputMenu = useTextInputContextMenu();
 
+  const effectiveUpdate = updateState !== undefined ? updateState : localUpdate;
+  const applyUpdate = (next: AppUpdateState) => {
+    setLocalUpdate(next);
+    onUpdateState?.(next);
+  };
+
   useEffect(() => {
     let current = true;
     const fail = (key: SettingsPage) => (error: unknown) => { if (current) setErrors(value => ({ ...value, [key]: settingsErrorMessage(error) })); };
     window.chalkLee.listAiServices().then(value => { if (current) setServices(value); }).catch(fail("ai"));
     window.chalkLee.getAboutInfo().then(value => { if (current) setAbout(value); }).catch(fail("about"));
-    return () => { current = false; };
-  }, []);
+    if (updateState === undefined && window.chalkLee.getAppUpdateState) {
+      window.chalkLee.getAppUpdateState().then(value => { if (current) setLocalUpdate(value); }).catch(() => undefined);
+    }
+    const unsubscribeUpdate = updateState === undefined ? window.chalkLee.onAppUpdateState?.(value => { if (current) setLocalUpdate(value); }) : undefined;
+    return () => { current = false; unsubscribeUpdate?.(); };
+  }, [updateState === undefined]);
   // Running agent conversions change while the window is open; read MCP state whenever its page is shown.
   useEffect(() => {
     if (page !== "mcp") return;
@@ -157,7 +170,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} tab={mcpTab} onTab={setMcpTab} onSettings={setMcp} />;
-  else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} />;
+  else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
     <div ref={dialogRef} className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置"
@@ -200,6 +213,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
           {SETTINGS_PAGES.map(item => <button key={item.id} type="button" className={!trimmed && page === item.id ? "active" : ""}
             aria-current={!trimmed && page === item.id ? "page" : undefined} onClick={() => go(item.id)}>
             {PAGE_ICONS[item.id]}<span>{item.label}</span>
+            {item.id === "about" && hasUnseenAppUpdate(effectiveUpdate) ? <span className="settings-nav-dot" aria-hidden="true" /> : null}
           </button>)}
         </nav>
       </aside>

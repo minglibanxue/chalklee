@@ -2,7 +2,7 @@ import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedI
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
-import type { AboutInfo, McpSettingsView } from "./settings/app";
+import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
@@ -288,6 +288,11 @@ export interface ChalkLeeDesktopApi {
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
   getAboutInfo(): Promise<AboutInfo>;
+  getAppUpdateState(): Promise<AppUpdateState>;
+  checkAppUpdate(): Promise<AppUpdateState>;
+  dismissAppUpdate(version: string): Promise<AppUpdateState>;
+  openAppUpdateDownload(target?: "installer" | "release"): Promise<void>;
+  onAppUpdateState(listener: (state: AppUpdateState) => void): () => void;
   revealAppData(): Promise<void>;
   /** The folder with ChalkLee's log, for sending along with a problem report. */
   revealLogs(): Promise<void>;

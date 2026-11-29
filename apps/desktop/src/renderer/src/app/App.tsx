@@ -40,6 +40,7 @@ import { useUnsavedClose } from "./UnsavedClose";
 import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
+import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -229,6 +230,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const [settingsAiSection, setSettingsAiSection] = useState<"search" | undefined>();
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
+  useEffect(() => {
+    if (documentOnly) return;
+    let current = true;
+    window.chalkLee.getAppUpdateState().then(state => { if (current) setAppUpdate(state); }).catch(() => undefined);
+    const unsubscribe = window.chalkLee.onAppUpdateState(state => { if (current) setAppUpdate(state); });
+    return () => { current = false; unsubscribe(); };
+  }, [documentOnly]);
+  const updateNoticeVersion = hasUnseenAppUpdate(appUpdate) ? appUpdate?.release?.version : undefined;
+  const settingsButtonTitle = updateNoticeVersion ? `设置（发现新版本 ${updateNoticeVersion}）` : "设置";
+  const aboutBrandTitle = updateNoticeVersion ? `关于 ChalkLee（发现新版本 ${updateNoticeVersion}）` : "关于 ChalkLee";
   // The theme menu belongs to the top bar behind the settings window.
   useEffect(() => { if (settingsPage) setThemeMenuOpen(false); }, [settingsPage]);
   // The originals a folder or the task list offers to convert together, with the model they will use.
@@ -2328,7 +2340,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             <button type="button" className={`workspace-pane-toggle${place === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={place === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
           </nav>
           {/* The sidebar footer hides with the sidebar, so settings stays reachable up here. */}
-          {!sidebarVisible ? <button type="button" className="workspace-pane-toggle" title="设置" aria-label="设置" aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}><Settings size={17} /></button> : null}
+          {!sidebarVisible ? <button type="button" className="workspace-pane-toggle" title={settingsButtonTitle} aria-label={settingsButtonTitle} aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}>
+            <Settings size={17} />
+            {updateNoticeVersion ? <span className="activity-rail-dot" aria-hidden="true" /> : null}
+          </button> : null}
           <button type="button" className="workspace-pane-toggle sidebar-visibility-toggle" title={sidebarVisible ? "收起左侧栏" : "展开左侧栏"} aria-label={sidebarVisible ? "收起左侧栏" : "展开左侧栏"} aria-expanded={sidebarVisible}
             onClick={() => sidebarVisible ? setSidebarOpen(false) : selectPlace(place)}>
             <PanelLeft size={17} aria-hidden="true">{sidebarVisible ? <path d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="currentColor" stroke="none" /> : null}</PanelLeft>
@@ -2613,7 +2628,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             onImport={pluginCenter.importPackage} onImportFile={pluginCenter.importFile} onOpenFolder={pluginCenter.openFolder} onCreate={() => askAssistant("帮我做一个插件：", { draft: true })}
             onShare={pluginCenter.share} onRemove={pluginCenter.setRemoving} /> : null}
           <footer className="workspace-left-footer">
-            <button type="button" className="workspace-brand" title="关于 ChalkLee" aria-label="关于 ChalkLee" onClick={() => setSettingsPage("about")}>
+            <button type="button" className="workspace-brand" title={aboutBrandTitle} aria-label={aboutBrandTitle} onClick={() => setSettingsPage("about")}>
               <img src={themedLogoSource} alt="" draggable={false} />
             </button>
             <div ref={themeMenuRef} className="complete-theme-menu-anchor">
@@ -2639,7 +2654,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 />
               ) : null}
             </div>
-            <button type="button" className="workspace-footer-button" title="设置" aria-label="设置" aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}><Settings size={17} /></button>
+            <button type="button" className="workspace-footer-button" title={settingsButtonTitle} aria-label={settingsButtonTitle} aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}>
+              <Settings size={17} />
+              {updateNoticeVersion ? <span className="workspace-update-dot" aria-hidden="true" /> : null}
+            </button>
           </footer>
         </div> : null}
         {!documentOnly ? <PaneResizer
@@ -2891,6 +2909,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         controller={viewerController}
       /> : null}
       {settingsPage ? <SettingsDialog initialPage={settingsPage} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
+        updateState={appUpdate}
+        onUpdateState={setAppUpdate}
         appearance={{
           mode: themePreference.mode, color: themePreference.color, appearance: effectiveAppearance,
           // The settings window shows the change itself; no toast behind it.

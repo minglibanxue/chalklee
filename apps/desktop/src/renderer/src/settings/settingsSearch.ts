@@ -80,7 +80,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   mcp("mcp-qwen-work", "在千问办公中添加", "扩展 → 连接器 → 添加 → 粘贴 JSON 配置", ["qwenwork", "qwen", "千问", "阿里", "连接器"], "qwen-work"),
   mcp("mcp-codex", "在 Codex 中添加", "设置 → 插件 → 添加 → 添加自定义 MCP 服务器，选择 STDIO", ["codex", "openai", "客户端", "插件", "stdio"], "codex"),
   mcp("mcp-json", "在其他 AI 应用中添加", "通用 JSON 配置、命令与参数，以及 Claude Code 和 HTTP 的接入说明", ["json", "mcpservers", "通用", "cherry", "trae", "配置", "stdio", "claude", "claude code", "anthropic", "cursor", "mcp.json", "http", "streamable", "url", "token", "凭据"], "json"),
-  about("about-version", "版本", "ChalkLee 当前版本", ["version", "版本号", "更新"]),
+  about("about-version", "版本", "ChalkLee 当前版本与检查更新", ["version", "版本号", "更新", "检查更新", "新版本", "升级", "update", "release"]),
   about("about-runtime", "运行环境", "Electron、Chromium、Node.js 与系统版本", ["electron", "chromium", "chrome", "node", "系统", "macos", "windows"]),
   about("about-data", "数据目录", "ChalkLee AI 设置、外部 AI 应用的连接信息和转换任务的存放位置", ["数据", "目录", "文件夹", "位置", "userdata", "访达", "finder"]),
   about("about-copy", "复制版本信息", "反馈问题时附上版本和运行环境", ["复制", "反馈", "bug", "问题"]),

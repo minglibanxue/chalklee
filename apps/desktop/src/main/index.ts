@@ -22,6 +22,7 @@ import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidati
 import { setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
+import { AppUpdateService } from "./settings/updates";
 import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
@@ -667,6 +668,22 @@ function licensePath(): string {
   return app.isPackaged ? path.join(process.resourcesPath, "LICENSE.txt") : path.resolve(app.getAppPath(), "../../LICENSE");
 }
 
+let appUpdates: AppUpdateService | null = null;
+let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+
+function updateService(): AppUpdateService {
+  appUpdates ??= new AppUpdateService({
+    currentVersion: app.getVersion(),
+    request: (input, init) => net.fetch(input instanceof URL ? input.href : input as string | Request, init),
+    preferences: { read: readAppPreferences, update: updateAppPreferences },
+    openExternal: url => shell.openExternal(url),
+    onChange: state => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("settings:update-changed", state);
+    }
+  });
+  return appUpdates;
+}
+
 function registerSettingsIpc(): void {
   // Settings change keys and agent access; only the desktop window may call them.
   const fromWindow = (event: Electron.IpcMainInvokeEvent) => {
@@ -739,6 +756,18 @@ function registerSettingsIpc(): void {
     return mcpSettingsView();
   });
   ipcMain.handle("settings:about", event => { fromWindow(event); return aboutInfo(); });
+  ipcMain.handle("settings:update-state", event => { fromWindow(event); return updateService().getState(); });
+  ipcMain.handle("settings:check-update", event => { fromWindow(event); return updateService().check({ silent: false }); });
+  ipcMain.handle("settings:dismiss-update", (event, version: unknown) => {
+    fromWindow(event);
+    if (typeof version !== "string" || !version.trim()) throw new Error("版本号无效。");
+    return updateService().dismissUpdate(version);
+  });
+  ipcMain.handle("settings:open-update-download", (event, target: unknown) => {
+    fromWindow(event);
+    const kind = target === "release" ? "release" : "installer";
+    return updateService().openDownload(kind);
+  });
   ipcMain.handle("settings:reveal-data", async event => {
     fromWindow(event);
     const error = await shell.openPath(app.getPath("userData"));
@@ -1553,6 +1582,13 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
   void startLocalAgentServer().catch(error => console.error("[chalklee-mcp] 服务启动失败", error));
+  if (!process.env.CHALKLEE_DISABLE_AUTO_UPDATE) {
+    startupUpdateTimer = setTimeout(() => {
+      startupUpdateTimer = null;
+      void updateService().check({ silent: true }).catch(() => undefined);
+    }, 5_000);
+    startupUpdateTimer.unref();
+  }
   app.on("activate", () => {
     if (!mainWindow) createWindow();
   });
@@ -1577,6 +1613,7 @@ app.on("before-quit", event => {
   if (quitting || unsavedClose.hold("quit")) { event.preventDefault(); return; }
   event.preventDefault();
   quitting = true;
+  if (startupUpdateTimer) { clearTimeout(startupUpdateTimer); startupUpdateTimer = null; }
   desktopDocumentLinks.close();
   const assistantClosing = assistant.shutdown();
   assistantUi.close();

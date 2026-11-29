@@ -130,6 +130,14 @@
   font-weight: 600;
 }
 .settings-nav button.active > svg { color: inherit; }
+.settings-nav-dot {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cm-theme-accent-strong);
+}
 
 /* Main column */
 .settings-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -234,7 +242,9 @@
 }
 .settings-row + .settings-row,
 .settings-row-note + .settings-row,
-.settings-row + .settings-row-note { box-shadow: inset 0 .5px 0 var(--settings-line); }
+.settings-row + .settings-row-note,
+.settings-update-panel + .settings-row,
+.settings-row + .settings-update-panel { box-shadow: inset 0 .5px 0 var(--settings-line); }
 .settings-row-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-row-label { color: var(--cm-ui-text); font-size: var(--cm-font-size-body); line-height: 1.5; }
 .settings-row-hint { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.5; }
@@ -779,6 +789,55 @@
 /* About */
 .settings-about-hero { margin: 12px 2px 24px; }
 .settings-about-hero img { display: block; height: 40px; }
+.settings-about-version-control { display: inline-flex; align-items: center; gap: 10px; }
+.settings-update-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  background: var(--cm-ui-surface-soft);
+}
+.settings-update-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-update-title {
+  color: var(--cm-ui-heading);
+  font-size: var(--cm-font-size-body);
+  font-weight: 600;
+}
+.settings-update-meta {
+  color: var(--cm-ui-subtle);
+  font-size: var(--cm-font-size-small);
+}
+.settings-update-notes {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: .5px solid var(--settings-line);
+  border-radius: 8px;
+  background: var(--settings-card);
+  color: var(--cm-ui-text);
+  font-size: var(--cm-font-size-small);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.settings-update-asset {
+  margin: 0;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+}
+.settings-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 /* General: appearance mode and theme color */
 .settings-general { --settings-general-control-width: 260px; }

@@ -28,6 +28,35 @@ export interface AboutInfo {
   dataDirectory: string;
 }
 
+export interface AppUpdateRelease {
+  version: string;
+  tagName: string;
+  title?: string;
+  publishedAt?: string;
+  notes?: string;
+  releaseUrl: string;
+  /** Matching installer asset for this computer when published on the release. */
+  downloadUrl?: string;
+  assetName?: string;
+  assetSize?: number;
+}
+
+export type AppUpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
+
+export interface AppUpdateState {
+  currentVersion: string;
+  status: AppUpdateStatus;
+  checkedAt?: string;
+  release?: AppUpdateRelease;
+  /** Version whose unobtrusive badge was dismissed until a newer release ships. */
+  dismissedVersion?: string;
+  error?: string;
+}
+
+export function hasUnseenAppUpdate(state: AppUpdateState | null | undefined): boolean {
+  return Boolean(state && state.status === "available" && state.release && state.dismissedVersion !== state.release.version);
+}
+
 export const MCP_SERVER_NAME = "chalklee";
 
 export function mcpServersJson(launch: McpLaunchConfig): string {

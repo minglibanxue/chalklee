@@ -6,6 +6,7 @@ import type { AgentEditorRequest } from "../shared/agent/editing";
 import type { QuestionBankChange } from "../shared/questionBank/search";
 import type { QuestionTagTree } from "../shared/questionBank/tagTree";
 import type { AssistantEvent, AssistantUiRequest, OrganizeRecord } from "../shared/agent/assistant";
+import type { AppUpdateState } from "../shared/settings/app";
 
 const windowControls: WindowControlsApi = {
   act: action => ipcRenderer.send("window:control", action),
@@ -94,6 +95,15 @@ const api: ChalkLeeDesktopApi = {
   getMcpSettings: () => ipcRenderer.invoke("settings:mcp"),
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
   getAboutInfo: () => ipcRenderer.invoke("settings:about"),
+  getAppUpdateState: () => ipcRenderer.invoke("settings:update-state"),
+  checkAppUpdate: () => ipcRenderer.invoke("settings:check-update"),
+  dismissAppUpdate: version => ipcRenderer.invoke("settings:dismiss-update", version),
+  openAppUpdateDownload: target => ipcRenderer.invoke("settings:open-update-download", target),
+  onAppUpdateState: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, state: AppUpdateState) => listener(state);
+    ipcRenderer.on("settings:update-changed", handler);
+    return () => ipcRenderer.removeListener("settings:update-changed", handler);
+  },
   revealAppData: () => ipcRenderer.invoke("settings:reveal-data"),
   revealLogs: () => ipcRenderer.invoke("settings:reveal-logs"),
   openLicense: () => ipcRenderer.invoke("settings:open-license"),

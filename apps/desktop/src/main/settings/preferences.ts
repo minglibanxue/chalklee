@@ -5,19 +5,30 @@ import { app } from "electron";
 import type { McpLaunchConfig } from "../../shared/settings/app";
 export { defaultBridgeDataDirectory } from "../agent/mcpConnectionFile";
 
-export interface AppPreferences { mcpEnabled: boolean }
+export interface AppPreferences {
+  mcpEnabled: boolean;
+  dismissedUpdateVersion?: string;
+}
 const DEFAULT_PREFERENCES: AppPreferences = { mcpEnabled: true };
 const preferencesPath = () => path.join(app.getPath("userData"), "app-preferences.json");
 
 export async function readAppPreferences(): Promise<AppPreferences> {
   try {
     const value = JSON.parse(await readFile(preferencesPath(), "utf8")) as Partial<AppPreferences>;
-    return { mcpEnabled: typeof value.mcpEnabled === "boolean" ? value.mcpEnabled : DEFAULT_PREFERENCES.mcpEnabled };
+    const dismissed = typeof value.dismissedUpdateVersion === "string" && value.dismissedUpdateVersion.trim() ? value.dismissedUpdateVersion.trim() : undefined;
+    return {
+      mcpEnabled: typeof value.mcpEnabled === "boolean" ? value.mcpEnabled : DEFAULT_PREFERENCES.mcpEnabled,
+      ...(dismissed ? { dismissedUpdateVersion: dismissed } : {})
+    };
   } catch { return { ...DEFAULT_PREFERENCES }; }
 }
 
 export async function updateAppPreferences(patch: Partial<AppPreferences>): Promise<AppPreferences> {
-  const next = { ...await readAppPreferences(), ...patch };
+  const merged = { ...await readAppPreferences(), ...patch };
+  const next: AppPreferences = {
+    mcpEnabled: merged.mcpEnabled,
+    ...(merged.dismissedUpdateVersion ? { dismissedUpdateVersion: merged.dismissedUpdateVersion } : {})
+  };
   await mkdir(app.getPath("userData"), { recursive: true });
   const temporary = `${preferencesPath()}.${randomUUID()}.next`;
   await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });

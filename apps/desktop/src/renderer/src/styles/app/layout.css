@@ -300,6 +300,7 @@
 }
 
 .app-shell .workspace-footer-button {
+  position: relative;
   width: 28px;
   height: 28px;
   display: grid;
@@ -310,6 +311,18 @@
   border-radius: 7px;
   background: transparent;
   cursor: pointer;
+}
+.app-shell .workspace-footer-button .workspace-update-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 2px solid var(--cm-ui-surface-bright);
+  border-radius: 50%;
+  background: var(--cm-theme-accent-strong);
+  pointer-events: none;
 }
 
 .app-shell :is(.sidebar-pane-workspace, .workspace-brand, .workspace-footer-button):focus-visible {

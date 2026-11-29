@@ -3,6 +3,7 @@ import type { Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiServiceDraft, AiServicesView } from "../../../shared/settings/aiProviders";
+import type { AppUpdateState } from "../../../shared/settings/app";
 import { activeChoice } from "../../../shared/settings/addedServices";
 import { DEFAULT_FETCH_BASE_URL, DEFAULT_SEARCH_BASE_URL, SEARCH_SERVICE_LABELS, searchProviderEndpoints, type SearchConfigDraft, type SearchConfigView, type SearchSettingsView } from "../../../shared/settings/webSearch";
 import type { OcrConfigDraft, OcrConfigView, OcrSettingsView } from "../../../shared/settings/ocr";
@@ -73,6 +74,11 @@ function addedServices(deepSeek: boolean) {
 const api = (deepSeek = false) => ({
   listAiServices: vi.fn(async () => services),
   getAboutInfo: vi.fn(async () => ({ name: "ChalkLee", version: "0.1.0", electron: "44", chrome: "152", node: "24", os: "macOS 27", arch: "arm64", dataDirectory: "/data" })),
+  getAppUpdateState: vi.fn(async (): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "idle" })),
+  checkAppUpdate: vi.fn(async (): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "up-to-date" })),
+  dismissAppUpdate: vi.fn(async (version: string): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "available", dismissedVersion: version })),
+  openAppUpdateDownload: vi.fn(async () => undefined),
+  onAppUpdateState: vi.fn(() => () => undefined),
   getMcpSettings: vi.fn(async () => ({ enabled: true, running: true, url: "http://127.0.0.1:5274/mcp", launch: { command: "/app", args: ["/bridge.js"], env: { ELECTRON_RUN_AS_NODE: "1" } }, activeAgentConversions: 0, platform: "darwin" })),
   saveAiService: vi.fn(async (_draft: AiServiceDraft) => ({ ...services, savedId: "s1" })),
   deleteAiService: vi.fn(async (_id: string) => services),
@@ -984,5 +990,45 @@ describe("settings window", () => {
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({
       provider: "qianwen-token-plan", name: "千问AI平台 qwen-custom-vl", models: ["qwen-custom-vl"], apiKey: "sk-qw"
     }));
+  });
+
+  it("checks for updates in About, displays release notes and download actions, and dismisses the badge", async () => {
+    const release = {
+      version: "0.3.0",
+      tagName: "v0.3.0",
+      publishedAt: "2026-11-29T08:00:00Z",
+      notes: "### 更新内容\n- 支持检查软件更新",
+      releaseUrl: "https://github.com/seven0x16/chalklee/releases/tag/v0.3.0",
+      downloadUrl: "https://github.com/seven0x16/chalklee/releases/download/v0.3.0/ChalkLee-0.3.0-mac-arm64.dmg",
+      assetName: "ChalkLee-0.3.0-mac-arm64.dmg",
+      assetSize: 142 * 1024 * 1024
+    };
+    const chalkLee = api();
+    chalkLee.checkAppUpdate = vi.fn(async (): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "available", release }));
+    chalkLee.dismissAppUpdate = vi.fn(async (version: string): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "available", release, dismissedVersion: version }));
+
+    await mount(chalkLee);
+    await click(button("关于"));
+    await flush();
+
+    expect(container.querySelector(".settings-nav-dot")).toBeNull();
+    await click(button("检查更新"));
+    await flush();
+
+    expect(chalkLee.checkAppUpdate).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".settings-nav-dot")).not.toBeNull();
+    expect(container.textContent).toContain("新版本 0.3.0");
+    expect(container.textContent).toContain("支持检查软件更新");
+    expect(container.textContent).toContain("ChalkLee-0.3.0-mac-arm64.dmg");
+
+    await click(button("下载安装包"));
+    expect(chalkLee.openAppUpdateDownload).toHaveBeenLastCalledWith("installer");
+    await click(button("打开发布页"));
+    expect(chalkLee.openAppUpdateDownload).toHaveBeenLastCalledWith("release");
+
+    await click(button("暂不提醒"));
+    await flush();
+    expect(chalkLee.dismissAppUpdate).toHaveBeenCalledWith("0.3.0");
+    expect(container.querySelector(".settings-nav-dot")).toBeNull();
   });
 });
