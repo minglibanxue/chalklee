@@ -103,15 +103,15 @@ ChalkLee 不绑定某一家 AI，也不用注册账号。转换和对话用的�
 
 ## 下载安装
 
-- **GitHub Releases**：[前往下载最新版本（v0.3.1）](https://github.com/seven0x16/chalklee/releases/latest)
+- **GitHub Releases**：[前往下载最新版本](https://github.com/seven0x16/chalklee/releases/latest)
 - **百度网盘**：[点此下载](https://pan.baidu.com/s/1uoAg-R05FS7C_bR6zi5XqA?pwd=ivvc)，提取码 `ivvc`
 - **QQ 群文件**：加入交流群 **1135963910**（[扫码进群](#交流与反馈)），在群文件里下载
 
 | 电脑 | 安装包 |
 | --- | --- |
-| Mac（Apple 芯片，M1 及以后，macOS 13+） | `ChalkLee-0.3.1-mac-arm64.dmg` |
-| Mac（Intel 芯片，macOS 13+） | `ChalkLee-0.3.1-mac-x64.dmg` |
-| Windows（64 位，Windows 10+） | `ChalkLee-0.3.1-win-x64.exe` |
+| Mac（Apple 芯片，M1 及以后，macOS 13+） | `…-mac-arm64.dmg` |
+| Mac（Intel 芯片，macOS 13+） | `…-mac-x64.dmg` |
+| Windows（64 位，Windows 10+） | `…-win-x64.exe` |
 
 不确定 Mac 是哪种芯片时，打开苹果菜单 › 关于本机查看。
 
