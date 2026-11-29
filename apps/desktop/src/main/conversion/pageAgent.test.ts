@@ -1,5 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { pageAgentDocumentBlocks, pageBlockIssues, type PageBlock, type PageFigure } from "./pageAgent";
+import { describe, expect, it, vi } from "vitest";
+import type { AgentOptions } from "@earendil-works/pi-agent-core";
+
+const picture: any = { getSize: () => ({ width: 1000, height: 1000 }), resize: () => picture, crop: () => picture, toDataURL: () => "data:image/png;base64,aW1hZ2U=", toBitmap: () => Buffer.alloc(4000000, 255) };
+vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => picture, createFromBitmap: () => picture } }));
+vi.mock("./model", async original => ({ ...await original<typeof import("./model")>(), importReviewModel: () => ({}), importReviewStream: async () => undefined, importCallReporter: () => () => {} }));
+// The model's turns are played by each test, calling the page's tools as a model would.
+let exercise: (options: AgentOptions) => Promise<void>;
+vi.mock("@earendil-works/pi-agent-core", () => ({ Agent: class {
+  state = { messages: [] }; constructor(private options: AgentOptions) {}
+  subscribe() {} abort() {}
+  async prompt() { await exercise(this.options); }
+} }));
+const { pageAgentDocumentBlocks, pageBlockIssues, pageBlocksFromText, runPageAgent } = await import("./pageAgent");
+import type { PageBlock, PageFigure } from "./pageAgent";
 import { compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
@@ -16,6 +29,34 @@ describe("a page laid out by looking at it", () => {
     expect(pageBlockIssues([{ question: { stem: [{ table: [["a"], "b"] }] } }], known)[0]).toContain("table 要是行的数组");
     expect(pageBlockIssues([], known)).toEqual(["blocks 不能为空"]);
     expect(pageBlockIssues([{ type: "paragraph", text: "说明" }], known)[0]).toContain('收到的是 {"type":"paragraph","text":"说明"}');
+  });
+
+  it("reads blocks a service passed on as one text, and says where text that does not read as blocks breaks", () => {
+    const known = new Set(["fig_1"]);
+    const blocks = [{ heading: "一、填一填。", level: 2 }, { question: { number: "1", stem: ["{fig_1} 可以换（　　）个。"] } }];
+    expect(pageBlocksFromText([`\n${JSON.stringify(blocks)}\n`])).toEqual(blocks);
+    // A question's closing brace left out, as a model writing a long page does now and then.
+    const broken = `\n[{"heading": "一、填一填。", "level": 2}, {"question": {"number": "1", "stem": ["{fig_1} 可以换（　　）个。"]}]\n`;
+    expect(pageBlocksFromText([broken])).toEqual([broken]);
+    const issues = pageBlockIssues(pageBlocksFromText([broken]), known);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(/^blocks\[0\] 是一整段 JSON 文字.*第 \d+ 个字符附近读不下去：….*个。"\]\}【这里】\]/);
+    expect(pageBlockIssues(["{fig_1}", "[□]+[□]=[□]", { question: { stem: ['他说："好。"'] } }], known)).toEqual([]);
+  });
+
+  it("takes a page as blank only when nothing was cropped from it or written for it", async () => {
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 420, heightPt: 595 }] };
+    const run = () => runPageAgent({ unit, credentials: { model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal });
+    const call = (options: AgentOptions, name: string, args: unknown) => options.initialState!.tools!.find(tool => tool.name === name)!.execute("call", args as any) as Promise<any>;
+    let refused: any;
+    exercise = async options => {
+      await call(options, "write_page", { blocks: ['\n[{"question": {"number": "1", "stem": ["数一数。"]}]\n'] });
+      refused = await call(options, "finish", { note: "收到的都是乱码片段，没有可识别的页面内容。" });
+    };
+    expect(await run()).toMatchObject({ finished: false, blocks: [] });
+    expect(refused.isError).toBe(true);
+    exercise = async options => { await call(options, "finish", { note: "空白页，没有题目。" }); };
+    expect(await run()).toMatchObject({ finished: true, blocks: [] });
   });
 
   it("keeps a line outside any question as it is printed", () => {

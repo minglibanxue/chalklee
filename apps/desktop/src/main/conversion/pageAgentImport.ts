@@ -10,7 +10,7 @@ import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
-import { pageAgentDocumentBlocks, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
+import { pageAgentDocumentBlocks, pageBlockIssues, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
 import { cropImportFigure } from "./sharpFigures";
 import { preserveImportPage } from "./draft";
 import { ImportPreviewHost } from "./previewHost";
@@ -145,7 +145,10 @@ export async function importIllustratedPages(options: {
   const cacheFile = (unit: ImportUnit) => path.join(options.cacheDirectory, `page-agent-${unit.id}-${hash(JSON.stringify([PAGE_AGENT_VERSION, credentials.model, pageImage(unit)!.dataUrl]))}.json`);
   for (const unit of units) {
     const record = await readCache<PageRecord>(cacheFile(unit));
-    if (record?.version === PAGE_AGENT_VERSION && record.unitId === unit.id && Array.isArray(record.blocks)) records.set(unit.id, record);
+    // A page read back is checked as one just written is, so a page kept before a check was added is laid out again;
+    // a page kept empty is blank only when nothing was cropped from it either.
+    if (record?.version === PAGE_AGENT_VERSION && record.unitId === unit.id && Array.isArray(record.blocks) && Array.isArray(record.figures)
+      && (record.blocks.length ? !pageBlockIssues(record.blocks, new Set(record.figures.map(figure => figure.id))).length : !record.figures.length)) records.set(unit.id, record);
   }
   const cachedUnits = records.size;
   const report = (message: string) => options.progress({ sourcePath: input.sourcePath, completed: records.size + failed.size, total: units.length, message });

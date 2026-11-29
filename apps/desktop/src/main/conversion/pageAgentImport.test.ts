@@ -119,6 +119,17 @@ describe("an illustrated scan converted page by page", () => {
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_2"]);
   });
 
+  it("lays out again a page kept with the source whose content does not pass the check a page now passes", async () => {
+    const broken = `\n[{"question": {"number": "2", "stem": ["数一数。"]}]\n`;
+    const cropped = { id: "fig_1", box: [100, 100, 200, 100] as [number, number, number, number], erase: [], widthPt: 120, heightPt: 60 };
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => unit.id === "page_2" ? { finished: true, turns: 12, figures: [], blocks: [broken] }
+      : unit.id === "page_3" ? { finished: true, turns: 7, figures: [cropped], blocks: [], note: "没有可识别的内容" } : laidOut(unit.id));
+    await run(pages(4));
+    vi.mocked(runPageAgent).mockClear();
+    await run(pages(4));
+    expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_2", "page_3"]);
+  });
+
   it("points the teacher at what the model was unsure of, a question that says 如图 without a figure, and a skipped number", async () => {
     vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => {
       if (unit.id === "page_1") return { finished: true, turns: 3, figures: [], doubts: [{ number: "2", reason: "数字看不清，请核对" }], blocks: [

@@ -99,6 +99,35 @@ function withoutNumber(items: PageContent[] | undefined, number: string | null |
   return [typeof first === "string" ? rest : { ...(first as { p: string }), p: rest }, ...items.slice(1)];
 }
 
+/** Text written as blocks rather than as a line of the page, as `[{"heading": …`; a figure `{fig_1}` or a box `[□]` is not. */
+const jsonText = (text: string) => /^\s*[[{]\s*[[{"]/.test(text) && /"[A-Za-z_]\w*"\s*:/.test(text);
+
+/**
+ * The blocks, when they come as one text: a service that cannot read the blocks the model wrote passes them on as text,
+ * which is then taken for a single block. Text that reads as blocks is taken for them; text that does not stays as it
+ * is, for the check to say where it breaks.
+ */
+export function pageBlocksFromText(value: unknown): unknown {
+  const text = typeof value === "string" ? value : Array.isArray(value) && value.length === 1 && typeof value[0] === "string" ? value[0] : undefined;
+  if (text === undefined || !jsonText(text)) return value;
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch { return value; }
+}
+
+/** Why text written as blocks is not content, with the place it stops reading, so the model can mend just that. */
+function jsonTextIssue(text: string): string {
+  try {
+    JSON.parse(text);
+    return "是放在引号里的 JSON 文字，要直接写成结构";
+  } catch (error) {
+    const at = Number(/position (\d+)/.exec(error instanceof Error ? error.message : "")?.[1]);
+    const near = Number.isInteger(at) ? `，第 ${at} 个字符附近读不下去：…${text.slice(Math.max(0, at - 60), at)}【这里】${text.slice(at, at + 30)}…` : "";
+    return `是一整段 JSON 文字，括号不成对或少了逗号，没能读成结构${near}。请改好后重新 write_page`;
+  }
+}
+
 /** What is wrong with a page's blocks, each said where it is, so the model can fix just that. */
 export function pageBlockIssues(blocks: unknown, figures: ReadonlySet<string>): string[] {
   const issues: string[] = [];
@@ -108,6 +137,7 @@ export function pageBlockIssues(blocks: unknown, figures: ReadonlySet<string>): 
       items.forEach((item: any, index) => {
         const where = `${at}[${index}]`;
         if (typeof item === "string") {
+          if (jsonText(item)) return issues.push(`${where} ${jsonTextIssue(item)}`);
           for (const [, id] of item.matchAll(TOKEN)) if (id && !figures.has(id)) issues.push(`${where} 引用的 ${id} 还没有裁出`);
         } else if (item && typeof item === "object" && typeof item.p === "string") content([item.p], where);
         else if (item && typeof item === "object" && typeof item.img === "string") { if (!figures.has(item.img)) issues.push(`${where} 引用的 ${item.img} 还没有裁出`); }
@@ -141,7 +171,8 @@ export function pageBlockIssues(blocks: unknown, figures: ReadonlySet<string>): 
         content(block.group.material ?? [], `${at}.group.material`);
         if (!Array.isArray(block.group.questions) || !block.group.questions.length) issues.push(`${at}.group.questions 不能为空`);
         else block.group.questions.forEach((value: unknown, child: number) => question(value, `${at}.group.questions[${child}]`));
-      } else if (typeof block === "string" || typeof block?.p === "string" || block?.table) content([block], at);
+      } else if (typeof block === "string" && jsonText(block)) issues.push(`${at} ${jsonTextIssue(block)}`);
+      else if (typeof block === "string" || typeof block?.p === "string" || block?.table) content([block], at);
       else issues.push(`${at} 只能是 heading、question、group、continued 或一段内容，收到的是 ${JSON.stringify(block)?.slice(0, 120)}`);
     });
   } catch (error) {
@@ -303,7 +334,7 @@ export async function runPageAgent(options: {
   // Calls of this round and the one before: a service may refuse a conversation that repeats the same call round after round.
   let calledBefore = new Set<string>(), calledNow = new Set<string>();
   // A page written once and then sent again in a form refused: the model was still writing the page it meant.
-  let rewriting = false;
+  let rewriting = false, writeTried = false;
   const text = (value: unknown) => ({ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) });
   const tool = (name: string, description: string, parameters: TSchema, execute: (args: any) => Promise<{ content: any[] }>): AgentTool => ({
     name, label: name, description, parameters, executionMode: "sequential",
@@ -340,7 +371,9 @@ export async function runPageAgent(options: {
       const context = cropContextBitmap(image.toBitmap(), size, rect);
       return { content: [text(`已裁出 ${id}。下面是实际裁片，以及它在原页中的位置（红框）。`), importVisionImage(dataUrl), text(`${id} 在原页中的位置：`), importVisionImage(context.dataUrl)] };
     }),
-    tool("write_page", "写出整页内容（整页替换），返回按内容排出的预览。", Type.Object({ blocks: Type.Array(Type.Any(), { maxItems: 200 }) }), async ({ blocks: value }) => {
+    tool("write_page", "写出整页内容（整页替换），返回按内容排出的预览。", Type.Object({ blocks: Type.Array(Type.Any(), { maxItems: 200 }) }), async ({ blocks: written }) => {
+      writeTried = true;
+      const value = pageBlocksFromText(written);
       const issues = pageBlockIssues(value, new Set(figures.keys()));
       rewriting = issues.length > 0;
       if (issues.length) throw new Error(`内容格式有误：${issues.slice(0, 12).join("；")}`);
@@ -354,6 +387,9 @@ export async function runPageAgent(options: {
       note: Type.Optional(Type.String({ maxLength: 600 })),
       doubts: Type.Optional(Type.Array(Type.Object({ number: Type.Optional(Type.String({ maxLength: 20 })), reason: Type.String({ maxLength: 80 }) }), { maxItems: 3, description: "拿不准、需要老师看一眼的地方：题号和一句原因" }))
     }), async ({ note: value, doubts = [] }) => {
+      // A page with figures cropped from it, or content written for it, is not blank, whatever the model says at the end;
+      // one it cannot write is kept as its image instead of being left out.
+      if (!blocks && (figures.size || writeTried)) throw new Error("这一页已经裁过图或写过内容，不是空白页。请用 write_page 写出整页内容，再调用 finish。");
       if (!blocks && !/空白|没有/.test(value ?? "")) throw new Error("还没有 write_page；整页确实没有内容时在 note 里说明。");
       finished = true; note = value;
       reported = (doubts as PageDoubt[]).flatMap(doubt => doubt.reason?.trim() ? [{ ...(doubt.number?.trim() ? { number: doubt.number.trim() } : {}), reason: doubt.reason.trim() }] : []);
