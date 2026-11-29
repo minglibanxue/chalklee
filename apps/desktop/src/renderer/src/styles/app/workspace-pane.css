@@ -325,7 +325,8 @@
 }
 
 .app-shell .tree-file.source { padding-left: calc(45px + var(--tree-depth, 0) * 12px); }
-.app-shell .tree-file.source > .document-file-icon { left: calc(23px + var(--tree-depth, 0) * 12px); }
+.app-shell .tree-file.source > :is(.document-file-icon, .tree-file-converting) { left: calc(23px + var(--tree-depth, 0) * 12px); }
+.app-shell .tree-file.source > .tree-file-converting { color: var(--cm-theme-accent-ink); }
 
 .app-shell .tree-folder-label > strong {
   margin-left: 2px;

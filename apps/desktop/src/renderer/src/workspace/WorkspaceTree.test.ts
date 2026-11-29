@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
+import { BUILT_IN_CONVERSION_STALL_MS, type ConversionTask } from "../../../shared/conversion/tasks";
+import { convertingTreePaths } from "./convertingPaths";
 import { filterNodes, sortNodes, WorkspaceTree } from "./WorkspaceTree";
 
 const file = (name: string): WorkspaceFileNode => ({
@@ -119,5 +121,58 @@ describe("workspace tree filter highlight", () => {
 
   it("shows plain names without a filter", () => {
     expect(render(root([file("数学.pdf")]), "  ")).not.toContain("<mark>");
+  });
+});
+
+describe("workspace tree converting indicator", () => {
+  const root = (children: WorkspaceNode[]): WorkspaceDirectoryNode => ({ kind: "directory", id: "root", name: "workspace", path: "/workspace", children });
+  const now = 1_000_000;
+  const task = (source: WorkspaceFileNode, overrides: Partial<ConversionTask> = {}): ConversionTask => ({
+    id: `task:${source.name}`, workspaceRoot: "/workspace", source, snapshot: source, sourceHash: "hash",
+    status: "running", createdAt: now - 5_000, updatedAt: now - 1_000, startedAt: now - 5_000, elapsedMs: 0, attempt: 1, attempts: [],
+    ...overrides
+  });
+
+  it("picks only actively converting rows, skipping queued, stalled, ended and proofreading tasks", () => {
+    const running = file("正在转.pdf");
+    const queued = file("排队中.pdf");
+    const stalled = file("卡住了.pdf");
+    const failed = file("失败.pdf");
+    const proofread = file("校对中.pdf");
+    const external = file("外部转.docx");
+    const markdown: WorkspaceFileNode = { ...file("讲义.md"), extension: "markdown" };
+    const hidden = { ...file("已转过.pdf"), convertedTo: ["/workspace/已转过.chalklee"] };
+    const paper: WorkspaceFileNode = { ...file("已转过.chalklee"), extension: "chalklee" };
+    const tree = root([running, queued, stalled, failed, proofread, external, markdown, hidden, paper]);
+
+    const paths = convertingTreePaths(tree, [
+      task(running, { status: "running" }),
+      task(queued, { status: "queued" }),
+      task(stalled, { status: "running", updatedAt: now - BUILT_IN_CONVERSION_STALL_MS }),
+      task(failed, { status: "failed" }),
+      task(proofread, { status: "running", phase: "proofread", into: "/workspace/校对中.chalklee" }),
+      task(external, { status: "running", agent: "codex", updatedAt: now - BUILT_IN_CONVERSION_STALL_MS - 10_000 }),
+      task(markdown, { status: "preparing" }),
+      task(hidden, { status: "saving", into: paper.path })
+    ], now);
+
+    expect([...paths]).toEqual([running.path, external.path, markdown.path, paper.path]);
+  });
+
+  it("replaces the file icon with a spinner only on converting rows", () => {
+    const active = file("正在转.pdf");
+    const waiting = file("排队中.pdf");
+    const html = renderToStaticMarkup(createElement(WorkspaceTree, {
+      root: root([active, waiting]), expanded: new Set<string>(), activePath: null, query: "",
+      sort: { field: "name", direction: "ascending" }, revealRequest: null,
+      convertingPaths: new Set([active.path]), onToggle: () => undefined, onOpen: () => undefined
+    }));
+    const activeButton = html.match(/<button[^>]*data-workspace-path="\/workspace\/正在转\.pdf"[\s\S]*?<\/button>/)?.[0] ?? "";
+    const waitingButton = html.match(/<button[^>]*data-workspace-path="\/workspace\/排队中\.pdf"[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(activeButton).toContain("tree-file-converting ai-import-spinner");
+    expect(activeButton).not.toContain("document-file-icon");
+    expect(activeButton).toContain("aria-label=\"正在转.pdf，转换中\"");
+    expect(waitingButton).toContain("document-file-icon");
+    expect(waitingButton).not.toContain("tree-file-converting");
   });
 });

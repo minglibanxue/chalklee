@@ -215,7 +215,7 @@
 .tree-file { height: 29px; padding-right: 6px; padding-left: calc(35px + var(--tree-depth, 0) * 12px); }
 .tree-file.source { display: block; padding-left: calc(57px + var(--tree-depth, 0) * 12px); }
 .tree-file.source > span { display: block; }
-.tree-file.source > .document-file-icon {
+.tree-file.source > :is(.document-file-icon, .tree-file-converting) {
   position: absolute; top: calc(50% - 8px); left: calc(35px + var(--tree-depth, 0) * 12px);
 }
 

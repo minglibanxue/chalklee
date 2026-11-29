@@ -6,7 +6,7 @@ const SEARCH_BAND_HEIGHT = 2 * ICON_MARGIN;
 const EMPTY_PATHS: ReadonlySet<string> = new Set();
 
 /** Keep native file buttons and names available when adding nearby glyphs and search marks. */
-export function useTreeFileViewport(treeRef: RefObject<HTMLElement>, layout: readonly WorkspaceNode[] | undefined, largeFilter: boolean) {
+export function useTreeFileViewport(treeRef: RefObject<HTMLElement>, layout: readonly WorkspaceNode[] | undefined, largeFilter: boolean, refreshKey?: unknown) {
   const [nearby, setNearby] = useState<{ layout: readonly WorkspaceNode[]; paths: ReadonlySet<string> }>();
   useLayoutEffect(() => {
     const tree = treeRef.current;
@@ -79,7 +79,7 @@ export function useTreeFileViewport(treeRef: RefObject<HTMLElement>, layout: rea
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       for (const icon of drawn) if (icon.hasAttribute("data-tree-icon")) icon.removeAttribute("href");
     };
-  }, [treeRef, layout, largeFilter]);
+  }, [treeRef, layout, largeFilter, refreshKey]);
   if (!largeFilter) return undefined;
   return nearby && nearby.layout === layout ? nearby.paths : EMPTY_PATHS;
 }

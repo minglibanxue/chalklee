@@ -26,6 +26,7 @@ import type { WhiteboardSession } from "../whiteboard/WhiteboardOverlay";
 import { Inspector } from "../inspector/Inspector";
 import { PaneResizer } from "../ui/PaneResizer";
 import { WorkspaceTree } from "../workspace/WorkspaceTree";
+import { useConvertingTreePaths } from "../workspace/convertingPaths";
 import { useWorkspaceOverview, WorkspaceOverview } from "../workspace/WorkspaceOverview";
 import type { WorkspaceContextMenuActions } from "../workspace/contextMenuItems";
 import { WorkspaceSortMenu } from "../workspace/WorkspaceSortMenu";
@@ -278,6 +279,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   });
   // Originals the empty task list offers to convert in one go.
   const workspaceConvertible = useMemo(() => workspace ? conversionTargets(workspace.root, conversionTasks).start.length : 0, [workspace, conversionTasks]);
+  const convertingTreePaths = useConvertingTreePaths(workspace?.root, conversionTasks);
   // Originals just dragged into the tree, offered for conversion where they arrived until none is left to convert.
   const [importedEntries, setImportedEntries] = useState<{ root: string; paths: string[] } | null>(null);
   const importedTargets = useMemo(() => workspace && importedEntries?.root === workspace.root.path
@@ -2612,7 +2614,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     fileActions={workspaceContextActions.fileActions}
                     onSelectPath={setTreeSelectedPath} onToggle={toggleDirectory} onOpen={workspaceContextActions.onOpen}
                     onCreate={workspaceContextActions.onCreate} onRefresh={workspaceContextActions.onRefresh}
-                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
+                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion} convertingPaths={convertingTreePaths}
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }} />
                 </>
               ) : (
