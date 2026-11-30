@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ChalkLeeBlockNode } from "@chalklee/format";
 import { assertImportDocument, importAppearance, importText } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
+import { compileOptionalSplitRules, type SplitRules } from "../../shared/conversion/splitRules";
+import { compileMarkerRules, markerRuleFromExample } from "../../shared/conversion/markerRules";
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
@@ -9,9 +11,10 @@ import { compileUnfinishedReferenceDraft } from "./referenceDraft";
 import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleCaptionedFigures, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
 
 const paragraphs = (texts: string[]) => texts.map((text, index) => ({ type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "text", text }] })) as ChalkLeeBlockNode[];
-const prepared = (texts: string[]): PreparedImport => {
-  const blocks = paragraphs(texts), entries = wordSourceEntries(blocks);
+const prepared = (texts: string[], splitRules?: SplitRules): PreparedImport => {
+  const blocks = paragraphs(texts), entries = wordSourceEntries(blocks, undefined, undefined, new Set(), compileOptionalSplitRules(splitRules));
   return {
+    ...(splitRules ? { splitRules } : {}),
     sourcePath: "/w/卷.docx", sourceHash: "a".repeat(64), warnings: [],
     page: importAppearance().page,
     units: [{ id: "part_1", label: "第 1 部分", blocks, images: [], nativeReferences: true,
@@ -50,6 +53,32 @@ describe("organizing what the agent left", () => {
     expect(filled.draft.fragments[0].key).toBe("q1");
     expect(written.fragments).toHaveLength(1);
     expect(questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document)).toHaveLength(3);
+  });
+
+  describe("by the teacher's rules", () => {
+    const handout = ["例1．计算 3+5。", "点拨：先算个位。", "例2．计算 7+8。", "点拨：凑十。", "注意：例题后面还有练习。"];
+    const rules = compileMarkerRules({ version: 1, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "点拨：")!] });
+
+    it("leaves markers the built-in reading does not know as text", () => {
+      const input = prepared(handout), base = template(input);
+      expect(organizeRemainingReferences(input, base, newAutonomousDraft()).organized).toEqual([]);
+    });
+
+    it("turns the teacher's markers into questions and their solutions", () => {
+      const input = prepared(handout, rules), base = template(input);
+      const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
+      expect(filled.organized).toEqual(["例1", "例2"]);
+      const [first, second] = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document);
+      // A label that is not a number stays printed in the stem, as worked examples are.
+      expect(importText(first.content.find((region: any) => region.type === "questionStem"))).toBe("例1．计算 3+5。");
+      expect(importText(first.content.find((region: any) => region.type === "questionAnalysis"))).toContain("先算个位");
+      expect(importText(second.content.find((region: any) => region.type === "questionAnalysis"))).toContain("凑十");
+    });
+
+    it("takes a run numbered from 1 as questions even without options or answers", () => {
+      const input = prepared(["1. 写出 5 的相邻数。", "2. 写出 9 的相邻数。"], { version: 1, questionPrefixes: [], answerMarkers: [], analysisMarkers: [], nonQuestionPatterns: [] }), base = template(input);
+      expect(organizeRemainingReferences(input, base, newAutonomousDraft()).organized).toEqual(["1", "2"]);
+    });
   });
 
   describe("parts whose question began on a page that isn't here", () => {

@@ -9,6 +9,7 @@ import { importExampleNumber } from "../../shared/conversion/questionAnchors";
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText, strayAnswerMarks } from "../../shared/conversion/wordSource";
 import { mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks } from "../../shared/conversion/wordSource";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
+import type { CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportTranscript } from "./transcript";
 import { cropImportFigure } from "./sharpFigures";
 import { pixelCropBox } from "./crop";
@@ -227,7 +228,8 @@ export function misprintedQuestionStarts(entries: readonly { ref: string; text: 
   });
 }
 
-export function assignPdfSourceRoles(units: ImportUnit[]): void {
+/** `rules`: the teacher's own markers, when the conversion follows them. */
+export function assignPdfSourceRoles(units: ImportUnit[], rules?: CompiledSplitRules): void {
   for (const unit of units) unit.blocks = groupPdfFigureRows(unit);
   // Answers continued on the next page inherit their role from the whole source.
   const owners = new Map<string, string>();
@@ -260,7 +262,7 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
   // Roles come from the lines as printed, as for Word. The label split off
   // "【答案】6．A　7．D" answers those questions; it is not the title of an
   // answer key that would claim every later question as an answer.
-  const original = wordSourceEntries(printed, undefined, undefined, answerStarts);
+  const original = wordSourceEntries(printed, undefined, undefined, answerStarts, rules);
   const roles = Object.fromEntries(original.map(entry => [entry.ref, entry.role]));
   const numbers: Record<string, string> = Object.fromEntries(original.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   for (const { number, refs } of misprintedQuestionStarts(original)) for (const ref of refs) numbers[ref] = number;
@@ -281,7 +283,7 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
     roles[ref] = number ? "answer" : kind === "unsure" ? "body" : "heading";
     if (number) numbers[ref] = number; else delete numbers[ref];
   }, answerStarts);
-  const entries = wordSourceEntries(blocks, roles, numbers);
+  const entries = wordSourceEntries(blocks, roles, numbers, new Set(), rules);
   // A line split off another ("page_1_source_3_answer_2") is on that line's page.
   const ownerOf = (id: string): string | undefined => {
     for (let end = id.length; end > 0; end = id.lastIndexOf("_", end - 1)) {

@@ -2,6 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel } from "../../shared/conversion/answerSource";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
+import { compileOptionalSplitRules, matchQuestionPrefix, questionStartAt, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
@@ -26,15 +27,16 @@ const solutionRef = (entry: Entry) => {
   return label ? { ref: entry.ref, stripPrefix: label } : { ref: entry.ref };
 };
 
-/** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints. */
-function questionCandidates(entries: Entry[], placed: Set<string>): Candidate[] {
+/** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints, or by the teacher's rules. */
+function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules): Candidate[] {
   const found: Candidate[] = [];
   let open: Candidate | undefined;
   entries.forEach((entry, at) => {
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; return; }
-    const printed = entry.role === "body" ? importPunctuatedQuestionStart(entry.text) : undefined;
+    const printed = entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text);
     if (printed) {
-      const prefix = importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim();
+      // A teacher's marker ("例1．", "【练习2】") is taken off as printed; otherwise the built-in anchor's.
+      const prefix = (compiled && matchQuestionPrefix(entry.text, compiled)?.label) || importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim();
       // "41. A. fantasy": a cloze question prints its number on the first option and has no stem of its own.
       const first = importNumberedFirstOption(entry.text)?.replace(/\s/g, "");
       open = { number: printed, at, entries: [entry], stem: first ? [] : [{ ref: entry.ref, stripPrefix: prefix }], options: first ? [{ label: "A", content: [{ ref: entry.ref, stripPrefix: first }] }] : [], answer: [], analysis: [] };
@@ -247,15 +249,21 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const entries = referenceSourceEntries(workingReferenceInput(input, base.sourceRevisions));
   const placed = new Set(base.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
   const candidates: Candidate[] = [];
-  for (const candidate of questionCandidates(entries, placed)) {
-    // A question shows by its options or solution, or by carrying on the numbering of one that did.
-    const marked = candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
+  const compiled = compileOptionalSplitRules(input.splitRules);
+  const found = questionCandidates(entries, placed, compiled), numbers = new Set(found.map(candidate => candidate.number));
+  for (const candidate of found) {
+    // A question shows by its options or solution, or by carrying on the numbering of one that did. A teacher's own
+    // marker is a question by their word; so is the first of a run they number from 1.
+    const custom = !!compiled && !!matchQuestionPrefix(candidate.entries[0].text, compiled);
+    const opensRun = !!compiled && candidate.number === "1" && numbers.has("2");
+    const marked = custom || opensRun || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked || candidate.unclear || candidate.options.length === 1) continue;
     known.add(candidate.number);
     candidates.push(candidate);
   }
   const fragment = (candidate: Candidate): AutonomousFragment => ({
-    key: `program_${candidate.number}_${candidate.at}`, order: candidate.at, unitIds: [...new Set(candidate.entries.map(entry => entry.unitId))],
+    // A key takes plain characters only: a teacher's marker such as "例1" is left out of it.
+    key: `program_${candidate.number.replace(/[^\w-]/g, "")}_${candidate.at}`, order: candidate.at, unitIds: [...new Set(candidate.entries.map(entry => entry.unitId))],
     blocks: [questionBlock(candidate)], continuesPrevious: false, warnings: []
   });
   // "二、填空题" keeps working as a section in the outline and the question numbering.

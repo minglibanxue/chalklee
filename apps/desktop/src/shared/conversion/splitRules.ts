@@ -1,0 +1,89 @@
+/**
+ * The teacher's markers as the source readers and the organizer match them: four lists of regular-expression sources,
+ * compiled from the marker rules (`markerRules.ts`). They travel with `PreparedImport`, so the conversion window that
+ * reads an original and the main process that organizes it follow the same rules for one conversion. They add to the
+ * built-in reading; a conversion without them reads exactly as before.
+ *
+ * Sources are limited in count and length and compiled defensively: one that does not compile is left out.
+ */
+
+import { importPunctuatedQuestionStart } from "./questionAnchors";
+
+export interface SplitRules {
+  version: 1;
+  /** What opens a question, with its number as the first group, e.g. `^[ \t]*例[ \t]*(\d{1,3})`. */
+  questionPrefixes: string[];
+  /** What opens an answer, e.g. `^[ \t]*【答案】`. */
+  answerMarkers: string[];
+  /** What opens an analysis, e.g. `^[ \t]*【点拨】`. */
+  analysisMarkers: string[];
+  /** Lines that look numbered but are not questions, such as instructions. */
+  nonQuestionPatterns: string[];
+}
+
+const MAX_PATTERNS = 32;
+const MAX_PATTERN_LENGTH = 300;
+
+/** One source, `/body/i` for a case-insensitive one. One that is too long or does not compile is left out. */
+function compileOne(source: string): RegExp | undefined {
+  if (typeof source !== "string" || !source.trim() || source.length > MAX_PATTERN_LENGTH) return undefined;
+  const slash = source.match(/^\/(.*)\/(i?)$/);
+  try { return new RegExp(slash ? slash[1] : source, slash ? `m${slash[2]}` : "m"); } catch { return undefined; }
+}
+
+export interface CompiledSplitRules {
+  questionPrefixes: RegExp[];
+  answerMarkers: RegExp[];
+  analysisMarkers: RegExp[];
+  nonQuestionPatterns: RegExp[];
+}
+
+export function compileSplitRules(rules: SplitRules): CompiledSplitRules {
+  const compile = (items: unknown) => (Array.isArray(items) ? items : []).slice(0, MAX_PATTERNS).map(compileOne).filter((item): item is RegExp => !!item);
+  return {
+    questionPrefixes: compile(rules.questionPrefixes),
+    answerMarkers: compile(rules.answerMarkers),
+    analysisMarkers: compile(rules.analysisMarkers),
+    nonQuestionPatterns: compile(rules.nonQuestionPatterns)
+  };
+}
+
+/** Compiled only when a conversion follows the teacher's rules; otherwise the built-in reading stays as it is. */
+export const compileOptionalSplitRules = (rules?: SplitRules): CompiledSplitRules | undefined => rules ? compileSplitRules(rules) : undefined;
+
+export interface QuestionPrefixMatch { label: string; number?: string }
+
+/** The teacher's question marker opening `text`. */
+export function matchQuestionPrefix(text: string, compiled: CompiledSplitRules): QuestionPrefixMatch | undefined {
+  for (const pattern of compiled.questionPrefixes) {
+    const match = pattern.exec(text);
+    if (!match || match.index !== 0) continue;
+    return { label: match[0].trim(), ...(match[1] ? { number: match[1] } : {}) };
+  }
+  return undefined;
+}
+
+/** A line of `text` opens with one of the markers. */
+export function hasMarkedLine(text: string, patterns: RegExp[]): boolean {
+  return patterns.some(pattern => pattern.test(text));
+}
+
+/** The line is one the teacher said is not a question. */
+export function isConfiguredNonQuestion(text: string, compiled: CompiledSplitRules): boolean {
+  if (hasMarkedLine(text, compiled.nonQuestionPatterns)) return true;
+  // A printed number before the instruction ("1. 注意事项：…") still marks it.
+  const withoutNumber = text.replace(/^\s*\d{1,3}\s*[.．、]\s*/, "");
+  return withoutNumber !== text && hasMarkedLine(withoutNumber, compiled.nonQuestionPatterns);
+}
+
+/**
+ * The question a line opens: the teacher's markers first, then the built-in reading of a printed number. Returns the
+ * printed label, e.g. `例1` or `6`.
+ */
+export function questionStartAt(text: string, compiled: CompiledSplitRules): string | undefined {
+  if (isConfiguredNonQuestion(text, compiled)) return undefined;
+  const custom = matchQuestionPrefix(text, compiled);
+  // The marker already reads like the paper (`例1.`、`第1题`), so only its trailing punctuation is dropped.
+  if (custom) return custom.label.replace(/[ \t]*[.．、:：]+$/, "").trim() || custom.label;
+  return importPunctuatedQuestionStart(text);
+}

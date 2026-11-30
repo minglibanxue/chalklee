@@ -2,6 +2,7 @@ import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { importAppearance } from "../../../shared/conversion/importDocument";
 import type { ImportPart, PreparedImport } from "../../../shared/conversion/types";
+import type { SplitRules } from "../../../shared/conversion/splitRules";
 import { MAX_PART_PAGES, pageRangeProblem } from "../../../shared/conversion/parts";
 import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
@@ -33,10 +34,10 @@ const hashOf = async (data: ArrayBuffer) => Array.from(new Uint8Array(await cryp
 
 /** `joined`: originals converted after this one into the same ChalkLee, as its answers printed in a file of their own. */
 export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart,
-  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = []): Promise<PreparedImport> {
+  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules): Promise<PreparedImport> {
   if ([data, ...joined.map(item => item.data)].reduce((sum, item) => sum + item.byteLength, 0) > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
   const sourceHash = await hashOf(data);
-  const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [] };
+  const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [], ...(splitRules ? { splitRules } : {}) };
   const check = () => signal.throwIfAborted();
   if (/\.pdf$/i.test(sourcePath)) {
     const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0) }));

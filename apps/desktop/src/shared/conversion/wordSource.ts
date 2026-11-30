@@ -1,5 +1,6 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
 import { importQuestionAnchors } from "./questionAnchors";
+import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, type CompiledSplitRules } from "./splitRules";
 import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading } from "./answerSource";
 
 // "【答案】", and per question "【24题答案】", "【1~3 题答案】" (a space may sit between the number and 题). A
@@ -653,7 +654,8 @@ export function strayAnswerMarks(blocks: ChalkLeeBlockNode[]): Set<string> {
   return marks;
 }
 
-export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>()) {
+/** `rules`: the teacher's own markers for a conversion by rules; without them only the built-in reading applies. */
+export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules) {
   let role: "answer" | "analysis" | "body" = "body";
   // "【答案】（1）" with nothing but a part number after it: the worked lines that follow ("解：∵…", "证明：…") are that answer.
   let workedAnswer = false;
@@ -670,6 +672,17 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     return scope;
   });
   const numbered = printedQuestionNumbers(blocks, scopes);
+  // Custom prefixes take precedence over the built-in numeric anchors for the
+  // same line: "例1"/"练习1" have no leading digit, so the anchor cannot see them.
+  const texts = rules ? blocks.map(wordSourceText) : [];
+  const nonQuestion = texts.map(text => isConfiguredNonQuestion(text, rules!));
+  const customAnswer = texts.map(text => hasMarkedLine(text, rules!.answerMarkers));
+  const customAnalysis = texts.map(text => hasMarkedLine(text, rules!.analysisMarkers));
+  texts.forEach((text, index) => {
+    if (nonQuestion[index]) { numbered[index] = undefined; return; }
+    const match = matchQuestionPrefix(text, rules!);
+    if (match) numbered[index] = match.number ?? match.label;
+  });
   // A solution shared by several questions may explain each one again:
   // "【答案】6．A　7．D", "【分析】…", "6．A．…", "7．A．…". Such a line belongs
   // to that question's solution; it is neither a new question nor a second
@@ -685,6 +698,12 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     const text = wordSourceText(block);
     if (block.type === "heading" || answerTitle(block, text) || importSectionLabel(text)) { end(); return; }
     const answerLabel = text.match(wordAnswerLabel)?.[0];
+    if (nonQuestion[index]) return;
+    if (customAnswer[index] || customAnalysis[index]) {
+      solving = true;
+      if (!explained.size) labels.push(index);
+      return;
+    }
     if (answerLabel || wordAnalysisLabel.test(text)) {
       // A key after another group's restated solution starts a new one.
       if (answerLabel && explained.size) end();
@@ -771,7 +790,9 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     if (labelled?.[2]) questionNumber = undefined;
     else if (analysisNumber) questionNumber = analysisNumber;
     else if (/^\s*【导语】/.test(text)) questionNumber = undefined;
-    if (wordAnswerLabel.test(text)) role = "answer";
+    if (customAnswer[index]) role = "answer";
+    else if (customAnalysis[index]) role = "analysis";
+    else if (wordAnswerLabel.test(text)) role = "answer";
     const worked = workedAnswer && role === "answer" && /^\s*(?:解|证明)\s*[:：]/.test(text);
     const template = !answerSection && role === "body" && /^\s*(?:解|证明)\s*[:：]/.test(text) && fillIn(index);
     if ((wordAnalysisLabel.test(text) && !worked && !template) || knowledge.has(index)) role = "analysis";

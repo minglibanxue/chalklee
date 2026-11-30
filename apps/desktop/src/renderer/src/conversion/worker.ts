@@ -18,7 +18,7 @@ export function startConversionWorker() {
         return;
       }
       const input = await prepareImport(request.sourcePath, request.data, controller.signal,
-        message => window.chalkLee.reportConversionPreparation({ requestId: request.requestId, message }), request.companions, request.part, request.joined);
+        message => window.chalkLee.reportConversionPreparation({ requestId: request.requestId, message }), request.companions, request.part, request.joined, request.splitRules);
       window.chalkLee.reportConversionPreparation({ requestId: request.requestId, input });
     } catch (error) {
       window.chalkLee.reportConversionPreparation({ requestId: request.requestId, error: error instanceof Error ? error.message : "原稿处理失败。" });

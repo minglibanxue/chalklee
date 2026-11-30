@@ -1,5 +1,6 @@
 import type { ChalkLeeBlockNode, ChalkLeeConvertedPart, ChalkLeePageAppearance } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../contracts";
+import type { SplitRules } from "./splitRules";
 import type { PageRange } from "./parts";
 
 /** The service conversion and the assistant currently use (see aiProviders for the full list). */
@@ -99,6 +100,8 @@ export interface JoinedOriginal {
 }
 
 export interface PreparedImport {
+  /** The teacher's own question markers, for a conversion by rules; preparation and organizing read them alike. */
+  splitRules?: SplitRules;
   /** Existing import whose immutable source is being retried; its saved progress is reused. */
   retryOf?: string;
   /** The ChalkLee this result updates as a new version, merged with the teacher's edits, instead of a new file. */
