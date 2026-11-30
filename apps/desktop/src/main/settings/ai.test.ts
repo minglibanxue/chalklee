@@ -84,6 +84,48 @@ describe("AI service settings", () => {
     expect((await deleteAiService(vision.savedId)).conversion).toEqual({ serviceId: chat.savedId, model: "deepseek-v4-flash" });
   });
 
+  it("switches to DeepSeek OCR only for DeepSeek conversion and otherwise lets the model recognize pages", async () => {
+    const { conversionOcr, getOcrSettings, chooseOcr, saveOcrConfig, deleteOcrConfig } = await import("./ocr");
+    const { getSearchSettings } = await import("./search");
+    const deepseek = await saveAiService(draft({ apiKey: "sk-deepseek" }));
+    const zhipu = await saveAiService(draft({ provider: "zhipu", name: "GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", models: ["glm-5.3-flash"], apiKey: "sk-glm" }));
+    const qwen = await saveAiService(draft({ provider: "qianwen-token-plan", name: "Qwen", baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", models: ["qwen4-max"], apiKey: "sk-plan" }));
+    const other = await saveAiService(draft({ provider: "openai-compatible", name: "Other", baseUrl: "https://example.org/v1", apiKey: "sk-other" }));
+    const { configs } = await saveOcrConfig({ provider: "qwen-ocr", apiKey: "sk-ocr", workspaceId: "llm-test" });
+    const [deepseekOcr, glmOcr, qwenOcr] = configs;
+    await chooseOcr(deepseekOcr.id);
+    const search = await getSearchSettings();
+
+    await selectAiModel(zhipu.savedId, "glm-5.3-flash");
+    expect((await getOcrSettings()).choice).toBe(deepseekOcr.id);
+    await selectAiModel(zhipu.savedId, "glm-5.3-flash", "conversion");
+    expect(await conversionOcr()).toBeUndefined();
+    await chooseOcr(glmOcr.id);
+    await selectAiModel(qwen.savedId, "qwen4-max", "conversion");
+    expect(await conversionOcr()).toBeUndefined();
+    await chooseOcr(qwenOcr.id);
+    // A reseller offering a DeepSeek model is not DeepSeek's own service.
+    await selectAiModel(other.savedId, "deepseek-v4-flash", "conversion");
+    expect(await conversionOcr()).toBeUndefined();
+    await selectAiModel(deepseek.savedId, "deepseek-v4-flash", "conversion");
+    expect(await conversionOcr()).toEqual({ provider: "deepseek", connection: { apiKey: "sk-deepseek" } });
+    expect((await listAiServices()).current?.serviceId).toBe(zhipu.savedId);
+    expect(await getSearchSettings()).toEqual(search);
+    expect((await getOcrSettings()).configs).toEqual(configs);
+
+    // The OCR can still be chosen independently, and reselecting the same model leaves it alone.
+    await chooseOcr(glmOcr.id);
+    await selectAiModel(deepseek.savedId, "deepseek-v4-flash", "conversion");
+    expect((await getOcrSettings()).choice).toBe(glmOcr.id);
+    // Without configured DeepSeek OCR, the conversion model reads pages itself.
+    await deleteOcrConfig(deepseekOcr.id);
+    await selectAiModel(zhipu.savedId, "glm-5.3-flash", "conversion");
+    await chooseOcr(qwenOcr.id);
+    await selectAiModel(deepseek.savedId, "deepseek-v4-flash", "conversion");
+    expect(await conversionOcr()).toBeUndefined();
+    expect((await getOcrSettings()).configs).toEqual([glmOcr, qwenOcr]);
+  });
+
   it("adds DeepSeek OCR and search with their own copy of the key when a DeepSeek model gets its key", async () => {
     const { getOcrSettings, revealOcrKey } = await import("./ocr");
     const { getSearchSettings, revealSearchKey } = await import("./search");

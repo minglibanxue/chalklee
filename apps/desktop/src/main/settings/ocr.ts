@@ -182,6 +182,17 @@ export function chooseOcr(choice: string): Promise<OcrSettingsView> {
   });
 }
 
+/** Only DeepSeek uses its companion OCR automatically; all other models recognize pages themselves. */
+export function selectOcrForConversionModel(deepseek: boolean): Promise<void> {
+  return serialized(async () => {
+    const settings = await readSettings();
+    const matches = deepseek ? settings.configs.filter(item => item.provider === "deepseek" && item.encryptedApiKey) : [];
+    const choice = (matches.find(item => item.id === settings.choice) ?? matches[0])?.id ?? OCR_NONE;
+    if (choice === settings.choice) return;
+    await save({ ...settings, choice });
+  });
+}
+
 /** Adds a model, which becomes the choice, or changes one; every key it needs is required, and an omitted key keeps the saved one. */
 export function saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView> {
   return serialized(async () => {

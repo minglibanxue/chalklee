@@ -489,15 +489,27 @@ describe("settings window", () => {
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe("模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。");
   });
 
-  it("chooses the conversion model by configuration name, apart from the AI panel's model", async () => {
+  it("chooses the conversion model apart from the AI panel's model and refreshes the OCR choice", async () => {
     const vision = { id: "s2", provider: "bailian" as const, name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", api: "openai-completions" as const, models: ["qwen3-vl-plus"], proxy: "direct" as const, hasApiKey: true };
     const both: AiServicesView = { ...services, services: [...services.services, vision] };
-    const chalkLee = { ...api(), listAiServices: vi.fn(async () => both), selectConversionModel: vi.fn(async (serviceId: string, model: string) => ({ ...both, conversion: { serviceId, model } })) };
+    const configs: OcrConfigView[] = [
+      { id: "deepseek", name: "DeepSeek OCR", provider: "deepseek", hasApiKey: true, hasSecretKey: false },
+      { id: "qwen", name: "百炼 Qwen-OCR", provider: "qwen-ocr", hasApiKey: true, hasSecretKey: false, workspaceId: "llm-test" }
+    ];
+    let ocrChoice = "deepseek";
+    const chalkLee = { ...api(), listAiServices: vi.fn(async () => both),
+      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs })),
+      selectConversionModel: vi.fn(async (serviceId: string, model: string) => {
+        ocrChoice = "conversion";
+        return { ...both, conversion: { serviceId, model } };
+      }) };
     await mount(chalkLee);
     expect(container.querySelector('[data-setting-id="ai-default-model"]')).toBeNull();
     const row = () => container.querySelector('[data-setting-id="ai-conversion-model"]')!;
+    const ocrRow = () => container.querySelector('[data-setting-id="ai-conversion-ocr"] .app-select-trigger')!;
     expect(row().closest('[data-setting-id="ai-conversion"]')).not.toBeNull();
     expect(row().querySelector(".app-select-trigger")?.textContent).toBe("DeepSeek");
+    expect(ocrRow().textContent).toContain("DeepSeek OCR");
     await click(row().querySelector(".app-select-trigger")!);
     const option = (text: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(item => item.textContent?.startsWith(text))!;
     expect(option("百炼").textContent).toBe("百炼qwen3-vl-plus");
@@ -506,6 +518,8 @@ describe("settings window", () => {
     expect(chalkLee.selectAiModel).not.toHaveBeenCalled();
     await flush();
     expect(row().querySelector(".app-select-trigger")?.textContent).toBe("百炼");
+    expect(ocrRow().textContent).toContain("百炼");
+    expect(ocrRow().textContent).not.toContain("Qwen-OCR");
     expect(container.querySelector('[data-setting-id="ai-conversion-tags"]')).not.toBeNull();
   });
 

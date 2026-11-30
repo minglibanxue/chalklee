@@ -11,7 +11,7 @@ import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
 import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
-import { addCompanionOcr } from "./ocr";
+import { addCompanionOcr, selectOcrForConversionModel } from "./ocr";
 import { addCompanionSearch } from "./search";
 
 type StoredService = AiServiceConfig & { encryptedApiKey?: string };
@@ -292,6 +292,9 @@ export function selectAiModel(serviceId: string, model: string, purpose: AiPurpo
     if (!ready(service)) throw new Error("请先在设置中填写该服务的 API Key。");
     if (purpose === "conversion" && isAiCliProvider(service.provider)) throw new Error(CLI_CONVERSION);
     const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model } : { ...settings, activeId: serviceId, activeModel: model };
+    if (purpose === "conversion" && (settings.conversionId !== serviceId || settings.conversionModel !== model)) {
+      await selectOcrForConversionModel(isDeepSeekService(service.baseUrl));
+    }
     await writeSettings(next);
     return view(next);
   });
