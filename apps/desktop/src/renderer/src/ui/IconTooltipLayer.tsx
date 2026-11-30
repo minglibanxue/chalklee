@@ -19,6 +19,10 @@ export function IconTooltipLayer() {
   useLayoutEffect(() => {
     const element = tooltipElementRef.current;
     if (!element || !tooltip) return;
+    if (typeof element.showPopover === "function") {
+      element.popover = "manual";
+      try { element.showPopover(); } catch { /* Already in the top layer. */ }
+    }
     element.style.marginLeft = "0px";
     element.style.marginTop = "0px";
     const rect = element.getBoundingClientRect();
@@ -35,6 +39,11 @@ export function IconTooltipLayer() {
         : 0;
     element.style.marginLeft = `${horizontalNudge}px`;
     element.style.marginTop = `${verticalNudge}px`;
+    return () => {
+      if (typeof element.hidePopover === "function") {
+        try { element.hidePopover(); } catch { /* Already closed. */ }
+      }
+    };
   }, [tooltip]);
 
   useEffect(() => {
@@ -59,6 +68,13 @@ export function IconTooltipLayer() {
       const filename = target.dataset.overflowTooltip;
       const label = filename ?? target.dataset.chalkLeeTooltip ?? target.title;
       const variant = filename === undefined ? "default" : "filename";
+      const menu = target.closest<HTMLElement>(".app-select-menu");
+      if (menu) {
+        const menuRect = menu.getBoundingClientRect();
+        return menuRect.right > window.innerWidth / 2
+          ? { label, left: menuRect.left - 8, top: rect.top + rect.height / 2, placement: "left", variant }
+          : { label, left: menuRect.right + 8, top: rect.top + rect.height / 2, placement: "right", variant };
+      }
       if (target.closest(".workspace-side-rail")) {
         return { label, left: rect.left - 8, top: rect.top + rect.height / 2, placement: "left", variant };
       }

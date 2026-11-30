@@ -609,9 +609,12 @@
 
 .complete-icon-tooltip {
   position: fixed;
+  inset: auto;
+  margin: 0;
   z-index: 10000;
   max-width: min(220px, calc(100vw - 24px));
   padding: 6px 8px;
+  overflow: visible;
   color: var(--cm-ui-tooltip-text);
   border: 1px solid var(--cm-ui-tooltip-border);
   border-radius: 6px;
@@ -624,6 +627,10 @@
   line-height: 1.25;
   letter-spacing: .01em;
   animation: complete-tooltip-in .12s ease-out both;
+}
+.complete-icon-tooltip::backdrop {
+  background: transparent;
+  pointer-events: none;
 }
 
 .complete-icon-tooltip[data-placement="top"] {

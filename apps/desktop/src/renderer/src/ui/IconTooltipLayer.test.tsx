@@ -43,4 +43,30 @@ describe("title bar icon tooltips", () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(button.title).toBe(label);
   });
+
+  it("places dropdown option tooltips beside the menu and promotes them to the top layer", () => {
+    const showPopover = vi.fn();
+    const hidePopover = vi.fn();
+    Object.assign(window.HTMLElement.prototype, { showPopover, hidePopover });
+    const menu = document.createElement("span");
+    menu.className = "app-select-menu";
+    menu.getBoundingClientRect = () => ({ left: 520, right: 704, top: 88, bottom: 160, width: 184, height: 72 }) as DOMRect;
+    const option = document.createElement("button");
+    option.className = "app-select-option";
+    option.title = "在题目卡片中默认显示答案与解析";
+    option.getBoundingClientRect = () => ({ left: 526, right: 698, top: 124, bottom: 154, width: 172, height: 30 }) as DOMRect;
+    menu.append(option);
+    document.body.append(menu);
+
+    act(() => {
+      option.dispatchEvent(new window.Event("pointerover", { bubbles: true }));
+      vi.advanceTimersByTime(400);
+    });
+    const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(tooltip.dataset.placement).toBe("left");
+    expect(Number.parseFloat(tooltip.style.left)).toBe(512);
+    expect(showPopover).toHaveBeenCalledTimes(1);
+    act(() => { option.dispatchEvent(new window.Event("pointerout", { bubbles: true })); });
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+  });
 });
