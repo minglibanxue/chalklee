@@ -83,6 +83,7 @@ export interface QuestionCardPaperProps {
   snapshot: QuestionSnapshot & { document: ChalkLeeDocument };
   editing: boolean;
   active: boolean;
+  foldLong?: boolean;
   showSolutions: boolean;
   /** The solutions are open because the search found its words there, not because the teacher opened them. */
   solutionsFromSearch: boolean;
@@ -101,7 +102,7 @@ export function QuestionCardPaper(props: QuestionCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
 }
 
-function CardPaper({ item, snapshot, editing, active, showSolutions, solutionsFromSearch, highlight, caret, onClose }: QuestionCardPaperProps) {
+function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, solutionsFromSearch, highlight, caret, onClose }: QuestionCardPaperProps) {
   const questionId = snapshot.location.questionId;
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<QuestionForEdit | null>(null);
@@ -116,7 +117,7 @@ function CardPaper({ item, snapshot, editing, active, showSolutions, solutionsFr
   const look = useQuestionCardLook(snapshot.document, pageRef, paperRef);
   const shownHeight = look.height * look.scale;
   // Stays folded until the question is open for editing, so the caret lands on what was clicked.
-  const folded = questionCardFolds(shownHeight) && !expanded && !loaded;
+  const folded = foldLong && questionCardFolds(shownHeight) && !expanded && !loaded;
   const windowTop = folded ? foldedWindowTop(hits, shownHeight) : 0;
   const windowTopRef = useRef(windowTop);
   windowTopRef.current = windowTop;
@@ -195,6 +196,7 @@ function CardPaper({ item, snapshot, editing, active, showSolutions, solutionsFr
   // Solutions the teacher opens sit below the fold, so the whole question opens with them.
   useEffect(() => { if (showSolutions && !solutionsFromSearch) setExpanded(true); }, [showSolutions, solutionsFromSearch]);
   useEffect(() => { if (loaded) setExpanded(true); }, [loaded]);
+  useEffect(() => { if (!foldLong) setExpanded(false); }, [foldLong]);
   // Opening a folded question keeps what was on screen where it was.
   const foldedAt = useRef(0);
   useLayoutEffect(() => {
@@ -317,7 +319,7 @@ function CardPaper({ item, snapshot, editing, active, showSolutions, solutionsFr
 
   const numbering = useMemo(() => chalkLeeQuestionNumberPaperAttributes(chalkLeeEditorLayout(snapshot.document).questionNumbering), [snapshot]);
   // The button row stays until the question has opened for editing, so nothing shifts before the caret is placed.
-  const foldable = questionCardFolds(shownHeight) && !loaded;
+  const foldable = foldLong && questionCardFolds(shownHeight) && !loaded;
   const fade = !folded ? undefined : windowTop > 0 ? windowTop + QUESTION_CARD_FOLD_HEIGHT < shownHeight - 1 ? "both" : "top" : "bottom";
   const syncPapers = loaded?.syncPapers ?? 1;
   const hint = error ?? notice ?? (saving ? "正在保存…" : editing && syncPapers > 1 ? `修改会同步到 ${syncPapers} 份文档` : null);
@@ -353,7 +355,7 @@ function CardPaper({ item, snapshot, editing, active, showSolutions, solutionsFr
               if (card && list && card.getBoundingClientRect().top < list.getBoundingClientRect().top) card.scrollIntoView({ block: "start" });
             });
           }}>
-            {folded ? <>展开全文{hits.length > 1 ? `（共 ${hits.length} 处）` : ""}<ChevronDown size={13} aria-hidden="true" /></> : <>收起<ChevronUp size={13} aria-hidden="true" /></>}
+            {folded ? <>展开本题{hits.length > 1 ? `（共 ${hits.length} 处）` : ""}<ChevronDown size={13} aria-hidden="true" /></> : <>收起<ChevronUp size={13} aria-hidden="true" /></>}
           </button>
         ) : null}
       </div>

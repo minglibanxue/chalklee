@@ -45,6 +45,24 @@ export const QUESTION_SOLUTION_FILTERS: ReadonlyArray<{ value: QuestionSolutionF
 ];
 export const QUESTION_SOLUTION_LABELS = Object.fromEntries(QUESTION_SOLUTION_FILTERS.map(item => [item.value, item.label])) as Record<QuestionSolutionFilter, string>;
 
+export type QuestionBankSort =
+  | "default"
+  | "recent"
+  | "year-desc"
+  | "difficulty-asc"
+  | "difficulty-desc"
+  | "document";
+
+export const QUESTION_BANK_SORTS: ReadonlyArray<{ value: QuestionBankSort; label: string; buttonLabel: string }> = [
+  { value: "default", label: "默认排序", buttonLabel: "默认排序" },
+  { value: "recent", label: "最近更新", buttonLabel: "最近更新" },
+  { value: "year-desc", label: "年份从新到旧", buttonLabel: "年份从新到旧" },
+  { value: "difficulty-asc", label: "难度由易到难", buttonLabel: "由易到难" },
+  { value: "difficulty-desc", label: "难度由难到易", buttonLabel: "由难到易" },
+  { value: "document", label: "按文档顺序", buttonLabel: "按文档顺序" }
+];
+export const QUESTION_BANK_SORT_LABELS = Object.fromEntries(QUESTION_BANK_SORTS.map(item => [item.value, item.label])) as Record<QuestionBankSort, string>;
+
 export interface QuestionSolutionState {
   /** Missing an answer under the same rule as conversion answer filling (writing skipped; group summary counts for all subquestions). */
   missingAnswer: boolean;
@@ -140,6 +158,7 @@ export interface QuestionBankFilters {
 
 export interface QuestionBankSearchRequest extends QuestionBankFilters {
   query: string;
+  sort?: QuestionBankSort;
   limit?: number;
 }
 
@@ -346,6 +365,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     tagUnits: tagUnits.length ? tagUnits : null,
     tagMatch: value.tagMatch === "all" ? "all" : "any",
     untagged: value.untagged === true,
+    sort: typeof value.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, value.sort) ? value.sort as QuestionBankSort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
 }
@@ -1336,7 +1356,7 @@ function bestQuestionMatches<T>(matches: T[], limit: number, compare: (left: T, 
 export function searchQuestionBank(
   questions: readonly IndexedQuestion[],
   request: QuestionBankSearchRequest,
-  context: { root: string; revision: number; status: QuestionBankIndexStatus; documentOrder?: (path: string) => number; tagTree?: QuestionTagTree }
+  context: { root: string; revision: number; status: QuestionBankIndexStatus; documentOrder?: (path: string) => number; documentModifiedAt?: (path: string) => number; tagTree?: QuestionTagTree }
 ): QuestionBankSearchResponse {
   const prepared = prepareQuestionBankSearch(questions, request, context);
   return { revision: context.revision, ...prepared.page(request.limit), status: context.status };
@@ -1347,16 +1367,20 @@ export interface PreparedQuestionBankSearch {
   page(limit?: number): Pick<QuestionBankSearchResponse, "tokens" | "total" | "items" | "facets">;
 }
 
+const DIFFICULTY_ASC_RANK: Record<QuestionDifficulty, number> = { easy: 1, medium: 2, hard: 3 };
+const DIFFICULTY_DESC_RANK: Record<QuestionDifficulty, number> = { hard: 1, medium: 2, easy: 3 };
+
 export function prepareQuestionBankSearch(
   questions: readonly IndexedQuestion[],
   request: QuestionBankSearchRequest,
-  context: { documentOrder?: (path: string) => number; tagTree?: QuestionTagTree }
+  context: { documentOrder?: (path: string) => number; documentModifiedAt?: (path: string) => number; tagTree?: QuestionTagTree }
 ): PreparedQuestionBankSearch {
   const tokens = normalizeQuestionQuery(request.query);
   const hasTokens = tokens.length > 0;
+  const documentModifiedAt = context.documentModifiedAt ?? (() => 0);
   // One result per question. Its card shows the most complete copy the search finds, so a
   // paper's name brings up that paper's copy and otherwise the choice stays the same.
-  type Match = { copy: IndexedQuestion; newestYear: number; score: number; group: QuestionGroup; index: number };
+  type Match = { copy: IndexedQuestion; difficulty: QuestionDifficulty | null; newestYear: number; latestModifiedAt: number; score: number; group: QuestionGroup; index: number };
   const shown: Match[] = [];
   const tagTreeCounter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
   const yearCounts = new Map<number, number>(), gradeCounts = new Map<number, number>();
@@ -1414,7 +1438,12 @@ export function prepareQuestionBankSearch(
     // Tags combine: each count is what adding that tag to the chosen ones would show.
     if (!misses) {
       countEach(tagCounts, group.tags);
-      shown.push({ copy: activeCopy, newestYear: group.years[0] ?? 0, score: best, group, index: shown.length });
+      let latestModifiedAt = documentModifiedAt(activeCopy.path);
+      for (const copy of group.copies) {
+        const modifiedAt = documentModifiedAt(copy.path);
+        if (modifiedAt > latestModifiedAt) latestModifiedAt = modifiedAt;
+      }
+      shown.push({ copy: activeCopy, difficulty, newestYear: group.years[0] ?? 0, latestModifiedAt, score: best, group, index: shown.length });
     }
   }
   // Every value the workspace has stays listed, so the filter panel does not reflow as choices narrow;
@@ -1436,12 +1465,29 @@ export function prepareQuestionBankSearch(
     ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {})
   };
   const documentOrder = context.documentOrder ?? (() => 0);
-  const compare = (left: Match, right: Match) => right.score - left.score
-    || right.newestYear - left.newestYear
-    || documentOrder(left.copy.path) - documentOrder(right.copy.path)
-    || collator.compare(left.copy.relativePath, right.copy.relativePath)
+  const sort = request.sort ?? "default";
+  const compareDocument = (left: Match, right: Match) => collator.compare(left.copy.relativePath, right.copy.relativePath)
     || left.copy.order - right.copy.order
     || left.index - right.index;
+  const compareDefault = (left: Match, right: Match) => right.score - left.score
+    || right.newestYear - left.newestYear
+    || documentOrder(left.copy.path) - documentOrder(right.copy.path)
+    || compareDocument(left, right);
+  const compare = sort === "recent"
+    ? (left: Match, right: Match) => right.latestModifiedAt - left.latestModifiedAt
+      || collator.compare(left.copy.relativePath, right.copy.relativePath)
+      || left.copy.order - right.copy.order
+      || right.score - left.score
+      || left.index - right.index
+    : sort === "year-desc"
+      ? (left: Match, right: Match) => right.newestYear - left.newestYear || compareDefault(left, right)
+      : sort === "difficulty-asc"
+        ? (left: Match, right: Match) => (left.difficulty ? DIFFICULTY_ASC_RANK[left.difficulty] : 99) - (right.difficulty ? DIFFICULTY_ASC_RANK[right.difficulty] : 99) || compareDefault(left, right)
+        : sort === "difficulty-desc"
+          ? (left: Match, right: Match) => (left.difficulty ? DIFFICULTY_DESC_RANK[left.difficulty] : 99) - (right.difficulty ? DIFFICULTY_DESC_RANK[right.difficulty] : 99) || compareDefault(left, right)
+          : sort === "document"
+            ? compareDocument
+            : compareDefault;
   const total = shown.length;
   const items: QuestionBankResult[] = [];
   return {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
-  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest
+  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import {
@@ -15,6 +15,9 @@ export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
 
 const MATCH_KEY = "chalklee.question-library.match-all";
 const COLLAPSED_KEY = "chalklee.question-library.collapsed";
+const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
+const EXPAND_LONG_KEY = "chalklee.question-library.expand-long";
+const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
 const LIBRARY_MAX = 500;
 const SEARCH_DEBOUNCE_MS = 140;
 
@@ -32,8 +35,11 @@ export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string 
   return QUESTION_DIFFICULTY_LABELS[value as keyof typeof QUESTION_DIFFICULTY_LABELS] ?? String(value);
 }
 
-function loadFlag(key: string) {
-  try { return localStorage.getItem(key) === "true"; } catch { return false; }
+function loadFlag(key: string, fallback = false) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : raw === "true";
+  } catch { return fallback; }
 }
 function loadCollapsed(): Set<string> {
   try {
@@ -58,6 +64,9 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
   // Group counts come from the saved groups, so each saved change lists again.
   const [treeSaves, setTreeSaves] = useState(0);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const [filtersOpen, setFiltersOpenState] = useState(() => loadFlag(FILTERS_OPEN_KEY, true));
+  const [expandLong, setExpandLongState] = useState(() => loadFlag(EXPAND_LONG_KEY));
+  const [showSolutions, setShowSolutionsState] = useState(() => loadFlag(SHOW_SOLUTIONS_KEY));
   // Every tag used in the workspace, from the latest list of any tab; null until the first one arrives.
   const [usedTags, setUsedTags] = useState<string[] | null>(null);
   // The workspace whose tag groups have been read (or failed to read); until then picks are kept as they are.
@@ -99,14 +108,14 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     return () => window.clearTimeout(timer);
   }, [collapsed]);
   // The tabs' conditions come back with the workspace; the state carries its own root, so a switch never saves one workspace's tabs under another.
-  const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll }) => [id, query, filters, selection, matchAll])]);
+  const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll, sort }) => [id, query, filters, selection, matchAll, sort])]);
   useEffect(() => {
     const timer = window.setTimeout(() => saveLibrarySearches(searchState), 300);
     return () => window.clearTimeout(timer);
   }, [searchState.root, conditionsKey]);
 
   const current = searchState.searches.find(search => search.id === searchState.activeId) ?? searchState.searches[0];
-  const { id: currentId, query, filters, matchAll, limit } = current;
+  const { id: currentId, query, filters, matchAll, sort, limit } = current;
 
   // Before the first list, the tab's own tags stand in for the used ones so a restored tab keeps them.
   const usedKey = (usedTags ?? current.selection.nodes.flatMap(ref => ref.kind === "tag" ? [ref.name] : [])).join("\u0000");
@@ -139,7 +148,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
       lastSearch.current = null;
       return;
     }
-    const controls = JSON.stringify([workspaceRoot, currentId, filtersKey, unitsKey, tagMatch, currentSelection.scope, treeSaves]);
+    const controls = JSON.stringify([workspaceRoot, currentId, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, treeSaves]);
     const responseKey = JSON.stringify([controls, query, limit]);
     const previous = lastSearch.current;
     lastSearch.current = { controls, query, limit };
@@ -156,7 +165,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     setPending(!(knownVersion && revalidate));
     const runSearch = () => {
       const request: QuestionBankSearchRequest = {
-        query, ...filters, limit,
+        query, ...filters, sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged"
       };
       const search = knownVersion && revalidate ? revalidate(request, knownVersion) : api.searchQuestionBank(request);
@@ -182,7 +191,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     const timer = immediate ? undefined : window.setTimeout(runSearch, SEARCH_DEBOUNCE_MS);
     if (immediate) runSearch();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [active, workspaceRoot, searchState.root, currentId, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, limit, revision, treeSaves, waitingForGroups]);
+  }, [active, workspaceRoot, searchState.root, currentId, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, limit, revision, treeSaves, waitingForGroups]);
 
   /** Applies a tag-group edit at once and saves it; a failed save puts the saved tree back. */
   const editTagTree = useCallback((edit: (tree: QuestionTagTree) => QuestionTagTree): boolean => {
@@ -212,6 +221,19 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     narrow(() => ({ matchAll: value }));
     try { localStorage.setItem(MATCH_KEY, String(value)); } catch { /* Preference only. */ }
   }, [narrow]);
+  const setSort = useCallback((value: QuestionBankSort) => narrow(() => ({ sort: value })), [narrow]);
+  const setFiltersOpen = useCallback((value: boolean) => {
+    setFiltersOpenState(value);
+    try { localStorage.setItem(FILTERS_OPEN_KEY, String(value)); } catch { /* Preference only. */ }
+  }, []);
+  const setExpandLong = useCallback((value: boolean) => {
+    setExpandLongState(value);
+    try { localStorage.setItem(EXPAND_LONG_KEY, String(value)); } catch { /* Preference only. */ }
+  }, []);
+  const setShowSolutions = useCallback((value: boolean) => {
+    setShowSolutionsState(value);
+    try { localStorage.setItem(SHOW_SOLUTIONS_KEY, String(value)); } catch { /* Preference only. */ }
+  }, []);
   const clearConditions = useCallback(() => narrow(() => ({ selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS })), [narrow]);
   const select = useCallback((action: SetStateAction<QuestionBankResult | null>) => updateCurrent(search => {
     const selected = resolve(action, search.selected);
@@ -252,7 +274,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     openSearch, activateSearch, closeSearches, reorderSearch,
     selection: currentSelection, setSelection, units, matchAll, setMatchAll,
     input: current.input, setInput, query, setQuery,
-    filters, setFilter, setFilters, clearConditions, showSearch,
+    filters, setFilter, setFilters, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, clearConditions, showSearch,
     response, error: current.error, pending,
     canLoadMore: Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
     loadMore: () => updateCurrent(search => ({ ...search, limit: Math.min(LIBRARY_MAX, search.limit + LIBRARY_PAGE) })),

@@ -306,7 +306,10 @@ export class QuestionBankIndex {
       this.searches.delete(key);
       this.searches.set(key, prepared);
     } else {
-      prepared = prepareQuestionBankSearch(this.questions, request, { tagTree: this.tagTree });
+      prepared = prepareQuestionBankSearch(this.questions, request, {
+        tagTree: this.tagTree,
+        documentModifiedAt: filePath => this.documents.get(filePath)?.modifiedAt ?? 0
+      });
       if (key !== null && prepared.total <= SEARCH_CACHE_MATCHES) this.rememberSearch(key, prepared);
     }
     return { revision: this.revision, searchVersion: this.searchVersion, ...prepared.page(limit), status: this.status };

@@ -145,8 +145,9 @@ describe("question bank normalization", () => {
   });
 
   it("drops unknown request fields from IPC", () => {
-    expect(normalizeQuestionBankRequest({ query: 3, year: "2026", grade: 13, type: "bogus", difficulty: "hard", solution: "bogus", source: "/w", tags: ["x".repeat(300), 3], limit: 20 }))
-      .toEqual({ query: "", year: null, grade: null, type: null, difficulty: "hard", solution: null, tags: null, tagUnits: null, tagMatch: "any", untagged: false, limit: 20 });
+    expect(normalizeQuestionBankRequest({ query: 3, year: "2026", grade: 13, type: "bogus", difficulty: "hard", solution: "bogus", sort: "bogus", source: "/w", tags: ["x".repeat(300), 3], limit: 20 }))
+      .toEqual({ query: "", year: null, grade: null, type: null, difficulty: "hard", solution: null, tags: null, tagUnits: null, tagMatch: "any", untagged: false, sort: "default", limit: 20 });
+    expect(normalizeQuestionBankRequest({ query: "", sort: "difficulty-desc" }).sort).toBe("difficulty-desc");
     expect(normalizeQuestionBankRequest({ query: "", solution: "missing-answer" }).solution).toBe("missing-answer");
     expect(normalizeQuestionBankRequest({ query: "", tags: ["易错", "易错", "压轴"] }).tags).toEqual(["易错", "压轴"]);
     expect(normalizeQuestionBankRequest({ query: "", year: 2026, grade: 9 })).toMatchObject({ year: 2026, grade: 9 });
@@ -751,5 +752,27 @@ describe("solution completeness and AI review filter", () => {
     const aiOnly = search(mixed, { query: "", solution: "ai" });
     expect(aiOnly.items.map(item => item.relativePath)).toEqual(["周测.chalklee"]);
     expect(aiOnly.facets.solutions.find(entry => entry.value === "ai")?.count).toBe(1);
+  });
+
+  it("sorts search results by recent updates, year, difficulty and document order", () => {
+    const oldPaper = documentWith([
+      choice("o1", [text("旧卷第一题")], ["1"], { difficulty: "hard", tags: ["2024"] }),
+      choice("o2", [text("旧卷第二题")], ["1"], { difficulty: "easy", tags: ["2024"] })
+    ]);
+    const newPaper = documentWith([
+      choice("n1", [text("新卷第一题")], ["1"], { difficulty: "medium", tags: ["2026"] }),
+      choice("n2", [text("新卷未定难度题")], ["1"])
+    ]);
+    const questions = [...index(oldPaper, "A旧卷.chalklee"), ...index(newPaper, "B新卷.chalklee")];
+    assignDuplicateGroups(questions);
+    const modifiedAt: Record<string, number> = { "/w/A旧卷.chalklee": 1000, "/w/B新卷.chalklee": 5000 };
+    const run = (sort: "recent" | "year-desc" | "difficulty-asc" | "difficulty-desc" | "document") =>
+      searchQuestionBank(questions, { query: "", sort }, { root: "/w", revision: 1, status, documentModifiedAt: filePath => modifiedAt[filePath] ?? 0 }).items.map(item => item.questionId);
+
+    expect(run("recent")).toEqual(["n1", "n2", "o1", "o2"]);
+    expect(run("year-desc")).toEqual(["n1", "o1", "o2", "n2"]);
+    expect(run("difficulty-asc")).toEqual(["o2", "n1", "o1", "n2"]);
+    expect(run("difficulty-desc")).toEqual(["o1", "n1", "o2", "n2"]);
+    expect(run("document")).toEqual(["o1", "o2", "n1", "n2"]);
   });
 });

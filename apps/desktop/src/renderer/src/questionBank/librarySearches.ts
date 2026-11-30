@@ -1,6 +1,6 @@
 import {
-  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS,
-  type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankType, type QuestionDifficulty, type QuestionSolutionFilter
+  QUESTION_BANK_SORT_LABELS, QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS,
+  type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankSort, type QuestionBankType, type QuestionDifficulty, type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
 import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./tagSelection";
 
@@ -8,17 +8,19 @@ export interface QuestionLibraryFilters { year: number | null; grade: number | n
 export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null };
 export const LIBRARY_PAGE = 100;
 
-/** What a search tab lists: the words, the four filter rows and the tag tree's picks. */
+/** What a search tab lists: the words, the filter rows, the tag tree's picks and the result order. */
 export interface LibrarySearchConditions {
   query: string;
   filters: QuestionLibraryFilters;
   selection: TagSelection;
   matchAll: boolean;
+  sort?: QuestionBankSort;
 }
 
 /** One search tab: its conditions, the last list it showed and the question picked in it. */
 export interface LibrarySearch extends LibrarySearchConditions {
   id: string;
+  sort: QuestionBankSort;
   /** The search box, which runs ahead of `query` while an input method is composing. */
   input: string;
   limit: number;
@@ -47,6 +49,7 @@ export function createLibrarySearch(conditions: Partial<LibrarySearchConditions>
     filters: conditions.filters ?? EMPTY_LIBRARY_FILTERS,
     selection: conditions.selection ?? ALL_QUESTIONS,
     matchAll: conditions.matchAll ?? false,
+    sort: conditions.sort ?? "default",
     limit: LIBRARY_PAGE, response: null, responseKey: null, error: null, selected: null
   };
 }
@@ -61,6 +64,7 @@ export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchCondi
     && a.selection.scope === b.selection.scope
     && tagsA.length === tagsB.length && tagsA.every((key, index) => key === tagsB[index])
     && (tagsA.length < 2 || a.matchAll === b.matchAll)
+    && (a.sort ?? "default") === (b.sort ?? "default")
     && (Object.keys(EMPTY_LIBRARY_FILTERS) as Array<keyof QuestionLibraryFilters>).every(key => a.filters[key] === b.filters[key]);
 }
 
@@ -126,7 +130,9 @@ export function saveLibrarySearches(state: LibrarySearchState) {
   if (!state.root) return;
   const searches = state.searches.slice(0, MAX_SAVED_SEARCHES);
   const record = {
-    searches: searches.map(({ query, filters, selection, matchAll }) => ({ query, filters, selection, matchAll })),
+    searches: searches.map(({ query, filters, selection, matchAll, sort }) => ({
+      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {})
+    })),
     active: Math.max(0, searches.findIndex(search => search.id === state.activeId))
   };
   try { localStorage.setItem(storageKey(state.root), JSON.stringify(record)); } catch { /* Tabs come back only when storage is available. */ }
@@ -155,6 +161,7 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
       solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null
     },
     selection: scope === "tags" ? { scope, nodes } : { scope, nodes: [] },
-    matchAll: item.matchAll === true
+    matchAll: item.matchAll === true,
+    sort: typeof item.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, item.sort) ? item.sort as QuestionBankSort : "default"
   };
 }

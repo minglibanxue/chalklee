@@ -11,6 +11,8 @@ export interface AppSelectOption {
   meta?: string;
   /** Actions do not reserve a column for a selection check. */
   action?: boolean;
+  /** Toggle options keep their check column and leave the menu open when clicked. */
+  toggle?: boolean;
 }
 
 export function nextAppSelectOption(options: readonly AppSelectOption[], current: number, direction: 1 | -1) {

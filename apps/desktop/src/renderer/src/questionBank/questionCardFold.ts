@@ -2,11 +2,11 @@ import { normalizeQuestionText, type QuestionBankResult } from "../../../shared/
 import { chalkLeeSearchFold } from "../editor/searchHighlight";
 import type { QuestionBankHighlight } from "./questionPresentation";
 
-/** How much of a long question its card shows. */
-export const QUESTION_CARD_FOLD_HEIGHT = 520;
+/** How much of a long question its card shows when long-question folding is enabled. */
+export const QUESTION_CARD_FOLD_HEIGHT = 360;
 /** A question only a little over stays whole; folding it would hide a line or two. */
-export const QUESTION_CARD_FOLD_BEYOND = 600;
-/** The row under a long question for its 展开全文／收起 button. */
+export const QUESTION_CARD_FOLD_BEYOND = 440;
+/** The row under a long question for its 展开本题／收起 button. */
 export const QUESTION_CARD_UNFOLD_ROOM = 38;
 const KEPT_HEIGHTS = 4000;
 

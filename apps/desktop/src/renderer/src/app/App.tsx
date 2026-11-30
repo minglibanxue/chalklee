@@ -2690,6 +2690,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           <section className="unified-document-frame question-library-frame" style={{ display: libraryPlace ? undefined : "none" }}>
             <Suspense fallback={<LoadingState label="正在打开题库…" />}>
               <QuestionLibraryView library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
+                tagSidebarVisible={sidebarVisible}
+                onToggleTagSidebar={() => { if (sidebarVisible) setSidebarOpen(false); else { setSidebarOpen(true); if (inspectorNarrow) setInspectorOpen(false); } }}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>

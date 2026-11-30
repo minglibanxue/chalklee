@@ -6,18 +6,18 @@ const words = (...list: string[]) => ({ words: list, tokens: [] });
 
 describe("folding a long question on its card", () => {
   it("leaves a question that is only a little too tall whole", () => {
-    expect(questionCardFolds(580)).toBe(false);
-    expect(questionCardFolds(900)).toBe(true);
+    expect(questionCardFolds(420)).toBe(false);
+    expect(questionCardFolds(600)).toBe(true);
   });
 
   it("starts at the top unless the first match would be out of sight", () => {
     expect(foldedWindowTop([], 2000)).toBe(0);
     expect(foldedWindowTop([120, 1500], 2000)).toBe(0);
-    expect(foldedWindowTop([1200], 2000)).toBe(1027);
+    expect(foldedWindowTop([1200], 2000)).toBe(1080);
   });
 
   it("does not run past the end of the question", () => {
-    expect(foldedWindowTop([1950], 2000)).toBe(1480);
+    expect(foldedWindowTop([1950], 2000)).toBe(1640);
   });
 
   it("opens solutions only for a match found nowhere in the question", () => {

@@ -1,6 +1,7 @@
-import { ArrowUpRight, Check, ChevronDown, CopyPlus, PenLine, Presentation, Search, SearchX, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
+import { ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, Folder, ListFilter, PenLine, Presentation, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
+  QUESTION_BANK_SORTS,
   QUESTION_BANK_TYPE_LABELS,
   QUESTION_DIFFICULTY_LABELS,
   isQuestionContextTag,
@@ -21,6 +22,7 @@ import { flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight } from "./questionCardFold";
 import { questionBankHighlight, questionLocationOf, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
+import { AppSelect } from "../ui/AppSelect";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, type QuestionSnapshotLoader } from "./questionSnapshotCache";
@@ -35,6 +37,10 @@ export interface QuestionLibraryViewProps {
   /** Increment to focus the search box when the library is opened. */
   focusRequest: number;
   basket: QuestionBasketItem[];
+  /** Whether the left tag sidebar is currently visible. */
+  tagSidebarVisible?: boolean;
+  /** Toggles the left tag sidebar so the teacher can filter by tags. */
+  onToggleTagSidebar?(): void;
   onToggleBasket(location: QuestionBankLocation, copies: readonly QuestionBankLocation[]): void;
   /** Opens the paper in 文档, selects the question and marks the matched words. */
   onOpenPaper(location: QuestionBankLocation, highlight: QuestionBankHighlight): void;
@@ -58,8 +64,8 @@ const CARD_FOOT = 28;
 const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
+export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard }: QuestionLibraryViewProps) {
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -294,6 +300,13 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
     );
   };
 
+  const tagConditionCount = tagConditions.length + (selection.scope === "untagged" ? 1 : 0);
+  const currentSort = QUESTION_BANK_SORTS.find(option => option.value === sort) ?? QUESTION_BANK_SORTS[0];
+  const displayActive = expandLong || showSolutions;
+  const displayTitle = displayActive
+    ? `显示：${[expandLong ? "展开长题" : "", showSolutions ? "展开答案与解析" : ""].filter(Boolean).join("、")}`
+    : "显示设置";
+
   return (
     <section className="question-library" aria-label="本地搜题">
       {library.workspaceRoot ? (
@@ -320,18 +333,79 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
               />
               {input ? <button type="button" className="question-bank-icon-button" title="清空关键词" aria-label="清空关键词" onClick={clearQuery}><X size={13} /></button> : null}
             </label>
+            <div className="question-library-search-actions">
+              {onToggleTagSidebar ? (
+                <button
+                  type="button"
+                  className="question-library-filter-toggle"
+                  aria-expanded={tagSidebarVisible}
+                  title={tagSidebarVisible ? "按标签筛选（点击收起左侧标签栏）" : "按标签筛选（点击展开左侧标签栏）"}
+                  onClick={onToggleTagSidebar}
+                >
+                  <Tag size={14} aria-hidden="true" />
+                  <span>标签</span>
+                  {!tagSidebarVisible && tagConditionCount ? <em>{tagConditionCount}</em> : null}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="question-library-filter-toggle"
+                aria-expanded={filtersOpen}
+                title={filtersOpen ? "按属性筛选（点击收起）" : "按属性筛选（点击展开年级、年份、题型等）"}
+                onClick={() => setFiltersOpen(!filtersOpen)}
+              >
+                <ListFilter size={14} aria-hidden="true" />
+                <span>属性</span>
+                {!filtersOpen && filterConditions.length ? <em>{filterConditions.length}</em> : null}
+              </button>
+              <AppSelect
+                className={`question-library-sort-select${sort !== "default" ? " is-sorted" : ""}`}
+                label="排序方式"
+                title={`排序：${currentSort.label}`}
+                menuAlign="end"
+                menuWidth={168}
+                triggerIcon={<><ArrowDownWideNarrow size={14} aria-hidden="true" /><span>{currentSort.buttonLabel}</span><ChevronDown size={12} aria-hidden="true" /></>}
+                value={sort}
+                options={QUESTION_BANK_SORTS.map(option => ({ value: option.value, label: option.label }))}
+                onChange={value => {
+                  const picked = QUESTION_BANK_SORTS.find(option => option.value === value);
+                  if (!picked) return;
+                  scrollPositions.current.delete(searchId);
+                  if (listRef.current) listRef.current.scrollTop = 0;
+                  setSort(picked.value);
+                }}
+              />
+              <AppSelect
+                className={`question-library-display-select${displayActive ? " is-active" : ""}`}
+                label="显示设置"
+                title={displayTitle}
+                menuAlign="end"
+                menuWidth={184}
+                triggerIcon={<><Settings2 size={14} aria-hidden="true" /><span>显示</span><ChevronDown size={12} aria-hidden="true" /></>}
+                value={expandLong ? "expand-long" : showSolutions ? "show-solutions" : ""}
+                selectedValues={[...(expandLong ? ["expand-long"] : []), ...(showSolutions ? ["show-solutions"] : [])]}
+                options={[
+                  { value: "expand-long", label: "展开长题", title: "长题直接完整展示，不折叠收起", toggle: true },
+                  { value: "show-solutions", label: "展开答案与解析", title: "在题目卡片中默认显示答案与解析", toggle: true }
+                ]}
+                onChange={value => {
+                  if (value === "expand-long") setExpandLong(!expandLong);
+                  else if (value === "show-solutions") setShowSolutions(!showSolutions);
+                }}
+              />
+            </div>
             {indexingText ? <small className="question-library-count" aria-live="polite">{indexingText}</small> : null}
           </div>
-          <div className="question-library-filters">{FILTER_ROWS.map(row => filterRow(row.key, row.label))}</div>
+          {filtersOpen ? <div className="question-library-filters">{FILTER_ROWS.map(row => filterRow(row.key, row.label))}</div> : null}
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
               {queryText ? <ConditionChip label={`关键词：${queryText}`} onRemove={clearQuery} /> : null}
               {queryText && conditionCount ? <span className="question-library-divider" aria-hidden="true" /> : null}
-              {selection.scope === "untagged" ? <ConditionChip label="未打标签" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
+              {selection.scope === "untagged" ? <ConditionChip icon={<Tag size={11} aria-hidden="true" />} label="未打标签" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
               {tagConditions.map((ref, index) => (
                 <span key={nodeKey(ref)} className="question-library-condition-item">
                   {index ? <span className="question-library-joint">{strict ? "且" : "或"}</span> : null}
-                  <ConditionChip label={tagNodeName(tree, ref)} title={[...tagNodePath(tree, ref), tagNodeName(tree, ref)].join(" › ") + (ref.kind === "group" ? "：带有其下任一标签的题" : "")}
+                  <ConditionChip icon={ref.kind === "group" ? <Folder size={11} aria-hidden="true" /> : <Tag size={11} aria-hidden="true" />} label={tagNodeName(tree, ref)} title={[...tagNodePath(tree, ref), tagNodeName(tree, ref)].join(" › ") + (ref.kind === "group" ? "：带有其下任一标签的题" : "")}
                     onRemove={() => setSelection(current => {
                       const nodes = current.nodes.filter(other => nodeKey(other) !== nodeKey(ref));
                       return nodes.length ? { scope: "tags", nodes } : { scope: "all", nodes: [] };
@@ -391,6 +465,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
                       editCaret={editCaret}
                       onSelect={() => choose(item)}
                       active={active}
+                      foldLong={!expandLong}
+                      defaultShowSolutions={showSolutions}
                       editing={editingKey === key}
                       editNote={editOutcome?.key === key ? editOutcome : null}
                       onEdit={caret => startEditing(item, caret)}
@@ -421,10 +497,10 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, onT
   );
 }
 
-function ConditionChip({ label, title, onRemove }: { label: string; title?: string; onRemove(): void }) {
+function ConditionChip({ icon, label, title, onRemove }: { icon?: ReactNode; label: string; title?: string; onRemove(): void }) {
   return (
     <button type="button" className="question-filter-chip" title={`${title ?? label}，点击移除`} aria-label={`移除条件 ${label}`} onClick={onRemove}>
-      <span>{label}</span><X size={11} strokeWidth={2.4} />
+      {icon}<span>{label}</span><X size={11} strokeWidth={2.4} />
     </button>
   );
 }
@@ -451,9 +527,11 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown }: {
+function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown }: {
   item: QuestionBankResult;
   active: boolean;
+  foldLong: boolean;
+  defaultShowSolutions: boolean;
   editing: boolean;
   editNote: { text: string; undoId: string | null } | null;
   reviewAi: boolean;
@@ -482,12 +560,13 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
 }) {
   const ref = useRef<HTMLElement>(null);
   const snapshot = useSyncExternalStore(useCallback((changed: () => void) => snapshots.subscribe(item, changed), [snapshots, item]), () => snapshots.get(item));
-  // Each card opens its own answers and analysis; a search that only found its words there, or the "AI 写的" review list, opens them too.
+  // Each card can still toggle its own answers and analysis; the global display switch, a search hit only in solutions, or the "AI 写的" review list opens them by default.
   const foundInSolutions = useMemo(() => hitsOnlyInSolutions(item, highlight), [item, highlight]);
-  const searched = `${JSON.stringify(highlight)}\u0000${reviewAi ? "ai" : ""}`;
-  const [solutionsChoice, setSolutionsChoice] = useState<{ searched: string; open: boolean } | null>(null);
-  const chosen = solutionsChoice?.searched === searched ? solutionsChoice.open : null;
-  const solutionsOpen = chosen ?? (foundInSolutions || reviewAi);
+  const solutionsContext = `${JSON.stringify(highlight)}\u0000${reviewAi ? "ai" : ""}\u0000${defaultShowSolutions ? "all" : ""}`;
+  const [solutionsChoice, setSolutionsChoice] = useState<{ context: string; open: boolean } | null>(null);
+  const chosen = solutionsChoice?.context === solutionsContext ? solutionsChoice.open : null;
+  const solutionsOpen = chosen ?? (defaultShowSolutions || foundInSolutions || reviewAi);
+  const solutionsAutoOpened = chosen === null && (defaultShowSolutions || foundInSolutions || reviewAi);
   // Near the view it wants its paper; the queue decides when it is drawn or taken down.
   const [wanted, setWanted] = useState(initiallyNear);
   const [near, setNear] = useState(initiallyNear);
@@ -503,25 +582,25 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
     return observeNear(element, setWanted);
   }, [observeNear]);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const held = useRef<{ renderHash: string; height: number } | null>(null);
+  const held = useRef<{ renderHash: string; foldLong: boolean; solutions: boolean; height: number } | null>(null);
   const retained = editing || active && (wanted || near);
   // A distant card needs only its scroll position and keyboard target, not all
   // of its buttons, tags, icons and paper. Keep the component state so the
   // teacher's solution choice and measured height survive leaving the viewport.
   const shellLive = editing || active && (wanted || near || focused || selected);
-  const heldShell = useRef<{ hash: string; solutions: boolean; height: number } | null>(null);
+  const heldShell = useRef<{ hash: string; solutions: boolean; foldLong: boolean; height: number } | null>(null);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!shellLive || !element) return;
     const remember = () => {
       const height = element.getBoundingClientRect().height;
-      if (height) heldShell.current = { hash: item.renderHash, solutions: solutionsOpen, height };
+      if (height) heldShell.current = { hash: item.renderHash, solutions: solutionsOpen, foldLong, height };
     };
     remember();
     const observer = new ResizeObserver(remember);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [shellLive, item.renderHash, solutionsOpen]);
+  }, [shellLive, item.renderHash, solutionsOpen, foldLong]);
   useLayoutEffect(() => retained ? snapshots.retain(item) : undefined, [retained, snapshots, item.path, item.questionId, item.renderHash]);
   const hasSnapshot = Boolean(snapshot);
   useEffect(() => {
@@ -534,12 +613,12 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
     else if (!wanted && near) papers.request(element, () => {
       // A hidden list measures nothing; the card keeps the height it last had.
       const height = bodyRef.current?.getBoundingClientRect().height;
-      if (height) held.current = { renderHash: item.renderHash, height };
+      if (height) held.current = { renderHash: item.renderHash, foldLong, solutions: solutionsOpen, height };
       setNear(false);
     });
     else papers.cancel(element);
     return () => papers.cancel(element);
-  }, [active, editing, wanted, near, hasSnapshot, item, papers, snapshots]);
+  }, [active, editing, wanted, near, hasSnapshot, item, foldLong, solutionsOpen, papers, snapshots]);
   // While a saved edit is read back the paper stays as it is.
   const lastSnapshot = useRef<QuestionCardPaperProps["snapshot"] | null>(null);
   if (!retained) lastSnapshot.current = null;
@@ -554,19 +633,21 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
     if (!live || !body) return;
     const remember = () => {
       const height = body.getBoundingClientRect().height;
-      if (height) held.current = { renderHash: item.renderHash, height };
+      if (height) held.current = { renderHash: item.renderHash, foldLong, solutions: solutionsOpen, height };
     };
     remember();
     const observer = new ResizeObserver(remember);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [live, item.renderHash]);
+  }, [live, item.renderHash, foldLong, solutionsOpen]);
   const { widthPx, heightPx, solutionsPx } = item.paper;
   const paperHeight = (solutionsOpen ? heightPx + solutionsPx : knownQuestionPaperHeight(item.renderHash) ?? heightPx);
-  // The shown height folds past a limit, with a row for the button under it; clamp() stands in for that condition.
+  // The shown height folds past a limit when long-question folding is enabled, with a row for the button under it.
   const shown = `${paperHeight} * min(1, var(--question-card-room, ${widthPx}) / ${widthPx})`;
-  const waiting = held.current?.renderHash === item.renderHash ? `${held.current.height}px`
-    : `calc(1px * (min(${shown}, ${QUESTION_CARD_FOLD_HEIGHT}) + clamp(0, (${shown} - ${QUESTION_CARD_FOLD_BEYOND}) * 1000, ${QUESTION_CARD_UNFOLD_ROOM}) + ${BODY_INSET}))`;
+  const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? `${held.current.height}px`
+    : foldLong
+      ? `calc(1px * (min(${shown}, ${QUESTION_CARD_FOLD_HEIGHT}) + clamp(0, (${shown} - ${QUESTION_CARD_FOLD_BEYOND}) * 1000, ${QUESTION_CARD_UNFOLD_ROOM}) + ${BODY_INSET}))`
+      : `calc(1px * (${shown} + ${BODY_INSET}))`;
   const topics = item.tags.filter(tag => !isQuestionContextTag(tag));
   const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
     || (item.kind !== "writing" && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
@@ -581,7 +662,7 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
       tabIndex={0}
       data-question-key={questionKey(item)}
       style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + (topics.length ? CARD_FOOT : 0)}px)`,
-        ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen
+        ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}
       data-card-placeholder={shellLive ? undefined : "true"}
       onClick={event => { if (!(event.target as HTMLElement).closest("button")) onSelect(); }}
@@ -612,35 +693,37 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
             另 {item.duplicates.length} 份
           </button>
         ) : null}
-        {editing ? null : hasSolutions ? (
-          <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ searched, open: !solutionsOpen })}>
-            答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
+        <div className="question-card-actions">
+          {!editing && onAskSimilar ? (
+            <button type="button" className="question-card-similar" title="用 ChalkLee AI 出相似题" aria-label="用 ChalkLee AI 出相似题" onClick={onAskSimilar}>
+              <CopyPlus size={14} />
+            </button>
+          ) : null}
+          {!editing && onOpenWhiteboard ? (
+            <button type="button" className="question-card-whiteboard" title="讲解白板" aria-label="讲解白板" onClick={onOpenWhiteboard}>
+              <Presentation size={14} />
+            </button>
+          ) : null}
+          {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>
+            : <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这道题" onClick={() => onEdit(null)}><PenLine size={14} /></button>}
+          {canConfirmAi ? (
+            <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
+              <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>
+            </button>
+          ) : null}
+          <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
+            title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
+            <ShoppingBasket size={15} />
           </button>
-        ) : <span className="question-card-solutions is-empty" title="这道题没有录入答案与解析">无答案与解析</span>}
-        {canConfirmAi ? (
-          <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
-            <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>
-          </button>
-        ) : null}
-        {!editing && onAskSimilar ? (
-          <button type="button" className="question-card-similar" title="用 ChalkLee AI 出相似题" aria-label="用 ChalkLee AI 出相似题" onClick={onAskSimilar}>
-            <CopyPlus size={14} />
-          </button>
-        ) : null}
-        {!editing && onOpenWhiteboard ? (
-          <button type="button" className="question-card-whiteboard" title="讲解白板" aria-label="讲解白板" onClick={onOpenWhiteboard}>
-            <Presentation size={14} />
-          </button>
-        ) : null}
-        {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>
-          : <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这道题" onClick={() => onEdit(null)}><PenLine size={14} /></button>}
-        <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
-          title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
-          <ShoppingBasket size={15} />
-        </button>
+          {editing ? null : hasSolutions ? (
+            <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>
+              答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
+            </button>
+          ) : <span className="question-card-solutions is-empty" title="这道题没有录入答案与解析">无答案与解析</span>}
+        </div>
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
-        {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} showSolutions={solutionsOpen} solutionsFromSearch={chosen === null && foundInSolutions}
+        {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} solutionsFromSearch={solutionsAutoOpened}
           highlight={highlight} caret={editCaret} onClose={onEditClose} />
           : !showsText ? null : editing ? <p className="question-card-edit-note is-error" role="alert"><span>{(snapshot as Error).message}</span><button type="button" onClick={() => onEditClose(null)}>关闭</button></p>
           : <IndexedQuestionText item={item} highlight={highlight} showSolutions={{ answer: solutionsOpen, analysis: solutionsOpen }} formatFormulas />}

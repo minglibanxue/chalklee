@@ -48,25 +48,25 @@ describe("saved search tabs", () => {
 
   it("brings back each workspace's conditions and current tab, but not their lists", () => {
     const state = stateOf("函数", "");
-    state.searches[1] = { ...state.searches[1], selection: { scope: "tags", nodes: [{ kind: "tag", name: "一次函数" }, { kind: "group", id: "g1" }] }, matchAll: true, response: { total: 3 } as never };
+    state.searches[1] = { ...state.searches[1], selection: { scope: "tags", nodes: [{ kind: "tag", name: "一次函数" }, { kind: "group", id: "g1" }] }, matchAll: true, sort: "recent", response: { total: 3 } as never };
     saveLibrarySearches({ ...state, activeId: state.searches[1].id });
     const loaded = loadLibrarySearches("/w", false);
-    expect(loaded.searches.map(({ query, selection, matchAll, response }) => ({ query, selection, matchAll, response }))).toEqual([
-      { query: "函数", selection: { scope: "all", nodes: [] }, matchAll: false, response: null },
-      { query: "", selection: state.searches[1].selection, matchAll: true, response: null }
+    expect(loaded.searches.map(({ query, selection, matchAll, sort, response }) => ({ query, selection, matchAll, sort, response }))).toEqual([
+      { query: "函数", selection: { scope: "all", nodes: [] }, matchAll: false, sort: "default", response: null },
+      { query: "", selection: state.searches[1].selection, matchAll: true, sort: "recent", response: null }
     ]);
     expect(loaded.activeId).toBe(loaded.searches[1].id);
-    expect(loadLibrarySearches("/other", true).searches.map(search => [search.query, search.matchAll])).toEqual([["", true]]);
+    expect(loadLibrarySearches("/other", true).searches.map(search => [search.query, search.matchAll, search.sort])).toEqual([["", true, "default"]]);
   });
 
   it("keeps only valid conditions from a damaged record", () => {
     storage.set("chalklee.question-library.searches:/w", JSON.stringify({
-      searches: [null, { query: 3, filters: { grade: "九", type: "toString", difficulty: "hard", solution: "ai" }, selection: { scope: "tags", nodes: [{ kind: "tag" }] } }],
+      searches: [null, { query: 3, sort: "bogus", filters: { grade: "九", type: "toString", difficulty: "hard", solution: "ai" }, selection: { scope: "tags", nodes: [{ kind: "tag" }] } }],
       active: 7
     }));
     const loaded = loadLibrarySearches("/w", false);
-    expect(loaded.searches.map(({ query, filters, selection }) => ({ query, filters, selection }))).toEqual([
-      { query: "", filters: { ...EMPTY_LIBRARY_FILTERS, difficulty: "hard", solution: "ai" }, selection: { scope: "all", nodes: [] } }
+    expect(loaded.searches.map(({ query, filters, selection, sort }) => ({ query, filters, selection, sort }))).toEqual([
+      { query: "", filters: { ...EMPTY_LIBRARY_FILTERS, difficulty: "hard", solution: "ai" }, selection: { scope: "all", nodes: [] }, sort: "default" }
     ]);
     storage.set("chalklee.question-library.searches:/w", "{");
     expect(loadLibrarySearches("/w", false).searches).toHaveLength(1);

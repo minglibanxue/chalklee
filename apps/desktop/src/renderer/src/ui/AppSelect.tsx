@@ -75,6 +75,10 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   const commit = (index: number) => {
     const option = visibleOptions[index];
     if (!option || option.disabled) return;
+    if (option.toggle) {
+      onChange(option.value);
+      return;
+    }
     closeMenu();
     (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });
     if (option.action || !isSelected(option)) onChange(option.value);
