@@ -255,6 +255,8 @@ export interface ChalkLeeDesktopApi {
   onConversionReveal(listener: (taskId: string | null) => void): () => void;
   onConversionPreparation(listener: (request: ConversionPreparationRequest) => void): () => void;
   reportConversionPreparation(reply: ConversionPreparationReply): void;
+  /** Conversion worker only: one picture a Markdown original names by its web address. */
+  fetchRemoteImage(url: string): Promise<{ ok: true; mediaType: string; data: Uint8Array } | { ok: false; reason: string }>;
   conversionPreparationReady(): void;
   getAiSettings(): Promise<AiSettings>;
   testAiConnection(): Promise<string>;

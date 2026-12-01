@@ -37,6 +37,7 @@ import { applyProofread, readConvertedParts, configureConversionWriteBack } from
 import { proofreadAutonomousDocument } from "./conversion/autonomous/run";
 import { ConversionAnnouncer } from "./conversion/announcer";
 import { ConversionWorkerHost } from "./conversion/workerHost";
+import { downloadRemoteImage } from "./workspace/remoteImages";
 import { setPdfFigureRenderer } from "./conversion/sharpFigures";
 import { conversionPartRequest, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
@@ -587,6 +588,19 @@ async function openSystemDocument(file: string) {
   app.addRecentDocument(target.file.path);
 }
 
+function registerRemoteImageIpc(): void {
+  // A Markdown original's web-address pictures are read here: the conversion window cannot read another origin.
+  ipcMain.handle("remote-image:fetch", async (event, value: unknown) => {
+    if (!conversionWorker.owns(event.sender)) throw new Error("网络图片仅用于文档转换。");
+    try {
+      const { mediaType, data } = await downloadRemoteImage(String(value ?? ""));
+      return { ok: true as const, mediaType, data };
+    } catch (error) {
+      return { ok: false as const, reason: error instanceof Error ? error.message : "网络图片下载失败。" };
+    }
+  });
+}
+
 function registerAssistantIpc(): void {
   // Desktop window only: these channels are not offered to browser editors.
   const fromWindow = (event: Electron.IpcMainInvokeEvent) => {
@@ -813,6 +827,7 @@ function registerSettingsIpc(): void {
 
 function registerIpc(): void {
   registerAssistantIpc();
+  registerRemoteImageIpc();
   registerSettingsIpc();
   handleDesktop("agent-editor:register", async (event, id: string, candidate: string) => {
     if (event.sender !== mainWindow?.webContents || !workspaceRoot) throw new Error("编辑器连接不可用。");

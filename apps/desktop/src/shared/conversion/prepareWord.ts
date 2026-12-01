@@ -90,6 +90,13 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         if (inline.mathType) formulaPreviews++;
         if (!inline.mathType && decorative(inline)) continue;
         if (inline.kind === "image") {
+          // A picture written as a web address that could not be downloaded keeps its address visible, as before;
+          // the conversion reported the download failures in one place, with their count.
+          const asset = document.assets[inline.asset];
+          if (asset?.remote && !asset.bytes.length) {
+            output.push({ type: "text", text: `[图片：${inline.alt || "图片"}] (${asset.remote})` });
+            continue;
+          }
           try {
             const assetId = await addImage(inline);
             if (assetId === null) {

@@ -1,5 +1,16 @@
 import { pdfPageCounts, prepareImport } from "./prepareImport";
+import type { FetchRemoteImage } from "../../../shared/markdown/remoteImages";
 import { renderPdfFigures } from "./pdfFigures";
+
+/** Web-address pictures are downloaded by the main process: a page's images have no CORS grant to read. */
+const fetchRemoteImage: FetchRemoteImage = async url => {
+  try {
+    const result = await window.chalkLee.fetchRemoteImage(url);
+    return result.ok ? { mediaType: result.mediaType, bytes: new Uint8Array(result.data) } : { error: result.reason };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "网络图片下载失败。" };
+  }
+};
 
 export function startConversionWorker() {
   const running = new Map<string, AbortController>();
@@ -18,7 +29,7 @@ export function startConversionWorker() {
         return;
       }
       const input = await prepareImport(request.sourcePath, request.data, controller.signal,
-        message => window.chalkLee.reportConversionPreparation({ requestId: request.requestId, message }), request.companions, request.part, request.joined, request.splitRules);
+        message => window.chalkLee.reportConversionPreparation({ requestId: request.requestId, message }), request.companions, request.part, request.joined, request.splitRules, fetchRemoteImage);
       window.chalkLee.reportConversionPreparation({ requestId: request.requestId, input });
     } catch (error) {
       window.chalkLee.reportConversionPreparation({ requestId: request.requestId, error: error instanceof Error ? error.message : "原稿处理失败。" });

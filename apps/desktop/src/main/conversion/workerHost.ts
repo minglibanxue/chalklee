@@ -135,4 +135,8 @@ export class ConversionWorkerHost {
     });
   }
   close() { this.window?.destroy(); }
+  /** Whether a message comes from this conversion renderer, which may ask the main process for a download. */
+  owns(contents: Electron.WebContents | null | undefined): boolean {
+    return Boolean(contents && this.window && !this.window.isDestroyed() && contents === this.window.webContents);
+  }
 }

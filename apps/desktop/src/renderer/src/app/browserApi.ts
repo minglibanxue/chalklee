@@ -54,6 +54,7 @@ export function installBrowserApi() {
     dismissConversionTasks: workspaceRoot => invoke("conversion:dismiss", workspaceRoot), openConversionTask: (id, target) => invoke("conversion:open", id, target),
     onConversionTasks: listener => on("conversion:changed", listener), onConversionReveal: () => () => {},
     onConversionPreparation: () => () => {}, reportConversionPreparation: () => {}, conversionPreparationReady: () => {},
+    fetchRemoteImage: async () => ({ ok: false, reason: "浏览器中不能转换原稿。" }),
     // The browser asks before leaving a page with unsaved edits by itself.
     reportUnsavedChanges: () => {}, onCloseRequest: () => () => {}, answerCloseRequest: () => {},
     getAiSettings: () => invoke("ai:settings"),

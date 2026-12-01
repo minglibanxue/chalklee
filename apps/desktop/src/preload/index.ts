@@ -66,6 +66,7 @@ const api: ChalkLeeDesktopApi = {
     return () => ipcRenderer.removeListener("conversion-worker:request", handler);
   },
   reportConversionPreparation: reply => ipcRenderer.send("conversion-worker:reply", reply),
+  fetchRemoteImage: url => ipcRenderer.invoke("remote-image:fetch", url),
   conversionPreparationReady: () => ipcRenderer.send("conversion-worker:ready"),
   getAiSettings: () => ipcRenderer.invoke("ai:settings"),
   testAiConnection: () => ipcRenderer.invoke("ai:test"),
