@@ -1,5 +1,6 @@
 import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName, studentExportName, TEACHER_EXPORT_SUFFIX, validatedPdfPage } from "./workspace/pdfExport";
 import { renderChalkLeeDocx } from "./workspace/docxExport";
+import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
 import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
 import { readWorkspaceDocumentIdentity } from "./conversion/workspaceLinks";
@@ -9,7 +10,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import type { ExportChalkLeeDocxRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation } from "../shared/contracts";
+import type { ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
@@ -1480,6 +1481,36 @@ function registerIpc(): void {
     await assertNotChalkLeeOriginal(sourcePath, studentPath);
     await writeFileAtomically(studentPath, student);
     return { canceled: false, filePath: destination, byteLength: bytes.byteLength, studentPath } as const;
+  });
+  handleDesktop("chalklee:export-md", async (event, request: ExportChalkLeeMdRequest) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const root = workspaceRoot;
+    const sourcePath = assertWorkspaceChalkLeePath(root, request.sourcePath);
+    await resolveWorkspaceEntry(root, sourcePath);
+    const parentWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
+    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "md"), "md");
+    const result = await dialog.showSaveDialog(parentWindow, {
+      title: "导出 ChalkLee 为 Markdown", buttonLabel: "导出 Markdown", defaultPath: suggestedPath,
+      filters: [{ name: "Markdown 文档", extensions: ["md"] }], properties: ["createDirectory", "showOverwriteConfirmation"]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true } as const;
+    const destination = /\.md$/i.test(result.filePath) ? result.filePath : `${result.filePath}.md`;
+    if (path.resolve(destination).split(path.sep).includes(".chalklee")) throw new Error("不能导出到应用内部文件夹，请选择其他位置。");
+    await assertNotChalkLeeOriginal(sourcePath, destination);
+    // Pictures go into a folder named after the file, so they move and share with it.
+    const folder = `${path.basename(destination, path.extname(destination))} 图片`;
+    const exported = createChalkLeeMarkdown(await readChalkLeeArchive(request.data), { ...request, assetFolder: folder });
+    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+    const directory = path.resolve(path.dirname(destination), folder);
+    for (const asset of exported.assets) {
+      const file = path.resolve(path.dirname(destination), asset.path);
+      if (!file.startsWith(directory + path.sep)) throw new Error("图片路径无效，请重新导出。");
+      await writeFileAtomically(file, asset.data);
+    }
+    const bytes = new TextEncoder().encode(exported.markdown);
+    await writeFileAtomically(destination, bytes);
+    return { canceled: false, filePath: destination, byteLength: bytes.byteLength, imageCount: exported.assets.length } as const;
   });
 
 }

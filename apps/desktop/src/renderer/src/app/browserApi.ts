@@ -89,6 +89,7 @@ export function installBrowserApi() {
     writeDocument: (file, data, expected) => invoke("document:write", file, data, expected), createChalkLee: (directory, name, data) => invoke("document:create-chalklee", directory, name, data),
     createDirectory: (directory, name) => invoke("workspace:create-directory", directory, name), chooseChalkLeeImage: () => invoke("chalklee:choose-image"),
     exportChalkLeePdf: request => invoke("chalklee:export-pdf", request), exportChalkLeeDocx: request => invoke("chalklee:export-docx", request),
+    exportChalkLeeMd: request => invoke("chalklee:export-md", request),
     readWhiteboard: (filePath, documentId, questionId) => invoke("whiteboard:read", filePath, documentId, questionId),
     writeWhiteboard: (filePath, data) => invoke("whiteboard:write", filePath, data),
     exportWhiteboardPng: request => invoke("whiteboard:export-png", request),

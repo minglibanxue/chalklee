@@ -340,6 +340,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [insertingImage, setInsertingImage] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingDocx, setExportingDocx] = useState(false);
+  const [exportingMd, setExportingMd] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [outputAction, setOutputAction] = useState<DocumentOutputAction | null>(null);
   const outputOptionsRef = useRef<DocumentOutputOptions | null>(null);
@@ -1745,6 +1746,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     finally { setExportingDocx(false); }
   }, [editor, exportingDocx, exportingPdf, printing, filePath]);
 
+  const exportMarkdown = useCallback(async (options: DocumentOutputOptions) => {
+    if (!editor || exportingMd || exportingDocx || exportingPdf || printing) return;
+    setExportingMd(true);
+    setEditorNotice("正在生成 Markdown…");
+    try {
+      await saveCompletionRef.current?.promise;
+      flushChalkLeePendingEditorDrafts(editor);
+      const { title, data } = await chalkLeeOutputArchive(editor, archiveRef.current, filePath);
+      const result = await window.chalkLee.exportChalkLeeMd({ sourcePath: filePath, suggestedName: `${title}.md`, data, ...options });
+      setEditorNotice(result.canceled ? "已取消 Markdown 导出" : `Markdown 已导出：${fileNameFromPath(result.filePath)}`);
+    } catch (error) { setEditorNotice(`Markdown 导出失败：${errorMessage(error)}`); }
+    finally { setExportingMd(false); }
+  }, [editor, exportingMd, exportingDocx, exportingPdf, printing, filePath]);
+
   const waitForPrintLayout = useCallback(async () => {
     await nextPaint();
     const paper = paperRef.current;
@@ -1831,11 +1846,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const handleExportShortcut = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== "p") return;
       event.preventDefault();
-      if (!exportingPdf && !exportingDocx && !printing) setOutputAction(event.shiftKey ? "pdf" : "print");
+      if (!exportingPdf && !exportingDocx && !exportingMd && !printing) setOutputAction(event.shiftKey ? "pdf" : "print");
     };
     window.addEventListener("keydown", handleExportShortcut);
     return () => window.removeEventListener("keydown", handleExportShortcut);
-  }, [active, exportingPdf, exportingDocx, printing]);
+  }, [active, exportingPdf, exportingDocx, exportingMd, printing]);
 
   const applyRecognition = useCallback(() => {
     if (!editor || !recognitionSuggestion || recognitionSuggestion.revision !== revisionRef.current) {
@@ -2342,7 +2357,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   captureDormantView.current = () => {
     if (!editor || editor.isDestroyed || !paginationReadyRef.current || revisionRef.current !== 0 || dirtyRef.current || savingRef.current
       || fileOperationPausedRef.current || pendingEditorDraftsRef.current.size || editor.view.composing
-      || editor.can().undo() || editor.can().redo() || insertingImage || exportingPdf || exportingDocx || printing || outputAction
+      || editor.can().undo() || editor.can().redo() || insertingImage || exportingPdf || exportingDocx || exportingMd || printing || outputAction
       || recognitionSuggestion || findRequest || selectedPaperElement || paperStylePreview || boxStylePreview
       || chalkLeeSearchHighlightKey.getState(editor.state)?.find().length) return null;
     return { zoom: zoomRef.current, zoomMode, scrollTop: lastViewportScroll.current.top, scrollLeft: lastViewportScroll.current.left,
@@ -2676,6 +2691,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           setOutputAction(null);
           if (outputAction === "print") void printDocument(options);
           else if (outputAction === "docx") void exportDocx(options);
+          else if (outputAction === "md") void exportMarkdown(options);
           else void exportPdf(options);
         }} /> : null}
       {active && editor && questionContext && !selectedPaperElement && inspector.host && inspector.propertiesVisible ? inspectorPortal(
@@ -2749,12 +2765,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               }
             }} />
           <AppSelect className="chalklee-export-select" value="" label="导出" placeholder="导出" menuWidth="fit"
-            disabled={!editor || exportingPdf || exportingDocx || printing}
-            title={exportingPdf || exportingDocx ? "生成中" : "导出"}
+            disabled={!editor || exportingPdf || exportingDocx || exportingMd || printing}
+            title={exportingPdf || exportingDocx || exportingMd ? "生成中" : "导出"}
             triggerIcon={<FileDown size={15} />}
-            options={[{ value: "pdf", label: "PDF 文档" }, { value: "docx", label: "Word 文档（.docx）" }]}
-            onChange={format => setOutputAction(format === "docx" ? "docx" : "pdf")} />
-          <button type="button" className="chalklee-print-button" disabled={!editor || exportingPdf || exportingDocx || printing} title="打印（⌘/Ctrl + P）" onClick={() => setOutputAction("print")}><Printer size={15} /><span>打印</span></button>
+            options={[{ value: "pdf", label: "PDF 文档" }, { value: "docx", label: "Word 文档（.docx）" }, { value: "md", label: "Markdown（.md）" }]}
+            onChange={format => setOutputAction(format === "docx" || format === "md" ? format : "pdf")} />
+          <button type="button" className="chalklee-print-button" disabled={!editor || exportingPdf || exportingDocx || exportingMd || printing} title="打印（⌘/Ctrl + P）" onClick={() => setOutputAction("print")}><Printer size={15} /><span>打印</span></button>
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-history-group">
           <i className="chalklee-toolbar-separator" aria-hidden="true" />

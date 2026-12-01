@@ -184,6 +184,17 @@ export interface ExportChalkLeeDocxRequest extends DocumentOutputOptions {
   analysis: boolean;
 }
 
+export interface ExportChalkLeeMdRequest extends DocumentOutputOptions {
+  sourcePath: string;
+  suggestedName: string;
+  /** Current editor content and resources, including changes not yet saved. */
+  data: ArrayBuffer;
+}
+
+export type ExportChalkLeeMdResult =
+  | { canceled: true }
+  | { canceled: false; filePath: string; byteLength: number; imageCount: number };
+
 export interface ChalkLeePluginApi {
   list(): Promise<InstalledPlugin[]>;
   /** Built-in plugins the teacher removed, which can be brought back. */
@@ -368,6 +379,7 @@ export interface ChalkLeeDesktopApi {
   chooseChalkLeeImage(): Promise<ChooseChalkLeeImageResult>;
   exportChalkLeePdf(request: ExportChalkLeePdfRequest): Promise<ExportChalkLeePdfResult>;
   exportChalkLeeDocx(request: ExportChalkLeeDocxRequest): Promise<ExportChalkLeePdfResult>;
+  exportChalkLeeMd(request: ExportChalkLeeMdRequest): Promise<ExportChalkLeeMdResult>;
   /** Reads persisted whiteboard strokes and layout for one question in one workspace document. */
   readWhiteboard(filePath: string, documentId: string, questionId: string): Promise<WhiteboardData | null>;
   /** Saves persisted whiteboard data under `.chalklee/whiteboard/`, isolated per document path. */

@@ -4,7 +4,7 @@ import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { ImportDialog } from "../conversion/SingleImport";
 import { AppSelect } from "../ui/AppSelect";
 
-export type DocumentOutputAction = "pdf" | "docx" | "print";
+export type DocumentOutputAction = "pdf" | "docx" | "md" | "print";
 export function DocumentOutputDialog({ action, initialOptions, note, onConfirm, onClose }: {
   action: DocumentOutputAction;
   initialOptions: DocumentOutputOptions;
@@ -17,9 +17,9 @@ export function DocumentOutputDialog({ action, initialOptions, note, onConfirm, 
   const printing = action === "print";
   // A version with answers or analysis can bring the student's version with it; printing makes one copy.
   const withSolutions = options.answers !== false || options.analysis !== false;
-  return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : "导出 PDF"}
+  return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : action === "md" ? "导出 Markdown" : "导出 PDF"}
     className="chalklee-output-dialog" initialFocus=".chalklee-output-options input" onClose={onClose}>
-    <form className="chalklee-output-options" onSubmit={event => { event.preventDefault(); onConfirm({ ...options, studentCopy: !printing && withSolutions && Boolean(options.studentCopy) }); }}>
+    <form className="chalklee-output-options" onSubmit={event => { event.preventDefault(); onConfirm({ ...options, studentCopy: !printing && action !== "md" && withSolutions && Boolean(options.studentCopy) }); }}>
       <fieldset><legend>包含内容</legend>
         <label><input type="checkbox" checked={options.answers !== false} onChange={event => setOptions({ ...options, answers: event.target.checked })} />答案</label>
         <label><input type="checkbox" checked={options.analysis !== false} onChange={event => setOptions({ ...options, analysis: event.target.checked })} />解析</label>
@@ -29,7 +29,7 @@ export function DocumentOutputDialog({ action, initialOptions, note, onConfirm, 
           options={[{ value: "after-question", label: "每道题后" }, { value: "end", label: "文档末尾" }]}
           onChange={value => setOptions({ ...options, solutionPlacement: value as DocumentOutputOptions["solutionPlacement"] })} />
       </label>
-      {!printing ? <fieldset className="chalklee-output-student">
+      {!printing && action !== "md" ? <fieldset className="chalklee-output-student">
         <label title="在同一文件夹另存一份不含答案和解析的文件"><input type="checkbox" disabled={!withSolutions} checked={withSolutions && Boolean(options.studentCopy)}
           onChange={event => setOptions({ ...options, studentCopy: event.target.checked })} />同时导出学生版</label>
       </fieldset> : null}
