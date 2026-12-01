@@ -4,7 +4,10 @@ import { AI_PROVIDER_PRESETS, aiProviderGroup, type AiProviderId } from "../../.
 import { OCR_PROVIDERS } from "../../../shared/settings/ocr";
 import { SEARCH_SERVICE_LABELS, type SearchProviderId } from "../../../shared/settings/webSearch";
 import { AppSelect } from "../ui/AppSelect";
-import { AiProviderLogo } from "../ui/AiProviderLogo";
+import { AiBrandLogo, AiProviderLogo } from "../ui/AiProviderLogo";
+import baiducloud from "../assets/ai-providers/baiducloud-color.svg";
+import mineru from "../assets/ai-providers/mineru.svg";
+import bocha from "../assets/ai-providers/bocha-color.svg";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { SettingsRow } from "./settingsControls";
 
@@ -41,15 +44,17 @@ export function AddServiceMenu({ onAdd }: { onAdd(type: ServiceType): void }) {
       onChange={type => onAdd(type as ServiceType)} />
   </span>;
 }
-/** Brands show their logos; PaddleOCR-VL, a model rather than a brand, a text-recognition glyph. */
+/** Services show the provider or product brand, with a generic glyph as a fallback. */
 export function ServiceIcon({ value }: { value: string }) {
   const type = serviceType(value);
   const provider = type === "ocr" ? value.slice(OCR_PREFIX.length) : type === "search" ? value.slice(SEARCH_PREFIX.length) : value;
   if (provider === "glm-ocr") return <AiProviderLogo provider="zhipu" />;
   if (provider === "qwen-ocr") return <AiProviderLogo provider="bailian" />;
+  if (type === "ocr" && provider === "baidu-paddleocr-vl") return <AiBrandLogo src={baiducloud} fallback={<ScanText className="settings-service-glyph" />} />;
+  if (type === "ocr" && (provider === "mineru" || provider === "mineru-local")) return <AiBrandLogo src={mineru} monochrome fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider !== "deepseek") return <ScanText size={16} className="settings-service-glyph" />;
   if (type === "search" && provider === "doubao") return <AiProviderLogo provider="volcengine" />;
-  if (type === "search" && provider === "bocha") return <Globe size={16} className="settings-service-glyph" />;
+  if (type === "search" && provider === "bocha") return <AiBrandLogo src={bocha} fallback={<Globe className="settings-service-glyph" />} />;
   if (type === "search" && provider === "yuanbao") return <AiProviderLogo provider="tokenhub" />;
   return <AiProviderLogo provider={provider as AiProviderId} />;
 }

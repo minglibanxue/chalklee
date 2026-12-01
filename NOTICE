@@ -52,9 +52,11 @@ subset of the Poppins font. Copyright 2020 The Poppins Project Authors
 (https://github.com/itfoundry/Poppins). Licensed under the SIL Open Font
 License, Version 1.1; see apps/desktop/src/renderer/src/assets/Poppins-OFL.txt.
 
-AI provider logos are from Lobe Icons (https://github.com/lobehub/lobe-icons).
+Most AI provider logos are from Lobe Icons (https://github.com/lobehub/lobe-icons).
 Copyright (c) 2023 LobeHub. Licensed under the MIT License; see
 apps/desktop/src/renderer/src/assets/ai-providers/LICENSE.
+The MinerU brand symbol is from its official website (https://mineru.net/);
+see apps/desktop/src/renderer/src/assets/ai-providers/README.md.
 
 External app brand artwork is attributed in
 apps/desktop/src/renderer/src/assets/external-apps/README.md.

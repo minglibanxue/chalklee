@@ -514,7 +514,7 @@
 }
 .settings-service-logo { border: 0; background: var(--cm-neutral-step-3); }
 .settings-service-logo .ai-provider-logo { width: 24px; height: 24px; }
-/* OCR services have no brand mark; a plain glyph stands in at the logos' size. */
+/* Generic fallback glyphs use the same space as brand logos. */
 .settings-service-glyph { color: var(--cm-ui-muted); }
 .settings-service-logo .settings-service-glyph { width: 22px; height: 22px; }
 .settings-service-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }

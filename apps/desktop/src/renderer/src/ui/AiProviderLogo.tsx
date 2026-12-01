@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Settings2 } from "lucide-react";
 import { aiProviderPreset, type AiProviderId } from "../../../shared/settings/aiProviders";
 import openai from "../assets/ai-providers/openai.svg";
@@ -55,10 +55,16 @@ const LOGOS: Record<AiProviderId, { src: string; monochrome?: boolean } | null> 
 export function AiProviderLogo({ provider }: { provider: AiProviderId }) {
   const preset = aiProviderPreset(provider);
   const logo = LOGOS[preset.id];
+  return <AiBrandLogo src={logo?.src} monochrome={logo?.monochrome}
+    fallback={preset.id === "custom" ? <Settings2 /> : <span>{preset.mark}</span>} />;
+}
+
+/** Shared logo sizing, dark appearance and load-failure handling for models and services. */
+export function AiBrandLogo({ src, monochrome, fallback }: { src?: string; monochrome?: boolean; fallback: ReactNode }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   return <span className="ai-provider-logo" aria-hidden="true">
-    {logo && logo.src !== failedSrc
-      ? <img src={logo.src} alt="" className={logo.monochrome ? "ai-provider-logo-monochrome" : undefined} onError={() => setFailedSrc(logo.src)} />
-      : preset.id === "custom" ? <Settings2 /> : <span>{preset.mark}</span>}
+    {src && src !== failedSrc
+      ? <img src={src} alt="" className={monochrome ? "ai-provider-logo-monochrome" : undefined} onError={() => setFailedSrc(src)} />
+      : fallback}
   </span>;
 }

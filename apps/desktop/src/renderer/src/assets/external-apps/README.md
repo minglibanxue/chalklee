@@ -3,7 +3,7 @@
 These local assets identify the external apps in connection settings.
 Brand artwork and trademarks belong to their respective owners.
 
-- `doubao-work.png`: rounded application icon from Doubao Work 2.35.19,
+- `doubao-work.png`: rounded application icon from Doubao Work 2.36.15,
   `DoubaoWork.app/Contents/Resources/app.icns`. The 1024×1024 representation
   is cropped to its 824×824 tile (offset 100, 100), then reduced to 256×256.
   Product website: <https://www.doubao.com/work>.

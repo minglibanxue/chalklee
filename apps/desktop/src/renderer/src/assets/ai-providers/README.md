@@ -1,6 +1,6 @@
 # AI provider logos
 
-SVG assets are from [Lobe Icons](https://github.com/lobehub/lobe-icons),
+Unless noted otherwise, SVG assets are from [Lobe Icons](https://github.com/lobehub/lobe-icons),
 revision [`8b7bbc433d38437fa2b0cca58ae896917162b812`](https://github.com/lobehub/lobe-icons/tree/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons),
 under the [MIT license](LICENSE). The SVG artwork is unmodified.
 
@@ -22,5 +22,14 @@ under the same MIT license, with unmodified artwork.
 `qwen-color.svg` identifies the two Qianwen AI Platform billing plans. It is
 from the npm package [`@lobehub/icons-static-svg` 1.106.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.106.0.tgz),
 under the same MIT license, with unmodified artwork.
+
+`baiducloud-color.svg` and `bocha-color.svg` identify Baidu AI Cloud OCR and
+Bocha Search. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
+under the same MIT license, with unmodified artwork.
+
+`mineru.svg` identifies MinerU's hosted and self-hosted OCR services. Its
+symbol is isolated from the official [MinerU wordmark](https://webpub.shlab.tech/MinerU/static/image/mineru-logo.svg)
+linked by [mineru.net](https://mineru.net/), retaining the original path geometry
+and black fill. It is brand artwork, not a Lobe Icons asset.
 
 Logos identify their respective services. Trademarks belong to their owners.
