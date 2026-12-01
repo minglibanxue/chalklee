@@ -193,6 +193,55 @@ describe("durable document conversion tasks", () => {
     expect(tasks.find(task => task.sessionId === "/other-ended")?.result).toBeDefined();
     expect(JSON.parse(await readFile(options.filePath, "utf8"))).toEqual(tasks);
   });
+  it("saves a burst of progress as one save, not one each, and loses none of it", async () => {
+    const { queue, jobs, options, wait } = await setup();
+    const task = await queue.enqueue(source("book")); await wait("book", "running");
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const stringify = vi.spyOn(JSON, "stringify"), saves = () => stringify.mock.calls.filter(([value]) => Array.isArray(value) && value[0]?.id === task.id).length;
+    const told = options.onChange.mock.calls.length;
+    try {
+      for (let page = 1; page <= 500; page++) jobs.get("book")!.progress({ sourcePath: task.source.path, completed: page, total: 500, message: `第 ${page} 页` });
+      await vi.waitFor(async () => expect(JSON.parse(await readFile(options.filePath, "utf8"))[0].progress.completed).toBe(500), { interval: 10 });
+      expect(saves()).toBeLessThanOrEqual(3);
+    } finally { stringify.mockRestore(); }
+    expect(options.onChange.mock.calls.length - told).toBeLessThanOrEqual(3);
+    await vi.waitFor(() => expect(options.onChange.mock.lastCall![0][0].progress.completed).toBe(500), { interval: 10 });
+    jobs.get("book")!.resolve(result(task)); await wait("book", "completed");
+    await vi.waitFor(async () => expect(JSON.parse(await readFile(options.filePath, "utf8"))[0].status).toBe("completed"), { interval: 10 });
+  });
+
+  it("tells everyone whose changes were saved together whether they were", async () => {
+    const { queue, options, wait } = await setup(3);
+    await Promise.all([queue.enqueue(source("a")), queue.enqueue(source("b")), queue.enqueue(source("c"))]);
+    for (const name of ["a", "b", "c"]) await wait(name, "running");
+    await vi.waitFor(async () => expect(JSON.parse(await readFile(options.filePath, "utf8")).every((task: ConversionTask) => task.status === "running")).toBe(true), { interval: 10 });
+    expect(JSON.parse(await readFile(options.filePath, "utf8")).map((task: ConversionTask) => task.sourceHash).sort()).toEqual(["a", "b", "c"]);
+    // A folder where the file was: nothing can be saved.
+    await rm(options.filePath, { force: true });
+    await mkdir(options.filePath);
+    try {
+      const failed = await Promise.allSettled([queue.enqueue(source("d")), queue.enqueue(source("e"))]);
+      expect(failed.map(item => item.status)).toEqual(["rejected", "rejected"]);
+      expect(queue.list().map(task => task.sourceHash)).not.toContain("d");
+      expect(queue.list().map(task => task.sourceHash)).not.toContain("e");
+    } finally { await rm(options.filePath, { recursive: true, force: true }); }
+    await queue.enqueue(source("f"));
+    expect(JSON.parse(await readFile(options.filePath, "utf8")).map((task: ConversionTask) => task.sourceHash)).toContain("f");
+  });
+
+  it("tells and saves the last progress before it closes, and tells nothing after", async () => {
+    const { queue, jobs, options, wait } = await setup();
+    const task = await queue.enqueue(source("book")); await wait("book", "running");
+    for (let page = 1; page <= 20; page++) jobs.get("book")!.progress({ sourcePath: task.source.path, completed: page, total: 20, message: `第 ${page} 页` });
+    const closing = queue.shutdown();
+    jobs.get("book")!.resolve(result(task));
+    await closing;
+    const told = options.onChange.mock.calls.length;
+    expect(options.onChange.mock.lastCall![0]).toEqual(JSON.parse(await readFile(options.filePath, "utf8")));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(options.onChange.mock.calls.length).toBe(told);
+  });
+
   it("keeps completed task links and retry paths valid after a workspace file rename", async () => {
     const { queue, jobs, wait, options } = await setup();
     const task = await queue.enqueue(source("a"));
@@ -282,6 +331,8 @@ describe("durable document conversion tasks", () => {
     await queue.resume(task.id); await wait("paper", "running");
     const done = result(jobs.get("paper")!.task); done.file = first.file;
     jobs.get("paper")!.resolve(done); await wait("paper", "completed");
+    // The status is known before it is saved.
+    await vi.waitFor(async () => expect(JSON.parse(await readFile(options.filePath, "utf8"))[0].status).toBe("completed"), { interval: 10 });
     const saved: ConversionTask = JSON.parse(await readFile(options.filePath, "utf8"))[0];
     expect(saved.attempts.map(attempt => attempt.status)).toEqual(["draft", "draft", "draft", "completed"]);
     expect(saved.attempts.map(attempt => !!attempt.result)).toEqual([false, false, false, true]);

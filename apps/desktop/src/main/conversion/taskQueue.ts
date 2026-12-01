@@ -53,6 +53,9 @@ interface QueueOptions {
   stopExternal?(task: ConversionTask): Promise<void>;
 }
 
+/** How soon progress is told again after it was told. */
+const PROGRESS_PAUSE_MS = 200;
+
 /** Owns work independently of viewers. Disk state contains no credentials or rendered page images. */
 export class ConversionTaskQueue {
   private tasks: ConversionTask[] = [];
@@ -61,6 +64,10 @@ export class ConversionTaskQueue {
   private externalConnections = new Map<string, number>();
   private externalCalls = new Map<string, number>();
   private writes: Promise<void> = Promise.resolve();
+  /** The save that has not begun yet; whatever changes before it does is saved by it as well. */
+  private nextWrite?: Promise<void>;
+  private progressPause?: NodeJS.Timeout;
+  private progressWaiting = false;
   private closing = false;
   readonly ready: Promise<void>;
   constructor(private readonly options: QueueOptions) { this.ready = this.restore(); }
@@ -107,6 +114,19 @@ export class ConversionTaskQueue {
     await this.persist(); this.changed();
   }
   private changed() { this.options.onChange(this.list()); }
+  /**
+   * Progress of a long document comes many times a second, and each time everyone is sent every task: the first is told
+   * at once, and what follows closely is told together. A new status is always told at once.
+   */
+  private progressed() {
+    if (this.progressPause) { this.progressWaiting = true; return; }
+    this.changed();
+    this.progressPause = setTimeout(() => {
+      this.progressPause = undefined;
+      if (this.progressWaiting) { this.progressWaiting = false; this.progressed(); }
+    }, PROGRESS_PAUSE_MS);
+    this.progressPause.unref?.();
+  }
   private async canReuseResult(task: ConversionTask, filePath = task.result?.file.path): Promise<boolean> {
     if (!filePath || !sameWorkspaceDirectory(task.source.path, filePath)) return false;
     try {
@@ -117,15 +137,24 @@ export class ConversionTaskQueue {
         && source.sha256?.toLowerCase() === task.sourceHash.toLowerCase());
     } catch { return false; }
   }
+  /**
+   * Saves the tasks as they are when their turn comes, which is never before this was asked for. Saves that wait for
+   * the one being written are one: each would hold every task's whole record in memory until its own turn, and the
+   * progress of a long document comes faster than those records can be written. Whoever asked hears how it went.
+   */
   private persist() {
     for (const task of this.tasks) dropSupersededResults(task);
-    const data = JSON.stringify(this.tasks);
+    if (this.nextWrite) return this.nextWrite;
     const write = this.writes.catch(() => undefined).then(async () => {
+      this.nextWrite = undefined;
+      for (const task of this.tasks) dropSupersededResults(task);
+      const data = JSON.stringify(this.tasks);
       await mkdir(path.dirname(this.options.filePath), { recursive: true });
       const temporary = `${this.options.filePath}.${randomUUID()}.next`;
       await writeFile(temporary, data, { mode: 0o600 });
       await rename(temporary, this.options.filePath);
     });
+    this.nextWrite = write;
     this.writes = write;
     return write;
   }
@@ -452,8 +481,7 @@ export class ConversionTaskQueue {
       // Saving reports no review count; keep the last one in view.
       task.progress = task.phase === "proofread" && progress.reviewed === undefined ? { ...progress, reviewed: task.progress?.reviewed } : progress;
       task.updatedAt = Date.now();
-      if (progress.stage === "saving") task.status = "saving";
-      this.changed();
+      if (progress.stage === "saving" && task.status !== "saving") { task.status = "saving"; this.changed(); } else this.progressed();
       // Each confirmed checkpoint is durable; an IO failure cancels execution.
       void this.persist().catch(error => { task.error = String(error); this.active.get(task.id)?.controller.abort(); });
     };
@@ -516,6 +544,8 @@ export class ConversionTaskQueue {
     for (const task of this.tasks) if (task.status === "queued") task.status = "interrupted";
     for (const [id, running] of this.active) if (this.find(id).status !== "saving") running.controller.abort();
     await Promise.allSettled([...this.active.values()].map(item => item.promise));
+    clearTimeout(this.progressPause);
+    this.progressWaiting = false;
     await this.persist();
   }
 }
