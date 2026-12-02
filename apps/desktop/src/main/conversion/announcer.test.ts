@@ -64,6 +64,9 @@ describe("ConversionAnnouncer", () => {
     expect(conversionEndedNotice([task("a", "completed"), task("b", "draft"), task("c", "failed")])).toEqual({ title: "3 份转换已结束", body: "1 份完成，2 份未完成，点击查看转换任务" });
     expect(conversionEndedNotice([task("a", "failed", { error: "模型接口仍提示额度或用量限制" })]).body).toBe("期中卷.pdf，模型余额或额度不足，进度已保存");
     expect(conversionEndedNotice([task("a", "draft", { result: { record: { questionCount: 12, conversion: { units: [{ status: "source-preserved", page: 3 }, { status: "converted", page: 4 }] } } } as ConversionTask["result"] })])).toEqual({ title: "转换未完成", body: "期中卷.pdf，第 3 页没转好，其余已保存" });
+    const keyless = { result: { record: { questionCount: 0, conversion: { followUp: { questions: [], pages: [1], service: "模型的 Key 无法使用" } } } } as unknown as ConversionTask["result"] };
+    expect(conversionEndedNotice([task("a", "completed", keyless)])).toEqual({ title: "转换未完成", body: "期中卷.pdf，模型的 Key 无法使用" });
+    expect(conversionEndedNotice([task("a", "completed"), task("b", "completed", keyless)]).body).toBe("1 份完成，1 份未完成，点击查看转换任务");
     expect(conversionEndedNotice([task("a", "drafted")])).toEqual({ title: "初稿完成", body: "期中卷.pdf · 点击打开看看，再决定是否让 AI 对照原稿校对" });
     expect(conversionEndedNotice([task("a", "completed", { phase: "proofread" })]).title).toBe("校对完成");
     expect(conversionEndedNotice([task("a", "failed", { phase: "proofread" })]).title).toBe("校对未完成");

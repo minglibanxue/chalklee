@@ -113,6 +113,11 @@ export function conversionUnfinished(task: Pick<ConversionTask, "status" | "erro
 /** What a delivered conversion leaves to check. */
 export const conversionFollowUp = (task: Pick<ConversionTask, "status" | "result">) =>
   task.status === "completed" ? task.result?.record?.conversion?.followUp : undefined;
+/**
+ * Handed over by the program because the model could not be used (the balance, the Key or the model): the document is
+ * there to look at, but nothing says the conversion is done, and continuing once settings are right converts it in full.
+ */
+export const conversionStoppedByService = (task: Pick<ConversionTask, "status" | "result">) => !!conversionFollowUp(task)?.service;
 /** "18～27、30": three or more numbers in a row read as a range. */
 function numberRuns(numbers: string[]): string[] {
   const sorted = [...new Set(numbers.map(Number))].sort((a, b) => a - b), runs: number[][] = [];
@@ -163,7 +168,8 @@ export function conversionStatusText(task: ConversionTask): string {
   if (task.agent && task.status === "interrupted" && task.externalWait) return "等待继续转换";
   if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `${agent}${/\w$/.test(agent) ? " " : ""}正在转换`;
   if (task.phase === "proofread") return ({ queued: "等待校对", preparing: "正在校对", running: "正在校对", saving: "正在校对", stopping: "正在停止", stopped: "已停止校对", interrupted: "校对已中断", failed: "校对未完成", completed: "校对完成", draft: "转换未完成", drafted: "初稿完成" })[task.status];
-  return ({ queued: "等待转换", preparing: "转换中", running: "转换中", saving: "转换中", stopping: "正在停止", stopped: "已停止", interrupted: "转换已中断", failed: "转换未完成", completed: "转换完成", draft: "转换未完成", drafted: "初稿完成" })[task.status];
+  return ({ queued: "等待转换", preparing: "转换中", running: "转换中", saving: "转换中", stopping: "正在停止", stopped: "已停止", interrupted: "转换已中断", failed: "转换未完成",
+    completed: conversionStoppedByService(task) ? "转换未完成" : "转换完成", draft: "转换未完成", drafted: "初稿完成" })[task.status];
 }
 export function conversionIdleText(task: Pick<ConversionTask, "updatedAt">, now = Date.now()): string {
   const minutes = Math.floor((now - task.updatedAt) / 60_000);
@@ -228,14 +234,14 @@ export interface ConversionBatchSummary {
 export function conversionBatchSummary(tasks: readonly ConversionTask[], id: string): ConversionBatchSummary {
   const members = tasks.filter(task => task.batchId === id);
   const count = (test: (task: ConversionTask) => boolean) => members.filter(test).length;
-  const drafted = (task: ConversionTask) => task.phase === "proofread" || ["completed", "drafted"].includes(task.status);
+  const drafted = (task: ConversionTask) => task.phase === "proofread" || ["completed", "drafted"].includes(task.status) && !conversionStoppedByService(task);
   const converted = members.filter(task => drafted(task) && !(conversionIsActive(task) && task.phase !== "proofread"));
   return {
     id, total: members.length, converted: converted.length,
     running: count(task => conversionIsRunning(task) && task.phase !== "proofread"),
     waiting: count(task => task.status === "queued" && task.phase !== "proofread"),
     proofreading: count(task => conversionIsActive(task) && task.phase === "proofread"),
-    unfinished: count(task => !task.agent && task.phase !== "proofread" && ["stopped", "interrupted", "failed", "draft"].includes(task.status)),
+    unfinished: count(task => !task.agent && task.phase !== "proofread" && (["stopped", "interrupted", "failed", "draft"].includes(task.status) || conversionStoppedByService(task))),
     undecided: count(task => task.status === "drafted"),
     proofreadUnfinished: count(task => task.phase === "proofread" && ["stopped", "interrupted", "failed"].includes(task.status)),
     failed: count(task => task.status === "failed")
@@ -256,8 +262,9 @@ export function currentConversionBatch(tasks: readonly ConversionTask[]): Conver
 /** "8 份完成初稿，2 份未完成" for a batch that has ended. */
 export function conversionBatchEndedText(tasks: readonly ConversionTask[], id: string): string {
   const members = tasks.filter(task => task.batchId === id);
+  const service = members.filter(conversionStoppedByService).length;
   const count = (...statuses: ConversionStatus[]) => members.filter(task => statuses.includes(task.status)).length;
-  return [[count("completed"), "完成"], [count("drafted"), "完成初稿"], [count("failed", "interrupted", "draft"), "未完成"], [count("stopped"), "已停止"]]
+  return [[count("completed") - service, "完成"], [count("drafted"), "完成初稿"], [count("failed", "interrupted", "draft") + service, "未完成"], [count("stopped"), "已停止"]]
     .filter(([n]) => n).map(([n, text]) => `${n} 份${text}`).join("，");
 }
 export function conversionForFile(tasks: ConversionTask[], path: string): ConversionTask | undefined {

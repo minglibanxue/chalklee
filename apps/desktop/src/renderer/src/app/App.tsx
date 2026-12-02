@@ -55,7 +55,7 @@ import { DocumentVersionsControls } from "../workspace/DocumentVersions";
 import { isOriginalKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { conversionBatchEndedText, conversionBatchSummary, conversionForFile, conversionIsActive, conversionOpenTarget, conversionUnfinished, draftOpening, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
@@ -268,16 +268,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const batch = task.batchId && finished.every(item => item.batchId === task.batchId) ? conversionBatchSummary(all, task.batchId) : undefined;
     if (batch && batch.total > 1) {
       const converting = batch.running + batch.waiting + batch.proofreading;
-      notify(converting ? `批量转换 · 已转换 ${batch.converted} / ${batch.total} 份${finished.length === 1 ? ` · ${task.source.name}${task.status === "failed" || task.status === "draft" ? "未完成" : proofread ? "校对完成" : task.status === "drafted" ? "完成初稿" : "转换完成"}` : ""}`
+      notify(converting ? `批量转换 · 已转换 ${batch.converted} / ${batch.total} 份${finished.length === 1 ? ` · ${task.source.name}${task.status === "failed" || task.status === "draft" || conversionStoppedByService(task) ? "未完成" : proofread ? "校对完成" : task.status === "drafted" ? "完成初稿" : "转换完成"}` : ""}`
         : `批量转换已结束：${conversionBatchEndedText(all, batch.id)}${batch.undecided ? "，可在转换任务中一次决定是否校对" : ""}`, !converting && batch.unfinished > 0);
       return;
     }
     notify(finished.length === 1
       ? `${task.source.name} · ${task.status === "failed" && proofread ? "校对未完成，可在转换任务中继续"
         : task.status === "failed" || task.status === "draft" ? `转换未完成，${conversionUnfinished(task).detail}`
+        : conversionStoppedByService(task) ? `转换未完成，${conversionFollowUpText(conversionFollowUp(task)!)}`
         : task.status === "drafted" ? opening === "front" ? "初稿已打开，看过后可在上方选择是否让 AI 校对" : opening ? "初稿完成，已在原稿的标签页打开" : "初稿完成，打开看看，再决定是否让 AI 校对"
         : proofread ? "校对完成" : opening === "front" ? "转换完成，已打开" : opening ? "转换完成，已在原稿的标签页打开" : "转换完成，可在转换任务中打开"}`
-      : `${finished.length} 份转换任务已结束${opened.size ? `，已打开 ${opened.size} 份` : ""}，可在右上角转换任务中查看`, finished.some(item => item.status === "failed" || item.status === "draft"));
+      : `${finished.length} 份转换任务已结束${opened.size ? `，已打开 ${opened.size} 份` : ""}，可在右上角转换任务中查看`, finished.some(item => item.status === "failed" || item.status === "draft" || conversionStoppedByService(item)));
   });
   // Originals the empty task list offers to convert in one go.
   const workspaceConvertible = useMemo(() => workspace ? conversionTargets(workspace.root, conversionTasks).start.length : 0, [workspace, conversionTasks]);

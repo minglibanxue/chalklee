@@ -57,6 +57,15 @@ describe("workspace conversion tasks", () => {
     act(() => (document.querySelector(".conversion-task-file") as HTMLElement).click());
     expect(onOpenTask).toHaveBeenLastCalledWith(empty, "source");
   });
+  it("lists a document handed over without a usable model as unfinished, to continue once settings are right", async () => {
+    const followUp = { questions: [], pages: [1], service: "模型的 Key 无法使用" };
+    initialTasks = [task("卷", "/current", { status: "completed", result: { file: file("/current/卷.chalklee"), record: { questionCount: 0, conversion: { followUp } } } as unknown as ConversionTask["result"] })];
+    await render("/current");
+    const text = document.querySelector(".conversion-task-row")!.textContent;
+    expect(text).toContain("转换未完成"); expect(text).toContain("模型的 Key 无法使用"); expect(text).not.toContain("转换完成");
+    expect(document.querySelector(".conversion-task-retry")!.textContent).toBe("继续");
+    expect(document.querySelector(".conversion-task-retry")!.getAttribute("aria-label")).toBe("继续转换：卷.pdf");
+  });
   it("announces a finished first draft and lets the teacher proofread it or keep it from the list", async () => {
     const draftResult = { file: { ...file("/current/初稿.chalklee"), extension: "chalklee" } } as ConversionTask["result"];
     initialTasks = [task("初稿", "/current", { progress: { sourcePath: "/current/初稿.pdf", completed: 10, total: 10, message: "正在保存文档" } })]; await render("/current");

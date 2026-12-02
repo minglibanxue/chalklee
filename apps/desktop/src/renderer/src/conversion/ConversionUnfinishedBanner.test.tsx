@@ -68,6 +68,21 @@ describe("unfinished conversion banner on a document", () => {
     await click("继续整理");
     expect(handlers.onContinue).toHaveBeenCalledWith("t1");
   });
+  it("does not call a document handed over without a usable model done, and leads to settings", async () => {
+    const followUp = { service: "模型的 Key 无法使用", questions: [], pages: [1], items: [{ page: 1, reason: "保留为原图" }] };
+    const stopped = task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 0, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] });
+    expect(unfinishedConversionFor([stopped], path)?.id).toBe("t1");
+    const handlers = render(stopped);
+    expect(container.querySelector("strong")!.textContent).toBe("转换未完成");
+    expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("模型的 Key 无法使用，第 1 页保留为原图");
+    expect(container.querySelector(".has-error")).not.toBeNull();
+    expect(container.querySelector(".is-done")).toBeNull();
+    expect(labels()).toEqual(["知道了", "继续转换", "打开模型设置"]);
+    await click("打开模型设置");
+    expect(handlers.onChooseModel).toHaveBeenCalled();
+    await click("继续转换");
+    expect(handlers.onContinue).toHaveBeenCalledWith("t1");
+  });
   it("offers continuing for a page kept as an image, and goes to it in the document", async () => {
     const page = { page: 4, reason: "保留为原图" };
     const handlers = render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 3, model: "flash", conversion: { followUp: { questions: [], pages: [4], items: [page], rerun: true } } } } as unknown as ConversionTask["result"] }));

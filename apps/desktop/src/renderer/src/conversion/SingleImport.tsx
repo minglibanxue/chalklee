@@ -60,6 +60,8 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   // A note it was made from stays the teacher's note: named as Markdown, and still found after it is edited.
   const note = !!history && sourceFormat(history.record.sourceName) === "markdown", origin = history?.source ?? (note ? history?.editedSource : undefined);
   const gone = note ? "Markdown 不在原处" : SOURCE_GONE;
+  // Handed over because the model could not be used: there is a document, but the conversion is not done.
+  const service = history?.record.conversion?.followUp?.service;
   return <>
     {host ? createPortal(<section className={`chalklee-property-group ai-conversion-properties${displayedError ? " has-error" : ""}`} aria-label="转换">
       <header>转换</header>
@@ -81,14 +83,15 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
           </button> : null}
           <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => setHistoryOpen(true)}>
             <FileClock size={16} strokeWidth={1.75} aria-hidden="true" /><span>转换记录</span>
-            <small>{`${history.record.conversion?.status === "draft" ? "转换未完成" : "已转换"}，${history.record.questionCount} 道题`}</small><ChevronRight size={14} aria-hidden="true" />
+            <small>{`${history.record.conversion?.status === "draft" || service ? "转换未完成" : "已转换"}，${history.record.questionCount} 道题`}</small><ChevronRight size={14} aria-hidden="true" />
           </button>
         </> : null}
       </div>
     </section>, host) : null}
     {historyOpen && history ? <ImportDialog title="转换记录" onClose={() => setHistoryOpen(false)}>
       <p>{history.record.sourceName}</p>
-      {history.record.conversion?.status === "draft" ? <><p>{history.record.conversion.strategy === "autonomous-v1" ? "转换还没完成，进度已保留。继续转换的结果会写回这份文档，你改过的内容保留。" : `有 ${history.record.conversion.units?.filter(unit => unit.status === "source-preserved").length ?? 0} 页保留为原稿图像，还没转好。继续转换会复用已完成的部分，结果写回这份文档。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></> : null}
+      {history.record.conversion?.status === "draft" ? <><p>{history.record.conversion.strategy === "autonomous-v1" ? "转换还没完成，进度已保留。继续转换的结果会写回这份文档，你改过的内容保留。" : `有 ${history.record.conversion.units?.filter(unit => unit.status === "source-preserved").length ?? 0} 页保留为原稿图像，还没转好。继续转换会复用已完成的部分，结果写回这份文档。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></>
+        : service ? <><p>{`${service}，转换没有完成。在设置中改好后继续转换，结果写回这份文档，你改过的内容保留。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></> : null}
       {history.record.conversion ? <p>本次转换请求 {history.record.conversion.calls.length} 次 · 接口报告用量 {history.record.conversion.calls.reduce((sum, call) => sum + call.totalTokens, 0).toLocaleString()} token{history.record.conversion.cachedUnits ? ` · 复用了 ${history.record.conversion.cachedUnits} 个已完成部分` : ""}</p> : null}
       {history.record.conversion?.agent ? <p>已生成 {history.record.conversion.agent.previewPages} 页排版预览{history.record.conversion.agent.resumed ? " · 从保存的整理进度继续" : ""}</p> : null}
       {history.record.conversion?.formulas ? <p>MathType 公式：直接提取 {history.record.conversion.formulas.native} 个 · 图像识别并校对 {history.record.conversion.formulas.recognized} 个 · 保留原图 {history.record.conversion.formulas.unresolved} 个</p> : null}

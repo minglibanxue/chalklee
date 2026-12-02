@@ -1,5 +1,5 @@
 import { app, Notification, type BrowserWindow } from "electron";
-import { conversionBatchEndedText, conversionIsActive, conversionUnfinished, newlyEndedConversions, type ConversionTask } from "../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionFollowUp, conversionIsActive, conversionStoppedByService, conversionUnfinished, newlyEndedConversions, type ConversionTask } from "../../shared/conversion/tasks";
 
 /** The batch these ended tasks finished together, when it had several originals. */
 function endedBatch(ended: readonly ConversionTask[], tasks: readonly ConversionTask[]) {
@@ -12,13 +12,15 @@ export function conversionEndedNotice(ended: readonly ConversionTask[], tasks: r
   const batch = endedBatch(ended, tasks);
   if (batch) return { title: "批量转换已结束", body: `共 ${tasks.filter(task => task.batchId === batch).length} 份：${conversionBatchEndedText(tasks, batch)}，点击查看转换任务` };
   if (ended.length > 1) {
+    const service = ended.filter(conversionStoppedByService).length;
     const count = (...statuses: ConversionTask["status"][]) => ended.filter(task => statuses.includes(task.status)).length;
-    const parts = [[count("completed"), "完成"], [count("drafted"), "完成初稿"], [count("failed", "draft"), "未完成"]] as const;
+    const parts = [[count("completed") - service, "完成"], [count("drafted"), "完成初稿"], [count("failed", "draft") + service, "未完成"]] as const;
     return { title: `${ended.length} 份转换已结束`, body: `${parts.filter(([n]) => n).map(([n, text]) => `${n} 份${text}`).join("，")}，点击查看转换任务` };
   }
   const [task] = ended, proofread = task.phase === "proofread";
   if (task.status === "failed" && proofread) return { title: "校对未完成", body: `${task.source.name}${task.error ? ` · ${task.error.slice(0, 80)}` : ""}` };
   if (task.status === "failed" || task.status === "draft") return { title: "转换未完成", body: `${task.source.name}，${conversionUnfinished(task).detail}` };
+  if (conversionStoppedByService(task)) return { title: "转换未完成", body: `${task.source.name}，${conversionFollowUp(task)!.service}` };
   if (task.status === "drafted") return { title: "初稿完成", body: `${task.source.name} · 点击打开看看，再决定是否让 AI 对照原稿校对` };
   return { title: proofread ? "校对完成" : "转换完成", body: `${task.source.name}，点击打开 ChalkLee` };
 }

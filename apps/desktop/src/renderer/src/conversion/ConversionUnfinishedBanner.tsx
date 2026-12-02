@@ -92,21 +92,23 @@ export function ConversionUnfinishedBanner({ task, model, onContinue, onStop, on
     });
   };
   const nextStep = followUp ? followUp.service ? "settings" : "continue" : conversionNextStep(task, unfinished, model);
-  const continueLabel = followUp ? "继续整理" : "继续转换";
+  // The program handed the document over because the model could not be used: it is there to look at, the conversion is not done.
+  const delivered = !!followUp && !followUp.service;
+  const continueLabel = delivered ? "继续整理" : "继续转换";
   // Results saved before reasons were recorded came from the program's own organizing.
   const rerun = !followUp || !!followUp.rerun || !followUp.items;
   // Where the program organized many questions, continuing redoes them at once; going through them one by one is not a fix.
   const canFix = !!onAsk && !!current?.question && (!rerun || items.length <= FIX_ONE_BY_ONE);
-  const status = followUp ? "转换完成" : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : "ChalkLee AI 正在转换";
+  const status = delivered ? "转换完成" : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : "ChalkLee AI 正在转换";
   const description = error || (active
     ? task.status === "queued" ? "前面的转换完成后开始"
     : task.status === "stopping" ? "已完成的部分会保留，可稍后继续转换"
     : activity ? `${activity.step}，${activity.time}` : "转换在后台进行，你改过的内容保留"
     : current ? followUpItemText(current) : followUp ? conversionFollowUpText(followUp) : unfinished.detail);
   const hint = activity ? `${description}\n转换时可以继续查看和修改，你改过的内容保留` : description;
-  const failed = !!error || !active && !followUp;
-  return <div className={`source-conversion-banner${active ? " is-running" : ""}${failed ? " has-error" : ""}${followUp && !error ? " is-done" : ""}${current ? " has-places" : ""}${activity?.stalled ? " is-stalled" : ""}`} aria-label={status}>
-    <span className="source-conversion-symbol" aria-hidden="true">{task.status === "queued" ? <Clock3 size={18} /> : activity?.stalled || failed ? <AlertCircle size={18} /> : followUp ? <Check size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" />}</span>
+  const failed = !!error || !active && !delivered;
+  return <div className={`source-conversion-banner${active ? " is-running" : ""}${failed ? " has-error" : ""}${delivered && !error ? " is-done" : ""}${current ? " has-places" : ""}${activity?.stalled ? " is-stalled" : ""}`} aria-label={status}>
+    <span className="source-conversion-symbol" aria-hidden="true">{task.status === "queued" ? <Clock3 size={18} /> : activity?.stalled || failed ? <AlertCircle size={18} /> : delivered ? <Check size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" />}</span>
     <div className="source-conversion-copy" role="status">
       <strong title={status}>{status}</strong>
       <span className="source-conversion-detail">{current && !error

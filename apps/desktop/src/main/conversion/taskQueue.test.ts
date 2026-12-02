@@ -730,6 +730,20 @@ describe("conversions driven by external agents", () => {
     expect(convert.mock.calls.at(-1)![1]).not.toHaveProperty("deliverUnfinished");
     expect(queue.list()[0].unfinishedRuns).toBeUndefined();
   });
+  it("converts in full once the model works again, after the program handed a document over without it", async () => {
+    const { queue, jobs, options, wait, convert } = await setup();
+    const root = path.dirname(options.filePath);
+    const task = await queue.enqueue(source("paper", root), false, false, "batch"); await wait("paper", "running");
+    const handed = result(jobs.get("paper")!.task);
+    handed.record.conversion!.followUp = { questions: [], pages: [1], service: "模型的 Key 无法使用" };
+    await saveResult(handed, jobs.get("paper")!.task);
+    jobs.get("paper")!.resolve(handed); await wait("paper", "completed");
+    // The batch card's 继续 picks it up with the unfinished ones, and the run gets its own automatic continues.
+    await queue.batch("batch", "resume"); await wait("paper", "running");
+    expect(convert.mock.calls.at(-1)![1]).not.toHaveProperty("deliverUnfinished");
+    expect(queue.list()[0]).toMatchObject({ id: task.id, into: handed.file.path });
+    expect(queue.list()[0].unfinishedRuns).toBeUndefined();
+  });
   it("starts an agent's new session for an original clean, and closes the session it replaces", async () => {
     const { options } = await setup();
     const stopExternal = vi.fn(async () => {});

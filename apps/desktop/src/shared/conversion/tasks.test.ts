@@ -53,6 +53,15 @@ describe("an unfinished conversion", () => {
     expect(conversionBatchSummary(tasks, "b")).toMatchObject({ converted: 1, unfinished: 2 });
     expect(conversionBatchEndedText(tasks, "b")).toBe("1 份完成，2 份未完成");
   });
+  it("leaves a document handed over because the model could not be used unfinished, alone and in a batch", () => {
+    const record = (service?: string) => ({ questionCount: 0, model: "flash", conversion: { followUp: { questions: [], pages: [1], ...(service ? { service } : {}) } } });
+    const member = (id: string, service?: string) => ({ id, batchId: "b", status: "completed", attempts: [], result: { record: record(service) } }) as unknown as ConversionTask;
+    expect(conversionStatusText(member("a", "模型的 Key 无法使用"))).toBe("转换未完成");
+    expect(conversionStatusText(member("a"))).toBe("转换完成");
+    const tasks = [member("a"), member("b", "模型的 Key 无法使用"), member("c", "模型余额或额度不足")];
+    expect(conversionBatchSummary(tasks, "b")).toMatchObject({ converted: 1, unfinished: 2 });
+    expect(conversionBatchEndedText(tasks, "b")).toBe("1 份完成，2 份未完成");
+  });
 });
 
 describe("conversionDurationText", () => {

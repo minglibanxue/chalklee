@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionFollowUp, conversionFollowUpItems, conversionIsActive, followUpItemKey, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionTask } from "../../shared/conversion/tasks";
+import { AUTO_CONTINUE_LIMIT, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionTask } from "../../shared/conversion/tasks";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
@@ -211,7 +211,8 @@ export class ConversionTaskQueue {
     if (fresh && this.options.freshCache) task.cacheScope = randomUUID();
     // Converting again starts over, an unfinished one too; continuing an unfinished one counts on.
     if (fresh) delete task.unfinishedRuns;
-    // The teacher's 继续整理 runs once and delivers what it reaches.
+    // The teacher's 继续整理 runs once and delivers what it reaches; one the model could not run converts in full, as a new one does.
+    else if (conversionStoppedByService(previous)) delete task.unfinishedRuns;
     else if (conversionFollowUp(previous)) task.unfinishedRuns = AUTO_CONTINUE_LIMIT;
     return this.requeue(task, previous, priority);
   }
@@ -324,7 +325,7 @@ export class ConversionTaskQueue {
     if (this.closing) throw new Error("应用正在关闭。");
     for (const task of members()) {
       if (conversionIsActive(task)) continue;
-      if (action === "resume" && ["stopped", "interrupted", "failed", "draft"].includes(task.status)) await this.resume(task.id, undefined, false);
+      if (action === "resume" && (["stopped", "interrupted", "failed", "draft"].includes(task.status) || conversionStoppedByService(task))) await this.resume(task.id, undefined, false);
       else if (action === "proofread" && task.status === "drafted") await this.proofread(task.id, false);
       else if (action === "skip-proofread" && proofreadPending(task)) await this.skipProofread(task.id);
     }
