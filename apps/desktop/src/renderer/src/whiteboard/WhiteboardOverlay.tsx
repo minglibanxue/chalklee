@@ -1049,7 +1049,40 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     if (hit) setEditingTextId(hit.id);
   };
 
-  const handleExtractImageToCanvas = useCallback((info: { assetId: string; sha256?: string; width: number; height: number }) => {
+  /** Saves a picture as a workspace blob and loads it for drawing; null where blobs cannot be saved. */
+  const storeCanvasPicture = useCallback(async (bytes: ArrayBuffer, mimeType: string) => {
+    const saved = await window.chalkLee.saveWhiteboardBlob?.(bytes, mimeType);
+    if (!saved) return null;
+    const assetId = `blob:${saved.blobId}`;
+    const url = URL.createObjectURL(new Blob([bytes], { type: saved.mimeType }));
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const loading = new Image();
+      loading.onload = () => resolve(loading);
+      loading.onerror = reject;
+      loading.src = url;
+    });
+    imageCacheRef.current.set(assetId, image);
+    return { image, item: { assetId, blobId: saved.blobId, sha256: saved.sha256 } };
+  }, []);
+
+  const handleExtractImageToCanvas = useCallback(async (info: { assetId: string; sha256?: string; width: number; height: number; redrawn?: HTMLImageElement }) => {
+    let source: Pick<WhiteboardImageItem, "assetId" | "blobId" | "sha256"> = { assetId: info.assetId, ...(info.sha256 ? { sha256: info.sha256 } : {}) };
+    if (info.redrawn) {
+      // The document's asset is still the blurry original. Draw what is shown, sharp enough to enlarge.
+      try {
+        const canvas = document.createElement("canvas"), scale = Math.min(4, 4096 / Math.max(info.width, info.height));
+        canvas.width = Math.round(info.width * scale);
+        canvas.height = Math.round(info.height * scale);
+        canvas.getContext("2d")!.drawImage(info.redrawn, 0, 0, canvas.width, canvas.height);
+        const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+        const stored = png && await storeCanvasPicture(await png.arrayBuffer(), "image/png");
+        if (!stored) throw new Error("当前环境不支持保存板书图片");
+        source = stored.item;
+      } catch (error) {
+        flashNotice(`图片没有放到画布：${error instanceof Error ? error.message : "无法读取图片"}`);
+        return;
+      }
+    }
     const placeX = questionLayoutRef.current.x + questionLayoutRef.current.width * questionLayoutRef.current.fontScale + 32;
     const placeY = questionLayoutRef.current.y + 12;
     const item: WhiteboardImageItem = {
@@ -1059,14 +1092,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       y: placeY,
       width: info.width,
       height: info.height,
-      assetId: info.assetId,
-      ...(info.sha256 ? { sha256: info.sha256 } : {})
+      ...source
     };
     updateActivePageItems(items => [...items, item], true);
     setTool("select");
     setSelectedIds(new Set([item.id]));
     flashNotice("已将图片放到画布，可拖动或缩放标注");
-  }, [flashNotice, updateActivePageItems]);
+  }, [flashNotice, storeCanvasPicture, updateActivePageItems]);
 
   // Paste clipboard image (Cmd/Ctrl+V) directly onto the whiteboard, stored as a workspace blob.
   useEffect(() => {
@@ -1084,21 +1116,12 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       void (async () => {
         try {
           const bytes = await file.arrayBuffer();
-          const mimeType = file.type || "image/png";
-          const saved = await window.chalkLee.saveWhiteboardBlob?.(bytes, mimeType);
-          if (!saved) {
+          const stored = await storeCanvasPicture(bytes, file.type || "image/png");
+          if (!stored) {
             flashNotice("当前环境不支持粘贴板书图片");
             return;
           }
-          const assetKey = `blob:${saved.blobId}`;
-          const url = URL.createObjectURL(new Blob([bytes], { type: saved.mimeType }));
-          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-            const image = new Image();
-            image.onload = () => resolve(image);
-            image.onerror = reject;
-            image.src = url;
-          });
-          imageCacheRef.current.set(assetKey, img);
+          const img = stored.image;
 
           const maxW = 420;
           const maxH = 340;
@@ -1119,9 +1142,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             y: Math.round(centerY - drawH / 2),
             width: drawW,
             height: drawH,
-            assetId: assetKey,
-            blobId: saved.blobId,
-            sha256: saved.sha256
+            ...stored.item
           };
           updateActivePageItems(list => [...list, item], true);
           setTool("select");
@@ -1135,7 +1156,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [editingTextId, flashNotice, requestRedraw, updateActivePageItems, viewport.x, viewport.y, viewport.zoom]);
+  }, [editingTextId, flashNotice, requestRedraw, storeCanvasPicture, updateActivePageItems, viewport.x, viewport.y, viewport.zoom]);
 
   const handleCopyPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;

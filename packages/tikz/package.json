@@ -1,0 +1,19 @@
+{
+  "name": "@chalklee/tikz",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "glyphs": "tsx scripts/build-glyphs.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@chalklee/format": "^0.0.0",
+    "katex": "^0.19.1",
+    "typescript": "^5.8.3"
+  },
+  "license": "AGPL-3.0-only"
+}

@@ -10,6 +10,7 @@ interface BundledPackage {
 
 const LEGAL_FILE = /^(licen[cs]e|copying|notice)([.-]|$)/i;
 const ASSET_NOTICES = [
+  { name: "KaTeX font outlines", file: "../../../../../../packages/tikz/glyphs-OFL.txt" },
   { name: "Poppins font subset", file: "Poppins-OFL.txt" },
   { name: "Lobe Icons", file: "ai-providers/LICENSE" },
   { name: "External app brand artwork", file: "external-apps/README.md" }

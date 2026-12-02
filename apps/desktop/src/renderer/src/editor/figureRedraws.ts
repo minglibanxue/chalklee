@@ -1,0 +1,782 @@
+import type { Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
+import { createContext } from "react";
+import { CHALKLEE_REDRAW_SCALES, chalkLeeGraphicPicture, chalkLeeRedrawAtWidth, chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
+import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureClarifiedCount, FigureStyled } from "../../../shared/redraw/figureAgent";
+import { figureAlignment, figureDifference, type FigureAlignment } from "../../../shared/redraw/figureDifference";
+import { earlierChanges, earlierStep, figureStatus, keptStep, laterStep, pendingStep, shownStep, type FigureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
+import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
+import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
+
+/** What a picture's redrawing is doing, for its toolbar and the panel beside it. */
+export interface FigureRedrawState {
+  running: "redraw" | "check" | "revise" | null;
+  /** In line to be drawn with the other pictures of the document. */
+  waiting: boolean;
+  /** Why the last change could not be made. */
+  problem: string | null;
+  /** The original the model would not draw, which the teacher can still have drawn. */
+  declined: string | null;
+  /** What was last done to the drawing, and an SVG of what that changed. It only applies while `svg` is still shown. */
+  change: { svg: string; shown: string | null; text: string } | null;
+  /** Everything done to the picture, oldest first, once it has been read. */
+  steps: readonly FigureStep[];
+  /** Whether what was done before has been read. */
+  loaded: boolean;
+}
+/** A place the teacher marked, on the original or on the drawing. */
+export interface FigureMark { on: "original" | "current"; area: FigureArea }
+
+const IDLE: FigureRedrawState = { running: null, waiting: false, problem: null, declined: null, change: null, steps: [], loaded: false };
+
+export interface FigureRedrawApi {
+  redraw(request: FigureRedrawRequest): Promise<FigureRedrawResult>;
+  cancel(id: string): Promise<void>;
+  readSteps(imageId: string): Promise<FigureStep[]>;
+  /** The pictures of the document that have any. */
+  recorded(): Promise<string[]>;
+  addStep(imageId: string, step: FigureStep): Promise<void>;
+}
+export interface FigurePictures {
+  /** The picture as a PNG data URL with its longer side between `least` and `most` px, and its own size in px. */
+  png(source: string, least: number, most: number, mark?: FigureArea): Promise<{ dataUrl: string; width: number; height: number }>;
+  /** A drawing laid over its original as a PNG data URL, or nothing when there is nothing to lay over. */
+  difference(original: string, drawing: string): Promise<string | null>;
+  /** How to lay the original over the drawing. */
+  align(original: string, drawing: string): Promise<FigureAlignment | null>;
+}
+
+export function findFigure(doc: ProseMirrorNode, imageId: string): { node: ProseMirrorNode; position: number } | null {
+  let found: { node: ProseMirrorNode; position: number } | null = null;
+  doc.descendants((node, position) => {
+    if (found) return false;
+    if ((node.type.name === "image" || node.type.name === "imageInline") && node.attrs.id === imageId) found = { node, position };
+    return !found;
+  });
+  return found;
+}
+
+/** How much of a question is told to say which one it is. */
+const QUESTION_START = 80;
+
+/** The beginning of the question a picture is in, however many pictures that has; nothing outside of questions. */
+function questionStart(doc: ProseMirrorNode, imageId: string): string {
+  const found = findFigure(doc, imageId);
+  if (!found) return "";
+  const at = doc.resolve(found.position);
+  for (let depth = at.depth; depth > 0; depth--) if (at.node(depth).type.name === "question") return textOf(at.node(depth)).slice(0, QUESTION_START);
+  return "";
+}
+
+/** The text size of a drawing that has none of its own. */
+const BODY_PT = 10.5;
+
+/** The drawing with lines and text as much larger as they can be without lines running together or text touching more. */
+function restyled(engine: typeof import("@chalklee/tikz"), base: ChalkLeeImageRedraw, lines: number, text: number): { redraw: ChalkLeeImageRedraw | null; crowded: boolean } {
+  const { tikz, fontSizePt = BODY_PT, lineScale = 1 } = base, [least, most] = CHALKLEE_REDRAW_SCALES;
+  const crowding = (size: number) => engine.crowdedTikzLabels(tikz, { ...base, fontSizePt: size }).length;
+  try {
+    const wanted = Math.round(Math.min(30, Math.max(5, fontSizePt * text)) * 10) / 10, crowded = wanted > fontSizePt && crowding(wanted) > crowding(fontSizePt);
+    const look = { ...base, fontSizePt: crowded ? fontSizePt : wanted };
+    let scale = Math.round(Math.min(most, Math.max(least, lineScale * lines)) * 100) / 100;
+    if (scale > lineScale) scale = Math.max(lineScale, Math.min(scale, Math.floor(engine.fitTikzLineScale(tikz, scale, look) * 100) / 100));
+    // What stays as large is not drawn again, as a newer engine may draw it differently.
+    if (scale === lineScale && look.fontSizePt === fontSizePt) return { redraw: null, crowded };
+    const size = chalkLeeRedrawAtWidth(base.svg), next = { ...look, lineScale: scale };
+    const redraw = chalkLeeRedrawFields({ ...next, svg: chalkLeeRedrawSvg(engine.renderTikz(tikz, next).svg, size) });
+    return { redraw: chalkLeeRedrawIssues(redraw).length ? null : redraw, crowded };
+  } catch (error) { console.warn("[redraw] 没有统一调整成", error); return { redraw: null, crowded: false }; }
+}
+
+/** Does what an AI asks for with the pictures of the document. */
+export async function answerFigures(redraws: FigureRedraws, request: FigureAgentRequest): Promise<unknown> {
+  switch (request.operation) {
+    case "list": return redraws.items();
+    case "look": return redraws.inspect(request.imageId);
+    case "keep":
+      await redraws.load(request.imageId);
+      redraws.take(request);
+      return redraws.inspect(request.imageId);
+    case "decide":
+      await redraws.load(request.imageId);
+      if (!(request.use ? redraws.use(request.imageId) : redraws.keepOriginal(request.imageId))) throw new Error("这张题图没有待核对的重画图，或文档暂时不能修改。");
+      return redraws.item(request.imageId);
+    case "start": {
+      const items = await redraws.items(), known = new Set(items.map(item => item.imageId));
+      if (request.imageIds?.some(id => !known.has(id))) throw new Error("文档里没有其中的题图，请先列出题图。");
+      const ids = request.imageIds ?? items.filter(item => item.status === "none").map(item => item.imageId);
+      if (!ids.some(id => redraws.canDraw(id))) throw new Error(request.imageIds ? "这些题图都正在重画。" : "没有还没重画的题图。");
+      redraws.drawAll(ids);
+      return { total: redraws.batch()!.total, done: redraws.batch()!.done };
+    }
+    case "style": return redraws.restyle(request.lines, request.text, request.said);
+    case "clarify": return redraws.clarify(request.imageIds);
+    case "stop":
+      redraws.stopAll();
+      return { total: redraws.batch()?.total ?? 0, done: redraws.batch()?.done ?? 0 };
+  }
+}
+
+/** Every picture of the document once, in the order they come. */
+export function figureIds(doc: ProseMirrorNode): string[] {
+  const ids = new Set<string>();
+  doc.descendants(node => { if ((node.type.name === "image" || node.type.name === "imageInline") && node.attrs.id && node.attrs.assetId) ids.add(String(node.attrs.id)); });
+  return [...ids];
+}
+
+const textOf = (node: ProseMirrorNode): string => {
+  let text = "";
+  node.descendants((child, _position, parent) => {
+    if (child.isText) text += child.text;
+    else if (child.type.name === "mathInline" || child.type.name === "blockMath") text += `$${child.attrs.latex ?? ""}$`;
+    else if (child.isTextblock && parent) text += "\n";
+  });
+  return text.trim();
+};
+const region = (question: ProseMirrorNode, type: string) => {
+  let found: ProseMirrorNode | null = null;
+  question.forEach(child => { if (child.type.name === type) found = child; });
+  return found as ProseMirrorNode | null;
+};
+const pictureCount = (node: ProseMirrorNode) => {
+  let count = 0;
+  node.descendants(child => { if (["image", "imageInline", "graphic"].includes(child.type.name)) count++; });
+  return count;
+};
+
+/**
+ * What a question says about its one figure. Nothing for a picture that stands in options, an answer or an analysis,
+ * or among several: those need not show every point the question names.
+ */
+export function figureQuestionText(doc: ProseMirrorNode, imageId: string): string | null {
+  const found = findFigure(doc, imageId);
+  if (!found) return null;
+  const $position = doc.resolve(found.position);
+  let part: ProseMirrorNode | null = null, material: ProseMirrorNode | null = null;
+  for (let depth = $position.depth; depth > 0; depth--) {
+    const node = $position.node(depth);
+    if (["option", "questionAnswer", "questionAnalysis"].includes(node.type.name)) return null;
+    if (!part && (node.type.name === "questionStem" || node.type.name === "questionMaterial")) part = node;
+    else if (part?.type.name === "questionStem" && node.type.name === "questionGroup") material = region(node, "questionMaterial");
+  }
+  if (!part || pictureCount(part) + (material ? pictureCount(material) : 0) !== 1) return null;
+  return [material, part].filter(node => node !== null).map(textOf).join("\n");
+}
+
+/** The stem, material and options of a question, and of the questions under it, in order. */
+const questionWords = (question: ProseMirrorNode): string[] => {
+  const words: string[] = [];
+  question.forEach(child => {
+    const name = child.type.name;
+    if (name === "questionStem" || name === "questionMaterial") words.push(textOf(child));
+    else if (name === "optionGroup") child.forEach((option, _offset, index) => { words.push(`${option.attrs.label || String.fromCharCode(65 + index)}. ${textOf(option)}`.trim()); });
+    else if (name === "subQuestionList") child.forEach(sub => { words.push(...questionWords(sub)); });
+  });
+  return words;
+};
+
+/**
+ * The words around a picture, sent along so it is drawn with the words and relations its question has. In a question:
+ * the material of its group, its stem and options, and an answer or analysis only when the picture is in it. Outside
+ * one: the text just before and after.
+ */
+export function figureContextText(doc: ProseMirrorNode, imageId: string): string {
+  const found = findFigure(doc, imageId);
+  if (!found) return "";
+  const $position = doc.resolve(found.position);
+  let question: ProseMirrorNode | null = null, group: ProseMirrorNode | null = null, inside: ProseMirrorNode | null = null;
+  for (let depth = $position.depth; depth > 0; depth--) {
+    const node = $position.node(depth), name = node.type.name;
+    if (!question && ["questionAnswer", "questionAnalysis", "questionSolution"].includes(name)) inside ??= node;
+    if (!question && (name === "question" || name === "questionGroup")) question = node;
+    else if (question?.type.name === "question" && name === "questionGroup") { group = node; break; }
+  }
+  const words: string[] = [];
+  if (question) {
+    if (group) group.forEach(child => { if (child.type.name === "questionMaterial") words.push(textOf(child)); });
+    words.push(...questionWords(question));
+    if (inside) words.push(textOf(inside));
+  } else {
+    const inline = $position.parent.isTextblock, depth = inline ? $position.depth - 1 : $position.depth;
+    const container = $position.node(depth), at = $position.index(depth), before: string[] = [];
+    for (let i = at - 1; i >= 0 && before.length < 2; i--) { const text = textOf(container.child(i)); if (text) before.unshift(text); }
+    words.push(...before);
+    if (inline) words.push(textOf($position.parent));
+    for (let i = at + 1; i < container.childCount; i++) { const text = textOf(container.child(i)); if (text) { words.push(text); break; } }
+  }
+  const text = words.filter(Boolean).join("\n").trim();
+  return text.length > FIGURE_QUESTION_MAX_LENGTH ? `${text.slice(0, FIGURE_QUESTION_MAX_LENGTH - 1)}…` : text;
+}
+
+/** How far drawing the pictures of the document has come. */
+export interface FigureBatch { total: number; done: number; running: boolean }
+
+/** How often a new drawing is compared with its original before the teacher sees it. */
+const CHECKS = 1;
+/** How many pictures of a document are drawn at once, so the service is not asked for too much. */
+const PARALLEL = 2;
+type Outcome = "done" | "declined" | "failed" | "stopped" | "error";
+
+const quoted = (said: string) => `“${said.length > 24 ? `${said.slice(0, 24)}…` : said}”`;
+
+/** Keeps one document's redrawings going while the teacher does other things, and puts their results on the page. */
+export class FigureRedraws {
+  /** The picture whose comparison is open. */
+  openId: string | null = null;
+  private states = new Map<string, FigureRedrawState>();
+  private runs = new Map<string, { id: string; stopped: boolean }>();
+  private reading = new Map<string, Promise<void>>();
+  /** The step each picture was last given, as several may have drawn the same. */
+  private given = new Map<string, string>();
+  private listeners = new Set<() => void>();
+  private disposed = false;
+  private queue: string[] = [];
+  /** The pictures being drawn with the others of the document. */
+  private batched = new Set<string>();
+  private workers = 0;
+  private progress: FigureBatch | null = null;
+  /** Whether the service failed while the pictures were drawn. */
+  private broke = false;
+  private list = false;
+  /** Makes pictures clear in the document, which only its editor can do. */
+  private clarifier: ((imageIds: readonly string[]) => Promise<{ clarified: readonly unknown[]; already: number; skipped: number }>) | null = null;
+  /** Offers to make a picture clear when the model would not draw it, beside the picture. */
+  private offer: ((imageId: string) => void) | null = null;
+  /** Pictures made clear while the document is open, which there is no use making clear again. */
+  private clear = new Set<string>();
+
+  constructor(
+    private readonly editor: Editor,
+    private readonly api: FigureRedrawApi,
+    private readonly pictures: FigurePictures,
+    private readonly original: (assetId: string) => string | undefined,
+    private readonly notify: (message: string) => void
+  ) {}
+
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  state = (imageId: string): FigureRedrawState => this.states.get(imageId) ?? IDLE;
+  opened = () => this.openId;
+  batch = (): FigureBatch | null => this.progress;
+  /** Whether the list of pictures is open. */
+  listed = (): boolean => this.list;
+  openList(): void { this.list = true; this.close(); this.changed(); }
+  closeList(): void { this.list = false; this.changed(); }
+
+  private update(imageId: string, change: Partial<FigureRedrawState>): void {
+    this.states.set(imageId, { ...this.state(imageId), ...change });
+    this.changed();
+  }
+  private changed(): void { for (const listener of [...this.listeners]) listener(); }
+
+  /** Reads what was done to the picture before; without it, only what is done from now on can be gone back over. */
+  load(imageId: string): Promise<void> {
+    let reading = this.reading.get(imageId);
+    if (!reading) {
+      reading = this.api.readSteps(imageId).catch(error => { console.warn("[redraw] 题图修改记录读取失败", error); return []; })
+        .then(steps => { if (!this.disposed) this.update(imageId, { steps: [...steps, ...this.state(imageId).steps], loaded: true }); });
+      this.reading.set(imageId, reading);
+    }
+    return reading;
+  }
+
+  /** Reads what was done before the document was opened, so that drawings left waiting are shown again. */
+  async restore(): Promise<void> {
+    try {
+      const recorded = new Set(await this.api.recorded());
+      if (!this.disposed) await Promise.all(figureIds(this.editor.state.doc).filter(id => recorded.has(id)).map(id => this.load(id)));
+    } catch (error) { console.warn("[redraw] 题图修改记录读取失败", error); }
+  }
+
+  /** The picture as it is now, with the steps made on it and the one it shows. */
+  private look(imageId: string) {
+    const found = findFigure(this.editor.state.doc, imageId);
+    if (!found) return null;
+    const redraw = (found.node.attrs.redraw ?? null) as ChalkLeeImageRedraw | null;
+    const steps = this.state(imageId).steps.filter(step => step.assetId === found.node.attrs.assetId), hint = this.given.get(imageId);
+    return { ...found, redraw, steps, shown: redraw ? shownStep(steps, redraw, hint) : pendingStep(steps, hint) };
+  }
+
+  /** The drawing to compare with the original: the one on the page, or one that waits to be used. */
+  drawing(imageId: string): { redraw: ChalkLeeImageRedraw; used: boolean } | null {
+    const look = this.look(imageId), redraw = look?.redraw ?? look?.shown?.redraw;
+    return redraw ? { redraw, used: Boolean(look!.redraw) } : null;
+  }
+
+  status(imageId: string): FigureStatus {
+    const look = this.look(imageId);
+    return look ? figureStatus(look.steps, look.redraw, this.runs.has(imageId)) : "none";
+  }
+
+  /** The next picture whose drawing waits to be used, going on from this one and around to the start. */
+  nextPending(imageId: string): string | null {
+    const ids = figureIds(this.editor.state.doc), from = ids.indexOf(imageId);
+    return [...ids.slice(from + 1), ...ids.slice(0, Math.max(0, from))].find(id => this.status(id) === "review") ?? null;
+  }
+
+  /** Whether the picture can be drawn now. */
+  canDraw(imageId: string): boolean { return !this.disposed && !this.runs.has(imageId) && !this.queue.includes(imageId); }
+
+  /** Opens the first drawing that waits. */
+  reviewNext(): void {
+    const id = figureIds(this.editor.state.doc).find(id => this.status(id) === "review");
+    if (id) { this.reveal(id); this.open(id); }
+  }
+
+  /** How many drawings wait to be used. */
+  align(original: string, redraw: ChalkLeeImageRedraw): Promise<FigureAlignment | null> { return this.pictures.align(original, chalkLeeGraphicPicture(redraw.svg)); }
+
+  /** How many could not be drawn and were not drawn since. */
+  failedCount(): number { return figureIds(this.editor.state.doc).filter(id => this.status(id) === "failed").length; }
+  pendingCount(): number { return figureIds(this.editor.state.doc).filter(id => this.status(id) === "review").length; }
+
+  /** Brings the picture into view. */
+  reveal(imageId: string): void {
+    this.editor.view.dom.querySelector(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"]`)?.scrollIntoView({ block: "center" });
+  }
+
+  /** Puts the drawing that waits in the place of the original. */
+  use(imageId: string): boolean {
+    const look = this.look(imageId);
+    return Boolean(look && !look.redraw && look.shown && this.show(imageId, look.shown, null, true));
+  }
+
+  /** Turns down the drawing that waits. It can still be brought back. */
+  keepOriginal(imageId: string): boolean {
+    const look = this.look(imageId);
+    if (!look || look.redraw || !look.shown || !this.free(imageId)) return false;
+    this.record(imageId, { assetId: String(look.node.attrs.assetId), kind: "original", from: look.shown.id });
+    this.update(imageId, { problem: null, change: null });
+    return true;
+  }
+
+  /** What an AI is told about a picture. */
+  item(imageId: string): FigureAgentItem {
+    const { waiting, problem } = this.state(imageId);
+    return { imageId, status: waiting ? "waiting" : this.status(imageId), question: questionStart(this.editor.state.doc, imageId), ...(problem ? { problem } : {}) };
+  }
+
+  /** The pictures there are, with what was done to them before. */
+  async items(): Promise<FigureAgentItem[]> {
+    const ids = figureIds(this.editor.state.doc);
+    await Promise.all(ids.map(id => this.load(id)));
+    return ids.map(id => this.item(id));
+  }
+
+  /** What an AI needs to draw a picture itself, or to see what it drew. */
+  async inspect(imageId: string): Promise<FigureAgentLook> {
+    await this.load(imageId);
+    const look = this.look(imageId), assetId = String(look?.node.attrs.assetId ?? ""), source = look && this.original(assetId);
+    if (!look || !source) throw new Error("文档里没有这张题图，请先列出题图。");
+    const picture = await this.pictures.png(source, 800, 2000), drawing = this.drawing(imageId);
+    const current = drawing && (await this.pictures.png(chalkLeeGraphicPicture(drawing.redraw.svg), 1000, 1000)).dataUrl;
+    return {
+      ...this.item(imageId), assetId, size: { width: picture.width, height: picture.height }, widthPt: shownWidth(look.node, picture.width),
+      earlier: drawing ? this.earlier(imageId, drawing.redraw) : [], original: picture.dataUrl,
+      ...(drawing && current ? { drawing: { ...drawing, current, difference: await this.pictures.difference(picture.dataUrl, current) } } : {})
+    };
+  }
+
+  /** Takes a drawing an AI made. It takes the place of one on the page; otherwise it waits for the teacher. */
+  take({ imageId, assetId, redraw, before, said, changed }: Extract<FigureAgentRequest, { operation: "keep" }>): void {
+    const look = this.look(imageId), base = this.drawing(imageId)?.redraw ?? null;
+    if (!look || look.node.attrs.assetId !== assetId || (base?.tikz ?? null) !== before) throw new Error("这张题图在这期间改过了，请重新查看后再提交。");
+    if (!this.free(imageId) || this.state(imageId).waiting) throw new Error("这张题图正在重画，或文档暂时不能修改，请稍后再试。");
+    const place = look.redraw !== null, from = place ? this.stepOf(imageId, assetId, look.redraw) : look.shown?.id ?? null;
+    if (place) this.put(look.position, redraw);
+    this.given.set(imageId, this.record(imageId, {
+      assetId, kind: base && said !== undefined ? "revise" : "draw", from, ...(base && said !== undefined ? { said } : {}), redraw, ...(place ? {} : { waits: true as const })
+    }).id);
+    this.update(imageId, { problem: null, declined: null, change: base ? { svg: redraw.svg, shown: changed, text: "已修改，请对照原图" } : null });
+  }
+
+  /**
+   * Takes over a source the teacher changed on the drawing itself. All else stays as it is, so letters are not moved off
+   * lines: one may just have been put there.
+   */
+  async change(imageId: string, before: ChalkLeeImageRedraw, tikz: string, said: string): Promise<void> {
+    const { renderTikz, tikzChanges } = await import("@chalklee/tikz");
+    const size = chalkLeeRedrawAtWidth(before.svg), frame = (svg: string) => chalkLeeRedrawSvg(svg, size);
+    const redraw = chalkLeeRedrawFields({ ...before, tikz, svg: frame(renderTikz(tikz, before).svg) }), changed = tikzChanges(before.tikz, tikz, before);
+    const look = this.look(imageId);
+    if (!look || !changed || chalkLeeRedrawIssues(redraw).length) throw new Error("没有改成，请说出要改的地方");
+    this.take({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: frame(changed) });
+  }
+
+  /**
+   * Draws all redrawn pictures with lines and text this many times as large as now. On the page that is one step; each
+   * picture can also be taken back on its own. Drawings that wait go on waiting.
+   */
+  async restyle(lines: number, text: number, said: string): Promise<FigureStyled> {
+    const engine = await import("@chalklee/tikz");
+    await this.restore();
+    if (this.disposed || !this.editor.isEditable) throw new Error("文档现在不能修改，请稍后再试。");
+    const result: FigureStyled = { changed: 0, unchanged: 0, crowded: 0, busy: 0 }, { view } = this.editor, transaction = view.state.tr;
+    const steps: (() => void)[] = [];
+    for (const imageId of figureIds(view.state.doc)) {
+      const look = this.look(imageId), base = this.drawing(imageId)?.redraw;
+      if (!look || !base) continue;
+      if (!this.free(imageId) || this.state(imageId).waiting) { result.busy++; continue; }
+      const { redraw, crowded } = restyled(engine, base, lines, text);
+      if (crowded) result.crowded++;
+      if (!redraw) { result.unchanged++; continue; }
+      result.changed++;
+      const place = look.redraw !== null, assetId = String(look.node.attrs.assetId);
+      if (place) transaction.setNodeAttribute(look.position, "redraw", redraw);
+      steps.push(() => {
+        const from = place ? this.stepOf(imageId, assetId, look.redraw) : look.shown?.id ?? null;
+        this.given.set(imageId, this.record(imageId, { assetId, kind: "revise", from, said, redraw, ...(place ? {} : { waits: true as const }) }).id);
+        this.update(imageId, { problem: null, declined: null, change: { svg: redraw.svg, shown: null, text: "已统一调整，请对照原图" } });
+      });
+    }
+    if (transaction.docChanged) {
+      view.dispatch(closeHistory(view.state.tr));
+      view.dispatch(transaction);
+      view.dispatch(closeHistory(view.state.tr));
+    }
+    for (const step of steps) step();
+    return result;
+  }
+
+  /** Draws pictures one after another while the originals stay on the page, for the teacher to look through. */
+  drawAll(imageIds: readonly string[]): void {
+    const fresh = [...new Set(imageIds)].filter(id => !this.queue.includes(id) && !this.runs.has(id));
+    if (!fresh.length || this.disposed) return;
+    if (!this.progress?.running) this.broke = false;
+    const before = this.progress?.running ? this.progress : { total: 0, done: 0 };
+    this.queue.push(...fresh);
+    this.progress = { total: before.total + fresh.length, done: before.done, running: true };
+    for (const id of fresh) this.update(id, { waiting: true, problem: null });
+    while (this.workers < PARALLEL && this.queue.length) void this.work();
+  }
+
+  /** Stops what is being drawn and what is still in line. What was drawn already stays. */
+  stopAll(): void {
+    const waiting = this.queue.splice(0);
+    for (const id of waiting) this.update(id, { waiting: false });
+    for (const id of this.batched) this.stop(id);
+    if (this.progress) this.progress = { ...this.progress, total: this.progress.total - waiting.length };
+    this.changed();
+  }
+
+  private async work(): Promise<void> {
+    this.workers++;
+    for (let id = this.queue.shift(); id !== undefined && !this.disposed; id = this.queue.shift()) {
+      this.batched.add(id);
+      this.update(id, { waiting: false });
+      const outcome = await this.draw(id, false);
+      this.batched.delete(id);
+      if (this.disposed) return;
+      if (this.progress) this.progress = { ...this.progress, done: this.progress.done + 1 };
+      // The service fails for the others as well, so they are not tried and nothing is spent on them.
+      if (outcome === "error") { this.broke = true; const problem = this.state(id).problem; this.stopAll(); this.notify(`已停止重画其余的图。${problem ?? ""}`); }
+      this.changed();
+    }
+    this.workers--;
+    if (this.workers || !this.progress || this.disposed) return;
+    this.progress = { ...this.progress, running: false };
+    this.changed();
+    // Without any to look at there is nothing on the page to tell, and what stopped the rest was told already.
+    const failed = this.failedCount();
+    if (failed && !this.broke && !this.pendingCount()) this.notify(`${failed} 张题图没有画成，仍是原图。点“全部重画”可以查看原因`);
+  }
+
+  /** The drawings to go back and forward to. */
+  around(imageId: string): { earlier: FigureStep | null; later: FigureStep | null } {
+    const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null };
+    return { earlier: earlierStep(steps, shown), later: laterStep(steps, shown) };
+  }
+
+  /** Writes down what was done. Not being able to keep it must not take the result away. */
+  private record(imageId: string, step: Omit<FigureStep, "id" | "at">): FigureStep {
+    const added = { ...step, id: crypto.randomUUID(), at: Date.now() };
+    this.update(imageId, { steps: [...this.state(imageId).steps, added] });
+    void this.api.addStep(imageId, added).catch(error => console.warn("[redraw] 题图修改记录没有保存", error));
+    return added;
+  }
+
+  /** The id of the step that drew `redraw`. A drawing nothing is known about becomes a first step, to go back to. */
+  private stepOf(imageId: string, assetId: string, redraw: ChalkLeeImageRedraw | null): string | null {
+    if (!redraw) return null;
+    const steps = this.state(imageId).steps.filter(step => step.assetId === assetId);
+    return (shownStep(steps, redraw, this.given.get(imageId)) ?? this.record(imageId, { assetId, kind: "draw", from: null, redraw })).id;
+  }
+
+  open(imageId: string): void { this.openId = imageId; void this.load(imageId); this.changed(); }
+  close(): void { if (this.openId !== null) { this.openId = null; this.changed(); } }
+
+  setClarifier(
+    clarifier: (imageIds: readonly string[]) => Promise<{ clarified: readonly unknown[]; already: number; skipped: number }>, offer?: (imageId: string) => void
+  ) { this.clarifier = clarifier; this.offer = offer ?? null; }
+
+  /** Made clear, a picture still shows the same: what the model said of it holds for the clear one too. */
+  clarified(imageId: string, from: string, to: string): void {
+    this.clear.add(to);
+    if (this.state(imageId).declined === from) this.update(imageId, { declined: to, problem: null });
+    else this.changed();
+  }
+  isClear = (assetId: string): boolean => this.clear.has(assetId);
+
+  /** Makes the pictures clear without a model, all in one step to undo; without pictures, all of the document. */
+  async clarify(imageIds?: readonly string[]): Promise<FigureClarifiedCount> {
+    if (!this.clarifier || this.disposed || !this.editor.isEditable) throw new Error("文档现在不能修改，请稍后再试。");
+    const ids = figureIds(this.editor.state.doc);
+    if (imageIds?.some(id => !ids.includes(id))) throw new Error("文档里没有其中的题图，请先列出题图。");
+    const { clarified, already, skipped } = await this.clarifier(imageIds ?? ids);
+    return { clarified: clarified.length, already, skipped };
+  }
+
+  /** Draws the picture anew, then opens the comparison beside it. */
+  redraw(imageId: string): Promise<void> {
+    // Drawn again, a picture whose drawing waits goes on waiting.
+    return this.draw(imageId, this.status(imageId) !== "review").then(() => undefined);
+  }
+
+  /** Without `use`, the original stays on the page and the drawing waits. */
+  private draw(imageId: string, use: boolean): Promise<Outcome> {
+    return this.run(imageId, "redraw", use, async (node, source) => {
+      const picture = await this.pictures.png(source, 800, 2000);
+      // Asked for again after the model would not draw it, it is to be drawn anyway.
+      const anyway = this.state(imageId).declined === node.attrs.assetId, question = figureContextText(this.editor.state.doc, imageId);
+      return {
+        original: picture.dataUrl, size: { width: picture.width, height: picture.height }, widthPt: shownWidth(node, picture.width),
+        ...(anyway ? { anyway } : {}), ...(question ? { question } : {})
+      };
+    });
+  }
+
+  /** Changes what the teacher asks for and leaves the rest alone. Resolves to whether it was done. */
+  revise(imageId: string, said: string, mark: FigureMark | null): Promise<boolean> {
+    // A drawing that waits goes on waiting while it is changed.
+    return this.run(imageId, "revise", false, async (node, source, redraw) => {
+      const [picture, current] = await Promise.all([
+        this.pictures.png(source, 800, 2000, mark?.on === "original" ? mark.area : undefined),
+        this.pictures.png(chalkLeeGraphicPicture(redraw.svg), 1000, 1000, mark?.on === "current" ? mark.area : undefined)
+      ]);
+      return {
+        original: picture.dataUrl, size: { width: picture.width, height: picture.height }, widthPt: shownWidth(node, picture.width),
+        revise: { redraw, current: current.dataUrl, said, marked: mark !== null, earlier: this.earlier(imageId, redraw) }
+      };
+    }, said).then(outcome => outcome === "done");
+  }
+
+  private earlier(imageId: string, redraw: ChalkLeeImageRedraw) {
+    const look = this.look(imageId);
+    return look ? earlierChanges(look.steps, shownStep(look.steps, redraw, this.given.get(imageId))) : [];
+  }
+
+  /** Compares a new drawing with its original and takes over what that mends. It stays as it is when that cannot be done. */
+  private async checked(imageId: string, run: { id: string; stopped: boolean }, request: Omit<FigureRedrawRequest, "id">, first: ChalkLeeImageRedraw): Promise<ChalkLeeImageRedraw> {
+    const { original, size, widthPt } = request;
+    let redraw = first;
+    for (let n = 0; n < CHECKS && !run.stopped && !this.disposed; n++) {
+      this.update(imageId, { running: "check" });
+      try {
+        const { dataUrl: current } = await this.pictures.png(chalkLeeGraphicPicture(redraw.svg), 1000, 1000);
+        if (run.stopped) break;
+        const result = await this.api.redraw({ id: run.id, original, size, widthPt, review: { redraw, current } });
+        if (result.status !== "done") break;
+        redraw = result.redraw;
+      } catch (error) { console.warn("[redraw] 没有对照检查成", error); break; }
+    }
+    return redraw;
+  }
+
+  private async run(
+    imageId: string, kind: "redraw" | "revise", use: boolean,
+    prepare: (node: ProseMirrorNode, source: string, base: ChalkLeeImageRedraw) => Promise<Omit<FigureRedrawRequest, "id">>, said?: string
+  ): Promise<Outcome> {
+    const start = findFigure(this.editor.state.doc, imageId)?.node, source = start && this.original(String(start.attrs.assetId ?? ""));
+    if (this.runs.has(imageId) || this.disposed) return "stopped";
+    // What is on the page is only ever replaced by what was drawn to take its place.
+    const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null, base = before ?? this.drawing(imageId)?.redraw ?? null, place = use || before !== null;
+    if (!start || !source || kind === "revise" && !base) { this.notify("找不到这张图片，请重新选择后再试"); return "failed"; }
+    const run = { id: crypto.randomUUID(), stopped: false };
+    this.runs.set(imageId, run);
+    this.update(imageId, { running: kind, problem: null, change: null });
+    const assetId = String(start.attrs.assetId);
+    // With a drawing there is a panel beside the picture, where its problem belongs, and a list when others are drawn as
+    // well; a first drawing on its own has neither yet.
+    const problem = (reason: string) => { if (base || !place) this.update(imageId, { problem: reason }); else this.notify(reason); };
+    const from = () => before ? this.stepOf(imageId, assetId, before) : this.look(imageId)?.shown?.id ?? null;
+    const record = (redraw?: ChalkLeeImageRedraw) => this.record(imageId, {
+      assetId, kind: kind === "redraw" ? "draw" : "revise", from: from(), ...(said === undefined ? {} : { said }), ...(redraw ? { redraw, ...(place ? {} : { waits: true as const }) } : {})
+    });
+    try {
+      await this.load(imageId);
+      const request = await prepare(start, source, base!);
+      // Stopped while the pictures were prepared: the request must not go out at all.
+      if (run.stopped) return "stopped";
+      const result = await this.api.redraw({ id: run.id, ...request });
+      if (this.disposed || result.status === "cancelled") return "stopped";
+      if (result.status !== "done") {
+        record();
+        if (result.status === "unsupported") this.update(imageId, { declined: assetId });
+        // Drawn for the first time on its own, a picture the model would not draw can still be made clear without it.
+        if (result.status === "unsupported" && !base && place && this.offer) {
+          this.update(imageId, { problem: `这张图（${result.kind}）不容易画准，图没有变。可以只让它变清晰，内容不变` });
+          this.offer(imageId);
+          return "declined";
+        }
+        problem(result.status === "unsupported" ? `这张图（${result.kind}）不容易画准，图没有变。需要的话可以点“仍然重画”`
+          : kind === "revise" ? "这次没有改成，图没有变，可以换个说法再试"
+          : base ? "这次没有画成，图没有变，可以再试一次" : "题图重画失败，已保留原图，可以再试一次");
+        return result.status === "unsupported" ? "declined" : "failed";
+      }
+      const redraw = kind === "redraw" ? await this.checked(imageId, run, request, result.redraw) : result.redraw;
+      if (run.stopped) return "stopped";
+      if (place) await this.editable();
+      if (this.disposed) return "stopped";
+      const now = findFigure(this.editor.state.doc, imageId);
+      if (!now || now.node.attrs.assetId !== start.attrs.assetId || now.node.attrs.redraw?.svg !== before?.svg) {
+        problem("无法采用这次的结果：这张图在这期间改过了");
+        return "failed";
+      }
+      if (place) this.put(now.position, redraw);
+      this.update(imageId, { declined: null });
+      this.given.set(imageId, record(redraw).id);
+      if (base) this.update(imageId, { change: { svg: redraw.svg, shown: result.changed, text: kind === "revise" ? "已修改，请对照原图" : "已重新画，请对照原图" } });
+      if (kind === "redraw" && use) this.open(imageId);
+      return "done";
+    } catch (error) {
+      if (!this.disposed) problem(`${kind === "redraw" ? "题图重画失败" : "没有改成"}：${errorText(error)}`);
+      return "error";
+    } finally {
+      this.runs.delete(imageId);
+      if (!this.disposed) this.update(imageId, { running: null });
+    }
+  }
+
+  stop(imageId: string): void {
+    const run = this.runs.get(imageId);
+    if (!run) return;
+    run.stopped = true;
+    void this.api.cancel(run.id).catch(() => {});
+  }
+
+  /** Shows the original again. Its last drawing is kept to come back to. */
+  async restoreOriginal(imageId: string): Promise<void> {
+    await this.load(imageId);
+    const look = this.look(imageId);
+    if (!look?.redraw || !this.free(imageId)) return;
+    const assetId = String(look.node.attrs.assetId);
+    this.record(imageId, { assetId, kind: "original", from: this.stepOf(imageId, assetId, look.redraw) });
+    this.put(look.position, null);
+    this.update(imageId, { problem: null, change: null });
+    this.close();
+  }
+
+  /** Shows the drawing again that the picture had, without drawing it anew. */
+  async bringBack(imageId: string): Promise<void> {
+    await this.load(imageId);
+    const look = this.look(imageId), kept = look && !look.redraw ? keptStep(look.steps) : null;
+    if (kept && this.show(imageId, kept, null, true)) this.open(imageId);
+  }
+
+  /** Goes back by one change to this picture only, whatever else was edited since. */
+  undo(imageId: string): void {
+    const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null }, earlier = earlierStep(steps, shown);
+    if (earlier) this.show(imageId, earlier, shown?.said ? `已撤销${quoted(shown.said)}` : "已换回上一张");
+  }
+
+  redo(imageId: string): void {
+    const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null }, later = laterStep(steps, shown);
+    if (later) this.show(imageId, later, later.said ? `已重做${quoted(later.said)}` : "已换回重新画的图");
+  }
+
+  private free(imageId: string): boolean { return !this.runs.has(imageId) && !this.disposed && this.editor.isEditable; }
+
+  /** Shows a drawing where the one before it is: on the page, or beside the original while it waits. `use` puts it on the page. */
+  private show(imageId: string, { id, redraw }: FigureStep, text: string | null, use = false): boolean {
+    const found = findFigure(this.editor.state.doc, imageId);
+    if (!found || !redraw || !this.free(imageId)) return false;
+    if (use || found.node.attrs.redraw) this.put(found.position, redraw);
+    this.given.set(imageId, id);
+    this.update(imageId, { problem: null, change: text ? { svg: redraw.svg, shown: null, text } : null });
+    return true;
+  }
+
+  /** One undo step of its own, which leaves the selection where it is. */
+  private put(position: number, redraw: ChalkLeeImageRedraw | null): void {
+    const { view } = this.editor;
+    view.dispatch(closeHistory(view.state.tr));
+    view.dispatch(view.state.tr.setNodeAttribute(position, "redraw", redraw));
+    view.dispatch(closeHistory(view.state.tr));
+  }
+
+  /** Waits while the document is briefly locked, as when its file is being moved, so a finished result is not lost. */
+  private async editable(): Promise<void> {
+    for (let waited = 0; !this.disposed && !this.editor.isEditable; waited += 200) {
+      if (waited >= 30_000) throw new Error("文档现在不能修改");
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+
+  /** Closing the document stops what is running, so nothing is drawn for nobody. */
+  dispose(): void {
+    this.disposed = true;
+    this.queue = [];
+    for (const imageId of this.runs.keys()) this.stop(imageId);
+    this.listeners.clear();
+  }
+}
+
+const shownWidth = (node: ProseMirrorNode, width: number) => Math.max(1, Number(node.attrs.widthPt) || Math.min(width * 0.75, 430));
+const errorText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason)).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, "");
+
+const load = (source: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+  const image = new Image();
+  image.onload = () => resolve(image);
+  image.onerror = () => reject(new Error("图片无法读取"));
+  image.src = source;
+});
+
+/** What a picture looks like with its longer side at `longer` px. */
+async function pixels(source: string, longer: number): Promise<ImageData> {
+  const image = await load(source), scale = longer / Math.max(1, image.naturalWidth, image.naturalHeight);
+  const canvas = document.createElement("canvas"), pen = canvas.getContext("2d")!;
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  pen.fillStyle = "#fff";
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return pen.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+export const figurePictures: FigurePictures = {
+  async align(original, drawing) {
+    const [before, after] = await Promise.all([pixels(original, 1000), pixels(drawing, 1000)]);
+    return figureAlignment(before, after);
+  },
+  async difference(original, drawing) {
+    const [before, after] = await Promise.all([pixels(original, 1000), pixels(drawing, 1000)]), result = figureDifference(before, after);
+    if (!result) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = result.width;
+    canvas.height = result.height;
+    canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(result.data), result.width, result.height), 0, 0);
+    return canvas.toDataURL("image/png");
+  },
+  async png(source, least, most, mark) {
+    const image = await load(source), width = image.naturalWidth, height = image.naturalHeight;
+    if (!width || !height) throw new Error("图片无法读取");
+    const longer = Math.max(width, height), scale = longer < least ? least / longer : longer > most ? most / longer : 1;
+    const canvas = document.createElement("canvas"), pen = canvas.getContext("2d")!;
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.imageSmoothingQuality = "high";
+    pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (mark) {
+      pen.strokeStyle = "#e5484d";
+      pen.lineWidth = Math.max(3, Math.max(canvas.width, canvas.height) / 250);
+      pen.strokeRect(mark.x * canvas.width, mark.y * canvas.height, mark.width * canvas.width, mark.height * canvas.height);
+    }
+    return { dataUrl: canvas.toDataURL("image/png"), width, height };
+  }
+};
+
+/** One document's redrawings; absent where pictures cannot be redrawn. */
+export const ChalkLeeFigureRedrawsContext = createContext<FigureRedraws | null>(null);

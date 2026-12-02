@@ -4,6 +4,7 @@ import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
 import { Minus, Plus } from "lucide-react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
+import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
 import { requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
@@ -96,6 +97,7 @@ export const ChalkLeeImageNode = Node.create({
     caption: { default: null, parseHTML: element => element.getAttribute("data-image-caption") },
     layout: { default: null, parseHTML: element => { const value = element.getAttribute("data-image-layout"); return value === "auto" ? null : value === "wrap-left" || value === "wrap-right" ? value : "block"; } },
     imagePairId: { default: null },
+    redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
     widthPt: { default: null, parseHTML: element => element.hasAttribute("data-image-width") ? Number(element.getAttribute("data-image-width")) : null },
     heightPt: { default: null, parseHTML: element => element.hasAttribute("data-image-height") ? Number(element.getAttribute("data-image-height")) : null },
     textAlign: { default: "center", parseHTML: element => element.getAttribute("data-image-align") },
@@ -318,7 +320,17 @@ function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
   return { "data-chalklee-image": "", "data-node-id": attrs.id, "data-asset-id": attrs.assetId,
     "data-image-alt": attrs.alt, "data-image-caption": attrs.caption, "data-image-align": attrs.textAlign,
     "data-image-width": attrs.widthPt, "data-image-height": attrs.heightPt,
-    "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt };
+    "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
+    "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
+}
+
+/** Pasted HTML can come from anywhere, so a redrawing in it is kept only when it is one ChalkLee could have saved. */
+function pastedRedraw(value: string | null): ChalkLeeImageRedraw | null {
+  if (!value) return null;
+  try {
+    const redraw = chalkLeeRedrawFields(JSON.parse(value) as ChalkLeeImageRedraw);
+    return chalkLeeRedrawIssues(redraw).length ? null : redraw;
+  } catch { return null; }
 }
 
 function imageStyle(attrs: Record<string, unknown>) {

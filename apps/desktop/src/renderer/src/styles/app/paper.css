@@ -287,6 +287,15 @@
   z-index: 2;
 }
 
+/*
+ * The page clip makes the editing surface one layer, under the header and footer layer (z-index 3). While a picture is
+ * selected it goes above, so the part of its toolbar in the page margin can be clicked; the rest of the margin is not
+ * the surface's and stays the header's.
+ */
+.chalklee-editor-surface:has(.chalklee-image-node.selected) {
+  z-index: 4;
+}
+
 /* A clear, softly lifted focus frame without changing the document's layout. */
 .chalklee-question-object::before {
   content: "";

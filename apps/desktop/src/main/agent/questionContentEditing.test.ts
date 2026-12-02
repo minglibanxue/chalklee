@@ -190,3 +190,58 @@ describe("editing a question's content from the library", () => {
     expect(await originOf("乙", "b")).toEqual(["ai", "ai"]);
   });
 });
+
+describe("redrawn pictures", () => {
+  const redrawn = (mark: string) => ({ tikz: `\\draw (0,0)--(${mark},1);`, svg: `<svg viewBox="0 0 2 1" width="20" height="10"><path d="M0 0h${mark}"/></svg>` });
+  const picture = { id: "original", path: "assets/original.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) };
+  async function writeFigure(name: string, id: string, redraw?: ReturnType<typeof redrawn>) {
+    const document: ChalkLeeDocument = createEmptyChalkLeeDocument(name), node = question(id);
+    node.content[0].content!.push({ type: "image", attrs: { id: `${id}_figure`, assetId: "original", ...(redraw ? { redraw } : {}) } } as never);
+    document.content.content = [node];
+    await writeFile(fileOf(name), await createChalkLeeArchive(document, [picture]));
+  }
+  const figureOf = (node: QuestionContentNode) => node.content!.find(child => child.type === "questionStem")!.content!.find(child => child.type === "image")!;
+  const redrawOf = async (name: string, id: string) => figureOf(await saved(name, id) as QuestionContentNode).attrs!.redraw;
+  const withRedraw = (node: QuestionContentNode, redraw?: ReturnType<typeof redrawn>) => {
+    const next = structuredClone(node), attrs = figureOf(next).attrs!;
+    if (redraw) attrs.redraw = redraw; else delete attrs.redraw;
+    return next;
+  };
+  const open = (name: string, id: string, ...copies: Array<[string, string]>) => service.readQuestionForEdit(fileOf(name), id, [at(name, id), ...copies.map(copy => at(...copy))]);
+
+  it("still counts copies as one question, and each keeps its own redrawing when the words change", async () => {
+    await writeFigure("甲", "a"); await writeFigure("乙", "b", redrawn("1"));
+    const loaded = await open("甲", "a", ["乙", "b"]);
+    expect(loaded.syncPapers).toBe(2);
+    const result = await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withStem(loaded.node, "改好的题干") }, [at("甲", "a"), at("乙", "b")]);
+    expect(result).toMatchObject({ different: [], failed: [], error: null });
+    expect(part(await saved("乙", "b"), "questionStem")).toBe("改好的题干");
+    expect(await redrawOf("乙", "b")).toEqual(redrawn("1"));
+    expect(await redrawOf("甲", "a")).toBeUndefined();
+    expect((await readChalkLeeArchive(await readFile(fileOf("乙")))).assets.original).toEqual(picture.data);
+  });
+
+  it("gives copies a redrawing that changed, and takes it away again on undo", async () => {
+    await writeFigure("甲", "a"); await writeFigure("乙", "b");
+    const loaded = await open("甲", "a", ["乙", "b"]);
+    const result = await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withRedraw(loaded.node, redrawn("2")) }, [at("甲", "a"), at("乙", "b")]);
+    expect([await redrawOf("甲", "a"), await redrawOf("乙", "b")]).toEqual([redrawn("2"), redrawn("2")]);
+    for (const change of result.changes) expect((await service.restoreQuestionContent(change)).kept).toBe(false);
+    expect([await redrawOf("甲", "a"), await redrawOf("乙", "b")]).toEqual([undefined, undefined]);
+  });
+
+  it("does not overwrite a picture redrawn meanwhile, when saving or undoing", async () => {
+    await writeFigure("甲", "a");
+    const loaded = await open("甲", "a");
+    await writeFigure("甲", "a", redrawn("3"));
+    await expect(service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withStem(loaded.node, "改好的题干") }, [])).rejects.toThrow("已在别处修改");
+    expect(await redrawOf("甲", "a")).toEqual(redrawn("3"));
+
+    const again = await open("甲", "a");
+    const { changes } = await service.saveQuestionContent({ ...at("甲", "a"), before: again.node, after: withStem(again.node, "改好的题干") }, []);
+    const current = await open("甲", "a");
+    await service.saveQuestionContent({ ...at("甲", "a"), before: current.node, after: withRedraw(current.node, redrawn("4")) }, []);
+    expect((await service.restoreQuestionContent(changes[0])).kept).toBe(true);
+    expect(await redrawOf("甲", "a")).toEqual(redrawn("4"));
+  });
+});

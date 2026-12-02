@@ -15,6 +15,7 @@
 @import "./app/boxes.css";
 @import "./app/running.css";
 @import "./app/images.css";
+@import "./app/figure-redraw.css";
 @import "./app/math.css";
 @import "./app/tables.css";
 @import "./app/editor-status.css";

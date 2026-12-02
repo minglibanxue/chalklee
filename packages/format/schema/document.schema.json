@@ -174,9 +174,22 @@
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
-            "imagePairId": { "$ref": "#/$defs/id" }
+            "imagePairId": { "$ref": "#/$defs/id" },
+            "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
         }
+      }
+    },
+    "imageRedraw": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tikz", "svg"],
+      "properties": {
+        "tikz": { "type": "string", "minLength": 1 },
+        "svg": { "type": "string", "minLength": 1 },
+        "fontSizePt": { "type": "number", "minimum": 5, "maximum": 30 },
+        "lineScale": { "type": "number", "minimum": 0.05, "maximum": 50 },
+        "spacingScale": { "type": "number", "minimum": 0.05, "maximum": 50 }
       }
     },
     "imageInline": {
@@ -201,7 +214,8 @@
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
-            "imagePairId": { "$ref": "#/$defs/id" }
+            "imagePairId": { "$ref": "#/$defs/id" },
+            "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
         }
       }

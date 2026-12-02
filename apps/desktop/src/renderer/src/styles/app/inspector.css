@@ -203,6 +203,7 @@
   #chalklee-print-root .chalklee-question-grip,
   #chalklee-print-root .chalklee-question-settings,
   #chalklee-print-root .chalklee-image-tools,
+  #chalklee-print-root .chalklee-image-working,
   #chalklee-print-root .chalklee-image-resize-controls,
   #chalklee-print-root .chalklee-math-edit-trigger,
   #chalklee-print-root .chalklee-math-editor,
@@ -387,7 +388,7 @@
 
   .chalklee-print-sheet :is(
     [data-chalklee-page-break], .chalklee-paper-add, .chalklee-cover-field[data-empty="true"],
-    .chalklee-toc-empty, .chalklee-image-tools, .chalklee-image-resize-controls,
+    .chalklee-toc-empty, .chalklee-image-tools, .chalklee-image-working, .chalklee-image-resize-controls,
     .chalklee-question-actions, .chalklee-question-object-actions, .chalklee-question-outside-gap-target,
     .chalklee-question-grip, .chalklee-question-settings, .chalklee-table-tools-anchor,
     .chalklee-table-tools, .chalklee-table-select-all, .chalklee-table-column-selector-layer,

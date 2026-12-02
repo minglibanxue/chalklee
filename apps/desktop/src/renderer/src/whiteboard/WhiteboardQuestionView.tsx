@@ -33,7 +33,8 @@ export interface WhiteboardQuestionViewProps {
   canvasInteractive: boolean;
   paperElementRef?: (element: HTMLElement | null) => void;
   onChangeLayout(next: WhiteboardQuestionLayout): void;
-  onExtractImage(info: { assetId: string; sha256?: string; width: number; height: number }): void;
+  /** `redrawn` is the picture itself when it is not the one in the document's assets. */
+  onExtractImage(info: { assetId: string; sha256?: string; width: number; height: number; redrawn?: HTMLImageElement }): void;
 }
 
 function findQuestionContentNode(document: ChalkLeeDocument, questionId: string): JSONContent | null {
@@ -109,7 +110,7 @@ export function WhiteboardQuestionView({
   onExtractImage
 }: WhiteboardQuestionViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [hoveredImage, setHoveredImage] = useState<{ assetId: string; top: number; left: number; width: number; height: number } | null>(null);
+  const [hoveredImage, setHoveredImage] = useState<{ assetId: string; top: number; left: number; width: number; height: number; redrawn?: HTMLImageElement } | null>(null);
 
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
@@ -200,7 +201,8 @@ export function WhiteboardQuestionView({
       left: (targetRect.right - hostRect.left) / scale - 84,
       top: (targetRect.top - hostRect.top) / scale + 6,
       width: imgEl?.naturalWidth || Math.round(targetRect.width / scale) || 280,
-      height: imgEl?.naturalHeight || Math.round(targetRect.height / scale) || 200
+      height: imgEl?.naturalHeight || Math.round(targetRect.height / scale) || 200,
+      ...(imgEl && target.dataset.imageRedrawn !== undefined ? { redrawn: imgEl } : {})
     });
   };
 
@@ -262,7 +264,8 @@ export function WhiteboardQuestionView({
               assetId: hoveredImage.assetId,
               sha256: asset.sha256,
               width: Math.max(80, Math.round(hoveredImage.width * ratio)),
-              height: Math.max(60, Math.round(hoveredImage.height * ratio))
+              height: Math.max(60, Math.round(hoveredImage.height * ratio)),
+              redrawn: hoveredImage.redrawn
             });
           }}
         >

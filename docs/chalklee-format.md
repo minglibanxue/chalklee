@@ -85,6 +85,9 @@ questionGroup                   题组
 | `spaceBeforePt`、`spaceAfterPt` | 前后间距，单位为磅 |
 | `layout` | 块级图片的排列方式：`block`、`wrap-left` 或 `wrap-right`，省略时为 `block` |
 | `imagePairId` | 成对显示的共用标识，两张图片仍各自属于自己的题目 |
+| `redraw` | 重画的图，见下文 |
+
+模糊的题图可以重画。`assetId` 始终引用原图，`redraw` 保存重画结果：`tikz` 是画图用的 TikZ 代码，`svg` 是画好的图，`fontSizePt` 是画图时的正文字号（5–30，默认 10.5），`lineScale` 是画图时线宽相对 `tikz` 的倍数，`spacingScale` 是虚线段长和填充花纹间距的倍数（都是 0.05–50，默认 1），以后修改时沿用。有 `redraw` 时，显示、打印、PDF 和 Word 都用 `svg`；去掉 `redraw` 就恢复原图。`svg` 的规则与图形的 SVG 相同，根元素必须有 `viewBox`、`width` 和 `height`，宽高等于原图的像素尺寸，图在其中居中，所以重画后的图与原图占同样的位置；两项合计最多 200K 字符。引擎升级后，已保存的 `svg` 不变。
 
 成对显示不会在内容树中添加重复资源、渲染坐标或临时排版节点。图片始终按 ID 引用打包的资源。
 

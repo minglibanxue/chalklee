@@ -1,6 +1,6 @@
 import { keptPageHeading } from "../../../shared/conversion/tasks";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
-import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
+import { CHALKLEE_CLARIFY_IMAGE_EVENT, CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -59,6 +59,12 @@ import { resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "
 import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/editorSessions";
 import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useChalkLeeBasketDrop } from "./basketDrop";
+import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
+import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figurePictures, FigureRedraws, findFigure } from "./figureRedraws";
+import { FigureClarifyPanel, type FigureClarified } from "./FigureClarifyPanel";
+import { isClarified } from "./imageClarify";
+import { FigureBatch } from "./FigureBatch";
+import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
@@ -97,7 +103,7 @@ import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
 import { setSelectedBlockStyle, isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
-import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile, cropChalkLeeImageBytes } from "./imageFiles";
+import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile, cropChalkLeeImageBytes, clarifyChalkLeeImageBytes } from "./imageFiles";
 
 interface ChalkLeeEditorProps {
   filePath: string;
@@ -967,6 +973,27 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     });
   } : null, [askAssistant, editor, filePath]);
 
+  // Redrawing calls the model from the desktop window; a document open in the browser has no such way.
+  const [figureRedraws, setFigureRedraws] = useState<FigureRedraws | null>(null);
+  // A document that is renamed while it is open goes on under its new path.
+  const redrawFilePathRef = useRef(filePath);
+  redrawFilePathRef.current = filePath;
+  useEffect(() => {
+    // A paper set out for printing or export has no bridge to the app, and nothing to redraw with.
+    const bridge: Partial<typeof window.chalkLee> = window.chalkLee ?? {};
+    const { redrawFigure, cancelFigureRedraw, readFigureSteps, figuresWithSteps, addFigureStep } = bridge;
+    if (!editor || !redrawFigure || !cancelFigureRedraw || !readFigureSteps || !figuresWithSteps || !addFigureStep) return;
+    const redraws = new FigureRedraws(editor, {
+      redraw: redrawFigure, cancel: cancelFigureRedraw,
+      readSteps: imageId => readFigureSteps(redrawFilePathRef.current, archiveRef.current.document.id, imageId),
+      recorded: () => figuresWithSteps(archiveRef.current.document.id),
+      addStep: (imageId, step) => addFigureStep(redrawFilePathRef.current, archiveRef.current.document.id, imageId, step)
+    }, figurePictures, imageDisplayUrls.getAsset, setEditorNotice);
+    setFigureRedraws(redraws);
+    void redraws.restore();
+    return () => { redraws.dispose(); setFigureRedraws(null); };
+  }, [editor, imageDisplayUrls]);
+
   useEffect(() => {
     if (!editor || !assistantBinding) return;
     const ask = (event: Event) => {
@@ -1389,7 +1416,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (position === null || !node) return;
     const assetId = addImageAsset(image);
     editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, {
-      ...node.attrs, assetId, src: null, heightPt: null, ...(image.widthPt !== undefined ? { widthPt: image.widthPt } : {})
+      ...node.attrs, assetId, src: null, redraw: null, heightPt: null, ...(image.widthPt !== undefined ? { widthPt: image.widthPt } : {})
     }));
     setEditorNotice(notice);
   }, [addImageAsset, editor]);
@@ -1415,6 +1442,86 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setEditorNotice(`图片裁剪失败：${errorMessage(error)}`);
     }
   }, [editor, replaceImageData]);
+
+  const clarifying = useRef(false);
+  const [clarifyPanel, setClarifyPanel] = useState<FigureClarified | null>(null);
+  // A panel closing as another takes its place leaves the other open.
+  const closeClarifyPanel = useCallback((entry: FigureClarified) => setClarifyPanel(now => now === entry ? null : now), []);
+  /**
+   * Makes the figures' pictures clear, each in place of its own and all in one step to undo. Redrawn pictures, drawings
+   * (SVG) and pictures clarified before are left as they are.
+   */
+  const clarifyFigures = useCallback(async (nodeIds: readonly string[], progress?: (done: number, total: number) => void) => {
+    const outcome = { clarified: [] as FigureClarified[], already: 0, skipped: 0 };
+    if (!editor) return outcome;
+    const nodes = new Map<string, ProseMirrorNode>();
+    editor.state.doc.descendants(node => {
+      const id = String(node.attrs.id ?? "");
+      if ((node.type.name === "image" || node.type.name === "imageInline") && nodeIds.includes(id) && !nodes.has(id)) nodes.set(id, node);
+    });
+    const made: Array<{ nodeId: string; assetId: string; image: ChalkLeeImageData }> = [];
+    for (const [index, nodeId] of nodeIds.entries()) {
+      const node = nodes.get(nodeId), assetId = node ? String(node.attrs.assetId ?? "") : "";
+      const bytes = archiveRef.current.assets[assetId], descriptor = archiveRef.current.manifest.assets.find(asset => asset.id === assetId);
+      if (!node || node.attrs.redraw || !bytes || !descriptor) outcome.skipped++;
+      else if (descriptor.mediaType === "image/svg+xml" || isClarified(bytes)) outcome.already++;
+      else {
+        try {
+          const clarified = await clarifyChalkLeeImageBytes(bytes, descriptor.mediaType, node.attrs.widthPt == null ? undefined : Number(node.attrs.widthPt));
+          if (clarified) made.push({ nodeId, assetId, image: { fileName: String(node.attrs.alt ?? "变清晰的图片"), ...clarified } });
+          else outcome.already++;
+        } catch {
+          outcome.skipped++;
+        }
+      }
+      progress?.(index + 1, nodeIds.length);
+    }
+    if (!made.length) return outcome;
+    const transaction = editor.state.tr;
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name !== "image" && node.type.name !== "imageInline") return;
+      const item = made.find(entry => entry.nodeId === node.attrs.id);
+      // Changed meanwhile, a picture stays as it is now.
+      if (!item || String(node.attrs.assetId ?? "") !== item.assetId || node.attrs.redraw) return;
+      const assetId = addImageAsset(item.image);
+      transaction.setNodeMarkup(position, undefined, { ...node.attrs, assetId, src: null, heightPt: null, widthPt: item.image.widthPt });
+      outcome.clarified.push({ imageId: item.nodeId, assetId, before: { assetId: item.assetId, widthPt: node.attrs.widthPt ?? null } });
+    });
+    if (transaction.docChanged) editor.view.dispatch(transaction);
+    for (const entry of outcome.clarified) if (entry.before) figureRedraws?.clarified(entry.imageId, entry.before.assetId, entry.assetId);
+    return outcome;
+  }, [addImageAsset, editor, figureRedraws]);
+
+  /** Makes one picture clear at once and opens it beside what it was, with drawing it anew offered there. */
+  const clarifyImage = useCallback(async (nodeId: string) => {
+    if (!editor || clarifying.current) return;
+    clarifying.current = true;
+    try {
+      const { clarified, already } = await clarifyFigures([nodeId]);
+      const now = findFigure(editor.state.doc, nodeId)?.node;
+      if (clarified[0]) { setClarifyPanel(clarified[0]); setEditorNotice("已变清晰，可撤销"); }
+      else if (already && now) setClarifyPanel({ imageId: nodeId, assetId: String(now.attrs.assetId ?? ""), before: null });
+      else setEditorNotice("变清晰失败，图片没有变");
+    } finally {
+      clarifying.current = false;
+    }
+  }, [clarifyFigures, editor]);
+
+  /** Offers to make clear a picture the model would not draw, beside it. */
+  const offerClarify = useCallback((imageId: string) => {
+    const node = editor ? findFigure(editor.state.doc, imageId)?.node : null;
+    if (node) setClarifyPanel({ imageId, assetId: String(node.attrs.assetId ?? ""), before: null, offered: true });
+  }, [editor]);
+
+  /** Puts back the picture a figure had before it was made clear, while that is still at hand. */
+  const restoreClarified = useCallback(() => {
+    const entry = clarifyPanel, found = editor && entry ? findFigure(editor.state.doc, entry.imageId) : null;
+    if (!editor || !entry?.before || !found || String(found.node.attrs.assetId ?? "") !== entry.assetId || !archiveRef.current.assets[entry.before.assetId]) return;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(found.position, undefined, { ...found.node.attrs, assetId: entry.before.assetId, widthPt: entry.before.widthPt, heightPt: null }));
+    setClarifyPanel(null);
+    setEditorNotice("已恢复原图");
+  }, [clarifyPanel, editor]);
+  useEffect(() => { figureRedraws?.setClarifier(clarifyFigures, offerClarify); }, [figureRedraws, clarifyFigures, offerClarify]);
 
   const insertImage = useCallback(async (lineTarget?: ChalkLeeLineInsertTarget) => {
     if (!editor || insertingImage) return;
@@ -1463,10 +1570,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const { nodeId, rect } = (event as CustomEvent<{ nodeId: string; rect: ChalkLeeCropRect }>).detail;
       void cropImage(nodeId, rect);
     };
+    const clarify = (event: Event) => { void clarifyImage((event as CustomEvent<{ nodeId: string }>).detail.nodeId); };
     dom.addEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
     dom.addEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
-    return () => { dom.removeEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace); dom.removeEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop); };
-  }, [cropImage, editor, replaceImageData]);
+    dom.addEventListener(CHALKLEE_CLARIFY_IMAGE_EVENT, clarify);
+    return () => {
+      dom.removeEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
+      dom.removeEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+      dom.removeEventListener(CHALKLEE_CLARIFY_IMAGE_EVENT, clarify);
+    };
+  }, [clarifyImage, cropImage, editor, replaceImageData]);
 
   const exportPdf = useCallback(async (options: DocumentOutputOptions) => {
     if (!editor || exportingPdf || exportingDocx || printing) return;
@@ -2184,6 +2297,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
+    ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
     waitForPrintLayout,
     imageCaptureTarget,
@@ -2320,7 +2434,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [applyCapturedImage, applyZoom, editor, fitPageToWidth, imageCaptureTarget, insertQuestions, present, sourcePlace, waitForPrintLayout]);
+  }), [applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageCaptureTarget, insertQuestions, present, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.
@@ -2916,6 +3030,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
+      {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
       {recognitionSuggestion ? (
         <div className="chalklee-recognition-prompt" role="status">
           <span className="chalklee-recognition-icon"><ListPlus size={15} /></span>
@@ -3010,7 +3125,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                   <ChalkLeeImageAssistantBindingContext.Provider value={imageAssistantBinding}>
                     <ChalkLeeBoxStylePreviewContext.Provider value={boxStylePreview}>
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
-                        <EditorContent className="chalklee-editor-surface" style={editorSurfaceStyle} editor={editor} />
+                        <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
+                          <EditorContent className="chalklee-editor-surface" style={editorSurfaceStyle} editor={editor} />
+                        </ChalkLeeFigureRedrawsContext.Provider>
+                        {editor && figureRedraws && active ? <FigureRedrawPanel editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
+                        {editor && clarifyPanel && active ? <FigureClarifyPanel key={`${clarifyPanel.assetId}${clarifyPanel.offered ? ":offered" : ""}`} editor={editor} clarified={clarifyPanel} redraws={figureRedraws} picture={imageDisplayUrls.getAsset} onClarify={() => void clarifyImage(clarifyPanel.imageId)} onRestore={restoreClarified} onClose={closeClarifyPanel} /> : null}
                       </ChalkLeeImageDisplayContext.Provider>
                     </ChalkLeeBoxStylePreviewContext.Provider>
                   </ChalkLeeImageAssistantBindingContext.Provider>

@@ -168,12 +168,12 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
 
   function image(node: Node, key: number, inlineImage = false) {
     const id = String(node.attrs?.assetId ?? "");
-    const asset = assets.get(id);
-    if (!asset) return <span key={key} className="question-bank-figure-missing">{pendingAssets?.includes(id) ? "正在读取图片…" : "图片缺失"}</span>;
-    const urlKey = `${asset.mediaType}/${asset.sha256}`;
-    let url = urls.get(urlKey);
+    const asset = assets.get(id), redraw = node.attrs?.redraw?.svg as string | undefined;
+    if (!asset && !redraw) return <span key={key} className="question-bank-figure-missing">{pendingAssets?.includes(id) ? "正在读取图片…" : "图片缺失"}</span>;
+    const urlKey = asset ? `${asset.mediaType}/${asset.sha256}` : "";
+    let url = redraw ? chalkLeeGraphicPicture(redraw) : urls.get(urlKey);
     if (!url) {
-      url = assetDataUrl(asset);
+      url = assetDataUrl(asset!);
       urls.set(urlKey, url);
     }
     const widthPt = Number(node.attrs?.widthPt);

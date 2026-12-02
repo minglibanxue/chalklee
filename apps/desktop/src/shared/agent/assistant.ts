@@ -1,3 +1,4 @@
+import type { FigureAgentRequest } from "../redraw/figureAgent";
 import type { PluginReview } from "../plugins/manifest";
 import { DOCUMENT_KINDS, type DocumentKind } from "../document/kinds";
 /** Built-in assistant: conversation view models shared by the main process and the panel. */
@@ -205,6 +206,7 @@ export type AssistantUiAction =
   | { action: "conversion-mark"; path: string; needed: boolean }
   | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; afterQuestionId?: string }
   | { action: "version"; operation: "list" | "copy" | "restore"; path: string; versionId?: string }
+  | { action: "figures"; path: string; request: FigureAgentRequest }
   | { action: "assistant-draft"; text: string }
   | { action: "plugin-review"; review: PluginReview };
 

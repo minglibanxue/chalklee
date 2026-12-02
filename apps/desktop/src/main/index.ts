@@ -28,7 +28,7 @@ import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiService
 import type { ImportCredentials } from "./conversion/model";
 import { importSingleDocument, readImportHistory } from "./conversion/documentImport";
 import { runImportAgent } from "./conversion/model";
-import type { PreparedImport } from "../shared/conversion/types";
+import type { ImportImage, PreparedImport } from "../shared/conversion/types";
 import type { ConversionBatchAction, StartConversionRequest } from "../shared/conversion/tasks";
 import { ConversionTaskQueue } from "./conversion/taskQueue";
 import { configureConversionStorage, removeUnusedConversionStorage } from "./conversion/cacheStorage";
@@ -62,6 +62,9 @@ import { WorkspaceArchiveValidationService } from "./workspace/archiveValidation
 import type { VerifyWorkspaceArchive } from "./workspace/archiveValidation";
 import { setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
+import { redrawFigure, reviewFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
+import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
+import type { FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService } from "./agent/workspace";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
@@ -1063,6 +1066,36 @@ function registerIpc(): void {
   handleDesktop("question-bank:overview", () => questionBank.overview());
   handleDesktop("question-bank:snapshot", (_event, filePath: string, questionId: string, includeSolutionAssets?: boolean) =>
     questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false));
+  const figureRedraws = new Map<string, AbortController>();
+  handleDesktop("figure:redraw", async (_event, value: unknown): Promise<FigureRedrawResult> => {
+    const request = validFigureRedrawRequest(value);
+    if (figureRedraws.has(request.id)) throw new Error("这张图正在重画。");
+    const controller = new AbortController();
+    figureRedraws.set(request.id, controller);
+    try {
+      // Reading a figure takes thought; three minutes is several times what it usually needs.
+      const credentials = { ...await getAiCredentials("conversion"), reasoningEffort: "high" as const, maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
+      const ask = (system: string, prompt: string, images: Array<{ id: string; dataUrl: string }>, signal: AbortSignal) =>
+        runImportAgent(credentials, prompt, images as ImportImage[], signal, system, undefined, "redraw", "text");
+      return await (request.review ? reviewFigure : request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return { status: "cancelled" };
+      throw error;
+    } finally { figureRedraws.delete(request.id); }
+  });
+  handleDesktop("figure:cancel-redraw", (_event, id: unknown) => { figureRedraws.get(String(id))?.abort(); });
+  handleDesktop("figure:steps", (_event, filePath: string, documentId: unknown, imageId: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return readFigureSteps(workspaceRoot, assertWorkspaceChalkLeePath(workspaceRoot, filePath), String(documentId), String(imageId));
+  });
+  handleDesktop("figure:recorded", (_event, documentId: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return figuresWithSteps(workspaceRoot, String(documentId));
+  });
+  handleDesktop("figure:add-step", (_event, filePath: string, documentId: unknown, imageId: unknown, step: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return addFigureStep(workspaceRoot, assertWorkspaceChalkLeePath(workspaceRoot, filePath), String(documentId), String(imageId), step);
+  });
   handleDesktop("question-bank:thumbnail", (_event, filePath: string, questionId: string) => questionBank.thumbnail(String(filePath), String(questionId)));
   handleDesktop("question-bank:entry", (_event, filePath: string, questionId: string) => questionBank.entry(String(filePath), String(questionId)));
   handleDesktop("question-basket:read", () => questionBank.readBasket());

@@ -23,7 +23,7 @@
     "package:dir": "npm run build && npm run package:dir -w @chalklee/desktop",
     "package:mac": "npm run build && npm run package:mac -w @chalklee/desktop",
     "package:win": "npm run build && npm run package:win -w @chalklee/desktop",
-    "typecheck": "npm run typecheck -w @chalklee/format -w @chalklee/word -w @chalklee/desktop",
+    "typecheck": "npm run typecheck -w @chalklee/format -w @chalklee/word -w @chalklee/tikz -w @chalklee/desktop",
     "test:desktop": "npm run test -w @chalklee/desktop",
     "mcp:config": "node apps/desktop/scripts/chalklee-mcp-config.mjs",
     "plugin": "tsx apps/desktop/scripts/plugin.ts",

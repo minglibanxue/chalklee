@@ -142,6 +142,22 @@ export type ChalkLeeImageAttrs = {
   layout?: "block" | "wrap-left" | "wrap-right";
   /** Presentation only: images remain children of their own questions. */
   imagePairId?: ChalkLeeId;
+  /** Shown, printed and exported instead of the original, which `assetId` keeps. */
+  redraw?: ChalkLeeImageRedraw;
+};
+
+/** A clear drawing of a blurry picture, with the source it was drawn from so it can still be changed. */
+export type ChalkLeeImageRedraw = {
+  /** The TikZ picture `svg` was drawn from. */
+  tikz: string;
+  /** One complete SVG the size of the original picture, kept as drawn even when the engine changes. */
+  svg: string;
+  /** Text size `svg` was drawn with, so a change to one part leaves the other labels as they are; default 10.5. */
+  fontSizePt?: number;
+  /** How many times as wide as in `tikz` its lines are, kept for the same reason; default 1. */
+  lineScale?: number;
+  /** The same for how long its dashes are and how far apart the lines and dots of its patterns; default 1. */
+  spacingScale?: number;
 };
 
 /**

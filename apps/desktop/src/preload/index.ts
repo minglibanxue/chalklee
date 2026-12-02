@@ -167,6 +167,11 @@ const api: ChalkLeeDesktopApi = {
   copyWhiteboardPng: (png) => ipcRenderer.invoke("whiteboard:copy-png", png),
   captureWindowRect: (rect) => ipcRenderer.invoke("window:capture-rect", rect),
   copyImagePng: (png) => ipcRenderer.invoke("clipboard:write-png", png),
+  redrawFigure: (request) => ipcRenderer.invoke("figure:redraw", request),
+  cancelFigureRedraw: (id) => ipcRenderer.invoke("figure:cancel-redraw", id),
+  readFigureSteps: (filePath, documentId, imageId) => ipcRenderer.invoke("figure:steps", filePath, documentId, imageId),
+  figuresWithSteps: documentId => ipcRenderer.invoke("figure:recorded", documentId),
+  addFigureStep: (filePath, documentId, imageId, step) => ipcRenderer.invoke("figure:add-step", filePath, documentId, imageId, step),
   onWorkspaceChange: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, change: WorkspaceChange) => listener(change);
     ipcRenderer.on("workspace:changed", handler);

@@ -2340,6 +2340,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (additions.length) persistQuestionBasket(next);
       return { added: additions.length, ...(skipped.length ? { skipped, note: "这些题目尚未保存到文件或已不存在" } : {}), count: next.length };
     }
+    if (action.action === "figures") {
+      const file = await revealAssistantFile(action.path);
+      if (file.extension !== "chalklee") throw new Error("只能重画 ChalkLee 文档里的题图。");
+      await waitUntil(() => activeTabIdRef.current === file.fileId && viewerOwnerIdRef.current === file.fileId && Boolean(viewerControllerRef.current?.figures),
+        20_000, "文档未能及时打开，请稍后重试。");
+      return viewerControllerRef.current!.figures!(action.request);
+    }
     // insert-bank-questions: the target opens so the insertion is visible and undoable.
     const file = await revealAssistantFile(action.path);
     if (file.extension !== "chalklee") throw new Error("只能插入到 ChalkLee 文档。");

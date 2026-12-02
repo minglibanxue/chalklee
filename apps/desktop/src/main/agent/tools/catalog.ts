@@ -2,6 +2,7 @@ import { Value } from "typebox/value";
 import { APP_TOOLS } from "./appTools";
 import { CONVERSION_SESSION_TOOLS } from "./conversionSessionTools";
 import { DOCUMENT_TOOLS } from "./documentTools";
+import { FIGURE_TOOLS } from "./figureTools";
 import { FILL_ANSWER_TOOLS } from "./fillAnswers";
 import { PLUGIN_TOOLS } from "./pluginTools";
 import { REQUIREMENT_TOOLS } from "./conversionRequirements";
@@ -11,7 +12,7 @@ import type { ChalkLeeTool, ToolSurface } from "./toolKit";
 
 /** Every ChalkLee agent tool, defined once. The built-in assistant (Pi) and the MCP server
  * both derive their tools from this list, filtered by each tool's `surfaces`. */
-export const CHALKLEE_TOOLS: readonly ChalkLeeTool[] = [...DOCUMENT_TOOLS, ...APP_TOOLS, ...FILL_ANSWER_TOOLS, ...SIMILAR_QUESTION_TOOLS, ...CONVERSION_SESSION_TOOLS, ...WEB_SEARCH_TOOLS, ...PLUGIN_TOOLS, ...REQUIREMENT_TOOLS];
+export const CHALKLEE_TOOLS: readonly ChalkLeeTool[] = [...DOCUMENT_TOOLS, ...APP_TOOLS, ...FIGURE_TOOLS, ...FILL_ANSWER_TOOLS, ...SIMILAR_QUESTION_TOOLS, ...CONVERSION_SESSION_TOOLS, ...WEB_SEARCH_TOOLS, ...PLUGIN_TOOLS, ...REQUIREMENT_TOOLS];
 
 const names = new Set<string>();
 for (const tool of CHALKLEE_TOOLS) {

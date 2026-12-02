@@ -10,6 +10,8 @@ export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
 export const CHALKLEE_REPLACE_IMAGE_EVENT = "chalklee:replace-image";
 /** Asks the paper to crop the figure in `detail.nodeId` to `detail.rect` (fractions of the picture). */
 export const CHALKLEE_CROP_IMAGE_EVENT = "chalklee:crop-image";
+/** Asks the paper to make the picture of the figure in `detail.nodeId` clear, without changing what it shows. */
+export const CHALKLEE_CLARIFY_IMAGE_EVENT = "chalklee:clarify-image";
 
 type ImageSlotBinding = { id: string; receive(slot: HTMLElement | null): void };
 const imageSlotTrackers = new WeakMap<HTMLElement, ReturnType<typeof trackImageSlots>>();

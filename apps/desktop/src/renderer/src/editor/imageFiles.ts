@@ -1,4 +1,5 @@
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
+import { clarifyPixels, clarifyScale, isClarified, markClarified } from "./imageClarify";
 
 export interface ChalkLeeImageData { fileName: string; mediaType: string; data: Uint8Array; widthPt?: number }
 
@@ -42,6 +43,39 @@ export async function cropChalkLeeImageBytes(bytes: Uint8Array, mediaType: strin
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, 0.92));
     if (!blob) throw new Error("无法生成裁剪后的图片");
     return { mediaType: type, data: new Uint8Array(await blob.arrayBuffer()) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * The picture made clear for print, as a PNG large enough for the width it is shown at, and that width, which it keeps
+ * though it has more pixels: `widthPt`, or as wide as its pixels show without one. Nothing when it was clarified before
+ * or is a drawing (SVG).
+ */
+export async function clarifyChalkLeeImageBytes(bytes: Uint8Array, mediaType: string, widthPt?: number): Promise<{ mediaType: string; data: Uint8Array; widthPt: number } | null> {
+  if (mediaType === "image/svg+xml" || isClarified(bytes)) return null;
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mediaType }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const shownPt = widthPt ?? Math.round(Math.min(image.naturalWidth * 0.75, 430) * 10) / 10;
+    const scale = clarifyScale(image.naturalWidth, image.naturalHeight, shownPt);
+    const width = Math.max(1, Math.round(image.naturalWidth * scale)), height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("无法处理图片");
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, width, height);
+    const pixels = context.getImageData(0, 0, width, height);
+    clarifyPixels({ data: pixels.data, width, height }, scale);
+    context.putImageData(pixels, 0, 0);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("无法生成清晰化后的图片");
+    return { mediaType: "image/png", data: markClarified(new Uint8Array(await blob.arrayBuffer())), widthPt: shownPt };
   } finally {
     URL.revokeObjectURL(url);
   }

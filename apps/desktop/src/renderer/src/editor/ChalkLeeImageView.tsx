@@ -1,18 +1,24 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, ImageIcon, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, ImageIcon, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
+import { CHALKLEE_CLARIFY_IMAGE_EVENT, CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeImageLayoutTransaction, chalkLeeNudgeImageTransaction, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageLayout } from "./imageLayout";
 import { showChalkLeeImageGestureCursor, useChalkLeeImageDrag } from "./imageDrag";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeeImageWidthPreset } from "./editing";
 import { chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
 import { chalkLeeImageSizeTransaction, constrainChalkLeeImageSize, resizeChalkLeeImage, type ChalkLeeImageResizeGeometry, type ChalkLeeImageResizeHandle, type ChalkLeeImageSize } from "./imageResize";
+import { figureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
+import { ChalkLeeFigureRedrawsContext } from "./figureRedraws";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext } from "./imageDisplayUrls";
+
+const noSubscription = () => () => {};
+const NO_STEPS: readonly FigureStep[] = [];
 
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
 
@@ -64,17 +70,26 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const picturesEditable = useContext(ChalkLeeImagePictureEditingContext);
   const source: string | null = node.attrs.src;
   const assetId: string | null = node.attrs.assetId;
+  const redraw: ChalkLeeImageRedraw | null = node.attrs.redraw;
+  const redrawn = useMemo(() => redraw ? chalkLeeGraphicPicture(redraw.svg) : null, [redraw?.svg]);
   const attachImage = useCallback((image: HTMLImageElement | null) => {
     imageRef.current = image;
     if (!image) return;
-    const url = source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined;
+    const url = redrawn ?? (source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined);
     if (url) image.src = url;
     else image.removeAttribute("src");
-  }, [source, assetId, displayUrls]);
+  }, [redrawn, source, assetId, displayUrls]);
   const toolsRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const width = chalkLeeImageWidthPreset(node.attrs.widthPt);
   const alignment = inline ? "left" : layout === "wrap-left" ? "left" : layout === "wrap-right" ? "right" : node.attrs.textAlign === "right" ? "right" : node.attrs.textAlign === "left" ? "left" : "center";
+  const redraws = useContext(ChalkLeeFigureRedrawsContext), imageId = String(node.attrs.id);
+  const working = useSyncExternalStore(redraws?.subscribe ?? noSubscription, () => redraws?.state(imageId).running ?? null);
+  const steps = useSyncExternalStore(redraws?.subscribe ?? noSubscription, () => redraws?.state(imageId).steps ?? NO_STEPS);
+  const waiting = useSyncExternalStore(redraws?.subscribe ?? noSubscription, () => redraws?.state(imageId).waiting ?? false);
+  const declined = useSyncExternalStore(redraws?.subscribe ?? noSubscription, () => redraws?.state(imageId).declined ?? null) === assetId;
+  const drawnStatus = useMemo(() => figureStatus(steps.filter(step => step.assetId === assetId), redraw, working !== null), [steps, assetId, redraw, working]);
+  useEffect(() => { if (editable && assetId) void redraws?.load(imageId); }, [editable, assetId, redraws, imageId]);
   const askImageAssistant = useChalkLeeImageAssistant();
   const recognizable = Boolean(askImageAssistant && editable && !inline && chalkLeeRecognizableImage(editor.state.doc, String(node.attrs.id)));
   const [crop, setCrop] = useState<ChalkLeeCropRect | null>(null);
@@ -218,7 +233,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   useEffect(() => { if (!selected) setDetailsOpen(false); }, [selected]);
   useEffect(() => {
     setLoaded(Boolean(imageRef.current?.complete && imageRef.current.naturalWidth));
-  }, [source, assetId]);
+  }, [redrawn, source, assetId]);
 
   useLayoutEffect(() => {
     editor.view.dom.dispatchEvent(new Event("chalklee:image-layout-ready"));
@@ -273,6 +288,13 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           onLoad={() => setLoaded(true)} onError={() => setLoaded(false)}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
+        {working ? <span className="chalklee-image-working" contentEditable={false} role="status">
+          <LoaderCircle size={13} className="figure-redraw-spinner" />{working === "redraw" ? "正在重画" : working === "check" ? "正在对照原图检查" : "正在修改"}
+          <button type="button" onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); redraws?.stop(imageId); }}>停止</button>
+        </span> : waiting ? <span className="chalklee-image-working" contentEditable={false} role="status">等待重画</span>
+          : drawnStatus === "review" && picturesEditable ? <span className="chalklee-image-working" contentEditable={false}>
+            <button type="button" title="对照原图，决定是否采用" onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); redraws?.open(imageId); }}>核对重画图</button>
+          </span> : null}
         {editable && loaded && crop ? <ChalkLeeImageCropFrame image={imageRef.current} rect={crop} onChange={setCrop} /> : null}
         {editable && loaded && !crop ? <span className="chalklee-image-resize-controls" contentEditable={false}>
           {(Object.keys(handles) as ChalkLeeImageResizeHandle[]).map(handle => <button key={handle} type="button"
@@ -320,8 +342,17 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
         </>}
-        {loaded && picturesEditable ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={12} />裁剪</button> : null}
+        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={12} />裁剪</button> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
+        {loaded && assetId && picturesEditable ? redraws && redraw
+          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={12} />对照修改</button>
+          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={12} />核对重画图</button>
+          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={12} />换回重画图</button>
+          : redraws && !redraw ? <>
+            {declined && !redraws.isClear(assetId) ? <button type="button" disabled={working !== null || waiting} title="不用 AI，内容不变，可撤销" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_CLARIFY_IMAGE_EVENT, { detail: { nodeId: imageId } }))}>只变清晰</button> : null}
+            <button type="button" disabled={working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => void redraws.redraw(imageId)}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button>
+          </> : null : null}
+        {loaded && redraws && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
         {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
         <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}>说明</button>
         <button type="button" className="danger" title="删除图片" aria-label="删除图片" onClick={deleteNode}><Trash2 size={12} /></button>
@@ -341,10 +372,10 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />
-    {createPortal(<figure className={className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId}
+    {createPortal(<figure className={className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined}
       data-image-layout="block" contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
-    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-layout={layout} contentEditable={false}
+    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }

@@ -45,7 +45,11 @@ const hasContent = (node: QuestionContentNode | undefined): boolean => !node ? f
   : node.type === "text" ? Boolean(node.text?.trim())
   : VISIBLE_ATOMS.has(String(node.type)) || (node.content ?? []).some(hasContent);
 
-function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes): unknown {
+/**
+ * `redraws` also compares redrawn pictures, for telling whether one question was changed. Without it two documents'
+ * copies count as the same question even when only one of them has its picture redrawn.
+ */
+function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes, redraws: boolean): unknown {
   const attrs: Array<[string, unknown]> = [];
   for (const name of CONTENT_ATTRS) {
     const value = node.attrs?.[name];
@@ -54,6 +58,7 @@ function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes): u
   }
   const assetId = node.attrs?.assetId;
   if (assetId) attrs.push(["asset", hashes.get(String(assetId)) ?? `id:${assetId}`]);
+  if (redraws && node.attrs?.redraw) attrs.push(["redraw", node.attrs.redraw.svg]);
   const marks = (node.marks ?? []).map(mark => mark.type ?? "").filter(type => CONTENT_MARKS.has(type)).sort();
   // Empty answer lines are page layout; only words written on them are content.
   const children = (node.type === "answerLines" ? (node.content ?? []).filter(hasContent) : node.content ?? []);
@@ -64,25 +69,23 @@ function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes): u
       const childMarks = (child.marks ?? []).map(mark => mark.type ?? "").filter(type => CONTENT_MARKS.has(type)).sort().join(" ");
       if (run?.marks === childMarks) run.text += child.text ?? "";
       else { run = { text: child.text ?? "", marks: childMarks }; shaped.push(run); }
-    } else { run = null; shaped.push(contentShape(child, hashes)); }
+    } else { run = null; shaped.push(contentShape(child, hashes, redraws)); }
   }
   return [node.type ?? "", node.text ?? "", attrs, marks, shaped];
 }
 
-const regionKey = (node: QuestionContentNode | undefined, hashes: QuestionAssetHashes) => hasContent(node) ? JSON.stringify(contentShape(node!, hashes)) : "";
+const regionKey = (node: QuestionContentNode | undefined, hashes: QuestionAssetHashes, redraws = false) => hasContent(node) ? JSON.stringify(contentShape(node!, hashes, redraws)) : "";
+const regionKeys = (node: QuestionContentNode, hashes: QuestionAssetHashes, types: string[], redraws: boolean): unknown =>
+  [types.map(type => regionKey(regionOf(node, type), hashes, redraws)), subQuestions(node).map(sub => regionKeys(sub, hashes, types, redraws))];
 
-/** What students read: stem or material, options and subquestions, without answers and analysis. */
+/** What students read: stem or material, options and subquestions, without answers and analysis. The same for a copy with a redrawn picture. */
 export function questionFaceKey(node: QuestionContentNode, hashes: QuestionAssetHashes): string {
-  return JSON.stringify([FACE_REGIONS.map(type => regionKey(regionOf(node, type), hashes)), subQuestions(node).map(sub => questionFaceKey(sub, hashes))]);
+  return JSON.stringify(regionKeys(node, hashes, FACE_REGIONS, false));
 }
 
-/** The whole question's content; alignment, fonts, spacing, ids and its number are not part of it. */
+/** The whole question's content, redrawn pictures included; alignment, fonts, spacing, ids and its number are not part of it. */
 export function questionContentKey(node: QuestionContentNode, hashes: QuestionAssetHashes): string {
-  return JSON.stringify([questionFaceKey(node, hashes), solutionKeys(node, hashes)]);
-}
-
-function solutionKeys(node: QuestionContentNode, hashes: QuestionAssetHashes): unknown {
-  return [SOLUTION_REGIONS.map(type => regionKey(regionOf(node, type), hashes)), subQuestions(node).map(sub => solutionKeys(sub, hashes))];
+  return JSON.stringify([FACE_REGIONS, SOLUTION_REGIONS].map(types => regionKeys(node, hashes, types, true)));
 }
 
 /** The edited question for its own document: its number, score, difficulty and tags stay as the document holds them. */
@@ -117,6 +120,9 @@ export function questionCopyWithEdit(
 ): { node: QuestionContentNode; partial: boolean } | null {
   if (questionFaceKey(before, sourceHashes) !== questionFaceKey(copy, copyHashes)) return null;
   const assetsByHash = new Map([...copyHashes].map(([id, hash]) => [hash, id]));
+  const originals = new Map<string, QuestionContentNode>();
+  const remember = (node: QuestionContentNode) => { if (node.attrs?.id) originals.set(String(node.attrs.id), node); node.content?.forEach(remember); };
+  remember(before);
   let partial = false, missingPicture = false;
 
   const pairIds = (left: QuestionContentNode | undefined, right: QuestionContentNode | undefined, pairs = new Map<string, QuestionContentNode>()) => {
@@ -139,6 +145,12 @@ export function questionCopyWithEdit(
           else delete attrs[name];
         }
         if (node.attrs.assetId) attrs.assetId = node.attrs.assetId;
+        // A copy keeps its own redrawing, or none, unless this edit changed the redrawing or the picture itself.
+        const original = originals.get(String(node.attrs.id))?.attrs;
+        if (original?.assetId !== node.attrs.assetId || original?.redraw?.svg !== node.attrs.redraw?.svg) {
+          if (node.attrs.redraw) attrs.redraw = node.attrs.redraw;
+          else delete attrs.redraw;
+        }
         next.attrs = attrs;
       } else next.attrs = { ...node.attrs, ...(node.attrs.id ? { id: createId() } : {}) };
       if (next.attrs.assetId) {
@@ -164,7 +176,7 @@ export function questionCopyWithEdit(
           return index === undefined ? carry(sub, new Map()) : merge(was.content![index], sub, own.content![index]);
         }) }];
       }
-      if (regionKey(was, sourceHashes) === regionKey(now, sourceHashes)) return keep;
+      if (regionKey(was, sourceHashes, true) === regionKey(now, sourceHashes, true)) return keep;
       if (SOLUTION_REGIONS.includes(type) && regionKey(was, sourceHashes) !== regionKey(own, copyHashes)) { partial = true; return keep; }
       return now ? [carry(now, pairIds(was, own))] : [];
     })

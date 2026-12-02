@@ -246,13 +246,13 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     {expandedOpen && draft ? (
                       <DraftPreview draft={draft} questionId={item.questionId} relativePath={item.relativePath} hasSolutions={hasSolutionText(entry)} />
                     ) : expandedOpen && entry && location ? (
-                      <QuestionPreview path={location.path} questionId={location.questionId} contentHash={location.contentHash} fallback={entry.stem} highlight={NO_HIGHLIGHT} hasSolutions={hasSolutionText(entry)} />
+                      <QuestionPreview path={location.path} questionId={location.questionId} contentHash={`${location.contentHash} ${entry.renderHash}`} fallback={entry.stem} highlight={NO_HIGHLIGHT} hasSolutions={hasSolutionText(entry)} />
                     ) : (
                       <div className="question-basket-stem-row">
                         <div className="question-basket-stem">
                           {entry ? <QuestionBankText text={entry.stem} highlight={NO_HIGHLIGHT} /> : item.status === "pending" ? "正在读取…" : "原题已删除"}
                         </div>
-                        {!draft && entry && location && entry.imageCount > 0 ? <BasketThumb path={location.path} questionId={location.questionId} contentHash={location.contentHash} /> : null}
+                        {!draft && entry && location && entry.imageCount > 0 ? <BasketThumb path={location.path} questionId={location.questionId} contentHash={`${location.contentHash} ${entry.renderHash}`} /> : null}
                         {draft && draftSvg ? <img className="question-basket-thumb" src={chalkLeeGraphicPicture(draftSvg)} alt="" /> : null}
                       </div>
                     )}

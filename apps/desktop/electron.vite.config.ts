@@ -9,7 +9,7 @@ const licenses = thirdPartyLicenses(resolve("out/THIRD_PARTY_LICENSES.txt"));
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ["@chalklee/format", "@chalklee/word", "mathlive"] }), precompileBoxStyleValidator(), standaloneMcpBridge(), licenses],
+    plugins: [externalizeDepsPlugin({ exclude: ["@chalklee/format", "@chalklee/tikz", "@chalklee/word", "mathlive"] }), precompileBoxStyleValidator(), standaloneMcpBridge(), licenses],
     build: {
       rollupOptions: {
         input: {

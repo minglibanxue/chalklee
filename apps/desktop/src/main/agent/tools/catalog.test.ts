@@ -6,7 +6,7 @@ vi.mock("electron", () => ({ nativeImage: {} }));
 const names = (surface: "assistant" | "mcp") => chalkLeeTools(surface).map(tool => tool.name).sort();
 const SHARED = [
   "content_delete", "content_insert", "content_move", "content_update", "conversion_requirements", "conversion_tasks", "document_create", "document_export", "document_outline", "document_preview", "document_questions",
-  "document_show", "document_style_read", "document_style_update", "document_versions", "file_copy", "file_move", "file_organize", "file_trash", "html_update", "plugins",
+  "document_show", "document_style_read", "document_style_update", "document_versions", "figure_redraw", "file_copy", "file_move", "file_organize", "file_trash", "html_update", "plugins",
   "question_basket", "question_insert", "question_search", "question_tags", "question_update", "workspace_create_folder", "workspace_list", "workspace_search"
 ];
 
@@ -19,7 +19,7 @@ describe("ChalkLee tool catalog", () => {
   });
 
   it("keeps to ChalkLee AI only what spends the app's model or belongs to the teacher's own assistant", () => {
-    expect(names("assistant")).toEqual([...SHARED, "conversion_start", "memory", "question_fill_answers", "similar_questions", "web_search"].sort());
+    expect(names("assistant")).toEqual([...SHARED, "conversion_start", "figure_redraw_start", "memory", "question_fill_answers", "similar_questions", "web_search"].sort());
   });
 
   it("gives both surfaces one definition of the shared tools", () => {

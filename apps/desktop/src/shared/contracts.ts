@@ -7,6 +7,8 @@ import type { ConversionBatchAction, ConversionPreparationReply, ConversionPrepa
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
+import type { FigureStep } from "./redraw/figureHistory";
+import type { FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
@@ -371,6 +373,14 @@ export interface ChalkLeeDesktopApi {
   captureWindowRect?(rect: { x: number; y: number; width: number; height: number }): Promise<ArrayBuffer>;
   /** Copies PNG bytes directly to the system clipboard. */
   copyImagePng?(png: ArrayBuffer): Promise<void>;
+  /** Redraws a picture, or changes its redrawing, with the model that converts documents. Only in the desktop window. */
+  redrawFigure?(request: FigureRedrawRequest): Promise<FigureRedrawResult>;
+  cancelFigureRedraw?(id: string): Promise<void>;
+  /** What was done to a document's picture, oldest first, and adding to it. */
+  readFigureSteps?(path: string, documentId: string, imageId: string): Promise<FigureStep[]>;
+  /** The ids of a document's pictures something was done to. */
+  figuresWithSteps?(documentId: string): Promise<string[]>;
+  addFigureStep?(path: string, documentId: string, imageId: string, step: FigureStep): Promise<void>;
   onWorkspaceChange(listener: (change: WorkspaceChange) => void): () => void;
   searchQuestionBank(request: QuestionBankSearchRequest): Promise<QuestionBankSearchResponse>;
   /** Revalidate a result for the same request. Null means the index and its tag groups are unchanged. */

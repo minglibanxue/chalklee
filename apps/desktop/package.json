@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@chalklee/format": "^0.0.0",
+    "@chalklee/tikz": "^0.0.0",
     "@chalklee/word": "^0.0.0",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",

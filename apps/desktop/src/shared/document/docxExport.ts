@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
+import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
@@ -49,6 +49,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   // Embed only referenced pictures; missing pictures fail the export without writing a partial document.
   const image = async (attrs: ChalkLeeImageAttrs): Promise<string> => {
+    if (attrs.redraw) {
+      // It takes the original picture's place. Pictures are drawn at twice their size, so ask for twice the size on
+      // the page, which makes lines and letters sharp enough to print.
+      const size = chalkLeeRedrawAtWidth(attrs.redraw.svg);
+      const widthPt = attrs.widthPt ?? (attrs.heightPt ? attrs.heightPt * size.width / size.height : Math.min(size.width * .75, contentWidth));
+      const { svg } = chalkLeeRedrawAtWidth(attrs.redraw.svg, widthPt / 72 * 96 * 2);
+      const data = new TextEncoder().encode(chalkLeeGraphicSvgFile(svg));
+      return drawing(await embed(`redraw:${attrs.id}`, data, "image/svg+xml"), { ...attrs, widthPt });
+    }
     const asset = archive.manifest.assets.find(asset => asset.id === attrs.assetId), data = archive.assets[attrs.assetId];
     if (!asset || !data) throw new Error(`图片“${attrs.alt || attrs.assetId}”缺失，请补齐后再导出。`);
     return drawing(await embed(attrs.assetId, data, asset.mediaType), attrs);

@@ -1,6 +1,7 @@
 import type {
   ChalkLeeBlockNode,
   ChalkLeeDocument,
+  ChalkLeeImageAttrs,
   ChalkLeeInlineNode,
   ChalkLeeManifest,
   ChalkLeeQuestionContentBlock,
@@ -10,7 +11,7 @@ import type {
 import { CHALKLEE_GROUP_KINDS, CHALKLEE_QUESTION_KINDS } from "./kinds";
 import { chalkLeePageDecorationIssues } from "./decorations";
 import { chalkLeeCoverIssues } from "./cover";
-import { chalkLeeGraphicIssues } from "./graphic";
+import { chalkLeeGraphicIssues, chalkLeeRedrawIssues } from "./graphic";
 
 export type ChalkLeeValidationIssue = {
   code: string;
@@ -46,6 +47,11 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
     if (manifest && !assetIds.has(assetId)) {
       issues.push({ code: "missing-asset", path, message: `未在 manifest 中找到素材 ${assetId}` });
     }
+  }
+
+  function checkImage(attrs: ChalkLeeImageAttrs, path: string) {
+    checkAsset(attrs.assetId, `${path}.assetId`);
+    if (attrs.redraw) for (const message of chalkLeeRedrawIssues(attrs.redraw)) issues.push({ code: "redraw", path: `${path}.redraw`, message });
   }
 
   function visitQuestionContent(block: ChalkLeeQuestionContentBlock, path: string) {
@@ -170,12 +176,12 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
     }
 
     recordId(node.attrs.id, `${path}.attrs.id`);
-    if (node.type === "image") checkAsset(node.attrs.assetId, `${path}.attrs.assetId`);
+    if (node.type === "image") checkImage(node.attrs, `${path}.attrs`);
     if (node.type === "graphic") for (const message of chalkLeeGraphicIssues(node.attrs)) issues.push({ code: "graphic", path: `${path}.attrs`, message });
     const visitInlines = (content: ChalkLeeInlineNode[] | undefined, contentPath: string) => content?.forEach((inline, inlineIndex) => {
       if (inline.type === "imageInline") {
         recordId(inline.attrs.id, `${contentPath}.content[${inlineIndex}].attrs.id`);
-        checkAsset(inline.attrs.assetId, `${contentPath}.content[${inlineIndex}].attrs.assetId`);
+        checkImage(inline.attrs, `${contentPath}.content[${inlineIndex}].attrs`);
       }
       if (inline.type === "blank") {
         recordId(inline.attrs.id, `${contentPath}.content[${inlineIndex}].attrs.id`);

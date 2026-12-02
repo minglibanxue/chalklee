@@ -1,4 +1,4 @@
-import type { ChalkLeeGraphicNode } from "./types";
+import type { ChalkLeeGraphicNode, ChalkLeeImageRedraw } from "./types";
 
 /** Characters of SVG a graphic may hold, its print version included. */
 export const CHALKLEE_GRAPHIC_MAX_LENGTH = 200_000;
@@ -29,6 +29,71 @@ export function chalkLeeGraphicIssues(attrs: ChalkLeeGraphicNode["attrs"]): stri
   if (attrs.svg.length + (attrs.printSvg?.length ?? 0) > CHALKLEE_GRAPHIC_MAX_LENGTH) issues.push(`图形连同打印版本最多 ${CHALKLEE_GRAPHIC_MAX_LENGTH / 1000}K 字符。`);
   if (attrs.widthPercent !== undefined && !(attrs.widthPercent >= 10 && attrs.widthPercent <= 100)) issues.push("图形宽度为正文宽度的 10% 至 100%。");
   return issues;
+}
+
+/** The smallest and largest `lineScale` and `spacingScale` of a redrawing. */
+export const CHALKLEE_REDRAW_SCALES = [0.05, 50] as const;
+
+/** A redrawing's own fields, without anything else that came with them. */
+export function chalkLeeRedrawFields({ tikz, svg, fontSizePt, lineScale, spacingScale }: ChalkLeeImageRedraw): ChalkLeeImageRedraw {
+  return {
+    tikz, svg, ...(fontSizePt === undefined ? {} : { fontSizePt }),
+    ...(lineScale === undefined ? {} : { lineScale }), ...(spacingScale === undefined ? {} : { spacingScale })
+  };
+}
+
+/** Problems with a picture's redrawing, each naming what to fix. */
+export function chalkLeeRedrawIssues(redraw: ChalkLeeImageRedraw): string[] {
+  if (typeof redraw?.tikz !== "string" || !redraw.tikz.trim() || typeof redraw.svg !== "string") return ["重画的图需要 TikZ 代码和 SVG。"];
+  const issues = chalkLeeSvgIssues(redraw.svg).map(issue => `重画的图${issue}`);
+  if (!svgSize(redraw.svg)) issues.push("重画的图的根元素需要 viewBox、宽度和高度。");
+  const within = (value: unknown, least: number, most: number) => value === undefined || typeof value === "number" && value >= least && value <= most;
+  const [least, most] = CHALKLEE_REDRAW_SCALES;
+  if (!within(redraw.fontSizePt, 5, 30)) issues.push("重画的图的字号为 5 至 30 磅。");
+  if (!within(redraw.lineScale, least, most)) issues.push(`重画的图的线宽倍数为 ${least} 至 ${most}。`);
+  if (!within(redraw.spacingScale, least, most)) issues.push(`重画的图的虚线和花纹倍数为 ${least} 至 ${most}。`);
+  if (redraw.svg.length + redraw.tikz.length > CHALKLEE_GRAPHIC_MAX_LENGTH) issues.push(`重画的图连同代码最多 ${CHALKLEE_GRAPHIC_MAX_LENGTH / 1000}K 字符。`);
+  return issues;
+}
+
+const ROOT = /^(\s*<svg)((?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)(\s*>)/i;
+const rootAttribute = (svg: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(ROOT.exec(svg)?.[2] ?? "")?.slice(1).find(value => value !== undefined);
+const withRootAttributes = (svg: string, values: Record<string, string>) => svg.replace(ROOT, (_, open: string, attributes: string, close: string) =>
+  `${open}${Object.keys(values).reduce((rest, name) => rest.replace(new RegExp(`\\s${name}\\s*=\\s*(?:"[^"]*"|'[^']*')`, "gi"), ""), attributes)}${Object.entries(values).map(([name, value]) => ` ${name}="${value}"`).join("")}${close}`);
+
+function viewBox(svg: string): [x: number, y: number, width: number, height: number] | null {
+  const box = rootAttribute(svg, "viewBox")?.trim().split(/[\s,]+/).map(Number);
+  return box?.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0 ? box as [number, number, number, number] : null;
+}
+
+/** The size in px a redrawing's root gives, which is that of the original picture. */
+function svgSize(svg: string): { width: number; height: number } | null {
+  const [width, height] = ["width", "height"].map(name => Number(rootAttribute(svg, name)));
+  return viewBox(svg) && width > 0 && height > 0 && Number.isFinite(width * height) ? { width, height } : null;
+}
+
+/**
+ * A drawing centered on a page the size of the original picture, in px. It then takes exactly the original's place
+ * wherever the picture is shown, with or without a width of its own.
+ */
+export function chalkLeeRedrawSvg(svg: string, original: { width: number; height: number }): string {
+  const box = viewBox(svg);
+  if (!box || !(original.width > 0 && original.height > 0)) throw new Error("重画的图缺少尺寸。");
+  const [x, y, width, height] = box, ratio = original.width / original.height;
+  const wide = Math.max(width, height * ratio), tall = Math.max(height, width / ratio);
+  const round = (value: number) => String(Math.round(value * 1000) / 1000);
+  return withRootAttributes(svg, {
+    width: String(Math.round(original.width)), height: String(Math.round(original.height)),
+    viewBox: [x - (wide - width) / 2, y - (tall - height) / 2, wide, tall].map(round).join(" ")
+  });
+}
+
+/** A redrawing's size in px, and the same drawing `width` px wide, for turning it into a picture sharp enough to print. */
+export function chalkLeeRedrawAtWidth(svg: string, width?: number): { svg: string; width: number; height: number } {
+  const size = svgSize(svg);
+  if (!size) throw new Error("重画的图缺少尺寸。");
+  const wanted = Math.max(1, Math.round(width ?? size.width)), height = Math.max(1, Math.round(wanted * size.height / size.width));
+  return { ...size, svg: withRootAttributes(svg, { width: String(wanted), height: String(height) }) };
 }
 
 const ANIMATION_ELEMENTS = "animate|animateTransform|animateMotion|animateColor|set";

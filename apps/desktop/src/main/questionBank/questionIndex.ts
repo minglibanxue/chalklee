@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeGraphicSvgFile, openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument, type ChalkLeeImageAttrs } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../shared/contracts";
 import {
   assignDuplicateGroups,
@@ -411,8 +411,10 @@ export class QuestionBankIndex {
     const archive = await this.readArchive(root, filePath);
     const node = findQuestionNode(archive.document.content.content as JsonNode[], questionId);
     if (!node) return null;
-    const assetId = firstImageAssetId(node);
-    if (!assetId) return null;
+    const image = firstImage(node);
+    if (!image) return null;
+    if (image.redraw) return { mediaType: "image/svg+xml", data: new TextEncoder().encode(chalkLeeGraphicSvgFile(image.redraw.svg)).buffer };
+    const { assetId } = image;
     const asset = archive.manifest.assets.find(candidate => candidate.id === assetId);
     if (!asset) return null;
     const data = await archive.readAsset(assetId);
@@ -982,20 +984,20 @@ function collectAssetIds(node: JsonNode, ids: Set<string>, visibleIds?: Set<stri
   node.content?.forEach(child => collectAssetIds(child, ids, childVisibleIds));
 }
 
-function findImageAssetId(node: JsonNode | undefined): string | null {
+function findImage(node: JsonNode | undefined): ChalkLeeImageAttrs | null {
   if (!node) return null;
-  if ((node.type === "image" || node.type === "imageInline") && typeof node.attrs?.assetId === "string") return node.attrs.assetId;
+  if ((node.type === "image" || node.type === "imageInline") && typeof node.attrs?.assetId === "string") return node.attrs as unknown as ChalkLeeImageAttrs;
   for (const child of node.content ?? []) {
-    const hit = findImageAssetId(child);
+    const hit = findImage(child);
     if (hit) return hit;
   }
   return null;
 }
 
 /** The stem figure first, then any figure in the question, so the thumbnail says what the question is about. */
-function firstImageAssetId(node: JsonNode): string | null {
+function firstImage(node: JsonNode): ChalkLeeImageAttrs | null {
   const stem = node.content?.find(child => child.type === "questionStem" || child.type === "questionMaterial");
-  return findImageAssetId(stem) ?? findImageAssetId(node);
+  return findImage(stem) ?? findImage(node);
 }
 
 const MAX_BASKET_DRAFT_BYTES = 512 * 1024;

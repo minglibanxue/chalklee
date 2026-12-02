@@ -7,7 +7,7 @@ import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
 import { chalkLeeOwnAppearanceItems, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
-import { agentDocumentRevision, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
+import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
@@ -367,7 +367,7 @@ export class AgentWorkspaceService {
         ...(review ? { original: review.source, toCheck: review.notes.size } : {}),
         total: matched.length, offset: options.offset ?? 0, truncated: matched.length > (options.offset ?? 0) + (options.limit ?? 100),
         questions: listed.map(({ text, node, ...question }) => ({
-          ...question, text: text.slice(0, 500), attrs: node.attrs, ...(review?.notes.get(question.id) ? { toCheck: review.notes.get(question.id) } : {}), ...(options.includeContent ? { content: node.content } : {}),
+          ...question, text: text.slice(0, 500), attrs: node.attrs, ...(review?.notes.get(question.id) ? { toCheck: review.notes.get(question.id) } : {}), ...(options.includeContent ? { content: agentReadableContent(node.content) } : {}),
           ...(figures?.places.get(question.id)?.length ? { images: figures.places.get(question.id) } : {}) })),
         ...(figures ? { pictures: figures.pictures, ...(figures.omitted ? { imagesOmitted: figures.omitted } : {}) } : {}) };
     });

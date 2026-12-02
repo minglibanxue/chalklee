@@ -141,10 +141,20 @@ export function agentGraphicNode(item: Record<string, any>): ChalkLeeGraphicNode
   return { type: "graphic", attrs };
 }
 
+const isImage = (node: any) => node?.type === "image" || node?.type === "imageInline";
+
+/** Native content as a model reads it: a redrawn picture's drawing stays out, as it is long and not for the model to rewrite. */
+export function agentReadableContent<T>(content: T): T {
+  return JSON.parse(JSON.stringify(content, (_key, value) => isImage(value) && value.attrs?.redraw ? { ...value, attrs: { ...value.attrs, redraw: undefined } } : value)) as T;
+}
+
 /** Only supplied regions are replaced; all other content, IDs and resources survive. */
 export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQuestionEdit[], createId = () => `node_${crypto.randomUUID()}`): ChalkLeeDocument {
   if (!edits.length || edits.length > 30 || new TextEncoder().encode(JSON.stringify(edits)).byteLength > 500_000) throw new Error("每批修改 1–30 道题，内容不超过 500 KB。");
   const next = structuredClone(document), questions = agentQuestionInventory(next), seen = new Set<string>();
+  const images = new Map<string, any>();
+  const collectImages = (node: any) => { if (isImage(node)) images.set(node.attrs.id, node.attrs); node.content?.forEach(collectImages); };
+  collectImages(document.content);
   const blocks = (content: AgentRegionContent): ChalkLeeQuestionContentBlock[] => content.flatMap(item => {
     if (typeof item !== "string") {
       if (!item || !["paragraph", "image", "graphic", "blockMath", "table", "answerLines"].includes(item.type)) throw new Error("题目内容仅支持文本、段落、图片、图形、公式、表格和作答横线。");
@@ -157,6 +167,12 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
         if (!node || typeof node !== "object" || Array.isArray(node)) throw new Error("内容节点格式无效。");
         const result = structuredClone(node.type === "graphic" ? agentGraphicNode(node) : node);
         if (!["text", "hardBreak", "mathInline"].includes(result.type)) result.attrs = { ...result.attrs, id: result.attrs?.id || createId() };
+        if (isImage(result)) {
+          // A model never sees redrawings, so a picture it writes back gets its own again.
+          const own = images.get(result.attrs.id);
+          delete result.attrs.redraw;
+          if (own?.redraw && own.assetId === result.attrs.assetId) result.attrs.redraw = structuredClone(own.redraw);
+        }
         if (result.content) result.content = result.content.map(assignIds);
         return result;
       };

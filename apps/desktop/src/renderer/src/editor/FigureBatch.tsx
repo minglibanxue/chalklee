@@ -1,0 +1,88 @@
+import type { Editor } from "@tiptap/core";
+import { LoaderCircle, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { chalkLeeGraphicPicture } from "@chalklee/format";
+import type { FigureStatus } from "../../../shared/redraw/figureHistory";
+import { figureIds, findFigure, type FigureRedraws } from "./figureRedraws";
+
+const STATUS: Record<FigureStatus, string> = { none: "", running: "正在重画", review: "待核对", used: "已采用", original: "已保留原图", failed: "没有画成" };
+
+/** How far drawing the pictures of the document has come, and the list to choose them from. */
+export function FigureBatch({ editor, redraws, original }: { editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined }) {
+  const progress = useSyncExternalStore(redraws.subscribe, redraws.batch), listed = useSyncExternalStore(redraws.subscribe, redraws.listed);
+  const opened = useSyncExternalStore(redraws.subscribe, redraws.opened), left = useSyncExternalStore(redraws.subscribe, () => redraws.pendingCount());
+  const failed = useSyncExternalStore(redraws.subscribe, () => redraws.failedCount());
+  // Put away, it comes back with the next pictures to be drawn. What waits is still marked on the pictures.
+  const [hidden, setHidden] = useState(false), running = Boolean(progress?.running);
+  useEffect(() => { if (running) setHidden(false); }, [running]);
+  return <>
+    {running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
+      {running ? <LoaderCircle size={14} className="figure-redraw-spinner" /> : <span className="chalklee-editor-status-dot" aria-hidden="true" />}
+      <span>{progress && running ? `正在重画题图，已完成 ${progress.done}/${progress.total}${left ? `，${left} 张待核对` : ""}` : `${left} 张重画图待核对，采用之前文档里仍是原图${failed ? `；另有 ${failed} 张没有画成` : ""}`}</span>
+      {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
+      <button type="button" onClick={() => redraws.openList()}>查看全部</button>
+      {running ? <button type="button" onClick={() => redraws.stopAll()}>停止</button>
+        : <button type="button" className="figure-batch-hide" aria-label="关闭提示" title="关闭提示，图片上仍会标出待核对" onClick={() => setHidden(true)}><X size={14} /></button>}
+    </div> : null}
+    {listed ? <FigureList editor={editor} redraws={redraws} original={original} /> : null}
+  </>;
+}
+
+function FigureList({ editor, redraws, original }: { editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined }) {
+  const ids = useMemo(() => figureIds(editor.state.doc), [editor]);
+  const declined = (id: string) => { const now = redraws.state(id).declined; return now !== null && now === findFigure(editor.state.doc, id)?.node.attrs.assetId; };
+  const ref = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [, refresh] = useState(0);
+  useEffect(() => redraws.subscribe(() => refresh(value => value + 1)), [redraws]);
+  useEffect(() => { ref.current?.focus(); }, []);
+  useEffect(() => {
+    let stale = false;
+    void Promise.all(ids.map(id => redraws.load(id))).then(() => {
+      if (stale) return;
+      // What the model said it cannot draw well is drawn only when the teacher picks it.
+      setChosen(new Set(ids.filter(id => redraws.canDraw(id) && redraws.status(id) === "none" && !declined(id))));
+      setReady(true);
+    });
+    return () => { stale = true; };
+  }, [ids, redraws]);
+
+  const items = ids.flatMap(id => {
+    const attrs = findFigure(editor.state.doc, id)?.node.attrs, source = attrs && original(String(attrs.assetId));
+    return attrs && source ? [{ id, source, state: redraws.state(id), status: redraws.status(id), drawing: redraws.drawing(id), free: redraws.canDraw(id) }] : [];
+  });
+  const wanted = items.filter(item => item.free && chosen.has(item.id)).map(item => item.id), free = items.filter(item => item.free).map(item => item.id);
+  const all = free.length > 0 && free.every(id => chosen.has(id)), left = redraws.pendingCount(), close = () => redraws.closeList();
+  const toggle = (id: string) => setChosen(now => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
+
+  return createPortal(<div className="chalklee-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
+    <div ref={ref} className="figure-batch" role="dialog" aria-modal="true" aria-label="用 AI 重画" tabIndex={-1}
+      onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") close(); }}>
+      <header>
+        <h2>用 AI 重画</h2>
+        <label><input type="checkbox" checked={all} disabled={!ready || !free.length} onChange={() => setChosen(new Set(all ? [] : free))} />全选</label>
+      </header>
+      <ul>
+        {items.map(({ id, source, state, status, drawing, free }) => <li key={id} data-chosen={free && chosen.has(id) || undefined}>
+          <label>
+            <span className="figure-batch-picture"><img src={drawing ? chalkLeeGraphicPicture(drawing.redraw.svg) : source} alt="" draggable={false} /></span>
+            <span className="figure-batch-state">
+              <input type="checkbox" checked={free && chosen.has(id)} disabled={!ready || !free} aria-label="用 AI 重画这张图" onChange={() => toggle(id)} />
+              <span title={state.problem ?? undefined}>{state.waiting ? "等待重画" : state.running === "check" ? "正在对照原图检查" : (status === "failed" || status === "none") && declined(id) ? "不容易画准" : STATUS[status]}</span>
+            </span>
+          </label>
+          {status === "review" || status === "used" ? <button type="button" onClick={() => { close(); redraws.reveal(id); redraws.open(id); }}>{status === "review" ? "核对" : "对照"}</button> : null}
+        </li>)}
+      </ul>
+      <footer>
+        {left ? <button type="button" onClick={() => { close(); redraws.reviewNext(); }}>核对 {left} 张</button> : null}
+        <button type="button" onClick={close}>关闭</button>
+        <button type="button" className="is-primary" disabled={!ready || !wanted.length} onClick={() => { redraws.drawAll(wanted); close(); }}>
+          {wanted.length ? `用 AI 重画 ${wanted.length} 张` : "用 AI 重画"}
+        </button>
+      </footer>
+    </div>
+  </div>, document.body);
+}

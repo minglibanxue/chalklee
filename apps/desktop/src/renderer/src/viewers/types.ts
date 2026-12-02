@@ -157,6 +157,8 @@ export interface PreviewController {
   revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string }): boolean;
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
+  /** ChalkLee editors only: what an AI asks about the pictures of the document. */
+  figures?(request: import("../../../shared/redraw/figureAgent").FigureAgentRequest): Promise<unknown>;
   /** ChalkLee editors only: where content falls on the pages shown. */
   layoutReport?(): ChalkLeeLayoutReport | null;
   /** ChalkLee editors only: wait for the fonts, figures and page breaks used by PDF export. */
