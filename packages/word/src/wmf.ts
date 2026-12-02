@@ -4,7 +4,7 @@ import { measureWmfAverageWidth, type WmfAverageWidth } from "./wmfFont";
 interface Font { kind: "font"; height: number; width: number; weight: number; italic: boolean; underline: boolean; strike: boolean; charset: number; face: string; rotated: boolean }
 interface Pen { kind: "pen"; width: number; color: string; hidden: boolean }
 interface Brush { kind: "brush"; color: string; hidden: boolean }
-const codepages: Record<number, string> = { 0: "windows-1252", 1: "windows-1252", 128: "shift_jis", 129: "euc-kr", 134: "gbk", 136: "big5", 161: "windows-1253", 162: "windows-1254", 177: "windows-1255", 178: "windows-1256", 186: "windows-1257", 204: "windows-1251", 222: "windows-874", 238: "windows-1250" };
+export const codepages: Record<number, string> = { 0: "windows-1252", 1: "windows-1252", 128: "shift_jis", 129: "euc-kr", 134: "gbk", 136: "big5", 161: "windows-1253", 162: "windows-1254", 177: "windows-1255", 178: "windows-1256", 186: "windows-1257", 204: "windows-1251", 222: "windows-874", 238: "windows-1250" };
 
 // A conservative Symbol subset, interpreted as Unicode rather than as Latin-1.
 // Encoding semantics: unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt.
@@ -27,7 +27,7 @@ function mtExtraText(bytes: Uint8Array): string | undefined {
   return result;
 }
 /** Decoder for fonts with their own 8-bit encoding: null when such a font can't be read, undefined for ordinary fonts. */
-function symbolFontText(face: string): ((bytes: Uint8Array) => string | undefined) | null | undefined {
+export function symbolFontText(face: string): ((bytes: Uint8Array) => string | undefined) | null | undefined {
   const name = face.trim().toLowerCase();
   // Vendor variants named "Symbol …" (such as Symbol Tiger Expert) keep the Symbol encoding.
   if (/^symbol( |$)/.test(name)) return symbolText;
@@ -47,7 +47,7 @@ function symbolText(bytes: Uint8Array): string | undefined {
 }
 
 /** Retain byte boundaries so DBCS advances can be summed for each decoded glyph. */
-function byteCharacters(bytes: Uint8Array, encoding: string): { char: string; bytes: number }[] {
+export function byteCharacters(bytes: Uint8Array, encoding: string): { char: string; bytes: number }[] {
   const decoder = new TextDecoder(encoding, { fatal: true }), result: { char: string; bytes: number }[] = [];
   let first = 0;
   for (let i = 0; i < bytes.length; i++) {

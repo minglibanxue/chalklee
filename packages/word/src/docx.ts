@@ -10,6 +10,7 @@ import { createThemeResolver, type WordTheme } from "./theme";
 import { readBorders } from "./borders";
 import { sanitizeSvg } from "./svg";
 import { wmfTextSvg } from "./wmf";
+import { emfSvg } from "./emf";
 import { readVmlGraphic } from "./vml";
 import { readDrawingShapes } from "./drawingml";
 
@@ -180,11 +181,11 @@ export async function parseDocx(bytes: Uint8Array, options: { includeEquations?:
       const file = zip.file(part); if (!file) return;
       const ext = part.split(".").pop()?.toLowerCase();
       const mime = ({ png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp" } as Record<string, string>)[ext ?? ""];
-      if (!mime && !["svg", "wmf"].includes(ext ?? "")) return;
+      if (!mime && !["svg", "wmf", "emf"].includes(ext ?? "")) return;
       const bytes = await file.async("uint8array");
       if (mime) return { bytes, mime };
       if (ext === "svg") { const result = sanitizeSvg(bytes, stretch); return result ? { ...result, mime: "image/svg+xml" } : undefined; }
-      const converted = wmfTextSvg(bytes);
+      const converted = ext === "emf" ? emfSvg(bytes) : wmfTextSvg(bytes);
       return converted ? { bytes: converted, mime: "image/svg+xml" } : undefined;
     })());
     return imageCache.get(key)!;
