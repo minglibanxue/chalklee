@@ -3,6 +3,7 @@ import { measureWmfAverageWidth, type WmfAverageWidth } from "./wmfFont";
 
 interface Font { kind: "font"; height: number; width: number; weight: number; italic: boolean; underline: boolean; strike: boolean; charset: number; face: string; rotated: boolean }
 interface Pen { kind: "pen"; width: number; color: string; hidden: boolean }
+interface Brush { kind: "brush"; color: string; hidden: boolean }
 const codepages: Record<number, string> = { 0: "windows-1252", 1: "windows-1252", 128: "shift_jis", 129: "euc-kr", 134: "gbk", 136: "big5", 161: "windows-1253", 162: "windows-1254", 177: "windows-1255", 178: "windows-1256", 186: "windows-1257", 204: "windows-1251", 222: "windows-874", 238: "windows-1250" };
 
 // A conservative Symbol subset, interpreted as Unicode rather than as Latin-1.
@@ -13,7 +14,26 @@ const symbolSigns: Record<number, string> = {
   0xb0: "°", 0xb1: "±", 0xb2: "″", 0xb3: "≥", 0xb4: "×", 0xb5: "∝", 0xb6: "∂", 0xb7: "•", 0xb8: "÷", 0xb9: "≠", 0xba: "≡", 0xbb: "≈", 0xbc: "…",
   0xc4: "⊗", 0xc5: "⊕", 0xc6: "∅", 0xc7: "∩", 0xc8: "∪", 0xc9: "⊃", 0xca: "⊇", 0xcb: "⊄", 0xcc: "⊂", 0xcd: "⊆", 0xce: "∈", 0xcf: "∉",
   0xd0: "∠", 0xd1: "∇", 0xd5: "∏", 0xd6: "√", 0xd7: "⋅", 0xdb: "⇔", 0xdc: "⇐", 0xdd: "⇑", 0xde: "⇒", 0xdf: "⇓", 0xe5: "∑", 0xf2: "∫",
+  // Pieces that equation editors stack into tall parentheses, brackets, braces and integrals.
+  0xe6: "⎛", 0xe7: "⎜", 0xe8: "⎝", 0xe9: "⎡", 0xea: "⎢", 0xeb: "⎣", 0xec: "⎧", 0xed: "⎨", 0xee: "⎩", 0xef: "⎪",
+  0xf3: "⌠", 0xf4: "⎮", 0xf5: "⌡", 0xf6: "⎞", 0xf7: "⎟", 0xf8: "⎠", 0xf9: "⎤", 0xfa: "⎥", 0xfb: "⎦", 0xfc: "⎫", 0xfd: "⎬", 0xfe: "⎭",
 };
+// MathType's MT Extra font has no published Unicode table. Keep only positions
+// confirmed by the MathType equation data stored with the same objects.
+const mtExtraSigns: Record<number, string> = { 0x50: "∥", 0x65: "⊙" };
+function mtExtraText(bytes: Uint8Array): string | undefined {
+  let result = "";
+  for (const code of bytes) { const char = mtExtraSigns[code]; if (!char) return; result += char; }
+  return result;
+}
+/** Decoder for fonts with their own 8-bit encoding: null when such a font can't be read, undefined for ordinary fonts. */
+function symbolFontText(face: string): ((bytes: Uint8Array) => string | undefined) | null | undefined {
+  const name = face.trim().toLowerCase();
+  // Vendor variants named "Symbol …" (such as Symbol Tiger Expert) keep the Symbol encoding.
+  if (/^symbol( |$)/.test(name)) return symbolText;
+  if (name === "mt extra") return mtExtraText;
+  if (/^(wingdings.*|webdings)$/.test(name)) return null;
+}
 function symbolText(bytes: Uint8Array): string | undefined {
   let result = "";
   for (const code of bytes) {
@@ -57,8 +77,8 @@ export function wmfTextSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = 
     if (checksum !== u16(20) || u16(14) === 0) return;
     const left = i16(6), top = i16(8), width = i16(10) - left, height = i16(12) - top;
     if (width <= 0 || height <= 0 || u16(32) > 4096) return;
-    const objects: (Font | Pen | undefined)[] = [], output: string[] = [];
-    const addObject = (object: Font | Pen) => {
+    const objects: (Font | Pen | Brush | undefined)[] = [], output: string[] = [];
+    const addObject = (object: Font | Pen | Brush) => {
       let slot = objects.findIndex(o => !o); if (slot < 0) slot = objects.length;
       // Some old producers understate the header's slot count (including an
       // unused font selected after the last painted run). Grow within our cap.
@@ -76,6 +96,9 @@ export function wmfTextSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = 
       output.push(sx === 1 && sy === 1 && tx === 0 && ty === 0 ? ink : `<g transform="matrix(${sx} 0 0 ${sy} ${tx} ${ty})">${ink}</g>`);
     };
     let pen: Pen = { kind: "pen", width: 0, color: "#000000", hidden: false };
+    // A new device context fills with the stock white brush using the alternate rule.
+    let brush: Brush = { kind: "brush", color: "#ffffff", hidden: false }, fillRule = "evenodd";
+    const stroke = () => pen.hidden ? ' stroke="none"' : ` stroke="${pen.color}" stroke-width="${pen.width || 1}"${pen.width ? "" : ' vector-effect="non-scaling-stroke"'}`;
     let font: Font | undefined, x = 0, y = 0, unknownPosition = false, align = 0, background = 2, color = "#000000", ended = false, records = 0;
     for (let at = 40; at + 6 <= metafileEnd;) {
       if (++records > 20000) return;
@@ -97,10 +120,20 @@ export function wmfTextSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = 
         case 0x0213: {
           need(4); if (unknownPosition) return;
           const nextY = i16(p), nextX = i16(p + 2);
-          if (!pen.hidden) paint(`<line x1="${x}" y1="${y}" x2="${nextX}" y2="${nextY}" stroke="${pen.color}" stroke-width="${pen.width || 1}"${pen.width ? "" : ' vector-effect="non-scaling-stroke"'}/>`);
+          if (!pen.hidden) paint(`<line x1="${x}" y1="${y}" x2="${nextX}" y2="${nextY}"${stroke()}/>`);
           x = nextX; y = nextY; break;
         }
-        case 0x0626: need(4); if (u16(p) !== 15 || u16(p + 2) > length - 4) return; break; // MFCOMMENT, never executed.
+        // MFCOMMENT is never executed. MathType may leave junk in the high byte of
+        // its declared byte count, so only the record size bounds the comment.
+        case 0x0626: need(4); if (u16(p) !== 15) return; break;
+        case 0x0106: need(2); if (![1, 2].includes(u16(p))) return; fillRule = u16(p) === 1 ? "evenodd" : "nonzero"; break;
+        case 0x0324: {
+          need(2); const count = i16(p);
+          if (count < 2 || length < 2 + count * 4) return;
+          const points = Array.from({ length: count }, (_, i) => `${i16(p + 2 + i * 4)},${i16(p + 4 + i * 4)}`).join(" ");
+          if (!brush.hidden || !pen.hidden) paint(`<polygon points="${points}" fill="${brush.hidden ? "none" : brush.color}" fill-rule="${fillRule}"${stroke()}/>`);
+          break;
+        }
         case 0x02fb: {
           need(19);
           const name = bytes.subarray(p + 18, p + Math.min(length, 50));
@@ -112,10 +145,16 @@ export function wmfTextSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = 
           need(10); if (![0, 5].includes(u16(p)) || i16(p + 2) < 0) return;
           addObject({ kind: "pen", width: i16(p + 2), hidden: u16(p) === 5, color: rgb(p + 6) }); break;
         }
+        case 0x02fc: {
+          need(8); if (![0, 1].includes(u16(p))) return; // BS_SOLID and BS_NULL only.
+          addObject({ kind: "brush", color: rgb(p + 2), hidden: u16(p) === 1 }); break;
+        }
         case 0x012d: {
           need(2); const id = u16(p), object = objects[id];
           if (object?.kind === "font") font = object;
           else if (object?.kind === "pen") pen = object;
+          else if (object?.kind === "brush") brush = object;
+          else if (id >= 0x8000 && id <= 0x8005) brush = { kind: "brush", color: ["#ffffff", "#c0c0c0", "#808080", "#404040", "#000000", "#000000"][id - 0x8000]!, hidden: id === 0x8005 };
           else if ([0x8006, 0x8007, 0x8008].includes(id)) pen = { kind: "pen", width: 0, color: id === 0x8006 ? "#ffffff" : "#000000", hidden: id === 0x8008 };
           else return;
           break;
@@ -125,9 +164,9 @@ export function wmfTextSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = 
           need(8);
           const count = u16(p + 4), flags = u16(p + 6), start = p + 8, dxStart = start + count + (count % 2), end = at + size;
           if (flags || count > 8192 || dxStart > end || !font || font.rotated || font.width < 0 || font.height >= 0 || background !== 1) return;
-          const symbol = font.face.trim().toLowerCase() === "symbol";
-          if (!symbol && (!codepages[font.charset] || /^(mt extra|wingdings.*|webdings)$/i.test(font.face.trim()))) return;
-          const raw = bytes.subarray(start, start + count), symbolLabel = symbol ? symbolText(raw) : undefined;
+          const symbolFont = symbolFontText(font.face), symbol = !!symbolFont;
+          if (symbolFont === null || !symbol && !codepages[font.charset]) return;
+          const raw = bytes.subarray(start, start + count), symbolLabel = symbolFont?.(raw);
           if (symbol && symbolLabel === undefined) return;
           const chars = symbol ? [...symbolLabel!].map(char => ({ char, bytes: 1 })) : byteCharacters(raw, codepages[font.charset]!);
           const label = chars.map(c => c.char).join("");

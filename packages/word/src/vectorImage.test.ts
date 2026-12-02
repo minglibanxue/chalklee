@@ -152,6 +152,26 @@ describe("independent vector image previews", () => {
     expect(wmfTextSvg(metafile([record(0x0102, word(1)), record(0x012e, word(25)), fontRecord(), record(0x012d, word(0)), textRecord(Buffer.from("A"), []), record(0x0213, pair(10, 10)), record(0)]))).toBeUndefined();
   });
 
+  it("fills MathType radical polygons with the selected brush and skips comments whose declared size is unreliable", () => {
+    const brush = (style: number, color = 0) => { const data = Buffer.alloc(8); data.writeUInt16LE(style); data.writeUInt32LE(color, 2); return record(0x02fc, data); };
+    const polygon = (points: number[][]) => {
+      const data = Buffer.alloc(2 + points.length * 4); data.writeInt16LE(points.length);
+      points.forEach(([x, y], i) => { data.writeInt16LE(x!, 2 + i * 4); data.writeInt16LE(y!, 4 + i * 4); }); return record(0x0324, data);
+    };
+    const tick = polygon([[10, 50], [20, 60], [30, 10]]);
+    const comment = Buffer.concat([word(15), Buffer.from([26, 0x2c]), Buffer.alloc(26)]); // MathType: junk in the size's high byte.
+    const source = wmf([record(0x0626, comment), brush(0, 0x00112233), record(0x012d, word(1)), penRecord(0, 5), record(0x012d, word(2)), tick]);
+    const before = Buffer.from(source), svg = readXml(decode(wmfTextSvg(source)!));
+    expect(descendants(svg, "polygon").map(n => n.attrs)).toEqual([{ points: "10,50 20,60 30,10", fill: "#332211", "fill-rule": "evenodd", stroke: "none" }]);
+    expect(descendants(svg, "text").map(text)).toEqual([",."]);
+    expect(source.equals(before)).toBe(true);
+    const outline = descendants(readXml(decode(wmfTextSvg(wmf([record(0x0106, word(2)), record(0x012d, word(0x8005)), penRecord(2), record(0x012d, word(1)), tick]))!)), "polygon")[0]!;
+    expect(outline.attrs).toMatchObject({ fill: "none", "fill-rule": "nonzero", stroke: "#123456", "stroke-width": "2" });
+    expect(wmfTextSvg(wmf([brush(2)]))).toBeUndefined(); // Hatched brushes aren't drawn.
+    expect(wmfTextSvg(wmf([record(0x0106, word(3))]))).toBeUndefined();
+    expect(wmfTextSvg(wmf([record(0x0324, word(3))]))).toBeUndefined();
+  });
+
   it("maps the window origin, viewport and nonuniform extents together with baseline and character advances", () => {
     const source = wmf([record(0x0103, word(8)), record(0x020b, pair(10, 20)), record(0x020c, pair(200, 50)),
       record(0x020d, pair(30, 40)), record(0x020e, pair(100, 200)), record(0x0214, pair(30, 25))]);
@@ -183,6 +203,11 @@ describe("independent vector image previews", () => {
     expect(descendants(readXml(decode(label([0x44, 0x62], "Symbol", 2)!)), "text").map(text)).toEqual(["Δβ"]);
     expect(descendants(readXml(decode(label([0x2d, 0xae])!)), "text").map(text)).toEqual(["−→"]);
     expect(label([0xbe, 0x20])).toBeUndefined(); // Font-specific arrow extender, not the fraction ¾.
+    const glyphs = (codes: number[], face?: string, charset?: number) => descendants(readXml(decode(label(codes, face, charset)!)), "text").map(text);
+    expect(glyphs([0xec, 0xee])).toEqual(["⎧⎩"]); // Stacked piecewise-function brace.
+    expect(glyphs([0xb4, 0x2d], "Symbol Tiger Expert")).toEqual(["×−"]);
+    expect(glyphs([0xb4, 0x2d], "Symbola")).toEqual(["´-"]);
+    expect(glyphs([0x65, 0x50], "MT Extra", 2)).toEqual(["⊙∥"]);
     expect(label([0x88, 0x86], "MT Extra")).toBeUndefined();
   });
 
