@@ -160,14 +160,18 @@ function decodePage(dataUrl: string): Electron.NativeImage {
   return image;
 }
 
+/** A box in thousandths of a page as pixels of its image. */
+export function cropPixels(box: ImportBox, size: { width: number; height: number }): PixelRect {
+  const x = Math.min(size.width - 1, Math.round(box[0] * size.width / 1000)), y = Math.min(size.height - 1, Math.round(box[1] * size.height / 1000));
+  return { x, y, width: Math.min(size.width - x, Math.max(1, Math.round(box[2] * size.width / 1000))), height: Math.min(size.height - y, Math.max(1, Math.round(box[3] * size.height / 1000))) };
+}
+
 export function importCropRect(dataUrl: string, box: ImportBox): { image: Electron.NativeImage; size: { width: number; height: number }; rect: PixelRect } {
   assertImportBox(box);
   const image = decodePage(dataUrl);
   const size = image.getSize();
   if (!size.width || !size.height) throw new Error("原稿图像无法解码。");
-  const x = Math.min(size.width - 1, Math.round(box[0] * size.width / 1000)), y = Math.min(size.height - 1, Math.round(box[1] * size.height / 1000));
-  const rect = { x, y, width: Math.min(size.width - x, Math.max(1, Math.round(box[2] * size.width / 1000))), height: Math.min(size.height - y, Math.max(1, Math.round(box[3] * size.height / 1000))) };
-  return { image, size, rect };
+  return { image, size, rect: cropPixels(box, size) };
 }
 
 /** Detect strokes that cross the exact requested crop boundary. Ignore isolated
@@ -568,15 +572,27 @@ export function cropComponentBox(components: InkComponent[], ids: number[], size
   return pageBox(x, y, right, bottom, size);
 }
 
+/** Pale print is this much darker than the paper beside it; the grain of paper is not. */
+const PALE_PRINT = 45;
+
 /**
  * The tallest band of a page, in 0..1000 of its height, that holds printed ink none of an OCR reading's blocks covers.
  * A reading that stops partway down the page, without saying it is unfinished, leaves the rest of the questions out;
  * the gaps between a whole reading's blocks are blank paper. Only the page's middle is looked at, so margin strips
  * and binding marks do not count, and a row needs more than a speck of ink.
+ *
+ * Print on a blurred or faint scan is nowhere dark, and half a page of it went unseen. Where the words that were read are
+ * as pale as that, so is what was not: it is told by the paper beside it, which can be in shade. On other pages only dark
+ * ink counts, as a pale mark there is a watermark.
  */
 export function uncoveredInkBand(pixels: Uint8Array, size: { width: number; height: number }, boxes: ImportBox[]): number {
+  return uncoveredBand(pixels, size, boxes).height;
+}
+
+/** {@link uncoveredInkBand}, with where it begins. */
+export function uncoveredBand(pixels: Uint8Array, size: { width: number; height: number }, boxes: ImportBox[]): { top: number; height: number } {
   const { width, height } = size;
-  if (!width || !height) return 0;
+  if (!width || !height) return { top: 0, height: 0 };
   const covered = new Uint8Array(height);
   for (const [, top, , boxHeight] of boxes) {
     // Blocks sit a little loose or tight on their lines; a small margin keeps line spacing from counting as a gap.
@@ -584,20 +600,37 @@ export function uncoveredInkBand(pixels: Uint8Array, size: { width: number; heig
     covered.fill(1, from, to);
   }
   const left = Math.floor(width * .12), right = Math.ceil(width * .88), step = Math.max(1, Math.floor((right - left) / 400));
-  let longest = 0, run = 0, blank = 0;
-  for (let y = Math.floor(height * .04); y < Math.ceil(height * .96); y++) {
-    let dark = 0, total = 0;
-    for (let x = left; x < right; x += step, total++) {
-      const offset = (y * width + x) * 4;
-      if (pixels[offset + 3] > 32 && Math.min(pixels[offset], pixels[offset + 1], pixels[offset + 2]) < 140) dark++;
+  const first = Math.floor(height * .04), end = Math.ceil(height * .96), total = Math.ceil((right - left) / step);
+  const dark = new Uint16Array(height), pale = new Uint16Array(height), tones = new Uint8Array(total), beside = 50;
+  for (let y = first; y < end; y++) {
+    for (let at = 0; at < total; at++) {
+      const offset = (y * width + left + at * step) * 4;
+      tones[at] = pixels[offset + 3] > 32 ? Math.min(pixels[offset], pixels[offset + 1], pixels[offset + 2]) : 255;
+      if (tones[at] < 140) dark[y]++;
     }
-    const inked = !covered[y] && dark / total > .01;
-    // A band of questions has blank line spacing inside it; it ends at a long stretch of blank or covered rows.
-    if (inked) { run += blank + 1; blank = 0; }
-    else if (run && ++blank > height * .03) { longest = Math.max(longest, run); run = blank = 0; }
+    for (let from = 0; from < total; from += beside) {
+      const part = tones.slice(from, from + beside).sort(), paper = part[Math.floor(part.length * .8)];
+      for (const tone of part) if (tone < paper - PALE_PRINT) pale[y]++;
+    }
   }
-  longest = Math.max(longest, run);
-  return Math.round(longest * 1000 / height);
+  const sum = (rows: Uint16Array) => { let found = 0; for (let y = first; y < end; y++) if (covered[y]) found += rows[y]; return found; };
+  const ink = sum(dark) < sum(pale) * .3 ? pale : dark;
+  let longest = 0, run = 0, blank = 0, start = first, longestStart = first;
+  const ended = () => { if (run > longest) { longest = run; longestStart = start; } };
+  for (let y = first; y < end; y++) {
+    const inked = !covered[y] && ink[y] / total > .01;
+    // A band of questions has blank line spacing inside it; it ends at a long stretch of blank or covered rows.
+    if (inked) { if (!run) start = y; run += blank + 1; blank = 0; }
+    else if (run && ++blank > height * .03) { ended(); run = blank = 0; }
+  }
+  ended();
+  return { top: Math.round(longestStart * 1000 / height), height: Math.round(longest * 1000 / height) };
+}
+
+/** {@link uncoveredBand} of a page image. */
+export function uncoveredPageBand(dataUrl: string, boxes: ImportBox[]): { top: number; height: number } {
+  const image = decodePage(dataUrl);
+  return uncoveredBand(new Uint8Array(image.toBitmap()), image.getSize(), boxes);
 }
 
 /** {@link uncoveredInkBand} of a page image. */

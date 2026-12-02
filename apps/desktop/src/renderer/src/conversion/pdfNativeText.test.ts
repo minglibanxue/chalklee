@@ -52,6 +52,11 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(stacked).toMatchObject({ candidate: false, regions: [{ text: "1\nB．调为总匝数的 3" }] });
     const crowded = extract([...body, ...Array.from({ length: 13 }, (_, line) => [item("Q", 50, 140 + line * 20, 7), { ...item("ε", 58, 136 + line * 20, 4), height: 7, transform: [7, 0, 0, 7, 58, 664 - line * 20] }]).flat()]);
     expect(crowded).toMatchObject({ candidate: false, reason: "本页公式较多，使用视觉识别" });
+    // Its Chinese is still noted, with the characters of a word put together and others apart.
+    const words = extract([...body, ...Array.from({ length: 13 }, (_, line) => [item("Q", 50, 140 + line * 20, 7), { ...item("ε", 58, 136 + line * 20, 4), height: 7, transform: [7, 0, 0, 7, 58, 664 - line * 20] }]).flat(),
+      item("细", 200, 450, 10), item("菌", 212, 450, 10), item("溶液", 260, 450, 20), item("x", 300, 450, 5)]);
+    expect(words.reason).toBe("本页公式较多，使用视觉识别");
+    expect(words.words!.filter(word => /细|溶/.test(word.text)).map(word => word.text)).toEqual(["细菌", "溶液"]);
   });
   it("turns unnumbered printed underscores into editable blanks without absorbing the question number", () => {
     const value = extract([...body, item("74. A short phrase ______ fits here.", 50, 140)]);

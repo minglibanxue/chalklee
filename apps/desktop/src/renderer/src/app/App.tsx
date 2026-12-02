@@ -55,7 +55,7 @@ import { DocumentVersionsControls } from "../workspace/DocumentVersions";
 import { isOriginalKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
@@ -362,6 +362,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // A converted paper whose first draft still waits for the teacher's decision, or is being proofread.
   const proofreadTask = activeTab?.file.extension === "chalklee" ? proofreadTaskFor(conversionTasks, activeTab.file.path) : undefined;
   // A document whose conversion stopped short, or is continuing into it.
+  // The PDF whose pages the teacher chose, from its menu, to convert only some of.
+  const [partAskedFor, setPartAskedFor] = useState<string>();
   const unfinishedTask = activeTab?.file.extension === "chalklee" ? unfinishedConversionFor(conversionTasks, activeTab.file.path) : undefined;
   // Closing the notice does not settle what it listed: the places stay one click away in the document's properties.
   const closedPlaces = activeTab?.file.extension === "chalklee" && !unfinishedTask
@@ -1138,6 +1140,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function closeSettings() {
     setSettingsPage(null); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setSettingsAfterSetup(null);
     setAiSettingsRevision(value => value + 1);
+  }
+
+  /** More of a long PDF for the document it is being converted into, or its last part again. */
+  async function convertPart(task: ConversionTask, part: ConversionPartRequest) {
+    await startConversion({ sourcePath: task.source.path, part, priority: true, ...(task.result ? { into: task.result.file.path } : {}) });
   }
 
   async function startConversion(request: StartConversionRequest) {
@@ -2067,6 +2074,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     conversion: {
       count: node => conversionTargets(node, conversionTasks).start.length,
       onConvert: node => convertTargets(conversionTargets(node, conversionTasks)),
+      onConvertPart: node => { openFile(node); setPartAskedFor(node.path); },
       countEntries: nodes => workspace ? importedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks)?.start.length ?? 0 : 0,
       onConvertEntries: nodes => { const targets = workspace && importedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks); if (targets) convertTargets(targets); },
       onSetNeeded: (node, needed) => { void setOriginalConversionNeeded(node.path, needed).catch(error => notify(errorMessage(error))); }
@@ -2748,7 +2756,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               <section className="document-workspace-shell unified-source-workspace">
                 {!activeTab ? startPage : null}
                 {activeTab && !documentOnly && isOriginalKind(activeTab.file.extension) ? <SourceConversionBanner key={`${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
-                  noConversion: sourceFile?.noConversion }} task={currentSourceConversion}
+                  noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
+                  pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
+                  askPart={partAskedFor === activeTab.file.path} onPartAsked={() => setPartAskedFor(undefined)}
                   onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}
                   resultAvailable={!currentSourceConversion?.result || !workspace || workspace.scannedAt < (currentSourceConversion.finishedAt ?? 0)
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
@@ -2780,7 +2790,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                           <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
                           {proofreadTask ? <ProofreadBanner key={proofreadTask.id} task={proofreadTask} onProofread={proofreadConversion} onSkip={skipProofread} onStop={id => window.chalkLee.stopConversion(id)}
                             onAcknowledge={id => window.chalkLee.acknowledgeProofread(id)} /> : null}
-                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} onContinue={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)}
+                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
                             onAcknowledge={id => window.chalkLee.acknowledgeUnfinishedConversion(id)} onChooseModel={() => setSettingsPage("ai")}
                             onReview={(id, key, checked) => window.chalkLee.reviewConversionFollowUp(id, key, checked)}
                             onReveal={place => viewerController?.revealConversionPlace?.(place)}

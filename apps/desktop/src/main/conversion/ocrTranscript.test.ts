@@ -1,3 +1,4 @@
+import { numberedFormulaLine } from "./ocrTranscript";
 import { describe, expect, it } from "vitest";
 import type { OcrLayout, OcrReference } from "./ocrReference";
 import { ocrPageTranscript, questionCaptionNumber } from "./ocrTranscript";
@@ -58,6 +59,28 @@ describe("OCR page transcript", () => {
     expect(result.markdown).toBe("读图，完成 5～6 题。\n\n[[figure_1]]  [[figure_2]]\n\n5. 图 1 中甲地的地形是（）");
     expect(result.figures.map(figure => figure.crop)).toEqual([[100, 140, 350, 224], [520, 140, 300, 226]]);
   });
+  it("takes the names printed under a paper's figures into their crops, and leaves a book's in its text", () => {
+    const layouts = () => page([
+      layout("image", [100, 140, 200, 100]), layout("figure_title", [190, 243, 20, 16], "甲"), layout("image", [500, 140, 200, 100]), layout("text", [590, 244, 20, 16], "乙"),
+      layout("image", [100, 300, 200, 100]), layout("figure_title", [130, 402, 140, 11], "某朝形势图(1330年)"), layout("figure_title", [180, 420, 40, 18], "图2"),
+      layout("text", [100, 450, 400, 16], "下列说法正确的是")
+    ]);
+    const named = ocrPageTranscript(layouts(), { figureNames: true });
+    expect(named.markdown.replace(/\s+/g, " ")).toBe("[[figure_1]] [[figure_2]] [[figure_3]] 下列说法正确的是");
+    expect(named.figures.map(figure => figure.crop)).toEqual([[100, 140, 200, 119], [500, 140, 200, 120], [100, 300, 200, 138]]);
+    const book = ocrPageTranscript(layouts());
+    expect(book.markdown).toContain("甲");
+    expect(book.figures.map(figure => figure.crop!.slice(0, 3))).toEqual([[100, 140, 200], [500, 140, 200], [100, 300, 200]]);
+  });
+  it("says where a paper's words are outside its figures, without the names that went into them", () => {
+    const layouts = page([layout("text", [100, 100, 600, 16], "读图，回答问题。"), layout("image", [100, 140, 200, 100]), layout("figure_title", [190, 243, 20, 16], "甲"), layout("text", [100, 280, 400, 16], "A. 甲是细胞核")]);
+    expect(ocrPageTranscript(layouts, { figureNames: true }).wordBoxes).toEqual([[100, 100, 600, 16], [100, 280, 400, 16]]);
+    expect(ocrPageTranscript(layouts)).not.toHaveProperty("wordBoxes");
+  });
+  it.each(["下列说法正确的是（ ）。", "A", "A.", "(B)", "3. 看图", "（2）", "表1 产量", "第7页/共10页", "这是一句很长很长很长很长很长的图注文字"])("leaves %j under a figure in the text", text => {
+    const result = ocrPageTranscript(page([layout("image", [100, 140, 200, 100]), layout("figure_title", [120, 244, 160, 16], text)]), { figureNames: true });
+    expect(result.figures[0].crop).toEqual([100, 140, 200, 100]);
+  });
   it("keeps the whole figure when OCR also returns a part of it, but not when it holds several figures", () => {
     const repeated = ocrPageTranscript(page([layout("text", [100, 100, 600, 14], "3. 读图，回答问题。"), layout("image", [100, 130, 500, 300]), layout("chart", [150, 160, 300, 200])]));
     expect(repeated.markdown).toBe("3. 读图，回答问题。\n\n[[figure_1]]");
@@ -92,6 +115,89 @@ describe("OCR page transcript", () => {
     expect(result.markdown).toBe("6. 如图，求线段的长。\n\n[[figure_1]]\n\n7. 计算面积。\n\n图1");
     expect(result.figures[0]).toMatchObject({ questionNumber: "6", alt: "第6题图" });
   });
+  it("gives pictures with letters under them to the choices that say only those letters", () => {
+    const row = (text: string[], top: number, type = "text") => text.map((item, at) => layout(type, [100 + at * 180, top, 20, 16], item));
+    const pictures = [100, 280, 460, 640].map(x => layout("image", [x - 20, 60, 80, 76], ""));
+    const read = (layouts: OcrLayout[]) => ocrPageTranscript(page(layouts), { figureNames: true });
+    const letters = row(["A", "B", "C", "D"], 140), next = layout("text", [90, 230, 500, 18], "5. 下一题（ ）");
+    const stem = layout("text", [90, 20, 400, 18], "4. 该图的指向标为（ ）");
+    const whole = "4. 该图的指向标为（ ）\n\nA. [[figure_1]] A\n\nB. [[figure_2]] B\n\nC. [[figure_3]] C\n\nD. [[figure_4]] D\n\n5. 下一题（ ）";
+    // Each choice is a block of its own, or they are in one.
+    for (const choices of [row(["A. A", "B. B", "C. C", "D. D"], 190), [layout("text", [90, 190, 700, 18], "A. A  B. B  C. C  D. D")]]) {
+      const found = read([stem, ...pictures, ...letters, ...choices, next]);
+      expect(found.markdown).toBe(whole);
+      expect(found.figures.map(figure => [figure.id, figure.questionNumber, figure.optionLabel])).toEqual([["figure_1", "4", "A"], ["figure_2", "4", "B"], ["figure_3", "4", "C"], ["figure_4", "4", "D"]]);
+    }
+    // Choices that say something else, a letter twice, or not from A on: they are only the pictures' letters.
+    for (const [marks, choices] of [[letters, row(["A. 甲", "B. 乙", "C. 丙", "D. 丁"], 190)], [row(["A", "B", "B", "D"], 140), row(["A. A", "B. B", "C. C", "D. D"], 190)], [row(["B", "C", "D", "E"], 140), row(["B. B", "C. C", "D. D", "E. E"], 190)]]) {
+      expect(read([stem, ...pictures, ...marks, ...choices]).figures.every(figure => !figure.optionLabel)).toBe(true);
+    }
+  });
+
+  it("puts short words before the figures to their right, though OCR gives the figures first", () => {
+    const pictures = [layout("image", [200, 250, 150, 120], ""), layout("image", [420, 250, 150, 120], "")];
+    const read = (words: OcrLayout, figureNames = true) => ocrPageTranscript(page([...pictures, words]), { figureNames }).markdown;
+    const part = layout("text", [80, 300, 60, 18], "( 4 )");
+    expect(read(part)).toBe("( 4 )  [[figure_1]]  [[figure_2]]");
+    // Between them, to their right, under them, or a sentence: where OCR gives them. So it is in a book.
+    expect(read(layout("text", [362, 300, 40, 18], "或"))).toBe("[[figure_1]]  或  [[figure_2]]");
+    for (const words of [layout("text", [620, 300, 60, 18], "(5)"), layout("text", [80, 400, 60, 18], "(5)"), layout("text", [20, 300, 170, 18], "下面两幅图中有一幅是正确的。")]) expect(read(words).indexOf("[[figure_1]]")).toBeLessThan(read(words).indexOf(words.text!));
+    expect(read(part, false)).toBe("[[figure_1]]  [[figure_2]]\n\n( 4 )");
+    // Words further along the row, put in where they were left out, are not in its way; without a figure nothing moves.
+    const row = [layout("image", [200, 250, 150, 120]), layout("text", [370, 300, 20, 18], "或"), layout("image", [420, 250, 150, 120]), layout("text", [800, 302, 90, 18], "(5)"), part];
+    expect(ocrPageTranscript(page(row), { figureNames: true }).markdown).toBe("( 4 )  [[figure_1]]  或  [[figure_2]]  (5)");
+    expect(ocrPageTranscript(page([layout("text", [370, 300, 60, 18], "(5)"), part]), { figureNames: true }).markdown).toMatch(/^\(5\)\s+\( 4 \)$/);
+  });
+
+  it("puts a part to the right of a figure after it, though OCR gives it after what is under both", () => {
+    const one = layout("text", [96, 588, 121, 19], "【答案】(1) 甲"), two = layout("text", [91, 693, 33, 16], "(2)"), graph = layout("image", [130, 623, 320, 155], "");
+    const four = layout("text", [96, 790, 339, 42], "(4) ①. 小于"), next = layout("text", [89, 844, 101, 16], "【10题答案】"), answer = layout("text", [89, 872, 153, 16], "【答案】(1) 450K");
+    const three = (text = "(3) ①. 2.90 ②. 2.18", box: [number, number, number, number] = [491, 693, 245, 16]) => layout("text", box, text);
+    const order = (layouts: OcrLayout[], figureNames = true) => {
+      const words = ocrPageTranscript(page(layouts), { figureNames }).markdown;
+      return ["(2)", "[[figure_1]]", "2.90", "小于", "10题", "450K"].map(item => [words.indexOf(item), item] as const).filter(([at]) => at >= 0).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+    };
+    const right = ["(2)", "[[figure_1]]", "2.90", "小于", "10题", "450K"];
+    expect(order([one, two, graph, four, next, answer, three()])).toEqual(right);
+    // The figure's own number was not read: the one after it says as much.
+    expect(order([one, graph, four, next, answer, three()])).toEqual(right.slice(1));
+    // The last part has none after it.
+    expect(order([one, two, graph, next, answer, three()])).toEqual(["(2)", "[[figure_1]]", "2.90", "10题", "450K"]);
+    const stays = (layouts: OcrLayout[], figureNames = true) => expect(order(layouts, figureNames).at(-1)).toBe("2.90");
+    // Another number, no number, not beside the figure, left of it, or something before it that is not under it. So it is in a book.
+    stays([one, two, graph, next, answer, three("(6) ①. 2.90")]);
+    stays([one, two, graph, four, next, answer, three("①. 2.90 ②. 2.18")]);
+    stays([one, two, graph, four, next, answer, three("(3) ①. 2.90", [491, 900, 245, 16])]);
+    stays([one, two, { ...graph, box: [300, 623, 300, 155] }, four, next, answer, three("(3) ①. 2.90", [96, 693, 150, 16])]);
+    stays([one, two, graph, four, layout("text", [491, 640, 245, 16], "第二栏的一段文字"), next, answer, three()]);
+    stays([one, two, graph, four, next, answer, three()], false);
+    // A row of parts, each with figures of its own: what is under the first's is still the first's.
+    const row = [layout("text", [148, 522, 57, 27], "(1)"), layout("image", [227, 522, 186, 42], ""), layout("image", [227, 567, 186, 30], ""),
+      layout("text", [482, 522, 52, 27], "(2)"), layout("image", [540, 522, 283, 37], ""), layout("image", [548, 565, 267, 32], "")];
+    expect(ocrPageTranscript(page(row), { figureNames: true }).markdown.split("\n\n")).toEqual(["(1)  [[figure_1]]", "[[figure_2]]", "(2)  [[figure_3]]", "[[figure_4]]"]);
+  });
+
+  it("gives a drawing in a choice's words to that choice", () => {
+    const words = { ...layout("text", [90, 100, 500, 60], "D. 原子结构示意图为 \uFFFC"), pictures: [[400, 100, 60, 60]] } as OcrLayout;
+    const read = (layouts: OcrLayout[], figureNames = true) => ocrPageTranscript(page(layouts), { figureNames }).figures[0];
+    expect(read([layout("text", [90, 40, 400, 18], "2. 下列说法正确的是"), words])).toMatchObject({ questionNumber: "2", optionLabel: "D", placed: true });
+    const inline = { ...words, text: "2. 在溶有冠醚(\uFFFC)的溶剂中" } as OcrLayout;
+    expect(read([inline])).not.toHaveProperty("optionLabel");
+    // A book's pages are read by rules of their own.
+    expect(read([words], false)).not.toHaveProperty("optionLabel");
+  });
+
+  it("keeps a passage's source OCR takes for a header at the top of the next page, right over its words", () => {
+    const lines = (header: string, top: number) => ocrPageTranscript(page([layout("header", [670, top, 224, 16], header), layout("text", [99, 108, 531, 16], "10. 下列断句正确的一项是（ ）")]), { figureNames: true }).markdown;
+    expect(lines("（节选自《山中记》）", 89)).toBe("（节选自《山中记》）\n\n10. 下列断句正确的一项是（ ）");
+    expect(lines("他笑了。", 89)).toContain("他笑了。");
+    // Set apart from the words, without brackets or a full stop, or a page number, it is a running header.
+    for (const [header, top] of [["（节选自《山中记》）", 60], ["期中语文试卷", 89], ["（语文）试卷", 89], ["（第 2 页）", 89]] as const) expect(lines(header, top)).toBe("10. 下列断句正确的一项是（ ）");
+    expect(ocrPageTranscript(page([layout("header", [670, 89, 224, 16], "（节选自《山中记》）"), layout("text", [99, 108, 531, 16], "10. 题目")]), { figureNames: true, printedOnce: () => false }).markdown).toBe("10. 题目");
+    // A book's pages are read by rules of their own.
+    expect(ocrPageTranscript(page([layout("header", [670, 89, 224, 16], "（节选自《山中记》）"), layout("text", [99, 108, 531, 16], "10. 题目")])).markdown).toBe("10. 题目");
+  });
+
   it("keeps the title OCR takes for a header on the first page, without the badge's words or a page number", () => {
     const layouts = [
       layout("header", [49, 60, 81, 55], "哈尔滨市第六十九中学校"),
@@ -117,6 +223,15 @@ describe("OCR page transcript", () => {
       layout("display_formula", [78, 430, 300, 30], "$$ x^{2} = 4 \\text{ m} $$")
     ]));
     expect(result.markdown).toBe("证明：∵ $AB // CD$ (已知)\n\n$\\therefore \\angle B = \\angle C$ (____________________)\n\n$\\therefore \\angle C =$________ (等式的基本事实)\n\n$\\because BC // DE$ (已知)\n\n$$ x^{2} = 4 \\text{ m} $$");
+  });
+  it("splits a formula with words in it only where each part is whole", () => {
+    const read = (formula: string) => ocrPageTranscript(page([layout("display_formula", [78, 297, 449, 23], formula)])).markdown;
+    expect(read("$$ \\begin{aligned} \\text{原式} &= 4 + 6 \\\\ &= 10 \\end{aligned} $$")).toBe("原式$= 4 + 6$\n$$= 10$$");
+    expect(read("$$\\begin{align*} \\text{原式} &= 9 + 1 + \\\\ &\\quad (5 + 5) \\\\ &= 20 \\end{align*}$$")).toBe("原式$= 9 + 1 + (5 + 5)$\n$$= 20$$");
+    expect(read("$$\\begin{array}{l} = 5 \\times 2 \\\\ \\text{总数} = 7 \\end{array}$$")).toBe("$$= 5 \\times 2$$\n总数$= 7$");
+    expect(read("$$ \\text{解} \\quad (1) \\text{原式} = 9 + 1 = 10 $$")).toBe("解 (1) 原式$= 9 + 1 = 10$");
+    expect(read("$$(2) \\text{原式} = 8 - 3 = 5$$")).toBe("(2) 原式$= 8 - 3 = 5$");
+    for (const formula of ["$$= \\frac{\\text{路程}}{5}$$", "$$\\begin{array}{cc} & \\text{巧} \\\\ + & \\text{解} \\\\ \\hline & 8 \\end{array}$$"]) expect(read(formula)).toBe(formula);
   });
   it("keeps each figure of a captioned row on its own line, owned by its caption's question, when the questions are on an earlier page", () => {
     // The top of a page: the end of question 8, then the figures of questions 5, 6 and 8 in one row, captioned below.
@@ -168,6 +283,19 @@ describe("OCR page transcript", () => {
     expect(result.markdown).toBe(["1. 数一数，填一填。", "[[figure_1]]", "2. 一共有( )只小鸟。"].join("\n\n"));
     expect(result.figures).toHaveLength(1);
   });
+  it("keeps the last words of a page that its number was read on to, and those over them", () => {
+    const words = (...layouts: OcrLayout[]) => ocrPageTranscript(page(layouts)).markdown.split("\n\n");
+    const over = layout("text", [89, 866, 308, 16], "结论 2：这一步的推理不符合规则。"), last = (text: string) => layout("text", [89, 891, 815, 34], text);
+    for (const number of ["第10页/共11页", " 第 10 页 共 11 页"]) expect(words(over, last(`材料二指出，只有打破这些障碍，才能把优势转化为技${number}`))).toEqual([over.text, "材料二指出，只有打破这些障碍，才能把优势转化为技"]);
+    // So it is with a number printed under them, and one read before a page's first words.
+    expect(words(over, last("才能把它转化为技术，再用它来解决问题。"), layout("text", [420, 932, 140, 14], "第10页/共11页"))).toEqual([over.text, "才能把它转化为技术，再用它来解决问题。"]);
+    expect(words(layout("text", [89, 50, 815, 34], "第2页/共11页术优势。这是必要条件，正确的推理有两种。"), over)).toEqual(["术优势。这是必要条件，正确的推理有两种。", over.text]);
+    // A sentence can end with a page of a textbook.
+    expect(words(last("完成这些题目以后，再读一读数学课本第10页"))).toEqual(["完成这些题目以后，再读一读数学课本第10页"]);
+    // A running line of a paper's name, and its second line, are none.
+    for (const running of ["高三化学试卷，第3页 共6页", "2025年普通高中学业水平选择性考试（江苏卷）思想政治试题 第10页/共11页"])
+      expect(words(layout("text", [89, 800, 300, 16], "最后一题。"), layout("text", [300, 925, 400, 16], running), layout("text", [300, 945, 300, 14], "多读多练 快乐成长"))).toEqual(["最后一题。"]);
+  });
   it("keeps a question's last line near the foot and its figure when no running line is printed", () => {
     const result = ocrPageTranscript(page([
       layout("text", [220, 820, 500, 30], "3. 看图写数。"),
@@ -180,5 +308,17 @@ describe("OCR page transcript", () => {
   });
   it("reads the question a caption names in both its printed forms", () => {
     expect(["第6题图", "（第12题）", "题1图", "题 2 图", "图1", "题目"].map(questionCaptionNumber)).toEqual(["6", "12", "1", "2", undefined, undefined]);
+  });
+});
+
+describe("a number read into a display formula", () => {
+  it("stands before the formula, whether the question's or its part's", () => {
+    expect(numberedFormulaLine("$$10. (1) 4+21+12 \\times 7 = 117$$")).toBe("10. (1) $4+21+12 \\times 7 = 117$");
+    expect(numberedFormulaLine("$$2. \\quad 447 \\times 2 = 894$$")).toBe("2. $447 \\times 2 = 894$");
+    expect(numberedFormulaLine("$$(1) \\quad 3 + 3 = 6$$")).toBe("(1) $3 + 3 = 6$");
+  });
+
+  it("is left alone where it belongs to the formula", () => {
+    for (const formula of ["$$2.5 \\times 4 = 10$$", "$$(1) + 2 = 3$$", "$$(3) x = 6$$", "$$12 + 5 = 17$$", "12. 共有"]) expect(numberedFormulaLine(formula)).toBeUndefined();
   });
 });

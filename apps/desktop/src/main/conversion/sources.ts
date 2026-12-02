@@ -4,13 +4,24 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { readImportRetryHistory } from "./documentImport";
 import { documentKind, readWorkspaceDocument } from "../workspace/files";
-import type { StartConversionRequest } from "../../shared/conversion/tasks";
+import type { ConversionPartRequest, StartConversionRequest } from "../../shared/conversion/tasks";
+import { pageRangeProblem, type PageRange } from "../../shared/conversion/parts";
 import type { WorkspaceFileNode } from "../../shared/contracts";
+
+/** A window or a tool can send anything: only known requests and whole page numbers get through. */
+export function conversionPartRequest(value: unknown): ConversionPartRequest {
+  if (value === "next" || value === "rest") return value;
+  const range = value as PageRange | null;
+  const problem = range && typeof range === "object" ? pageRangeProblem(range) : "请输入起止页码。";
+  if (problem) throw new Error(problem);
+  return { from: range!.from, to: range!.to };
+}
 
 export async function snapshotConversionSource(rootPath: string, request: StartConversionRequest) {
   const workspaceRoot = await realpath(rootPath);
   const sourcePath = await realpath(request.sourcePath);
   const extension = documentKind(sourcePath);
+  if (request.part !== undefined && extension !== "pdf") throw new Error("只有 PDF 可以按页分批转换。");
   if (!extension || !isConvertibleKind(extension)) throw new Error("请选择 DOC、DOCX、PDF、LaTeX 或 Markdown 原稿。");
   const bytes = await readWorkspaceDocument(workspaceRoot, sourcePath);
   if (bytes.size > 100 * 1024 * 1024) throw new Error("单篇转换支持最大 100 MB 的原稿。");

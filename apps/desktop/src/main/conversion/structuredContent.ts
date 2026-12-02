@@ -83,9 +83,25 @@ export function importMarkdownBlocks(text: string): any[] {
   flush(); return result;
 }
 
+/**
+ * Whether the numbers of a question are printed under its pictures, "[picture] (1) [picture] (2)", and name them. A part
+ * taken to begin with one would have the next picture, and the last part none. Each such number is alone on its line
+ * with a picture right over it; where pictures follow their numbers, there is one after the last as well.
+ */
+export function numbersUnderPictures(lines: readonly ("picture" | "number" | "other")[]): boolean {
+  const numbers = lines.flatMap((line, index) => line === "number" ? [index] : []);
+  return numbers.length >= 2 && numbers.every(index => lines[index - 1] === "picture") && lines[numbers[numbers.length - 1] + 1] !== "picture";
+}
+
 /** Consecutive printed (1), (2), ... in a solution's body form child questions.
  * Objects (especially tables/boxed steps) remain indivisible content blocks. */
 export function splitImportSubquestions(values: any[], minimum = 2): { material: any[]; questions: any[] } | undefined {
+  const textOf = (value: any): string | undefined => typeof value === "string" ? value : value?.type === "paragraph" && typeof value.text === "string" ? value.text : undefined;
+  const lines = values.flatMap((value): ("picture" | "number" | "other")[] => value?.type === "image" ? ["picture"]
+    : textOf(value)?.split("\n").filter(line => line.trim()).map(line => /^\s*(?:[（(]\d{1,2}[）)]|[⑴-⒇])\s*$/.test(line) ? "number" : "other") ?? ["other"]);
+  // With other parts that have words of their own, a number alone is a part's too.
+  const alone = lines.filter(line => line === "number").length;
+  if (alone === values.reduce((count, value) => count + importSubquestionAnchors(textOf(value) ?? "").length, 0) && numbersUnderPictures(lines)) return undefined;
   const material: any[] = [], questions: any[] = []; let current = material;
   for (const value of values) {
     const text = typeof value === "string" ? value : value?.type === "paragraph" && typeof value.text === "string" && Object.keys(value).every(key => ["type", "text"].includes(key)) ? value.text : undefined;

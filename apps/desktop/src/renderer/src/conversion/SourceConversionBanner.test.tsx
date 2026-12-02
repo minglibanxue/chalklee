@@ -12,7 +12,7 @@ const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fil
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const handlers = () => ({ onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean } = {}) => {
+const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void } = {}) => {
   act(() => root.render(<SourceConversionBanner file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
 };
@@ -47,6 +47,83 @@ describe("source conversion banner", () => {
     expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
     await press("用 ChalkLee AI 转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: doc.path, expectedModifiedAt: doc.modifiedAt, priority: true });
+  });
+
+  describe("a long PDF", () => {
+    const pages = (label: string) => container.querySelector<HTMLInputElement>(`input[aria-label='${label}']`)!;
+    const choose = (index: number) => act(() => { const input = container.querySelectorAll<HTMLInputElement>("input[type='radio']")[index]; input.checked = true; input.click(); });
+    const submit = () => act(async () => { container.querySelector("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); await new Promise(resolve => setTimeout(resolve, 0)); });
+    const partly = (patch: Partial<ConversionTask> = {}) => task({ status: "completed", part: { from: 1, to: 10, context: [] }, ...patch,
+      result: { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 9, pages: { count: 195, parts: [{ from: 1, to: 10 }] } } } as unknown as ConversionTask["result"] });
+
+    it("is tried on its first pages, while a short one converts at once", async () => {
+      const callbacks = render(undefined, handlers(), file, { pageCount: 20 });
+      expect(labels()).toEqual(["交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+      render(undefined, callbacks, file, { pageCount: 60 });
+      expect(detail()).toBe("共 60 页，可以先转几页看看效果");
+      expect(labels()).toEqual(["交给外部 AI 应用", "先转一部分"]);
+      await press("先转一部分");
+      expect([pages("开始页").value, pages("结束页").value]).toEqual(["1", "10"]);
+      await submit();
+      expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, priority: true, part: { from: 1, to: 10 } });
+      expect(prompt()).toBeNull();
+    });
+
+    it("can be converted whole from the same place, part by part", async () => {
+      const callbacks = render(undefined, handlers(), file, { pageCount: 260 });
+      // An outside app could only convert it whole, which is too long.
+      expect(labels()).toEqual(["先转一部分"]);
+      await press("先转一部分");
+      expect(container.textContent).toContain("全部 260 页");
+      choose(1);
+      await submit();
+      expect(callbacks.onStart).toHaveBeenCalledWith(expect.objectContaining({ part: "rest" }));
+    });
+
+    it("goes on from what is converted, whether or not a task still remembers it", async () => {
+      const callbacks = render(partly());
+      expect(container.querySelector("strong")!.textContent).toBe("已转换第 1–10 页");
+      expect(detail()).toBe("共 195 页，还有 185 页没转");
+      expect(labels()).toEqual(["重转这部分", "打开 ChalkLee", "接着转"]);
+      await press("接着转");
+      expect([pages("开始页").value, pages("结束页").value]).toEqual(["11", "30"]);
+      expect(container.textContent).toContain("剩余的全部 185 页");
+      await submit();
+      expect(callbacks.onStart).toHaveBeenLastCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, priority: true, part: { from: 11, to: 30 } });
+
+      render(undefined, callbacks, { ...file, partConversion: { path: "/w/期中卷.chalklee", count: 195, parts: [{ from: 1, to: 10 }, { from: 60, to: 67 }] } }, { pageCount: 195 });
+      expect(container.querySelector("strong")!.textContent).toBe("已转换第 1–10、60–67 页");
+      expect(labels()).toEqual(["打开 ChalkLee", "接着转"]);
+      await press("打开 ChalkLee");
+      expect(callbacks.onOpenDocument).toHaveBeenCalledWith("/w/期中卷.chalklee");
+      await press("接着转"); await submit();
+      expect(callbacks.onStart).toHaveBeenLastCalledWith(expect.objectContaining({ part: { from: 11, to: 30 }, into: "/w/期中卷.chalklee" }));
+    });
+
+    it("asks at once when chosen from the menu, also for a short one", async () => {
+      const onPartAsked = vi.fn();
+      const callbacks = render(undefined, handlers(), file, { pageCount: 0, askPart: true, onPartAsked });
+      expect(prompt()).toBeNull();
+      render(undefined, callbacks, file, { pageCount: 13, askPart: true, onPartAsked });
+      expect([pages("开始页").value, pages("结束页").value]).toEqual(["1", "10"]);
+      await submit();
+      expect(onPartAsked).toHaveBeenCalled();
+    });
+
+    it("keeps the prompt open with the reason when the conversion can't start", async () => {
+      const callbacks = { ...handlers(), onStart: vi.fn(async () => { throw new Error("Error invoking remote method 'conversion:start': Error: 这份 PDF 的页面都已转换。"); }) } as ReturnType<typeof handlers>;
+      render(undefined, callbacks, file, { pageCount: 60 });
+      await press("先转一部分"); await submit();
+      expect(prompt()!.querySelector("[role='alert']")!.textContent).toBe("这份 PDF 的页面都已转换。");
+    });
+
+    it("says why converting the rest stopped, and names the pages being converted", () => {
+      render(partly({ paused: "模型余额或额度不足，已暂停，前面的内容已保存" }));
+      expect(detail()).toBe("模型余额或额度不足，已暂停，前面的内容已保存");
+      expect(container.querySelector(".source-conversion-banner")!.className).not.toContain("is-done");
+      render(task({ status: "failed", error: "这份 PDF 有 260 页，一次最多转换 200 页，请先转一部分。" }), handlers(), file, { pageCount: 260 });
+      expect(labels()).toEqual(["先转一部分"]);
+    });
   });
 
   it("keeps an original for reading, and brings it back for conversion", async () => {

@@ -13,7 +13,7 @@ const path = "/w/卷.chalklee";
 const record = (reason?: string) => ({ questionCount: 12, model: "flash", conversion: { units: reason ? [{ status: "source-preserved", page: 1, reason }, { status: "source-preserved", page: 2, reason }] : [{ status: "source-preserved", page: 3 }, { status: "converted", page: 4 }] } });
 const task = (patch: Partial<ConversionTask> = {}, reason?: string): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source, snapshot: source, sourceHash: "a", status: "draft",
   result: { file: { ...source, path, extension: "chalklee" }, record: record(reason) } as unknown as ConversionTask["result"], createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
-const callbacks = () => ({ onContinue: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onAcknowledge: vi.fn(async () => {}), onReview: vi.fn(async () => {}), onReveal: vi.fn(), onOpenSource: vi.fn(), onAsk: vi.fn(), onChooseModel: vi.fn() });
+const callbacks = () => ({ onContinue: vi.fn(async () => {}), onConvertPart: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onAcknowledge: vi.fn(async () => {}), onReview: vi.fn(async () => {}), onReveal: vi.fn(), onOpenSource: vi.fn(), onAsk: vi.fn(), onChooseModel: vi.fn() });
 const render = (value: ConversionTask, handlers = callbacks(), model = "flash") => { act(() => root.render(<ConversionUnfinishedBanner task={value} model={model} {...handlers} />)); return handlers; };
 const labels = () => Array.from(container.querySelectorAll("button")).map(item => item.textContent);
 const click = (text: string) => act(async () => { Array.from(container.querySelectorAll("button")).find(item => item.textContent === text)!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
@@ -100,10 +100,10 @@ describe("unfinished conversion banner on a document", () => {
     expect(labels()).toContain("ChalkLee AI 修改");
     expect(handlers.onReview).not.toHaveBeenCalled();
     await act(async () => follow.onEnded(true));
-    expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "q37");
+    expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "q37@7");
     expect(handlers.onReveal).not.toHaveBeenCalled();
     await act(async () => follow.onUndone());
-    expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "q37", false);
+    expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "q37@7", false);
   });
   it("steps through the places to check and leaves each one once it is checked", async () => {
     const followUp = { questions: ["37", "41"], pages: [], items: [{ question: "41", page: 7, reason: "原稿答案的题号印成了 37" }, { question: "37", page: 7, reason: "结构可能不对" }] };
@@ -117,10 +117,65 @@ describe("unfinished conversion banner on a document", () => {
     expect(handlers.onAsk).toHaveBeenLastCalledWith("对照原稿第 7 页检查第 37 题：结构可能不对。有错直接改在这份文档里，没错告诉我。只处理这一处，不要新建文档。", expect.anything());
     await act(async () => (handlers.onAsk.mock.lastCall![1 as never] as unknown as { onEnded(edited: boolean): void }).onEnded(false));
     await click("没问题");
-    expect(handlers.onReview).toHaveBeenCalledWith("t1", "q37");
+    expect(handlers.onReview).toHaveBeenCalledWith("t1", "q37@7");
     expect(handlers.onReveal).toHaveBeenLastCalledWith(expect.objectContaining({ question: "41" }));
     render(delivered(["q37"]), handlers);
     expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("第 41 题：原稿答案的题号印成了 37");
+  });
+
+  describe("a PDF converted in parts", () => {
+    const partly = (patch: Partial<ConversionTask> = {}, followUp?: object) => task({ status: "completed", part: { from: 1, to: 10, context: [] }, ...patch,
+      result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 9, model: "flash", pages: { count: 195, parts: [{ from: 1, to: 10 }] }, conversion: { ...(followUp ? { followUp } : {}) } } } as unknown as ConversionTask["result"] });
+
+    it("says how far it has got, and converts the same pages again or more of them", async () => {
+      expect(unfinishedConversionFor([partly()], path)?.id).toBe("t1");
+      expect(unfinishedConversionFor([partly({ dismissed: true })], path)).toBeUndefined();
+      const handlers = render(partly());
+      expect(container.querySelector("strong")!.textContent).toBe("已转换第 1–10 页");
+      expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("共 195 页，还有 185 页没转");
+      expect(labels().slice(0, 2)).toEqual(["重转这部分", "接着转"]);
+      await click("重转这部分");
+      expect(handlers.onConvertPart).toHaveBeenCalledWith(expect.objectContaining({ id: "t1" }), { from: 1, to: 10 });
+    });
+
+    it("keeps the way on next to places to check, and says why the rest stopped", () => {
+      render(partly({}, { questions: ["5"], pages: [], items: [{ question: "5", page: 2, reason: "看不清" }] }));
+      expect(container.querySelector(".source-conversion-place")!.textContent).toContain("看不清");
+      expect(labels()).toEqual(expect.arrayContaining(["没问题", "接着转"]));
+      render(partly({ paused: "第 21–40 页中有 5 页没转好，已暂停，看过后可以继续" }));
+      expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("第 21–40 页中有 5 页没转好，已暂停，看过后可以继续");
+      expect(container.querySelector(".source-conversion-banner")!.className).toContain("has-error");
+    });
+
+    it("leaves once every page is converted", () => {
+      const whole = partly();
+      whole.result!.record.pages!.parts = [{ from: 1, to: 195 }];
+      expect(unfinishedConversionFor([whole], path)).toBeUndefined();
+    });
+  });
+
+  it("goes through a book's places one by one, though their numbers repeat or they have none", async () => {
+    const items = [
+      { question: "1", page: 8, nodeId: "page_8_source_1", reason: "题图可能没有裁好，请核对" },
+      { question: "1", page: 10, nodeId: "page_10_source_1", reason: "4 张题图可能没有裁好，请核对" },
+      { page: 5, nodeId: "page_5_source_3", assetId: "page_5_figure_1", sourceText: "例 5 看图 2-3，按规律画出下一个图形", reason: "题图可能带进了旁边的内容，请核对" }
+    ];
+    const delivered = (reviewed?: string[]) => task({ status: "completed", reviewed, result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 9, model: "flash",
+      conversion: { followUp: { questions: ["1"], pages: [], items } } } } as unknown as ConversionTask["result"] });
+    const handlers = render(delivered());
+    const place = () => container.querySelector(".source-conversion-place")!.textContent;
+    const next = () => act(async () => { container.querySelector<HTMLButtonElement>("button[aria-label='下一处']")!.click(); });
+    expect(place()).toBe("第 5 页“例 5 看图 2-3，按规律画出…”附近：题图可能带进了旁边的内容，请核对");
+    await next(); expect(place()).toBe("第 8 页第 1 题：题图可能没有裁好，请核对");
+    await next(); expect(place()).toBe("第 10 页第 1 题：4 张题图可能没有裁好，请核对");
+    expect(handlers.onReveal).toHaveBeenLastCalledWith(expect.objectContaining({ nodeId: "page_10_source_1" }));
+    await click("没问题");
+    expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "npage_10_source_1");
+    render(delivered(["npage_10_source_1"]), handlers);
+    expect(container.textContent).toContain("/2");
+    // Checked in an older version by its number, which is two places here: both are shown again.
+    render(delivered(["q1"]), handlers);
+    expect(container.textContent).toContain("/3");
   });
 
   it("turns the original open beside the document to each place and reports the current place", async () => {

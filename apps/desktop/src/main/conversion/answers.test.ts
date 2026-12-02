@@ -9,6 +9,70 @@ const a = (id: string, number: string, text: string, analysis = false): any => (
 const entry = (nodeId: string, overrides: Partial<ImportAnswerEntry> = {}): ImportAnswerEntry => ({ nodeId, parents: [], continuesPrevious: false, unit: "part_2", unitIndex: 1, ...overrides });
 const doc = (content: any[]): ChalkLeeDocument => ({ schemaVersion: "chalklee/0.3", id: "d", metadata: { title: "试卷", createdAt: "2026-09-09T00:00:00Z", updatedAt: "2026-09-09T00:00:00Z" }, appearance: importAppearance(), content: { type: "doc", content } });
 
+it("keeps an answer with nothing in it where it is and points it out, and matches the others", () => {
+  const empty = a("a3", "3", ""), document = doc([q("q2", "2"), q("q3", "3"), p("key", "参考答案"), a("a2", "2", "答案二"), empty]);
+  const result = reconcileImportAnswers(document, [entry("a2"), entry("a3")]);
+  expect(result.report).toMatchObject({ matched: 1, unmatched: 1 });
+  expect(result.notices.map(notice => notice.message)).toEqual(["第 3 题答案没有内容，已保留在原位置待核对。"]);
+  expect(importText(document.content)).toContain("第 3 题答案（待关联）");
+  expect(importText(document.content)).toContain("答案二");
+});
+
+describe("a book's answers", () => {
+  const h = (id: string, text: string): any => ({ ...p(id, text), type: "heading", attrs: { id, level: 2 } });
+  const answersOf = (document: ChalkLeeDocument, id: string) => {
+    const question = document.content.content.find(node => node.attrs.id === id) as any;
+    return question.content.filter((region: any) => region.type === "questionAnswer").map((region: any) => importText(region));
+  };
+  const lessons = () => [h("c1", "第一讲 图形的规律"), p("p1", "练 习 题"), p("g1", "A 组"), q("q1", "1"), q("q1ten", "10"), p("t1", "测试题"), q("t1q", "1"),
+    h("c9", "第九讲 火柴棒"), p("p9", "练习题"), q("q9", "1"), q("q9ten", "11")];
+  const key = () => [h("k", "习题解答"), h("k1", "第一讲 图形的规律"), p("kp1", "练习题"), a("a1", "1", "第一讲练习 1"), a("a1ten", "10", "第一讲练习 10"),
+    p("kt1", "测试题"), a("a1t", "1", "第一讲测试 1"), h("k2", "第二讲 数的规律"), p("kp2", "练习题"), a("a2", "1", "第二讲练习 1"), a("a2eleven", "11", "第二讲练习 11")];
+  const entries = ["a1", "a1ten", "a1t", "a2", "a2eleven"].map(id => entry(id));
+
+  it("puts each answer in its own chapter and part, and one whose chapter isn't here nowhere", () => {
+    const document = doc([...lessons(), ...key()]);
+    const result = reconcileImportAnswers(document, entries, false, { through: 10 });
+    expect(answersOf(document, "q1")).toEqual(["第一讲练习 1"]);
+    expect(answersOf(document, "q1ten")).toEqual(["第一讲练习 10"]);
+    expect(answersOf(document, "t1q")).toEqual(["第一讲测试 1"]);
+    // Number 11 is printed only once in these pages, but it is another chapter's question.
+    expect(answersOf(document, "q9")).toEqual([]);
+    expect(answersOf(document, "q9ten")).toEqual([]);
+    expect(result.report).toMatchObject({ matched: 3, unmatched: 0, conflicting: 0, waiting: 2 });
+    expect(result.notices).toEqual([]);
+    expect(result.pending).toEqual([
+      { nodeId: "a2", number: "1", parents: [], regions: [{ type: "questionAnswer", id: "a2_region", blocks: 1 }] },
+      { nodeId: "a2eleven", number: "11", parents: [], regions: [{ type: "questionAnswer", id: "a2eleven_region", blocks: 1 }] }
+    ]);
+    expect(importText(document.content)).toContain("第二讲练习 11");
+    // Titles stay while more of the original may come.
+    expect(document.content.content.map(node => node.attrs.id)).toEqual(expect.arrayContaining(["k", "k1", "kp1", "kt1", "k2", "kp2"]));
+  });
+
+  it("says so when the whole book has no question for an answer", () => {
+    const document = doc([...lessons(), ...key()]);
+    const result = reconcileImportAnswers(document, entries);
+    expect(result.report).toMatchObject({ matched: 3, unmatched: 2 });
+    expect(answersOf(document, "q9ten")).toEqual([]);
+    expect(result.notices[1].message).toContain("没有找到同一章节中的对应题目");
+  });
+
+  it("without chapters, matches by number only once every page before the answers is here", () => {
+    const pages = (document: ChalkLeeDocument): ChalkLeeDocument => ({ ...document, provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "a.pdf" }],
+      anchors: [{ nodeId: "a", sourceId: "original", locator: { kind: "pdf", page: 30 } }] } });
+    for (const [through, matched] of [[0, 0], [29, 0], [30, 1]]) {
+      const result = reconcileImportAnswers(pages(doc([q("q", "7"), a("a", "7", "答案")])), [entry("a")], false, { through });
+      expect(result.report).toMatchObject({ matched, unmatched: 0, ...(matched ? {} : { waiting: 1 }) });
+    }
+  });
+
+  it("keeps a worksheet named after its chapter matching by number", () => {
+    const document = doc([h("title", "第一章 有理数 单元测试"), q("q1", "1"), q("q2", "2"), p("k", "参考答案"), a("a1", "1", "甲"), a("a2", "2", "乙")]);
+    expect(reconcileImportAnswers(document, [entry("a1"), entry("a2")]).report).toMatchObject({ matched: 2, unmatched: 0 });
+  });
+});
+
 describe("whole-document answer association", () => {
   it("removes empty subject answer subsections and a repeated title with a differently placed year", () => {
     const document = doc([

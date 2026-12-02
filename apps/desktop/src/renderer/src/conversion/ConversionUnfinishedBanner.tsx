@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionUnfinished, followUpItemKey, followUpItemRequest, followUpItemText, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
+import { pageRangesText } from "../../../shared/conversion/parts";
+import { ConvertPartButton } from "./ConversionParts";
 import { useConversionClock } from "./hooks";
 
 const FIX_ONE_BY_ONE = 5;
@@ -13,18 +15,20 @@ const FIX_ONE_BY_ONE = 5;
 export function unfinishedConversionFor(tasks: readonly ConversionTask[], documentPath: string) {
   return [...tasks].reverse().find(task => task.phase !== "proofread" && (conversionIsActive(task)
     ? task.into === documentPath
-    : task.result?.file.path === documentPath && (task.status === "draft" || !!conversionFollowUp(task)) && !task.dismissed));
+    : task.result?.file.path === documentPath && (task.status === "draft" || !!conversionFollowUp(task) || task.status === "completed" && !!conversionPages(task)?.left.length) && !task.dismissed));
 }
 
 /**
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, onContinue, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk }: {
+export function ConversionUnfinishedBanner({ task, model, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
   onContinue(id: string): Promise<void>;
+  /** Converts more of the PDF into this document, or the last part again. */
+  onConvertPart(task: ConversionTask, part: ConversionPartRequest): Promise<void>;
   onStop(id: string): Promise<void>;
   onAcknowledge(id: string): Promise<void>;
   onChooseModel(): void;
@@ -59,9 +63,10 @@ export function ConversionUnfinishedBanner({ task, model, onContinue, onStop, on
     finally { if (mounted.current) setBusy(false); }
   };
   const followUp = conversionFollowUp(task);
+  const allPages = active || task.status !== "completed" ? undefined : conversionPages(task), pages = allPages?.left.length ? allPages : undefined;
   const unfinished = conversionUnfinished(task);
   // With the model out of service the next step is in settings, so that stays the one thing the banner asks for.
-  const items = followUp && !followUp.service ? conversionFollowUpItems(followUp).filter(item => !task.reviewed?.includes(followUpItemKey(item))) : [];
+  const items = followUp && !followUp.service ? conversionFollowUpItems(followUp).filter((item, _index, all) => !followUpItemReviewed(item, all, task.reviewed)) : [];
   // Follows the place itself, so a fix finishing elsewhere in the list does not move the teacher; a place that left gives way to the one after it.
   const found = items.findIndex(item => followUpItemKey(item) === placeKey);
   const at = found >= 0 ? found : Math.min(lastPlace.current, Math.max(items.length - 1, 0));
@@ -98,17 +103,18 @@ export function ConversionUnfinishedBanner({ task, model, onContinue, onStop, on
   // Results saved before reasons were recorded came from the program's own organizing.
   const rerun = !followUp || !!followUp.rerun || !followUp.items;
   // Where the program organized many questions, continuing redoes them at once; going through them one by one is not a fix.
-  const canFix = !!onAsk && !!current?.question && (!rerun || items.length <= FIX_ONE_BY_ONE);
-  const status = delivered ? "转换完成" : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : "ChalkLee AI 正在转换";
+  const canFix = !!onAsk && !!(current?.question || current?.sourceText) && (!rerun || items.length <= FIX_ONE_BY_ONE);
+  const status = pages ? `已转换第 ${pageRangesText(pages.parts)} 页` : delivered ? "转换完成" : active && task.part && ["preparing", "running", "saving"].includes(task.status) ? `正在转换第 ${pageRangesText([task.part])} 页` : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : "ChalkLee AI 正在转换";
   const description = error || (active
     ? task.status === "queued" ? "前面的转换完成后开始"
     : task.status === "stopping" ? "已完成的部分会保留，可稍后继续转换"
     : activity ? `${activity.step}，${activity.time}` : "转换在后台进行，你改过的内容保留"
-    : current ? followUpItemText(current) : followUp ? conversionFollowUpText(followUp) : unfinished.detail);
+    : current ? followUpItemText(current) : pages && !followUp?.service ? conversionPagesText(pages, task.paused) : followUp ? conversionFollowUpText(followUp) : unfinished.detail);
   const hint = activity ? `${description}\n转换时可以继续查看和修改，你改过的内容保留` : description;
-  const failed = !!error || !active && !delivered;
-  return <div className={`source-conversion-banner${active ? " is-running" : ""}${failed ? " has-error" : ""}${delivered && !error ? " is-done" : ""}${current ? " has-places" : ""}${activity?.stalled ? " is-stalled" : ""}`} aria-label={status}>
-    <span className="source-conversion-symbol" aria-hidden="true">{task.status === "queued" ? <Clock3 size={18} /> : activity?.stalled || failed ? <AlertCircle size={18} /> : delivered ? <Check size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" />}</span>
+  const failed = !!error || !active && !delivered && !pages || !!pages && !!task.paused && !current;
+  const more = pages ? <ConvertPartButton label="接着转" primary={!current} pageCount={pages.count} converted={pages.parts} disabled={busy} onStart={part => onConvertPart(task, part)} /> : null;
+  return <div className={`source-conversion-banner${active ? " is-running" : ""}${failed ? " has-error" : ""}${(delivered || pages) && !failed ? " is-done" : ""}${current ? " has-places" : ""}${activity?.stalled ? " is-stalled" : ""}`} aria-label={status}>
+    <span className="source-conversion-symbol" aria-hidden="true">{task.status === "queued" ? <Clock3 size={18} /> : activity?.stalled || failed ? <AlertCircle size={18} /> : delivered || pages ? <Check size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" />}</span>
     <div className="source-conversion-copy" role="status">
       <strong title={status}>{status}</strong>
       <span className="source-conversion-detail">{current && !error
@@ -126,6 +132,11 @@ export function ConversionUnfinishedBanner({ task, model, onContinue, onStop, on
         {canFix ? <button type="button" className="primary" disabled={!!fixing} onClick={() => fix(current)}>
           {fixing === currentKey ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : "ChalkLee AI 修改"}
         </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
+        {more}
+        <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
+      </> : pages && !followUp?.service ? <>
+        {task.part ? <button type="button" disabled={busy} title="只重新转换这几页，你改过的内容保留" onClick={() => void run(() => onConvertPart(task, { from: task.part!.from, to: task.part!.to }))}>重转这部分</button> : null}
+        {more}
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
       </> : <>
         <button type="button" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}>知道了</button>

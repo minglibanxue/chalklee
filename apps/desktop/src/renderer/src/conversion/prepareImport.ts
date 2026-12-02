@@ -1,7 +1,9 @@
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { importAppearance } from "../../../shared/conversion/importDocument";
-import type { PreparedImport } from "../../../shared/conversion/types";
+import type { ImportPart, PreparedImport } from "../../../shared/conversion/types";
+import { MAX_PART_PAGES, pageRangeProblem } from "../../../shared/conversion/parts";
+import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
 import { extractPdfNativeText, pdfNativeGeometry } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
@@ -16,7 +18,7 @@ import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>): Promise<PreparedImport> {
+export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart): Promise<PreparedImport> {
   if (data.byteLength > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
   const sourceHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data))).map(byte => byte.toString(16).padStart(2, "0")).join("");
   const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [] };
@@ -27,26 +29,36 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
     signal.addEventListener("abort", abort, { once: true });
     try {
       const pdf = await task.promise;
-      if (pdf.numPages > 120) throw new Error("单篇转换目前支持最多 120 页，请先拆分这份文档。");
+      // The first part is asked for before the number of pages is known.
+      const pages = part && { ...part, to: Math.min(part.to, Math.max(part.from, pdf.numPages)) };
+      const problem = pages ? pageRangeProblem(pages, pdf.numPages)
+        : pdf.numPages > MAX_PART_PAGES ? `这份 PDF 有 ${pdf.numPages} 页，一次最多转换 ${MAX_PART_PAGES} 页，请先转一部分。` : undefined;
+      if (problem) throw new Error(problem);
+      result.pageCount = pdf.numPages;
+      if (pages) result.part = { from: pages.from, to: pages.to, context: pages.context.filter(page => page >= 1 && page <= pdf.numPages && (page < pages.from || page > pages.to)) };
+      // Pages keep their numbers in the original, so a part is placed and compared with it like a whole conversion.
+      const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1)
+        .filter(page => !result.part || page >= result.part.from && page <= result.part.to || result.part.context.includes(page));
       const pageColumns: (PdfPageColumns | undefined)[] = [];
       let spreadSheet = false;
-      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      for (const [index, pageNumber] of pageNumbers.entries()) {
         check();
-        progress(`正在准备第 ${pageNumber} / ${pdf.numPages} 页`);
+        progress(`正在准备第 ${index + 1} / ${pageNumbers.length} 页`);
         const page = await pdf.getPage(pageNumber);
         const original = page.getViewport({ scale: 1 });
         const paper = importPdfPageSize(original.width, original.height);
-        if (pageNumber === 1) result.page = {
+        if (index === 0) result.page = {
           ...result.page, size: paper.size, orientation: paper.orientation,
           ...(paper.size === "custom" ? { widthPt: paper.widthPt, heightPt: paper.heightPt } : {})
         };
-        if (pageNumber === 1 && paper.normalized) result.warnings.push("原稿纸张尺寸异常，已按 A4 排版；原稿和识别图像保持原样。");
+        if (index === 0 && paper.normalized) result.warnings.push("原稿纸张尺寸异常，已按 A4 排版；原稿和识别图像保持原样。");
         const viewport = page.getViewport({ scale: importPdfPageImageScale(original.width, original.height) });
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         const context = canvas.getContext("2d")!;
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
+        let steps = 0;
+        await page.render({ canvas, canvasContext: context, viewport, operationsFilter: step => { steps = Math.max(steps, step + 1); return true; } }).promise;
         check();
         const text = await page.getTextContent();
         const textRuns = text.items.flatMap(item => {
@@ -65,7 +77,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         if (spread) {
           // A landscape two-page spread splits into two portrait pages, each read on its own and laid out again side by
           // side on the sheet they were printed on; a sheet printed on one half only is that half alone.
-          if (pageNumber === 1) spreadSheet = true;
+          if (index === 0) spreadSheet = true;
           const { split } = spread;
           const halves = spread.halves.map(suffix => ({
             suffix,
@@ -125,13 +137,17 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           pageColumns.push(measurePdfColumns(pixels, canvas.width, canvas.height));
           const images = [{ id: `page_${pageNumber}`, dataUrl: canvas.toDataURL("image/png"), widthPt: original.width, heightPt: original.height }, ...extractedFigures]
             .map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale }));
+          // A page without them is converted as ever.
+          const drawings = scanned ? [] : await extractPdfDrawings(page, pageNumber, { pixels, width: canvas.width, height: canvas.height, scale: viewport.scale, steps }, signal)
+            .catch(error => { signal.throwIfAborted(); console.warn("[conversion] 没有取到矢量题图：", error); return []; });
           const pdfText = extractPdfNativeText(text, geometry, pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
           result.units.push({
             id: `page_${pageNumber}`, label: `第 ${pageNumber} 页`, page: pageNumber, blocks: [],
             text: text.items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "").join(""),
             pdfText,
             ...(scanned ? { scanned: true } : {}),
-            images
+            images,
+            ...(drawings.length ? { drawings: drawings.map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale })) } : {})
           });
         }
         canvas.width = canvas.height = 1;

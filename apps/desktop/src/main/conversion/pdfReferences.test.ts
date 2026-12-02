@@ -6,14 +6,19 @@ import { importAppearance, importText } from "../../shared/conversion/importDocu
 import { wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
 vi.mock("./pdfNativeText", () => ({ checkPdfNativeText: vi.fn() }));
-vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfTextFidelity")>(), checkPdfTranscriptText: async (_credentials: unknown, transcript: unknown) => transcript }));
+vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfTextFidelity")>(), checkPdfTranscriptText: vi.fn(async (_credentials: unknown, transcript: unknown) => transcript) }));
 vi.mock("./pdfFigureFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfFigureFidelity")>(), checkPdfTranscriptFigures: async (_credentials: unknown, transcript: unknown) => transcript, completePdfFigureStrokes: (transcript: unknown) => transcript, groupAdjacentPdfFigures: (transcript: unknown) => transcript, assertPdfTranscriptFigures: vi.fn(), repairPdfTranscriptFigures: vi.fn() }));
 vi.mock("./pdfFigureCandidates", () => ({ pdfFigureRepairCandidates: (unit: unknown) => unit }));
 vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof import("./crop")>(),
   uncoveredPageInk: vi.fn(() => 0),
   importCropRect: (_url: string, box: number[]) => ({ image: { crop: () => ({ toDataURL: () => "data:image/png;base64,Y3JvcA==", getSize: () => ({ width: 10, height: 10 }) }) }, size: { width: 1000, height: 1000 }, rect: { x: box[0], y: box[1], width: box[2], height: box[3] } }) }));
 vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
+vi.mock("./halfReadings", async importOriginal => ({ ...await importOriginal<typeof import("./halfReadings")>(), readPageHalves: vi.fn(async () => undefined) }));
 const ocr = vi.hoisted(() => ({ recognize: vi.fn() }));
+/** What is printed on a page, where a test says so, and what of it is drawn. */
+const printed = vi.hoisted(() => ({ ink: vi.fn((): unknown => undefined), drawn: vi.fn((): unknown[] => []) }));
+vi.mock("./ocrPageCheck", async importOriginal => ({ ...await importOriginal<typeof import("./ocrPageCheck")>(), readOcrPageInk: printed.ink }));
+vi.mock("./inlineDrawings", async importOriginal => ({ ...await importOriginal<typeof import("./inlineDrawings")>(), drawnInLines: printed.drawn }));
 vi.mock("./baiduOcr", async importOriginal => ({
   ...await importOriginal<typeof import("./baiduOcr")>(),
   BaiduPageRecognizer: class { recognize = ocr.recognize; }
@@ -22,10 +27,14 @@ import { BaiduOcrError } from "./baiduOcr";
 import type { OcrReference } from "./ocrReference";
 import { checkPdfNativeText } from "./pdfNativeText";
 import { runImportAgent } from "./model";
+import { readPageHalves } from "./halfReadings";
+import { RunawayReplyError } from "./runaway";
 import { uncoveredPageInk } from "./crop";
 import { assignPdfSourceRoles, pdfTranscriptReferences } from "./pdfReferenceSource";
 import { preparePdfReferences } from "./pdfReferences";
-import { assertPdfTranscriptFigures, repairPdfTranscriptFigures } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, repairPdfTranscriptFigures, UncheckedFiguresError } from "./pdfFigureFidelity";
+import { checkPdfTranscriptText } from "./pdfTextFidelity";
+import { recognitionDoubtConcerns } from "./referenceFallback";
 import { parseTranscript } from "./transcript";
 const image = (id: string) => ({ id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 });
 const unit = (page: number): ImportUnit => ({ id: `page_${page}`, label: `第${page}页`, page, blocks: [], images: [image(`page_${page}`)] });
@@ -120,9 +129,14 @@ describe("PDF content references", () => {
     expect(files.filter(name => name.startsWith("page_10-"))).toHaveLength(1);
     expect((await prepare([{ ...unit(1), text: "重新排版后的第1页" }, unit(10)], true))!.cachedUnits).toBe(2);
   });
+  it("keeps raised and lowered text as such", () => {
+    const { blocks } = pdfTranscriptReferences(unit(1), { ...transcript("aabbX<sup>H</sup>X<sub>h</sub> 和 <u>下划线</u>"), figures: [] });
+    expect((blocks[0] as any).content.map((node: any) => [node.text, node.marks?.[0]?.type])).toEqual([["aabbX", undefined], ["H", "superscript"], ["X", undefined], ["h", "subscript"], [" 和 ", undefined], ["下划线", "underline"]]);
+  });
   it("provides candidates in the same whole-page coordinate convention as returned crops", async () => {
     const page = unit(1);
-    page.images.push({ ...image("figure_candidate"), pageBounds: [120, 230, 300, 170] });
+    // As low as a formula, so that leaving it out is no reason to read the page again.
+    page.images.push({ ...image("figure_candidate"), heightPt: 30, pageBounds: [120, 230, 300, 170] });
     vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify({ ...transcript("1. 看图。"), figures: [] }));
     await prepare([page]);
     const source = JSON.parse(vi.mocked(runImportAgent).mock.calls[0][1]);
@@ -164,6 +178,13 @@ describe("PDF content references", () => {
     expect(lines("21. 计算\n\n(1) $\\sqrt{9}$  (2) $\\sqrt{16}$\n\n（3）解方程组 $x+y=1$　（4）$2x=3$")).toEqual(["21. 计算", "(1) $\\sqrt{9}$", "(2) $\\sqrt{16}$", "（3）解方程组 $x+y=1$", "（4）$2x=3$"]);
     expect(lines("①a>0    ②b<0")).toEqual(["①a>0", "②b<0"]);
     for (const text of ["①a>0；②b<0；③c=0", "(1) 由 (3) 可知结论成立", "6. 由(1)(2)得 x=1"]) expect(lines(text)).toEqual([text]);
+  });
+  it("keeps an asterisk printed as a symbol, and still reads asterisks around words as formatting", () => {
+    const read = (markdown: string) => (pdfTranscriptReferences(unit(1), transcript(markdown)).blocks[0] as any).content
+      .map((node: any) => `${node.text}${(node.marks ?? []).map((mark: any) => `<${mark.type}>`).join("")}`);
+    expect(read("图里只有“*”号，(a)、(b)里“*”号的个数分别是5、4，所以应该是3个“*”。")).toEqual(["图里只有“*”号，(a)、(b)里“*”号的个数分别是5、4，所以应该是3个“*”。"]);
+    expect(read("定义新运算（*）：a（*）b，再算 (**)")).toEqual(["定义新运算（*）：a（*）b，再算 (**)"]);
+    expect(read("选出*不*正确的和“*重点*”部分，**注意**单位")).toEqual(["选出", "不<italic>", "正确的和“", "重点<italic>", "”部分，", "注意<bold>", "单位"]);
   });
   it("reads a question number glued to the stem's first number by the paper's numbering, and leaves decimals alone", () => {
     const page = { ...unit(1), ...pdfTranscriptReferences(unit(1), transcript(["一、选择题", "1.36 的平方根是（ ）.", "A. 6", "2.计算：", "2.5×4 的值是", "3.求值。"].join("\n\n"))) };
@@ -289,6 +310,77 @@ describe("PDF content references", () => {
     expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(2);
     expect(repairPdfTranscriptFigures).not.toHaveBeenCalled();
   });
+  it("keeps the page when a figure's check never gives a usable reply, and points out that figure", async () => {
+    const source = { ...transcript("1. 原题 [[figure_1]]\n2. 又一题 [[figure_2]]"), figures: [100, 400].map((top, index) => ({ id: `figure_${index + 1}`, crop: [100, top, 200, 200] as [number, number, number, number], alt: "原图" })) };
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(source));
+    vi.mocked(assertPdfTranscriptFigures).mockImplementation(async (_credentials, transcript, unit, _signal, _observe, audited) => {
+      if (!audited?.has(`settled:${unit.id}:figure_2`)) throw new UncheckedFiguresError(["figure_2"]);
+      return transcript;
+    });
+    const result = (await prepare([unit(1)]))!;
+    expect(result).toMatchObject({ failure: "", failedUnits: [] });
+    expect(result.input.units[0].blocks.map(wordSourceText).join(" ")).toContain("又一题");
+    expect(result.input.units[0].figureDoubts).toMatchObject([{ assetId: "page_1_figure_2" }]);
+    // Asked about twice, then passed over; neither read nor cropped again.
+    expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(3);
+    expect(runImportAgent).toHaveBeenCalledTimes(1);
+    expect(repairPdfTranscriptFigures).not.toHaveBeenCalled();
+    expect(recognitionDoubtConcerns(result.input)).toEqual([expect.stringContaining("题图没有核对完，请对照原稿看看")]);
+  });
+  it("keeps the page when time for its figures is up, whatever was left to repair or check", async () => {
+    const source = { ...transcript("1. 原题 [[figure_1]]\n2. 又一题 [[figure_2]]"), figures: [100, 400].map((top, index) => ({ id: `figure_${index + 1}`, crop: [100, top, 200, 200] as [number, number, number, number], alt: "原图" })) };
+    const cut = new Error("实际题图核对：figure_1: 裁框 top 边穿过原稿的深色笔画，可能切断数字/标签或带入相邻文字残笔；请对照原图将边界移到空白处，保留完整图形和刻度。");
+    const clock = vi.spyOn(Date, "now");
+    const run = async (...found: Error[]) => {
+      await rm(cacheDirectory, { recursive: true, force: true });
+      await mkdir(cacheDirectory);
+      vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify(source));
+      vi.mocked(repairPdfTranscriptFigures).mockReset().mockImplementation(async (_credentials, transcript) => transcript);
+      let now = 1_000_000, checks = 0;
+      clock.mockImplementation(() => now);
+      vi.mocked(assertPdfTranscriptFigures).mockReset().mockImplementation(async (_credentials, transcript) => {
+        const error = found[checks++];
+        // The last of these checks ends after the time is up.
+        if (checks === found.length) now += 80_000;
+        if (error) throw error;
+        return transcript;
+      });
+      const result = (await preparePdfReferences({ input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units: [unit(1)], warnings: [] },
+        cacheDirectory, credentials: { model: "test", provider: "deepseek", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {}, cachedOnly: false }))!;
+      return { failure: result.failure, doubts: (result.input.units[0].figureDoubts ?? []).map(doubt => doubt.assetId), checks, text: result.input.units[0].blocks.map(wordSourceText).join(" ") };
+    };
+    try {
+      // Cut again after its repair, it keeps its crop, with nothing left to repair: that was taken for a page that cannot be read.
+      expect(await run(cut, cut)).toMatchObject({ failure: "", doubts: ["page_1_figure_1", "page_1_figure_2"], checks: 2, text: expect.stringContaining("又一题") });
+      // A reply of no use names no figure: neither has passed.
+      expect(await run(new Error("子图标注核对没有提供完整的实际文字。"))).toMatchObject({ failure: "", doubts: ["page_1_figure_1", "page_1_figure_2"], checks: 1 });
+    } finally { clock.mockRestore(); }
+  });
+  it("points out the line of a text correction that couldn't be made", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 移走一根小棒，使算式成立。\n2. 求周长。")));
+    vi.mocked(checkPdfTranscriptText).mockImplementationOnce(async (_credentials, transcript, _unit, _signal, _observe, _details, unsettled) => { unsettled?.("2. 求周长。"); return transcript; });
+    const result = (await prepare([unit(1)]))!, [page] = result.input.units;
+    expect(result.failedUnits).toEqual([]);
+    expect(page.textDoubts).toEqual([{ ref: page.blocks[1].attrs.id, issue: "2. 求周长。", unsettled: true }]);
+    expect(recognitionDoubtConcerns(result.input)).toEqual([expect.stringContaining("“2. 求周长。”可能识别得不准，请核对")]);
+    expect((await prepare([unit(1)], true))!.input.units[0].textDoubts).toEqual(page.textDoubts);
+  });
+  it.each([["one page is turned away", 1, ["page_1"]], ["the service keeps turning pages away", 9, ["page_1", "page_2", "page_3", "page_4"]]])("on the last run, when %s for coming too soon, keeps only what couldn't be read as images", async (_name, times, failed) => {
+    let left = times as number, asked = 0;
+    vi.mocked(runImportAgent).mockImplementation(async () => {
+      asked++;
+      if (left-- > 0) throw new Error("429: Throttling.BurstRate");
+      return JSON.stringify(transcript("1. 原文保留"));
+    });
+    // One page at a time, so it is clear which request was turned away.
+    const units = [1, 2, 3, 4].map(unit);
+    const result = (await preparePdfReferences({ input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units, warnings: [], deliverUnfinished: true },
+      cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {} } as any))!;
+    if (times === 1) expect(result.failedUnits).toHaveLength(failed.length);
+    else expect([...result.failedUnits].sort()).toEqual(failed);
+    expect(asked).toBeLessThanOrEqual(4);
+    expect(result.failure).toContain("限制了请求速度");
+  });
   it("does not check figures round after round when the model itself is unavailable", async () => {
     const source = { ...transcript("1. 原题 [[figure_1]]"), figures: [{ id: "figure_1", crop: [100, 100, 200, 200] as [number, number, number, number], alt: "原图" }] };
     vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(source));
@@ -403,6 +495,130 @@ describe("PDF content references", () => {
       expect(result.input.warnings.join(" ")).toContain("第1页有 1 行的填空横线与原稿文字层对不上");
       expect((await prepare([page], true))!.input.units[0].textDoubts).toEqual(result.input.units[0].textDoubts);
     });
+  });
+  describe("a page read with a digit its text layer has otherwise", () => {
+    const text = "1. 小明有 3 本书和 4 支笔\n2. 小红有 5 本书和 6 支笔\n3. 小刚有 7 本书和 8 支笔\n4. 小丽有 9 本书和 2 支笔", page: ImportUnit = { ...unit(1), text };
+    const wrong = transcript("1. 小明有 3 本书和 4 支笔\n\n2. 小红有 5 本书和 6 支笔\n\n3. 小刚有 7 本书和 3 支笔\n\n4. 小丽有 9 本书和 2 支笔");
+    it("is read once more with the question named", async () => {
+      vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify(wrong)).mockResolvedValueOnce(JSON.stringify(transcript(wrong.markdown.replace("和 3 支笔", "和 8 支笔"))));
+      const result = (await prepare([page]))!;
+      expect(runImportAgent).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(vi.mocked(runImportAgent).mock.calls[1][1]).repair.error).toContain("第 3 题少了“8”，多了“3”");
+      expect(result.input.units[0].textDoubts).toBeUndefined();
+    });
+    it("keeps a reading that still has it and points the teacher to the question", async () => {
+      vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(wrong));
+      const result = (await prepare([page]))!;
+      expect(runImportAgent).toHaveBeenCalledTimes(2);
+      expect(result.failure).toBe("");
+      const [doubt] = result.input.units[0].textDoubts!;
+      expect(doubt.note).toBe("第 3 题的数字可能识别错了，请对照原稿检查");
+      expect(wordSourceText(result.input.units[0].blocks.find(block => block.attrs.id === doubt.ref)!)).toContain("小刚有 7 本书和 3 支笔");
+    });
+  });
+  it("points to a formula that has taken in the words after it", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 反应如下：\n\n$$a < 0。受温度影响，______。\n= b$$\n\n2. 后文")));
+    const result = (await prepare([unit(1)]))!, formula = result.input.units[0].blocks.find(block => block.type === "blockMath")!;
+    expect(result.input.units[0].textDoubts).toContainEqual({ ref: formula.attrs.id, issue: "a < 0。受温度影响，______。\n= b", note: "这里的公式可能带进了正文，请对照原稿修改" });
+  });
+  it("uses the whole text of a page without figures though its reply leaves out the part that lists them", async () => {
+    // Written anew with thought, such a page came back with a printed character changed to the one expected there.
+    vi.mocked(runImportAgent).mockResolvedValue("阅读下面的文字。\n\n" + "秋天好像才刚开始，向北塑去，是一片连绵的山岭。".repeat(5));
+    const result = (await prepare([unit(1)]))!;
+    expect(runImportAgent).toHaveBeenCalledOnce();
+    expect(result.failure).toBe("");
+    expect(importText({ content: result.input.units[0].blocks })).toContain("向北塑去");
+  });
+  it("points to where the page read in halves differs from its reading, without changing it", async () => {
+    vi.mocked(readPageHalves).mockClear();
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 提出了自己的文化纲领、目标、政策，引领文化建设不断取得新成就。")));
+    vi.mocked(readPageHalves).mockResolvedValueOnce(["1. 提出了自己的文化纲领、目标和政策，引领文化建设", "引领文化建设不断取得新成就。"]);
+    const result = (await prepare([unit(1)]))!, [first] = result.input.units[0].blocks;
+    expect(readPageHalves).toHaveBeenCalledOnce();
+    expect(importText({ content: result.input.units[0].blocks })).toContain("目标、政策");
+    expect(result.input.units[0].textDoubts).toContainEqual({ ref: first.attrs.id, issue: "文化纲领目标政策引领文化", note: "“文化纲领目标政策引领文化”也可能是“文化纲领目标和政策引领文化”，请对照原稿核对" });
+  });
+  it("has a page corrected that the model began to write over and over, instead of starting it again", async () => {
+    vi.mocked(runImportAgent).mockRejectedValueOnce(new RunawayReplyError("■·", "1. 引物序列如下" + "■·".repeat(400)))
+      .mockResolvedValueOnce(JSON.stringify(transcript("1. 引物序列如下")));
+    const result = (await prepare([unit(1)]))!;
+    expect(result.failure).toBe("");
+    expect(runImportAgent).toHaveBeenCalledTimes(2);
+    const { repair } = JSON.parse(vi.mocked(runImportAgent).mock.calls[1][1] as string);
+    expect(repair.error).toContain("反复输出");
+    expect(repair.previous).toBe("1. 引物序列如下");
+    expect(vi.mocked(runImportAgent).mock.calls[1][6]).toBe("transcribe-repair");
+  });
+  it("says where the page's check would change characters the halves do not have so, and asks it with the halves", async () => {
+    vi.mocked(readPageHalves).mockClear().mockResolvedValueOnce(["1. 向北塑去，是一片山岭。"]);
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 向北塑去，是一片山岭。")));
+    vi.mocked(checkPdfTranscriptText).mockImplementationOnce(async (_credentials, transcript, _unit, _signal, _observe, _render, unsettled, halves) => {
+      expect(await halves!()).toEqual(["1. 向北塑去，是一片山岭。"]);
+      unsettled!("1. 向北塑去，是一片山岭。", "“向北塑去”也可能是“向北望去”，请对照原稿核对");
+      return transcript;
+    });
+    const result = (await prepare([unit(1)]))!, [first] = result.input.units[0].blocks;
+    expect(result.input.units[0].textDoubts).toContainEqual({ ref: first.attrs.id, issue: "1. 向北塑去，是一片山岭。", note: "“向北塑去”也可能是“向北望去”，请对照原稿核对" });
+    expect(result.input.warnings.join("")).not.toContain("没能应用");
+  });
+  it("asks DeepSeek for a page's correction without thought, and only the second time with a little", async () => {
+    const deepSeek = (units: ImportUnit[]) => preparePdfReferences({ input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units, warnings: [] },
+      cacheDirectory, credentials: { model: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {}, cachedOnly: false });
+    vi.mocked(runImportAgent).mockReset().mockRejectedValueOnce(new RunawayReplyError("■·", "1. 序列" + "■·".repeat(400))).mockResolvedValueOnce(JSON.stringify(transcript("1. 序列")));
+    await deepSeek([unit(1)]);
+    expect(vi.mocked(runImportAgent).mock.calls.map(call => (call[0] as { reasoningEffort?: string }).reasoningEffort)).toEqual([undefined, undefined]);
+    vi.mocked(runImportAgent).mockReset().mockResolvedValueOnce("{").mockResolvedValueOnce("{").mockResolvedValueOnce(JSON.stringify(transcript("2. 正文")));
+    await deepSeek([unit(2)]);
+    expect(vi.mocked(runImportAgent).mock.calls.map(call => (call[0] as { reasoningEffort?: string }).reasoningEffort)).toEqual([undefined, undefined, "low"]);
+  });
+  it("reads no halves of a page OCR read", async () => {
+    vi.mocked(readPageHalves).mockClear();
+    ocr.recognize.mockResolvedValue(ocrPage("1. 提出了自己的文化纲领、目标和政策。"));
+    await prepare([unit(1)], false, undefined, true);
+    expect(readPageHalves).not.toHaveBeenCalled();
+  });
+  it("leaves out a lone 答案 read in from a page's mark, so the question after it keeps its stem", () => {
+    vi.mocked(runImportAgent).mockReset();
+    const pages = [unit(1), unit(2)];
+    pages[0].blocks = ["9. 题干九（ ）", "【答案】A", "10. 题干十（ ）", "【答案】D", "所以 a = 3.", "答案"].map((text, at) => ({ type: "paragraph", attrs: { id: `a${at}` }, content: [{ type: "text", text }] })) as any;
+    pages[1].blocks = ["11. 函数的最小值为（ ）", "A. 甲", "【答案】D"].map((text, at) => ({ type: "paragraph", attrs: { id: `b${at}` }, content: [{ type: "text", text }] })) as any;
+    assignPdfSourceRoles(pages);
+    expect(pages.flatMap(page => page.blocks).map(block => wordSourceText(block))).not.toContain("答案");
+    expect(pages[1].blocks.map(block => wordSourceText(block))).toContain("11. 函数的最小值为（ ）");
+  });
+  it("asks once more for digits drawn in matchsticks that were written down as text, then points to them", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("例1 移走一根小棒，使算式成立.\n（1）$13Z$ 拿走一根小棒变成 $15Z$，就能得到等式.")));
+    const result = (await prepare([unit(1)]))!;
+    const reads = vi.mocked(runImportAgent).mock.calls.filter(call => ["transcribe", "transcribe-repair"].includes(String(call[6])));
+    expect(reads).toHaveLength(2);
+    expect(JSON.parse(String(reads[1][1])).repair.error).toContain("火柴棒、小棒等摆成或画成的数字");
+    const [, second] = result.input.units[0].blocks;
+    expect(result.input.units[0].textDoubts).toEqual([{ ref: second.attrs.id, issue: "（1）$13Z$ 拿走一根小棒变成 $15Z$，就能得到等式.", note: "这里可能是火柴棒等摆成的数字，被写成了文字，请对照原稿检查" }]);
+  });
+
+  it("takes the reading that crops the drawn digits, and keeps the first when the further try fails", async () => {
+    const drawn = JSON.stringify(transcript("例1 移走一根小棒，使算式成立.\n（1）$13Z$ 拿走一根小棒变成 $15Z$，就能得到等式."));
+    vi.mocked(runImportAgent).mockResolvedValueOnce(drawn).mockResolvedValueOnce(JSON.stringify({ ...transcript("例1 移走一根小棒，使算式成立.\n（1）[[figure_1]] 拿走一根小棒变成 [[figure_2]]，就能得到等式."),
+      figures: [{ id: "figure_1", crop: [100, 100, 200, 140], alt: "火柴棒算式" }, { id: "figure_2", crop: [300, 100, 400, 140], alt: "火柴棒数字" }] }));
+    let result = (await prepare([unit(1)]))!;
+    expect(importText({ content: result.input.units[0].blocks })).not.toContain("13Z");
+    expect(result.input.units[0].textDoubts).toBeUndefined();
+
+    // The further try is no attempt of the page's: a reply that fails leaves the first reading, not a page kept as a picture.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory, { recursive: true });
+    vi.mocked(runImportAgent).mockReset().mockResolvedValueOnce(drawn).mockResolvedValue("不是转录");
+    result = (await prepare([unit(1)]))!;
+    expect(result.failure).toBe("");
+    expect(importText({ content: result.input.units[0].blocks })).toContain("13Z");
+    expect(result.input.units[0].textDoubts?.[0].note).toBe("这里可能是火柴棒等摆成的数字，被写成了文字，请对照原稿检查");
+  });
+
+  it("leaves out a distributor's mark the model copies, and points to a structure it wrote as a line of letters", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 写出以 $\\ce{CH3-C(=O)-CH3}$ 为原料的合成路线。\n\n答案是减缓吸氧腐蚀 来源：某某资料公众号")));
+    const result = (await prepare([unit(1)]))!, [first] = result.input.units[0].blocks, words = importText({ content: result.input.units[0].blocks });
+    expect(words).not.toContain("公众号");
+    expect(words).toContain("减缓吸氧腐蚀");
+    expect(result.input.units[0].textDoubts).toEqual([{ ref: first.attrs.id, issue: "\\ce{CH3-C(=O)-CH3}", note: "这里的结构式可能没有识别对，请对照原稿检查" }]);
   });
   it("reads a page once more for a line it left out, then points the teacher to the paragraph after it", async () => {
     const title = "哈尔滨市第六十九中学校2025--2026学年度（下）学期";
@@ -627,6 +843,61 @@ describe("PDF content references", () => {
     expect(result.units[0].recognitionReason).toContain("转换模型对照原页修正");
   });
 
+  it("puts a figure found to be the question's own above the choices without reading the page again", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify({ ...transcript("2. 说法正确的是\nA. 甲\nB. 乙\nC. 丙\nD. 丁 [[figure_1]]"),
+      figures: [{ id: "figure_1", crop: [100, 100, 200, 200], alt: "第2题图", questionNumber: "2" }] }));
+    vi.mocked(assertPdfTranscriptFigures).mockRejectedValueOnce(new Error("题图归属不符：原稿该图属于题干或解析，当前却归入D 选项。（figure_1）"));
+    const result = (await prepare([unit(1)]))!, blocks = result.input.units[0].blocks.map(block => JSON.stringify(block));
+    expect(runImportAgent).toHaveBeenCalledOnce();
+    expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(2);
+    expect(blocks.findIndex(block => block.includes("page_1_figure_1"))).toBeLessThan(blocks.findIndex(block => block.includes("甲")));
+    expect(result.input.units[0].figureDoubts).toBeUndefined();
+  });
+
+  it("reads a page the model read once more for a figure's place, then keeps the crop for the teacher and says why it was read again", async () => {
+    const issue = "题图归属不符：原稿该图属于 A 选项，当前却归入题干或解析。";
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify({ ...transcript("5. 如图 [[figure_1]]"),
+      figures: [{ id: "figure_1", crop: [100, 100, 200, 200], alt: "第5题图", questionNumber: "5" }] }));
+    vi.mocked(assertPdfTranscriptFigures).mockRejectedValueOnce(new Error(`${issue}（figure_1）`)).mockRejectedValueOnce(new Error(`${issue}（figure_1）`));
+    const result = (await prepare([unit(1)]))!;
+    expect(result.failure).toBe("");
+    expect(runImportAgent).toHaveBeenCalledTimes(2);
+    expect(result.input.units[0].figureDoubts).toEqual([{ assetId: "page_1_figure_1", issue }]);
+    const kept = (await readdir(cacheDirectory)).filter(name => name.startsWith("page-repair-page_1-"));
+    expect(kept).toHaveLength(1);
+    expect(JSON.parse(await readFile(path.join(cacheDirectory, kept[0]), "utf8"))).toEqual({ error: `${issue}（figure_1）` });
+  });
+
+  it("keeps OCR's words and points to a figure that may be another's or no figure, which is no reason to write the page anew", async () => {
+    // Written anew for one such figure, a page came back with formulas made up for the structures drawn on it.
+    const type = "图文类型不符：实际裁片只有文字、公式、表格或空白，没有题图。（figure_1）", owner = "题图归属不符：原稿该图属于 A 选项，当前却归入题干或解析。（figure_1）";
+    for (const issue of [type, owner]) {
+      await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+      vi.mocked(runImportAgent).mockReset(); vi.mocked(assertPdfTranscriptFigures).mockClear();
+      ocr.recognize.mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
+      vi.mocked(assertPdfTranscriptFigures).mockRejectedValueOnce(new Error(issue));
+      const result = (await prepare([unit(1)], false, undefined, true))!;
+      expect(runImportAgent).not.toHaveBeenCalled();
+      expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(2);
+      expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
+      expect(result.input.units[0].images.map(image => image.id)).toEqual(["page_1", "page_1_figure_1"]);
+      expect(result.input.units[0].figureDoubts).toEqual([{ assetId: "page_1_figure_1", issue: issue.replace("（figure_1）", "") }]);
+      expect(result.units[0].recognitionReason).not.toContain("转换模型对照原页修正");
+    }
+    // Found again and again, it ends.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    vi.mocked(assertPdfTranscriptFigures).mockClear().mockRejectedValueOnce(new Error(type)).mockRejectedValueOnce(new Error(type));
+    expect((await prepare([unit(1)], false, undefined, true))!.input.units[0].figureDoubts).toHaveLength(1);
+    expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(2);
+    // Choices cropped as one need other words, so such a page still goes to the model with all that was found.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    const both = `${owner}；图形选项未拆分：裁片包含独立选项 A、B。（figure_1）`;
+    vi.mocked(assertPdfTranscriptFigures).mockRejectedValueOnce(new Error(both));
+    vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify(transcript("1. 如图，计算 $x+1$")));
+    await prepare([unit(1)], false, undefined, true);
+    expect(JSON.parse(vi.mocked(runImportAgent).mock.calls[0][1] as string).repair.error).toBe(both);
+  });
+
   it("reads a page again when OCR stops partway down it, and gives it to the conversion model when it stops again", async () => {
     ocr.recognize.mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
     vi.mocked(uncoveredPageInk).mockReturnValueOnce(300).mockReturnValueOnce(0);
@@ -643,6 +914,77 @@ describe("PDF content references", () => {
     expect(ocr.recognize).toHaveBeenCalledTimes(2);
     expect(importText({ content: fallback.input.units[0].blocks })).toContain("由转换模型识别");
     expect(fallback.input.warnings.join("")).toContain("OCR 漏读了页面上约 25% 高度的内容");
+  });
+
+  describe("by what is printed on the page", () => {
+    const size = { width: 1000, height: 1000 }, block = (text: string, box: number[]) => ({ id: text, type: "text", box, text });
+    const reading = (...layouts: object[]) => ({ ...ocrPage(""), layouts }) as unknown as OcrReference;
+    /** Type along the line at the top, and nothing below it. */
+    const shapes = Array.from({ length: 24 }, (_, at) => ({ x: 105 + at * 12, y: 104, width: 10, height: 10, ink: 60 }));
+    const line = block("1. 计算下面各题。", [100, 100, 600, 20]), made = [1, 2, 3].map(at => block(`【${at + 13}题答案】`, [100, 700 + at * 60, 90, 18]));
+    beforeEach(() => { ocr.recognize.mockReset(); printed.ink.mockReturnValue({ size, shapes, type: 10, pixels: Buffer.alloc(0) }); });
+    afterEach(() => { printed.ink.mockReset(); printed.drawn.mockReset().mockReturnValue([]); });
+
+    it("reads a page again when words have no place on it, and gives it to the conversion model when they have none again", async () => {
+      ocr.recognize.mockResolvedValueOnce(reading(line, ...made)).mockResolvedValueOnce(reading(line));
+      const reread = (await prepare([unit(1)], false, undefined, true))!;
+      expect(ocr.recognize).toHaveBeenCalledTimes(2);
+      expect(runImportAgent).not.toHaveBeenCalled();
+      expect(importText({ content: reread.input.units[0].blocks })).toContain("计算下面各题");
+      expect(importText({ content: reread.input.units[0].blocks })).not.toContain("题答案");
+
+      await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+      ocr.recognize.mockReset().mockResolvedValue(reading(line, ...made));
+      vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 由转换模型识别")));
+      const fallback = (await prepare([unit(1)], false, undefined, true))!;
+      expect(ocr.recognize).toHaveBeenCalledTimes(2);
+      expect(importText({ content: fallback.input.units[0].blocks })).toContain("由转换模型识别");
+      expect(fallback.input.warnings.join("")).toContain("OCR 识别结果中有 3 处文字在原稿上没有对应的位置");
+    });
+
+    it("puts in a chart OCR says nothing of twice, where the page's words are all read", async () => {
+      const line2 = block("A. 数量最多的是灌丛。", [100, 400, 600, 20]), covers = (boxes: number[][]) => boxes.some(([x, y, width, height]) => x <= 140 && y <= 200 && x + width >= 400 && y + height >= 340);
+      const chart = [{ x: 140, y: 200, width: 3, height: 140, ink: 400 }, { x: 140, y: 338, width: 260, height: 3, ink: 700 }, { x: 240, y: 230, width: 30, height: 108, ink: 3000 }];
+      vi.mocked(uncoveredPageInk).mockImplementation((_page, boxes) => covers(boxes) ? 0 : 140);
+      try {
+        ocr.recognize.mockResolvedValue(reading(line, line2));
+        printed.ink.mockReturnValue({ size, shapes: [...shapes, ...chart], type: 10, pixels: Buffer.alloc(0) });
+        const whole = (await prepare([unit(1)], false, undefined, true))!;
+        expect(runImportAgent).not.toHaveBeenCalled();
+        expect(whole.input.units[0].blocks.map(wordSourceText)).toEqual(["1. 计算下面各题。", "[图片 page_1_figure_1]", "A. 数量最多的是灌丛。"]);
+
+        // Words are left out as well: the model reads the page.
+        await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+        printed.ink.mockReturnValue({ size, shapes, type: 10, pixels: Buffer.alloc(0) });
+        vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 由转换模型识别")));
+        expect(importText({ content: (await prepare([unit(1)], false, undefined, true))!.input.units[0].blocks })).toContain("由转换模型识别");
+      } finally { vi.mocked(uncoveredPageInk).mockReset().mockReturnValue(0); }
+    });
+
+    it("keeps a reading with one or two blocks a little off, and one of a page with hardly any print", async () => {
+      ocr.recognize.mockResolvedValue(reading(line, ...made.slice(1)));
+      await prepare([unit(1)], false, undefined, true);
+      expect(ocr.recognize).toHaveBeenCalledTimes(1);
+      await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+      printed.ink.mockReturnValue({ size, shapes: shapes.slice(0, 5), type: 10, pixels: Buffer.alloc(0) });
+      ocr.recognize.mockClear().mockResolvedValue(reading(line, ...made));
+      await prepare([unit(1)], false, undefined, true);
+      expect(ocr.recognize).toHaveBeenCalledTimes(1);
+    });
+
+    it("points out a scan's line with drawings that cannot be put in their places, and looks for none on other pages", async () => {
+      ocr.recognize.mockResolvedValue(reading(line));
+      printed.drawn.mockReturnValue([{ x: 200, y: 100, width: 60, height: 60 }, { x: 400, y: 100, width: 60, height: 60 }]);
+      const tall = reading(block("1. 写出以某物为原料的路线。", [100, 90, 600, 80]));
+      ocr.recognize.mockResolvedValue(tall);
+      const scan = (await prepare([{ ...unit(1), scanned: true }], false, undefined, true))!;
+      expect(scan.input.units[0].textDoubts).toEqual([expect.objectContaining({ ref: scan.input.units[0].blocks[0].attrs.id, note: expect.stringContaining("画在文字中的图") })]);
+      await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+      printed.drawn.mockClear();
+      const other = (await prepare([unit(1)], false, undefined, true))!;
+      expect(printed.drawn).not.toHaveBeenCalled();
+      expect(other.input.units[0].textDoubts ?? []).toEqual([]);
+    });
   });
 
   it("does not recognize again during proofreading, keeps pages as images without the model, and propagates cancellation and storage failures", async () => {

@@ -542,6 +542,56 @@ export function createChalkLeeFrameTaskScheduler(
   };
 }
 
+export interface ChalkLeeReflowScheduler extends ChalkLeeFrameTaskScheduler {
+  /** For an edit: in the next frame while reflows are quick, otherwise once typing pauses. */
+  scheduleForEdit(): void;
+  /** Whether a reflow is held back until typing pauses. It is pending as well. */
+  waiting(): boolean;
+}
+
+/** A reflow this long is felt on every key. */
+const SLOW_REFLOW_MS = 40;
+const TYPING_PAUSE_MS = 300;
+
+/**
+ * Reflows in the next frame, as the frame scheduler does. In a book one reflow takes many frames, and running it for
+ * every character holds typing up; there an edit waits for a pause. Anything but an edit still reflows at once, which
+ * also settles the edits waiting.
+ */
+export function createChalkLeeReflowScheduler(
+  requestFrame: (callback: FrameRequestCallback) => number,
+  cancelFrame: (handle: number) => void,
+  task: () => void,
+  now: () => number = () => performance.now()
+): ChalkLeeReflowScheduler {
+  let timer: ReturnType<typeof setTimeout> | undefined, cost = 0;
+  const frame = createChalkLeeFrameTaskScheduler(requestFrame, cancelFrame, () => {
+    const started = now();
+    task();
+    // An edit that moved nothing is settled almost at once. It doesn't make the next full reflow quick.
+    cost = Math.max(now() - started, cost / 2);
+  });
+  const stopWaiting = () => { clearTimeout(timer); timer = undefined; };
+  return {
+    schedule() {
+      stopWaiting();
+      frame.schedule();
+    },
+    scheduleForEdit() {
+      if (frame.pending()) return;
+      stopWaiting();
+      if (cost < SLOW_REFLOW_MS) frame.schedule();
+      else timer = setTimeout(() => { timer = undefined; frame.schedule(); }, TYPING_PAUSE_MS);
+    },
+    cancel() {
+      stopWaiting();
+      frame.cancel();
+    },
+    pending: () => timer !== undefined || frame.pending(),
+    waiting: () => timer !== undefined
+  };
+}
+
 function normalizedNonEmptyLines(source: string) {
   return source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }

@@ -152,6 +152,29 @@ describe("source-locked PDF transcription", () => {
     expect(parseTranscript(JSON.stringify(raw), unit, { deferUnresolvedFigures: true })).toMatchObject(raw);
     expect(() => parseTranscript(JSON.stringify(raw), unit)).toThrow("题号");
   });
+  describe("pictures named in the text by the id they were given", () => {
+    const picture = (id: string) => ({ id, dataUrl: "data:image/png;base64,AA==", widthPt: 10, heightPt: 10 });
+    const input = { ...unit, images: [picture("page_2"), picture("pdf_candidate_2_1_context"), picture("pdf_candidate_2_5")] };
+    const read = (markdown: string, figures: object[] = []) => parseTranscript(JSON.stringify({ markdown, figures, uncertainties: [], warnings: [], coordinateFormat: "xyxy" }), input, { deferUnresolvedFigures: true, preserveFigurePositions: true });
+
+    it("are listed as figures in their place, beside those already listed", () => {
+      const result = read("(1) [[figure_1]]\n\n(2) [[pdf_candidate_2_1_context]]\n\n(3) [[ pdf_candidate_2_5 ]]",
+        [{ id: "figure_1", crop: [10, 10, 90, 90], alt: "" }, { id: "figure_4", assetId: "pdf_candidate_2_5", alt: "第3题图" }]);
+      expect(result.markdown.split("\n\n")).toEqual(["(1) [[figure_1]]", "(2) [[figure_5]]", "(3) [[figure_4]]"]);
+      expect(result.figures.map(figure => [figure.id, figure.assetId])).toEqual([["figure_1", undefined], ["figure_4", "pdf_candidate_2_5"], ["figure_5", "pdf_candidate_2_1_context"]]);
+    });
+
+    it("are refused when there is no such picture, so nothing of it is printed", () => {
+      for (const markdown of ["(2) [[pdf_candidate_9_1]]", "(2) [[page_2]]", "(2) [[image_3]]", "见 pdf_candidate_2_5 所示", "[[current_figure_1]]"]) {
+        expect(() => read(markdown)).toThrow("正文中不能出现");
+      }
+    });
+
+    it("leaves double brackets and underscores printed in the paper alone", () => {
+      for (const markdown of ["计算 [[1.5]+[2.5]] 的值", "填空：____1____ 和 [□]", "变量 my_value 加 1", "集合 [[a,b],[c]]"]) expect(read(markdown).markdown).toBe(markdown);
+    });
+  });
+
   it("accepts figure options printed in lowercase and keeps their printed prefixes", () => {
     const raw = { markdown: "(4)不能用作溶剂的是\na. 乙醚 b. 乙二醇 c. [[figure_1]] d. [[figure_2]]", figures: [
       { id: "figure_1", crop: [100, 100, 200, 200], alt: "吗啉", optionLabel: "c" },
@@ -329,10 +352,30 @@ describe("formulas read without their delimiters", () => {
     expect(delimitBareFormulas("13. 若(m-3)x+2y^{|m-2|}+6=0是关于x, y的二元一次方程, 则m=____.")).toBe("13. 若$(m-3)x+2y^{|m-2|}+6=0$是关于x, y的二元一次方程, 则m=____.");
     expect(delimitBareFormulas("面积为 a^{2} + b 平方米，周长为 2\\pi r。")).toBe("面积为 $a^{2} + b$ 平方米，周长为 $2\\pi r$。");
     expect(delimitBareFormulas("The area is x^{2} square metres.")).toBe("The area is $x^{2}$ square metres.");
+    // A space inside a dollar sign would leave the signs in the text; two prices have no formula between them.
+    expect(delimitBareFormulas("C. 平面 $B_1EF // $ 平面 $A_1AC$")).toBe("C. 平面 $B_1EF //$ 平面 $A_1AC$");
+    expect(delimitBareFormulas("速度 $ v = 5 \\text{ m/s} $，共 $ 3 + 4 $ 个")).toBe("速度 $v = 5 \\text{ m/s}$，共 $3 + 4$ 个");
+    expect(delimitBareFormulas("得 $ & 2 $ 和")).toBe("得 $ & 2 $ 和");
+    for (const prices of ["It costs $5 and that costs $8.", "From $5 - $8 each.", "Pay $5, $8 or $9.", "A $5 gift for x and $8 left"]) expect(delimitBareFormulas(prices)).toBe(prices);
     // A blank after the formula stays a blank.
     expect(delimitBareFormulas("若2y^{3}=____，求y")).toBe("若$2y^{3}=$____，求y");
   });
   it("leaves formulas, tables, blanks and plain text as they are", () => {
+    // A formula set over several lines is one formula: its lines are not text with formulas of their own.
+    const lines = "解得\n$$\n\\begin{cases}\na_1 = 96 \\\\\nq = \\frac{1}{2}\n\\end{cases}\n$$\n所以a^{2}=1";
+    expect(delimitBareFormulas(lines)).toBe(lines.replace("所以a^{2}=1", "所以$a^{2}=1$"));
+    // Formulas side by side are told apart from one between two pairs of dollar signs.
+    const beside = "(4) 原式 $= 9 + 7^{2}$$= (7 + 3) \\times 4$$= 40.$";
+    expect(delimitBareFormulas(beside)).toBe(beside);
+    // A row of a table stays as it is after a formula too.
+    expect(delimitBareFormulas("| $a$ | b^{2} |\nb^{2}")).toBe("| $a$ | b^{2} |\n$b^{2}$");
+    // Other delimiters are the same formula.
+    expect(delimitBareFormulas("总和为\\(186\\text{m}^2\\)，即\\(0.39\\)。")).toBe("总和为$186\\text{m}^2$，即$0.39$。");
+    expect(delimitBareFormulas("所以\\[x^{2}=1\\]")).toBe("所以$$x^{2}=1$$");
+    // The backslash before the closing one may be lost.
+    expect(delimitBareFormulas("计算得\\(\\sum_{i=1}^{10}x_i(y_i)=0.038)。")).toBe("计算得$\\sum_{i=1}^{10}x_i(y_i)=0.038$。");
+    // A new line of a formula that begins with a parenthesis is no delimiter.
+    expect(delimitBareFormulas("$$\\begin{aligned}a\\\\(b+1)\\end{aligned}$$")).toBe("$$\\begin{aligned}a\\\\(b+1)\\end{aligned}$$");
     for (const text of ["则$x^{2}+x$的值为____.", "| a^{2} | 4 |", "x_1 与 a_n 是下标", "[[figure_1]]", "\\_\\_\\_ 处填写", "价格为 3.5 元"]) expect(delimitBareFormulas(text)).toBe(text);
   });
 });

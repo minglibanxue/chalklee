@@ -8,6 +8,16 @@ describe("editable scanned content", () => {
     expect(result[0].questions).toEqual([{ ...group.questions[0], type: "question" }]);
     expect(group.questions[0]).not.toHaveProperty("type");
   });
+  it("keeps the numbers printed under a question's pictures with them, and makes parts of the ones printed over them", () => {
+    const image = (assetId: string) => ({ type: "image", assetId });
+    const read = (...stem: unknown[]) => (normalizeImportStructuredContent([{ type: "question", number: "1", kind: "solution", stem }]) as any[])[0];
+    const under = ["下面哪些图形能一笔画成？", image("a"), "(1)", image("b"), "（2）"];
+    expect(read(...under)).toMatchObject({ type: "question", stem: under });
+    expect(read(...under, "图22-1")).toMatchObject({ type: "question", stem: [...under, "图22-1"] });
+    expect(read("下列各图？", "(1)", image("a"), "(2)", image("b")).questions.map((part: any) => part.stem)).toEqual([[image("a")], [image("b")]]);
+    expect(read("如图。", image("all"), "(1)", image("a"), "(2)", image("b"))).toMatchObject({ type: "questionGroup", material: ["如图。", image("all")] });
+    expect(read("如图。", image("a"), "(1)", image("b"), "(2) 求面积。").questions).toHaveLength(2);
+  });
   it("splits printed subquestions in compact paragraphs while preserving intervening tables", () => {
     const table = { type: "table", rows: [["A", "2"]] };
     const blocks = [{ type: "question", number: "8", kind: "solution", stem: ["共同材料", table, { type: "paragraph", text: "(1)第一问" }, { type: "paragraph", text: "(2)第二问" }] }];

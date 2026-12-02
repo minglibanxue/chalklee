@@ -197,6 +197,29 @@ function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: numb
   return bands.filter(band => band.runs.length);
 }
 
+/** The page's type in runs, cut where there is a gap, with the Chinese ones kept: "细" and "菌" over an equals sign are one. */
+function printedWords(parts: readonly { item: TextItem; x: number; y: number; width: number; height: number }[], geometry: PdfNativeGeometry): NonNullable<NonNullable<ImportUnit["pdfText"]>["words"]> {
+  const rows: (typeof parts[number])[][] = [];
+  for (const part of [...parts].sort((a, b) => a.y - b.y)) {
+    const row = rows.at(-1);
+    if (row && part.y - row[0].y <= Math.min(row[0].height, part.height) * .2) row.push(part);
+    else rows.push([part]);
+  }
+  const words: { text: string; x: number; y: number; right: number; height: number }[] = [];
+  for (const row of rows) {
+    let last: typeof words[number] | undefined;
+    for (const part of row.sort((a, b) => a.x - b.x)) {
+      if (last && part.x - last.right <= Math.min(last.height, part.height) * .6) {
+        last.text += part.item.str;
+        last.right = Math.max(last.right, part.x + part.width);
+        last.height = Math.max(last.height, part.height);
+      } else words.push(last = { text: part.item.str, x: part.x, y: part.y, right: part.x + part.width, height: part.height });
+    }
+  }
+  return words.map(word => ({ ...word, text: word.text.replace(/\s+/g, "") })).filter(word => /\p{Script=Han}{2}/u.test(word.text)).map(({ text, x, y, right, height }) => ({ text,
+    box: [x / geometry.width * 1000, (y - height) / geometry.height * 1000, (right - x) / geometry.width * 1000, height / geometry.height * 1000] }));
+}
+
 /** Conservative, source-only eligibility. The model checks missing graphics,
  * tables and reading order separately before these references are accepted. */
 export function extractPdfNativeText(content: Pick<TextContent, "items">, geometry: PdfNativeGeometry, pageNumber: number, images: ImportImage[] = []): NonNullable<ImportUnit["pdfText"]> {
@@ -216,6 +239,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   // A horizontal baseline with a small shear is ordinary synthetic italic,
   // including punctuation. It does not change the page's reading order.
   if (Math.abs(geometry.transform[1]) > .01 || Math.abs(geometry.transform[2]) > .01 || items.some(i => i.dir !== "ltr" || Math.abs(i.transform[1]) > .01 || Math.abs(i.transform[2]) > Math.abs(i.transform[3]) * .5) || positioned.some(p => !Number.isFinite(p.x + p.y + p.width + p.height) || p.height < 4 || p.x < -1 || p.x + p.width > geometry.width + 2)) return { ...result, reason: "文字旋转、尺寸或坐标不可靠，使用视觉识别" };
+  result.words = printedWords(positioned, geometry);
   result.scriptRegions = positioned.flatMap(base => {
     if (!/^[A-Za-zΑ-Ωα-ω]{1,3}$/.test(base.item.str.trim())) return [];
     const left = positioned.filter(part => part !== base && part.height < base.height * .8

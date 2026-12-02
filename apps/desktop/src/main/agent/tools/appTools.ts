@@ -230,17 +230,18 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_start", label: "转换为 ChalkLee", surfaces: ASSISTANT, kind: "write",
-    description: `用 ChalkLee 内置转换在后台把 PDF/DOC/DOCX/LaTeX/Markdown 原稿转换为可编辑的 ChalkLee（保留原稿）。path 是一份原稿或一个文件夹（含子文件夹中的全部原稿），paths 一次传多份；一次最多 ${MAX_CONVERSIONS} 份。已有转换结果或正在转换的原稿自动跳过并在结果中列出，用户明确要求重新转换时才传 reconvert:true（更新已有的 ChalkLee，用户改过的内容保留，更新前的内容存入版本历史）。多份会先请用户在卡片上确认。耗时较长，启动后告诉用户可在右上角转换任务查看，不要等待完成；之后停止、继续或校对用 conversion_tasks。`,
+    description: `用 ChalkLee 内置转换在后台把 PDF/DOC/DOCX/LaTeX/Markdown 原稿转换为可编辑的 ChalkLee（保留原稿）。path 是一份原稿或一个文件夹（含子文件夹中的全部原稿），paths 一次传多份；一次最多 ${MAX_CONVERSIONS} 份。已有转换结果或正在转换的原稿自动跳过并在结果中列出，用户明确要求重新转换时才传 reconvert:true（更新已有的 ChalkLee，用户改过的内容保留，更新前的内容存入版本历史）。多份会先请用户在卡片上确认。长 PDF 可以分批转换到同一份 ChalkLee：pages 传 PDF 页码（如 "3-10"，按 PDF 的页数算，不是书上印的页码），只转这几页；"next" 接着转下一批；"rest" 在后台分批转完剩余的页。老师按章节说（如“转第一讲”）时，先用 document_preview 看目录和章节首页，换算并核对 PDF 页码，告诉老师是哪几页再开始。单份 PDF 超过 20 页、老师又没说转多少时，先问是转一部分看看效果还是全部转换；超过 120 页只能用 pages。结果中的 partlyConverted 是已转换一部分的 PDF，没有重新转换；老师要继续时再用 pages。耗时较长，启动后告诉用户可在右上角转换任务查看，不要等待完成；之后停止、继续或校对用 conversion_tasks。`,
     parameters: Type.Object({
       path: Type.Optional(PathParam),
       paths: Type.Optional(Type.Array(PathParam, { minItems: 1, maxItems: 200 })),
-      reconvert: Type.Optional(Type.Boolean({ description: "重新转换已有结果的原稿" }))
+      reconvert: Type.Optional(Type.Boolean({ description: "重新转换已有结果的原稿" })),
+      pages: Type.Optional(Type.String({ description: "只用于一份 PDF：“3-10”这样的 PDF 页码、next 或 rest" }))
     }, strict),
     confirm: async (args, host) => conversionConfirmation(host, await planConversions(host, args)),
     execute: async (args, host) => {
       const plan = await planConversions(host, args);
       const result = await startConversions(host, plan);
-      const skipped = (result.alreadyConverted?.length ?? 0) + (result.alreadyConverting?.length ?? 0);
+      const skipped = (result.alreadyConverted?.length ?? 0) + (result.alreadyConverting?.length ?? 0) + (result.partlyConverted?.length ?? 0);
       const summary = result.started.length ? `已开始转换 ${result.started.length} 份${skipped ? `，跳过 ${skipped} 份` : ""}` : "没有需要转换的原稿";
       return output(result, { summary, ...(result.started.length === 1 ? { documents: [documentRef(plan.start[0].path)] } : {}) });
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ getSize: () => ({ width: 1190, height: 1684 }) }), createFromBitmap: vi.fn(() => ({ toDataURL: () => "data:image/png;base64,context" })), createFromBuffer: vi.fn() } }));
 import { nativeImage } from "electron";
-import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, uncoveredInkBand, withoutErasedInk } from "./crop";
+import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, uncoveredBand, uncoveredInkBand, withoutErasedInk } from "./crop";
 
 it("moves a side past body text left in the crop to the gap before the drawing, and only there", () => {
   const size = { width: 300, height: 200 }, rect = { x: 20, y: 20, width: 240, height: 160 };
@@ -323,4 +323,24 @@ it("finds printed lines an OCR reading left without blocks, and nothing in the b
   expect(uncoveredInkBand(pixels, size, lines.slice(0, 8).map(box))).toBeGreaterThan(400);
   // One line missed in the middle is less than the band a reading may leave.
   expect(uncoveredInkBand(pixels, size, lines.filter((_, index) => index !== 10).map(box))).toBeLessThan(30);
+});
+
+it("finds pale print that was left out where the words that were read are as pale, and takes it for a watermark elsewhere", () => {
+  const size = { width: 400, height: 1000 }, lines = Array.from({ length: 20 }, (_, index) => 80 + index * 42);
+  const box = (top: number): [number, number, number, number] => [50, top, 300, 12];
+  /** Paper that is in shade to the right, with some grain, and lines darker than it by so much; the last twelve by `rest`. */
+  const page = (print: number, rest = print) => {
+    const pixels = new Uint8Array(size.width * size.height * 4).fill(255);
+    for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+      const line = lines.findIndex(top => y >= top && y < top + 12), stroke = line >= 0 && x >= 60 && x < 340 && x % 6 < 2 ? line < 8 ? print : rest : 0;
+      pixels.fill(Math.max(0, 245 - Math.round(x * .1) + (x * 7 + y * 13) % 17 - 8 - stroke), (y * size.width + x) * 4, (y * size.width + x) * 4 + 3);
+    }
+    return pixels;
+  };
+  expect(uncoveredInkBand(page(60), size, lines.map(box))).toBeLessThan(10);
+  expect(uncoveredBand(page(60), size, lines.slice(0, 8).map(box))).toEqual({ top: expect.closeTo(416, -1), height: expect.closeTo(474, -2) });
+  expect(uncoveredInkBand(page(0), size, lines.slice(0, 8).map(box))).toBe(0);
+  // The words that were read are dark: what is pale under them is not theirs.
+  expect(uncoveredInkBand(page(200, 60), size, lines.slice(0, 8).map(box))).toBe(0);
+  expect(uncoveredInkBand(page(200), size, lines.slice(0, 8).map(box))).toBeGreaterThan(400);
 });

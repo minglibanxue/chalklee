@@ -50,6 +50,8 @@ export interface WorkspaceFileNode {
    * converted from is no longer in the folder. The original stays visible; it counts as converted, not as new work.
    */
   earlierConversions?: string[];
+  /** For a PDF converted in parts and not yet whole: the ChalkLee beside it and how far it has got. It doesn't hide the PDF. */
+  partConversion?: { path: string; count: number; parts: { from: number; to: number }[] };
   /**
    * ChalkLee converted from this Markdown note, in its folder: by its content, or by its recorded name once the note
    * was edited afterwards (`edited`). Unlike an original's, the note stays in view and nothing follows it.

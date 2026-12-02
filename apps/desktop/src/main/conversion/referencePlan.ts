@@ -97,6 +97,24 @@ function parseFragments(raw: string): PlannedFragment[] {
  * while a reply that keeps going past the paragraphs it was given (a runaway) ends within seconds.
  */
 const replyTokens = (paragraphs: number) => Math.min(8000, 1500 + paragraphs * 60);
+/** This many paragraphs left at the end of a part are more than one question, and more than the repair is for. */
+const STOPPED_EARLY = 10;
+
+/**
+ * Where a part is to be gone on with, when its reply stopped long before the end: a reply can be whole, with nothing
+ * wrong in it, and have only the first few questions. What was left out went to the agent, which took minutes. The last
+ * fragment may not be whole, so that is where; undefined when the reply got to the end.
+ */
+function stoppedAt(entries: PlanEntry[], range: { from: number; to: number }, fragments: PlannedFragment[]): number | undefined {
+  const at = new Map(entries.slice(range.from, range.to).map((entry, index) => [entry.ref, range.from + index]));
+  const spans = fragments.map(fragment => placesOf(fragment, at)).filter(places => places.length).map(places => ({ first: Math.min(...places), last: Math.max(...places) }));
+  if (!spans.length) return range.to - range.from >= STOPPED_EARLY ? range.from : undefined;
+  const last = spans.reduce((one, other) => other.last > one.last ? other : one);
+  return range.to - 1 - last.last >= STOPPED_EARLY ? last.first : undefined;
+}
+/** The places of a fragment's paragraphs, of those in `at`. */
+const placesOf = (fragment: PlannedFragment, at: ReadonlyMap<string, number>) =>
+  [...JSON.stringify(fragment.blocks).matchAll(/"ref":"([^"]+)"/g)].flatMap(match => at.get(match[1]) ?? []);
 
 /**
  * One reply, asked again once with the reason when it cannot be read. A reply that ran past its length is not
@@ -135,19 +153,27 @@ export async function planReferenceFragments(options: {
   const plan: ReferencePlan = { fragments: [], failures: [], ranges: [], outputs: [] };
   const whole = referencePlanRanges(entries).length === 1;
   type Result = { range: { from: number; to: number }; fragments: PlannedFragment[]; error?: string };
-  /** A part that does not come back is halved, and a half once more. */
+  const positions = new Map(entries.map((entry, index) => [entry.ref, index]));
+  const halves = async (range: { from: number; to: number }, splits: number): Promise<Result[]> => {
+    const middle = splitPoint(entries, range);
+    return (await Promise.all([organize({ from: range.from, to: middle }, splits), organize({ from: middle, to: range.to }, splits)])).flat();
+  };
+  /** A part that does not come back is halved, and a half once more; so is what one that stopped early left. */
   const organize = async (range: { from: number; to: number }, splits: number): Promise<Result[]> => {
     const from = entries[range.from].ref, to = entries[range.to - 1].ref;
     const scope = whole && range.from === 0 && range.to === entries.length ? `整理全部 ${entries.length} 段。`
       : `全卷分成几部分同时整理，你负责从 [${from}] 到 [${to}] 的 ${range.to - range.from} 段。其余部分由别人整理，只用来理解上下文。`;
     // The source comes first and is the same in every part, so the parts share the service's prompt cache.
     const result = await reply({ ...options, prompt: `${sourcePrompt(options.sourceName, entries.length, options.source)}\n\n${scope}`, stage: "reference-plan", paragraphs: range.to - range.from }, plan.outputs, -1);
-    if ("fragments" in result) return [{ range, fragments: result.fragments }];
-    if (result.smaller && splits && range.to - range.from >= 20) {
-      const middle = splitPoint(entries, range);
-      const parts = await Promise.all([organize({ from: range.from, to: middle }, splits - 1), organize({ from: middle, to: range.to }, splits - 1)]);
-      return parts.flat();
+    if ("fragments" in result) {
+      const from = splits ? stoppedAt(entries, range, result.fragments) : undefined;
+      if (from === undefined) return [{ range, fragments: result.fragments }];
+      // One that goes on past there is organized again with the rest of it.
+      const kept = result.fragments.filter(fragment => placesOf(fragment, positions).every(place => place < from));
+      const rest = { from, to: range.to };
+      return [...(from > range.from ? [{ range: { from: range.from, to: from }, fragments: kept }] : []), ...await (rest.to - rest.from >= 20 ? halves(rest, splits - 1) : organize(rest, splits - 1))];
     }
+    if (result.smaller && splits && range.to - range.from >= 20) return halves(range, splits - 1);
     return [{ range, fragments: [], error: result.error }];
   };
   const results = (await Promise.all(referencePlanRanges(entries).map(range => organize(range, 2)))).flat();

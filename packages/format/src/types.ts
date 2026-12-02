@@ -684,6 +684,17 @@ export type ChalkLeeSource = {
   coverage?: "whole" | "partial";
   /** What the file is to this document, e.g. "试卷" or "答案". */
   label?: string;
+  /** A long PDF converted some pages at a time: how many pages it has, and those converted so far, each run as one part. */
+  pageCount?: number;
+  convertedParts?: ChalkLeeConvertedPart[];
+};
+
+/** Pages `from` to `to` of a PDF, converted together. */
+export type ChalkLeeConvertedPart = {
+  from: number;
+  to: number;
+  /** The pages had nothing to convert. Otherwise a part none of whose content is left, as after undoing it, is converted again. */
+  empty?: true;
 };
 
 export type ChalkLeeSourceAnchor = {

@@ -51,7 +51,7 @@ export class ConversionWorkerHost {
     });
     return this.loading;
   }
-  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into">, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
+  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part">>, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       const aborted = () => { cleanup(); reject(signal.reason); };
@@ -79,7 +79,7 @@ export class ConversionWorkerHost {
         reject: error => { cleanup(); reject(error); }, progress
       });
       signal.addEventListener("abort", abort, { once: true });
-      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}) }); }
+      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}), ...(task.part ? { part: task.part } : {}) }); }
       catch (error) { cleanup(); reject(error); }
     });
   }

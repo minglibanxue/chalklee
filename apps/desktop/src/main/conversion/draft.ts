@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { ChalkLeeBlockNode, ChalkLeeArchiveAssetInput } from "@chalklee/format";
+import type { ChalkLeeBlockNode, ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
-import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
+import { conversionServiceProblem, isTransientImportFailure, serviceAnswered } from "../../shared/conversion/failure";
+import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { keptPageHeading } from "../../shared/conversion/tasks";
 
 export class ImportPageFailure extends Error {}
@@ -10,7 +11,7 @@ export class ImportPageFailure extends Error {}
  * They are not evidence that a source page needs to become an image draft. */
 export function pageFailure(error: unknown): never {
   if (!(error instanceof Error) || error instanceof TypeError || (error as NodeJS.ErrnoException).code || isTransientImportFailure(error.message)
-    || /\b(?:401|403|404)\b|unauthorized|forbidden|invalid.{0,15}(?:key|model)|api.?key|authentication|insufficient.{0,10}(?:quota|balance)|余额|鉴权|无权限/i.test(error.message)) throw error;
+    || serviceAnswered(error.message, "401|403|404") || /unauthorized|forbidden|invalid.{0,15}(?:key|model)|api.?key|authentication|insufficient.{0,10}(?:quota|balance)|余额|鉴权|无权限/i.test(error.message)) throw error;
   throw new ImportPageFailure(error.message);
 }
 
@@ -37,6 +38,30 @@ export function preserveImportFragment(node: ChalkLeeBlockNode): ChalkLeeBlockNo
     }
   }
   return result;
+}
+
+/**
+ * In a document that isn't valid, takes apart each question that isn't, and keeps the others as questions; all are taken
+ * apart only where that is not enough. The records of where the parts that are gone were printed go with them: one left
+ * behind makes the whole document invalid.
+ */
+export function takeInvalidApart(document: ChalkLeeDocument): void {
+  const { provenance } = document, blocks = document.content.content;
+  type Blocks = typeof blocks;
+  const anchorsOf = (content: Blocks) => {
+    const ids = new Set<string>(), collect = (node: any): void => { if (node.attrs?.id) ids.add(node.attrs.id); node.content?.forEach(collect); };
+    content.forEach(collect);
+    return provenance?.anchors?.filter(anchor => ids.has(anchor.nodeId));
+  };
+  const valid = (content: Blocks, anchors = provenance?.anchors) => {
+    try { assertImportDocument({ ...document, content: { ...document.content, content }, ...(provenance ? { provenance: { ...provenance, anchors } } : {}) }); return true; }
+    catch { return false; }
+  };
+  if (valid(blocks)) return;
+  const kept = blocks.flatMap(block => valid([block], []) ? [block] : preserveImportFragment(block));
+  const content = valid(kept, anchorsOf(kept)) ? kept : blocks.flatMap(preserveImportFragment);
+  document.content.content = content;
+  if (provenance?.anchors) provenance.anchors = anchorsOf(content);
 }
 
 export function preserveImportPage(unit: ImportUnit, image: ImportImage): { blocks: ChalkLeeBlockNode[]; asset: ChalkLeeArchiveAssetInput; nodeId: string } {

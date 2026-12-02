@@ -7,6 +7,7 @@ import { isImportSampleHeading, normalizeImportNumber } from "../../shared/conve
  * heading on a line of its own ("【审题】", "【误区提示】"). */
 const restatesPart = (text: string) => /^\s*[（(]\s*(?:\d{1,2}|[ⅰ-ⅻⅠ-Ⅻ]|[ivx]{1,4})\s*[)）]/i.test(text) || /^\s*【[^】\n]{1,8}】\s*$/.test(text);
 import { importPunctuatedQuestionStart, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
+import { numbersUnderPictures } from "./structuredContent";
 
 /**
  * An answer key's lines written as plain paragraphs ("1. A", "2. A", "【解析】…" of question 2) become the
@@ -102,6 +103,72 @@ function subquestionOrdinal(number: string): number {
 const printedSubquestions = (questions: any[]) => questions.length >= 2
   && questions.every((child, index) => /^\s*[（(]/.test(String(child?.number ?? "")) && subquestionOrdinal(String(child.number)) === index + 1);
 
+/** "(1)" numbers a part of a question; "①", "(i)" and "(a)" what is asked in a part. */
+const PART = /^\s*[（(]\s*\d{1,2}\s*[）)]\s*$/, IN_PART = /^\s*(?:[①-⑳]|[（(]\s*(?:[ivx]{1,4}|[ⅰ-ⅻ]|[a-h])\s*[）)])\s*$/;
+/** "(1)①" and "(2)②(i)" name the part as well as what is asked in it. */
+const PART_AND_IN_PART = /^\s*([（(]\s*\d{1,2}\s*[）)])\s*(?:[①-⑳]\s*)?([①-⑳]|[（(]\s*(?:[ivx]{1,4}|[ⅰ-ⅻ]|[a-h])\s*[）)])\s*$/;
+/** Lines lettered "a." to "e.", as the steps of an experiment to put in order, are printed as lines and are no choices. */
+const lettered = (question: any) => !!question?.options?.length && question.options.every((option: any) => /^\s*[a-h]\s*$/.test(String(option?.label ?? "")));
+
+/**
+ * What is asked in a part can be written beside it: (1), ①, ②, (2), ①. It goes into the part before it, where the
+ * parts are put together. So does one without a number between two parts. Questions with choices or parts of their own
+ * stay where they are, as does everything where the first is no part.
+ */
+function nestParts(questions: any[]): any[] {
+  if (!PART.test(String(questions[0]?.number ?? ""))) return questions;
+  const result: any[] = [];
+  questions.forEach((question, index) => {
+    const number = String(question?.number ?? ""), part = result.at(-1);
+    const inPart = IN_PART.test(number) || !number.trim() && questions.slice(index + 1).some(other => PART.test(String(other?.number ?? "")));
+    if (!inPart || question?.type !== "question" || question.questions?.length || question.options?.length && !lettered(question)
+      || !PART.test(String(part?.number ?? "")) || part.options?.length) { result.push(question); return; }
+    result[result.length - 1] = { ...part, questions: [...part.questions ?? [], question] };
+  });
+  return result;
+}
+
+/**
+ * A numbered question whose only part has no number, as a plain question: its material comes before what is asked. One
+ * reply in three has it as a group, where both are question 17, and its answer in the key could not tell which it is for.
+ */
+function onlyPart(group: any): any {
+  const [part, ...others] = group.questions;
+  if (!String(group.number ?? "").trim() || canonicalChalkLeeKind(group.kind, true) !== "composite" || group.options?.length || others.length
+    || part?.type !== "question" || String(part.number ?? "").trim() || part.questions?.length) return group;
+  const both = (key: string) => { const content = [...(group[key] ?? []), ...(part[key] ?? [])]; return content.length ? { [key]: content } : {}; };
+  return { ...part, ...group, type: "question", kind: part.kind, stem: [...(group.material ?? []), ...(part.stem ?? [])], ...both("answer"), ...both("analysis") };
+}
+
+/**
+ * The parts with each number that names its part as well ("(1)①") as it is printed ("①"), for {@link nestParts}. With no
+ * part "(1)" before it, its beginning can be among what goes before all the parts: from the line that begins "(1)" on,
+ * that is the part's. Where it is not, or a number is another part's, nothing is changed.
+ */
+function plainPartNumbers(group: any, textOf: (ref: any) => string): any {
+  if (!group.questions.some((question: any) => PART_AND_IN_PART.test(String(question?.number ?? "")))) return group;
+  const digits = (label: string) => Number(label.replace(/\D/g, "")), questions: any[] = [];
+  let material: any[] = group.material ?? [], part = 0;
+  for (const question of group.questions) {
+    const found = PART_AND_IN_PART.exec(String(question?.number ?? ""));
+    if (!found) {
+      if (PART.test(String(question?.number ?? ""))) part = digits(question.number);
+      questions.push(question);
+      continue;
+    }
+    const own = digits(found[1]);
+    if (own !== part) {
+      const begins = new RegExp(`^\\s*[（(]\\s*${own}\\s*[）)]`), at = own === part + 1 ? material.findIndex((ref: any) => begins.test(textOf(ref))) : -1;
+      if (at < 0) return group;
+      questions.push({ type: "question", number: `(${own})`, kind: question.kind, stem: material.slice(at) });
+      material = material.slice(0, at);
+      part = own;
+    }
+    questions.push({ ...question, number: found[2] });
+  }
+  return { ...group, material, questions };
+}
+
 /** Answers printed under a misprinted number, by source reference: the number printed and the one the count expects. */
 export type MisprintedAnswers = ReadonlyMap<string, { printed: string; expected: string }>;
 
@@ -118,16 +185,22 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
   const flattenPart = (part: any): any => {
     const children = part?.questions;
     if (!["question", "questionGroup"].includes(part?.type) || !Array.isArray(children) || !children.length
-      || children.some((child: any) => child?.type !== "question" || child.options?.length || child.questions?.length) || part.options?.length) return part;
+      || children.some((child: any) => child?.type !== "question" || child.options?.length && !lettered(child) || child.questions?.length) || part.options?.length) return part;
     const own = (child: any, refs: any[] = []) => refs.map((ref: any) => {
       if (!ref?.stripPrefix || normalizeImportNumber(String(ref.stripPrefix)) !== normalizeImportNumber(String(child.number ?? ""))) return ref;
       const { stripPrefix: _number, ...kept } = ref;
       return kept;
     });
     const sorted = (refs: any[]) => refs.sort((a, b) => (order.get(a?.ref) ?? Infinity) - (order.get(b?.ref) ?? Infinity));
-    const kinds = [...new Set(children.map((child: any) => child.kind))];
+    // Its letter is printed at the start of each line.
+    const steps = (child: any) => (child.options ?? []).flatMap((option: any) => (option.content ?? []).map((ref: any, index: number) => {
+      if (index || !ref?.stripPrefix) return ref;
+      const { stripPrefix: _letter, ...kept } = ref;
+      return kept;
+    }));
+    const kinds = children.some((child: any) => child.options?.length) ? [] : [...new Set(children.map((child: any) => child.kind))];
     const merged: any = { type: "question", number: part.number, kind: kinds.length === 1 && kinds[0] ? kinds[0] : "solution",
-      stem: sorted([...(part.material ?? []), ...(part.stem ?? []), ...children.flatMap((child: any) => own(child, child.stem))]) };
+      stem: sorted([...(part.material ?? []), ...(part.stem ?? []), ...children.flatMap((child: any) => [...own(child, child.stem), ...steps(child)])]) };
     for (const key of ["answer", "analysis"]) {
       const refs = [...(part[key] ?? []), ...children.flatMap((child: any) => own(child, child[key]))];
       if (refs.length) merged[key] = sorted(refs);
@@ -214,7 +287,9 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       const entries = [...(node.stem ?? []), ...(node.material ?? [])].flatMap(ref => originalEntries.get(ref?.ref) ?? []);
       const first = entries[0];
       const printed = entries.some(entry => importQuestionAnchors(entry.text).some(match => match.index === 0)
-        || /^\s*[（(]\s*(?:\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)]/i.test(entry.text));
+        || /^\s*[（(]\s*(?:\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)]/i.test(entry.text)
+        // "①" may as well be the first of the statements in a question: only as this one's own number.
+        || normalizeImportNumber(entry.text.match(/^\s*([①-⑳⑴-⒇])/)?.[1] ?? "") === normalizeImportNumber(String(node.number)));
       const bareNumber = first && /^\s*\d{1,3}(?=[A-Za-z\p{Script=Han}])/u.test(first.text);
       // An inherited owner does not authorize a second printed number before
       // an unpunctuated source label. Unnumbered vocabulary lists stay so too.
@@ -229,7 +304,12 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       node.material = [...(node.material ?? []), ...(node.stem ?? [])];
       delete node.stem;
     }
-    if (node.type === "questionGroup" && Array.isArray(node.questions)) node.questions = node.questions.map(flattenPart);
+    if (node.type === "questionGroup" && Array.isArray(node.questions)) {
+      Object.assign(node, plainPartNumbers(node, ref => source.get(ref?.ref) ?? ""));
+      node.questions = nestParts(node.questions).map(flattenPart);
+      Object.assign(node, onlyPart(node));
+      if (node.type === "question") { delete node.material; delete node.questions; }
+    }
     if (node.type === "question" && node.questions?.length && !node.options?.length) {
       const refs: any[] = [];
       let supported = true;
@@ -376,10 +456,13 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
   }
   // The first line of each option: only there can a letter without its dot ("A Buy…") be the option's label.
   const optionOpenings = new Set<any>();
+  // The first line of each question: only there can "①" be the number of question 1.
+  const questionOpenings = new Set<any>();
   const labels = (node: any, number?: string, option?: string, region?: string, answerEntry = false) => {
     if (Array.isArray(node)) { node.forEach(item => labels(item, number, option, region, answerEntry)); return; }
     if (!node || typeof node !== "object") return;
     if (["question", "questionGroup", "answerEntry"].includes(node.type)) { number = String(node.number ?? ""); option = undefined; answerEntry = node.type === "answerEntry"; }
+    if (["question", "questionGroup"].includes(node.type)) for (const lines of [node.stem, node.material]) if (lines?.[0]) questionOpenings.add(lines[0]);
     if (node.label && Array.isArray(node.content)) { option = String(node.label); if (node.content[0]) optionOpenings.add(node.content[0]); }
     // Word heading styles can be applied to a question's first paragraph.
     // Inside a question it is body content; only document headings stay headings.
@@ -393,9 +476,18 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
     const misprintedHere = (printed?: string) => !!slip && slip.printed === printed && slip.expected === normalizeImportNumber(number ?? "");
     if (node.ref && node.stripPrefix) {
       const prefix = String(node.stripPrefix);
-      const numbered = prefix.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）]|\s))/);
-      // A (1)/(2) inside question 15 is source content, not question 15's label.
-      if (numbered && normalizeImportNumber(number ?? "") !== (numbered[1] ?? numbered[2]) && !misprintedHere(numbered[2])) delete node.stripPrefix;
+      const numbered = prefix.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）,，]|\s))/);
+      // A (1)/(2) inside question 15 is source content, not question 15's label; "(1) 15." is, with a mark misprinted before it.
+      const after = prefix.match(/^\s*[（(]\s*\d{1,2}\s*[）)]\s*(\d{1,3})\s*[.．、]\s*$/)?.[1];
+      if (numbered && normalizeImportNumber(number ?? "") !== (after ?? numbered[1] ?? numbered[2]) && !misprintedHere(numbered[2])
+        // "3，因为…" in the answer of question 3 is the answer.
+        || /^\s*\d+\s*[,，]\s*$/.test(prefix) && !questionOpenings.has(node)) delete node.stripPrefix;
+      // "①" and "②" in part (1) are steps or statements of it; taken off as numbers, they would be lost without a word.
+      const circled = prefix.match(/^(.*?)\s*([①-⑳])\s*$/s), own = (number ?? "").normalize("NFKC").replace(/\s|[.．、]$/g, "");
+      if (node.stripPrefix && circled && !(number ?? "").includes(circled[2]) && !(!circled[1].trim() && questionOpenings.has(node) && own === circled[2].normalize("NFKC"))) {
+        if (circled[1].trim()) node.stripPrefix = circled[1];
+        else delete node.stripPrefix;
+      }
     }
     // A table is referenced whole: its first cell's "1." or "【答案】" stays in the table.
     if (node.ref && !node.stripPrefix && originalEntries.get(node.ref)?.type !== "table") {
@@ -412,7 +504,11 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
           && sameNumber
           && (!printedQuestion[2] || /^[（(]/.test(number ?? ""))
           && (region !== "material" || !/^\s*_{2,}/.test(text.slice(printedQuestion[0].length))) ? printedQuestion[0]
-        : printedQuestion && misprintedHere(printedQuestion[1]) ? printedQuestion[0] : undefined);
+        : printedQuestion && misprintedHere(printedQuestion[1]) ? printedQuestion[0]
+        // Its number misprinted with a comma after it.
+        : questionOpenings.has(node) && !/^[（(]/.test(number ?? "") && text.match(/^\s*(\d{1,3})\s*[,，](?=\s*[A-Za-z\p{Script=Han}])/u)?.[1] === normalizeImportNumber(number ?? "") ? text.match(/^\s*\d{1,3}\s*[,，]/)![0]
+        // A part numbered "①" would have it twice.
+        : questionOpenings.has(node) && /^\s*[①-⑳]/.test(text) && text.trim()[0] === (number ?? "").trim() ? text.match(/^\s*[①-⑳]\s*/)![0] : undefined);
       // A prefix the checks would refuse ("（A is…" with its bracket never closed) is left for the writer to settle.
       if (prefix) try { wordPrefixLength(text, prefix); node.stripPrefix = prefix; } catch { /* left as printed */ }
     }
@@ -523,7 +619,12 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
               region.push({ ...ref, stripPrefix: match[1] });
             } else region.push(ref);
           }
-          return { material, questions, valid: questions.length >= 2 && questions.every((question, index) => subquestionOrdinal(question.number) === index + 1) };
+          const label = /^\s*[（(][ \t]*(?:\d{1,2}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])[ \t]*[）)]\s*$/i;
+          const under = questions.every(question => label.test(source.get(question.stem[0].ref) ?? "")) && numbersUnderPictures(node.stem.map((ref: any) => {
+            const text = source.get(ref.ref) ?? "";
+            return /^\s*(?:\[图片 [^\]]+\]\s*)+$/.test(text) ? "picture" : label.test(text) ? "number" : "other";
+          }));
+          return { material, questions, valid: !under && questions.length >= 2 && questions.every((question, index) => subquestionOrdinal(question.number) === index + 1) };
         };
         // "（16）（本小题 13 分）" opening question 16 is its own number when the parts after it then count from 1;
         // a first part printed "(1)" in question 1 is not taken for it.
@@ -544,10 +645,12 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       if (node.type === "questionGroup" && Array.isArray(node.questions)) {
         // A printed child introduction before a drawing belongs to that child,
         // not to shared material followed by a second generated child number.
-        for (let index = (node.material?.length ?? 0) - 1; index >= 0; index--) {
+        // The first of the material stays: a group with none can't be saved.
+        for (let index = (node.material?.length ?? 0) - 1; index > 0; index--) {
           const ref = node.material[index];
-          const printed = source.get(ref?.ref)?.match(/^\s*([（(]\s*(\d{1,3})\s*[）)])\s*/);
-          if (!printed) continue;
+          const printed = source.get(ref?.ref)?.match(/^\s*([（(]\s*(\d{1,3})\s*[）)])\s*(?:(\d{1,3})\s*[.．、](?!\d))?/);
+          // "(1) 22. 网格画图": a mark misprinted before the group's own number.
+          if (!printed || printed[3] && printed[3] === normalizeImportNumber(String(node.number ?? ""))) continue;
           const targets = node.questions.filter((child: any) => normalizeImportNumber(String(child.number ?? "")) === printed[2]
             && child.stem?.length && Math.min(...referencedPositions(child.stem)) > positions.get(ref.ref)!);
           if (targets.length !== 1) continue;

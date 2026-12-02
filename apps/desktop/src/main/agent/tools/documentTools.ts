@@ -1,3 +1,4 @@
+import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -118,6 +119,7 @@ function listing(root: string, node: WorkspaceDirectoryNode, depth: number, limi
           path: relative(root, child.path), kind: child.extension, kb: Math.max(1, Math.round(child.size / 1024)), modified: new Date(child.modifiedAt).toLocaleDateString("zh-CN"),
           ...(child.convertedTo?.length ? { convertedTo: child.convertedTo.map(file => relative(root, file)) } : {}),
           ...(child.earlierConversions?.length ? { earlierConversions: child.earlierConversions.map(file => relative(root, file)) } : {}),
+          ...(child.partConversion ? { partlyConverted: partProgress(root, child) } : {}),
           ...(child.noConversion ? { noConversion: true } : {}),
           ...(child.skill ? { skill: child.skill.description || "未写用途" } : {})
         });

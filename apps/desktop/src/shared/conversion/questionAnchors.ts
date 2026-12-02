@@ -8,6 +8,8 @@ export function importQuestionAnchors(text: string): RegExpMatchArray[] {
     .filter(match => {
       if (/[.．、]/.test(match[0])) return true;
       const rest = text.slice(match.index! + match[0].length).split(/\r?\n/, 1)[0].trim();
+      // "1 9 9 3" on a line of its own is a row of a sum written out, not question 1.
+      if (/^\d(?:\s+\d)*$/.test(rest) && /^\s*\d\s/.test(match[0])) return false;
       return !/^(?:[□☐◻◽]|\[[□○]\]|\$\\(?:square|Box)\$|\\(?:square|Box))(?:\s|$)/.test(rest);
     });
 }
@@ -25,6 +27,25 @@ export function printedBlankNumbers(text: string, label: string): RegExpMatchArr
 export function importPunctuatedQuestionStart(text: string): string | undefined {
   const match = importQuestionAnchors(text).find(anchor => anchor.index === 0);
   return match && /[.．、]/.test(match[0]) ? match[1] : undefined;
+}
+
+/** "例 6", "【典例6】", "变式 6": examples and their variations are numbered apart from the questions. */
+export const importExampleNumber = (text: string): string | undefined =>
+  text.normalize("NFKC").match(/^\s*[【[(]?\s*(?:典型例题|典例|例题?|变式(?:训练|练习|题)?)\s*(\d{1,3})(?!\d)/)?.[1];
+
+export interface ImportExampleLabel { kind: "example" | "practice"; number: number; sub?: number }
+/**
+ * What a worked example, or the practice printed after one, is called: "例1", "【例1-2】", and "变式1", "【练2】",
+ * "跟踪训练3". A practice label is set off from its words; "变式1的解法", "例1的方法" and "例1和例2" are mentions.
+ */
+export function importExampleLabel(text: string): ImportExampleLabel | undefined {
+  const plain = text.normalize("NFKC");
+  const found = plain.match(/^\s*([【[(]?)\s*(典型例题|典例|例题?|变式(?:训练|练习|题)?|(?:跟踪|对点|针对|即时|巩固)(?:训练|练习)|举一反三|练)\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,2}))?(?!\d)/);
+  if (!found) return undefined;
+  const [label, bracket, name, number, sub] = found, rest = plain.slice(label.length), next = rest.slice(0, 1), kind = /例/.test(name) ? "example" : "practice";
+  if (kind === "practice" && (bracket ? !/[】\])]/.test(next) : name === "练" || next && !/[\s.、:,(【]/.test(next))) return undefined;
+  if (kind === "example" && !bracket && /^\s*(?:的|中的|[和与、]\s*例)/.test(rest)) return undefined;
+  return { kind, number: Number(number), ...(sub ? { sub: Number(sub) } : {}) };
 }
 
 /** "41. A. ": the number of a question printed on its first option, as cloze questions are. */

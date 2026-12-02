@@ -1,9 +1,11 @@
 import type { ImportUnit } from "../../shared/conversion/types";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
+import { serviceFailure } from "./draft";
 import { cropImportImage } from "./review";
 import type { ImportBox, ImportTranscript } from "./transcript";
 import { pdfTextUnderlineBoxes, pdfUnderlineBoxes } from "./pdfUnderlineCrops";
 import { stripDistributorPromo } from "../../shared/conversion/promo";
+import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 
 interface TextToken { value: string; start: number; end: number; line: number }
 export interface PdfTextConflict { id: string; start: number; end: number; native: string; transcript: string; context: string; box: ImportBox }
@@ -95,7 +97,7 @@ const LATEX_SYMBOLS: [RegExp, string][] = [[/\\angle(?![a-zA-Z])/g, "∠"], [/\\
 function printedCharacters(text: string): string {
   let plain = text.normalize("NFKC");
   for (const [pattern, symbol] of LATEX_SYMBOLS) plain = plain.replace(pattern, symbol);
-  return plain.replace(/\\[a-zA-Z]+/g, "").replace(/[\s$^{}\\_()[\]，,。.：:；;、"“”'‘’!！?？]/g, "");
+  return plain.replace(/\\\\/g, " ").replace(/\\(?:begin|end)\s*\{[^{}]*\}/g, "").replace(/\\[a-zA-Z]+/g, "").replace(/[\s$^{}\\_()[\]，,。.：:；;、"“”'‘’!！?？]/g, "");
 }
 
 /** Blanks to fill in: a run of underscores, written plainly, escaped or as an underline in a formula. */
@@ -117,6 +119,157 @@ export function closestPrintedLine(text: string, candidates: string[], least = .
   return best;
 }
 
+/** A page's place in the paper: "第 3 页 / 共 14 页", "第3页（共14页）". */
+const PAGE_NUMBER = /第\s*\d{1,3}\s*页(?:\s*[/／,，、(（]?\s*共\s*\d{1,3}\s*页\s*[)）]?)?/g;
+
+/**
+ * Where the reading has a digit the text layer has not and lacks one it has: "5x+5y=8" for "2x+5y=8". The layer's
+ * characters are exact whatever their order, so the digits between two question numbers both have are counted, not
+ * compared in place; `place` is which questions those are, the first of them `number`. A figure's
+ * own numbers are only in the layer, and a formula drawn as a picture only in the reading: neither looks like a digit
+ * read for another. The words have to be the same there, and a layer whose digits are mostly others is not gone by.
+ */
+export function pdfChangedDigits(unit: ImportUnit, markdown: string): { number?: string; place: string; printed: string; read: string }[] {
+  // A running footer is first or last in the layer, and OCR leaves it out: its digits are missing on every page.
+  const layer = (unit.text ?? "").replace(PAGE_NUMBER, " ");
+  markdown = markdown.replace(PAGE_NUMBER, " ");
+  if (unit.scanned || !layer.trim()) return [];
+  // A formula's lines apart, the layer has numbers of it at the start of a line: a question's has a mark after it, and is
+  // the next one up.
+  const starts = (text: string) => {
+    const found = new Map<string, { from: number; to: number }>();
+    let last = 0;
+    for (const start of importQuestionAnchors(text)) {
+      if (!/[.．、]\s*$/.test(start[0]) || last && Number(start[1]) !== last + 1) continue;
+      last = Number(start[1]);
+      found.set(start[1], { from: start.index!, to: start.index! + start[0].length });
+    }
+    return found;
+  };
+  const printedAt = starts(layer), readAt = starts(markdown), both = [...readAt.keys()].filter(number => printedAt.has(number));
+  const part = (text: string, at: Map<string, { from: number; to: number }>, index: number) =>
+    text.slice(index < 0 ? 0 : at.get(both[index])!.to, at.get(both[index + 1])?.from).normalize("NFKC")
+      .replace(/\\\\(?:\s*\[[^\][]*\])?|\\(?:begin|end)\s*\{[^{}]*\}|\\[hv]space\*?\s*\{[^{}]*\}|\[\[figure_\d+\]\]|\\[a-zA-Z]+/g, " ");
+  const difference = (exact: string[], other: string[]) => {
+    const missing = [...exact], extra: string[] = [];
+    for (const character of other) { const at = missing.indexOf(character); if (at >= 0) missing.splice(at, 1); else extra.push(character); }
+    return { missing, extra };
+  };
+  const changed: ReturnType<typeof pdfChangedDigits> = [], numbers = [...readAt.keys()];
+  let digits = 0, shared = 0;
+  for (let index = -1; index < both.length; index++) {
+    const printed = part(layer, printedAt, index), read = part(markdown, readAt, index);
+    // A symbol font's glyphs (U+F020 to U+F0FF) are its signs and Greek letters, but for its digits; another glyph that
+    // could not be read may be one.
+    if (/[\uFFFD\uF030-\uF039]|(?![\uF020-\uF0FF])\p{Co}/u.test(printed)) continue;
+    const { missing, extra } = difference(printed.match(/[0-9]/g) ?? [], read.match(/[0-9]/g) ?? []);
+    const count = read.match(/[0-9]/g)?.length ?? 0, words = read.match(/\p{Script=Han}/gu) ?? [];
+    digits += count; shared += count - extra.length;
+    if (!extra.length || extra.length > 2 || missing.length < extra.length || missing.length > 4) continue;
+    const same = words.length >= 4 ? difference(printed.match(/\p{Script=Han}/gu) ?? [], words).extra.length <= words.length * .2 : count >= extra.length * 4;
+    if (!same) continue;
+    const first = both[index], last = index + 1 < both.length ? numbers[numbers.indexOf(both[index + 1]) - 1] : numbers[numbers.length - 1];
+    changed.push({ ...(first ? { number: first } : {}), place: !first ? "页首" : last === first ? `第 ${first} 题` : `第 ${first}～${last} 题`,
+      printed: missing.join(""), read: extra.join("") });
+  }
+  return digits - shared <= Math.max(2, digits * .1) ? changed : [];
+}
+
+let commonHan: Set<string> | undefined;
+/** Whether a character is one of the 6763 of GB 2312. A font can name an old form that looks the same, as "內" for "内". */
+function isCommonHan(character: string): boolean {
+  if (!commonHan) {
+    const decoder = new TextDecoder("gb18030");
+    commonHan = new Set();
+    for (let high = 0xb0; high <= 0xf7; high++) for (let low = 0xa1; low <= 0xfe; low++) commonHan.add(decoder.decode(Uint8Array.of(high, low)));
+  }
+  return commonHan.has(character);
+}
+
+/** How much has to be the same before and after a character, or two, for it to be the same place. */
+const BEFORE = 4, AFTER = 3, MOST_CHANGED = 2;
+
+/** A hundredth of what one reading has can be somewhere else in the other, or not there, as a page number. */
+const MOST_ELSEWHERE = .01;
+/** Whether two readings of a page have the same characters wherever they have the same ones around them. */
+function readAlike(first: readonly string[], second: readonly string[]): boolean {
+  const places = (list: readonly string[]) => {
+    const found = new Map<string, Set<string>>();
+    for (let at = BEFORE; at < list.length - AFTER; at++) {
+      const key = `${list.slice(at - BEFORE, at).join("")} ${list.slice(at + 1, at + 1 + AFTER).join("")}`;
+      found.set(key, (found.get(key) ?? new Set()).add(list[at]));
+    }
+    return found;
+  };
+  const one = places(first), other = places(second);
+  let elsewhere = 0;
+  for (const [key, characters] of one) {
+    const there = other.get(key);
+    if (!there) elsewhere++;
+    else if ([...characters].some(character => !there.has(character))) return false;
+  }
+  return one.size > 0 && elsewhere <= one.size * MOST_ELSEWHERE;
+}
+
+/**
+ * The reading with each character, or two in a row, that was read as another as the text layer prints it. A reader that knows the words
+ * writes what it expects: "伍子胥" for a misprinted "伍于胥", and the right characters in a question about wrong ones.
+ * Asked again, it would expect the same, so the layer decides. It prints what is seen, unless it is a scanner's or its
+ * characters do not decode; then much more would differ than a few characters by themselves, in words that are the same
+ * around them and printed once. What the reading has there must not be printed with the words on either side of it: it
+ * would be another line much like this one, which was left out.
+ *
+ * A scan has no such layer, but OCR writes what it sees where the model that checks it writes what it expects. `readings`
+ * are the page's words as OCR read them twice, from its image and from a PDF of it; only what is the same in both counts,
+ * on a page where they are the same. On a poor scan OCR reads up to one character in a hundred as another, the same both
+ * times, which the model sees from the words around it. There the two readings differ in others; on clear scans, where
+ * every change the model made to one character was wrong, they do not.
+ */
+export function restorePrintedCharacters(unit: ImportUnit, markdown: string, readings?: readonly [string, string]): string {
+  const source = unit.scanned ? readings?.[0] : unit.text;
+  if (!source) return markdown;
+  const charactersOf = (text: string) => Array.from(text.normalize("NFKC").matchAll(/\p{Script=Han}/gu), match => match[0]);
+  const printed = charactersOf(source), second = unit.scanned ? charactersOf(readings![1]) : undefined;
+  if (second && !readAlike(printed, second)) return markdown;
+  // Formulas, figures, tags and links are left alone.
+  const read = Array.from(markdown.matchAll(/\$\$[\s\S]*?\$\$|(?<!\\)\$[^$\n]*\$|\[\[[^\]]*\]\]|<[^>]*>|\p{Script=Han}/gu)).filter(match => /^\p{Script=Han}$/u.test(match[0]));
+  const characters = read.map(match => match[0].normalize("NFKC")), allPrinted = printed.join("");
+  const changesOf = (count: number) => {
+    const width = BEFORE + count + AFTER;
+    const runs = (list: readonly string[]) => Array.from({ length: Math.max(0, list.length - width + 1) }, (_, at) => list.slice(at, at + width).join(""));
+    const printedRuns = runs(printed), readRuns = runs(characters), inReading = new Set(readRuns), agreed = second && new Set(runs(second));
+    const around = (run: string) => [...run].filter((_, at) => at < BEFORE || at >= BEFORE + count).join("");
+    const places = (list: readonly string[]) => {
+      const found = new Map<string, number[]>();
+      list.forEach((run, at) => { const key = around(run); found.set(key, [...found.get(key) ?? [], at]); });
+      return found;
+    };
+    const printedAt = places(printedRuns), readAt = places(readRuns);
+    if (printedRuns.length < 50 || printedRuns.filter(run => inReading.has(run)).length < printedRuns.length * .75) return undefined;
+    return printedRuns.flatMap((run, at) => {
+      const key = around(run), [place, ...others] = readAt.get(key) ?? [];
+      if (place === undefined || others.length || printedAt.get(key)!.length > 1 || inReading.has(run) || agreed && !agreed.has(run)) return [];
+      const there = characters.slice(place, place + width), changed = printed.slice(at + BEFORE, at + BEFORE + count);
+      // Where only one of two is another, the place has been found for that one by itself.
+      if (changed.some((character, index) => !isCommonHan(character) || character === there[BEFORE + index])) return [];
+      if (allPrinted.includes(there.slice(0, BEFORE + count).join("")) || allPrinted.includes(there.slice(BEFORE).join(""))) return [];
+      // With anything else between two characters, as a line's end or a formula, they are not a word read as another.
+      const first = read[place + BEFORE], last = read[place + BEFORE + count - 1], end = last.index! + last[0].length;
+      return end - first.index! === changed.length ? [{ start: first.index!, end, character: changed.join("") }] : [];
+    });
+  };
+  const found = Array.from({ length: MOST_CHANGED }, (_, index) => changesOf(index + 1));
+  if (!found[0]) return markdown;
+  const changes = found.flatMap(list => list ?? []);
+  if (changes.length > Math.max(2, Math.floor(characters.length / 200))) return markdown;
+  return changes.sort((a, b) => b.start - a.start).reduce((text, { start, end, character }) => text.slice(0, start) + character + text.slice(end), markdown);
+}
+
+/** "第5题图" names a figure, which says it itself. */
+const FIGURE_NAME = /^[（(]?\s*第\s*\d{1,3}\s*题\s*图?\s*\d{0,2}\s*[）)]?$/;
+/** A footer or header repeats with its page number changed ("第1页（共 6 页）", "第2页（共 6 页）"). */
+const numberless = (text: string) => text.replace(/\d+/g, "#");
+
 /**
  * Lines of prose the text layer prints on this page and the reading left out, a title over the paper or a sentence
  * between two others. Only a line printed once is judged: a running header or a watermark repeats over the pages
@@ -134,13 +287,12 @@ export function pdfMissingPrintedLines(unit: ImportUnit, transcript: ImportTrans
   const omitted = new Set((unit.pdfText?.omittedMargins ?? []).map(text => text.replace(/\s+/g, "")));
   // The text layer's own formula strips are glyphs scattered over several baselines, not a line of prose.
   const strips = new Set((unit.pdfText?.regions ?? []).map(region => region.ref));
-  // A footer or header repeats with its page number changed ("第1页（共 6 页）", "第2页（共 6 页）").
-  const numberless = (text: string) => text.replace(/\d+/g, "#"), others = elsewhere.map(numberless);
+  const others = elsewhere.map(numberless);
   const readings = transcript.markdown.split("\n").filter(line => line.trim());
   const prose = lines.flatMap(line => {
     const text = stripDistributorPromo(line.text).trim(), [x, y, w, h] = line.box, cx = x + w / 2, cy = y + h / 2;
     if (strips.has(line.ref) || text.includes("\n") || (text.match(/\p{Script=Han}/gu)?.length ?? 0) < 4 || y < 40 || y + h > 960 || omitted.has(line.text.replace(/\s+/g, ""))
-      || /^[（(]?\s*第\s*\d{1,3}\s*题\s*图?\s*\d{0,2}\s*[）)]?$/.test(text.replace(/\s/g, ""))
+      || FIGURE_NAME.test(text.replace(/\s/g, ""))
       || figureBoxes.some(([fx, fy, fw, fh]) => cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh)
       || closestPrintedLine(numberless(text), others) >= 0) return [];
     return [text];
@@ -148,6 +300,38 @@ export function pdfMissingPrintedLines(unit: ImportUnit, transcript: ImportTrans
   // Present when half of it is there: a line read with a few characters wrong is not a line left out.
   const missing = prose.filter(text => closestPrintedLine(text, readings, .5) < 0);
   return missing.length * 2 > prose.length ? [] : missing.slice(0, 8);
+}
+
+/**
+ * Words of the text layer that are nowhere in the reading, with the words printed before them: a condition over the sign
+ * of a reaction, a line under a passage. They are looked for by their characters alone, as a page of formulas has no
+ * lines to compare. What is inside a figure or in the margins is not missing, nor is what another page has in the same
+ * place (`others`), as a watermark, or a distributor's advert. A few words of a page can be left out; where many are,
+ * the layer is not what is seen.
+ */
+export function pdfMissingWords(unit: ImportUnit, transcript: ImportTranscript, others: readonly ImportUnit[]): { word: string; before: string }[] {
+  const words = unit.scanned ? [] : unit.pdfText?.words ?? [];
+  const han = (text: string) => Array.from(text.normalize("NFKC").matchAll(/\p{Script=Han}/gu), match => match[0]).join("");
+  const read = han(transcript.markdown), figureBoxes = transcript.figures.flatMap(figure => {
+    const box = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+    return box ? [box] : [];
+  });
+  const omitted = new Set((unit.pdfText?.omittedMargins ?? []).map(text => text.replace(/\s+/g, "")));
+  const repeated = (text: string, [x, y]: readonly number[]) => others.some(other => other.pdfText?.words?.some(word => numberless(word.text) === numberless(text) && Math.abs(word.box[0] - x) < 8 && Math.abs(word.box[1] - y) < 8));
+  let pieces = 0;
+  const missing: { word: string; before: string }[] = [];
+  words.forEach(({ text, box }, index) => {
+    const [x, y, w, h] = box, cx = x + w / 2, cy = y + h / 2;
+    if (y < 40 || y + h > 960 || omitted.has(text) || FIGURE_NAME.test(text) || figureBoxes.some(([fx, fy, fw, fh]) => cx >= fx - 5 && cx <= fx + fw + 5 && cy >= fy - 5 && cy <= fy + fh + 5) || repeated(text, box)) return;
+    for (const [piece] of stripDistributorPromo(text).normalize("NFKC").matchAll(/\p{Script=Han}{2,}/gu)) {
+      pieces++;
+      // A longer one can be read with a character or two wrong: it is there when half of its pairs are.
+      const pairs = Array.from({ length: piece.length - 1 }, (_, at) => piece.slice(at, at + 2));
+      if (read.includes(piece) || piece.length > 3 && pairs.filter(pair => read.includes(pair)).length * 2 >= pairs.length) continue;
+      missing.push({ word: piece, before: words.slice(0, index).reverse().find(word => han(word.text).length >= 4 && read.includes(han(word.text)))?.text ?? "" });
+    }
+  });
+  return missing.length > Math.max(3, pieces * .1) ? [] : missing;
 }
 
 /**
@@ -218,17 +402,22 @@ export function applyPdfTextChecks(original: ImportTranscript, conflicts: PdfTex
   return result;
 }
 
+/** Told of a line the check would change in a way that can't be made, such as one that rewrites a figure. Without it, that is an error. */
+/** A line a check could not settle; with what to tell the teacher where there is more to say than that. */
+type UnsettledText = (line: string, note?: string) => void;
+/** The page read again in halves, word for word, where the model read the whole of it from its picture. */
+type PageHalves = () => Promise<string[] | undefined>;
 type TextDetailRenderer = (boxes: ImportBox[]) => Promise<(string | null)[]>;
 
-export async function checkPdfTranscriptText(credentials: ImportCredentials, original: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver, renderDetails?: TextDetailRenderer): Promise<ImportTranscript> {
+export async function checkPdfTranscriptText(credentials: ImportCredentials, original: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver, renderDetails?: TextDetailRenderer, unsettled?: UnsettledText, halves?: PageHalves): Promise<ImportTranscript> {
   const page = unit.images.find(image => image.id === unit.id);
   // Lines the reading skipped are put back by reading the page again, with the text layer at hand.
   const missing = page ? pdfMissingTextLines(unit, original) : [];
   if (missing.length) throw new Error(`视觉识别漏掉了原稿文字层中的整行内容，需按原图补回原位：${missing.map(text => `“${text.slice(0, 160)}”`).join("；")}`);
-  if (page && !unit.pdfText?.candidate) return checkScannedText(credentials, original, unit, signal, observe, renderDetails);
+  if (page && !unit.pdfText?.candidate) return checkScannedText(credentials, original, unit, signal, observe, renderDetails, unsettled, halves);
   // A usable text layer does not preserve formula geometry. Verify formulas
   // against pixels as well, including unusual but intentionally printed forms.
-  if (page && /\$[^$\n]+\$/.test(original.markdown)) return checkScannedText(credentials, original, unit, signal, observe, renderDetails);
+  if (page && /\$[^$\n]+\$/.test(original.markdown)) return checkScannedText(credentials, original, unit, signal, observe, renderDetails, unsettled, halves);
   const conflicts = pdfTextConflicts(unit, original.markdown);
   if (!page || !conflicts.length) return original;
   // One bounded call; excessive disagreement requires the existing page repair.
@@ -311,7 +500,93 @@ function scannedUnderlineRegions(markdown: string, dataUrl: string): ImportBox[]
     .sort((a, b) => a[1] - b[1] || a[0] - b[0]).slice(0, 24);
 }
 
-async function checkScannedText(credentials: ImportCredentials, original: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver, renderDetails?: TextDetailRenderer) {
+const scanEdits = (raw: string): { edits?: ScanTextEdit[] } => JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+
+/**
+ * The proofread without what only tidies the sign after a question's number: "15，" misprinted for "15.". The number is
+ * taken off its question either way, and such an edit, which would make a number of it, cannot be applied.
+ */
+function withoutNumberSigns(raw: string): string {
+  try {
+    const value = scanEdits(raw), plain = (text: string) => text.replace(/^(\s*\d{1,3})\s*[,，.．、]\s*/, "$1 ");
+    return Array.isArray(value.edits) ? JSON.stringify({ ...value, edits: value.edits.filter(edit => typeof edit?.before !== "string" || typeof edit.after !== "string" || edit.before === edit.after || plain(edit.before) !== plain(edit.after)) }) : raw;
+  } catch { return raw; }
+}
+
+/**
+ * Underlines that overlap, as of one long line seen in two pictures, as one: each would be refused beside the other.
+ * Anything else stays as it came.
+ */
+function joinedUnderlines(original: ImportTranscript, raw: string): string {
+  try {
+    const value = scanEdits(raw), lines = original.markdown.split("\n");
+    if (!Array.isArray(value.edits)) return raw;
+    const spans: { line: number; from: number; to: number }[] = [], others: ScanTextEdit[] = [];
+    for (const edit of value.edits) {
+      const { before, after } = edit;
+      const at = typeof before !== "string" || typeof after !== "string" || /<\/?u>|\n/.test(before) || after.replace(/<\/?u>/g, "") !== before ? []
+        : lines.flatMap((text, line) => (edit.line === undefined || edit.line === line + 1) && text.includes(before) ? [{ line, from: text.indexOf(before), last: text.lastIndexOf(before) }] : []);
+      const marked = [...(after ?? "").matchAll(/<u>([^<]+)<\/u>/g)];
+      if (at.length !== 1 || at[0].from !== at[0].last || !marked.length) { others.push(edit); continue; }
+      for (const match of marked) {
+        const from = at[0].from + after.slice(0, match.index).replace(/<\/?u>/g, "").length;
+        spans.push({ line: at[0].line, from, to: from + match[1].length });
+      }
+    }
+    spans.sort((a, b) => a.line - b.line || a.from - b.from);
+    const joined: typeof spans = [];
+    for (const span of spans) {
+      const last = joined.at(-1);
+      if (last && last.line === span.line && span.from < last.to) last.to = Math.max(last.to, span.to);
+      else joined.push({ ...span });
+    }
+    if (joined.length === spans.length) return raw;
+    return JSON.stringify({ ...value, edits: [...others, ...joined.map(({ line, from, to }) => ({ line: line + 1, before: lines[line].slice(from, to), after: `<u>${lines[line].slice(from, to)}</u>` }))] });
+  } catch { return raw; }
+}
+
+/**
+ * Circled numbers in a row, of which signs between them can make groups, as in "①/②③④". With two, as in a choice of
+ * statements "①②", there is nothing to group, and the check, which thinks each one over, takes up to a minute a page.
+ */
+const CIRCLED_SEQUENCE = /[①-⑳](?:[\\/|\s]*[①-⑳]){2,}/;
+
+/** Asks again when there is no usable reply, which says nothing against the reading. A service that fails is for the caller. */
+async function askTwice(ask: () => Promise<string>, signal: AbortSignal): Promise<string> {
+  try { return await ask(); }
+  catch (error) {
+    signal.throwIfAborted();
+    if (serviceFailure(error)) throw error;
+    return ask();
+  }
+}
+
+/** Only the corrections that leave everything else as it was, by what `rest` keeps; the lines of the others are pointed out. */
+function correctionsOnly(original: ImportTranscript, raw: string, rest: (text: string) => string, unsettled?: UnsettledText): string {
+  const value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")), before = rest(original.markdown), lines = original.markdown.split("\n");
+  return JSON.stringify({ edits: (value.edits as ScanTextEdit[]).filter(edit => {
+    if (rest(applyScannedTextEdits(original, JSON.stringify({ edits: [edit] })).markdown) === before) return true;
+    unsettled?.(edit.line === undefined ? lines.find(line => line.includes(edit.before)) ?? "" : lines[edit.line - 1] ?? "");
+    return false;
+  }) });
+}
+
+/**
+ * A check of one small thing on a page whose words have been checked: the names in its credits, the signs between circled
+ * numbers, its underlines. Where its reply cannot be used, the page is as it was read, and is not read again for it: the
+ * lines it was about (`about`) are pointed out.
+ */
+async function smallCheck(original: ImportTranscript, about: RegExp, signal: AbortSignal, unsettled: UnsettledText | undefined, run: () => Promise<ImportTranscript>): Promise<ImportTranscript> {
+  try { return await run(); }
+  catch (error) {
+    signal.throwIfAborted();
+    if (serviceFailure(error)) throw error;
+    for (const line of original.markdown.split("\n").filter(line => line.search(about) >= 0).slice(0, 8)) unsettled?.(line);
+    return original;
+  }
+}
+
+async function checkScannedText(credentials: ImportCredentials, original: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver, renderDetails?: TextDetailRenderer, unsettled?: UnsettledText, halves?: PageHalves) {
   const page = unit.images.find(image => image.id === unit.id)!;
   // Overlapping bands keep small signs and superscripts legible without asking
   // a full-page image to carry every detail. Each is still original pixels.
@@ -320,68 +595,81 @@ async function checkScannedText(credentials: ImportCredentials, original: Import
   images.push(...scriptRegions.map(region => ({ ...page, id: region.id, dataUrl: cropImportImage(page.dataUrl, region.box) })));
   const underlineRegions = scannedUnderlineRegions(original.markdown, page.dataUrl);
   const underlines = underlineRegions.map((box, index) => ({ ...page, id: `source_underline_${index + 1}`, dataUrl: cropImportImage(page.dataUrl, box) }));
-  let raw = await runImportAgent(credentials, JSON.stringify({ markdown: numberedScanText(original.markdown), scriptRegions }), images, signal,
-    'markdown每行开头的[数字]是定位行号，不是原稿文字。替换项提供line对应行号，before与after均不含定位编号；同一句多次出现时按行分别核对，无实际变化的替换不要返回。逐字核对扫描原稿与转录文字，前六张图按上左、上右、中左、中右、下左、下右排列，边缘略有重叠。其余source_script图是原稿中左侧上下标的局部放大；scriptRegions按页面顺序给出可见文字层的位置线索，aboveLeft表示印在左上方、belowLeft表示印在左下方，不代表通常的物理定义。逐个查看这些局部图核实上下位置，原稿即使把常用字母上下颠倒也必须照印刷位置转录。只依据实际印刷字符，不解题、不纠错、不翻译、不换同义词，不把原稿本身的错误改正确。特别核对正负号、核素的上下标、元素字母、数字小数点、逗号与范围号、否定词、中文姓名和英语拼写。核对原稿中局部下划线、斜体和粗体强调，尤其是阅读题提及的词句；缺少的下划线用<u>原文</u>、斜体用*原文*、粗体用**原文**在after中恢复，不能因此改字。数学公式按原式保留，分数线、根号线不属于文字下划线；$...$内部禁止HTML标签，确有公式强调才用对应LaTeX命令，不能依据物理或数学常识修正。只报告明确可见的差异，返回局部替换JSON：{"edits":[{"before":"输入中唯一出现的短原文","after":"图中真实原文"}]}。无差异返回{"edits":[]}。before必须逐字取自markdown，必要时附带少量相邻文字定位；每项不超过400字符、不能跨行。不改题号、选项字母、段落和图形标记，不添加原稿没有的强调，也不把图中文字重复补入正文。', observe, "source-scan-text-check");
-  raw = await validateScannedEditProposal(credentials, original, raw, images, signal, observe);
-  let result = await confirmScannedEdits(credentials, original, raw, images, scriptRegions, signal, observe);
+  let raw = await askTwice(() => runImportAgent(credentials, JSON.stringify({ markdown: numberedScanText(original.markdown), scriptRegions }), images, signal,
+    'markdown每行开头的[数字]是定位行号，不是原稿文字。替换项提供line对应行号，before与after均不含定位编号；同一句多次出现时按行分别核对，无实际变化的替换不要返回。逐字核对扫描原稿与转录文字，前六张图按上左、上右、中左、中右、下左、下右排列，边缘略有重叠。其余source_script图是原稿中左侧上下标的局部放大；scriptRegions按页面顺序给出可见文字层的位置线索，aboveLeft表示印在左上方、belowLeft表示印在左下方，不代表通常的物理定义。逐个查看这些局部图核实上下位置，原稿即使把常用字母上下颠倒也必须照印刷位置转录。只依据实际印刷字符，不解题、不纠错、不翻译、不换同义词，不把原稿本身的错误改正确。特别核对正负号、核素的上下标、元素字母、数字小数点、逗号与范围号、否定词、中文姓名和英语拼写。核对原稿中局部下划线、斜体和粗体强调，尤其是阅读题提及的词句；缺少的下划线用<u>原文</u>、斜体用*原文*、粗体用**原文**在after中恢复，不能因此改字。数学公式按原式保留，分数线、根号线不属于文字下划线；$...$内部禁止HTML标签，确有公式强调才用对应LaTeX命令，不能依据物理或数学常识修正。只报告明确可见的差异，返回局部替换JSON：{"edits":[{"before":"输入中唯一出现的短原文","after":"图中真实原文"}]}。无差异返回{"edits":[]}。before必须逐字取自markdown，必要时附带少量相邻文字定位；每项不超过400字符、不能跨行。不改题号、选项字母、段落和图形标记，不添加原稿没有的强调，也不把图中文字重复补入正文。', observe, "source-scan-text-check"), signal);
+  raw = await validateScannedEditProposal(credentials, original, raw, images, signal, observe, unsettled, withoutNumberSigns);
+  let result = await confirmScannedEdits(credentials, original, raw, images, scriptRegions, signal, observe, unsettled, halves);
   // Names in small credit boxes have no linguistic redundancy. Check them
   // separately so prose plausibility cannot replace the printed character.
   const credits = /(?:命题|审题|出题|审核|校对)(?:人|者|教师)?\s*[:：]\s*[\p{Script=Han}]{2,6}/gu;
-  if (Array.from(result.markdown.matchAll(credits)).length) {
+  if (Array.from(result.markdown.matchAll(credits)).length) result = await smallCheck(result, credits, signal, unsettled, async () => {
     const visualCredentials = { ...credentials, reasoningEffort: credentials.reasoningEffort || "low" as const };
     const details = await focusedTextImages(visualCredentials, page, Array.from(result.markdown.matchAll(credits), match => match[0]), signal, observe, renderDetails);
     const nameImages = details.length ? details : images;
     let names = await runImportAgent(visualCredentials, JSON.stringify({ markdown: result.markdown }), nameImages, signal,
       '只核对命题、审题、出题、审核或校对署名中的中文姓名。逐个看原稿字形的偏旁和内部笔画，不能凭常见姓名或上下文猜字。返回唯一定位的局部替换JSON：{"edits":[{"before":"标签：现有姓名","after":"同一标签：图中姓名"}]}。只改变这些标签后的姓名，标签、格式和所有正文原样保留。字形明确不同才修改；无差异或看不清返回{"edits":[]}。', observe, "source-credit-name-check");
-    names = await validateScannedEditProposal(visualCredentials, result, names, nameImages, signal, observe);
-    const proposed = applyScannedTextEdits(result, names);
-    const withoutNames = (text: string) => text.replace(credits, match => match.replace(/[\p{Script=Han}]{2,6}$/u, ""));
-    if (withoutNames(proposed.markdown) !== withoutNames(result.markdown)) throw new Error("署名核对只能修改姓名，不能改动标签、正文或格式。");
-    result = await confirmScannedEdits(visualCredentials, result, names, nameImages, [], signal, observe);
-  }
+    names = await validateScannedEditProposal(visualCredentials, result, names, nameImages, signal, observe, unsettled);
+    names = correctionsOnly(result, names, text => text.replace(credits, match => match.replace(/[\p{Script=Han}]{2,6}$/u, "")), unsettled);
+    return confirmScannedEdits(visualCredentials, result, names, nameImages, [], signal, observe);
+  });
   // Passage-structure choices can differ only by tiny separators between
   // circled numbers. A prose proofread easily treats them as identical text.
-  if (/[①-⑳](?:[①-⑳\\/|\s]){2,}/.test(result.markdown)) {
+  if (CIRCLED_SEQUENCE.test(result.markdown)) result = await smallCheck(result, CIRCLED_SEQUENCE, signal, unsettled, async () => {
     const visualCredentials = { ...credentials, reasoningEffort: credentials.reasoningEffort || "low" as const };
-    const targets = result.markdown.split("\n").filter(line => /[①-⑳](?:[①-⑳\\/|\s]){2,}/.test(line));
+    const targets = result.markdown.split("\n").filter(line => CIRCLED_SEQUENCE.test(line));
     const details = await focusedTextImages(visualCredentials, page, targets, signal, observe, renderDetails);
     const symbolImages = details.length ? details : images;
     let symbols = await runImportAgent(visualCredentials, JSON.stringify({ markdown: result.markdown }), symbolImages, signal,
       '仅逐个核对带圈数字序列中的分隔符。阅读结构选项中，两个带圈数字之间细小的斜线、反斜线或竖线决定分组，不能省略，也不能按题意推断。对照原稿每个选项的实际像素，保留所有数字及其顺序，只修正明确看见的分隔符；反斜线作为文字保留，JSON中正确转义。before包含同一行的选项字母和序列以唯一定位，不能改动题号、选项字母、数字或其他文字。返回JSON：{"edits":[{"before":"唯一原文片段","after":"保留实际分隔符的原文"}]}，看不清或无差异返回{"edits":[]}。', observe, "source-symbol-sequence-check");
-    symbols = await validateScannedEditProposal(visualCredentials, result, symbols, symbolImages, signal, observe);
-    const proposed = applyScannedTextEdits(result, symbols);
-    const withoutSeparators = (text: string) => text.replace(/[\\/| \t]/g, "");
-    if (withoutSeparators(proposed.markdown) !== withoutSeparators(result.markdown)) throw new Error("序列分隔符核对不能改动原稿数字、文字或其他格式。");
-    result = await confirmScannedEdits(visualCredentials, result, symbols, symbolImages, [], signal, observe);
-  }
+    symbols = await validateScannedEditProposal(visualCredentials, result, symbols, symbolImages, signal, observe, unsettled);
+    symbols = correctionsOnly(result, symbols, text => text.replace(/[\\/| \t]/g, ""), unsettled);
+    return confirmScannedEdits(visualCredentials, result, symbols, symbolImages, [], signal, observe);
+  });
   if (!underlines.length) return result;
   // A small underline is easily overlooked in a full-page proofread. Review
   // the detected local pixels independently, with no unrelated page tiles.
-  let formatting = await runImportAgent(credentials, JSON.stringify({ markdown: result.markdown }), underlines, signal,
-    '逐张核对这些原稿短横线局部图与markdown中的对应词句。只恢复实际印刷词句的下划线：用<u>原文</u>包围对应文字，已有粗体不能代替下划线，粗体与下划线可同时保留。空白作答线、分数线、根号线、表框和图片中的线不修改；禁止在$...$公式内部添加HTML标签。文字、标点、空格、题号和其他样式全部原样保留。返回JSON：{"edits":[{"before":"markdown中唯一出现的短原文","after":"只添加u标签后的原文"}]}，无遗漏返回{"edits":[]}。相同词句多次出现时按局部图中的相邻文字定位，只改这处；before必要时包含附近文字，每项不能跨行，长度不超过400字符。', observe, "source-underline-check");
-  formatting = await validateScannedEditProposal(credentials, result, formatting, underlines, signal, observe);
-  const proposed = applyScannedTextEdits(result, formatting);
-  const withoutUnderline = (text: string) => text.replace(/<\/?u>/g, "");
-  if (withoutUnderline(proposed.markdown) !== withoutUnderline(result.markdown)) throw new Error("下划线核对不能改动原稿文字或其他格式。");
-  result = await confirmScannedEdits(credentials, result, formatting, underlines, [], signal, observe);
-  return result;
+  return smallCheck(result, /画横线|划横线|画线|划线|下划线|波浪线|underlined/i, signal, unsettled, async () => {
+    let formatting = await runImportAgent(credentials, JSON.stringify({ markdown: result.markdown }), underlines, signal,
+      '逐张核对这些原稿短横线局部图与markdown中的对应词句。只恢复实际印刷词句的下划线：用<u>原文</u>包围对应文字，已有粗体不能代替下划线，粗体与下划线可同时保留。空白作答线、分数线、根号线、表框和图片中的线不修改；禁止在$...$公式内部添加HTML标签。文字、标点、空格、题号和其他样式全部原样保留。返回JSON：{"edits":[{"before":"markdown中唯一出现的短原文","after":"只添加u标签后的原文"}]}，无遗漏返回{"edits":[]}。相同词句多次出现时按局部图中的相邻文字定位，只改这处；before必要时包含附近文字，每项不能跨行，长度不超过400字符。', observe, "source-underline-check");
+    const checked = result;
+    formatting = await validateScannedEditProposal(credentials, checked, formatting, underlines, signal, observe, unsettled, reply => joinedUnderlines(checked, reply));
+    formatting = correctionsOnly(result, formatting, text => text.replace(/<\/?u>/g, ""), unsettled);
+    return confirmScannedEdits(credentials, result, formatting, underlines, [], signal, observe);
+  });
 }
 
 /** Invalid patch coordinates are not a reason to recognize the entire page
  * again. Ask for a uniquely anchored local patch, then independently verify it. */
-async function validateScannedEditProposal(credentials: ImportCredentials, original: ImportTranscript, raw: string, images: ImportUnit["images"], signal: AbortSignal, observe?: ImportCallObserver): Promise<string> {
+async function validateScannedEditProposal(credentials: ImportCredentials, original: ImportTranscript, raw: string, images: ImportUnit["images"], signal: AbortSignal, observe?: ImportCallObserver, unsettled?: UnsettledText, tidy: (raw: string) => string = raw => raw): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
+    raw = tidy(raw);
     try { applyScannedTextEdits(original, raw); return raw; }
     catch (error) {
-      if (attempt >= 2) throw error;
+      if (attempt >= 2) {
+        if (!unsettled) throw error;
+        return applicableScannedEdits(original, raw, unsettled);
+      }
       raw = await runImportAgent(credentials, JSON.stringify({ markdown: numberedScanText(original.markdown), previous: raw, error: error instanceof Error ? error.message : String(error) }), images, signal,
         '修复局部原文核对的替换引用，不重新转录整页。markdown每行开头的[数字]是定位行号，不是原稿文字。重复文字通过line指定所在行，before必须逐字出现在该行且仅出现一次，before与after不含定位编号；重复短词必须带上同一行相邻文字，在after保留这些上下文。已有Markdown样式标记也必须逐字包含，不能用渲染后的文字作为before。每项最多400字符且不能跨行，不改变题号、选项顺序或图形标记，不输出重叠替换。只按原稿实际像素保留原先确实需要的修正，不纠错或润色。没有实际变化的替换不要返回。返回JSON：{"edits":[{"line":1,"before":"唯一原文片段","after":"原稿支持的修正及原样上下文"}]}。', observe, "source-scan-patch-repair", "json");
     }
   }
 }
 
-async function confirmScannedEdits(credentials: ImportCredentials, original: ImportTranscript, raw: string, images: ImportUnit["images"], scriptRegions: unknown[], signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportTranscript> {
+/** The corrections that can be made. The others leave their line as it was read and are pointed out there: the rest
+ * of the page is read and checked, and reading it again would only bring the same correction. */
+function applicableScannedEdits(original: ImportTranscript, raw: string, unsettled: UnsettledText): string {
+  const value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+  if (!Array.isArray(value?.edits) || value.edits.length > 40) throw new Error("扫描原文核对结果不完整。");
+  const lines = original.markdown.split("\n"), kept: ScanTextEdit[] = [];
+  for (const edit of value.edits as ScanTextEdit[]) {
+    try { applyScannedTextEdits(original, JSON.stringify({ edits: [...kept, edit] })); kept.push(edit); }
+    catch { unsettled(lines[Number(edit?.line) - 1] ?? (typeof edit?.before === "string" ? edit.before.split("\n")[0] : "")); }
+  }
+  return JSON.stringify({ edits: kept });
+}
+
+async function confirmScannedEdits(credentials: ImportCredentials, original: ImportTranscript, raw: string, images: ImportUnit["images"], scriptRegions: unknown[], signal: AbortSignal, observe?: ImportCallObserver, unsettled?: UnsettledText, halves?: PageHalves): Promise<ImportTranscript> {
   signal.throwIfAborted();
   const proposed = applyScannedTextEdits(original, raw);
   if (proposed.markdown === original.markdown) return original;
@@ -392,5 +680,26 @@ async function confirmScannedEdits(credentials: ImportCredentials, original: Imp
   const value = JSON.parse(confirmation.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
   if (!Array.isArray(value?.checks) || value.checks.length !== edits.length || new Set(value.checks.map((check: any) => check?.id)).size !== edits.length
     || value.checks.some((check: any) => !edits.some((_, index) => check?.id === `edit_${index + 1}`) || typeof check.supported !== "boolean")) throw new Error("扫描原文修正未逐项核实。");
-  return applyScannedTextEdits(original, JSON.stringify({ edits: edits.filter((_, index) => value.checks.find((check: any) => check.id === `edit_${index + 1}`).supported) }));
+  const supported = edits.filter((_, index) => value.checks.find((check: any) => check.id === `edit_${index + 1}`).supported);
+  return applyScannedTextEdits(original, JSON.stringify({ edits: halves ? await asTheHalvesHave(original, supported, halves, unsettled) : supported }));
+}
+
+/**
+ * A check reading a page's picture puts down the word it expects for the one printed about as often as it puts the
+ * printed one back: on the papers looked at, three of seven such changes were right. Its halves, read word for word,
+ * keep what is printed more often. A change to characters is made where they have it so and not as it was; where they
+ * have it as it was, or say nothing, it is pointed out instead. Other changes, as to underlines, are made.
+ */
+async function asTheHalvesHave(original: ImportTranscript, edits: ScanTextEdit[], halves: PageHalves, unsettled?: UnsettledText): Promise<ScanTextEdit[]> {
+  const words = (text: string) => [...text.normalize("NFKC")].filter(character => /\p{Script=Han}/u.test(character)).join("");
+  const changing = edits.filter(edit => words(edit.before) !== words(edit.after));
+  if (!changing.length) return edits;
+  const read = (await halves())?.map(words) ?? [];
+  const seen = (text: string) => text.length >= 3 && read.some(half => half.includes(text));
+  const lines = original.markdown.split("\n"), short = (text: string) => text.replace(/<\/?u>|\*\*/g, "").slice(0, 40);
+  return edits.filter(edit => {
+    if (!changing.includes(edit) || seen(words(edit.after)) && !seen(words(edit.before))) return true;
+    unsettled?.(edit.line !== undefined ? lines[edit.line - 1] ?? "" : lines.find(line => line.includes(edit.before)) ?? "", `“${short(edit.before)}”也可能是“${short(edit.after)}”，请对照原稿核对`);
+    return false;
+  });
 }

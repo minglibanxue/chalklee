@@ -96,6 +96,32 @@ describe("shared reference conversion", () => {
     const incomplete = compileAutonomousDraft(input, makeDocument("试卷", input, `original.${extension}`), omitted);
     expect(assessAutonomousDraft(input, omitted, incomplete).join()).toContain("必须恰好引用一次");
   });
+  it("leaves no space where a number was, and keeps a line to write on after one", () => {
+    const text = (value: string, underlined = false): any => ({ type: "text", text: value, ...(underlined ? { marks: [{ type: "underline" }] } : {}) });
+    const stem = (...content: any[]) => {
+      input.units = [{ id: "part_1", label: "试卷", nativeReferences: true, images: [], blocks: [{ type: "paragraph", attrs: { id: "stem" }, content }] }];
+      const draft = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "paper", order: 1, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [
+        { type: "question", number: "1", kind: "free-response", stem: [{ ref: "stem", stripPrefix: "1." }] }] }] };
+      return (compileAutonomousDraft(input, makeDocument("试卷", input, "original.pdf"), draft as any).document.content.content[0] as any).content[0].content[0].content;
+    };
+    expect(stem(text("1. \u3000下列"), text(" 各数"))).toMatchObject([{ text: "下列" }, { text: " 各数" }]);
+    expect(stem(text("1."), text("  下列", false), text("各数"))[0].text).toBe("下列");
+    expect(stem(text("1. "), { type: "mathInline", attrs: { latex: "x" } }).map((node: any) => node.type)).toEqual(["mathInline"]);
+    expect(stem(text("1."), text("   ", true), text("是偶数"))[0]).toMatchObject({ text: "   ", marks: [{ type: "underline" }] });
+  });
+  it("starts a question with its words where its number is on a line of its own, but not with a figure's name or a choice", () => {
+    const firstLines = (...lines: string[]) => {
+      const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
+      input.units = [{ id: "part_1", label: "试卷", nativeReferences: true, images: [], blocks: [paragraph("number", "8."), ...lines.map((text, index) => paragraph(`line_${index}`, text))] }];
+      const draft = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "paper", order: 1, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [
+        { type: "question", number: "8", kind: "free-response", stem: [{ ref: "number", stripPrefix: "8." }, ...lines.map((_, index) => ({ ref: `line_${index}` }))] }] }] };
+      return (compileAutonomousDraft(input, makeDocument("试卷", input, "original.pdf"), draft as any).document.content.content[0] as any).content[0].content.map(importText);
+    };
+    expect(firstLines("舟行江上，请简要分析。", "第二段。")).toEqual(["舟行江上，请简要分析。", "第二段。"]);
+    expect(firstLines("《九章算术》中有一道题。")).toEqual(["《九章算术》中有一道题。"]);
+    expect(firstLines("图15-3", "第二段。")).toEqual(["", "图15-3", "第二段。"]);
+    expect(firstLines("(A) 甲比乙大", "(B) 乙比甲大")).toEqual(["", "(A) 甲比乙大", "(B) 乙比甲大"]);
+  });
   it.each([{ stripPrefix: "【解析】" }, {}])("starts the analysis with its content when 【解析】 is printed on its own line (%j)", label => {
     const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
     input.sourcePath = "paper.docx";

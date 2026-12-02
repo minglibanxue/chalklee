@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { conversionFollowUp, conversionIsActive, conversionIsRunning, proofreadPending, type ConversionBatchAction, type ConversionTask } from "../../../shared/conversion/tasks";
+import { pageRangeProblem, pageRangesText } from "../../../shared/conversion/parts";
+import type { ConversionPartRequest } from "../../../shared/conversion/tasks";
 import { relative, requireApp, type ToolConfirmation, type ToolHost } from "./toolKit";
 
 /** One request may start at most this many conversions; a larger folder goes in batches. */
 export const MAX_CONVERSIONS = 100;
 
-export interface ConversionRequest { path?: string; paths?: string[]; reconvert?: boolean }
+export interface ConversionRequest { path?: string; paths?: string[]; reconvert?: boolean; pages?: string }
 export interface ConversionPlan {
   /** Originals to convert, in tree order. */
   start: WorkspaceFileNode[];
@@ -18,7 +20,22 @@ export interface ConversionPlan {
   running: WorkspaceFileNode[];
   /** Originals in a requested folder that the teacher keeps for reading; one named on its own is converted as asked. */
   notNeeded: WorkspaceFileNode[];
+  /** PDFs converted in part. Converting one whole would make a second document, so its pages are to be named. */
+  partly: WorkspaceFileNode[];
   reconvert: boolean;
+  /** The pages of the one PDF asked for. */
+  part?: ConversionPartRequest;
+}
+
+/** "3-10", "next" or "rest", as the assistant writes it. */
+export function conversionPages(value: string): ConversionPartRequest {
+  const text = value.trim().toLowerCase();
+  if (text === "next" || text === "rest") return text;
+  const match = text.match(/^(\d{1,4})(?:\s*[-–~～至到]\s*(\d{1,4}))?$/);
+  const range = match ? { from: Number(match[1]), to: Number(match[2] ?? match[1]) } : undefined;
+  const problem = range ? pageRangeProblem(range) : "pages 写成“3-10”这样的 PDF 页码，或用 next、rest。";
+  if (!range || problem) throw new Error(problem);
+  return range;
 }
 
 const originals = (node: WorkspaceNode): WorkspaceFileNode[] => node.kind === "file"
@@ -46,10 +63,13 @@ export async function planConversions(host: ToolHost, request: ConversionRequest
     if (file) chosen.set(file.path, file);
   }
   const active = new Set(requireApp(host).conversions().filter(task => task.workspaceRoot === host.root && conversionIsActive(task)).map(task => task.source.path));
-  const reconvert = request.reconvert === true;
-  const plan: ConversionPlan = { start: [], converted: [], running: [], notNeeded: [], reconvert };
+  const reconvert = request.reconvert === true, part = request.pages === undefined ? undefined : conversionPages(request.pages);
+  if (part !== undefined && (chosen.size !== 1 || [...chosen.values()].some(file => file.extension !== "pdf"))) throw new Error("pages 只能用于一份 PDF，请用 path 指定这份 PDF。");
+  const plan: ConversionPlan = { start: [], converted: [], running: [], notNeeded: [], partly: [], reconvert, ...(part === undefined ? {} : { part }) };
   for (const file of chosen.values()) {
     if (active.has(file.path)) plan.running.push(file);
+    else if (part !== undefined) (file.convertedTo?.length ? plan.converted : plan.start).push(file);
+    else if (file.partConversion) plan.partly.push(file);
     else if (file.noConversion && !named.has(file.path)) plan.notNeeded.push(file);
     // A note edited after its conversion converts to a new ChalkLee, as from its toolbar; only its present text counts as converted.
     else if ((file.convertedTo?.length || file.earlierConversions?.length || file.markdownConversions?.some(entry => !entry.edited)) && !reconvert) plan.converted.push(file);
@@ -71,7 +91,8 @@ export function conversionConfirmation(host: ToolHost, plan: ConversionPlan): To
   const skipped = [
     plan.converted.length ? `跳过 ${plan.converted.length} 份已有转换结果的原稿` : "",
     plan.running.length ? `${plan.running.length} 份已在转换中` : "",
-    plan.notNeeded.length ? `跳过 ${plan.notNeeded.length} 份标为不需要转换的原稿` : ""
+    plan.notNeeded.length ? `跳过 ${plan.notNeeded.length} 份标为不需要转换的原稿` : "",
+    plan.partly.length ? `跳过 ${plan.partly.length} 份已转换一部分的 PDF` : ""
   ].filter(Boolean);
   return {
     title: `${plan.reconvert ? "重新转换" : "转换"} ${plan.start.length} 份原稿为 ChalkLee`,
@@ -90,6 +111,11 @@ export async function startConversions(host: ToolHost, plan: ConversionPlan) {
     try {
       // Converting again updates the paper the original already has, keeping the teacher's edits.
       // A note's earlier ChalkLee stays as it is once the note changed; only the one converted from its present text is updated.
+      if (plan.part !== undefined) {
+        await app.startConversion(file.path, { part: plan.part, ...(file.partConversion ? { into: file.partConversion.path } : {}) });
+        started.push(relative(host.root, file.path));
+        continue;
+      }
       const into = plan.reconvert ? file.convertedTo?.[0] ?? file.earlierConversions?.[0] ?? file.markdownConversions?.find(entry => !entry.edited)?.path : undefined;
       await app.startConversion(file.path, { force: plan.reconvert, ...(batch ? { batch } : {}), ...(into ? { into } : {}) });
       started.push(relative(host.root, file.path));
@@ -106,9 +132,14 @@ export async function startConversions(host: ToolHost, plan: ConversionPlan) {
       ...(file.convertedTo?.length || file.markdownConversions?.length ? {} : { changedAfterConversion: true }) })) } : {}),
     ...(plan.running.length ? { alreadyConverting: plan.running.map(file => relative(host.root, file.path)) } : {}),
     ...(plan.notNeeded.length ? { notNeeded: plan.notNeeded.map(file => relative(host.root, file.path)) } : {}),
+    ...(plan.partly.length ? { partlyConverted: plan.partly.map(file => ({ source: relative(host.root, file.path), ...partProgress(host.root, file) })) } : {}),
     ...(failed.length ? { failed } : {})
   };
 }
+
+/** The document a PDF is being converted into in parts, and its pages so far. */
+export const partProgress = (root: string, file: WorkspaceFileNode) => file.partConversion
+  ? { result: relative(root, file.partConversion.path), convertedPages: pageRangesText(file.partConversion.parts), pageCount: file.partConversion.count } : undefined;
 
 export interface ConversionActionRequest { action: ConversionBatchAction; paths?: string[] }
 export interface ConversionActionPlan { action: ConversionBatchAction; tasks: ConversionTask[]; skipped: Array<{ source: string; reason: string }> }

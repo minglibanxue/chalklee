@@ -23,13 +23,123 @@ describe("source-only compact answers", () => {
     for (const text of texts) expect(compactImportAnswers(text, true)).toBeUndefined();
     expect(compactImportAnswers("21. first 23. next", true)?.map(entry => entry.number)).toEqual(["21", "23"]);
   });
+  describe("a book's answers under a part title", () => {
+    const paragraph = (id: string, ...content: any[]): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content: content.map(item => typeof item === "string" ? { type: "text", text: item } : item) });
+    const picture = (assetId: string) => ({ type: "imageInline", attrs: { assetId, alt: "" } });
+    const formula = (latex: string) => ({ type: "mathInline", attrs: { latex } });
+    const read = (blocks: ChalkLeeBlockNode[]) => expandWordAnswerSources(blocks).map(block => ((block as any).content ?? [])
+      .map((node: any) => node.type === "text" ? node.text : node.type === "mathInline" ? `$${node.attrs.latex}$` : `[${node.attrs.assetId}]`).join("").trim());
+
+    it("separates them with their explanations, formulas and pictures, and goes on over the page", () => {
+      const blocks = [paragraph("title", "习题解答"),
+        paragraph("practice", "练习题 1. ", picture("a"), " 2. (1) ●,● (2) ○,○ 3. (1) ", picture("b"), " 4. 红色 5. 每走四步棋子回到起点，因为 ", formula("10=4\\times2+2"), "，所以走完第十步后，棋子停在第 2 格。6. 因为 3.5 比 2.5 大，所以(d)处画成：", picture("c")),
+        paragraph("test", "测 试 题 1. (1) ", picture("d"), " (2) 分别填入○与△"),
+        paragraph("next", "2. 分别填入 ", picture("e"), " 与 ", picture("f"), "。3. A 不与 B 相对，所以 A 与 F 相对。")];
+      expect(read(blocks)).toEqual(["习题解答", "练习题", "1. [a]", "2. (1) ●,● (2) ○,○", "3. (1) [b]", "4. 红色",
+        "5. 每走四步棋子回到起点，因为 $10=4\\times2+2$，所以走完第十步后，棋子停在第 2 格。", "6. 因为 3.5 比 2.5 大，所以(d)处画成：[c]",
+        "测 试 题", "1. (1) [d] (2) 分别填入○与△", "2. 分别填入 [e] 与 [f]。", "3. A 不与 B 相对，所以 A 与 F 相对。"]);
+    });
+
+    it("reads answers on across lines broken anywhere, with numbers in the middle of a line", () => {
+      const numbers: Record<string, string | undefined> = {};
+      const blocks = [paragraph("title", "习题解答"),
+        paragraph("l1", "练习题 1. ", picture("a"), " 2. (1) 甲, 乙 (2) ", formula("P, H"), " 3."),
+        paragraph("l2", "(1) ", picture("b")),
+        paragraph("l3", "(2) ", picture("c"), " 4. 蓝色 5. 小猫开始时在2号格"),
+        paragraph("l4", "子里，每三步回到原处。因为 ", formula("10=3\\times3+1"), "，所以小猫到了第1号格子6。前两幅图依次旋转，所以图形如下："),
+        paragraph("l5", picture("d"), " 7. 因为看得到8和9，所以这几个数可能是：7，"),
+        paragraph("l6", "8, 9, 10. 所以它们的和是 34 8. 黑、白相对 9. 多 3 个"),
+        paragraph("test", "测试题 1. 一共 12 个")];
+      const result = expandWordAnswerSources(blocks, (ref, number) => { numbers[ref] = number; });
+      expect(read(blocks)).toEqual(["习题解答", "练习题", "1. [a]", "2. (1) 甲, 乙 (2) $P, H$", "3.", "(1) [b]", "(2) [c]", "4. 蓝色", "5. 小猫开始时在2号格子里，每三步回到原处。因为 $10=3\\times3+1$，所以小猫到了第1号格子", "6. 前两幅图依次旋转，所以图形如下：", "[d]", "7. 因为看得到8和9，所以这几个数可能是：7，8, 9, 10. 所以它们的和是 34", "8. 黑、白相对", "9. 多 3 个", "测试题", "1. 一共 12 个"]);
+      expect(result.slice(2, -2).map(block => numbers[block.attrs.id])).toEqual(["1", "2", "3", "3", "3", "4", "5", "6", "6", "7", "8", "9"]);
+    });
+
+    it("follows the numbers that run on furthest, and finds one that was run into the words beside it", () => {
+      const numbers: Record<string, string | undefined> = {};
+      const blocks = [paragraph("title", "习题解答"),
+        paragraph("a", "练习题 1.5 2.10 3.1 4. 末位只能是 4 或者是"), { type: "blockMath", attrs: { id: "formula", latex: "4\\times6" } } as ChalkLeeBlockNode,
+        paragraph("c", "6. 又因为末位是 8，所以是 6 5. 长 3.5 米 6. 黑色")];
+      const result = expandWordAnswerSources(blocks, (ref, number) => { numbers[ref] = number; });
+      expect(read(blocks)).toEqual(["习题解答", "练习题", "1. 5", "2. 10", "3. 1", "4. 末位只能是 4 或者是", "",
+        "6. 又因为末位是 8，所以是 6", "5. 长 3.5 米", "6. 黑色"]);
+      expect(result.slice(2).map(block => numbers[block.attrs.id])).toEqual(["1", "2", "3", "4", "4", "4", "5", "6"]);
+    });
+
+    it("splits a row of short answers printed against their numbers, and leaves a number without an answer open", () => {
+      const numbers: Record<string, string | undefined> = {};
+      const blocks = [paragraph("title", "习题解答"), paragraph("a", "测试题 1.21条 2.10个 3.19701条 4.24个"), paragraph("b", "练习题 1. 红色 2. 3. 绿色")];
+      const result = expandWordAnswerSources(blocks, (ref, number) => { numbers[ref] = number; });
+      expect(read(blocks)).toEqual(["习题解答", "测试题", "1. 21条", "2. 10个", "3. 19701条", "4. 24个", "练习题", "1. 红色", "2.", "3. 绿色"]);
+      expect(result.slice(2).map(block => numbers[block.attrs.id])).toEqual(["1", "2", "3", "4", undefined, "1", undefined, "3"]);
+    });
+
+    it("uses how many questions the part has: the last one's number, a gap before it, and nothing past it", () => {
+      const head = (id: string, text: string) => ({ type: "heading", attrs: { id, level: 1 }, content: [{ type: "text", text }] }) as ChalkLeeBlockNode;
+      const asked = (count: number) => [head("c", "第一讲 数数"), head("p", "测试题"), ...Array.from({ length: count }, (_, at) => paragraph(`q${at + 1}`, `${at + 1}. 第几个？`))];
+      const key = (text: string) => [head("key", "习题解答"), head("kc", "第一讲"), paragraph("a", `测试题 ${text}`)];
+      const numbers = (blocks: ChalkLeeBlockNode[]) => {
+        const found: Record<string, string | undefined> = {};
+        return expandWordAnswerSources(blocks, (ref, number) => { found[ref] = number; }).filter(block => block.attrs.id.startsWith("a_")).map(block => found[block.attrs.id]);
+      };
+      expect(numbers([...asked(3), ...key("1. 红色 2. 分别填入甲与3. A与B相对")])).toEqual(["1", "2", "3"]);
+      expect(numbers([...asked(4), ...key("1. 红色 2. 分别填入甲与3. A与B相对")])).toEqual(["1", "2"]);
+      expect(numbers([...asked(4), ...key("1. 红色 2. 蓝色 5; 165 4. 黑色")])).toEqual(["1", undefined, "4"]);
+      expect(numbers([...asked(2), ...key("1. 红色 2. 它们是 3. 和 4. 的倍数")])).toEqual(["1", "2"]);
+    });
+
+    it("takes a decimal for a number only between its neighbours, and one number with another mark", () => {
+      const head = (id: string, text: string) => ({ type: "heading", attrs: { id, level: 1 }, content: [{ type: "text", text }] }) as ChalkLeeBlockNode;
+      const numbers = (count: number, text: string) => {
+        const found: Record<string, string | undefined> = {};
+        const blocks = [head("c", "第一讲 数数"), head("p", "测试题"), ...Array.from({ length: count }, (_, at) => paragraph(`q${at + 1}`, `${at + 1}. 第几个？`)), head("key", "习题解答"), head("kc", "第一讲"), paragraph("a", `测试题 ${text}`)];
+        return expandWordAnswerSources(blocks, (ref, number) => { found[ref] = number; }).filter(block => block.attrs.id.startsWith("a_")).map(block => found[block.attrs.id]);
+      };
+      expect(numbers(5, "1. 红色 2. 蓝色 3. 乙要 35 天 4.6 千克梨的钱 5. 黑色")).toEqual(["1", "2", "3", "4", "5"]);
+      expect(numbers(3, "1. 红色 2. 199 3.96 分")).toEqual(["1", "2", "3"]);
+      expect(numbers(4, "1. 红色 2. 共 3.5 米 4. 黑色")).toEqual(["1", undefined, "4"]);
+      expect(numbers(3, "1、红色 2. 蓝色 3. 黑色")).toEqual(["1", "2", "3"]);
+    });
+
+    it("reads on from the second answer when the title and the first number are lost beside a picture", () => {
+      const head = (id: string, text: string) => ({ type: "heading", attrs: { id, level: 1 }, content: [{ type: "text", text }] }) as ChalkLeeBlockNode;
+      const found: Record<string, string | undefined> = {};
+      const blocks = [head("c", "第一讲 拼图"), head("p", "练习题"), ...[1, 2, 3].map(at => paragraph(`q${at}`, `${at}. 怎么拼？`)),
+        head("key", "习题解答"), head("kc", "第一讲"), paragraph("a", picture("x")), paragraph("b", "2. 10 平方米 3. 8 平方米")];
+      const result = expandWordAnswerSources(blocks, (ref, number) => { found[ref] = number; });
+      expect(result.slice(-3).map(block => found[block.attrs.id])).toEqual([undefined, "2", "3"]);
+    });
+
+    it("gives no question an answer that may hold a lost number's answer as well", () => {
+      // A length in an answer is not the number that was lost, though it would fit.
+      for (const second of ["黄色，蓝色", "长 3.5 米"]) {
+        const numbers: Record<string, string | undefined> = {}, kinds: Record<string, string | undefined> = {};
+        const blocks = [paragraph("title", "习题解答"), paragraph("a", `练习题 1. 红色 2. ${second} 4. 绿色 5. 白色`)];
+        const result = expandWordAnswerSources(blocks, (ref, number, kind) => { numbers[ref] = number; kinds[ref] = kind; });
+        expect(read(blocks)).toEqual(["习题解答", "练习题", "1. 红色", `2. ${second}`, "4. 绿色", "5. 白色"]);
+        expect(result.slice(2).map(block => numbers[block.attrs.id])).toEqual(["1", undefined, "4", "5"]);
+        expect(result.slice(2).map(block => kinds[block.attrs.id])).toEqual(["answer", "unsure", "answer", "answer"]);
+      }
+    });
+
+    it("leaves questions, other text and numbers that don't follow on as they are", () => {
+      const question = paragraph("q", "练习题 1. 求下列各数。2. 比较大小。3. 计算。");
+      expect(expandWordAnswerSources([question])).toEqual([question]);
+      for (const [text, ...pieces] of [
+        ["练习题 2. 从第二题开始。3. 下一题。", "练习题 2. 从第二题开始。3. 下一题。"],
+        ["练习题 1. 分三步：2、先合并；3、再计算。", "练习题", "1. 分三步：2、先合并；3、再计算。"],
+        ["练习题 1. 一共 12 个，其中 2.5 千克的有 3 个。", "练习题", "1. 一共 12 个，其中 2.5 千克的有 3 个。"]
+      ]) expect(read([paragraph("title", "参考答案"), paragraph("a", text)]).slice(1)).toEqual(pieces);
+    });
+  });
   it("recognizes complete exam titles ending in answer labels without treating instructions as answer sections", () => {
     for (const heading of ["七年级期末考试参考答案", "2025年初三质量检测参考答案", "八年级英语试卷 答案", "生物学参考答案", "思想政治标准答案", "道德与法治答案及解析"]) {
       expect(isImportAnswerHeading(heading)).toBe(true);
       const blocks: ChalkLeeBlockNode[] = [heading, "1-3 ABC"].map((text, index) => ({ type: "paragraph", attrs: { id: `s${index}` }, content: [{ type: "text", text }] }));
       expect(wordSourceEntries(expandWordAnswerSources(blocks)).slice(1).map(entry => [entry.role, entry.questionNumber])).toEqual([["answer", "1"], ["answer", "2"], ["answer", "3"]]);
     }
-    for (const text of ["请参考试卷答案", "不要抄写考试参考答案", "根据材料写出答案", "英语考试说明"]) expect(isImportAnswerHeading(text)).toBe(false);
+    for (const heading of ["习题解答", "练习题答案", "课后习题参考答案", "习题答案与提示"]) expect(isImportAnswerHeading(heading)).toBe(true);
+    for (const text of ["解答", "练习题", "写出习题答案", "请参考试卷答案", "不要抄写考试参考答案", "根据材料写出答案", "英语考试说明"]) expect(isImportAnswerHeading(text)).toBe(false);
   });
   it("splits a row of two answers below the long answer that ended the label's rows", () => {
     const paragraph = (id: string, text: string): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
@@ -257,6 +367,19 @@ describe("source-only compact answers", () => {
     expect(expandWordAnswerSources([data])).toEqual([data]);
     const prose: any = { ...grid, content: [row("n1", ["题号", "1", "2", "3"]), row("a1", ["答案", "C", "见解析", "D"])] };
     expect(expandWordAnswerSources([prose])).toEqual([prose]);
+  });
+
+  it("starts again under each part of a key, and takes a number for an answer only when it goes up", () => {
+    const texts = ["习题解答", "第二讲 找规律", "练习题", "1. (1) 9, 13", "(2) 10, 14", "2. 第七层为：1, 6, 15, 6, 1. 第八层为：1, 7, 7, 1", "3. 红色",
+      "测试题", "1. (1) 19, 21", "(2) 55, 50", "2. 8"];
+    const blocks = texts.map((text, i): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id: `s${i}` }, content: [{ type: "text", text }] }));
+    const entries = wordSourceEntries(expandWordAnswerSources(blocks)).map(entry => [entry.text, entry.role, entry.questionNumber]);
+    expect(entries.slice(2)).toEqual([
+      ["练习题", "heading", undefined], ["1. (1) 9, 13", "answer", "1"], ["(2) 10, 14", "answer", "1"],
+      ["2. 第七层为：1, 6, 15, 6, 1. 第八层为：1, 7, 7, 1", "answer", "2"], ["3. 红色", "answer", "3"],
+      ["测试题", "heading", undefined], ["1. (1) 19, 21", "answer", "1"], ["(2) 55, 50", "answer", "1"], ["2. 8", "answer", "2"]
+    ]);
+    expect(compactImportAnswers("7. 1, 6, 1. 7", true)).toBeUndefined();
   });
 
   it("keeps a solution's points in an answer paper whose title opens an answer section", () => {

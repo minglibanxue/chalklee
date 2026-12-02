@@ -80,6 +80,56 @@ function hasArrowHead(pixels: Uint8Array, width: number, height: number, stroke:
     inked(left, right, stroke.top - reach, stroke.top - 1) && inked(left, right, stroke.bottom + 1, stroke.bottom + reach));
 }
 
+/**
+ * The whole of a stroke. In a scan that is a little turned a line is a run of a few characters in each row of pixels,
+ * and some are too short to be found: what the check was shown ended with the first, half a sentence on.
+ */
+function wholeStroke(pixels: Uint8Array, width: number, height: number, stroke: Stroke): Stroke {
+  // A thin line in a scan is paler than type.
+  const inked = (x: number, y: number) => { const at = (y * width + x) * 4; return pixels[at + 3] > 200 && Math.max(pixels[at], pixels[at + 1], pixels[at + 2]) < 190; };
+  const thickest = Math.max(4, Math.round(height * .003)), gap = Math.max(4, Math.round(width * .008));
+  /** The row of the line at a column, near where it was: not a character that stands on it. */
+  const rowAt = (x: number, near: number) => {
+    for (const y of [near, near - 1, near + 1, near - 2, near + 2]) {
+      if (y < 0 || y >= height || !inked(x, y)) continue;
+      let top = y, bottom = y;
+      while (top > 0 && bottom - top <= thickest && inked(x, top - 1)) top--;
+      while (bottom < height - 1 && bottom - top <= thickest && inked(x, bottom + 1)) bottom++;
+      if (bottom - top < thickest) return Math.round((top + bottom) / 2);
+    }
+    return undefined;
+  };
+  const result = { ...stroke };
+  for (const step of [-1, 1]) {
+    const from = step < 0 ? stroke.left : stroke.right;
+    let start: number | undefined;
+    for (let x = from; start === undefined && x !== from - step * gap; x -= step) for (let y = stroke.top; y <= stroke.bottom; y++) start ??= rowAt(x, y);
+    if (start === undefined) continue;
+    let y = start;
+    for (let x = from + step, missed = 0; x >= 0 && x < width && missed <= gap; x += step) {
+      const row = rowAt(x, y);
+      if (row === undefined || Math.abs(row - start) > 3 + Math.abs(x - from) * .03) { missed++; continue; }
+      missed = 0;
+      y = row;
+      if (step < 0) result.left = x; else result.right = x;
+      result.top = Math.min(result.top, row); result.bottom = Math.max(result.bottom, row);
+    }
+  }
+  return result;
+}
+
+/** Each line once, though several of its parts were found. */
+function wholeStrokes(pixels: Uint8Array, width: number, height: number, found: Stroke[]): Stroke[] {
+  const lines: Stroke[] = [];
+  for (const stroke of found.map(stroke => wholeStroke(pixels, width, height, stroke))) {
+    const same = lines.find(line => stroke.left <= line.right && line.left <= stroke.right && stroke.top <= line.bottom + 2 && line.top <= stroke.bottom + 2);
+    if (!same) { lines.push(stroke); continue; }
+    same.left = Math.min(same.left, stroke.left); same.right = Math.max(same.right, stroke.right);
+    same.top = Math.min(same.top, stroke.top); same.bottom = Math.max(same.bottom, stroke.bottom);
+  }
+  return lines;
+}
+
 // At least three tenths of the page wide: under one short word ("it") the words beside it tell which "it" it is.
 const zoomBox = (stroke: Stroke, width: number, height: number): ImportBox => {
   const from = stroke.left / width * 1000, to = stroke.right / width * 1000, extra = Math.max(12, (300 - (to - from)) / 2);
@@ -99,10 +149,9 @@ export function printedUnderlineBoxes(pixels: Uint8Array, width: number, height:
  * across most of a line. Blank answer lines (nothing above), page separators and table rules are left out. */
 export function printedTextUnderlineBoxes(pixels: Uint8Array, width: number, height: number, shortest = .04): ImportBox[] {
   if (width < 100 || height < 100 || pixels.length !== width * height * 4) return [];
-  return horizontalStrokes(pixels, width, height, shortest)
-    .filter(stroke => stroke.right - stroke.left <= width * .92 && underlinesText(pixels, width, height, stroke)
+  return wholeStrokes(pixels, width, height, horizontalStrokes(pixels, width, height, shortest).filter(stroke => stroke.right - stroke.left <= width * .92 && underlinesText(pixels, width, height, stroke)
       && (stroke.right - stroke.left >= width * .04 || clearAbove(pixels, width, stroke))
-      && !meetsVerticalBorder(pixels, width, height, stroke) && !hasArrowHead(pixels, width, height, stroke))
+      && !meetsVerticalBorder(pixels, width, height, stroke) && !hasArrowHead(pixels, width, height, stroke)))
     .sort((a, b) => a.top - b.top).slice(0, 24).map(stroke => zoomBox(stroke, width, height));
 }
 

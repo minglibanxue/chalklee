@@ -441,8 +441,8 @@ describe("single-document import", () => {
       expect(archive.document.content.content).toHaveLength(2);
       const first: any = archive.document.content.content[0];
       expect(archive.document.appearance.questionStyles[first.attrs.styleRef].breakInside).toBe("avoid");
-      expect(importText(archive.document.content.content[0])).toBe(" 第一题  B 第一题解释");
-      expect(importText(archive.document.content.content[1])).toBe(" 第二题  C");
+      expect(importText(archive.document.content.content[0])).toBe("第一题 B 第一题解释");
+      expect(importText(archive.document.content.content[1])).toBe("第二题 C");
       expect(result.record.conversion?.cachedUnits).toBe(run * 2);
       expect(archive.document.provenance?.anchors?.some(anchor => anchor.nodeId === archive.document.content.content[0].attrs.id && anchor.locator.note === "答案")).toBe(true);
     }

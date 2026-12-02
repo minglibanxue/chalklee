@@ -33,7 +33,7 @@ import type { ChalkLeeInsertCommandId } from "./insertCommands";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
-import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
+import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
 import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
@@ -66,6 +66,7 @@ import type { WhiteboardQuestionDescriptor } from "../whiteboard/WhiteboardOverl
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
+import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
 import type { AgentEditorRequest, AgentEditorSnapshot } from "../../../shared/agent/editing";
@@ -1554,6 +1555,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (chalkLeeColumnLayout(currentDocument.appearance.page).count > 1) {
         await waitForPrintLayout();
       } else {
+        // The pages on screen are the ones printed, so edits still waiting for a pause are paginated first.
+        if (paginationSchedulerRef.current?.pending()) paginationSchedulerRef.current.schedule();
         await Promise.all([document.fonts.ready, waitForPageBackground()]);
         await nextPaint();
       }
@@ -1931,7 +1934,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       updateViewportPage
     );
     let onlyEdits = true;
-    const reflowScheduler = createChalkLeeFrameTaskScheduler(
+    const reflowScheduler = createChalkLeeReflowScheduler(
       window.requestAnimationFrame.bind(window),
       window.cancelAnimationFrame.bind(window),
       () => {
@@ -1947,7 +1950,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     );
     const schedule = (reason?: "edit") => {
       onlyEdits &&= reason === "edit";
-      reflowScheduler.schedule();
+      if (reason === "edit") reflowScheduler.scheduleForEdit();
+      else reflowScheduler.schedule();
     };
     const scheduleFull = () => schedule();
     paginationSchedulerRef.current = { schedule, pending: reflowScheduler.pending };
@@ -1962,7 +1966,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (measured && observed
         && Math.round(measured.width * 64) === Math.round(observed.inlineSize * 64)
         && Math.round(measured.height * 64) === Math.round(observed.blockSize * 64)) return;
-      scheduleFull();
+      // Typing a new line resizes the paper too. A reflow waiting for a pause takes it in.
+      if (reflowScheduler.waiting()) onlyEdits = false;
+      else scheduleFull();
     });
     const viewportObserver = new ResizeObserver(viewportScheduler.schedule);
     viewportObserver.observe(scroller);
@@ -2250,8 +2256,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         else element?.scrollIntoView({ block: "start", behavior: "smooth" });
       });
     },
-    revealConversionPlace: ({ question, page }) => {
+    revealConversionPlace: ({ question, page, nodeId, assetId }) => {
       if (!editor) return false;
+      // The picture or paragraph itself, while the teacher has it; else its question.
+      const exact = findChalkLeeConversionPlace(editor.state.doc, { nodeId, assetId });
+      if (exact !== null) {
+        // Marked before scrolling: an update after it would stop the smooth scroll where it started.
+        editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, exact));
+        const dom = editor.view.nodeDOM(exact), element = dom instanceof HTMLElement ? dom : dom?.parentElement;
+        if (element?.getClientRects().length) { element.scrollIntoView({ block: "center", behavior: "smooth" }); return true; }
+      }
       const heading = keptPageHeading(page);
       // A number can come again in one document, as in a workbook numbering each part from 1: of the questions with
       // it, the one converted from the page the place is on comes first.
@@ -2272,7 +2286,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!id) return false;
       // A question answered at its blank has no height of its own; going to it as an outline item lands on the blank,
       // which is marked so it stands out in the passage around it.
-      const blankId = editor.state.doc.nodeAt(findChalkLeeQuestionContext(editor.state.doc, id)?.position ?? -1)?.attrs.sourceBlankId;
+      // A page kept as its image is found by its heading, which is in no question.
+      const context = findChalkLeeQuestionContext(editor.state.doc, id);
+      const blankId = context && editor.state.doc.nodeAt(context.position)?.attrs.sourceBlankId;
       let blank: number | null = null;
       if (typeof blankId === "string") editor.state.doc.descendants((node, position) => {
         if (blank === null && node.type.name === "blank" && node.attrs.id === blankId) blank = position;

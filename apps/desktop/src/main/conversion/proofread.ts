@@ -2,12 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
-import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
-import type { ImportNotice, ImportRecord, ImportResult } from "../../shared/conversion/types";
+import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
+import type { ConvertedPageCount, ImportNotice, ImportPart, ImportRecord, ImportResult } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { associateQuestionNotices } from "../../shared/conversion/questionReview";
 import type { AgentEditorBridge } from "../agent/editorBridge";
 import { dedupeImportNotices } from "./documentImport";
+import { composeConvertedPart, keepConvertedParts, mergePartRecord, renameFollowUp, separatePartAssets, type ComposedPages } from "./partMerge";
+import { pageRangesText, partlyConverted } from "../../shared/conversion/parts";
 import { readWorkspaceDocument, writeWorkspaceDocument } from "../workspace/files";
 import { workspaceStorageDirectory } from "../workspace/storage";
 
@@ -89,12 +91,53 @@ function commonBlocks(left: string[], right: string[]): Array<[number, number]> 
 
 const walk = (node: Node, visit: (node: Node) => void) => { visit(node); node.content?.forEach((child: Node) => walk(child, visit)); };
 
+const isSolution = (node: Node) => node.type === "questionAnswer" || node.type === "questionAnalysis";
+const hasContent = (node: Node): boolean => node.type === "text" ? !!node.text?.trim() : ["mathInline", "blockMath", "image", "imageInline", "graphic", "blank"].includes(node.type) || !!node.content?.some(hasContent);
+
+/**
+ * When answers found later are all that a question gains, the teacher's version takes those it has none of, by the
+ * question or part each is for. Null when anything else changed, or the teacher has written every one of them.
+ */
+function withAddedSolutions(drafted: Node, revised: Node, teacher: Node, bytes: { base: Bytes; theirs: Bytes }): Node | null {
+  const additions = new Map<string, Node[]>();
+  const same = (left: Node, right: Node) => stable(canonical(left, bytes.base)) === stable(canonical(right, bytes.theirs));
+  const compare = (before: Node, after: Node): boolean => {
+    if (same(before, after)) return true;
+    if (!isQuestion(before) || before.type !== after.type || stable(before.attrs?.number) !== stable(after.attrs?.number)) return false;
+    const rest = (after.content ?? []).filter((region: Node) => !isSolution(region) || before.content?.some((old: Node) => old.type === region.type));
+    const added = (after.content ?? []).filter((region: Node) => !rest.includes(region));
+    if (added.length) additions.set(before.attrs.id, added);
+    return rest.length === (before.content ?? []).length && rest.every((region: Node, index: number) => {
+      const old = before.content[index];
+      return same(old, region) || old.type === "subQuestionList" && region.type === "subQuestionList" && old.content.length === region.content.length
+        && old.content.every((child: Node, at: number) => compare(child, region.content[at]));
+    });
+  };
+  if (!compare(drafted, revised) || !additions.size) return null;
+  const next = structuredClone(teacher), order = ["questionStem", "questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"];
+  let applied = false;
+  walk(next, node => {
+    if (!isQuestion(node)) return;
+    for (const region of additions.get(node.attrs?.id) ?? []) {
+      const own = node.content.find((item: Node) => item.type === region.type);
+      if (own && hasContent(own)) continue;
+      node.content = [...node.content.filter((item: Node) => item !== own), structuredClone(region)].sort((a: Node, b: Node) => order.indexOf(a.type) - order.indexOf(b.type));
+      applied = true;
+    }
+  });
+  return applied ? next : null;
+}
+
 /**
  * Brings a proofread into the teacher's copy of the draft. Blocks the proofread changed replace the teacher's only where
  * the teacher left them as drafted; a block both changed keeps the teacher's version. The teacher's own additions,
  * order and deletions stay.
+ *
+ * With `part`, the new side is the draft with some more pages put in (`composeConvertedPart`). Its blocks keep their ids,
+ * which alone say what became of each: a book repeats its question numbers, so a number may be another chapter's. A
+ * question the part completes (`extended`) is added whole after one the teacher changed, so its rest isn't lost.
  */
-export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { assets: ChalkLeeArchiveAssetInput[] }, ours: ProofreadSide): ProofreadMerge {
+export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { assets: ChalkLeeArchiveAssetInput[] }, ours: ProofreadSide, part?: { extended: ReadonlySet<string> }): ProofreadMerge {
   const drafted = base.document.content.content as Node[], proofread = theirs.document.content.content as Node[], current = ours.document.content.content as Node[];
   const draftKeys = drafted.map(node => stable(canonical(node, base.bytes)));
   const proofreadKeys = proofread.map(node => stable(canonical(node, theirs.bytes)));
@@ -107,7 +150,7 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     let next = proofreadFrom;
     for (let index = draftFrom; index < draftTo; index++) {
       let match = next;
-      while (match < proofreadTo && !alike(drafted[index], proofread[match])) match++;
+      while (match < proofreadTo && !(part ? drafted[index].attrs?.id && drafted[index].attrs.id === proofread[match].attrs?.id : alike(drafted[index], proofread[match]))) match++;
       if (match === proofreadTo) { removed.push(drafted[index]); continue; }
       for (; next < match; next++) fate[next] = { kind: "added" };
       fate[match] = { kind: "revised", draft: drafted[index] }; next = match + 1;
@@ -155,6 +198,8 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
   const byId = new Map(current.map(node => [node.attrs?.id, node]));
   const untouched = (original: Node, teacher: Node) => covers(canonical(original, base.bytes), canonical(teacher, ours.bytes));
   const replaced = new Map<string, Node>(), dropped = new Set<string>(), teacherKept: string[] = [];
+  // Questions the part completes, whole, for after the teacher's changed version of their beginning.
+  const completed = new Map<string, Node>();
   let applied = 0;
   proofread.forEach((node, index) => {
     const entry = fate[index];
@@ -163,6 +208,16 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     const teacher = byId.get(entry.draft.attrs?.id);
     if (!teacher) return;
     if (untouched(entry.draft, teacher)) { replaced.set(teacher.attrs.id, adopt(node, entry.draft, teacher)); applied++; return; }
+    if (part?.extended.has(node.attrs?.id)) {
+      const whole = structuredClone(node), suffix = randomUUID().slice(0, 8);
+      walk(whole, child => { if (child.attrs?.id) { ids.set(child.attrs.id, `${child.attrs.id}_${suffix}`); child.attrs.id = `${child.attrs.id}_${suffix}`; } });
+      walk(whole, child => { if (child.attrs?.sourceBlankId && ids.has(child.attrs.sourceBlankId)) child.attrs.sourceBlankId = ids.get(child.attrs.sourceBlankId); });
+      completed.set(teacher.attrs.id, whole);
+      teacherKept.push(teacher.attrs.id); applied++;
+      return;
+    }
+    const answered = part && withAddedSolutions(entry.draft, node, teacher, { base: base.bytes, theirs: theirs.bytes });
+    if (answered) { replaced.set(teacher.attrs.id, answered); applied++; return; }
     ids.set(node.attrs?.id, teacher.attrs.id);
     if (!covers(canonical(node, theirs.bytes), canonical(teacher, ours.bytes))) teacherKept.push(teacher.attrs.id);
   });
@@ -184,10 +239,10 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     walk(block, child => { if (child.attrs?.id) ids.set(child.attrs.id, child.attrs.id); });
     insertions.set(anchor, [...insertions.get(anchor) ?? [], block]); applied++;
   });
-  const content = [...insertions.get(null) ?? [], ...merged.flatMap(node => [node, ...insertions.get(node.attrs?.id) ?? []])];
+  const content = [...insertions.get(null) ?? [], ...merged.flatMap(node => [node, ...completed.has(node.attrs?.id) ? [completed.get(node.attrs.id)!] : [], ...insertions.get(node.attrs?.id) ?? []])];
 
   // Pictures of proofread blocks: new ones are added; a re-cropped one gets a new id rather than changing the teacher's.
-  const fromProofread = [...replaced.values(), ...[...insertions.values()].flat()];
+  const fromProofread = [...replaced.values(), ...completed.values(), ...[...insertions.values()].flat()];
   for (const block of fromProofread) walk(block, node => {
     const blank = node.attrs?.sourceBlankId;
     if (blank && ids.has(blank)) node.attrs.sourceBlankId = ids.get(blank);
@@ -305,6 +360,9 @@ export function configureConversionWriteBack(options: typeof conversionWriteBack
  * the new result differs, and the paper as it was stays a version. Null when the paper cannot take it: it is no longer
  * beside the original, cannot be read, or has no record of what was delivered to tell the teacher's edits apart. The
  * caller then saves a new ChalkLee instead.
+ *
+ * A `part` holds only some pages. It is first put in its place in the conversion as made so far, without any part the
+ * teacher has undone, and that whole is merged: on its own, it would make all the other pages look deleted.
  */
 export async function applyConversion(root: string, targetPath: string, directory: string, conversion: {
   /** The result as converted, before knowledge-point tags; later merges compare the paper with it. */
@@ -312,6 +370,7 @@ export async function applyConversion(root: string, targetPath: string, director
   delivered: Uint8Array;
   notices: ImportNotice[];
   record: ImportRecord;
+  part?: { range: ImportPart; pageCount: number };
 }): Promise<ImportResult | null> {
   const target = await realpath(targetPath).catch(() => null);
   if (!target || path.extname(target).toLowerCase() !== ".chalklee" || path.dirname(target) !== directory) return null;
@@ -326,16 +385,38 @@ export async function applyConversion(root: string, targetPath: string, director
     if (!history || !base) return null;
     const previous = await readFile(path.join(history, "import.json"), "utf8").then(text => JSON.parse(text) as ImportRecord).catch(() => null);
     const [theirs, initial] = await Promise.all([readChalkLeeArchive(conversion.delivered), readChalkLeeArchive(conversion.initial)]);
-    const merge = mergeProofread({ document: base.document, bytes: id => base.assets[id] },
-      { document: theirs.document, bytes: id => theirs.assets[id], assets: theirs.manifest.assets.map(asset => ({ ...asset, data: theirs.assets[asset.id] })) },
-      { document: ours.document, bytes: id => ours.assets[id] });
-    const document = convertedPaper(merge, ours.document, theirs.document);
+    const assetsOf = (archive: typeof base) => archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] }));
+    let from = base.document, to = theirs.document, made = initial.document, notices = conversion.notices;
+    let toAssets: ChalkLeeArchiveAssetInput[] = assetsOf(theirs), madeAssets: ChalkLeeArchiveAssetInput[] = assetsOf(initial);
+    let composed: ComposedPages | undefined;
+    const pictures = new Map<string, string>();
+    const { part } = conversion;
+    if (part) {
+      const present = partlyConverted(ours.document.provenance, conversion.record.sourceHash)?.parts;
+      if (!previous || !present) return null;
+      const answers = previous.conversion?.answers, added = conversion.record.conversion?.answers;
+      const before = keepConvertedParts({ document: base.document, pending: answers?.pending ?? [], keyTitles: answers?.keyTitles ?? [] }, present);
+      const own = separatePartAssets([to, made], toAssets, id => base.assets[id]);
+      toAssets.forEach((asset, index) => pictures.set(asset.id, own[index].id));
+      const compose = (document: ChalkLeeDocument) => composeConvertedPart(before, { document, pending: added?.pending ?? [], keyTitles: added?.keyTitles ?? [] },
+        part.range, part.pageCount, conversion.record.conversion?.status !== "draft");
+      composed = compose(to);
+      from = before.document; made = compose(made).document; to = composed.document;
+      const known = new Set(own.map(asset => asset.id));
+      toAssets = madeAssets = [...assetsOf(base).filter(asset => !known.has(asset.id)), ...own];
+      notices = [...conversion.notices, ...composed.notices];
+    }
+    const toBytes = new Map(toAssets.map(asset => [asset.id, new Uint8Array(asset.data as ArrayLike<number>)]));
+    const merge = mergeProofread({ document: from, bytes: id => base.assets[id] },
+      { document: to, bytes: id => toBytes.get(id), assets: toAssets },
+      { document: ours.document, bytes: id => ours.assets[id] }, composed && { extended: composed.extended });
+    const document = composed ? partPaper(merge, ours.document, to) : convertedPaper(merge, ours.document, to);
     const bytes = await createChalkLeeArchive(document, [...ours.manifest.assets.map(asset => ({ ...asset, data: ours.assets[asset.id] })), ...merge.assets]);
     const written = await readChalkLeeArchive(bytes);
     const issues = validateChalkLeeSemantics(written.document, written.manifest);
     if (issues.length) throw new Error(`转换结果结构校验失败：${issues[0].message}`);
     // Finishing a draft continues it; anything else converts the paper again.
-    const action = previous?.conversion?.followUp ? "继续整理" : previous?.conversion?.status === "draft" ? "继续转换" : "重新转换";
+    const action = part ? `转换第 ${pageRangesText([part.range])} 页` : previous?.conversion?.followUp ? "继续整理" : previous?.conversion?.status === "draft" ? "继续转换" : "重新转换";
     prepared?.assertLease();
     const saved = await writeWorkspaceDocument(root, target, Uint8Array.from(bytes).buffer, fresh.modifiedAt, { reason: "conversion", label: `${action}前` });
     await prepared?.commit(document, saved, [], "document", {
@@ -344,12 +425,58 @@ export async function applyConversion(root: string, targetPath: string, director
     });
     conversionWriteBack.changed?.(target, "changed");
     // The conversion under the paper's ids is what the next merge tells the teacher's edits apart from.
-    await replaceFile(path.join(history, "initial.chalklee"), await deliveredBase(initial, merge, document.id).catch(() => conversion.initial));
-    const record: ImportRecord = { ...conversion.record, documentId: document.id,
-      warnings: mergedNotices(merge, theirs.document, conversion.notices, `${action}对这里有不同结果，因为你已经改过，保留了你的版本，请对照原稿核对。`) };
+    // A part's base must hold all pages made so far: the part alone in its place would lose track of the others.
+    const keepBase = deliveredBase(made, madeAssets, merge, document.id);
+    await replaceFile(path.join(history, "initial.chalklee"), await (composed ? keepBase : keepBase.catch(() => conversion.initial)));
+    const placed = (id: string) => { const own = composed?.renamed.get(id) ?? id; return merge.ids.get(own) ?? own; };
+    const converted = conversion.record.conversion;
+    const merged: ImportRecord = { ...conversion.record, documentId: document.id,
+      ...(converted?.followUp ? { conversion: { ...converted, followUp: renameFollowUp(converted.followUp, placed, id => pictures.get(id) ?? id) } } : {}),
+      warnings: mergedNotices(merge, to, notices, part ? "这道题接到了新转换的页，因为你已经改过，保留了你的版本，完整的一份放在后面，请合并。"
+        : `${action}对这里有不同结果，因为你已经改过，保留了你的版本，请对照原稿核对。`) };
+    const record = part && composed ? mergePartRecord(previous!, merged, document, composed, part.range, merge.ids) : merged;
     await replaceFile(path.join(history, "import.json"), JSON.stringify(record, null, 2));
     return { file: { kind: "file", id: `file:${target}`, fileId: target, path: target, name: path.basename(target), extension: "chalklee", size: saved.size, modifiedAt: saved.modifiedAt, status: "editable" }, record };
   } finally { await prepared?.release(); }
+}
+
+/**
+ * How far a document converted in parts has got, with the teacher's unsaved changes saved first: they may have undone a
+ * part. Null when it wasn't converted in parts from this original.
+ */
+export async function readConvertedParts(root: string, filePath: string, sourceHash: string): Promise<ConvertedPageCount | null> {
+  const target = await realpath(filePath).catch(() => null);
+  if (!target) return null;
+  const prepared = await conversionWriteBack.editors?.prepare(target);
+  try {
+    await prepared?.save();
+    const file = await readWorkspaceDocument(root, target);
+    const converted = partlyConverted((await readChalkLeeArchive(file.data)).document.provenance, sourceHash);
+    return converted ? { count: converted.pageCount, parts: converted.parts } : null;
+  } finally { await prepared?.release(); }
+}
+
+/** The paper a part is to go into is still there, with the record it needs. Returns the page it is laid out on. */
+export async function partTargetPage(root: string, targetPath: string, sourceHash: string): Promise<ChalkLeePageAppearance | null> {
+  const target = await realpath(targetPath).catch(() => null);
+  const file = target && path.extname(target).toLowerCase() === ".chalklee" ? await readWorkspaceDocument(root, target).catch(() => null) : null;
+  const archive = file && await readChalkLeeArchive(file.data).catch(() => null);
+  if (!archive || !archive.document.provenance?.sources.some(source => source.sha256?.toLowerCase() === sourceHash.toLowerCase() && Array.isArray(source.convertedParts))) return null;
+  const history = await workspaceStorageDirectory(root, ["history", archive.document.id], false).catch(() => null);
+  const kept = history && await Promise.all(["initial.chalklee", "import.json"].map(name => readFile(path.join(history, name)))).catch(() => null);
+  return kept ? archive.document.appearance.page : null;
+}
+
+/** The teacher's paper with a part in it. Only what the original's source says about the parts is new. */
+function partPaper(merge: ProofreadMerge, ours: ChalkLeeDocument, composed: ChalkLeeDocument): ChalkLeeDocument {
+  const updated = new Map((composed.provenance?.sources ?? []).filter(source => Array.isArray(source.convertedParts)).map(source => [source.sha256, source]));
+  const provenance = merge.document.provenance!;
+  const styles = { ...composed.appearance.questionStyles, ...merge.document.appearance.questionStyles };
+  return { ...merge.document, metadata: { ...ours.metadata, updatedAt: new Date().toISOString() }, appearance: { ...merge.document.appearance, questionStyles: styles },
+    provenance: { ...provenance, sources: provenance.sources.map(source => {
+      const next = updated.get(source.sha256);
+      return next ? { ...source, coverage: next.coverage, pageCount: next.pageCount, convertedParts: next.convertedParts } : source;
+    }) } };
 }
 
 /** The merged paper keeps the teacher's identity and title; where its content came from is the new conversion's say. */
@@ -366,15 +493,17 @@ function convertedPaper(merge: ProofreadMerge, ours: ChalkLeeDocument, theirs: C
 }
 
 /** The conversion's own copy under the ids its blocks have in the paper. */
-async function deliveredBase(initial: Awaited<ReturnType<typeof readChalkLeeArchive>>, merge: ProofreadMerge, documentId: string): Promise<Uint8Array> {
-  const document = structuredClone(initial.document);
+async function deliveredBase(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], merge: ProofreadMerge, documentId: string): Promise<Uint8Array> {
+  const document = structuredClone(made);
   document.id = documentId;
   walk(document.content, node => {
     if (node.attrs?.id && merge.ids.has(node.attrs.id)) node.attrs.id = merge.ids.get(node.attrs.id);
     if (node.attrs?.sourceBlankId && merge.ids.has(node.attrs.sourceBlankId)) node.attrs.sourceBlankId = merge.ids.get(node.attrs.sourceBlankId);
   });
   if (document.provenance?.anchors) document.provenance.anchors = document.provenance.anchors.map(anchor => ({ ...anchor, nodeId: merge.ids.get(anchor.nodeId) ?? anchor.nodeId }));
-  return createChalkLeeArchive(document, initial.manifest.assets.map(asset => ({ ...asset, data: initial.assets[asset.id] })));
+  const used = new Set<string>();
+  walk(document.content, node => { if (typeof node.attrs?.assetId === "string") used.add(node.attrs.assetId); });
+  return createChalkLeeArchive(document, assets.filter(asset => used.has(asset.id)));
 }
 
 async function replaceFile(filePath: string, data: string | Uint8Array) {

@@ -1,3 +1,4 @@
+import { recordConvertedPart } from "./partMerge";
 import { sourceFormat } from "../../shared/document/kinds";
 import { documentKind } from "../workspace/files";
 import { continueImportBlankGroup } from "./blankContinuation";
@@ -9,6 +10,7 @@ import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
 import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKinds, readChalkLeeArchive } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeSourceAnchor } from "@chalklee/format";
+import { MAX_IMPORT_UNITS } from "../../shared/conversion/parts";
 import type { ImportExecutionOptions, ImportHistory, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { getAiCredentials } from "../settings/ai";
@@ -121,6 +123,12 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
           remaining -= count;
         }
         if (remaining) throw refuse(new Error("原稿前缀不完整"));
+        // The space printed after a number only parts it from the words. Underlined, it is a line to write on.
+        for (const child of leading) {
+          if (child.marks?.length) break;
+          child.text = child.text.trimStart();
+          if (child.text) break;
+        }
         node.content = node.content.filter((child: { type: string; text?: string }) => child.type !== "text" || child.text);
         if (node.content.every((child: { type: string; text?: string }) => child.type === "text" && !child.text?.trim())) node.content = [];
       }
@@ -169,6 +177,12 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
       // A label printed on its own line, such as 【解析】 above 【分析】 or C． above
       // its figure, leaves an empty paragraph once removed; it would show as a blank first line.
       while (node.content.length > 1 && node.content[0].type === "paragraph" && !node.content[0].content?.length) node.content.shift();
+    }
+    if (["questionStem", "questionMaterial"].includes(node.type) && Array.isArray(node.content)) {
+      // So does a question's number read as a line of its own, over the words. Over a picture, its name or a choice, it
+      // has a line of its own in print as well.
+      const [first, second] = node.content, opening = second?.type === "paragraph" ? second.content?.[0] : undefined;
+      if (first?.type === "paragraph" && !first.content?.length && opening?.type === "text" && /^\s*[《“"]?[\p{Script=Han}A-Za-z]/u.test(opening.text) && !/^\s*图\s*\d/.test(opening.text)) node.content.shift();
     }
     return node;
   };
@@ -614,7 +628,7 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   if (![".doc", ".docx", ".pdf", ".tex", ".md", ".markdown"].includes(extension)) throw new Error("请选择 DOC、DOCX、PDF、LaTeX 或 Markdown 原稿。");
   // The original itself, wherever it now is; earlier conversions kept a copy, which still reads here.
   const { path: sourceFile, bytes: source } = await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash);
-  if (!input.units?.length || input.units.length > 150 || source.size > 100 * 1024 * 1024) throw new Error("文档超过单篇转换的大小或分段限制。");
+  if (!input.units?.length || input.units.length > MAX_IMPORT_UNITS || source.size > 100 * 1024 * 1024) throw new Error("文档超过单篇转换的大小或分段限制。");
   if (JSON.stringify(input).length > 180 * 1024 * 1024) throw new Error("页面图像总量过大，请拆分文档后转换。");
   for (const unit of input.units) {
     if (!/^[a-z0-9_]+$/i.test(unit.id) || unit.images.some(image => !/^[a-z0-9_]+$/i.test(image.id) || !/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image.dataUrl))) throw new Error("原稿图像或分段格式无效。");
@@ -638,8 +652,17 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
 
 export async function importSingleDocument(rootPath: string, input: PreparedImport, signal: AbortSignal, progress: (event: ImportProgress) => void, execution: ImportExecutionOptions = {}): Promise<ImportResult> {
   const { importAutonomousDocument } = await import("./autonomous/run");
+  if (input.part && input.into) {
+    // Found out before anything is converted, and laid out on the paper the document has now.
+    const { partTargetPage } = await import("./proofread");
+    const page = await partTargetPage(rootPath, input.into, input.sourceHash);
+    if (!page) throw new Error(PART_TARGET_MISSING);
+    input = { ...input, page };
+  }
   return importAutonomousDocument(rootPath, input, signal, progress, execution);
 }
+
+const PART_TARGET_MISSING = "要接着转换的文档已移走、删除或缺少转换记录，这几页没有写入。请把它放回原稿旁边再继续，已识别的页面会保留。";
 
 export async function importStagedSingleDocument(rootPath: string, input: PreparedImport, signal: AbortSignal, progress: (event: ImportProgress) => void, execution: ImportExecutionOptions = {}): Promise<ImportResult> {
   const session = await prepareImportSession(rootPath, input, signal, progress, execution);
@@ -983,6 +1006,7 @@ export function finalizeImportDocument(
   const { input, credentials, title, sourceName } = session;
   // An unfinished conversion does not stand in for its original yet, so the original stays in the folder.
   if (conversion.status === "draft") document.provenance!.sources[0].coverage = "partial";
+  if (input.part && input.pageCount) recordConvertedPart(document, document, input.part, input.pageCount, false, conversion.status !== "draft");
   // An unfinished whole-paper conversion says so in its banner and task; the paper itself stays clean.
   if (conversion.status === "draft" && conversion.strategy !== "autonomous-v1") {
     document.content.content.unshift(draftParagraph("部分页面还没转好，已在原位置保留原图，其余内容可编辑；继续转换后会更新这份文档。"));
@@ -997,6 +1021,7 @@ export function finalizeImportDocument(
     documentId: document.id, sourceName, sourcePath: document.provenance!.sources[0].relativePath!,
     sourceHash: input.sourceHash, model: credentials.model, createdAt: document.metadata.createdAt,
     warnings: dedupeImportNotices(associateQuestionNotices(notices, document)), questionCount, unitCount: input.units.length,
+    ...(input.part && input.pageCount ? { pages: { count: input.pageCount, parts: document.provenance!.sources[0].convertedParts ?? [] } } : {}),
     conversion
   };
   return { document, assets: assetInputs.filter(asset => usedAssets.has(asset.id)), notices, record };
@@ -1088,8 +1113,12 @@ export async function saveImportDocument(
   // Continuing a draft or converting a paper again updates its ChalkLee, so one paper stays one file.
   if (input.into) {
     const { applyConversion } = await import("./proofread");
-    const updated = await applyConversion(root, input.into, directory, { initial: bytes, delivered, notices: finalized.notices, record: finalized.record });
-    if (updated) { await keepBeforeTidy(updated.file.path); await placeTags(); return updated; }
+    const part = input.part && input.pageCount ? { range: input.part, pageCount: input.pageCount } : undefined;
+    const updated = await applyConversion(root, input.into, directory, { initial: bytes, delivered, notices: finalized.notices, record: finalized.record, ...(part ? { part } : {}) });
+    // What tidying changed in a part is in the version kept before the part was added.
+    if (updated) { if (!part) await keepBeforeTidy(updated.file.path); await placeTags(); return updated; }
+    // On its own it would be a document with pages missing. Its pages stay recognized, so converting them again is quick.
+    if (part) throw new Error(PART_TARGET_MISSING);
   }
   const historyDirectory = await importStorageDirectory(root, "history", finalized.document.id);
   await writeAtomic(path.join(historyDirectory, "initial.chalklee"), bytes);

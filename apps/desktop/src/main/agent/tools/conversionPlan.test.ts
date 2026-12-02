@@ -13,7 +13,7 @@ import { setOriginalConversionNeeded } from "../../workspace/conversionMarks";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
 
-let root: string, host: ToolHost, started: Array<{ path: string; force?: boolean; into?: string }>, tasks: ConversionTask[], actions: string[];
+let root: string, host: ToolHost, started: Array<{ path: string; force?: boolean; into?: string; part?: unknown }>, tasks: ConversionTask[], actions: string[];
 const tool = CHALKLEE_TOOLS.find(item => item.name === "conversion_start")!;
 const digest = (content: string) => createHash("sha256").update(content).digest("hex");
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
     surface: "assistant", root, documents,
     app: {
       ui: vi.fn() as never, searchQuestions: () => { throw new Error("unused"); }, memory: {} as never, tags: {} as never,
-      startConversion: async (file, options) => { started.push({ path: path.relative(root, file), ...(options?.force ? { force: true } : {}), ...(options?.into ? { into: path.relative(root, options.into) } : {}) }); return {} as ConversionTask; },
+      startConversion: async (file, options) => { started.push({ path: path.relative(root, file), ...(options?.force ? { force: true } : {}), ...(options?.into ? { into: path.relative(root, options.into) } : {}), ...(options?.part ? { part: options.part } : {}) }); return {} as ConversionTask; },
       conversions: () => tasks,
       conversionAction: async (id, action) => { actions.push(`${action} ${id}`); }
     }
@@ -70,6 +70,29 @@ describe("converting several originals from the assistant", () => {
     expect(folder.value).toMatchObject({ notNeeded: ["高一/课本.pdf"] });
     await tool.execute(toolArguments(tool, { path: "高一/课本.pdf" }), host);
     expect(started.at(-1)).toEqual({ path: "高一/课本.pdf" });
+  });
+
+  it("converts pages of one PDF, and otherwise leaves one converted in part as it is", async () => {
+    await tool.execute(toolArguments(tool, { path: "其他.pdf", pages: "3–10" }), host);
+    expect(started).toEqual([{ path: "其他.pdf", part: { from: 3, to: 10 } }]);
+
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.provenance = { method: "import", sources: [{ id: "original", type: "pdf", fileName: "讲义.pdf", sha256: digest("notes"), coverage: "partial", pageCount: 195, convertedParts: [{ from: 1, to: 10 }, { from: 60, to: 67 }] }] };
+    await writeFile(path.join(root, "高一/讲义.chalklee"), await createChalkLeeArchive(document));
+    started = [];
+    const folder = await tool.execute(toolArguments(tool, { path: "高一" }), host);
+    expect(started.map(item => item.path)).not.toContain("高一/讲义.pdf");
+    expect(folder.value).toMatchObject({ partlyConverted: [{ source: "高一/讲义.pdf", result: "高一/讲义.chalklee", convertedPages: "1–10、60–67", pageCount: 195 }] });
+    started = [];
+    await tool.execute(toolArguments(tool, { path: "高一/讲义.pdf" }), host);
+    expect(started).toEqual([]);
+    await tool.execute(toolArguments(tool, { path: "高一/讲义.pdf", pages: "next" }), host);
+    await tool.execute(toolArguments(tool, { path: "高一/讲义.pdf", pages: "rest" }), host);
+    expect(started).toEqual([{ path: "高一/讲义.pdf", into: "高一/讲义.chalklee", part: "next" }, { path: "高一/讲义.pdf", into: "高一/讲义.chalklee", part: "rest" }]);
+
+    for (const args of [{ path: "高一", pages: "1-5" }, { path: "高一/期中/物理.docx", pages: "1-5" }, { path: "其他.pdf", pages: "第一讲" }, { path: "其他.pdf", pages: "9-3" }, { path: "其他.pdf", pages: "1-300" }]) {
+      await expect(tool.execute(toolArguments(tool, args), host)).rejects.toThrow();
+    }
   });
 
   it("previews DOC attachments and includes them in folder conversion", async () => {

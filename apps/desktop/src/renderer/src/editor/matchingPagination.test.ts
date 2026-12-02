@@ -63,6 +63,36 @@ describe("matching pagination layout", () => {
     expect(gaps.map(gap => gap.style.height)).toEqual(heights);
   });
 
+  it("keeps every page of a long document on its sheet when table rows render taller than their height", () => {
+    const pages = 120;
+    const { document } = parseHTML(`<main>${Array.from({ length: pages }, (_, index) => `<span class="chalklee-page-gap" data-page="${index + 2}"></span>`).join("")}</main>`);
+    const content = document.querySelector("main")! as unknown as HTMLElement;
+    const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
+    // Every fifth spacer sits in a table, whose rows round up to whole pixels and add a collapsed border.
+    const rendered = (index: number) => {
+      const height = parseFloat(gaps[index].style.height);
+      return index % 5 === 4 ? Math.ceil(height) + 1 : height;
+    };
+    const top = (index: number) => {
+      let y = 60;
+      for (let before = 0; before <= index; before++) y += 900.37 + (before % 7) * 3.1 + (before ? rendered(before - 1) : 0);
+      return y;
+    };
+    gaps.forEach((gap, index) => {
+      gap.style.height = "160px";
+      for (const [name, value] of Object.entries({ fill: 8, mb: 60, mt: 60, band: 32 })) gap.style.setProperty(`--chalklee-gap-${name}`, `${value}px`);
+      gap.getBoundingClientRect = () => ({ top: top(index), bottom: top(index) + rendered(index), height: rendered(index) }) as DOMRect;
+    });
+    const paper = { getBoundingClientRect: () => ({ top: 0 }) } as HTMLElement;
+
+    alignChalkLeePageGaps(paper, content, 1120, 1);
+
+    gaps.forEach((gap, index) => {
+      const bottomMargin = top(index) + parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill")) + 60;
+      expect(Math.abs(bottomMargin - ((index + 1) * 1152 - 32))).toBeLessThan(.05);
+    });
+  });
+
   it("counts a block's top margin in its page spacer instead of on the next sheet", () => {
     const { document } = parseHTML('<main><span class="chalklee-page-gap" data-page="2"></span><section>解析</section></main>');
     const content = document.querySelector("main")! as unknown as HTMLElement;

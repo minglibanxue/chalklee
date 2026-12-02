@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionTask } from "../../shared/conversion/tasks";
+import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
+import { AUTO_CONTINUE_LIMIT, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
+import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
@@ -45,6 +46,8 @@ interface QueueOptions {
   convert(task: ConversionTask, input: PreparedImport, signal: AbortSignal, progress: (value: ImportProgress) => void): Promise<ImportResult>;
   /** Proofreads the draft in `task.result` against the original and writes the corrections into that document. */
   proofread(task: ConversionTask, input: PreparedImport, signal: AbortSignal, progress: (value: ImportProgress) => void): Promise<ImportResult & { changes: { changed: number; kept: number } }>;
+  /** How far a document converted in parts has got; null for any other document. */
+  convertedParts?(task: Source, filePath: string): Promise<ConvertedPageCount | null>;
   onChange(tasks: ConversionTask[]): void;
   /** Testing: each conversion started anew recognizes the original again instead of reusing an earlier conversion's
    * results. Continuing, including continuing by itself, still reuses what this conversion has done. */
@@ -185,6 +188,40 @@ export class ConversionTaskQueue {
     this.changed(); this.pump(); return structuredClone(task);
   }
   /**
+   * Converts some of a PDF's pages into one document. Which pages are next is read from the document itself, where a part
+   * may have been undone, rather than from what earlier runs did.
+   */
+  async convertPart(source: Source, request: ConversionPartRequest, priority = false): Promise<ConversionTask> {
+    await this.ready;
+    const same = () => [...this.tasks].reverse().find(task => task.workspaceRoot === source.workspaceRoot && task.sourceHash === source.sourceHash && task.source.path === source.source.path);
+    const known = same();
+    if (known && conversionIsActive(known)) return structuredClone(known);
+    const target = source.into ?? (known?.result && await this.canReuseResult(known) ? known.result.file.path : undefined);
+    const done = target ? await this.options.convertedParts?.(source, target) ?? null : null;
+    if (target && !done && typeof request === "string") throw new Error("这份文档不是分批转换的，请直接重新转换。");
+    const range = typeof request !== "string" ? request : done ? nextPart(done.count, done.parts, PART_PAGES) : { from: 1, to: PART_PAGES };
+    if (!range) throw new Error("这份 PDF 的页面都已转换。");
+    const problem = pageRangeProblem(range, done?.count);
+    if (problem) throw new Error(problem);
+    if (this.closing) throw new Error("应用正在关闭，请重新打开后继续。");
+    const existing = same();
+    if (existing && conversionIsActive(existing)) return structuredClone(existing);
+    const now = Date.now(), previous = existing && structuredClone(existing);
+    const task: ConversionTask = existing ?? { ...source, id: randomUUID(), createdAt: now, updatedAt: now, status: "queued", elapsedMs: 0, attempt: 0, attempts: [] };
+    if (existing?.agent) { await this.options.stopExternal?.(existing); delete existing.agent; delete existing.sessionId; }
+    task.source = source.source; task.snapshot = source.snapshot;
+    task.part = { from: range.from, to: range.to, context: done ? neighbouringPages(range, done.parts) : [] };
+    if (request === "rest") task.rest = true; else delete task.rest;
+    task.into = task.retryOf = done ? target : undefined;
+    task.elapsedMs = 0; task.phase = undefined;
+    delete task.unfinishedRuns; delete task.batchId;
+    // The pages beside a part were recognized for the one before it.
+    if (this.options.freshCache && !done) task.cacheScope = randomUUID();
+    if (!existing) this.tasks.push(task);
+    try { return await this.requeue(task, previous ?? structuredClone(task), priority); }
+    catch (error) { if (!existing) this.tasks = this.tasks.filter(item => item !== task); throw error; }
+  }
+  /**
    * A resume the person asks for on that task runs before batch work waiting in the queue. It continues a proofread that
    * stopped; `fresh` converts the original again from its saved progress instead. Either way the result updates the
    * ChalkLee it continues (`into`, or the earlier result it resumes from) rather than adding another file.
@@ -209,6 +246,10 @@ export class ConversionTaskQueue {
     task.phase = undefined; task.proofreadFromMs = undefined;
     if (fresh) task.elapsedMs = 0;
     if (fresh && this.options.freshCache) task.cacheScope = randomUUID();
+    // Converting the original again takes all of it.
+    if (fresh) { delete task.part; delete task.rest; }
+    // 继续整理 goes back to the part with the pages it is for.
+    else if (conversionFollowUp(previous)) this.returnToPart(task, conversionFollowUp(previous)!.pages[0]);
     // Converting again starts over, an unfinished one too; continuing an unfinished one counts on.
     if (fresh) delete task.unfinishedRuns;
     // The teacher's 继续整理 runs once and delivers what it reaches; one the model could not run converts in full, as a new one does.
@@ -238,8 +279,18 @@ export class ConversionTaskQueue {
     task.attempts.push({ attempt: task.attempt, status: "completed", finishedAt: task.finishedAt ?? now, result: task.result, pendingReviewCount: task.pendingReviewCount });
     await this.persist(); this.changed(); return structuredClone(task);
   }
+  private returnToPart(task: ConversionTask, page: number | undefined) {
+    const parts = task.result?.record.pages?.parts, part = page === undefined ? undefined : parts?.find(item => page >= item.from && page <= item.to);
+    if (!parts || !part) return;
+    const range = { from: part.from, to: part.to };
+    task.part = { ...range, context: neighbouringPages(range, parts) };
+    delete task.rest;
+  }
   private async requeue(task: ConversionTask, previous: ConversionTask, priority: boolean) {
-    task.attempt += 1; task.status = "queued"; task.dismissed = false; task.reviewed = undefined;
+    // What was checked in earlier parts stays checked.
+    if (!task.part) task.reviewed = undefined;
+    delete task.paused;
+    task.attempt += 1; task.status = "queued"; task.dismissed = false;
     task.updatedAt = Date.now(); task.startedAt = undefined; task.finishedAt = undefined;
     task.progress = undefined; task.error = undefined; task.proofreadChanges = undefined;
     if (priority) { task.priority = true; task.requested = true; } else { delete task.priority; delete task.requested; }
@@ -258,7 +309,7 @@ export class ConversionTaskQueue {
   async acknowledgeUnfinished(id: string) {
     await this.ready;
     const task = this.find(id);
-    if (task.status !== "draft" && !conversionFollowUp(task) || task.dismissed) return;
+    if (task.status !== "draft" && !conversionFollowUp(task) && !conversionPages(task)?.left.length || task.dismissed) return;
     task.dismissed = true;
     await this.persist(); this.changed();
   }
@@ -267,16 +318,18 @@ export class ConversionTaskQueue {
     await this.ready;
     const task = this.find(id), followUp = conversionFollowUp(task);
     if (!followUp) return;
-    const keys = conversionFollowUpItems(followUp).map(followUpItemKey);
-    if (!keys.includes(key)) return;
+    const items = conversionFollowUpItems(followUp), place = items.find(item => followUpItemKey(item) === key);
+    if (!place) return;
     if (!checked) {
-      if (!task.reviewed?.includes(key)) return;
-      task.reviewed = task.reviewed.filter(item => item !== key);
+      if (!followUpItemReviewed(place, items, task.reviewed)) return;
+      // Every place it covered is kept as checked in its own right, except this one.
+      task.reviewed = items.filter(item => item !== place && followUpItemReviewed(item, items, task.reviewed)).map(followUpItemKey);
       task.dismissed = false;
     } else {
       if (task.dismissed) return;
       task.reviewed = [...new Set([...(task.reviewed ?? []), key])];
-      if (keys.every(item => task.reviewed!.includes(item))) task.dismissed = true;
+      // More of the PDF is still to be converted from the same notice.
+      if (items.every(item => followUpItemReviewed(item, items, task.reviewed)) && !conversionPages(task)?.left.length) task.dismissed = true;
     }
     await this.persist(); this.changed();
   }
@@ -493,6 +546,7 @@ export class ConversionTaskQueue {
       appLog.info(`[conversion] 开始${work} ${task.source.name}（第 ${task.attempt} 次）`);
       this.changed(); await this.persist(); signal.throwIfAborted();
       const prepared = await this.options.prepare(task, signal, message => report({ sourcePath: task.source.path, completed: 0, total: 0, message }));
+      if (task.part && prepared.part) task.part = prepared.part;
       const input = { ...prepared, ...(task.cacheScope ? { cacheScope: task.cacheScope } : {}), ...((task.unfinishedRuns ?? 0) >= AUTO_CONTINUE_LIMIT ? { deliverUnfinished: true } : {}) };
       signal.throwIfAborted();
       task.status = "running"; await this.persist(); signal.throwIfAborted(); this.changed();
@@ -518,6 +572,7 @@ export class ConversionTaskQueue {
       task.attempts.push({ attempt: task.attempt, status: task.status, finishedAt: task.finishedAt, ...(["completed", "draft", "drafted"].includes(task.status) ? { result: task.result, pendingReviewCount: task.pendingReviewCount } : {}) });
       // Back in the queue before anyone is told: a run that goes again has not ended.
       if (this.continuesByItself(task)) this.continueByItself(task);
+      else this.continueWithRest(task);
       try { await this.persist(); } catch { task.error = "任务记录保存失败；已生成的文件仍保留在原目录。"; }
       this.active.delete(task.id); this.changed(); this.pump();
     }
@@ -538,6 +593,26 @@ export class ConversionTaskQueue {
     task.attempt += 1; task.status = "queued"; task.error = undefined; task.progress = undefined;
     task.startedAt = undefined; task.finishedAt = undefined; task.updatedAt = Date.now();
     if (task.requested) task.priority = true;
+  }
+  /**
+   * The next part, after one that went well. Only pages the document now has count as done, and the next part must be
+   * further on: were a part's progress ever lost, the same pages would otherwise be converted, and paid for, for ever.
+   */
+  private continueWithRest(task: ConversionTask) {
+    if (!task.rest || !task.part || task.status !== "completed" || !task.result) return;
+    const pages = task.result.record.pages, last = task.part;
+    const next = pages && nextPart(pages.count, pages.parts, PART_PAGES);
+    if (pages && !next) { delete task.rest; return; }
+    const trouble = !pages || !next || pageRangesInclude([next], last.from) || !pageRangesInclude(pages.parts, last.from)
+      ? "转换进度没有保存，已暂停，请重新打开文档后再继续" : conversionPartTrouble(task);
+    if (trouble || !pages || !next) { delete task.rest; task.paused = trouble; return; }
+    // Closing the app keeps `rest`: continuing after it is opened again takes the next part.
+    task.part = { ...next, context: neighbouringPages(next, pages.parts) };
+    task.retryOf = task.into = task.result.file.path;
+    task.attempt += 1; task.error = undefined; task.progress = undefined; task.startedAt = undefined; task.finishedAt = undefined; task.updatedAt = Date.now();
+    task.status = this.closing ? "interrupted" : "queued";
+    if (this.closing) task.error = "上次转换未完成，可继续转换。";
+    else if (task.requested) task.priority = true;
   }
   async shutdown() {
     this.closing = true;

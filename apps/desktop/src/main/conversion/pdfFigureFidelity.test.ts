@@ -25,6 +25,17 @@ describe("PDF figure completeness", () => {
     expect(result.figures).toEqual([source.figures[0]]);
     expect(result.markdown).toBe("19. 原题\n[[figure_1]]\n文字\n");
   });
+  it("asks again only about a figure whose check gave no usable reply", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source = { ...original, markdown: "16. 据图回答。\n[[figure_1]]\n17. 据图回答。\n[[figure_2]]", figures: [
+      { id: "figure_1", crop: [100, 100, 200, 100] as [number, number, number, number], alt: "统计图" }, { id: "figure_2", crop: [100, 400, 200, 100] as [number, number, number, number], alt: "地图" }] };
+    const audited = new Set<string>(), credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" };
+    vi.mocked(auditImportContent).mockImplementationOnce(async (_credentials, _kind, input) => { input.unchecked?.("figure_2"); return []; });
+    await expect(assertPdfTranscriptFigures(credentials, source, page, new AbortController().signal, undefined, audited)).rejects.toMatchObject({ figureIds: ["figure_2"] });
+    vi.mocked(auditImportContent).mockResolvedValueOnce([]);
+    await assertPdfTranscriptFigures(credentials, source, page, new AbortController().signal, undefined, audited);
+    expect(vi.mocked(auditImportContent).mock.calls.at(-1)![2]).toMatchObject({ ids: ["figure_2"] });
+  });
   it("removes only an adjacent caption confirmed inside the crop without re-recognizing the page", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
     const source = { ...original, markdown: "16. 据图1回答。\n[[figure_1]]\n\n图 1\n说明：这是原稿正文。\n图2", figures: [{ id: "figure_1", crop: [100, 100, 200, 100] as [number, number, number, number], alt: "统计图" }] };
@@ -33,6 +44,20 @@ describe("PDF figure completeness", () => {
     expect(result.markdown).toBe("16. 据图1回答。\n[[figure_1]]\n\n\n说明：这是原稿正文。\n图2");
     expect(result.figures).toEqual(source.figures);
     expect(source.markdown).toContain("\n图 1\n");
+  });
+  it("removes the line beside a figure that the check only quotes as repeated, and no other", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" };
+    const check = (markdown: string, reason: string) => {
+      vi.mocked(auditImportContent).mockResolvedValueOnce([{ id: "figure_1", reason }]);
+      return assertPdfTranscriptFigures(credentials, { ...original, markdown, figures: [{ id: "figure_1", crop: [100, 100, 200, 100] as [number, number, number, number], alt: "曲线图" }] }, page, new AbortController().signal);
+    };
+    const repeated = "图注重复转录：裁片底部可见“乙”，与正文中[[figure_1]]后的“乙”重复；";
+    expect((await check("变化如图乙所示。\n[[figure_1]]\n\n乙\n①写出反应。", repeated)).markdown).toBe("变化如图乙所示。\n[[figure_1]]\n\n\n①写出反应。");
+    // Not beside the figure, more than the quoted words, or a choice: nothing is taken out.
+    await expect(check("乙\n变化如图所示。\n[[figure_1]]\n①写出反应。", repeated)).rejects.toThrow(/^图注重复转录：/);
+    await expect(check("变化如图所示。\n[[figure_1]]\n乙是产物。", repeated)).rejects.toThrow(/^图注重复转录：/);
+    await expect(check("变化如图所示。\n[[figure_1]]\nA.", "图注重复转录：裁片可见“A.”，与正文重复")).rejects.toThrow(/^图注重复转录：/);
   });
   it("checks a figure again whose repeated caption came off in a check another figure failed", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
@@ -155,6 +180,25 @@ describe("PDF figure completeness", () => {
     expect(source.figures).toHaveLength(3);
     expect(() => applyPdfFigureRepair(source, page, JSON.stringify({ updates: [{ id: "figure_1", duplicateOf: "figure_3" }] }))).toThrow("不能删除独立题图");
   });
+  it("has figures given one crop in different lines cropped again each, never merged away", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    // A matchstick solution read without OCR: a drawing in each line, all given about the same crop.
+    const source: ImportTranscript = { ...original, markdown: "(1) [[figure_1]] 拿走一根小棒，变成 [[figure_2]]，可以得到：\n[[figure_3]]\n或者将 [[figure_4]] 添上一根", figures: [
+      { id: "figure_1", crop: [200, 300, 120, 40], alt: "火柴棒算式" }, { id: "figure_2", crop: [201, 300, 119, 40], alt: "火柴棒数字" },
+      { id: "figure_3", crop: [200, 301, 120, 39], alt: "火柴棒算式" }, { id: "figure_4", crop: [700, 600, 100, 40], alt: "另一处" }
+    ] };
+    const check = assertPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal);
+    await expect(check).rejects.toThrow(/^实际题图核对：figure_1: 裁框与 figure_2、figure_3几乎重合，但它在正文中有自己的位置，不是重复引用/);
+    await expect(check).rejects.not.toThrow("重复引用了原稿同一位置");
+    expect(() => applyPdfFigureRepair(source, page, JSON.stringify({ updates: [{ id: "figure_2", duplicateOf: "figure_1" }] }))).toThrow("不是重复引用，不能合并");
+    // They are cropped again in one reply that sees them all.
+    const reason = await check.then(() => "", (error: Error) => error.message);
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ updates: [{ id: "figure_2", crop: [330, 300, 450, 340] }, { id: "figure_3", crop: [200, 360, 320, 400] }] }));
+    const repaired = await repairPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, reason, new AbortController().signal);
+    expect(runImportAgent).toHaveBeenCalledOnce();
+    expect(repaired.figures.map(figure => figure.crop)).toEqual([[200, 300, 120, 40], [330, 300, 120, 40], [200, 360, 120, 40], [700, 600, 100, 40]]);
+  });
+
   it("checks a second independent drawing even when the same question already has one", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 },
       { id: "antenna", dataUrl: "data:image/png;base64,YQ==", widthPt: 100, heightPt: 100, pageBounds: [100, 200, 100, 100] as [number, number, number, number] },

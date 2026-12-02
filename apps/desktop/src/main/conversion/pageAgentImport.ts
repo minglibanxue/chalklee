@@ -13,11 +13,19 @@ import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type 
 import { pageAgentDocumentBlocks, pageBlockIssues, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
 import { cropImportFigure } from "./sharpFigures";
 import { preserveImportPage } from "./draft";
+import { preparePage, type PreparedPage } from "./pageFigures";
+import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import { ImportPreviewHost } from "./previewHost";
 import type { saveImportDocument } from "./documentImport";
 
-/** Pages at a time: enough to finish a workbook in minutes, few enough for a service's rate limits. */
-const PAGES_AT_ONCE = 8;
+/** Nothing else begins before it is known how the pages are laid out, so a lost answer is done without. */
+const ROUTE_TIME_MS = 30000;
+/**
+ * How many pages are tried before the rest, and how many are laid out at a time: few enough for a service's rate limits,
+ * and for a model that may not be able to do it. DeepSeek's models can, and it does not limit requests at once.
+ */
+const pace = (credentials: ImportCredentials) => credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl)
+  ? { first: 3, atOnce: 24 } : { first: 1, atOnce: 8 };
 
 /** A scanned page: only its picture tells what it holds, whatever hidden text a scanner put on it. */
 const scanned = (unit: ImportUnit) => !!unit.page && (!!unit.scanned || pdfTextLayerThin(unit.text ?? ""));
@@ -61,7 +69,7 @@ export async function illustratedScan(input: PreparedImport, credentials: Import
   // workbook sent the usual way, or a paper sent page by page, costs far more than two more short questions.
   const ask = async () => {
     try {
-      const raw = await runImportAgent(credentials, `样张共 ${samples.length} 页，取自全书 ${pages.length} 页。`, samples, signal, PAGE_ROUTE_PROMPT, call => calls.push(call), "page-route", "json");
+      const raw = await runImportAgent({ ...credentials, answerTimeoutMs: ROUTE_TIME_MS }, `样张共 ${samples.length} 页，取自全书 ${pages.length} 页。`, samples, signal, PAGE_ROUTE_PROMPT, call => calls.push(call), "page-route", "json");
       const layout = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")).layout;
       return layout === "illustrated" || layout === "exam" ? layout as string : undefined;
     } catch {
@@ -93,7 +101,7 @@ export function pagePreviewTemplate(template: ChalkLeeDocument, unit: Pick<Impor
 
 const UNFINISHED = "没有在限定轮数内整理完";
 
-interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; note?: string; doubts?: PageDoubt[] }
+interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; rounds?: string[]; note?: string; doubts?: PageDoubt[] }
 
 /**
  * Places in the assembled questions worth the teacher's look, found without a model: a question that points at a figure
@@ -134,6 +142,8 @@ export async function importIllustratedPages(options: {
   session: Parameters<typeof saveImportDocument>[0]; input: PreparedImport; template: ChalkLeeDocument; credentials: ImportCredentials;
   cacheDirectory: string; signal: AbortSignal; progress: (event: ImportProgress) => void; calls: ImportModelCall[];
   save: typeof saveImportDocument;
+  /** The OCR that reads each page before the model lays it out. */
+  ocr?: ConversionOcr;
 }): Promise<ImportResult | undefined> {
   const { input, template, credentials, signal, calls } = options;
   const started = Date.now();
@@ -171,14 +181,27 @@ export async function importIllustratedPages(options: {
     return run;
   };
 
+  // OCR that refuses the account is not asked again; a page it cannot read is laid out from its picture alone.
+  let recognizer = options.ocr && pageRecognizer(options.ocr);
+  const read = async (unit: ImportUnit): Promise<PreparedPage | undefined> => {
+    if (!recognizer) return undefined;
+    try { return await preparePage(recognizer, unit, signal); }
+    catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof OcrError && error.account) recognizer = undefined;
+      return undefined;
+    }
+  };
+
   const queue = units.filter(unit => !records.has(unit.id));
   const done = new Set<string>();
   const convert = async (unit: ImportUnit, written?: () => void) => {
     report(`正在整理${unit.label}`);
     try {
-      const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push(call), preview: preview(unit), progress: report, written });
+      const prepared = await read(unit);
+      const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push({ ...call, unit: unit.id }), preview: preview(unit), progress: report, written, ...(prepared ? { prepared } : {}) });
       if (!result.finished) throw new Error(UNFINISHED);
-      const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns,
+      const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.rounds ? { rounds: result.rounds } : {}),
         ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}) };
       records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
@@ -188,34 +211,35 @@ export async function importIllustratedPages(options: {
     }
   };
   try {
-    // The first page alone shows whether the model can lay out pages at all; one that cannot is not given the rest. Once
-    // it has written the page, the model can, and the other pages start while it checks its work.
+    // The first pages show whether the model can lay out pages at all; one that cannot is not given the rest. Once it has
+    // written any of them, the model can, and the other pages start while it checks its work.
     const drain = async () => { for (let unit = queue.shift(); unit; unit = queue.shift()) await convert(unit); };
-    let firstRun: Promise<void> = Promise.resolve();
+    const { first, atOnce } = pace(credentials);
+    let firstRuns: Promise<void>[] = [];
     if (!cachedUnits && queue.length) {
-      const first = queue.shift()!;
+      const tried = queue.splice(0, first);
       let wrote = false, release!: () => void;
       const released = new Promise<void>(resolve => { release = resolve; });
       const written = () => { wrote = true; release(); };
       // A first page the service refused partway is tried once more before the model is judged by it.
-      firstRun = convert(first, written).then(async () => {
-        const reason = failed.get(first.id);
-        if (wrote || records.has(first.id) || !reason || reason === UNFINISHED || isTransientImportFailure(reason) || conversionServiceProblem(reason)) return;
-        failed.delete(first.id);
-        await convert(first, written);
-      });
-      await Promise.race([firstRun, released]);
+      firstRuns = tried.map(unit => convert(unit, written).then(async () => {
+        const reason = failed.get(unit.id);
+        if (wrote || records.has(unit.id) || !reason || reason === UNFINISHED || isTransientImportFailure(reason) || conversionServiceProblem(reason)) return;
+        failed.delete(unit.id);
+        await convert(unit, written);
+      }));
+      await Promise.race([Promise.all(firstRuns), released]);
       if (!wrote && !records.size) {
         // A dropped connection or a Key stops this run, to be tried again, rather than send the original the usual way;
-        // a model that ran and could not lay the page out is not given it again.
-        const reason = failed.get(first.id) ?? "";
-        if (isTransientImportFailure(reason) || conversionServiceProblem(reason)) throw new Error(reason);
-        await writeCache(unableFile, { unitId: first.id, reason });
+        // a model that ran and could not lay the pages out is not given them again.
+        const reasons = tried.map(unit => failed.get(unit.id) ?? ""), service = reasons.find(reason => isTransientImportFailure(reason) || conversionServiceProblem(reason));
+        if (service) throw new Error(service);
+        await writeCache(unableFile, { unitId: tried[0].id, reason: reasons[0] });
         return undefined;
       }
     }
-    // The first page's turn goes on to the next pages once it is done.
-    await Promise.all([firstRun.then(drain), ...Array.from({ length: PAGES_AT_ONCE - 1 }, drain)]);
+    // A first page's turn goes on to the next pages once it is done.
+    await Promise.all([...firstRuns.map(run => run.then(drain)), ...Array.from({ length: atOnce - firstRuns.length }, drain)]);
   } finally { host.close(); }
   signal.throwIfAborted();
   const prepareMs = Date.now() - started, assembling = Date.now();

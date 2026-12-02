@@ -4,9 +4,11 @@ import { AlertCircle, ArrowRight, Check, Clock3, Copy, LoaderCircle, Unplug } fr
 import type { McpSettingsView } from "../../../shared/settings/app";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isKeptOriginal, sameWorkspaceDirectory } from "../../../shared/workspace/paths";
-import { conversionActivity, conversionIdleText, conversionIsActive, conversionIsRunning, conversionNextStep, conversionStatusText, conversionUnfinished, proofreadPending, type ConversionTask, type StartConversionRequest } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionIdleText, conversionIsActive, conversionIsRunning, conversionNextStep, conversionPages, conversionPagesText, conversionStatusText, conversionUnfinished, proofreadPending, type ConversionPartRequest, type ConversionTask, type StartConversionRequest } from "../../../shared/conversion/tasks";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { externalAgentLabel } from "../../../shared/conversion/externalAgent";
+import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages } from "../../../shared/conversion/parts";
+import { ConvertPartButton } from "./ConversionParts";
 import { useConversionClock, useCopiedFlag } from "./hooks";
 
 /** Teachers know other AI apps, not "agents"; "外部" keeps them apart from ChalkLee's own conversion. */
@@ -24,8 +26,13 @@ export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "er
  * Two ways to convert, told apart by who does the work: "用 ChalkLee AI 转换" runs the built-in conversion on the model from
  * settings, "交给 WorkBuddy" copies an instruction for the person's own AI app, which converts through ChalkLee MCP.
  */
-export function SourceConversionBanner({ file, task, resultAvailable = true, disabled, conversionModel, conversionModelId, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded }: {
+export function SourceConversionBanner({ file, task, pageCount = 0, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded }: {
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
+  /** How many pages the PDF on show has; 0 until it is known. */
+  pageCount?: number;
+  /** The teacher chose 先转一部分 elsewhere, so the banner asks which pages. */
+  askPart?: boolean;
+  onPartAsked?(): void;
   /** From a workspace scan after this task ended; history alone does not prove its result is usable. */
   resultAvailable?: boolean;
   /** The model the built-in conversion uses; absent until one is set up. */
@@ -89,13 +96,22 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
   const kept = (!task || unavailableResult) && isKeptOriginal(file.path);
   // Kept for reading, such as a textbook: nothing to convert until the teacher says otherwise.
   const notNeeded = !task && !existing && !earlier && !kept && !!file.noConversion;
+  const isPdf = file.extension === "pdf";
+  // How far converting in parts has got: from its task, or from the document itself once the task is no longer remembered.
+  const partly = !existing && file.partConversion && sameWorkspaceDirectory(file.path, file.partConversion.path) ? file.partConversion : undefined;
+  const pages = hasResult && task.status === "completed" ? conversionPages(task)
+    : !task && partly ? { count: partly.count, parts: partly.parts, left: remainingPages(partly.count, partly.parts) } : undefined;
+  const inParts = !!pages?.left.length;
+  // A long PDF is first tried on a few pages. One too long to convert at once can only be converted in parts.
+  const tooLong = isPdf && pageCount > MAX_PART_PAGES;
+  const partsFirst = isPdf && (askPart || pageCount > LONG_ORIGINAL_PAGES);
   // Only the app currently working is named. Any connected app may pick up saved progress.
   const named = active ? externalAgentLabel(agent) : undefined;
   const helper = named ?? EXTERNAL;
   const status = error ? "暂时无法转换"
     : unavailableResult ? existing ? "已转换为 ChalkLee" : "转换结果不可用"
     : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : phrase("", agent ? helper : "ChalkLee AI", "正在转换") : conversionStatusText(task)
-    : submitting ? "正在开始转换" : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : `${documentKindLabel(file.extension)} 原稿`;
+    : submitting ? "正在开始转换" : inParts ? `已转换第 ${pageRangesText(pages!.parts)} 页` : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : `${documentKindLabel(file.extension)} 原稿`;
   const pasteTo = resumeAgent ? "粘贴到任意已连接的外部 AI 应用中发送" : `粘贴到 WorkBuddy 等${EXTERNAL}中发送`;
   const description = error || (handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : "，进度会显示在这里"}`
     : active && agent ? [phrase("进度在", helper, "中查看"), conversionIdleText(task, now)].filter(Boolean).join("，")
@@ -103,7 +119,7 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
     : task?.status === "stopping" ? proofreading ? "初稿保持不变，可稍后继续校对" : "已完成的部分会保留，可稍后继续转换"
     : unavailableResult && !existing ? "ChalkLee 已被删除、移到别处或无法读取，原稿保留"
     : activity ? `${activity.step}，${activity.time}`
-    : active || submitting ? "可切换文档，转换在后台继续" : unfinished?.detail || task?.error || (hasResult
+    : active || submitting ? "可切换文档，转换在后台继续" : inParts ? conversionPagesText(pages!, task?.paused) : unfinished?.detail || task?.error || (hasResult
     ? task?.status === "drafted" ? "打开看看是否够用；需要时让 AI 对照原稿校对"
     : awaiting ? "初稿保持不变，可以继续校对，或不校对直接使用"
     : "打开 ChalkLee 编辑题目、公式和排版，原稿保留"
@@ -111,6 +127,7 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
     : earlier ? "ChalkLee 按改动前的内容转换；重新转换会更新它，你改过的内容保留"
     : kept ? "原文件已更改或移出工作区，这是转换时保存的副本，仅供对照"
     : notNeeded ? "不需要转换，只用来阅读"
+    : partsFirst && pageCount ? `共 ${pageCount} 页，可以先转几页看看效果`
     : "转换为 ChalkLee 后可编辑题目、公式和排版，原稿保留"));
   const run = async (action: () => Promise<void>) => {
     if (pending.current) return;
@@ -149,8 +166,14 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
     if (!mounted.current) return;
     if (connection === "ready") { closePrompt(true); copy(); } else setPrompt(connection);
   };
+  const startPart = async (part: ConversionPartRequest) => {
+    if (pending.current) return;
+    pending.current = true; setSubmitting(true); setError(""); setHandedOff(false);
+    try { await onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part, ...(!task && partly ? { into: partly.path } : {}) }); }
+    finally { pending.current = false; if (mounted.current) setSubmitting(false); }
+  };
   const builtIn = conversionModel ? `ChalkLee AI 用“${conversionModel}”识别题目、公式和排版，可在“设置 → ChalkLee AI”中更换` : "需要先添加模型，点击后打开设置";
-  const done = !active && !submitting && !error && !unfinished && (hasResult || !!existing);
+  const done = !active && !submitting && !error && !unfinished && !(inParts && task?.paused) && (hasResult || !!existing || inParts);
   const nextStep = task && unfinished ? conversionNextStep(task, unfinished, conversionModelId) : "continue";
   // The steps fill the line, so leaving the page is said on hover; they change every minute, so screen readers are not told each one.
   const hint = activity ? `${description}\n可切换文档，${proofreading ? "校对" : "转换"}在后台继续` : description;
@@ -172,6 +195,12 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
           {nextStep === "continue" ? <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={() => void run(() => onResume(task.id))}>{submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}<ArrowRight size={14} aria-hidden="true" /></button>
             : <button type="button" className="primary" onClick={onChooseModel}>{nextStep === "model" ? "换个模型转换" : "打开模型设置"}<ArrowRight size={14} aria-hidden="true" /></button>}
         </>
+        : inParts ? <>
+          {task?.part ? <button type="button" disabled={disabled || submitting} title={`${builtIn}；你改过的内容保留`}
+            onClick={() => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part: { from: task.part!.from, to: task.part!.to } }))}>重转这部分</button> : null}
+          <button type="button" onClick={() => task ? onOpenResult(task) : onOpenDocument(partly!.path)}>打开 ChalkLee</button>
+          <ConvertPartButton label="接着转" primary pageCount={pages!.count} converted={pages!.parts} disabled={disabled || submitting} title={builtIn} onStart={startPart} />
+        </>
         : hasResult ? <>
           {awaiting ? <>
             <button type="button" disabled={submitting} title="直接使用这份初稿，与校对完成后一样" onClick={() => void run(() => onSkipProofread(task.id))}>不校对</button>
@@ -190,13 +219,17 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
         : <>
           {onSetConversionNeeded && !task && canSkipConversion(file.extension) ? <button type="button" className="is-quiet" disabled={disabled || submitting} title="课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"
             onClick={() => mark(false)}>不需要转换</button> : null}
-          <button ref={handOffRef} type="button" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
+          {/* An outside app converts an original whole, and can't add to a document begun in parts. */}
+          {tooLong || task?.part ? null : <button ref={handOffRef} type="button" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
             title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，${phrase("到", named ?? `WorkBuddy、Codex 等${EXTERNAL}`, "中粘贴发送")}；它用自己的模型转换，结果保存在这个工作区`}
-            onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}交给外部 AI 应用</button>
-          <button type="button" className={nextStep === "continue" ? "primary" : undefined} disabled={disabled || submitting} title={builtIn}
+            onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}交给外部 AI 应用</button>}
+          {partsFirst && (!task || unavailableResult) || tooLong && task && !task.part
+            ? <ConvertPartButton label={askPart || pageCount > LONG_ORIGINAL_PAGES ? "先转一部分" : "用 ChalkLee AI 转换"} primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
+              startOpen={askPart && pageCount > 0} onStart={startPart} onClose={onPartAsked} />
+            : <button type="button" className={nextStep === "continue" ? "primary" : undefined} disabled={disabled || submitting} title={builtIn}
             onClick={() => void run(() => unavailableResult ? onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, force: true, priority: true }) : task ? onResume(task.id) : onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }))}>
             {submitting ? "正在开始" : unavailableResult ? "重新转换" : !task ? "用 ChalkLee AI 转换" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}{nextStep === "continue" ? <ArrowRight size={14} aria-hidden="true" /> : null}
-          </button>
+          </button>}
           {nextStep === "continue" ? null : <button type="button" className="primary" onClick={onChooseModel}>{nextStep === "model" ? "换个模型转换" : "打开模型设置"}<ArrowRight size={14} aria-hidden="true" /></button>}
         </>}
     </div>

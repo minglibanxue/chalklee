@@ -2,7 +2,7 @@ import path from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type, type Static, type TSchema } from "typebox";
 import type { AssistantApproval, AssistantToolDetails, AssistantUiAction } from "../../../shared/agent/assistant";
-import type { ConversionBatchAction, ConversionTask } from "../../../shared/conversion/tasks";
+import type { ConversionBatchAction, ConversionPartRequest, ConversionTask } from "../../../shared/conversion/tasks";
 import type { QuestionBankSearchRequest, QuestionBankSearchResponse } from "../../../shared/questionBank/search";
 import type { QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import type { AgentWorkspaceService } from "../workspace";
@@ -28,7 +28,8 @@ export interface AppToolHost {
   /** Queues a conversion; `force` converts again an original whose conversion already finished. */
   /** `batch`: shared by the originals one request starts together. */
   /** `into`: the ChalkLee a repeated conversion updates instead of adding another file. */
-  startConversion(path: string, options?: { force?: boolean; batch?: string; into?: string }): Promise<ConversionTask>;
+  /** `part`: only some of a PDF's pages, added to the document in `into` when it has been begun. */
+  startConversion(path: string, options?: { force?: boolean; batch?: string; into?: string; part?: ConversionPartRequest }): Promise<ConversionTask>;
   conversions(): ConversionTask[];
   /** One task's stop, continue, proofread or keep-the-draft, as its buttons in the task list. */
   conversionAction(id: string, action: ConversionBatchAction): Promise<unknown>;

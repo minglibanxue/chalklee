@@ -1,7 +1,9 @@
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
-import { chalkLeePageSizePt } from "./pagination";
+import { chalkLeePageSizePt, layoutUnits } from "./pagination";
 import { chalkLeeElementScale } from "./viewport";
+
+const PRINT_ITEM = "data-chalklee-print-item";
 
 /** A matching output uses the editor's laid-out sheets, including continuations inside paragraphs and tables. */
 export function createChalkLeePaginatedPrintRoot(
@@ -55,14 +57,17 @@ export function createChalkLeePaginatedPrintRoot(
   if (hiddenRegionSelector) {
     for (const region of copy.querySelectorAll(hiddenRegionSelector)) region.replaceChildren();
   }
+  const semanticSelector = ".chalklee-editor-content :is(h1, h2, h3, h4, h5, h6, a)";
+  const semantics = Array.from(copy.querySelectorAll(semanticSelector));
   const includeFlowThrough = canTrim && (trimColumnFlow || Number(paper.dataset.columnCount || 1) === 1)
     ? preparePrintFlow(paper, copy, sheetRange) : undefined;
   // A clipped heading or link must also be outside the PDF's structure and outline.
   // Visibility preserves its original layout and the numbering of later blocks.
-  const semanticSelector = ".chalklee-editor-content :is(h1, h2, h3, h4, h5, h6, a)";
   const semanticRects = Array.from(paper.querySelectorAll(semanticSelector))
     .filter(node => !hiddenRegionSelector || !node.closest(hiddenRegionSelector))
     .map(node => Array.from(node.getClientRects()));
+  // A sheet's copy can leave out earlier headings and links, so each is found by its own number rather than by its place.
+  semantics.forEach((node, item) => node.setAttribute(PRINT_ITEM, String(item)));
   for (const [index, sheet] of sheets.entries()) {
     const container = paper.ownerDocument.createElement("section");
     container.className = "chalklee-print-sheet";
@@ -71,10 +76,11 @@ export function createChalkLeePaginatedPrintRoot(
     const sheetPaper = copy.cloneNode(true) as HTMLElement;
     sheetPaper.style.top = `-${sheet.style.top}`;
     const surface = sheetRange[index];
-    sheetPaper.querySelectorAll<HTMLElement>(semanticSelector).forEach((node, item) => {
-      if (semanticRects[item].some(rect => rect.top < surface.bottom && rect.bottom > surface.top)) return;
-      node.style.visibility = "hidden";
-    });
+    for (const node of sheetPaper.querySelectorAll<HTMLElement>(`[${PRINT_ITEM}]`)) {
+      const rects = semanticRects[Number(node.getAttribute(PRINT_ITEM))];
+      node.removeAttribute(PRINT_ITEM);
+      if (!rects?.some(rect => rect.top < surface.bottom && rect.bottom > surface.top)) node.style.visibility = "hidden";
+    }
     sheetPaper.querySelectorAll(".chalklee-paper-sheet").forEach((element, item) => {
       if (item !== index) element.remove();
     });
@@ -134,19 +140,54 @@ function prepareOffSheetFormulas(paper: HTMLElement, copy: HTMLElement, sheets: 
   };
 }
 
-/** Keep the flow before the sheet, the full next sheet, and nearby siblings for spacing rules. */
+/**
+ * Keep the flow around the sheet: the full sheets before and after it, and nearby siblings for spacing rules. Copying
+ * everything before each sheet as well takes minutes and then more memory than there is in a book, so in a single
+ * column that is replaced by its height where the position that follows is known exactly.
+ */
 function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[]) {
-  const original = paper.querySelector(".chalklee-editor-content");
+  const original = paper.querySelector<HTMLElement>(".chalklee-editor-content");
   const flow = copy.querySelector(".chalklee-editor-content");
   if (!original || !flow || original.childElementCount !== flow.childNodes.length) return;
   const tops = Array.from(original.children, block => block.getBoundingClientRect().top);
-  const blocks = Array.from(flow.childNodes);
+  const starts = printFlowStarts(paper, original, tops);
+  const blocks = Array.from(flow.childNodes) as HTMLElement[];
   flow.replaceChildren();
-  let included = 0;
+  const before = paper.ownerDocument.createElement("div");
+  let included = 0, replaced = 0;
   return (sheetIndex: number) => {
     const next = sheets[sheetIndex + 1];
     // The question spacing rules can look past two pagination widgets.
     const end = next ? Math.min(blocks.length, tops.findLastIndex(top => top < next.bottom) + 4) : blocks.length;
     while (included < end) flow.append(blocks[included++]);
+    const previous = sheets[sheetIndex - 1];
+    const start = previous && starts.findLast(index => tops[index] < previous.top);
+    if (!start || start <= replaced) return;
+    for (; replaced < start; replaced += 1) blocks[replaced].replaceWith(printFlowOutline(blocks[replaced]));
+    const height = layoutUnits((tops[start] - original.getBoundingClientRect().top) / chalkLeeElementScale(paper));
+    before.style.cssText = `height:${height}px;margin:0;padding:0;border:0`;
+    if (before.parentNode !== flow) flow.prepend(before);
   };
+}
+
+/** Blocks a sheet's copy can begin with: spacers between top-level blocks. Nothing collapses into a spacer's box. */
+function printFlowStarts(paper: HTMLElement, content: HTMLElement, tops: readonly number[]): number[] {
+  const surface = content.parentElement, view = paper.ownerDocument.defaultView;
+  const style = surface && view?.getComputedStyle?.(surface);
+  if (!style || Number(paper.dataset.columnCount || 1) !== 1 || content.querySelector("[data-image-layout^='wrap-']")) return [];
+  // The first block's margin can move the whole flow down. Without the block there would be no such margin.
+  const surfaceTop = surface.getBoundingClientRect().top
+    + (parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)) * chalkLeeElementScale(paper);
+  if (!(Math.abs(content.getBoundingClientRect().top - surfaceTop) < .02)) return [];
+  return tops.flatMap((_, index) => index && content.children[index].matches("span.chalklee-page-gap") ? [index] : []);
+}
+
+/** The block without its contents or size: it still counts in heading and list numbers and for the rules on siblings. */
+function printFlowOutline(block: HTMLElement): HTMLElement {
+  const outline = block.cloneNode(false) as HTMLElement;
+  outline.removeAttribute(PRINT_ITEM);
+  for (const [name, value] of Object.entries({ position: "absolute", visibility: "hidden", width: "0", height: "0", overflow: "hidden" })) {
+    outline.style.setProperty(name, value, "important");
+  }
+  return outline;
 }

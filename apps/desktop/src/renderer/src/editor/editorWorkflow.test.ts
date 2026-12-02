@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { ChalkLeeArchive, ChalkLeeManifestAsset } from "@chalklee/format";
@@ -8,6 +8,7 @@ import {
   chalkLeeBlockInsertionDestination,
   chalkLeeSelectionControlsChanged,
   createChalkLeeFrameTaskScheduler,
+  createChalkLeeReflowScheduler,
   isChalkLeeSafeDirectQuestionPaste,
   isChalkLeePlainTextClipboard,
   mergeChalkLeeSessionResources,
@@ -270,6 +271,62 @@ describe("ChalkLee editor workflow", () => {
     expect(callbacks.size).toBe(0);
     callbacks.get(2)?.(0);
     expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  describe("reflow scheduling", () => {
+    const setup = () => {
+      vi.useFakeTimers();
+      const frames: FrameRequestCallback[] = [];
+      const state = { clock: 0, cost: 0 };
+      const task = vi.fn(() => { state.clock += state.cost; });
+      const scheduler = createChalkLeeReflowScheduler(callback => frames.push(callback), () => { frames.length = 0; }, task, () => state.clock);
+      return { scheduler, task, state, frame: () => frames.splice(0).forEach(callback => callback(0)) };
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it("reflows an edit in the next frame while reflows are quick", () => {
+      const { scheduler, task, state, frame } = setup();
+      state.cost = 10;
+      scheduler.scheduleForEdit(); frame();
+      scheduler.scheduleForEdit();
+      expect(scheduler.waiting()).toBe(false);
+      frame();
+      expect(task).toHaveBeenCalledTimes(2);
+    });
+
+    it("holds edits back until typing pauses once reflows are slow", () => {
+      const { scheduler, task, state, frame } = setup();
+      state.cost = 350;
+      scheduler.schedule(); frame();
+      for (let key = 0; key < 5; key++) { scheduler.scheduleForEdit(); vi.advanceTimersByTime(200); frame(); }
+      expect(task).toHaveBeenCalledTimes(1);
+      // Printing and exports wait while an edit is not on the pages yet.
+      expect(scheduler.pending()).toBe(true);
+      vi.advanceTimersByTime(100); frame();
+      expect(task).toHaveBeenCalledTimes(2);
+      expect(scheduler.pending()).toBe(false);
+    });
+
+    it("reflows at once for anything but an edit, settling the edits waiting", () => {
+      const { scheduler, task, state, frame } = setup();
+      state.cost = 350;
+      scheduler.schedule(); frame();
+      scheduler.scheduleForEdit();
+      scheduler.schedule(); frame();
+      expect(task).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(1000); frame();
+      expect(task).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not run after it is cancelled", () => {
+      const { scheduler, task, state, frame } = setup();
+      state.cost = 350;
+      scheduler.schedule(); frame();
+      scheduler.scheduleForEdit(); scheduler.cancel();
+      vi.advanceTimersByTime(1000); frame();
+      expect(task).toHaveBeenCalledTimes(1);
+      expect(scheduler.pending()).toBe(false);
+    });
   });
 
   it("only opts into plain-text clipboard payloads", () => {

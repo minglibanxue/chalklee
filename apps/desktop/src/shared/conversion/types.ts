@@ -1,5 +1,6 @@
-import type { ChalkLeeBlockNode, ChalkLeePageAppearance } from "@chalklee/format";
+import type { ChalkLeeBlockNode, ChalkLeeConvertedPart, ChalkLeePageAppearance } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../contracts";
+import type { PageRange } from "./parts";
 
 /** The service conversion and the assistant currently use (see aiProviders for the full list). */
 export interface AiSettings {
@@ -40,6 +41,9 @@ export interface ImportUnit {
   ocrReference?: { status: "unverified-reference"; coordinateSystem: string; [key: string]: unknown };
   /** Positioned native PDF text. A candidate still needs an independent layout check. */
   pdfText?: { candidate: boolean; reason: string; blocks: ChalkLeeBlockNode[]; lines: { ref: string; text: string; box: [number, number, number, number] }[]; omittedMargins: string[];
+    /** Runs of type with Chinese in them and their places, also on a page whose formulas leave it no lines: only for
+     * telling which words a visual reading left out. */
+    words?: { text: string; box: [number, number, number, number] }[];
     /** Visible native glyph positions are diagnostic clues, verified against the corresponding pixels. */
     scriptRegions?: { box: [number, number, number, number]; base: string; aboveLeft: string; belowLeft: string }[];
     /** Formula strips the glyph positions cannot settle, recognized from their pixels before the native text is used. */
@@ -57,11 +61,18 @@ export interface ImportUnit {
    * figure's asset and what the last check found. */
   figureDoubts?: { assetId: string; issue: string }[];
   /** Lines where the reading and the text layer still disagree, kept as read for the teacher to check: the paragraph
-   * and the text-layer line, read with fewer blanks than printed, or left out (`missing`, at the paragraph after it). */
-  textDoubts?: { ref: string; issue: string; missing?: true }[];
+   * and the text-layer line, read with fewer blanks than printed, or left out (`missing`, at the paragraph after it).
+   * On a scan, `unsettled` is a line whose correction couldn't be made. */
+  textDoubts?: { ref: string; issue: string; missing?: true; unsettled?: true; /** What to check there, in the teacher's words. */ note?: string }[];
   blocks: ChalkLeeBlockNode[];
   images: ImportImage[];
+  /** Objects the PDF draws on this page, each by itself. Some are figures and some formulas: they are only used in place
+   * of a figure found on the page, and no model is shown them. */
+  drawings?: ImportImage[];
 }
+
+/** The pages of a PDF converted this time, and the converted pages beside them that are read along (`context`). */
+export interface ImportPart extends PageRange { context: number[] }
 
 export interface PreparedImport {
   /** Existing import whose immutable source is being retried; its saved progress is reused. */
@@ -77,6 +88,9 @@ export interface PreparedImport {
   /** No automatic run follows this one, so what it reaches is delivered, the rest organized by the program. */
   deliverUnfinished?: boolean;
   page: ChalkLeePageAppearance;
+  /** How many pages a PDF has. `units` holds only those of `part` when one was chosen. */
+  pageCount?: number;
+  part?: ImportPart;
   units: ImportUnit[];
   warnings: string[];
   mathType?: { total: number; native: number };
@@ -139,6 +153,8 @@ export interface ImportRecord {
   warnings: ImportNotice[];
   questionCount: number;
   unitCount: number;
+  /** Of a PDF converted in parts: its number of pages, and the parts done so far. */
+  pages?: ConvertedPageCount;
   conversion?: { strategy: "staged-v1" | "autonomous-v1"; status?: "converted" | "draft";
     /** PDF recognition was frozen before the shared reference-based structuring stage. */
     sourceReferences?: boolean;
@@ -161,8 +177,11 @@ export interface ImportFollowUpItem {
   question?: string;
   /** The page of the original it is on, when the original has pages. */
   page?: number;
-  /** Words printed at this place, to find it in an original without fixed pages. */
+  /** Words printed at this place, to find it in an original without fixed pages, or near it when it has no number. */
   sourceText?: string;
+  /** The paragraph, or the picture, it is about. Where a number comes again, as in a book, only these tell places apart. */
+  nodeId?: string;
+  assetId?: string;
   reason: string;
 }
 
@@ -195,8 +214,28 @@ export interface ImportAnswerReport {
   matched: number;
   unmatched: number;
   conflicting: number;
+  /** Of a PDF converted in parts: answers whose questions are on pages not converted yet. */
+  waiting?: number;
+  /** Also of one: the answers not with their questions yet, and the answer key's own titles, for the next part. */
+  pending?: ImportPendingAnswer[];
+  keyTitles?: string[];
   links: { sourceNodeId: string; questionNodeId: string; number: string; regions: string[] }[];
 }
+
+/** An answer not with its question yet. It stands in the document as ordinary paragraphs, starting at `nodeId`. */
+export interface ImportPendingAnswer {
+  nodeId: string;
+  number: string;
+  parents: string[];
+  rootOnly?: boolean;
+  /** Each region follows its own label paragraph (`id`) with this many blocks. */
+  regions: { type: "questionAnswer" | "questionAnalysis"; id: string; blocks: number }[];
+}
+
+export interface ConvertedPageCount { count: number; parts: ChalkLeeConvertedPart[] }
+
+/** Only some pages of the original are here: 1 to `through` without a gap, and perhaps others. */
+export interface PartialOriginal { through: number }
 
 export interface ImportReviewAction { tool: string; args: Record<string, unknown>; ok: boolean; error?: string; report?: string }
 

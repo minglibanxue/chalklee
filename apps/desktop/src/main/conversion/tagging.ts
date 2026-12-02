@@ -30,6 +30,8 @@ export function setConversionTagStore(next: ConversionTagStore | null) { store =
 const MAX_TAGS_PER_QUESTION = 3;
 const MAX_TAG_LENGTH = 20;
 const BATCH = 40;
+/** A request is stuck, not slow, once it is this old and this many times as old as the paper's others usually were. */
+const STUCK_MS = 30_000, STUCK_TIMES = 5;
 
 /** With `ownTree`, the teacher already has tag groups: new tags go into those, and the preset only lends its names. */
 export function taggingPrompt(ownTree: boolean) {
@@ -253,24 +255,43 @@ export async function tagConvertedQuestions(root: string, document: ChalkLeeDocu
   const calls: ImportModelCall[] = [];
   const tags = new Map<string, string[]>();
   const chosen = new Map<string, string[]>();
-  for (let start = 0; start < entries.length; start += BATCH * 3) {
-    const batches = [0, 1, 2].map(offset => entries.slice(start + offset * BATCH, start + (offset + 1) * BATCH)).filter(batch => batch.length);
-    // Independent questions share one vocabulary. Read concurrently, then
-    // merge in document order; no document or tag-tree writes happen midway.
-    // A batch whose reply cannot be read is asked once more before the paper goes untagged.
-    const ask = async (batch: typeof entries) => {
-      const raw = await runImportAgent(credentials, JSON.stringify({
-        paper: document.metadata.title, ...(course ? { course: course.id } : {}), ...vocabulary, knowledgePoints: knowledgeTree(knowledge), questions: batch.map(questionDigest)
-      }), [], signal, taggingPrompt(own), call => calls.push(call), "tagging", "json");
-      return parseTaggingReply(raw, new Set(batch.map(entry => entry.questionId)), clean);
-    };
-    const replies = await Promise.allSettled(batches.map(batch => ask(batch).catch(() => { signal.throwIfAborted(); return ask(batch); })));
-    signal.throwIfAborted();
-    for (const reply of replies) {
-      if (reply.status === "rejected") throw reply.reason;
-      for (const [id, names] of reply.value.tags) tags.set(id, names);
-      for (const [tag, path] of reply.value.groups) chosen.set(tag, path);
+  // Whatever the model, the paper's other requests show how long one takes. One that stalls would hold up the finished
+  // paper for minutes; with none to compare it with, it may be a slow model.
+  const replied: number[] = [];
+  const isLate = (elapsedMs: number) => {
+    const usual = [...replied].sort((a, b) => a - b)[replied.length >> 1];
+    return usual !== undefined && elapsedMs > Math.max(STUCK_MS, STUCK_TIMES * usual);
+  };
+  // Independent questions share one vocabulary. Read concurrently, then
+  // merge in document order; no document or tag-tree writes happen midway.
+  // A batch whose reply cannot be read is asked once more before the paper goes untagged.
+  const ask = async (batch: typeof entries) => {
+    const started = Date.now();
+    const raw = await runImportAgent({ ...credentials, isLate }, JSON.stringify({
+      paper: document.metadata.title, ...(course ? { course: course.id } : {}), ...vocabulary, knowledgePoints: knowledgeTree(knowledge), questions: batch.map(questionDigest)
+    }), [], signal, taggingPrompt(own), call => calls.push(call), "tagging", "json");
+    replied.push(Date.now() - started);
+    return parseTaggingReply(raw, new Set(batch.map(entry => entry.questionId)), clean);
+  };
+  const batches: (typeof entries)[] = [];
+  for (let start = 0; start < entries.length; start += BATCH) batches.push(entries.slice(start, start + BATCH));
+  // Each batch starts as another ends. DeepSeek does not limit requests at once: three in waves took a book's tags about
+  // 30 of its 290 seconds. Other services keep three, for their limits.
+  const atOnce = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl) ? 8 : 3;
+  const replies: PromiseSettledResult<Awaited<ReturnType<typeof ask>>>[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(atOnce, batches.length) }, async () => {
+    while (next < batches.length) {
+      const at = next++;
+      replies[at] = await ask(batches[at]).catch(() => { signal.throwIfAborted(); return ask(batches[at]); })
+        .then(value => ({ status: "fulfilled" as const, value }), (reason: unknown) => ({ status: "rejected" as const, reason }));
     }
+  }));
+  signal.throwIfAborted();
+  for (const reply of replies) {
+    if (reply.status === "rejected") throw reply.reason;
+    for (const [id, names] of reply.value.tags) tags.set(id, names);
+    for (const [tag, path] of reply.value.groups) chosen.set(tag, path);
   }
   return finishTagging(document, context, tags, chosen, calls);
 }

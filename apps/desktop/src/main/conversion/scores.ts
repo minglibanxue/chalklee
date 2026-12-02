@@ -9,10 +9,12 @@ export function applyImportScores(document: ChalkLeeDocument): void {
   const set = (node: ChalkLeeBlockNode, fallback?: number) => {
     if (node.type !== "question" && node.type !== "questionGroup") return;
     const body = node.content.find(region => region.type === "questionStem" || region.type === "questionMaterial");
+    // A reading passage without a number is no question: "每题2分" is for each of its questions.
+    const passage = node.type === "questionGroup" && node.attrs.number.mode !== "fixed";
     const printed = importText(body).trimStart().match(/^[（(]\s*(\d+(?:\.\d+)?)\s*分\s*[）)]/);
-    const score = printed ? Number(printed[1]) : fallback;
+    const score = printed ? Number(printed[1]) : passage ? undefined : fallback;
     if (score !== undefined && node.attrs.score == null) node.attrs.score = score;
-    if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.forEach(child => set(child));
+    if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.forEach(child => set(child, passage ? fallback : undefined));
   };
   for (const block of document.content.content) {
     if (block.type === "heading" || block.type === "paragraph") {

@@ -22,7 +22,7 @@ export function conversionTargets(node: WorkspaceNode, tasks: readonly Conversio
     if (active.has(file.path)) targets.running++;
     else if (file.noConversion && node.kind === "directory") targets.notNeeded++;
     // An original edited after conversion is reconverted from its banner, not swept into a batch.
-    else if (file.convertedTo?.length || file.earlierConversions?.length) targets.converted++;
+    else if (file.convertedTo?.length || file.earlierConversions?.length || file.partConversion) targets.converted++;
     else targets.start.push(file);
   }
   return targets;

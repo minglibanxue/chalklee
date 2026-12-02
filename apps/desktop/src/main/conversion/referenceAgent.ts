@@ -17,6 +17,9 @@ import { importCropRect, pixelCropBox, type PixelBox } from "./crop";
 import { importVisionImage } from "./visionImage";
 import { ASSEMBLY_LAYOUT_RULES, ASSEMBLY_STRUCTURE_RULES } from "./assemblyRules";
 import { answerKeyEntries, attachGroupSolutions } from "./wordPlan";
+import { restoreAnswerNumbers, type LostAnswers } from "./bookAnswers";
+import { bookOutline, bookRemarks, plainBrokenFormulas, unshownFormulas, type BookOutline } from "./bookStructure";
+import { RECOGNITION_DOUBT } from "./referenceFallback";
 import { planReferenceFragments, repairReferenceFragments, REFERENCE_PLAN_OUTPUT, type PlannedFragment, type PlanReply, type ReferencePlan } from "./referencePlan";
 
 /**
@@ -143,12 +146,44 @@ export interface ReferenceAgentRun { draft: AutonomousDraft; failure: string; ro
 /** A first pass started before the pages were final, with the paragraphs it was given. */
 export interface EarlyReferencePlan { source: string; entries: { ref: string; text: string }[]; plan: Promise<ReferencePlan>; calls: ImportModelCall[]; cancel: () => void }
 
+/**
+ * The exercises a book's answers leave out, in the parts they answer at all. A lost number also leaves its answer in the
+ * one before, which is pointed out with it.
+ */
+function unansweredExercises(book: BookOutline, compiled: ReturnType<typeof compileAutonomousDraft>): { concerns: string[]; lost: LostAnswers[] } {
+  // The paragraphs of each exercise's answer.
+  const answered = new Map<string, string[]>();
+  const words = (node: any): string => node.type === "text" ? node.text : typeof node.attrs?.latex === "string" ? node.attrs.latex : (node.content ?? []).map(words).join("");
+  for (const block of compiled.document.content.content as any[]) {
+    let texts: string[] | undefined;
+    if (block.type === "question" || block.type === "questionGroup") walkAutonomous(block, node => {
+      if (node.type === "questionAnswer") texts = [...texts ?? [], ...(node.content ?? []).map(words)];
+    });
+    const key = texts ? compiled.fragmentOf.get(block.attrs.id) : undefined;
+    if (key) answered.set(key, texts!);
+  }
+  const keyed = new Set(book.exercises.filter(item => answered.has(item.key)).map(item => item.part));
+  const concerns: string[] = [], lost: LostAnswers[] = [];
+  book.exercises.forEach((item, index) => {
+    if (!keyed.has(item.part) || answered.has(item.key)) return;
+    concerns.push(`${RECOGNITION_DOUBT}${item.ref} 书后没有找到这题的答案，请对照原稿补上`);
+    const before = book.exercises[index - 1];
+    if (!before || before.part !== item.part) return;
+    const texts = answered.get(before.key);
+    if (texts) {
+      concerns.push(`${RECOGNITION_DOUBT}${before.ref} 答案后面可能混入了第 ${item.number} 题的答案，请核对`);
+      lost.push({ texts, previous: Number(before.number), numbers: [Number(item.number)] });
+    } else if (lost.at(-1)?.numbers.at(-1) === Number(before.number)) lost.at(-1)!.numbers.push(Number(item.number));
+  });
+  return { concerns, lost };
+}
+
 /** Long papers are read in batches by the agent and have no first pass. */
 const PAGED_SOURCE = 160000;
 
 export function startReferencePlan(input: PreparedImport, sourceName: string, credentials: ImportCredentials, signal: AbortSignal): EarlyReferencePlan | undefined {
   const working = workingReferenceInput(input, undefined), source = referenceAgentSource(working);
-  if (source.length > PAGED_SOURCE) return undefined;
+  if (source.length > PAGED_SOURCE || bookOutline(working)) return undefined;
   const calls: ImportModelCall[] = [], stop = new AbortController();
   const entries = sourceEntries(working).map(({ ref, text, role, questionNumber }) => ({ ref, text, role, questionNumber }));
   const plan = planReferenceFragments({ entries, source, sourceName, systemPrompt: REFERENCE_PLAN_PROMPT, credentials, signal: AbortSignal.any([signal, stop.signal]), observe: call => calls.push(call) });
@@ -167,12 +202,37 @@ export async function draftWithReferences(options: {
 }): Promise<ReferenceAgentRun> {
   const { input, template, actions, credentials, signal } = options;
   const working = () => workingReferenceInput(input, draft.sourceRevisions);
+  const calls: ImportModelCall[] = [];
+  let remarks = new Set<string>();
+  const readOutline = () => bookOutline(workingReferenceInput(input, options.draft.sourceRevisions), remarks);
+  let book = readOutline();
+  const unset = book ? plainBrokenFormulas(input) : [], unshown = book ? unshownFormulas(input) : [];
+  if (unset.length) book = readOutline();
+  if (book && !options.draft.fragments.length) {
+    remarks = await bookRemarks(book, credentials, signal, call => calls.push(call));
+    if (remarks.size) book = readOutline();
+  }
+  // What the pages themselves say; the outline is always read from that, not from what an outline before it made of them.
+  const asRead = input.units.map(unit => ({ unit, roles: unit.sourceRoles && { ...unit.sourceRoles }, numbers: unit.sourceQuestionNumbers && { ...unit.sourceQuestionNumbers } }));
+  // A continued run and every later check read the numbers the book prints as well.
+  const keepPrinted = (outline: BookOutline) => {
+    for (const unit of input.units) for (const block of unit.blocks) {
+      const ref = block.attrs.id, numbers = unit.sourceQuestionNumbers ??= {};
+      const role = outline.roles.get(ref);
+      if (role) (unit.sourceRoles ??= {})[ref] = role;
+      if (!outline.numbers.has(ref)) continue;
+      const number = outline.numbers.get(ref);
+      if (number) numbers[ref] = number; else delete numbers[ref];
+    }
+  };
+  if (book) keepPrinted(book);
   let entries = sourceEntries(workingReferenceInput(input, options.draft.sourceRevisions));
   const source = referenceAgentSource(workingReferenceInput(input, options.draft.sourceRevisions));
+  const outline = options.draft.fragments.length ? undefined : book;
   const paged = source.length > PAGED_SOURCE;
-  const readRefs = new Set(paged ? collectRefs(options.draft.fragments) : entries.map(entry => entry.ref));
-  const position = new Map(entries.map((entry, index) => [entry.ref, index]));
-  const unitOf = new Map(entries.map(entry => [entry.ref, entry.unitId]));
+  const readRefs = new Set(paged && !outline ? collectRefs(options.draft.fragments) : entries.map(entry => entry.ref));
+  let position = new Map(entries.map((entry, index) => [entry.ref, index]));
+  let unitOf = new Map(entries.map(entry => [entry.ref, entry.unitId]));
   const allUnits = new Set(input.units.map(unit => unit.id));
   let draft: AutonomousDraft = { ...options.draft, seenUnits: [...allUnits] };
   let finished = false, rounds = 0, toolCalls = 0, concerns: string[] = [], kept: { issue: string; reason: string }[] = [];
@@ -181,7 +241,6 @@ export async function draftWithReferences(options: {
   const keepReasons = new Map<string, string>();
   const readRequests = new Set<string>();
   const writtenStates = new Set([draftContentKey(draft)]);
-  const calls: ImportModelCall[] = [];
   const viewedImages = new Map<string, { hash: string; full: boolean; turn: number }>();
 
   // Order and sources follow the refs themselves, so the paper keeps its printed order.
@@ -300,12 +359,21 @@ export async function draftWithReferences(options: {
     let accepted = candidates;
     try { compileAutonomousDraft(input, template, { ...draft, fragments: [...draft.fragments, ...accepted.map(item => item.value)] }); }
     catch {
-      // Find the fragments the compiler cannot take, keeping every other one.
+      // Find the fragments the compiler cannot take, keeping every other one. Halving finds one among a book's hundreds
+      // in a few compiles, where trying them one by one compiles the whole book for each.
       accepted = [];
-      for (const candidate of candidates) {
-        try { compileAutonomousDraft(input, template, { ...draft, fragments: [...draft.fragments, ...accepted.map(item => item.value), candidate.value] }); accepted.push(candidate); }
-        catch (error) { refused.push({ fragment: candidate.fragment, error: message(error) }); }
-      }
+      const take = (group: typeof candidates) => {
+        if (!group.length) return;
+        try {
+          compileAutonomousDraft(input, template, { ...draft, fragments: [...draft.fragments, ...accepted.map(item => item.value), ...group.map(item => item.value)] });
+          accepted.push(...group);
+        } catch (error) {
+          if (group.length === 1) { refused.push({ fragment: group[0].fragment, error: message(error) }); return; }
+          const middle = Math.ceil(group.length / 2);
+          take(group.slice(0, middle)); take(group.slice(middle));
+        }
+      };
+      take(candidates);
     }
     // A fragment named by a failed structure check goes back with that reason, as a refused write would.
     const trial = { ...draft, fragments: [...draft.fragments, ...accepted.map(item => item.value)] };
@@ -353,6 +421,54 @@ export async function draftWithReferences(options: {
     if (!draft.fragments.length) return;
     writtenStates.add(draftContentKey(draft));
     await options.persist(draft);
+  };
+  /**
+   * A book's own chapters and numbers say how it is organized, so the program does it without a model. A fragment the
+   * checks refuse stays as its paragraphs, and what is in doubt is pointed out to the teacher instead of being worked
+   * over by the agent. Only content lost or a document that would not open leaves the paper to the agent after all.
+   */
+  const applyOutline = async (book: BookOutline, retried = false): Promise<boolean> => {
+    accept(book.fragments);
+    const unaccepted = refused.splice(0).map(({ fragment, error }) => ({ refs: collectRefs(autonomousFragmentBlocks(fragment)), error }));
+    const left = missingRefs();
+    for (let start = 0, at = 1; at <= left.length; at++) {
+      if (at < left.length && position.get(left[at].ref) === position.get(left[at - 1].ref)! + 1) continue;
+      accept([{ key: `book_left_${start + 1}`, blocks: left.slice(start, at).map(entry => ({ ref: entry.ref })) }]);
+      start = at;
+    }
+    refused.splice(0);
+    draft = settleReferenceDraft(input, template, draft);
+    const state = status();
+    const damaged = [...damagedContentIssues(state.issues), ...(state.missing.length ? [`还有 ${state.missing.length} 段原稿没有写入`] : [])];
+    actions.push({ tool: "book", args: { questions: book.questions, gaps: book.gaps.map(gap => `${gap.part} ${gap.missing.join("、")}`) }, ok: !damaged.length,
+      ...(damaged.length || unaccepted.length ? { error: [...unaccepted.map(item => `${item.refs[0]}：${item.error}`), ...damaged].join("；").slice(0, 2000) } : {}) });
+    if (damaged.length) { draft = { ...draft, fragments: [] }; return false; }
+    const unanswered = unansweredExercises(book, state.compiled);
+    // The numbers of answers nobody read are looked for once on their pages, and the book is laid out again with them.
+    if (unanswered.lost.length && !retried) {
+      for (const { unit, roles, numbers } of asRead) { unit.sourceRoles = roles && { ...roles }; unit.sourceQuestionNumbers = numbers && { ...numbers }; }
+      const restored = await restoreAnswerNumbers(input, unanswered.lost, credentials, signal, call => calls.push(call)), again = restored ? readOutline() : undefined;
+      keepPrinted(again ?? book);
+      if (again) {
+        entries = sourceEntries(working());
+        position = new Map(entries.map((entry, index) => [entry.ref, index]));
+        unitOf = new Map(entries.map(entry => [entry.ref, entry.unitId]));
+        for (const entry of entries) readRefs.add(entry.ref);
+        // An outline is only laid out where nothing was before it.
+        draft = { ...draft, fragments: [] };
+        return applyOutline(again, true);
+      }
+    }
+    concerns = [...structureConcerns(state.issues, state.compiled.notices),
+      ...state.compiled.notices.map(notice => notice.message).filter(text => text.includes("已保留在原答案位置待核对")),
+      ...unaccepted.map(item => `${RECOGNITION_DOUBT}${item.refs[0]} 没有整理成题目，请对照原稿整理`),
+      ...unset.map(ref => `${RECOGNITION_DOUBT}${ref} 有一处公式没有识别好，已改成文字，请对照原稿检查`),
+      ...unshown.map(ref => `${RECOGNITION_DOUBT}${ref} 有一处公式可能显示不出来，请对照原稿检查`),
+      ...unanswered.concerns,
+      ...book.gaps.map(gap => `${RECOGNITION_DOUBT}${gap.ref} 前面的第 ${gap.missing.join("、")} 题没有识别出来，请对照原稿补上`)];
+    writtenStates.add(draftContentKey(draft));
+    await options.persist(draft);
+    return true;
   };
   /** The agent's first message after a first pass: the paper, what was saved and only what is left to do. */
   const planIntroduction = (problem: string | undefined) => {
@@ -545,7 +661,12 @@ export async function draftWithReferences(options: {
   try {
     syncCoverage();
     let introductionAfterPlan: string | undefined;
-    if (!paged && !draft.fragments.length) {
+    if (outline) {
+      options.progress("正在整理题目与原有答案", 0);
+      finished = await applyOutline(outline);
+      if (!finished) { readRefs.clear(); if (!paged) entries.forEach(entry => readRefs.add(entry.ref)); }
+    }
+    if (!finished && !paged && !draft.fragments.length) {
       options.progress("正在识别题目", 0);
       await applyPlan(scoped);
       scoped.throwIfAborted();

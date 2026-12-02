@@ -224,8 +224,8 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const originalEntries = wordSourceEntries(originalBlocks);
   const sourceRoles = Object.fromEntries(originalEntries.map(entry => [entry.ref, entry.role]));
   const sourceNumbers = Object.fromEntries(originalEntries.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
-  const sourceBlocks = expandWordAnswerSources(originalBlocks, (ref, number) => {
-    sourceRoles[ref] = number ? "answer" : "heading";
+  const sourceBlocks = expandWordAnswerSources(originalBlocks, (ref, number, kind) => {
+    sourceRoles[ref] = number ? "answer" : kind === "unsure" ? "body" : "heading";
     if (number) sourceNumbers[ref] = number; else delete sourceNumbers[ref];
   });
   const entries = wordSourceEntries(sourceBlocks, sourceRoles, sourceNumbers);

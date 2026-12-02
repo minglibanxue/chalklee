@@ -36,6 +36,31 @@ it("finds long underlines under printed words but not blank lines, table rules o
   expect(printedUnderlineBoxes(pixels, width, height).some(box => box[1] < 200 / height * 1000 && box[2] > 600)).toBe(false);
 });
 
+it("shows the whole of a line that slopes, though only a part of it is found", () => {
+  const width = 1200, height = 1700, pixels = new Uint8Array(width * height * 4).fill(255);
+  const dot = (x: number, y: number, shade = 0) => { const at = (y * width + x) * 4; pixels[at] = pixels[at + 1] = pixels[at + 2] = shade; };
+  const line = (left: number, right: number, top: number) => {
+    for (let x = left; x < right; x++) {
+      const y = top + Math.floor((x - left) / 140);
+      // Dark for long enough in one part only; paler, with gaps, in the rest. Words stand over it.
+      const found = x >= left + 140 && x < left + 280;
+      dot(x, y, found ? 100 : 170);
+      if (!found && x % 37 === 0) dot(x, y, 255);
+      if (x % 14 < 10) for (let up = 4; up < 18; up++) dot(x, y - up);
+    }
+  };
+  line(300, 1000, 400);
+  line(200, 500, 800);
+  const boxes = printedTextUnderlineBoxes(pixels, width, height);
+  expect(boxes).toHaveLength(2);
+  for (const [box, left, right] of [[boxes[0], 300, 1000], [boxes[1], 200, 500]] as const) {
+    expect(box[0]).toBeLessThanOrEqual(left / width * 1000 + 1);
+    expect(box[0] + box[2]).toBeGreaterThanOrEqual((right - 3) / width * 1000);
+  }
+  // Not on to other lines and words: past its end, there is only the usual room.
+  expect(boxes[0][0] + boxes[0][2]).toBeLessThan(1000 / width * 1000 + 30);
+});
+
 it("finds a short underline under one word only when asked, and not the bottom bar of a letter", () => {
   const width = 600, height = 1000, pixels = new Uint8Array(width * height * 4).fill(255);
   const ink = (left: number, right: number, top: number, bottom: number) => {

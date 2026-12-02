@@ -78,6 +78,12 @@
 .source-conversion-prompt strong svg { flex: none; color: var(--cm-ui-warning); }
 .source-conversion-prompt p { margin: 6px 0 0 22px; color: var(--cm-ui-muted); text-wrap: pretty; }
 .source-conversion-prompt .source-conversion-prompt-error { color: var(--cm-ui-danger); }
+.conversion-part-prompt { width: 264px; }
+.conversion-part-choice { display: flex; align-items: center; gap: 6px; height: 28px; margin-top: 8px; color: var(--cm-ui-text); }
+.conversion-part-choice + .conversion-part-choice { margin-top: 4px; }
+.conversion-part-choice input[type="radio"] { flex: none; width: 14px; height: 14px; margin: 0 2px 0 0; accent-color: var(--cm-theme-accent-strong); }
+.conversion-part-choice input[type="text"] { width: 48px; height: 26px; box-sizing: border-box; padding: 0 4px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-text); font: inherit; font-variant-numeric: tabular-nums; text-align: center; }
+.conversion-part-choice input:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 1px; }
 .source-conversion-prompt footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .source-conversion-prompt footer button { height: 28px; padding: 0 12px; border: 1px solid var(--cm-ui-divider); border-radius: 6px; font: inherit; font-weight: 500; background: var(--cm-ui-surface); color: var(--cm-ui-text); cursor: pointer; white-space: nowrap; }
 .source-conversion-prompt footer button.primary { border-color: transparent; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); }

@@ -17,6 +17,112 @@ it("keeps a numbered child introduction and its figure with the child's circled 
   expect(normalizeWordImportPlan(plan, source)).toEqual(plan);
 });
 
+it("takes a circled number off a line only as the number of the question it is in", () => {
+  const texts: [string, string][] = [["m", "26. 阅读材料。"], ["p1", "(1)【小试牛刀】"], ["c1", "①表格中的值为____。"], ["c2", "②画出图象。"], ["p2", "(2)①求 k 的值；"], ["c4", "②直接写出结果。"]];
+  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+  const question = (number: string, ...stem: [string, string][]) => ({ type: "question", number, kind: "free-response", stem: stem.map(([ref, stripPrefix]) => ({ ref, stripPrefix })) });
+  const taken = (questions: object[]) => normalizeWordImportPlan([{ type: "questionGroup", number: "26", kind: "composite", material: [{ ref: "m", stripPrefix: "26." }], questions }], source)[0]
+    .questions.map((item: any) => [item.number, ...item.stem.map((ref: any) => ref.stripPrefix)]);
+  // As steps of a part, also where the first has the same figure as the part, or is on the line of the part's number.
+  expect(taken([question("(1)", ["p1", "(1)"], ["c1", "①"], ["c2", "②"]), question("(2)", ["p2", "(2)①"], ["c4", "②"])]))
+    .toEqual([["(1)", "(1)", undefined, undefined], ["(2)", "(2)", undefined]]);
+  // As the parts' own numbers, also where that is not said: they would be there twice.
+  expect(taken([question("①", ["c1", "①"]), question("②", ["c2", "②"])])).toEqual([["①", "①"], ["②", "②"]]);
+  expect(taken([question("①", ["c1", ""]), question("②", ["c2", ""])])).toEqual([["①", "①"], ["②", "②"]]);
+  expect(taken([question("①", ["c2", ""], ["c1", ""])])).toEqual([["①", undefined, undefined]]);
+  // As the number of a question, and as a statement in one; never in an answer.
+  const plain = (number: string, texts: [string, string, string?][], answer?: [string, string]) => {
+    const all = [...texts, ...(answer ? [answer] : [])];
+    const unit: any = { ...source, sourceRoles: Object.fromEntries(all.map(([id], index) => [id, index < texts.length ? "body" : "answer"])),
+      blocks: all.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+    const result = normalizeWordImportPlan([{ type: "question", number, kind: "free-response", stem: texts.map(([ref, , stripPrefix]) => ({ ref, ...(stripPrefix ? { stripPrefix } : {}) })),
+      ...(answer ? { answer: [{ ref: answer[0], stripPrefix: "①" }] } : {}) }], unit)[0];
+    return [...result.stem, ...result.answer ?? []].map((ref: any) => ref.stripPrefix);
+  };
+  expect(plain("1", [["a", "①求图中的角。", "①"]])).toEqual(["①"]);
+  expect(plain("1", [["a", "1. 下列说法：", "1."], ["b", "①两点之间线段最短；", "①"]], ["c", "①对，②错"])).toEqual(["1.", undefined, undefined]);
+});
+
+it("puts what is asked in a part back into it, where it is written beside it or with lettered steps", () => {
+  const texts: [string, string][] = [["m", "16. 研究海水中的铁。"], ["p1", "(1) 保护文物。"], ["a1", "①写出生成物。"], ["a2", "②说明原因。"], ["p2", "(2) 研究凝结物。"], ["b1", "①写出方程式。"], ["i1", "(i)补充现象。"],
+    ["n", "区域A带正电。"], ["p3", "(3) 排列实验步骤："], ["c1", "①请排序："], ["s1", "a. 提取"], ["s2", "b. 扩增"], ["x1", "②正确的是"], ["xa", "A. 甲"], ["xb", "B. 乙"]];
+  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+  const question = (number: string, ref: string, extra: object = {}) => ({ type: "question", number, kind: "fill-blank", stem: [{ ref, ...(number ? { stripPrefix: number } : {}) }], ...extra });
+  const steps = { kind: "choice", options: [{ label: "a", content: [{ ref: "s1", stripPrefix: "a." }] }, { label: "b", content: [{ ref: "s2", stripPrefix: "b." }] }] };
+  const parts = (questions: object[]) => normalizeWordImportPlan([{ type: "questionGroup", number: "16", kind: "composite", material: [{ ref: "m", stripPrefix: "16." }], questions }], source)[0]
+    .questions.map((item: any) => [item.number, item.kind, item.stem.map((ref: any) => ref.stripPrefix ? `${ref.ref}-${ref.stripPrefix}` : ref.ref), item.options?.length ?? 0]);
+  const whole = [["(1)", "fill-blank", ["p1-(1)", "a1", "a2"], 0], ["(2)", "fill-blank", ["p2-(2)", "b1", "i1", "n"], 0], ["(3)", "solution", ["p3-(3)", "c1", "s1", "s2"], 0]];
+  expect(parts([question("(1)", "p1"), question("①", "a1"), question("②", "a2"), question("(2)", "p2"), question("①", "b1"), question("(i)", "i1"), question("", "n"), question("(3)", "p3"), question("①", "c1", steps)])).toEqual(whole);
+  // Written in the parts, as it should be, it comes to the same.
+  expect(parts([question("(1)", "p1", { questions: [question("①", "a1"), question("②", "a2")] }), question("(2)", "p2", { questions: [question("①", "b1"), question("(i)", "i1"), question("", "n")] }),
+    question("(3)", "p3", { questions: [question("①", "c1", steps)] })])).toEqual(whole);
+  // With choices of its own, it stays where it is, as do questions that are not in parts and one without a number at the end.
+  const choice = question("②", "x1", { kind: "choice", options: [{ label: "A", content: [{ ref: "xa", stripPrefix: "A." }] }, { label: "B", content: [{ ref: "xb", stripPrefix: "B." }] }] });
+  expect(parts([question("(1)", "p1"), choice]).map(([number, , , options]: any) => [number, options])).toEqual([["(1)", 0], ["②", 2]]);
+  expect(parts([question("①", "a1"), question("②", "a2")]).map(([number]: any) => number)).toEqual(["①", "②"]);
+  expect(parts([question("(1)", "p1"), question("(2)", "p2"), question("", "n")])).toHaveLength(3);
+});
+
+it("makes a question of a numbered one whose only part has no number, with its material before what is asked", () => {
+  const ref = (id: string) => ({ ref: id }), only = { type: "question", number: "", kind: "free-response", stem: [ref("c")] };
+  const plan = (group: object) => normalizeWordImportPlan([{ type: "questionGroup", number: "17", kind: "composite", material: [ref("a"), ref("b")], ...group }])[0];
+  const refs = (list: { ref: string }[] = []) => list.map(item => item.ref);
+  const found = plan({ score: 12, questions: [{ ...only, answer: [ref("d")] }], answer: [ref("e")] });
+  expect(found).toMatchObject({ type: "question", number: "17", score: 12 });
+  expect([refs(found.stem), refs(found.answer), found.material, found.questions]).toEqual([["a", "b", "c"], ["e", "d"], undefined, undefined]);
+  const choice = plan({ questions: [{ ...only, kind: "single-choice", options: [{ label: "A", content: [ref("d")] }] }] });
+  expect([choice.type, choice.options.length, refs(choice.stem)]).toEqual(["question", 1, ["a", "b", "c"]]);
+  // A part with its own number, several, a passage's one question, and choices for all of them stay a group.
+  for (const group of [{ questions: [{ ...only, number: "(1)" }] }, { questions: [only, only] }, { kind: "reading", questions: [only] }, { number: "", questions: [only] }, { options: [{ label: "A", content: [ref("d")] }], questions: [only] }])
+    expect(plan(group).type).toBe("questionGroup");
+});
+
+it("puts parts whose numbers name their part as well back into it, with its beginning from the question's material", () => {
+  const texts: [string, string][] = [["m", "14. 制备某物。"], ["p1", "(1) 制备过程如图。"], ["fig", ""], ["a1", "①说明原因。"], ["a2", "②通过计算判断。"], ["p2", "(2) 研究凝结物。"], ["b1", "①写出方程式。"], ["b2", "②有氧时形成另一种。"], ["i1", "(i)补充现象。"], ["i2", "(ii)写出离子。"], ["p3", "(3) 设计实验。"]];
+  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: text ? [{ type: "text", text }] : [] })) };
+  const question = (number: string, ...refs: string[]) => ({ type: "question", number, kind: "fill-blank", stem: refs.map(ref => ({ ref })) });
+  const group = (material: string[], ...questions: object[]) => {
+    const [result] = normalizeWordImportPlan([{ type: "questionGroup", number: "14", kind: "composite", material: material.map(ref => ({ ref })), questions }], source);
+    return [result.material.map((ref: any) => ref.ref), ...result.questions.map((item: any) => [item.number, ...item.stem.map((ref: any) => ref.ref)])];
+  };
+  const rest = [["(2)", "p2", "b1", "b2", "i1", "i2"], ["(3)", "p3"]];
+  const second = [question("(2)", "p2"), question("(2)①", "b1"), question("(2)②", "b2"), question("(2)②(i)", "i1"), question("(2)②(ii)", "i2"), question("(3)", "p3")];
+  expect(group(["m"], question("(1)", "p1", "fig"), question("(1)①", "a1"), question("(1)②", "a2"), ...second)).toEqual([["m"], ["(1)", "p1", "fig", "a1", "a2"], ...rest]);
+  // The first part's beginning, with its picture, was taken for the whole question's.
+  expect(group(["m", "p1", "fig"], question("(1)①", "a1"), question("(1)②", "a2"), ...second)).toEqual([["m"], ["(1)", "p1", "fig", "a1", "a2"], ...rest]);
+  // Nowhere to be found, or of a part further on: as it was.
+  expect(group(["m"], question("(1)①", "a1"), question("(1)②", "a2")).slice(1).map(([number]: any) => number)).toEqual(["(1)①", "(1)②"]);
+  expect(group(["m", "p3"], question("(1)", "p1"), question("(3)①", "a1")).slice(1).map(([number]: any) => number)).toEqual(["(1)", "(3)①"]);
+});
+
+it("takes a question's number off with the comma misprinted after it, and no number that begins an answer", () => {
+  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, sourceRoles: { a: "body", b: "body", c: "answer" }, sourceQuestionNumbers: { a: "15", b: "15", c: "15" },
+    blocks: [["a", "15，下列不正确的一项是"], ["b", "15，也是原文"], ["c", "15，因为原文如此"]].map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+  for (const prefix of [{}, { stripPrefix: "15，" }]) {
+    const question = normalizeWordImportPlan([{ type: "question", number: "15", kind: "free-response", stem: [{ ref: "a", ...prefix }, { ref: "b", ...prefix }], answer: [{ ref: "c", ...prefix }] }], source)[0];
+    expect(question.number).toBe("15");
+    expect([...question.stem, ...question.answer].map((ref: any) => ref.stripPrefix)).toEqual(["15，", undefined, undefined]);
+  }
+});
+
+it("keeps a group's own line in it, though a mark is misprinted before its number, and never all of its material elsewhere", () => {
+  const texts: [string, string][] = [["main", "(1) 22. 网格画图，在图中用直尺画图。"], ["hint", "保留作图痕迹。"], ["a", "（1）画中线 BF；"], ["b", "（2）找到一点 M；"]];
+  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+  const plan = (material: object[]) => normalizeWordImportPlan([{ type: "questionGroup", number: "22", kind: "composite", material, questions: [
+    { type: "question", number: "(1)", stem: [{ ref: "a", stripPrefix: "（1）" }] }, { type: "question", number: "(2)", stem: [{ ref: "b", stripPrefix: "（2）" }] }] }], source)[0];
+  const group = plan([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]);
+  expect(group.material).toEqual([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]);
+  expect(group.questions.map((question: any) => question.stem)).toEqual([[{ ref: "a", stripPrefix: "（1）" }], [{ ref: "b", stripPrefix: "（2）" }]]);
+  // Only its own number is taken off with the mark, and never the first part of a decimal.
+  source.blocks[0].content[0].text = "(1) 23. 网格画图。";
+  expect(plan([{ ref: "main", stripPrefix: "(1) 23." }, { ref: "hint" }]).material[0]).toEqual({ ref: "main" });
+  source.blocks[0].content[0].text = "(1) 22.5 米长的绳子。";
+  expect(plan([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]).material[0]).toEqual({ ref: "main" });
+  // Another number than its own after the mark says nothing, but nothing would be left of the material.
+  source.blocks[0].content[0].text = "(1) 如图，在图中用直尺画图。";
+  expect(plan([{ ref: "main" }, { ref: "hint" }]).material.map((ref: any) => ref.ref)).toEqual(["main", "hint"]);
+});
+
 it("keeps a title printed inside a question as a line of that question", () => {
   const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: [
     { type: "paragraph", attrs: { id: "stem" }, content: [{ type: "text", text: "19. 阅读材料。" }] },
@@ -91,6 +197,19 @@ it("splits a choice question run together with the next one and options glued to
   // Letters inside a sentence are not options unless they run A to D in order.
   const prose = paragraph("5.如图，点A.B在直线上，求AB的长度。");
   expect(splitWordSourceBlocks([prose])).toEqual([prose]);
+  // Names listed one after another are not either, however many there are; a choice has something before the next.
+  for (const text of ["例 5 进入决赛的是 A、B、C、D、E 5 人，另有甲、乙等 5 人作了预测：", "A、B、C、D 四人围桌而坐。", "赛后，A 、B、 C、D、E、F、G、H八人包揽前八名。"])
+    expect(splitWordSourceBlocks([paragraph(text)])).toEqual([paragraph(text)]);
+  expect(splitWordSourceBlocks([paragraph("6.颜色是（） A、红 B、黄 C、蓝 D、绿")]).map(wordSourceText)).toEqual(["6.颜色是（）", "A、红", "B、黄", "C、蓝", "D、绿"]);
+  expect(splitWordSourceBlocks([paragraph("8.正确的是（） A、电场强度为 1 B、方向向右 C、 A、B 两点间的电势差为 2 D、小球向右运动")]).map(wordSourceText))
+    .toEqual(["8.正确的是（）", "A、电场强度为 1", "B、方向向右", "C、 A、B 两点间的电势差为 2", "D、小球向右运动"]);
+  // Groups listed in one pair of brackets are no choices; the brackets for an answer have nothing in them.
+  const groups = "【整理数据】进行整理（用x表示成绩，分成五组： A．75≤x<80， B．80≤x<85， C．85≤x<90）．";
+  expect(splitWordSourceBlocks([paragraph(groups)]).map(wordSourceText)).toEqual([groups]);
+  for (const stem of ["10.正确的是（", "10.正确的是（ ）", "10.（多选）正确的是（ ）", "10.下列数（不含零）中最大的是（ ）"])
+    expect(splitWordSourceBlocks([paragraph(`${stem} A．甲 B．乙（见图） C．丙 D．丁`)]).map(text => wordSourceText(text).trim())).toEqual([stem, "A．甲", "B．乙（见图）", "C．丙", "D．丁"]);
+  expect(splitWordSourceBlocks([paragraph("11.正确的是（ A) 甲 B) 乙 C) 丙 D) 丁）")])).toHaveLength(5);
+  expect(splitWordSourceBlocks([paragraph("7.颜色是（）A、红色B、黄色C、蓝色D、绿色")]).map(wordSourceText)).toEqual(["7.颜色是（）", "A、红色", "B、黄色", "C、蓝色", "D、绿色"]);
   // A number before a year is still the question's number, not a decimal.
   expect(wordSourceEntries([paragraph("10.从粮食安全角度考虑（）"), { ...paragraph("11.2010—2020年江苏省（）"), attrs: { id: "eleven" } }]).map(entry => entry.questionNumber)).toEqual(["10", "11"]);
 });
@@ -292,6 +411,9 @@ describe("lossless Word source plans", () => {
     expect(() => assertWordImportPlan(plan, source)).not.toThrow();
   });
   it("strips a space-separated printed number even when the requested prefix omits its trailing space", () => {
+    expect(wordPrefixLength("15，下列不正确的一项是", "15，")).toBe(3);
+    expect(wordPrefixLength("15, 下列不正确的一项是", "15，")).toBe(3);
+    for (const text of ["15,000 人参加", "15，20，25 的和", "15， 20 的和"]) expect(() => wordPrefixLength(text, "15,")).toThrow("数的一部分");
     expect(wordPrefixLength("41 Where was the idea from?", "41")).toBe(2);
     expect(() => wordPrefixLength("41.5 is a value", "41")).toThrow();
     expect(() => wordPrefixLength("41中文正文", "41")).toThrow();
@@ -397,6 +519,23 @@ describe("lossless Word source plans", () => {
     expect(() => assertWordImportPlan(plan, source)).not.toThrow();
     plan[0].questions[0].stem[0] = { ref: "s2" };
     expect(() => assertWordImportPlan(plan, source)).toThrow("属于第 15 题");
+  });
+  it("keeps the numbers printed under a question's pictures with them, and makes parts of the ones printed over them", () => {
+    const image = (id: string): ChalkLeeBlockNode => ({ type: "image", attrs: { id, assetId: `asset_${id}`, widthPt: 90, heightPt: 80 } });
+    const blocks: Record<string, ChalkLeeBlockNode> = Object.fromEntries([paragraph("q", "1. 下面哪些图形能一笔画成？"), paragraph("n1", "(1)"), paragraph("n2", "(2)"), paragraph("n3", "（3）"),
+      paragraph("t2", "(2) 图中的长方形"), paragraph("name", "图22-1"), image("a"), image("b"), image("c")].map(block => [block.attrs.id, block]));
+    const plan = (...refs: string[]) => normalizeWordImportPlan([{ type: "question", kind: "free-response", number: "1", stem: refs.map(ref => ({ ref })) }], unit(refs.map(ref => blocks[ref])))[0];
+    const stems = (node: any) => node.questions.map((question: any) => question.stem.map((ref: any) => ref.ref));
+    for (const refs of [["q", "a", "n1", "b", "n2", "c", "n3"], ["q", "a", "n1", "b", "n2", "name"], ["q", "a", "b", "n1", "c", "n2"]]) {
+      const question = plan(...refs);
+      expect(question.type).toBe("question");
+      expect(question.stem.map((ref: any) => ref.ref)).toEqual(refs);
+    }
+    expect(stems(plan("q", "n1", "a", "n2", "b"))).toEqual([["n1", "a"], ["n2", "b"]]);
+    // A picture for the whole question, and one for each part after its number.
+    expect(plan("q", "a", "n1", "b", "n2", "c").material.map((ref: any) => ref.ref)).toEqual(["q", "a"]);
+    // A part with words of its own.
+    expect(plan("q", "a", "n1", "b", "t2").questions).toHaveLength(2);
   });
   it("keeps experiment blanks and a printed choice list in independently editable subquestions", () => {
     const source = unit([paragraph("body", "19. 完成实验"), paragraph("s1", "(1) 读数为____。"),
@@ -699,6 +838,20 @@ describe("lossless Word source plans", () => {
       { type: "question", number: "(2)", stem: [{ ref: "p2", stripPrefix: "（2）" }], answer: [{ ref: "k2" }] },
       { type: "question", number: "(3)", stem: [{ ref: "p3", stripPrefix: "（3）" }], answer: [{ ref: "k3" }, { ref: "k4" }] }] }], source, undefined, doubts);
     expect(doubts).toEqual([]);
+  });
+  it("keeps the circled numbers of parts on a page that does not say whose its lines are", () => {
+    const texts: [string, string][] = [["m", "26. 阅读材料，完成问题。"], ["p1", "(1)【小试牛刀】"], ["c1", "①表格中，p 值为____。"], ["c2", "②画出图象。"], ["p2", "(2)【拓展提升】"], ["c3", "⑴求 k 的值。"], ["c4", "⑵直接写出结果。"]];
+    // Only the line with the number itself is known to be question 26's, as where a question goes over a whole page.
+    const source = { ...unit(texts.map(([id, text]) => paragraph(id, text))), sourceRoles: Object.fromEntries(texts.map(([id]) => [id, "body" as const])), sourceQuestionNumbers: { m: "26" } };
+    const part = (number: string, ref: string, questions: object[] = []) => ({ type: "question", number, kind: "free-response", stem: [{ ref, stripPrefix: number }], ...(questions.length ? { questions } : {}) });
+    const group = (questions: object[]) => normalizeWordImportPlan([{ type: "questionGroup", number: "26", kind: "composite", material: [{ ref: "m", stripPrefix: "26." }], questions }], source)[0];
+    // Put back into the part above, they are in its words again.
+    expect(group([part("(1)", "p1", [part("①", "c1"), part("②", "c2")]), part("(2)", "p2", [part("⑴", "c3"), part("⑵", "c4")])]).questions
+      .map((item: any) => item.stem.map((ref: any) => [ref.ref, ref.stripPrefix]))).toEqual([[["p1", "(1)"], ["c1", undefined], ["c2", undefined]], [["p2", "(2)"], ["c3", undefined], ["c4", undefined]]]);
+    // As parts themselves, they have them for their numbers.
+    expect(group([part("①", "c1"), part("②", "c2")]).questions.map((item: any) => item.number)).toEqual(["①", "②"]);
+    // A statement's "①" is not the number of the question it is in.
+    expect(group([part("5", "c1"), part("6", "c2")]).questions.map((item: any) => item.number)).toEqual(["", ""]);
   });
   it("lets a circled part inside a printed subquestion be its own question", () => {
     const source = { ...unit([paragraph("q", "11．某实验小组探究加速度。"), paragraph("p2", "（2）利用图乙装置进行实验。"), paragraph("c1", "①t=4 s 时，物体处于____状态；"), paragraph("c2", "②其图像为图线____。"),

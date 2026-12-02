@@ -26,36 +26,60 @@ export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: n
  */
 export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, pageHeightPx: number, scale: number) {
   const safeScale = Math.max(.01, scale);
-  const paperTop = paper.getBoundingClientRect().top;
   // Matching questions can display their children in a different order from
   // the document. Correct earlier pages first so later measurements include it.
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"))
     .sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page));
-  for (const gap of gaps) {
-    // Read after correcting the previous spacer: collapsed table borders can
-    // contribute height that isn't part of the row's declared CSS height.
+  const measure = (gap: HTMLElement, paperTop: number) => {
     const rect = gap.getBoundingClientRect();
-    const top = (rect.top - paperTop) / safeScale;
-    const marginBottom = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mb"));
-    const marginTop = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mt"));
-    const band = parseFloat(gap.style.getPropertyValue("--chalklee-gap-band"));
-    const page = Number(gap.dataset.page);
-    const edge = (page - 1) * (pageHeightPx + band) - band;
-    const fill = edge - top - marginBottom;
     // A block's authored top margin is already included in the measured flow.
     // If it still lands after the spacer, count it as part of the gap rather
     // than consuming space again on the next sheet.
     const next = gap.nextSibling;
     const nextRect = next?.nodeType === 1 ? (next as Element).getBoundingClientRect() : undefined;
-    const after = nextRect?.height ? Math.max(0, (nextRect.top - rect.bottom) / safeScale) : 0;
-    const total = Math.max(band, fill + marginBottom + band + marginTop - after);
+    return {
+      top: (rect.top - paperTop) / safeScale,
+      height: parseFloat(gap.style.height) || rect.height / safeScale,
+      after: nextRect?.height ? Math.max(0, (nextRect.top - rect.bottom) / safeScale) : 0
+    };
+  };
+  /** Sets the spacer's height and returns how far that moves what follows it, or null when it was already in place. */
+  const place = (gap: HTMLElement, { top, height, after }: ReturnType<typeof measure>) => {
+    const marginBottom = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mb"));
+    const marginTop = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mt"));
+    const band = parseFloat(gap.style.getPropertyValue("--chalklee-gap-band"));
+    const edge = (Number(gap.dataset.page) - 1) * (pageHeightPx + band) - band;
+    const fill = layoutUnits(edge - top - marginBottom);
+    const total = layoutUnits(Math.max(band, fill + marginBottom + band + marginTop - after));
     if (Math.abs(fill - parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"))) < .02
-      && Math.abs(total - parseFloat(gap.style.height)) < .02) continue;
+      && Math.abs(total - parseFloat(gap.style.height)) < .02) return null;
     gap.style.setProperty("--chalklee-gap-fill", `${fill}px`);
     gap.style.setProperty("--chalklee-gap-total", `${total}px`);
     gap.style.height = `${total}px`;
+    return total - height;
+  };
+  // Measuring after every correction lays the whole document out once per page, which takes seconds per keystroke in
+  // a book. Measure all the spacers first, and move each by what the corrections before it add; then measure again.
+  for (let pass = 0; pass < 3; pass += 1) {
+    const paperTop = paper.getBoundingClientRect().top;
+    const measured = gaps.map(gap => measure(gap, paperTop));
+    let shift = 0, moved = false;
+    gaps.forEach((gap, index) => {
+      const change = place(gap, { ...measured[index], top: measured[index].top + shift });
+      if (change !== null) { shift += change; moved = true; }
+    });
+    if (!moved) return;
   }
+  // Collapsed table borders can contribute height that isn't part of the row's declared CSS height. Where that keeps
+  // the spacers from settling together, correct them one at a time.
+  for (const gap of gaps) place(gap, measure(gap, paper.getBoundingClientRect().top));
 }
+
+/**
+ * Chromium keeps lengths in 1/64 CSS pixels, dropping what is left over. Rounding to them first keeps remainders from
+ * adding up over pages, and from moving text that is drawn on whole pixels by one.
+ */
+export const layoutUnits = (px: number) => Math.round(px * 64) / 64;
 
 /**
  * Measure the authored flow without the page spacers of the current layout (front-matter pages keep theirs).

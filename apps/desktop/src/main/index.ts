@@ -33,12 +33,12 @@ import type { ConversionBatchAction, StartConversionRequest } from "../shared/co
 import { ConversionTaskQueue } from "./conversion/taskQueue";
 import { configureConversionStorage, removeUnusedConversionStorage } from "./conversion/cacheStorage";
 import { removeAbsentDocumentStorage, workspaceDocuments } from "./workspace/absentDocuments";
-import { applyProofread, configureConversionWriteBack } from "./conversion/proofread";
+import { applyProofread, readConvertedParts, configureConversionWriteBack } from "./conversion/proofread";
 import { proofreadAutonomousDocument } from "./conversion/autonomous/run";
 import { ConversionAnnouncer } from "./conversion/announcer";
 import { ConversionWorkerHost } from "./conversion/workerHost";
 import { setPdfFigureRenderer } from "./conversion/sharpFigures";
-import { snapshotConversionSource } from "./conversion/sources";
+import { conversionPartRequest, snapshotConversionSource } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
 import { workspacePathContains } from "../shared/workspace/paths";
 import { conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
@@ -249,7 +249,8 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
-      return conversionQueue.enqueue(await snapshotConversionSource(root, { sourcePath, ...(options?.into ? { into: options.into } : {}) }), options?.force, false, options?.batch);
+      const source = await snapshotConversionSource(root, { sourcePath, ...(options?.into ? { into: options.into } : {}), ...(options?.part ? { part: options.part } : {}) });
+      return options?.part ? conversionQueue.convertPart(source, options.part) : conversionQueue.enqueue(source, options?.force, false, options?.batch);
     },
     tags: {
       tree: async () => { sameWorkspace(); return questionBank.readTagTree(); },
@@ -891,7 +892,9 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     const root = workspaceRoot;
     await getAiCredentials("conversion");
-    return conversionQueue.enqueue(await snapshotConversionSource(root, request), request.force, request.priority === true, typeof request.batch === "string" ? request.batch : undefined);
+    const source = await snapshotConversionSource(root, request);
+    if (request.part !== undefined) return conversionQueue.convertPart(source, conversionPartRequest(request.part), request.priority === true);
+    return conversionQueue.enqueue(source, request.force, request.priority === true, typeof request.batch === "string" ? request.batch : undefined);
   });
   handleDesktop("conversion:batch", async (_event, batchId: string, action: ConversionBatchAction) => {
     if (!["stop", "resume", "proofread", "skip-proofread"].includes(action)) throw new Error("无效的批量操作。");
@@ -1565,6 +1568,7 @@ app.whenReady().then(() => {
   conversionQueue = new ConversionTaskQueue({
     filePath: path.join(app.getPath("userData"), "conversion-tasks.json"),
     prepare: (task, signal, progress) => conversionWorker.prepare(task, signal, progress),
+    convertedParts: (source, filePath) => readConvertedParts(source.workspaceRoot, filePath, source.sourceHash),
     convert: (task, input, signal, progress) => importSingleDocument(task.workspaceRoot, input, signal, progress, conversionThinkingForTesting()),
     // Testing conversion quality: every new conversion recognizes the original again.
     freshCache: process.env.CHALKLEE_CONVERSION_CACHE === "fresh",

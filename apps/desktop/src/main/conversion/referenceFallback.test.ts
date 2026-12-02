@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeBlockNode } from "@chalklee/format";
-import { importAppearance, importText } from "../../shared/conversion/importDocument";
+import { assertImportDocument, importAppearance, importText } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
@@ -50,6 +50,48 @@ describe("organizing what the agent left", () => {
     expect(filled.draft.fragments[0].key).toBe("q1");
     expect(written.fragments).toHaveLength(1);
     expect(questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document)).toHaveLength(3);
+  });
+
+  describe("parts whose question began on a page that isn't here", () => {
+    const lines = ["(2) 移动一根，使等式成立。", "(3) 再移动一根。", "4. 求周长。"];
+    const part = (number: string, stem: unknown[]) => ({ type: "question", number, kind: "free-response", stem });
+    const grouped = (questions: unknown[], group: object = {}) => ({ ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "practice_a", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [],
+      blocks: [{ type: "questionGroup", number: "", kind: "composite", material: [], questions, ...group }] }] });
+
+    it("are questions of their own when the group holds nothing in common", () => {
+      const input = prepared(lines), base = template(input);
+      const draft = grouped([part("(2)", [{ ref: "source_1", stripPrefix: "(2)" }]), part("(3)", [{ ref: "source_2", stripPrefix: "(3)" }]), part("4", [{ ref: "source_3", stripPrefix: "4." }])]);
+      const compiled = compileAutonomousDraft(input, base, draft as any);
+      expect(questions(compiled.document).map(block => [block.type, block.attrs.number.label])).toEqual([["question", "(2)"], ["question", "(3)"], ["question", "4"]]);
+      expect(assessAutonomousDraft(input, draft as any, compiled).filter(issue => issue.includes("格式校验"))).toEqual([]);
+    });
+
+    it("say where the draft isn't valid, and take only that question apart when it stays so", () => {
+      const input = prepared([lines[0], lines[1], "【解析】两问都先看运算符号。", "5. 求面积。"]), base = template(input);
+      // Their shared analysis needs the group, and a group without material can't be saved.
+      const draft = grouped([part("(2)", [{ ref: "source_1", stripPrefix: "(2)" }]), part("(3)", [{ ref: "source_2", stripPrefix: "(3)" }])], { analysis: [{ ref: "source_3", stripPrefix: "【解析】" }] });
+      draft.fragments.push({ key: "q5", order: 3, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [part("5", [{ ref: "source_4", stripPrefix: "5." }])] } as any);
+      const issue = assessAutonomousDraft(input, draft as any, compileAutonomousDraft(input, base, draft as any)).find(issue => issue.includes("格式校验"));
+      expect(issue).toContain("片段 practice_a");
+      expect(issue).toContain("材料 material");
+      const { document } = compileUnfinishedReferenceDraft(input, base, draft as any);
+      expect(questions(document).map(block => block.attrs.number.label)).toEqual(["5"]);
+      for (const text of ["移动一根，使等式成立。", "再移动一根。", "两问都先看运算符号。", "求面积。"]) expect(importText(document.content)).toContain(text);
+    });
+  });
+
+  it("keeps the other questions where one on a page of the original isn't valid", () => {
+    const input = prepared(["（2）移动一根。", "（3）再移动一根。", "【解析】两问都先看运算符号。", "5. 求面积。", "6. 求周长。"]);
+    Object.assign(input.units[0], { page: 4 });
+    const base = template(input), question = (number: string, ref: string, stripPrefix: string) => ({ type: "question", number, kind: "free-response", stem: [{ ref, stripPrefix }] });
+    const fragment = (key: string, order: number, block: object) => ({ key, order, unitIds: [input.units[0].id], continuesPrevious: false, warnings: [], blocks: [block] });
+    const draft = { ...newAutonomousDraft(), fragments: [
+      fragment("practice", 0, { type: "questionGroup", number: "", kind: "composite", material: [], questions: [question("(2)", "source_1", "（2）"), question("(3)", "source_2", "（3）")], analysis: [{ ref: "source_3", stripPrefix: "【解析】" }] }),
+      fragment("q5", 3, question("5", "source_4", "5.")), fragment("q6", 4, question("6", "source_5", "6."))] };
+    const { document } = compileUnfinishedReferenceDraft(input, base, draft as any);
+    expect(questions(document).map(block => block.attrs.number.label)).toEqual(["5", "6"]);
+    expect(importText(document.content)).toContain("两问都先看运算符号");
+    expect(() => assertImportDocument(document)).not.toThrow();
   });
 
   it("leaves a numbered note and anything unclear as ordinary text", () => {
@@ -161,6 +203,34 @@ describe("organizing what the agent left", () => {
     });
   });
 
+  describe("an example numbered like a question", () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    // Example 6 with its figure, read as figure number 6, then exercise 6.
+    const handout = (label: string, caption?: string) => {
+      const input = prepared([`${label} 求三个正方体对面的图案。`, "", ...caption ? [caption] : [], "练习题", "6. 按规律填图。"]), unit = input.units[0];
+      unit.blocks[1] = { type: "paragraph", attrs: { id: "source_2" }, content: [{ type: "imageInline", attrs: { id: "node_figure", assetId: "page_1_figure_1", widthPt: 60, heightPt: 40 } }] } as ChalkLeeBlockNode;
+      unit.images = [{ id: "page_1_figure_1", dataUrl: png, widthPt: 60, heightPt: 40, questionNumber: "6" }];
+      return input;
+    };
+    const draftOf = (input: PreparedImport) => {
+      const last = `source_${input.units[0].blocks.length}`;
+      return { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [
+        { key: "example", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [{ type: "question", number: "例6", kind: "free-response", stem: [{ ref: "source_1" }, { ref: "source_2" }] }] },
+        { key: "exercise", order: 4, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [{ type: "question", number: "6", kind: "free-response", stem: [{ ref: last, stripPrefix: "6." }] }] }
+      ] };
+    };
+
+    it.each(["例6", "例 6", "【典例6】", "变式6"])("keeps the figure of %s", label => {
+      const input = handout(label), draft = draftOf(input);
+      expect(settleCaptionedFigures(input, template(input), draft as any)).toBe(draft);
+    });
+
+    it("still gives the question a figure whose own caption names it", () => {
+      const input = handout("例6", "第6题图"), settled = settleCaptionedFigures(input, template(input), draftOf(input) as any);
+      expect((settled.fragments[1].blocks[0] as any).stem.map((part: any) => part.ref)).toContain("source_2");
+    });
+  });
+
   describe("a part placed after its question", () => {
     const lines = ["20. 探究矩形内互相垂直的线段。", "(1) 正方形中求比值；", "(2) 矩形中求证；", "(3) 折叠后求折痕长；", "【拓展运用】", "(4) 四边形中求比值。", "21. 下一题。", "【答案】(1) 1 (4) 4/5"];
     const paper = () => {
@@ -250,6 +320,34 @@ describe("organizing what the agent left", () => {
     expect(referenceFollowUp(proof, [], recognitionDoubtConcerns(proof), [])!.items?.map(({ question, reason }) => ({ question, reason }))).toEqual([
       { question: "24", reason: "原稿这附近的“由已知可得两直线平行”可能没有识别出来，请核对" }
     ]);
+  });
+
+  it("tells every figure a book's check kept, whatever number it has or shares", () => {
+    const input = prepared(["例 5 看图 2-3，按规律画图", "[图片 page_5_figure_1]", "练习题", "1. 在(d)中填上图形", "[图片 page_5_figure_2] [图片 page_5_figure_3]", "2. 计算", "测试题", "1. 观察下面的图形", "[图片 page_5_figure_4]", "2. 再观察"]);
+    const unit = input.units[0];
+    unit.page = 5;
+    // Titles keep the two questions numbered 1 apart, as they do on the page.
+    unit.sourceRoles = Object.fromEntries(unit.blocks.map((block, index) => [block.attrs.id, [2, 6].includes(index) ? "heading" : "body"]));
+    unit.sourceQuestionNumbers = { source_4: "1", source_5: "1", source_6: "2", source_8: "1", source_9: "1", source_10: "2" };
+    const doubt = (assetId: string, issue = "右边缘混入旁边的图") => ({ assetId, issue });
+    unit.figureDoubts = [doubt("page_5_figure_1", "底部缺少 (a)(b)(c)"), doubt("page_5_figure_2"), doubt("page_5_figure_3"), doubt("page_5_figure_4")];
+    const structure = "结构存疑（核对原稿后，确属这样可以保留）：原稿片段 source_5 属于第 1 题，不能移入第 (2) 题。这一段没有印刷题号。";
+    const followUp = referenceFollowUp(input, [], [structure, ...recognitionDoubtConcerns(input)], [])!;
+    expect(followUp.questions).toEqual(["1"]);
+    expect(followUp.items).toEqual([
+      { question: "1", page: 5, nodeId: "source_5", reason: "一张图放在了第 (2) 小问；2 张题图可能带进了旁边的内容，请核对" },
+      { page: 5, sourceText: "例 5 看图 2-3，按规律画图", nodeId: "source_2", assetId: "page_5_figure_1", reason: "题图可能缺了一部分，请核对" },
+      { question: "1", page: 5, nodeId: "source_9", assetId: "page_5_figure_4", reason: "题图可能带进了旁边的内容，请核对" }
+    ]);
+  });
+
+  it("names the paragraph of every place when only some pages are converted, as other parts use the same numbers", () => {
+    const input = prepared(["1. 如图，求周长。", "[图片 page_3_figure_1]"]);
+    input.units[0].figureDoubts = [{ assetId: "page_3_figure_1", issue: "左边缘混入残笔" }];
+    expect(referenceFollowUp(input, [], recognitionDoubtConcerns(input), [])!.items![0]).not.toHaveProperty("nodeId");
+    input.part = { from: 1, to: 10, context: [] };
+    expect(referenceFollowUp(input, [], recognitionDoubtConcerns(input), [])!.items![0]).toMatchObject({ question: "1", nodeId: "source_2", assetId: "page_3_figure_1" });
+    expect(referenceFollowUp(input, [{ number: "1", ref: "source_1" }], [], [])!.items).toEqual([expect.objectContaining({ question: "1", nodeId: "source_1", reason: "由程序整理，请核对" })]);
   });
 
   it("says what is wrong in the teacher's words and where the line is printed", () => {

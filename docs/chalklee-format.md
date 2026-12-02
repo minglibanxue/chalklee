@@ -115,6 +115,8 @@ questionGroup                   题组
 
 PDF、DOC 和 DOCX 原稿的来源类型及定位器类型分别为 `pdf`、`doc` 和 `docx`；Markdown（`.md`、`.markdown`）为 `markdown`，记录按 UTF-8 字节计算的 SHA-256；LaTeX（`.tex`）为 `latex`，SHA-256 只按主文件的字节计算，不含它引用的子文件和图片。这几类来源省略 `coverage` 时视为 `whole`；部分引用和未完成的转换不代表完整转换。`label` 和 `coverage` 需要当前的文档结构版本。
 
+较长的 PDF 可以分批转换到同一份文档。没转完时 `coverage` 为 `partial`，来源另记 `pageCount`（原稿总页数）和 `convertedParts`（每次转换的起止页，从 1 开始，包含首尾两页），例如 `[{ "from": 1, "to": 10 }, { "from": 60, "to": 67 }]`。某一批的页面中已没有锚点（如撤销了这一批）时，这一批视为还没转换；原稿这几页本来就没有内容的记 `"empty": true`，始终视为已转换。全部页面转换完后 `coverage` 改为 `whole`。
+
 ### 锚点的保留
 
 保存时去掉所属节点已删除或已撤销的锚点，以及不再锚定任何内容的 `chalklee` 来源。转换产生的来源描述整份文档的出处，因此保留。副本不与来源同步，锚点只用于追溯和定位。

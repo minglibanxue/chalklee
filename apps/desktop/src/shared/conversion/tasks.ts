@@ -1,6 +1,7 @@
-import type { ImportFollowUp, ImportFollowUpItem, ImportProgress, ImportResult, PreparedImport } from "./types";
+import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportResult, PreparedImport } from "./types";
 import type { WorkspaceFileNode } from "../contracts";
 import { conversionFailureText, conversionServiceProblem } from "./failure";
+import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
 import { externalAgentLabel } from "./externalAgent";
 
 /**
@@ -51,17 +52,26 @@ export interface ConversionTask {
   requested?: boolean;
   /** Conversions started together from a folder or by ChalkLee AI; starting more while one still runs joins it. */
   batchId?: string;
+  /** The pages of a PDF this run converts into the document, when not all of them at once. */
+  part?: ImportPart;
+  /** Goes on with the next part, until all pages are converted or something needs the teacher. */
+  rest?: boolean;
+  /** Why it stopped going on by itself, in the teacher's words. */
+  paused?: string;
   /** Keeps this conversion's recognition and progress apart from earlier conversions of the same original (testing). */
   cacheScope?: string;
 }
 /** `priority`: started from the original the person is looking at, so it runs before batch work still waiting. */
-export interface StartConversionRequest { sourcePath: string; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
+/** Pages of a PDF to convert into one document: these, the next ones, or all that are left, part by part. */
+export type ConversionPartRequest = PageRange | "next" | "rest";
+/** `part`: not the whole original at once. */
+export interface StartConversionRequest { part?: ConversionPartRequest; sourcePath: string; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
 /** What the batch card does to every task of one batch at once. */
 export type ConversionBatchAction = "stop" | "resume" | "proofread" | "skip-proofread";
 /** A figure's place on a PDF page, in pixels of the page image the conversion cropped it from. */
 export interface PdfFigureRegion { page: number; rect: { x: number; y: number; width: number; height: number }; sourceRegion?: [number, number, number, number] }
-/** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder. */
-export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array> } | { requestId: string; cancel: true }
+/** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder. `part`: the pages to prepare. */
+export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array>; part?: ImportPart } | { requestId: string; cancel: true }
   | { requestId: string; figures: { data: ArrayBuffer; regions: PdfFigureRegion[] } };
 /** `figures`: each region rendered again as a PNG data URL, in order; null where it would not be sharper. */
 export type ConversionPreparationReply = { requestId: string; message?: string; input?: PreparedImport; figures?: (string | null)[]; error?: string };
@@ -110,6 +120,28 @@ export function conversionUnfinished(task: Pick<ConversionTask, "status" | "erro
     : reason ? conversionFailureText(reason) : "还没转完，进度已保存";
   return { detail, service, usable, stuck: !service && (task.unfinishedRuns ?? 0) > AUTO_CONTINUE_LIMIT + 1 };
 }
+/** The pages of a PDF converted so far and those left, when it is converted in parts. */
+export function conversionPages(task: Pick<ConversionTask, "result"> | undefined) {
+  const pages = task?.result?.record?.pages;
+  return pages && { ...pages, left: remainingPages(pages.count, pages.parts) };
+}
+/**
+ * Why converting the rest should wait for the teacher after a part: going on would likely spend as much for as little.
+ * One page in five left as its image is more than an odd difficult page.
+ */
+export function conversionPartTrouble(task: Pick<ConversionTask, "part" | "result">): string | undefined {
+  const { part } = task, conversion = task.result?.record.conversion;
+  if (!part || !conversion) return undefined;
+  if (conversion.followUp?.service) return `${conversion.followUp.service}，已暂停，前面的内容已保存`;
+  const units = (conversion.units ?? []).filter(unit => unit.page !== undefined && unit.page >= part.from && unit.page <= part.to);
+  const failed = new Set(units.filter(unit => unit.status !== "converted" || conversion.followUp?.pages.includes(unit.page!)).map(unit => unit.page));
+  const total = new Set(units.map(unit => unit.page)).size;
+  return failed.size * 5 > total ? `第 ${pageRangesText([part])} 页中有 ${failed.size} 页没转好，已暂停，看过后可以继续` : undefined;
+}
+/** What is left of a PDF converted in parts, or why converting the rest stopped. */
+export function conversionPagesText(pages: { count: number; left: readonly PageRange[] }, paused?: string): string {
+  return paused ?? `共 ${pages.count} 页，还有 ${countPages(pages.left)} 页没转`;
+}
 /** What a delivered conversion leaves to check. */
 export const conversionFollowUp = (task: Pick<ConversionTask, "status" | "result">) =>
   task.status === "completed" ? task.result?.record?.conversion?.followUp : undefined;
@@ -128,6 +160,7 @@ function numberRuns(numbers: string[]): string[] {
   return runs.flatMap(run => run.length >= 3 ? [`${run[0]}～${run.at(-1)}`] : run.map(String));
 }
 export function conversionFollowUpText(followUp: ImportFollowUp): string {
+  if (followUp.items && !numberedOnce(followUp.items)) return [followUp.service, `有 ${conversionFollowUpItems(followUp).length} 处请检查`].filter(Boolean).join("，");
   const runs = numberRuns(followUp.questions);
   const questions = !runs.length ? "" : runs.length > PAGES_NAMED ? `有 ${new Set(followUp.questions).size} 道题请检查` : `第 ${runs.join("、")} 题请检查`;
   const pages = !followUp.pages.length ? "" : followUp.pages.length > PAGES_NAMED ? `有 ${followUp.pages.length} 页保留为原图` : `第 ${followUp.pages.join("、")} 页保留为原图`;
@@ -135,21 +168,54 @@ export function conversionFollowUpText(followUp: ImportFollowUp): string {
 }
 /** The places to check in reading order. Results saved before reasons were recorded still list their numbers. */
 export function conversionFollowUpItems(followUp: ImportFollowUp): ImportFollowUpItem[] {
-  const items: ImportFollowUpItem[] = followUp.items ?? [...followUp.questions.map(question => ({ question, reason: "请检查" })), ...followUp.pages.map(page => ({ page, reason: "保留为原图" }))];
+  const listed: ImportFollowUpItem[] = followUp.items ?? [...followUp.questions.map(question => ({ question, reason: "请检查" })), ...followUp.pages.map(page => ({ page, reason: "保留为原图" }))];
+  // One place is gone to and checked once, with everything that was found there.
+  const places = new Map<string, ImportFollowUpItem>();
+  for (const item of listed) {
+    const key = followUpItemKey(item), known = places.get(key);
+    places.set(key, known ? { ...known, reason: joinFollowUpReasons([known.reason, item.reason]) } : item);
+  }
+  const items = [...places.values()];
+  // Numbers give the reading order only while each is one question. A book's start again, and its examples have none.
+  if (items.every(item => item.page !== undefined) && !numberedOnce(items)) return items.sort((a, b) => a.page! - b.page!);
   const rank = (item: ImportFollowUpItem) => item.question ? Number(item.question) : Number.MAX_SAFE_INTEGER;
-  return [...items].sort((a, b) => rank(a) - rank(b) || (a.page ?? 0) - (b.page ?? 0));
+  return items.sort((a, b) => rank(a) - rank(b) || (a.page ?? 0) - (b.page ?? 0));
 }
+/** Whether every place in a question is in one of its own, so that its number says which place it is. */
+const numberedOnce = (items: readonly ImportFollowUpItem[]) => {
+  const numbers = items.flatMap(item => item.question ?? []);
+  return new Set(numbers).size === numbers.length && !items.some(item => !item.question && (item.nodeId || item.assetId));
+};
+/** "题图可能缺了一部分；第 2 处，请核对": the teacher is asked to check once. */
+export const joinFollowUpReasons = (reasons: readonly string[]) => [...new Set(reasons)]
+  .map((reason, index, all) => index < all.length - 1 ? reason.replace(/，请核对$/, "") : reason).join("；");
 /** How many places are still to check, whether or not the notice is showing. */
 export function followUpPlacesLeft(task: ConversionTask) {
   const followUp = conversionFollowUp(task);
-  return followUp ? conversionFollowUpItems(followUp).filter(item => !task.reviewed?.includes(followUpItemKey(item))).length : 0;
+  return followUp ? conversionFollowUpItems(followUp).filter((item, _index, items) => !followUpItemReviewed(item, items, task.reviewed)).length : 0;
 }
 /** The heading a source page kept as an image carries in the document. */
 export const keptPageHeading = (page: number | undefined) => `第 ${page} 页原稿（待核对）`;
-export const followUpItemKey = (item: ImportFollowUpItem) => item.question ? `q${item.question}` : `p${item.page}`;
-export const followUpItemText = (item: ImportFollowUpItem) => `第 ${item.question ?? item.page} ${item.question ? "题" : "页"}：${item.reason}`;
+const followUpNumberKey = (item: ImportFollowUpItem) => item.question ? `q${item.question}` : `p${item.page}`;
+export const followUpItemKey = (item: ImportFollowUpItem) => item.assetId ? `a${item.assetId}` : item.nodeId ? `n${item.nodeId}`
+  : item.question && item.page ? `${followUpNumberKey(item)}@${item.page}` : followUpNumberKey(item);
+/** Places used to be remembered by number alone. That still counts where the number is one place; elsewhere it would hide the others. */
+export const followUpItemReviewed = (item: ImportFollowUpItem, items: readonly ImportFollowUpItem[], reviewed: readonly string[] = []) =>
+  reviewed.includes(followUpItemKey(item))
+  || reviewed.includes(followUpNumberKey(item)) && items.filter(other => followUpNumberKey(other) === followUpNumberKey(item)).length === 1;
+const NEARBY_WORDS = 16;
+export function followUpItemText(item: ImportFollowUpItem) {
+  // Its paragraph is recorded where the number alone may be several questions; the page tells them apart.
+  if (item.question) return `${item.page && (item.nodeId || item.assetId) ? `第 ${item.page} 页` : ""}第 ${item.question} 题：${item.reason}`;
+  const words = (item.nodeId || item.assetId) && item.sourceText;
+  const near = words ? `“${words.length > NEARBY_WORDS ? `${words.slice(0, NEARBY_WORDS)}…` : words}”附近` : "";
+  return `${item.page ? `第 ${item.page} 页` : ""}${near}：${item.reason}`;
+}
 /** What ChalkLee AI is asked for one place: only that place, in this document, without side files. */
-export const followUpItemRequest = (item: ImportFollowUpItem) => `对照原稿${item.page ? `第 ${item.page} 页` : ""}检查${followUpItemText(item)}。有错直接改在这份文档里，没错告诉我。只处理这一处，不要新建文档。`;
+export const followUpItemRequest = (item: ImportFollowUpItem) => {
+  const place = followUpItemText(item), page = item.page ? `第 ${item.page} 页` : "";
+  return `对照原稿${place.startsWith(page) ? "" : page}检查${place}。有错直接改在这份文档里，没错告诉我。只处理这一处，不要新建文档。`;
+};
 
 /** What moves an unfinished conversion on: settings when something there is in the way, another model once this one keeps stopping. */
 export function conversionNextStep(task: Pick<ConversionTask, "result">, unfinished: ConversionUnfinished, model?: string): "settings" | "model" | "continue" {
@@ -167,6 +233,9 @@ export function conversionStatusText(task: ConversionTask): string {
   const agent = externalAgentLabel(task.agent) ?? "外部 AI 应用";
   if (task.agent && task.status === "interrupted" && task.externalWait) return "等待继续转换";
   if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `${agent}${/\w$/.test(agent) ? " " : ""}正在转换`;
+  const pages = conversionPages(task);
+  if (task.status === "completed" && pages?.left.length) return `已转换第 ${pageRangesText(pages.parts)} 页`;
+  if (task.part && !task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `正在转换第 ${pageRangesText([task.part])} 页`;
   if (task.phase === "proofread") return ({ queued: "等待校对", preparing: "正在校对", running: "正在校对", saving: "正在校对", stopping: "正在停止", stopped: "已停止校对", interrupted: "校对已中断", failed: "校对未完成", completed: "校对完成", draft: "转换未完成", drafted: "初稿完成" })[task.status];
   return ({ queued: "等待转换", preparing: "转换中", running: "转换中", saving: "转换中", stopping: "正在停止", stopped: "已停止", interrupted: "转换已中断", failed: "转换未完成",
     completed: conversionStoppedByService(task) ? "转换未完成" : "转换完成", draft: "转换未完成", drafted: "初稿完成" })[task.status];

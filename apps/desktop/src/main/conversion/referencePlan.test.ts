@@ -63,6 +63,49 @@ describe("reference plan parts", () => {
   });
 });
 
+describe("a reply that stops long before the end of its paragraphs", () => {
+  const places = (from: number, to: number, key = `f${from}`) => ({ key, blocks: Array.from({ length: to - from }, (_, index) => ({ ref: `s${from + index}` })) });
+  /** Runs the planning of a paper of 100 paragraphs with `answer` for each scope, given as its first and last paragraph; a whole paper's is 0 and 99. */
+  const run = async (answer: (from: number, to: number, time: number) => object[]) => {
+    const scopes: string[] = [];
+    vi.mocked(runImportAgent).mockReset().mockImplementation(async (_credentials, prompt) => {
+      const scope = prompt.slice(prompt.lastIndexOf("</source>")), named = [...scope.matchAll(/\[s(\d+)\]/g)].map(match => Number(match[1]));
+      const [from, to] = scope.includes("整理全部") ? [0, 99] : named;
+      scopes.push(`${from}-${to}`);
+      return JSON.stringify({ fragments: answer(from, to, scopes.length) });
+    });
+    const plan = await planReferenceFragments({ entries: paper(100, [60]), source: "原文", sourceName: "试卷", systemPrompt: "", credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal });
+    return { plan, scopes };
+  };
+
+  it("has the rest organized in smaller parts, from its last fragment on, which may not be whole", async () => {
+    const { plan, scopes } = await run((from, to, time) => time === 1 ? [places(0, 8), places(8, 20), { key: "broken", blocks: [{ type: "question", stem: [{ ref: "s20" }, { ref: "s21" }] }] }] : [places(from, to + 1)]);
+    expect(scopes).toEqual(["0-99", "20-59", "60-99"]);
+    expect(plan.ranges).toEqual([{ from: 0, to: 20 }, { from: 20, to: 60 }, { from: 60, to: 100 }]);
+    expect(plan.fragments.map(fragment => [fragment.key, fragment.part])).toEqual([["f0", 0], ["f8", 0], ["f20", 1], ["f60", 2]]);
+    expect(plan.failures).toEqual([]);
+  });
+
+  it("has all of it organized in smaller parts where it has nothing", async () => {
+    const { plan, scopes } = await run((from, to, time) => time === 1 ? [] : [places(from, to + 1)]);
+    expect(scopes).toEqual(["0-99", "0-59", "60-99"]);
+    expect(plan.ranges).toEqual([{ from: 0, to: 60 }, { from: 60, to: 100 }]);
+  });
+
+  it("is not asked again for a few paragraphs at the end, or any left out before them, which the repair has", async () => {
+    expect((await run(() => [places(0, 30), places(50, 92)])).scopes).toEqual(["0-99"]);
+  });
+
+  it("is asked again no more often than a reply that is too long, and what it has is kept then", async () => {
+    const { plan, scopes } = await run(from => [places(from, from + 2, "start"), places(from + 2, from + 5, "end")]);
+    expect(scopes).toHaveLength(1 + 2 + 4);
+    expect(plan.ranges[0]).toEqual({ from: 0, to: 2 });
+    expect(plan.ranges.at(-1)!.to).toBe(100);
+    for (let index = 1; index < plan.ranges.length; index++) expect(plan.ranges[index].from).toBe(plan.ranges[index - 1].to);
+    expect(plan.fragments.filter(fragment => fragment.key.startsWith("end"))).toHaveLength(4);
+  });
+});
+
 describe("reference plan repair", () => {
   it("repairs many refused fragments in batches side by side, each with its own fragments only", async () => {
     const refused = Array.from({ length: 13 }, (_, index) => ({ fragment: { key: `passage_${index}`, blocks: Array.from({ length: 20 }, (_, ref) => ({ ref: `s${index * 20 + ref}` })) }, error: "原因" }));

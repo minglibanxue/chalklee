@@ -5,7 +5,16 @@ import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkL
 import type { ImportImage, ImportNotice, PreparedImport, SourceFragmentRevision } from "../../../shared/conversion/types";
 import { prepareReply, normalizeImportLayout } from "../documentImport";
 import { wordPaperContext } from "../wordPlan";
+import { placePartSolutions } from "../partSolutions";
+import { dropRepeatedEndings } from "../repeatedEndings";
+import { missingChoiceNotices } from "../missingChoices";
+import { joinBrokenLines } from "../brokenLines";
+import { takeBackChoices } from "../strayChoices";
+import { skippedNumbers } from "../skippedNumbers";
+import { groupMaterials } from "../materials";
+import { arrangePictureRows } from "../pictureRows";
 import { misprintedAnswerKeys, reconcileImportAnswers, settleRepeatedAnswers, type ImportAnswerEntry } from "../answers";
+import { partialOriginal } from "../partMerge";
 import { applyImportScores } from "../scores";
 import { normalizeImportStructuredContent } from "../structuredContent";
 import { importCropRect, cutCropEdges, overlappingCropInk, cropAssetMatches } from "../crop";
@@ -72,6 +81,8 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   const transcription = new Map<string, string>();
   const questionSources: ImportQuestionSource[] = [];
   const doubts: string[] = [];
+  // Nodes get ids of their own, so the fragment each came from is kept for naming it.
+  const fragmentOf = new Map<string, string>();
   const normalizedRemovedFormulas = new Map<string, number>();
   // Found over the whole paper: a fragment may hold only some of the key's lines, and none of an answer key printed at the end.
   const paperEntries = input.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
@@ -123,6 +134,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     const prepared = prepareReply(reply, unit, importContinuationTarget(document.content.content), index, doubts, misprinted, paper);
     for (const [latex, count] of prepared.removedFormulas) normalizedRemovedFormulas.set(latex, (normalizedRemovedFormulas.get(latex) ?? 0) + count);
     questionSources.push(...prepared.questions);
+    walkAutonomous(prepared.blocks, node => { if (node.attrs?.id) fragmentOf.set(node.attrs.id, fragment.key); });
     for (const [id, value] of captureImportContent(prepared.blocks, new Set(prepared.answers.map(entry => entry.nodeId)))) transcription.set(id, value);
     assertImportDocument({ ...document, content: { type: "doc", content: prepared.blocks }, provenance: { ...document.provenance!, anchors: [] } }, true);
     if (!appendImportBlocks(document.content.content, prepared.blocks, reply.continuesPrevious)) throw new Error(`片段 ${fragment.key} 不能接入前一题，请修正顺序或续题归属。`);
@@ -140,7 +152,9 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     : reconcileRepeatedQuestions(document, [...assets.values()], questionSources);
   for (const id of repeated.removedIds) transcription.delete(id);
   notices.push(...repeated.notices);
-  const answerResult = reconcileImportAnswers(document, answers, incompleteSource);
+  const partial = partialOriginal(input);
+  const answerResult = reconcileImportAnswers(document, answers, incompleteSource, partial);
+  if (partial) Object.assign(answerResult.report, { pending: answerResult.pending, keyTitles: answerResult.keyTitles });
   answerResult.report.entries += repeated.links.length;
   answerResult.report.matched += repeated.links.length;
   answerResult.report.links.push(...repeated.links);
@@ -154,7 +168,16 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   for (const id of repeatedAnswers.settledIds) transcription.delete(id);
   doubts.push(...repeatedAnswers.doubts);
   const contentAudit = auditImportContent(transcription, document.content);
-  applyImportScores(document); applyAutonomousLayout(document, draft.layout); normalizeImportLayout(document, input); notices.push(...answerResult.notices);
+  // Nothing is missing: what is printed under a question for each of its parts goes to them, whoever organized the paper.
+  placePartSolutions(document);
+  for (const [latex, count] of dropRepeatedEndings(document)) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
+  document.content.content = document.content.content.flatMap(ungroupBareQuestions);
+  takeBackChoices(document);
+  groupMaterials(document);
+  applyImportScores(document); applyAutonomousLayout(document, draft.layout); normalizeImportLayout(document, input);
+  joinBrokenLines(document);
+  // Last, when the pictures have their sizes and the page its columns.
+  arrangePictureRows(document, input); notices.push(...answerResult.notices, ...missingChoiceNotices(document));
   const ids = new Set<string>(), usedAssets = new Set<string>();
   const summary = { mainQuestions: [] as string[], subquestions: 0, options: 0, tables: 0, formulas: 0, images: 0 };
   const visit = (node: any, parent?: string): void => {
@@ -174,7 +197,49 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   visit(document.content);
   document.provenance!.anchors = document.provenance!.anchors!.filter(anchor => ids.has(anchor.nodeId));
   for (const id of usedAssets) if (!assets.has(id)) throw new Error(`图片 ${id} 不存在。请先裁图，或使用 read_source 列出的原生图片ID。`);
-  return { document, assets: [...assets.values()].filter(asset => usedAssets.has(asset.id)), notices, answers: answerResult.report, summary, contentAudit, repeated, doubts, inventory: importQuestionInventory(document.content) };
+  return { document, assets: [...assets.values()].filter(asset => usedAssets.has(asset.id)), notices, answers: answerResult.report, summary, contentAudit, repeated, doubts, fragmentOf, inventory: importQuestionInventory(document.content) };
+}
+
+/**
+ * The parts of a question whose beginning isn't here, as on a page after one that could not be read, may be written as a
+ * group with nothing in common: no number, material, options, answer or analysis. That is no group, and can't be saved
+ * as one; its questions stand on their own. One that has no words of its own needs the group, so the group is kept.
+ */
+function ungroupBareQuestions(block: ChalkLeeDocument["content"]["content"][number]): ChalkLeeDocument["content"]["content"] {
+  if (block.type !== "questionGroup" || block.attrs.number.mode === "fixed") return [block];
+  const regions = block.content as { type: string; content?: any[] }[];
+  const questions = regions.find(region => region.type === "subQuestionList")?.content ?? [];
+  if (!questions.length || regions.some(region => region.type !== "subQuestionList" && (region.type !== "questionMaterial" || region.content?.length))) return [block];
+  const opens = (question: any) => !!question.content?.find((region: any) => region.type === "questionStem" || region.type === "questionMaterial")?.content?.length;
+  return questions.every(opens) ? questions : [block];
+}
+
+const REGION_NAMES: Record<string, string> = {
+  questionStem: "题干 stem", questionMaterial: "材料 material", optionGroup: "选项 options",
+  questionAnswer: "答案 answer", questionAnalysis: "解析 analysis", subQuestionList: "小题 questions"
+};
+
+/**
+ * Where in the draft a format error is. The format names a place by its path in the finished document, which says
+ * nothing to whoever wrote the fragments.
+ */
+function formatIssuePlace(message: string, document: ChalkLeeDocument, fragmentOf: ReadonlyMap<string, string>): string {
+  const path = message.match(/\/content((?:\/content\/\d+)+)/)?.[1].match(/\d+/g)?.map(Number);
+  if (!path) return "";
+  let node: any = document.content, question: any, region = "";
+  const top: any = document.content.content[path[0]];
+  for (const index of path) {
+    node = node?.content?.[index];
+    if (!node) break;
+    if (["question", "questionGroup"].includes(node.type)) { question = node; region = ""; }
+    else region = REGION_NAMES[node.type] ?? region;
+  }
+  if (!top) return "";
+  const keys = new Set<string>();
+  walkAutonomous(question ?? top, child => { const key = fragmentOf.get(child.attrs?.id); if (key) keys.add(key); });
+  const text = importText(question ?? top).replace(/\s+/g, "").slice(0, 20);
+  const owner = !question ? `“${text}”` : question.attrs.number?.mode === "fixed" ? `第${question.attrs.number.label}题` : `无题号的${question.type === "questionGroup" ? "题组" : "题目"}（${text}…）`;
+  return `（位置：${keys.size ? `片段 ${[...keys].join("、")} 中` : ""}${owner}${region ? `的${region}` : ""}${/fewer than 1 items/.test(message) ? "，这里没有内容；题组没有共用内容时改为独立的题目" : ""}）`;
 }
 
 /** Where the agent's placement differs from the program's reading of the paper; either may be the right one. */
@@ -250,8 +315,25 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
       issues.push(`第${printed}题留在了题外：${entry.ref}（“${entry.text.slice(0, 24)}”）印着题号和选项，却不在任何题目里。整理成第${printed}题：选项放进 options，第一个选项的 stripPrefix 写到选项号（如“${printed}. A.”），没有题干时 stem 留空。`);
     });
   }
+  // Blanks read as plain numbers in a text: nothing is missing but the questions.
+  const placed = new Map<number, string[]>();
+  const collectRefs = (value: any, number?: number): void => {
+    if (!value || typeof value !== "object") return;
+    if (["question", "questionGroup"].includes(value.type)) {
+      const own = String(value.number ?? "").match(/^\s*(\d{1,3})\s*[.．、]?\s*$/)?.[1];
+      // A part, "(1)", is its question's; a passage without a number has none of its own.
+      number = own ? Number(own) : String(value.number ?? "").trim() ? number : undefined;
+    }
+    if (typeof value.ref === "string" && number !== undefined) placed.set(number, [...placed.get(number) ?? [], value.ref]);
+    Object.values(value).forEach(child => collectRefs(child, number));
+  };
+  draft.fragments.forEach(fragment => collectRefs(fragment.blocks));
+  const bodyEntries = input.units.filter(unit => unit.nativeReferences).flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers).filter(entry => entry.role === "body"));
+  for (const { from, to, ref, text } of skippedNumbers(bodyEntries, placed, topLevelRefs))
+    issues.push(`${STRUCTURE_DOUBT}第${from}～${to}题没有整理成题目：这几个题号单独印在题外的正文里（从 ${ref} 起，如“${text.slice(0, 40)}”），很可能是文中的空。整理成题组，正文放 material，每个空建一个小题；七选五等共用的选项放题组的 options。`);
   for (const number of missingPrintedBlanks) issues.push(`题目结构校验未通过：原稿中有第${number}空，但尚未建立对应小题；请检查编号与横线的识别结果并保留原文，不能把提取限制当作原稿缺题。`);
-  try { assertImportDocument(compiled.document); } catch (error) { issues.push((error as Error).message); }
+  try { assertImportDocument(compiled.document); }
+  catch (error) { issues.push((error as Error).message + formatIssuePlace((error as Error).message, compiled.document, compiled.fragmentOf)); }
   for (const unit of input.units) {
     const check = draft.sourceChecks.find(check => check.unitId === unit.id);
     if (!draft.seenUnits.includes(unit.id)) issues.push(`${unit.label} 尚未查看原稿。`);

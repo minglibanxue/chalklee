@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
+import type { ImportModelCall, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 
 const picture: any = { getSize: () => ({ width: 840, height: 1190 }), resize: () => picture, crop: () => picture, toDataURL: () => "data:image/png;base64,iVBORw0KGgo=", toBitmap: () => Buffer.alloc(840 * 1190 * 4, 255) };
@@ -12,6 +12,9 @@ vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 vi.mock("./pageAgent", async original => ({ ...await original<typeof import("./pageAgent")>(), runPageAgent: vi.fn() }));
 const { runImportAgent } = await import("./model");
 const { runPageAgent } = await import("./pageAgent");
+vi.mock("./pageFigures", () => ({ preparePage: vi.fn() }));
+const { preparePage } = await import("./pageFigures");
+const { OcrError } = await import("./ocrReference");
 const { illustratedScan, importIllustratedPages, pagePreviewTemplate } = await import("./pageAgentImport");
 
 const page = (index: number, text = ""): ImportUnit => ({ id: `page_${index}`, label: `第 ${index} 页`, page: index, text, blocks: [],
@@ -66,11 +69,13 @@ describe("which originals are laid out page by page", () => {
 
 describe("an illustrated scan converted page by page", () => {
   let cache = "";
-  beforeEach(async () => { cache = await mkdtemp(path.join(tmpdir(), "page-agent-")); vi.mocked(runPageAgent).mockReset(); });
+  let calls: ImportModelCall[] = [];
+  beforeEach(async () => { cache = await mkdtemp(path.join(tmpdir(), "page-agent-")); vi.mocked(runPageAgent).mockReset(); vi.mocked(preparePage).mockReset(); calls = []; });
   afterEach(() => rm(cache, { recursive: true, force: true }));
-  const run = (units: ImportUnit[], options: { deliverUnfinished?: boolean } = {}, save = vi.fn(async () => ({ saved: true }) as any)) => importIllustratedPages({
+  const run = (units: ImportUnit[], options: { deliverUnfinished?: boolean; ocr?: boolean } = {}, save = vi.fn(async () => ({ saved: true }) as any), using: typeof credentials = credentials) => importIllustratedPages({
     session: {} as any, input: { ...paper(units), ...options }, template: { ...createEmptyChalkLeeDocument("小学报"), provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "workbook.pdf" }], anchors: [] } },
-    credentials, cacheDirectory: cache, signal: new AbortController().signal, progress: () => {}, calls: [], save }).then(result => ({ result, save }));
+    credentials: using, cacheDirectory: cache, signal: new AbortController().signal, progress: () => {}, calls, save,
+    ...(options.ocr ? { ocr: { provider: "deepseek" as const, connection: { apiKey: "test-only" } } } : {}) }).then(result => ({ result, save }));
   const pages = (count: number) => Array.from({ length: count }, (_, index) => page(index + 1));
   const saved = (save: ReturnType<typeof vi.fn>) => { const [, document, , notices, record] = save.mock.calls[0] as any[]; return { content: document.content.content, notices, record }; };
   const laidOut = (number: string) => ({ finished: true, turns: 2, figures: [], blocks: [{ question: { number, stem: ["数一数。"] } }] });
@@ -95,6 +100,30 @@ describe("an illustrated scan converted page by page", () => {
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_3"]);
     expect(second.record).toMatchObject({ status: "converted", cachedUnits: 3 });
     expect(second.record.followUp).toBeUndefined();
+  });
+
+  it("reads each page before it is laid out, and lays one that cannot be read out from its picture alone", async () => {
+    const prepared = { figures: [], text: "1. 数一数。", marked: "data:image/png;base64,bWFya2Vk" };
+    vi.mocked(preparePage).mockImplementation(async (_recognizer, unit) => {
+      if (unit.id === "page_2") throw new OcrError("识别超时");
+      return unit.id === "page_3" ? undefined : prepared;
+    });
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit, observe }) => { observe?.({ stage: "page-agent" } as ImportModelCall); return laidOut(unit.id); });
+    expect(saved((await run(pages(4), { ocr: true })).save).record.status).toBe("converted");
+    expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => [options.unit.id, options.prepared]).sort()).toEqual([["page_1", prepared], ["page_2", undefined], ["page_3", undefined], ["page_4", prepared]]);
+    // Each call is kept with its page.
+    expect(calls.map(call => call.unit).sort()).toEqual(["page_1", "page_2", "page_3", "page_4"]);
+  });
+
+  it("asks no more of OCR that refuses the account, and nothing of it without one", async () => {
+    vi.mocked(preparePage).mockRejectedValue(new OcrError("余额不足", true));
+    vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => laidOut(unit.id));
+    expect(saved((await run(pages(4), { ocr: true })).save).record.status).toBe("converted");
+    expect(preparePage).toHaveBeenCalledTimes(1);
+    await rm(cache, { recursive: true, force: true }); cache = await mkdtemp(path.join(tmpdir(), "page-agent-"));
+    vi.mocked(preparePage).mockReset();
+    expect(saved((await run(pages(2))).save).record.status).toBe("converted");
+    expect(preparePage).not.toHaveBeenCalled();
   });
 
   it("delivers the pages left over on the last run, when continuing moved nothing, or when the Key stopped it", async () => {
@@ -182,6 +211,54 @@ describe("an illustrated scan converted page by page", () => {
     const { record } = saved((await run(pages(2))).save);
     expect(record.status).toBe("converted");
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_1", "page_1", "page_2"]);
+  });
+
+  describe("with DeepSeek", () => {
+    const deepSeek = { ...credentials, baseUrl: "https://api.deepseek.com" };
+    const unused = () => vi.fn(async () => ({ saved: true }) as any);
+
+    it("tries three pages first and gives the rest to the model once it has written any of them, up to 24 at a time", async () => {
+      const started: string[] = [], waiting: (() => void)[] = [];
+      let active = 0, most = 0, write!: () => void;
+      vi.mocked(runPageAgent).mockImplementation(async ({ unit, written }) => {
+        started.push(unit.id); most = Math.max(most, ++active);
+        if (unit.id === "page_2") write = () => written?.();
+        await new Promise<void>(resolve => waiting.push(resolve));
+        active--;
+        return laidOut(unit.id);
+      });
+      const done = run(pages(40), {}, unused(), deepSeek);
+      await vi.waitFor(() => expect(started).toHaveLength(3));
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(started).toEqual(["page_1", "page_2", "page_3"]);
+      // None of the three has ended; the second has only written its page.
+      write();
+      await vi.waitFor(() => expect(started).toHaveLength(24));
+      const ending = setInterval(() => waiting.splice(0).forEach(end => end()), 1);
+      expect(saved((await done).save).record.status).toBe("converted");
+      clearInterval(ending);
+      expect(started).toHaveLength(40);
+      expect(most).toBe(24);
+    });
+
+    it("gives no more than the three pages to a model that can lay out none of them, and not again", async () => {
+      vi.mocked(runPageAgent).mockResolvedValue({ finished: false, turns: 12, figures: [], blocks: [] });
+      expect((await run(pages(9), {}, unused(), deepSeek)).result).toBeUndefined();
+      expect(runPageAgent).toHaveBeenCalledTimes(3);
+      expect((await run(pages(9), {}, unused(), deepSeek)).result).toBeUndefined();
+      expect(runPageAgent).toHaveBeenCalledTimes(3);
+    });
+
+    it("stops to be tried again where one of the three pages was lost to the connection and none was laid out", async () => {
+      vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => {
+        if (unit.id === "page_3") throw new Error("fetch failed");
+        return { finished: false, turns: 12, figures: [], blocks: [] };
+      });
+      await expect(run(pages(9), {}, unused(), deepSeek)).rejects.toThrow("fetch failed");
+      vi.mocked(runPageAgent).mockReset();
+      vi.mocked(runPageAgent).mockImplementation(async ({ unit }) => laidOut(unit.id));
+      expect(saved((await run(pages(9), {}, unused(), deepSeek)).save).record.status).toBe("converted");
+    });
   });
 
   it("stops the run when the first page is lost to the connection, and tries the page again next time", async () => {

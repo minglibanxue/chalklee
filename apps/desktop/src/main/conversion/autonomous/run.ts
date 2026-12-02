@@ -3,7 +3,7 @@ import { Type, type TSchema } from "typebox";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, readdir, lstat } from "node:fs/promises";
 import path from "node:path";
-import { assertImportDocument, validatedImportArchive } from "../../../shared/conversion/importDocument";
+import { validatedImportArchive } from "../../../shared/conversion/importDocument";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
 import type { ImportExecutionOptions, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportReviewAction, PreparedImport } from "../../../shared/conversion/types";
 import { finalizeImportDocument, makeDocument, prepareImportSession, readImportRetryHistory, saveImportDocument } from "../documentImport";
@@ -18,8 +18,8 @@ import { importVisionImage } from "../visionImage";
 import { cropContextBitmap, cutCropEdges, importCropRect, pixelCropBox, type PixelBox } from "../crop";
 import { ImportPreviewHost, type AutonomousPreview } from "../previewHost";
 import { AUTONOMOUS_IMPORT_VERSION, assessAutonomousDraft, autonomousRevision, autonomousFigureImage, compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFragment } from "./state";
-import { conversionFailureText, conversionServiceProblem, isTransientImportFailure } from "../../../shared/conversion/failure";
-import { draftParagraph, preserveImportFragment, preserveImportPage } from "../draft";
+import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure } from "../../../shared/conversion/failure";
+import { draftParagraph, preserveImportPage, takeInvalidApart } from "../draft";
 import { wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLayout } from "./layout";
 import { illustratedScan, importIllustratedPages } from "../pageAgentImport";
@@ -328,7 +328,8 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   if (!proofreading && await illustratedScan(input, session.credentials, cacheDirectory, signal, layoutCalls)) {
     const template = makeDocument(session.title, input, path.relative(session.root, session.sourceFile).split(path.sep).join("/"));
     template.provenance!.sources[0].fileName = session.sourceName;
-    const result = await importIllustratedPages({ session, input, template, credentials: session.credentials, cacheDirectory, signal, progress, calls: layoutCalls, save: saveImportDocument });
+    const result = await importIllustratedPages({ session, input, template, credentials: session.credentials, cacheDirectory, signal, progress, calls: layoutCalls, save: saveImportDocument,
+      ocr: await conversionOcr() });
     if (result) return result;
   }
   let earlyPlan: EarlyReferencePlan | undefined;
@@ -454,7 +455,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     // What only settings can change ends the run at once; a dropped connection may come back, so it waits for the last run.
     // Either way the top of the document says why. The program's questions are not saved as progress: continuing redoes them.
     const account = conversionServiceProblem(failure);
-    const service = account ?? (isTransientImportFailure(failure) ? "连不上模型服务" : undefined);
+    const service = account ?? (isRateLimitFailure(failure) ? "模型服务限制了请求速度" : isTransientImportFailure(failure) ? "连不上模型服务" : undefined);
     // A run that placed nothing new would only repeat itself; a dropped connection may well go through next time.
     const stalled = !!run.failure && !isTransientImportFailure(run.failure) && collectSourceRefs(run.draft.fragments).length <= placedBefore;
     let filled: ReturnType<typeof organizeRemainingReferences> | undefined;
@@ -472,7 +473,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       try { concerns = structureConcerns(assessAutonomousDraft(input, withOriginalParagraphs(input, filled.draft), compiled), compiled.notices); }
       catch { concerns = []; }
     }
-    const followUp = !failure || delivering ? referenceFollowUp(input, filled ? [...filled.organized, ...filled.left] : [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false) : undefined;
+    const followUp = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false) : undefined;
     return saveImportDocument(session, compiled.document, compiled.assets, compiled.notices, {
       strategy: "autonomous-v1", status: failure && !delivering ? "draft" : "converted", ...(followUp ? { followUp } : {}), ...(pdfReferences ? { sourceReferences: true } : {}), ...(run.draft.sourceRevisions?.length ? { sourceRevisions: run.draft.sourceRevisions } : {}), structureModel: credentials.model, calls: [...calls, ...run.calls],
       cachedUnits: pdfReferences?.cachedUnits ?? (resumed ? draft.sourceChecks.length : 0), answers: compiled.answers, agent: { rounds: run.rounds, resumed, actions, previewPages: preview?.pageCount ?? 0, ...(run.kept.length ? { kept: run.kept } : {}) },
@@ -779,8 +780,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     compiled.notices.push({ message: failure.slice(0, 600) });
     // Incomplete cross-page groups are legal in the workspace, but not in a
     // saved ChalkLee. Preserve their existing prose without inventing missing parts.
-    try { assertImportDocument(compiled.document); }
-    catch { compiled.document.content.content = compiled.document.content.content.flatMap(preserveImportFragment); }
+    takeInvalidApart(compiled.document);
     if (input.units.some(source => source.images.some(image => image.id === source.id))) compiled.document.content.content.push(draftParagraph("以下保留完整原稿供核对，前面的可编辑内容仍在整理中。"));
     for (const source of input.units) {
       const sourceImage = source.images.find(image => image.id === source.id);

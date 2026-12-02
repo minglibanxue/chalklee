@@ -3,7 +3,10 @@ import type { AgentOptions } from "@earendil-works/pi-agent-core";
 
 const picture: any = { getSize: () => ({ width: 1000, height: 1000 }), resize: () => picture, crop: () => picture, toDataURL: () => "data:image/png;base64,aW1hZ2U=", toBitmap: () => Buffer.alloc(4000000, 255) };
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => picture, createFromBitmap: () => picture } }));
-vi.mock("./model", async original => ({ ...await original<typeof import("./model")>(), importReviewModel: () => ({}), importReviewStream: async () => undefined, importCallReporter: () => () => {} }));
+vi.mock("./model", async original => ({ ...await original<typeof import("./model")>(), importReviewModel: () => ({}), importReviewStream: async (credentials: { reasoningEffort?: string }) => () => credentials.reasoningEffort, importCallReporter: () => () => {} }));
+/** The left edges of crops cut by what is drawn on them, in pixels. */
+const cutAt = vi.hoisted(() => new Set<number>());
+vi.mock("./crop", async original => ({ ...await original<typeof import("./crop")>(), cutCropEdges: (_pixels: unknown, _size: unknown, rect: { x: number }) => cutAt.has(rect.x) ? ["left"] : [] }));
 // The model's turns are played by each test, calling the page's tools as a model would.
 let exercise: (options: AgentOptions) => Promise<void>;
 vi.mock("@earendil-works/pi-agent-core", () => ({ Agent: class {
@@ -11,7 +14,7 @@ vi.mock("@earendil-works/pi-agent-core", () => ({ Agent: class {
   subscribe() {} abort() {}
   async prompt() { await exercise(this.options); }
 } }));
-const { pageAgentDocumentBlocks, pageBlockIssues, pageBlocksFromText, runPageAgent } = await import("./pageAgent");
+const { pageAgentDocumentBlocks, pageBlockIssues, pageBlocksFromText, runPageAgent, UNCHECKED_PAGE_REASON } = await import("./pageAgent");
 import type { PageBlock, PageFigure } from "./pageAgent";
 import { compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
@@ -57,6 +60,173 @@ describe("a page laid out by looking at it", () => {
     expect(refused.isError).toBe(true);
     exercise = async options => { await call(options, "finish", { note: "空白页，没有题目。" }); };
     expect(await run()).toMatchObject({ finished: true, blocks: [] });
+  });
+
+  it("lays out a page whose figures are cropped beforehand, and keeps those it shows or crops itself", async () => {
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 420, heightPt: 595 }] };
+    const call = (options: AgentOptions, name: string, args: unknown) => options.initialState!.tools!.find(tool => tool.name === name)!.execute("call", args as any) as Promise<any>;
+    const previewed: string[][] = [], signal = new AbortController().signal;
+    const run = (prepared = { figures: [figure("fig_1"), figure("fig_2"), figure("fig_3")], text: "1. 数一数。{fig_1}", marked: "data:image/png;base64,bWFya2Vk" }) => runPageAgent({ unit, prepared,
+      credentials: { model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal,
+      preview: async (_blocks, figures) => { previewed.push(figures.map(item => item.id)); return []; } });
+    let reply: any;
+    exercise = async options => {
+      reply = await call(options, "write_page", { blocks: [{ question: { number: "1", stem: ["数一数。{fig_1}", "{img_9}"] } }] });
+      expect(reply).toMatchObject({ isError: true });
+      reply = await call(options, "write_page", { blocks: [{ question: { number: "1", stem: ["数一数。{fig_1}"] } }] });
+      await call(options, "finish", {});
+    };
+    expect(await run()).toMatchObject({ finished: true, figures: [{ id: "fig_1", box: [100, 100, 200, 100] }] });
+    // Those not used are ornaments, and are not asked about.
+    expect(reply.content[0].text).not.toContain("没有用到");
+    expect(previewed).toEqual([["fig_1"]]);
+
+    // One cropped again takes the place of the one before it; one the model cropped and did not use is asked about.
+    exercise = async options => {
+      await call(options, "crop_figure", { id: "fig_2", box: [300, 300, 500, 600] });
+      await call(options, "crop_figure", { id: "fig_101", box: [600, 600, 700, 700] });
+      reply = await call(options, "write_page", { blocks: [{ question: { number: "1", stem: ["{fig_2}"] } }] });
+      await call(options, "finish", {});
+    };
+    expect((await run()).figures.map(item => [item.id, item.box])).toEqual([["fig_2", [300, 300, 200, 300]], ["fig_101", [600, 600, 100, 100]]]);
+    expect(reply.content[0].text).toContain("这些裁片没有用到：fig_101。");
+
+    // The same place again is the same figure, whatever it is called: two more tries after the first, then one that is there is used.
+    const replies: any[] = [];
+    exercise = async options => {
+      for (const [id, left] of [["fig_2", 300], ["fig_101", 304], ["fig_102", 308], ["fig_103", 312], ["fig_104", 600]] as const) replies.push(await call(options, "crop_figure", { id, box: [left, 300, left + 200, 600] }));
+      await call(options, "write_page", { blocks: [{ question: { number: "1", stem: ["{fig_102}"] } }] });
+      await call(options, "finish", {});
+    };
+    const limited = await run();
+    expect(replies.map(item => Boolean(item.isError))).toEqual([false, false, false, true, false]);
+    expect(replies[3].content[0].text).toContain("fig_102");
+    expect(limited.doubts).toEqual([{ number: "1", reason: "这张图重裁了几次仍可能没裁好，请核对" }]);
+    // One that is not used is not asked about.
+    exercise = async options => {
+      for (const left of [300, 304, 308, 312]) await call(options, "crop_figure", { id: "fig_2", box: [left, 300, left + 200, 600] });
+      await call(options, "write_page", { blocks: [{ heading: "一、算一算。", level: 2 }] });
+      await call(options, "finish", {});
+    };
+    expect((await run()).doubts).toBeUndefined();
+
+    // What each round did, for finding out why a page took so many.
+    exercise = async options => {
+      const endRound = () => options.finishTurn!({} as any, signal);
+      await call(options, "crop_figure", { id: "fig_2", box: [300, 300, 500, 600] });
+      await call(options, "write_page", { blocks: [] });
+      await endRound();
+      await call(options, "write_page", { blocks: [{ heading: "一、算一算。", level: 2 }] });
+      await endRound();
+      await call(options, "finish", {});
+      await endRound();
+    };
+    expect((await run()).rounds).toEqual(["crop_figure fig_2, write_page!", "write_page", "finish"]);
+
+    // Ornaments cropped beforehand do not make a page with nothing else on it more than blank.
+    exercise = async options => { await call(options, "finish", { note: "整页没有题目。" }); };
+    expect(await run()).toMatchObject({ finished: true, blocks: [], figures: [] });
+  });
+
+  it("shows the whole crop of a figure where the last one is cut and an earlier one of the same place is not", async () => {
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 420, heightPt: 595 }] };
+    const call = (options: AgentOptions, name: string, args: unknown) => options.initialState!.tools!.find(tool => tool.name === name)!.execute("call", args as any) as Promise<any>;
+    const run = async (crops: { id: string; box: number[]; erase?: number[][] }[], shown = "fig_1") => {
+      exercise = async options => {
+        for (const crop of crops) await call(options, "crop_figure", crop);
+        await call(options, "write_page", { blocks: [{ question: { number: "1", stem: [`{${shown}}`] } }] });
+        await call(options, "finish", {});
+      };
+      const result = await runPageAgent({ unit, prepared: { figures: [{ ...figure("fig_1"), box: [100, 100, 300, 300] }], text: "", marked: "data:image/png;base64,bWFya2Vk" },
+        credentials: { model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal });
+      return result.figures.find(item => item.id === shown)!.box;
+    };
+    const anew = { id: "fig_1", box: [120, 100, 400, 400] };
+    try {
+      cutAt.add(120);
+      expect(await run([anew])).toEqual([100, 100, 300, 300]);
+      // Under another name too, and from its own crop.
+      expect(await run([{ ...anew, id: "fig_101" }], "fig_101")).toEqual([100, 100, 300, 300]);
+      expect(await run([{ id: "fig_101", box: [600, 600, 900, 900] }, { id: "fig_101", box: [620, 600, 900, 900] }], "fig_101")).toEqual([620, 600, 280, 300]);
+      cutAt.add(620);
+      expect(await run([{ id: "fig_101", box: [600, 600, 900, 900] }, { id: "fig_101", box: [620, 600, 900, 900] }], "fig_101")).toEqual([600, 600, 300, 300]);
+      // Not another place, not where part of it was made white, and not for one that is cut as well.
+      expect(await run([{ id: "fig_1", box: [120, 100, 200, 200] }])).toEqual([120, 100, 80, 100]);
+      expect(await run([{ ...anew, erase: [[120, 100, 140, 120]] }])).toEqual([120, 100, 280, 300]);
+      cutAt.add(100);
+      expect(await run([anew])).toEqual([120, 100, 280, 300]);
+      // One that is whole stays, though another is as well.
+      cutAt.clear();
+      expect(await run([anew])).toEqual([120, 100, 280, 300]);
+    } finally { cutAt.clear(); }
+  });
+
+  describe("the rounds after a page is first written", () => {
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 420, heightPt: 595 }] };
+    const signal = new AbortController().signal, page = { blocks: [{ heading: "一、算一算。", level: 2 }] };
+    const call = (options: AgentOptions, name: string, args: unknown) => options.initialState!.tools!.find(tool => tool.name === name)!.execute("call", args as any) as Promise<any>;
+    const run = (reasoningEffort?: "high") => runPageAgent({ unit, credentials: { model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only", ...(reasoningEffort ? { reasoningEffort } : {}) }, signal });
+    const effort = (options: AgentOptions) => (options.streamFn as unknown as () => unknown)();
+
+    it("take less thinking than those before it, unless the person chose how much", async () => {
+      const seen: unknown[] = [];
+      exercise = async options => {
+        seen.push(effort(options));
+        await call(options, "write_page", { blocks: [] });
+        seen.push(effort(options));
+        await call(options, "write_page", page);
+        seen.push(effort(options));
+      };
+      await run();
+      expect(seen).toEqual(["medium", "medium", "low"]);
+      seen.length = 0;
+      await run("high");
+      expect(seen).toEqual(["high", "high", "high"]);
+    });
+
+    it("end after a while, with at least two looks at it, and the page is pointed out", async () => {
+      const now = vi.spyOn(Date, "now");
+      try {
+        let time = 1_000_000;
+        now.mockImplementation(() => time);
+        const ended: boolean[] = [], asked: string[] = [];
+        const endRound = async (options: AgentOptions, seconds: number) => {
+          time += seconds * 1000;
+          ended.push(Boolean(await options.finishTurn!({} as any, signal)));
+          const next = await options.prepareNextTurnWithContext!({ context: { messages: [] } } as any, signal);
+          asked.push(next?.context ? String((next.context.messages.at(-1) as any).content) : "");
+        };
+        exercise = async options => {
+          await endRound(options, 110);
+          await call(options, "write_page", page);
+          for (const seconds of [50, 10, 10]) await endRound(options, seconds);
+        };
+        const result = await run();
+        // Not written for long, it is asked to be; written, to be finished; and ended at the second look.
+        expect(asked[0]).toContain("write_page");
+        expect(asked[1]).toContain("finish");
+        expect(ended).toEqual([false, false, false, true]);
+        expect(result).toMatchObject({ finished: true, doubts: [{ reason: UNCHECKED_PAGE_REASON }] });
+        // What was changed last is looked at once more, but not for ever.
+        for (const [seconds, last] of [[20, true], [70, false]] as const) {
+          ended.length = 0;
+          exercise = async options => {
+            await endRound(options, 110);
+            await call(options, "write_page", page);
+            for (const _ of [1, 2]) await endRound(options, 15);
+            await call(options, "write_page", page);
+            for (const _ of [1, 2]) await endRound(options, seconds);
+          };
+          await run();
+          expect(ended).toEqual([false, false, false, !last, true]);
+        }
+        // Soon written, it has all its rounds.
+        ended.length = 0; asked.length = 0;
+        exercise = async options => { await call(options, "write_page", page); for (const seconds of [20, 20, 20]) await endRound(options, seconds); await call(options, "finish", {}); };
+        expect((await run()).doubts).toBeUndefined();
+        expect([ended, asked]).toEqual([[false, false, false], ["", "", ""]]);
+      } finally { now.mockRestore(); }
+    });
   });
 
   it("keeps a line outside any question as it is printed", () => {

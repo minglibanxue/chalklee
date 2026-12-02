@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DeepSeekPageRecognizer, markdownTable, normalizeDeepSeekOcr } from "./deepseekOcr";
+import { bracesForCounts, DeepSeekPageRecognizer, markdownTable, normalizeDeepSeekOcr, ocrBlockText, plainWideCells } from "./deepseekOcr";
 import { OcrError } from "./ocrReference";
 import { ocrPageTranscript } from "./ocrTranscript";
 
@@ -48,12 +48,37 @@ describe("DeepSeek OCR pages", () => {
       .toBe("| 范围 | $x < 5$ 且 $x > 0$ | 甲<乙 |\n| --- | --- | --- |");
     const display = normalizeDeepSeekOcr(block("text", [100, 80, 700, 96], "\\[v = \\_\\_\\_\\_ \\text{m/s}\\] 且 $t = 2$"), A4);
     expect(ocrPageTranscript(display).markdown).toBe("$v =$______$\\text{m/s}$ 且 $t = 2$");
+    expect(ocrBlockText("text", "如图 $23 - 1$ 所示，$23 - 1 = 22$")).toBe("如图23-1 所示，$23 - 1 = 22$");
+    // A formula whose second sign was left out ends at its blank; one that is whole, or has no blank, is as it was.
+    expect(ocrBlockText("text", `(1) $8 \\equiv ${"\\_".repeat(103)}(mod8);`)).toBe("(1) $8 \\equiv$______(mod8);");
+    expect(ocrBlockText("text", "(2) $x = 1$，则 $y = \\_\\_\\_ (米)")).toBe("(2) $x = 1$，则 $y =$______(米)");
+    for (const kept of ["价格是 $5", "文件名 a\\_\\_b", "得 $\\frac{\\_\\_}{2"]) expect(ocrBlockText("text", kept)).toBe(kept);
   });
 
+  it("keeps charts, and what is of a kind it does not know and has no words, as figures", () => {
+    const page = normalizeDeepSeekOcr([
+      block("text", [100, 80, 700, 100], "1. 如图所示是一辆汽车的 v-t 图像"), block("chart", [100, 120, 500, 300]), block("chart", [100, 320, 500, 420], "| t | v |"),
+      block("seal", [600, 320, 700, 420]), block("footnote", [100, 440, 500, 460], "注：取两位小数"), block("text", [100, 480, 500, 500])
+    ].join(""), A4);
+    expect(page.layouts.map(({ id, type, box, text }) => [id, type, box, text])).toEqual([["block_1", "text", [100, 80, 600, 20], "1. 如图所示是一辆汽车的 v-t 图像"],
+      ["block_2", "image", [100, 120, 400, 180], undefined], ["block_3", "image", [100, 320, 400, 100], undefined], ["block_4", "image", [600, 320, 100, 100], undefined], ["block_5", "text", [100, 440, 400, 20], "注：取两位小数"]]);
+    expect(page.imageCandidates.map(({ id }) => id)).toEqual(["block_2", "block_3", "block_4"]);
+    expect(ocrPageTranscript(page).figures).toHaveLength(3);
+  });
+  it("leaves out words that cannot be printed in their place, as a reader's own instructions", () => {
+    const own = "You are an assistant that reads pages. ".repeat(60);
+    const page = normalizeDeepSeekOcr([block("text", [100, 80, 700, 100], "1. 计算"), block("text", [800, 26, 900, 110], own), block("text", [80, 120, 910, 400], own.slice(0, 1500))].join(""), A4);
+    expect(page.layouts.map(layout => [layout.text!.length])).toEqual([[5], [1500]]);
+  });
   it("treats a page without recognized blocks as not recognized", () => {
     expect(() => normalizeDeepSeekOcr("", A4)).toThrow("没有识别出这一页的内容");
     expect(() => normalizeDeepSeekOcr("只有文字", A4)).toThrow("没有返回内容位置");
-    expect(() => normalizeDeepSeekOcr(block("text", [300, 80, 200, 96], "坐标反了"), A4)).toThrow("坐标无效");
+    expect(() => normalizeDeepSeekOcr(block("text", [300, 80, 300, 96], "没有宽度"), A4)).toThrow("坐标无效");
+  });
+
+  it("keeps a block whose corners are given in the other order", () => {
+    const page = normalizeDeepSeekOcr(block("text", [96, 219, 249, 213], "8.96"), A4);
+    expect(page.layouts).toMatchObject([{ box: [96, 213, 153, 6], text: "8.96" }]);
   });
 });
 
@@ -82,6 +107,27 @@ describe("DeepSeek OCR requests", () => {
     expect(body).toContain("filename=\"page-1.png\"");
   });
 
+  it("reads the words of a small picture, with their places or without", async () => {
+    const words = (text: string) => new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: vi.fn(async () => recognized(text)) }).readWords(Buffer.from(png(), "base64"), "place.png", new AbortController().signal);
+    expect(await words("<｜ref｜>或")).toBe("或");
+    expect(await words(block("text", [100, 80, 700, 96], "A. 甲溶液"))).toBe("A. 甲溶液");
+    await expect(new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: vi.fn(async () => recognized("很长", "length")) }).readWords(Buffer.from(png(), "base64"), "place.png", new AbortController().signal)).rejects.toThrow("不完整");
+  });
+
+  it("tries a dropped connection again after a wait, and says so when it does not come back or is stopped", async () => {
+    const once = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(recognized(block("text", [100, 80, 700, 96], "1. 题目")));
+    const started = Date.now();
+    expect((await new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: once }).recognize(png(), "page.png", new AbortController().signal)).layouts).toHaveLength(1);
+    expect(once).toHaveBeenCalledTimes(2);
+    expect(Date.now() - started).toBeGreaterThan(900);
+    const stop = new AbortController(), never = vi.fn(async () => { setTimeout(() => stop.abort(new Error("停止转换")), 20); throw new TypeError("fetch failed"); });
+    await expect(new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: never }).recognize(png(), "page.png", stop.signal)).rejects.toThrow();
+    expect(never).toHaveBeenCalledTimes(1);
+    const gone = vi.fn(async () => { throw new TypeError("fetch failed"); });
+    await expect(new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: gone }).recognize(png(), "page.png", new AbortController().signal)).rejects.toThrow("无法连接 DeepSeek");
+    expect(gone).toHaveBeenCalledTimes(3);
+  }, 10_000);
+
   it("stops using OCR for key and balance problems but only skips the page otherwise", async () => {
     // Each request gets a fresh reply, as a page sent again would.
     const attempt = (response: Response) => new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: vi.fn(async () => response.clone()) })
@@ -99,4 +145,29 @@ describe("DeepSeek OCR requests", () => {
     expect(result.layouts).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("formulas as DeepSeek reads them", () => {
+  it("writes a brace with its count for the fraction it is read as, and leaves fractions alone", () => {
+    expect(bracesForCounts("$$= \\frac{\\text {共5个括号}}{(1 + 9) + (2 + 8) + \\cdots + (5 + 5)}$$")).toBe("$$= \\overbrace{(1 + 9) + (2 + 8) + \\cdots + (5 + 5)}^{\\text {共5个括号}}$$");
+    expect(bracesForCounts("$\\frac{99\\cdots9}{\\text{n个9}}$")).toBe("$\\underbrace{99\\cdots9}_{\\text{n个9}}$");
+    for (const text of ["$\\frac{\\text{3个}}{\\text{5个}}$", "$\\frac{1}{2}$", "$\\frac{\\text{路程}}{\\text{时间}} = \\cdots$"]) expect(bracesForCounts(text)).toBe(text);
+  });
+
+  it("joins an inline formula that goes over the end of a line, and nothing else", () => {
+    expect(ocrBlockText("text", "因为 $1 + 2 = 3$，所以\n共有 $(5\n- 4) \\times 2 = 2$ 个")).toBe("因为 $1 + 2 = 3$，所以\n共有 $(5 - 4) \\times 2 = 2$ 个");
+    expect(ocrBlockText("display_formula", "$$\n\\begin{align*}\na &= 1 \\\\\n&= 2\n\\end{align*}\n$$")).toBe("$$\\begin{align*} a &= 1 \\\\ &= 2 \\end{align*}$$");
+    expect(ocrBlockText("display_formula", "$$= 5 + 4$$ $$= 9$$")).toBe("$$= 5 + 4$$\n$$= 9$$");
+    // No formula can hold a cell over several columns: what is in it stays, with its columns read or not.
+    expect(plainWideCells("2 + 99 &= 101, \\\\ \\multicolumn{}{\\text{......}} \\\\ 50 + 51 &= 101.")).toBe("2 + 99 &= 101, \\\\ \\text{......} \\\\ 50 + 51 &= 101.");
+    expect(plainWideCells("\\multicolumn{2}{c}{\\frac{1}{2}} \\\\ \\multicolumn{3}{|l|}{a}")).toBe("\\frac{1}{2} \\\\ a");
+    expect(plainWideCells("\\text{multicolumn} x^{2}")).toBe("\\text{multicolumn} x^{2}");
+    expect(ocrBlockText("text", "单价 $5\n共有 $(5\n- 4)$")).toBe("单价 $5\n共有 $(5\n- 4)$");
+  });
+});
+
+it("puts a space before the numbers of answers read as rows set at their signs", () => {
+  expect(ocrBlockText("display_formula", "\\[\\begin{align*} 5 &= 1193 && (6) 7 \\\\ + 2 &= 4527 && 7. \\\\ 199 && 8.96 \\end{align*}\\]"))
+    .toBe("$$\\begin{align*} 5 &= 1193 \\quad (6) 7 \\\\ + 2 &= 4527 \\quad 7. \\\\ 199 \\quad 8.96 \\end{align*}$$");
+  expect(ocrBlockText("display_formula", "$$\\begin{aligned} a &= b && c \\end{aligned}$$")).toBe("$$\\begin{aligned} a &= b && c \\end{aligned}$$");
 });

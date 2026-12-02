@@ -3,10 +3,12 @@ import { importSectionLabel } from "../../shared/conversion/answerSource";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
+import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
 import { collectSourceRefs, referenceSourceEntries, withOriginalParagraphs } from "./referenceDraft";
 import { workingReferenceInput } from "./referenceSources";
+import { captionedFigures } from "./pdfReferenceSource";
 import { answerKeyLines, misprintedAnswerNumbers } from "./answers";
 
 const MAX_ORGANIZE_MS = 20_000;
@@ -173,10 +175,10 @@ export function settleStrandedParts(input: PreparedImport, template: ChalkLeeDoc
 export function settleCaptionedFigures(input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft): AutonomousDraft {
   const working = workingReferenceInput(input, draft.sourceRevisions);
   const key = (number: unknown) => String(number ?? "").replace(/[.．、\s]/g, "");
-  const captions = new Map<string, string>();
+  const captions = new Map<string, string>(), captioned = captionedFigures(working.units);
   for (const unit of working.units) for (const block of unit.blocks) {
     if (block.type !== "paragraph" || !block.content?.length || block.content.some(node => node.type !== "imageInline" && !(node.type === "text" && !node.text.trim()))) continue;
-    const numbers = new Set(block.content.flatMap(node => node.type === "imageInline" ? [unit.images.find(image => image.id === node.attrs.assetId)?.questionNumber] : []));
+    const numbers = new Set(block.content.flatMap(node => node.type === "imageInline" ? [captioned.get(node.attrs.assetId)] : []));
     const [number] = numbers;
     if (numbers.size === 1 && number) captions.set(block.attrs.id, key(number));
   }
@@ -216,12 +218,16 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
 export const settleReferenceDraft = (input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft) =>
   settleCaptionedFigures(input, template, settleStrandedParts(input, template, settleNumberedChoices(input, template, draft)));
 
+export interface OrganizedQuestion { number: string; ref: string }
+
 export interface ReferenceFill {
   draft: AutonomousDraft;
   /** Printed numbers the program turned into questions. */
   organized: string[];
   /** Printed numbers that look like questions and stayed as ordinary text. */
   left: string[];
+  /** Both, each with its first paragraph: a book prints the same number many times. */
+  places: OrganizedQuestion[];
   /** Some of the paper's text is still outside any structure, so the teacher is told even when it has no number to name. */
   unplaced: boolean;
 }
@@ -270,9 +276,11 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   take(candidates);
   const draft = withFragments(accepted.map(fragment));
   const covered = new Set(draft.fragments.flatMap(item => collectSourceRefs(item.blocks)));
+  const rest = candidates.filter(candidate => !accepted.includes(candidate));
   return {
+    places: [...accepted, ...rest].flatMap(candidate => candidate.entries.length ? [{ number: candidate.number, ref: candidate.entries[0].ref }] : []),
     draft, organized: accepted.map(candidate => candidate.number),
-    left: candidates.filter(candidate => !accepted.includes(candidate)).map(candidate => candidate.number),
+    left: rest.map(candidate => candidate.number),
     unplaced: entries.some(entry => !covered.has(entry.ref))
   };
 }
@@ -297,7 +305,28 @@ function searchableText(text: string) {
 /** The question or sub-question a passage was put in against the number printed on it. */
 const movedTo = (concern: string) => concern.match(/不能移入第\s*(\S+?)\s*题/)?.[1];
 
-const RECOGNITION_DOUBT = "识别存疑：";
+/** What recognition is unsure of, said in the teacher's words after the paragraph it is about. */
+export const RECOGNITION_DOUBT = "识别存疑：";
+const CONCERN_PICTURE = /\[图片 ([^\]]+)\]/;
+
+/**
+ * The question each paragraph is printed in. The same number with other questions, or a title, in between is another
+ * question: a book starts again from 1 in every part. A solution further on belongs to the question only when its
+ * number is printed once.
+ */
+function printedQuestions(entries: readonly Entry[]) {
+  const of = new Map<string, string>(), times = new Map<string, number>();
+  let previous: string | undefined;
+  for (const { ref, role, questionNumber: number } of entries) {
+    if (role === "heading") previous = undefined;
+    if (role !== "body" || !number) continue;
+    if (number !== previous) times.set(number, (times.get(number) ?? 0) + 1);
+    previous = number;
+    of.set(ref, `${number}#${times.get(number)}`);
+  }
+  for (const { ref, questionNumber: number } of entries) if (number && !of.has(ref)) of.set(ref, (times.get(number) ?? 0) <= 1 ? `${number}#1` : `${number}#solution`);
+  return { of, times };
+}
 
 /**
  * What recognition kept for the teacher to check, each at its paragraph, so the question holding it is named: figures
@@ -309,19 +338,23 @@ export function recognitionDoubtConcerns(input: PreparedImport): string[] {
   return input.units.flatMap(unit => [
     ...(unit.figureDoubts ?? []).flatMap(doubt => {
       const entry = entries.find(entry => entry.text.includes(`[图片 ${doubt.assetId}]`));
-      return entry ? [`${RECOGNITION_DOUBT}${entry.ref} ${figureDoubtReason(doubt.issue)}`] : [];
+      return entry ? [`${RECOGNITION_DOUBT}${entry.ref} [图片 ${doubt.assetId}] ${figureDoubtReason(doubt.issue)}`] : [];
     }),
     ...(unit.textDoubts ?? []).flatMap(doubt => {
       const entry = at(doubt.ref);
       if (!entry) return [];
+      if (doubt.note) return [`${RECOGNITION_DOUBT}${entry.ref} ${doubt.note}`];
       const printed = doubt.issue.replace(/_{3,}|＿{2,}/g, "____").trim(), quoted = `“${printed.length > 24 ? `${printed.slice(0, 24)}…` : printed}”`;
-      return [`${RECOGNITION_DOUBT}${entry.ref} ${doubt.missing ? `原稿这附近的${quoted}可能没有识别出来，请核对` : `${quoted}的填空横线可能漏掉了，或被填上了内容，请核对`}`];
+      return [`${RECOGNITION_DOUBT}${entry.ref} ${doubt.unsettled ? `${quoted}可能识别得不准，请核对` : doubt.missing ? `原稿这附近的${quoted}可能没有识别出来，请核对` : `${quoted}的填空横线可能漏掉了，或被填上了内容，请核对`}`];
     })
   ]);
 }
 
 /** What the last check of a figure found, as the teacher sees it on the crop. */
 function figureDoubtReason(issue: string) {
+  if (issue.includes("题图核对没有返回可用结果")) return "题图没有核对完，请对照原稿看看";
+  if (issue.startsWith("题图归属不符：")) return "题图可能放错了题目或选项，请核对";
+  if (issue.startsWith("图文类型不符：")) return "这张图可能是文字或公式，请核对";
   // The pixel check's own wording names a cut and strokes brought in at once; it only means an edge crosses ink.
   const clauses = issue.replace(/裁框 [a-z、]+ 边穿过原稿的深色笔画，可能切断数字\/标签或带入相邻文字残笔；请对照原图将边界移到空白处，保留完整图形和刻度。/g, "")
     .split(/[，；。]/).filter(clause => !/未见|没有|未发现|并无|无明显/.test(clause)).join("；");
@@ -333,7 +366,7 @@ function figureDoubtReason(issue: string) {
 
 /** What a check found, in the words of someone looking at the paper. */
 function concernReason(concern: string, textOf: (ref: string) => string | undefined): string {
-  if (concern.startsWith(RECOGNITION_DOUBT)) return concern.slice(RECOGNITION_DOUBT.length).replace(CONCERN_REF, "").trim();
+  if (concern.startsWith(RECOGNITION_DOUBT)) return concern.slice(RECOGNITION_DOUBT.length).replace(CONCERN_REF, "").replace(CONCERN_PICTURE, "").trim();
   const passage = () => quoted(textOf(concern.match(CONCERN_REF)?.[0] ?? ""));
   const moved = movedTo(concern), from = concern.match(/属于第\s*(\S+?)\s*题(?:的小问\s*\((\S+?)\))?/);
   if (concern.includes("留在了题外")) return "没有整理成题目";
@@ -362,19 +395,32 @@ export const concernKind = (concern: string) => concern.replace(/(?<![\w-])[\w-]
 const MISFIT_QUESTIONS = 3;
 
 /** The questions and pages to point the teacher to, from what the program organized and what its checks still doubt. */
-export function referenceFollowUp(input: PreparedImport, numbers: string[], concerns: string[], pages: number[], service?: string, unplaced = false): ImportFollowUp | undefined {
+export function referenceFollowUp(input: PreparedImport, numbers: readonly (string | OrganizedQuestion)[], concerns: string[], pages: number[], service?: string, unplaced = false): ImportFollowUp | undefined {
   const entries = referenceSourceEntries(input);
   const owner = new Map(entries.map(entry => [entry.ref, entry.questionNumber]));
-  const reasons = new Map<string, string>();
-  const note = (number: string, reason: string) => { if (/^\d+$/.test(number) && !reasons.has(number)) reasons.set(number, reason); };
+  const printed = printedQuestions(entries);
+  /** `found`: what recognition doubts there, and in how many pictures or lines. */
+  interface Place { question?: string; line?: Entry; reason?: string; found: Map<string, number>; picture?: string }
+  const places = new Map<string, Place>();
+  const placeOf = (number: string | undefined, line?: Entry) => {
+    // Without its paragraph, a number says which question it is only where it is printed once.
+    const own = line && printed.of.get(line.ref);
+    const key = !number ? `ref:${line!.ref}` : own?.startsWith(`${number}#`) ? own : (printed.times.get(number) ?? 0) <= 1 ? `${number}#1` : number;
+    let place = places.get(key);
+    if (!place) places.set(key, place = { ...(number ? { question: number } : {}), found: new Map() });
+    return place;
+  };
+  // The first finding about a question's structure speaks for the others, which are mostly the same thing seen again.
+  const note = (number: string, reason: string, line?: Entry) => {
+    if (!/^\d+$/.test(number)) return;
+    const place = placeOf(number, line);
+    if (!place.reason) { place.reason = reason; place.line = line ?? place.line; }
+  };
   const keyLines = answerKeyLines(entries);
   const pageOfUnit = (unitId: string) => input.units.find(unit => unit.id === unitId)?.page;
   const byRef = new Map(entries.map(entry => [entry.ref, entry]));
-  // The line a doubt is about, so the original opens there rather than at the top of the question.
-  const located = new Map<string, (typeof entries)[number]>();
-  for (const { printed, expected, line } of misprintedAnswerNumbers(keyLines.map(entry => entry.text))) {
-    note(expected, `原稿答案的题号印成了 ${printed}，请核对这题和第 ${printed} 题的答案`);
-    located.set(expected, keyLines[line]);
+  for (const { printed: misprint, expected, line } of misprintedAnswerNumbers(keyLines.map(entry => entry.text))) {
+    note(expected, `原稿答案的题号印成了 ${misprint}，请核对这题和第 ${misprint} 题的答案`, keyLines[line]);
   }
   const questionsOf = (concern: string) => {
     // A recognition doubt is about its paragraph; the printed words it quotes may name other questions.
@@ -396,32 +442,55 @@ export function referenceFollowUp(input: PreparedImport, numbers: string[], conc
   }
   const misfit = (concern: string) => concern.startsWith(STRUCTURE_DOUBT) && (spread.get(concernKind(concern))?.size ?? 0) >= MISFIT_QUESTIONS;
   for (const concern of concerns.filter(concern => !misfit(concern))) {
-    const line = byRef.get(concern.match(CONCERN_REF)?.[0] ?? "");
-    for (const number of questionsOf(concern)) {
-      if (!reasons.has(number) && line) located.set(number, line);
-      note(number, concernReason(concern, ref => byRef.get(ref)?.text));
+    const line = byRef.get(concern.match(CONCERN_REF)?.[0] ?? ""), reason = concernReason(concern, ref => byRef.get(ref)?.text);
+    if (concern.startsWith(RECOGNITION_DOUBT)) {
+      // Each is something else to look at, in an example or explanation without a number as much as in a question.
+      if (!line) continue;
+      const number = questionsOf(concern).find(value => /^\d+$/.test(value)), place = placeOf(number, line);
+      place.found.set(reason, (place.found.get(reason) ?? 0) + 1);
+      place.line ??= line;
+      place.picture ??= concern.match(CONCERN_PICTURE)?.[1];
+      continue;
     }
+    for (const number of questionsOf(concern)) note(number, reason, line);
   }
-  numbers.forEach(number => note(number, "由程序整理，请核对"));
-  const list = [...reasons.keys()];
-  // A doubt that names no question gives the teacher nothing to look at, so it raises no notice by itself.
-  if (!list.length && !pages.length && !service && !unplaced) return undefined;
+  for (const item of numbers) {
+    if (typeof item === "string") note(item, "由程序整理，请核对");
+    else note(item.number, "由程序整理，请核对", byRef.get(item.ref));
+  }
+  // A structure doubt that names no question gives the teacher nothing to look at, so it raises no notice by itself.
+  if (!places.size && !pages.length && !service && !unplaced) return undefined;
   // A label printed under every question ("【小问1详解】") would always find its first copy in the original.
   const printedTimes = new Map<string, number>();
   for (const entry of entries) { const text = searchableText(entry.text); if (text) printedTimes.set(text, (printedTimes.get(text) ?? 0) + 1); }
   const once = (entry?: Entry) => { const text = entry && searchableText(entry.text); return text && printedTimes.get(text) === 1 ? text : undefined; };
-  const place = (number: string) => {
-    const line = located.get(number) ?? entries.find(entry => entry.questionNumber === number);
+  const locate = ({ question: number, line: known }: Place) => {
+    const times = number ? printed.times.get(number) ?? 0 : 0;
+    const line = known ?? (number && times <= 1 ? entries.find(entry => entry.questionNumber === number) : undefined);
     const page = line && pageOfUnit(line.unitId);
-    if (!line || page) return page ? { page } : {};
+    // A number that comes again, in this part or another, and a place without one are told apart by the paragraph.
+    const exact = line && (!number || times > 1 || input.part) ? { nodeId: line.ref } : {};
+    if (line && !number) {
+      // The words just before a picture say where it is, as in "例 5 看图 2-3".
+      const at = entries.indexOf(line), near = entries.slice(Math.max(0, at - 6), at + 1).reverse().find(entry => entry.unitId === line.unitId && searchableText(entry.text));
+      const sourceText = near && searchableText(near.text);
+      return { ...(page ? { page } : {}), ...(sourceText ? { sourceText } : {}), ...exact };
+    }
+    if (!line || page) return { ...(page ? { page } : {}), ...exact };
     // The line itself if its words are printed only there, else the next such line of the same question, else its first line.
     const at = entries.indexOf(line), owner = line.questionNumber;
     const following = entries.slice(at, at + 12).filter((entry, index) => !index || entry.questionNumber === owner);
     const sourceText = following.map(once).find(Boolean) ?? once(entries.find(entry => entry.questionNumber === number)) ?? searchableText(line.text);
-    return sourceText ? { sourceText } : {};
+    return { ...(sourceText ? { sourceText } : {}), ...exact };
   };
+  const list = [...new Set([...places.values()].flatMap(place => place.question ?? []))];
   const items: ImportFollowUpItem[] = [
-    ...list.map(question => ({ question, ...place(question), reason: reasons.get(question)! })),
+    ...[...places.values()].map(place => {
+      const found = [...place.found].map(([reason, count]) => count > 1 && reason.startsWith("题图") ? `${count} 张${reason}` : reason);
+      const at = locate(place);
+      return { ...(place.question ? { question: place.question } : {}), ...at, ...("nodeId" in at && place.picture && !place.reason ? { assetId: place.picture } : {}),
+        reason: joinFollowUpReasons([...(place.reason ? [place.reason] : []), ...found]) };
+    }),
     ...pages.map(page => ({ page, reason: "保留为原图" }))
   ];
   return { questions: list, pages, items, ...(service ? { service } : {}), ...(numbers.length || pages.length || unplaced ? { rerun: true } : {}) };

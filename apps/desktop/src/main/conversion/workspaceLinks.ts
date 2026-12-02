@@ -72,6 +72,12 @@ export async function linkWorkspaceConversions(files: WorkspaceFileNode[], { arc
   // Each result's originals by recorded name, to tell a file changed after conversion from one never converted.
   const named = new Map<string, Array<{ result: string; key: string }>>();
   const sourceTypesByDirectory = new Map<string, Set<string>>();
+  const inParts = new Map<string, NonNullable<WorkspaceFileNode["partConversion"]> & { modifiedAt: number }>();
+  const addSourceType = (directory: string, type: string) => {
+    let sourceTypes = sourceTypesByDirectory.get(directory);
+    if (!sourceTypes) sourceTypesByDirectory.set(directory, sourceTypes = new Set());
+    sourceTypes.add(type);
+  };
   const chalkLeeFiles = files.filter(file => file.extension === "chalklee");
   // Small directories cost less to validate than starting the worker modules.
   const validation = { archiveCache, verifyArchive: chalkLeeFiles.length >= 8 ? verifyArchive : undefined };
@@ -91,9 +97,14 @@ export async function linkWorkspaceConversions(files: WorkspaceFileNode[], { arc
           if (!matches) named.set(name, matches = []);
           matches.push({ result: file.path, key });
         }
-        let sourceTypes = sourceTypesByDirectory.get(directory);
-        if (!sourceTypes) sourceTypesByDirectory.set(directory, sourceTypes = new Set());
-        sourceTypes.add(source.type);
+        addSourceType(directory, source.type);
+      }
+      for (const source of sources) {
+        if (source.type !== "pdf" || source.coverage !== "partial" || !source.pageCount || !source.convertedParts?.length || !/^[\da-f]{64}$/i.test(source.sha256 ?? "")) continue;
+        const key = JSON.stringify([directory, source.type, source.sha256!.toLowerCase()]), known = inParts.get(key);
+        // A copy made along the way may be beside it: the one last worked on is the one to go on with.
+        if (!known || known.modifiedAt < file.modifiedAt) inParts.set(key, { path: file.path, count: source.pageCount, parts: source.convertedParts.map(({ from, to }) => ({ from, to })), modifiedAt: file.modifiedAt });
+        addSourceType(directory, source.type);
       }
     } catch {
       // An unreadable/incomplete ChalkLee must not hide its original or block browsing.
@@ -107,7 +118,9 @@ export async function linkWorkspaceConversions(files: WorkspaceFileNode[], { arc
       const hash = await readWorkspaceSourceHash(file.path);
       const key = JSON.stringify([path.dirname(file.path), sourceTypeOf(file.name), hash]);
       const matches = converted.get(key);
+      const partly = inParts.get(key);
       if (matches?.size) { file.convertedTo = [...matches].sort((a, b) => a.localeCompare(b)); found.add(key); }
+      else if (partly) file.partConversion = { path: partly.path, count: partly.count, parts: partly.parts };
       else changed.push(file);
     } catch {
       // Leave originals visible when they are changing or cannot be read.

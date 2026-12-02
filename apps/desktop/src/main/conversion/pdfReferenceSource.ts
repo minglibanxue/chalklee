@@ -1,9 +1,12 @@
+import { editorLatex } from "../../shared/conversion/editorLatex";
 import MarkdownIt from "markdown-it";
+import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import type Token from "markdown-it/lib/token.mjs";
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalklee/format";
 import { markdownMath } from "../../shared/markdown/math";
 import { compactImportAnswers, expandWordAnswerSources } from "../../shared/conversion/answerText";
-import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
+import { importExampleNumber } from "../../shared/conversion/questionAnchors";
+import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText, strayAnswerMarks } from "../../shared/conversion/wordSource";
 import { mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks } from "../../shared/conversion/wordSource";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
@@ -25,6 +28,15 @@ markdown.inline.ruler.before("emphasis", "pdf_bracket_label", (state, silent) =>
     state.push("strong_close", "strong", -1);
   }
   state.pos += match[0].length;
+  return true;
+});
+// An asterisk alone between quotes or brackets is a printed symbol, as in “图中只有“*”号”. Two of them would otherwise
+// be read as the ends of italic text, and both symbols lost.
+markdown.inline.ruler.before("emphasis", "pdf_quoted_asterisk", (state, silent) => {
+  const match = state.src.slice(state.pos).match(/^(\*{1,3})[”’"'）)」』】》]/);
+  if (!match || !/[“‘"'（(「『【《]/.test(state.src[state.pos - 1] ?? "")) return false;
+  if (!silent) state.push("text", "", 0).content = match[1];
+  state.pos += match[1].length;
   return true;
 });
 // Markdown permits pipe-free lines to continue a table. A transcription's
@@ -96,14 +108,14 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
     };
     for (const token of tokens) {
       const style = token.type.match(/^(strong|em|s)_(open|close)$/);
-      const html = token.type === "html_inline" ? token.content.match(/^<(\/)?(u|b|strong|i|em)>$/i) : null;
+      const html = token.type === "html_inline" ? token.content.match(/^<(\/)?(u|b|strong|i|em|sup|sub)>$/i) : null;
       if (style || html) {
         const type = style ? ({ strong: "bold", em: "italic", s: "strike" } as const)[style[1] as "strong" | "em" | "s"]
-          : html![2].toLowerCase() === "u" ? "underline" : /^(i|em)$/i.test(html![2]) ? "italic" : "bold";
+          : ({ u: "underline", i: "italic", em: "italic", sup: "superscript", sub: "subscript" } as const)[html![2].toLowerCase() as "u"] ?? "bold";
         const closing = style ? style[2] === "close" : Boolean(html![1]);
         if (closing) { const at = marks.map(mark => mark.type).lastIndexOf(type); if (at >= 0) marks.splice(at, 1); }
         else marks.push({ type });
-      } else if (token.type === "math_inline") result.push({ type: "mathInline", attrs: { latex: token.content } });
+      } else if (token.type === "math_inline") result.push({ type: "mathInline", attrs: { latex: editorLatex(token.content) } });
       else if (token.type === "pdf_shape_blank") result.push({ type: "blank", attrs: { id: id(), shape: token.content as "box" | "circle" } });
       else if (token.type === "pdf_blank") result.push({ type: "blank", attrs: { id: id(), ...(token.content ? { label: token.content } : {}), widthPt: 60 } });
       else if (["softbreak", "hardbreak"].includes(token.type) || token.type === "html_inline" && /^<br\s*\/?>$/i.test(token.content)) result.push({ type: "hardBreak" });
@@ -136,7 +148,7 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
           } else paragraph.content.push(child);
         }
         break;
-      case "math_block": add({ type: "blockMath", attrs: { id: id(), latex: token.content } }); break;
+      case "math_block": add({ type: "blockMath", attrs: { id: id(), latex: editorLatex(token.content) } }); break;
       case "table_open": table = { type: "table", attrs: { id: id() }, content: [] }; add(table); break;
       case "table_close": table = undefined; break;
       case "thead_close":
@@ -195,11 +207,34 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
 }
 
 /** Assign answer roles across the complete source after page recognition is fixed. */
+/**
+ * Questions whose number is misprinted, with a mark before it, "(1) 22. 网格画图", or a comma after it, "15，下列", and
+ * the lines that are theirs. The line reads like a part or a line of the question before. "(1) 36. (2) 48." in a
+ * solution and "0，所以" begin the same way, so the numbers around it have to leave just this one out: 21 is the one
+ * before it and 23 the one after, and no line has 22 for its own.
+ */
+export function misprintedQuestionStarts(entries: readonly { ref: string; text: string; role: string; questionNumber?: string }[]): { number: string; refs: string[] }[] {
+  const starts = entries.flatMap((entry, index) => {
+    const number = entry.role === "body" ? importQuestionAnchors(entry.text).find(match => match.index === 0)?.[1] : undefined;
+    return number ? [{ index, number: Number(number) }] : [];
+  });
+  return starts.flatMap((start, at) => {
+    const next = starts[at + 1];
+    if (!next || next.number !== start.number + 2 || starts.some(other => other.number === start.number + 1)) return [];
+    const number = String(start.number + 1), found = entries.slice(start.index + 1, next.index).flatMap((entry, offset) =>
+      entry.role === "body" && entry.text.match(/^\s*(?:[（(]\s*\d{1,2}\s*[）)]\s*(?=\d+\s*[.．、])|(?=\d+\s*[,，]))(\d{1,3})\s*[.．、,，](?!\d)\s*[A-Za-z\p{Script=Han}]/u)?.[1] === number ? [start.index + 1 + offset] : []);
+    return found.length === 1 ? [{ number, refs: entries.slice(found[0], next.index).filter(entry => entry.role === "body").map(entry => entry.ref) }] : [];
+  });
+}
+
 export function assignPdfSourceRoles(units: ImportUnit[]): void {
   for (const unit of units) unit.blocks = groupPdfFigureRows(unit);
   // Answers continued on the next page inherit their role from the whole source.
-  const owners = units.flatMap(unit => unit.blocks.map(block => ({ prefix: block.attrs.id, unitId: unit.id })));
+  const owners = new Map<string, string>();
+  for (const unit of units) for (const block of unit.blocks) if (!owners.has(block.attrs.id)) owners.set(block.attrs.id, unit.id);
   const answerStarts = new Set(units.flatMap(unit => unit.answerStartRef ? [unit.answerStartRef] : []));
+  /** Figures split off the end of a subquestion's line: printed in it. */
+  const inLine = new Set<string>();
   let printed = units.flatMap(unit => unit.blocks.flatMap((block): ChalkLeeBlockNode[] => {
     let sequence = 0;
     if (block.type !== "paragraph") return [block];
@@ -209,39 +244,75 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
     // stem, rather than this child, explicitly refers to the drawing.
     const firstImage = normalized.content.findIndex(node => node.type === "imageInline");
     if (firstImage > 0 && /^[（(]\d+[）)]/.test(wordSourceText(normalized).trim())
-      && normalized.content.slice(firstImage).every(node => node.type === "imageInline" || node.type === "text" && !node.text.trim()))
+      && normalized.content.slice(firstImage).every(node => node.type === "imageInline" || node.type === "text" && !node.text.trim())
+      && inLine.add(`${block.attrs.id}_figure`))
       return [{ ...normalized, content: normalized.content.slice(0, firstImage) },
         { ...normalized, attrs: { ...normalized.attrs, id: `${block.attrs.id}_figure` }, content: normalized.content.slice(firstImage) }];
     return [normalized];
   }));
   printed = separateGluedQuestionNumbers(printed);
+  // A lone "答案" read in from a mark on the page is no line of it: left there, the question after it was taken for its answer.
+  const marks = strayAnswerMarks(printed);
+  if (marks.size) {
+    printed = printed.filter(block => !marks.has(block.attrs.id));
+    for (const unit of units) unit.blocks = unit.blocks.filter(block => !marks.has(block.attrs.id));
+  }
   // Roles come from the lines as printed, as for Word. The label split off
   // "【答案】6．A　7．D" answers those questions; it is not the title of an
   // answer key that would claim every later question as an answer.
   const original = wordSourceEntries(printed, undefined, undefined, answerStarts);
   const roles = Object.fromEntries(original.map(entry => [entry.ref, entry.role]));
   const numbers: Record<string, string> = Object.fromEntries(original.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
+  for (const { number, refs } of misprintedQuestionStarts(original)) for (const ref of refs) numbers[ref] = number;
   // A figure printed away from its question, as a row of figures captioned "第5题图" "第6题图" at the top of the next
   // page, belongs to the question its caption names, not to the question it is printed after; so does that caption.
-  const captioned = new Map(units.flatMap(unit => unit.images.flatMap(image => image.questionNumber ? [[image.id, image.questionNumber] as const] : [])));
+  const captioned = captionedFigures(units, printed);
   printed.forEach((block, index) => {
     const number = captioned.get(figureOnly(block) ?? "");
     if (!number) return;
+    const next = printed[index + 1], caption = next?.type === "paragraph" && QUESTION_CAPTION.test(wordSourceText(next).trim());
+    // A figure printed in a subquestion's line is that subquestion's. The number a reading gave it may be a guess, such
+    // as the first number seen on the page, and would take it to another question; only a caption printed under it can.
+    if (inLine.has(block.attrs.id) && !caption) return;
     numbers[block.attrs.id] = number;
-    const next = printed[index + 1];
-    if (next?.type === "paragraph" && QUESTION_CAPTION.test(wordSourceText(next).trim())) numbers[next.attrs.id] = number;
+    if (caption) numbers[next.attrs.id] = number;
   });
-  const blocks = expandWordAnswerSources(printed, (ref, number) => {
-    roles[ref] = number ? "answer" : "heading";
+  const blocks = expandWordAnswerSources(printed, (ref, number, kind) => {
+    roles[ref] = number ? "answer" : kind === "unsure" ? "body" : "heading";
     if (number) numbers[ref] = number; else delete numbers[ref];
   }, answerStarts);
   const entries = wordSourceEntries(blocks, roles, numbers);
+  // A line split off another ("page_1_source_3_answer_2") is on that line's page.
+  const ownerOf = (id: string): string | undefined => {
+    for (let end = id.length; end > 0; end = id.lastIndexOf("_", end - 1)) {
+      const owner = owners.get(id.slice(0, end));
+      if (owner) return owner;
+    }
+    return undefined;
+  };
+  const placed = new Map<string, ChalkLeeBlockNode[]>(units.map(unit => [unit.id, []]));
+  for (const block of blocks) placed.get(ownerOf(block.attrs.id) ?? "")?.push(block);
+  const byRef = new Map(entries.map(entry => [entry.ref, entry]));
   for (const unit of units) {
-    unit.blocks = blocks.filter(block => owners.find(owner => block.attrs.id === owner.prefix || block.attrs.id.startsWith(`${owner.prefix}_`))?.unitId === unit.id);
-    const refs = new Set(unit.blocks.map(block => block.attrs.id));
-    unit.sourceRoles = Object.fromEntries(entries.filter(entry => refs.has(entry.ref)).map(entry => [entry.ref, entry.role]));
-    unit.sourceQuestionNumbers = Object.fromEntries(entries.filter(entry => refs.has(entry.ref) && entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
+    unit.blocks = placed.get(unit.id)!;
+    const own = unit.blocks.flatMap(block => byRef.get(block.attrs.id) ?? []);
+    unit.sourceRoles = Object.fromEntries(own.map(entry => [entry.ref, entry.role]));
+    unit.sourceQuestionNumbers = Object.fromEntries(own.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   }
+}
+
+/**
+ * The question each figure is captioned for. The figure of "例 6" may be read as number 6 too, so a number an example
+ * also has doesn't say which of the two the figure is for, unless the caption itself ("第6题图") is printed below it.
+ */
+export function captionedFigures(units: ImportUnit[], blocks: ChalkLeeBlockNode[] = units.flatMap(unit => unit.blocks)): Map<string, string> {
+  const examples = new Set(blocks.flatMap(block => importExampleNumber(wordSourceText(block)) ?? []));
+  const captions = new Set(blocks.flatMap((block, index) => {
+    const figure = figureOnly(block), next = blocks[index + 1];
+    return figure && next?.type === "paragraph" && QUESTION_CAPTION.test(wordSourceText(next).trim()) ? [figure] : [];
+  }));
+  return new Map(units.flatMap(unit => unit.images.flatMap(image => image.questionNumber && (!examples.has(image.questionNumber) || captions.has(image.id))
+    ? [[image.id, image.questionNumber] as const] : [])));
 }
 
 /** The image a paragraph holds and nothing else. */

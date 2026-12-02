@@ -1,5 +1,5 @@
 export type OcrBox = [number, number, number, number];
-export interface OcrLayout { id: string; type: string; box: OcrBox; text?: string; lines?: { text: string; box?: OcrBox }[] }
+export interface OcrLayout { id: string; type: string; box: OcrBox; text?: string; /** Where each picture the text marks with U+FFFC is printed. */ pictures?: OcrBox[]; lines?: { text: string; box?: OcrBox }[] }
 /** One recognized page in provider-neutral form; layout types follow PaddleOCR-VL's names. */
 export interface OcrReference {
   [key: string]: unknown;

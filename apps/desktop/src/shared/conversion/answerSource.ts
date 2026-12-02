@@ -4,7 +4,7 @@ export function isImportAnswerHeading(text: string): boolean {
     .replace(/(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, "")
     // “答案解析部分” names the same section as “答案解析”.
     .replace(/(?<=答案|解析|详解)部分$/, "");
-  return /^(?:(?:参考|标准)?答案(?:[与及和]?解析|详解)?|(?:(?:语文|数学|英语|物理|化学|生物学?|历史|地理|政治|思想政治|道德与法治)(?:试卷)?|试卷)(?:参考|标准)?答案(?:[与及和]?解析)?|试题解析|答案及评分(?:标准|参考)|answer\s*key|answers?(?:\s+and\s+solutions?)?|solutions?)$/i.test(title)
+  return /^(?:(?:参考|标准)?答案(?:[与及和]?解析|详解)?|(?:课后|课堂|随堂)?(?:习题|练习题?|复习题|思考题|测试题|作业)(?:参考)?(?:答案|解答|详解)(?:[与及和](?:解析|解答|提示))?|(?:(?:语文|数学|英语|物理|化学|生物学?|历史|地理|政治|思想政治|道德与法治)(?:试卷)?|试卷)(?:参考|标准)?答案(?:[与及和]?解析)?|试题解析|答案及评分(?:标准|参考)|answer\s*key|answers?(?:\s+and\s+solutions?)?|solutions?)$/i.test(title)
     || (!/请|不要|不得|写出|填写|抄写|对照|参照|查看|查阅|[。！？!?]/.test(title)
       && /^[\p{L}\p{N}\s()（）—–-]{1,80}(?:试卷|试题|考试|检测|调研)\s*(?:参考|标准)?答案(?:[与及和]?解析|详解)?$/u.test(title));
 }
@@ -14,6 +14,13 @@ export function importSectionLabel(text: string): string | undefined {
   return text.normalize("NFKC").trim().replace(/^#+\s*/, "")
     .match(/^(第[一二三四五六七八九十百\d]+(?:章|节|部分|卷)|[一二三四五六七八九十百]+\s*[、.]|[IVX](?:\s*[IVX])*\s*[、.])\s*/)?.[1].replace(/\s*[、.]$/, "").replace(/\s/g, "");
 }
+
+const PART_TITLE = "(?:(?:课\\s*后|课\\s*堂|随\\s*堂)?\\s*(?:练\\s*习|习\\s*题|测\\s*试|自\\s*测|检\\s*测|复\\s*习|思\\s*考|作\\s*业)(?:\\s*题)?|[A-C]\\s*组)\\s*[:：]?\\s*";
+
+/** The title of a part of a chapter, printed at the start of its answers: "练习题 1. …", "B 组 11. …". */
+export const importPartTitle = new RegExp(`^\\s*${PART_TITLE}(?=\\d{1,3}\\s*[.．、](?!\\d)|1\\s*[.．]\\d\\S{0,8}\\s+2\\s*[.．])`);
+/** The same title on a line of its own. */
+export const isImportPartTitle = (text: string): boolean => new RegExp(`^\\s*${PART_TITLE}$`).test(text);
 
 export const normalizeImportNumber = (number: string): string => number.normalize("NFKC").trim().replace(/[（(]\s*(\d+)\s*[）)]/g, "$1").replace(/[.．、]$/, "");
 
@@ -36,3 +43,37 @@ export const isImportSampleHeading = (text: string): boolean => /^(?:(?:参考)?
  * A short inline scoring note does not start a new section. */
 export const isImportScoringSection = (text: string): boolean => /^(?:参考)?(?:评分细则|评分原则|阅卷说明|评分档次(?:[和及]要求)?)(?:\s*[:：]|$)/.test(text.trim())
   || /^(?:参考)?评分标准\s*[:：]?$/.test(text.trim());
+
+const DIGITS = "零一二三四五六七八九";
+/** 三 → 3, 十二 → 12, 二十四 → 24. */
+function chineseNumber(text: string): number | undefined {
+  if (/^\d+$/.test(text)) return Number(text);
+  const match = text.replace(/〇/g, "零").match(/^(?:([一二三四五六七八九])百零?)?(?:([一二三四五六七八九])?(十))?([一二三四五六七八九])?$/);
+  if (!match || !text) return undefined;
+  const [, hundreds, tens, ten, ones] = match;
+  return (hundreds ? DIGITS.indexOf(hundreds) * 100 : 0) + (ten ? (tens ? DIGITS.indexOf(tens) : 1) * 10 : 0) + (ones ? DIGITS.indexOf(ones) : 0);
+}
+
+/** "第一讲 图形的规律" and "第1讲" are the same chapter. 课时 divides a 课, so it is a part of one. */
+export function chapterLabel(text: string): string | undefined {
+  const match = text.normalize("NFKC").trim().match(/^第\s*([一二三四五六七八九十百零〇]+|\d+)\s*(讲|章|单元|课|专题)(?!时|[一-鿿]*[，。；？！,;?!])/);
+  const number = match && chineseNumber(match[1]);
+  return number ? `第${number}${match![2]}` : undefined;
+}
+
+const TEST_SET = /^(?:综合|期中|期末|阶段|单元|模拟)[^，。；！？,.;!?]{0,8}(?:测试|检测|练习|试)(?:题|卷)?(?:[（(]?[一二三四五六七八九十\d]+[）)]?)?$/;
+/** "综合测试题(一)" and "综合测试题（一）": the same set, with its own numbers and its own answers, as a chapter has. */
+export function testSetLabel(text: string): string | undefined {
+  const title = text.normalize("NFKC").replace(/\s+/g, "");
+  return title.length <= 20 && TEST_SET.test(title) ? title : undefined;
+}
+
+/**
+ * The name of a chapter's part: "练习题" also for "三、练 习 题" and for one of several, "练习题（二）". A group within a
+ * part ("A 组") goes on with the part's numbers and has none.
+ */
+export function importPartKey(text: string): string | undefined {
+  const title = text.normalize("NFKC").replace(/\s+/g, "").replace(/^[一二三四五六七八九十]+[、.]/, "").replace(/[:：]$/, "");
+  const name = title.replace(/(?<=[题习试])[（(]?(?:[一二三四五六七八九十]+|\d{1,2})[）)]?$/, "");
+  return isImportPartTitle(name) && !/^[A-C]组$/.test(name) ? name : undefined;
+}

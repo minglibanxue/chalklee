@@ -1,24 +1,24 @@
 import { OPS, type PDFPageProxy } from "pdfjs-dist";
 import type { ImportImage } from "../../../shared/conversion/types";
 
-type Matrix = [number, number, number, number, number, number];
-const multiply = (a: Matrix, b: Matrix): Matrix => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+export type PdfMatrix = [number, number, number, number, number, number];
+export const multiplyMatrix = (a: PdfMatrix, b: PdfMatrix): PdfMatrix => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 
 export async function extractPdfFigures(page: PDFPageProxy, pageNumber: number, signal?: AbortSignal): Promise<ImportImage[]> {
   const operations = await page.getOperatorList();
   const viewport = page.getViewport({ scale: 1 });
   const images: ImportImage[] = [];
-  let transform: Matrix = [1, 0, 0, 1, 0, 0];
-  const stack: Matrix[] = [];
+  let transform: PdfMatrix = [1, 0, 0, 1, 0, 0];
+  const stack: PdfMatrix[] = [];
   for (let index = 0; index < operations.fnArray.length; index++) {
     signal?.throwIfAborted();
     const op = operations.fnArray[index];
     const args = operations.argsArray[index];
     if (op === OPS.save) stack.push([...transform]);
     else if (op === OPS.restore) transform = stack.pop() ?? [1, 0, 0, 1, 0, 0];
-    else if (op === OPS.transform) transform = multiply(transform, args as Matrix);
+    else if (op === OPS.transform) transform = multiplyMatrix(transform, args as PdfMatrix);
     else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject) {
-      const screen = multiply(viewport.transform as Matrix, transform);
+      const screen = multiplyMatrix(viewport.transform as PdfMatrix, transform);
       const points = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [screen[0] * x + screen[2] * y + screen[4], screen[1] * x + screen[3] * y + screen[5]]);
       const left = Math.min(...points.map(p => p[0]));
       const top = Math.min(...points.map(p => p[1]));

@@ -72,6 +72,70 @@ describe("printing the editor's sheets", () => {
     expect(pages[3].innerHTML).toBe(original.innerHTML);
   });
 
+  describe("a long single-column document", () => {
+    // Each page is a heading, a numbered item and the spacer to the next page; the heading also links to another page.
+    const pageCount = 8, sheetHeight = 100;
+    const build = ({ wrapped = false, shift = 0, columns = 1 } = {}) => {
+      const sheets = Array.from({ length: pageCount }, (_, index) => `<div class="chalklee-paper-sheet" style="top:${index * sheetHeight}px"></div>`).join("");
+      const blocks = Array.from({ length: pageCount }, (_, index) => `<h2>第${index + 1}讲 <a href="#p">链接${index + 1}</a></h2>`
+        + `<p data-chalklee-list="ordered" style="counter-reset:chalklee-list-item ${index}">第${index + 1}项${wrapped && index === 0 ? '<img data-image-layout="wrap-left">' : ""}</p>`
+        + (index < pageCount - 1 ? `<span class="chalklee-page-gap" data-page="${index + 2}"></span>` : "")).join("");
+      const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="${columns}" data-zoom="2">
+        <div class="chalklee-paper-sheets">${sheets}</div>
+        <div class="chalklee-editor-surface"><div class="chalklee-editor-content">${blocks}</div></div></article>`);
+      vi.stubGlobal("getComputedStyle", () => ({ paddingTop: "5px", borderTopWidth: "0px" }));
+      const paper = document.querySelector("article")! as unknown as HTMLElement;
+      const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
+      paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, index) => { sheet.getBoundingClientRect = () => rect(index * 2 * sheetHeight, 2 * sheetHeight - 10); });
+      paper.querySelector(".chalklee-editor-surface")!.getBoundingClientRect = () => rect(0, 1600);
+      const content = paper.querySelector(".chalklee-editor-content")!;
+      content.getBoundingClientRect = () => rect(10 + shift, 1590);
+      // Three blocks a page. A spacer starts before the sheet it leads to, and its position has a remainder from the zoom.
+      Array.from(content.children).forEach((block, index) => {
+        const page = Math.floor(index / 3), top = page * 2 * sheetHeight + [10, 60, 170.0004][index % 3];
+        block.getBoundingClientRect = () => rect(top, 20);
+        block.getClientRects = () => [rect(top, 20)] as unknown as DOMRectList;
+        block.querySelectorAll("a").forEach(link => { link.getClientRects = () => [rect(top, 20)] as unknown as DOMRectList; });
+      });
+      const before = paper.outerHTML;
+      const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("书").appearance.page)!;
+      expect(paper.outerHTML).toBe(before);
+      return Array.from(root.querySelectorAll<HTMLElement>(".chalklee-print-sheet .chalklee-editor-content"));
+    };
+
+    it("copies only the pages around each sheet and keeps their position and numbering", () => {
+      const pages = build();
+      const last = pages[pageCount - 1], [before, ...flow] = Array.from(last.children) as HTMLElement[];
+      // The flow resumes at the spacer before the previous sheet, exactly as far down as it is on screen.
+      const start = flow.findIndex(block => block.style.position !== "absolute");
+      expect(flow[start].dataset.page).toBe("7");
+      expect(before.style.height).toBe("580px");
+      // Earlier blocks stay in order without content, so heading and list numbers go on from them.
+      expect(flow.slice(0, start).map(block => block.localName)).toEqual(Array.from({ length: start }, (_, index) => ["h2", "p", "span"][index % 3]));
+      expect(flow.slice(0, start).every(block => !block.childNodes.length && block.style.visibility === "hidden")).toBe(true);
+      expect(flow[1].getAttribute("style")).toContain("counter-reset:chalklee-list-item 0");
+      expect(pages.every((page, index) => page.textContent?.includes(`第${index + 1}项`))).toBe(true);
+      expect(last.textContent).not.toContain("第1项");
+    });
+
+    it("shows each heading and link to a PDF's outline only on its own sheet", () => {
+      build().forEach((page, index) => {
+        const shown = Array.from(page.querySelectorAll<HTMLElement>("h2, a")).filter(node => node.textContent && node.style.visibility !== "hidden");
+        expect(shown.map(node => node.textContent)).toEqual([`第${index + 1}讲 链接${index + 1}`, `链接${index + 1}`]);
+        expect(page.innerHTML).not.toContain("data-chalklee-print-item");
+      });
+    });
+
+    it.each([
+      { why: "a picture has text flowing around it", options: { wrapped: true } },
+      { why: "the first block's margin moves the flow down", options: { shift: 4 } },
+      { why: "the text runs in columns", options: { columns: 2 } }
+    ])("copies everything before the sheet when $why", ({ options }) => {
+      const pages = build(options);
+      expect(pages[pageCount - 1].textContent).toContain("第1项");
+    });
+  });
+
   it("preserves the formula and its baseline near the measured page at a non-default zoom", () => {
     const sheets = Array.from({ length: 4 }, (_, index) => `<div class="chalklee-paper-sheet" style="top:${index * 50}px"></div>`).join("");
     const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2" data-zoom="2">

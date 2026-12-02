@@ -1,9 +1,8 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
-import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft } from "./autonomous/state";
-import { preserveImportFragment } from "./draft";
+import { takeInvalidApart } from "./draft";
 
 export function referenceSourceEntries(input: PreparedImport) {
   return input.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers)
@@ -66,7 +65,7 @@ export function withOriginalParagraphs(input: PreparedImport, draft: AutonomousD
   return { ...draft, fragments: [...draft.fragments, ...rest] };
 }
 
-/** The unfinished paper: the agent's structure where it compiles, the original paragraphs everywhere else. */
+/** The unfinished paper: the agent's structure where it compiles and is valid, the original paragraphs everywhere else. */
 export function compileUnfinishedReferenceDraft(input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft) {
   let compiled: ReturnType<typeof compileAutonomousDraft>;
   const used = new Set(draft.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
@@ -74,7 +73,6 @@ export function compileUnfinishedReferenceDraft(input: PreparedImport, template:
   const whole = referenceSourceEntries(input).every(entry => used.has(entry.ref));
   try { compiled = compileAutonomousDraft(input, template, withOriginalParagraphs(input, draft), !whole); }
   catch { compiled = compileAutonomousDraft(input, template, withOriginalParagraphs(input, { ...draft, fragments: [] }), true); }
-  try { assertImportDocument(compiled.document); }
-  catch { compiled.document.content.content = compiled.document.content.content.flatMap(preserveImportFragment); }
+  takeInvalidApart(compiled.document);
   return compiled;
 }

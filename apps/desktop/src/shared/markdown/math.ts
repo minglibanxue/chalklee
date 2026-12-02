@@ -32,10 +32,15 @@ export function markdownMath(md: MarkdownIt) {
     let line = startLine;
     let closed = content.trimEnd().endsWith(fence) && content.trim().length >= fence.length;
     if (closed) content = content.trimEnd().slice(0, -fence.length);
+    // With words or another formula after it on its line, as "$$a$$，所以", the formula is part of that line. Taken for
+    // one not closed yet, it would take in every paragraph up to the next line that ends with "$$".
+    if (content.includes(fence)) return false;
     while (!closed && ++line < endLine) {
       const text = state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
-      if (text.trimEnd().endsWith(fence)) { content += `\n${text.trimEnd().slice(0, -fence.length)}`; closed = true; }
-      else content += `\n${text}`;
+      closed = text.trimEnd().endsWith(fence);
+      const part: string = closed ? text.trimEnd().slice(0, -fence.length) : text;
+      if (part.includes(fence)) return false;
+      content += `\n${part}`;
     }
     if (!closed) return false;
     if (silent) return true;

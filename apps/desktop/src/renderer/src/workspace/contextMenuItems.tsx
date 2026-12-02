@@ -1,4 +1,4 @@
-import { Copy, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, Trash2, FolderRoot } from "lucide-react";
+import { Copy, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, Trash2, FolderRoot } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
@@ -40,6 +40,8 @@ export interface WorkspaceTreeConversion {
   /** How many originals here still need converting; the item shows only when some do. */
   count(node: WorkspaceNode): number;
   onConvert(node: WorkspaceNode): void;
+  /** Opens a PDF and asks which of its pages to convert first. */
+  onConvertPart?(node: WorkspaceFileNode): void;
   /** The same for several selected entries together, counted like a folder. */
   countEntries?(nodes: WorkspaceNode[]): number;
   onConvertEntries?(nodes: WorkspaceNode[]): void;
@@ -75,6 +77,8 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   const converting = canManage && conversion && (node.kind === "directory" || node.extension !== "chalklee") ? conversion.count(node) : 0;
   if (converting) contextItems.push({ value: "convert", label: node.kind === "file" ? isMarkdownKind(node.extension) ? "转换为 ChalkLee" : "用 ChalkLee AI 转换" : `转换原稿（${converting} 份）`, icon: <FileOutput size={14} />,
     disabled: editing, onSelect: () => conversion!.onConvert(node) });
+  if (converting && conversion?.onConvertPart && node.kind === "file" && node.extension === "pdf") contextItems.push({ value: "convert-part", label: "先转一部分", icon: <FileStack size={14} />,
+    disabled: editing, onSelect: () => conversion.onConvertPart!(node) });
   // An original without a ChalkLee can be kept for reading, like a textbook, and brought back later.
   if (canManage && conversion?.onSetNeeded && node.kind === "file" && canSkipConversion(node.extension) && !node.convertedTo?.length && !node.earlierConversions?.length) {
     const needed = !!node.noConversion;

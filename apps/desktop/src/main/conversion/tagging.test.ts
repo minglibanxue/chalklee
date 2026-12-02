@@ -98,6 +98,25 @@ describe("tagging converted questions", () => {
     expect(document.content.content.every(node => (node.type === "question" || node.type === "questionGroup") && JSON.stringify(node.attrs?.tags) === JSON.stringify(["老师标签", "平方根"]))).toBe(true);
     expect(result?.teacherGroups).toEqual([["平方根", ["q120"]]]);
   });
+  it("asks DeepSeek for eight batches at a time, each started as one ends, with the same tags and groups", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const document = paper("九年级数学练习", Array.from({ length: 601 }, (_, i) => question(`q${i}`, "求平方根", ["老师标签"])));
+    let active = 0, maximum = 0;
+    runImportAgent.mockImplementation(async (_credentials, input) => {
+      active++; maximum = Math.max(maximum, active);
+      const batch = JSON.parse(input).questions;
+      // The first batch is slow: the others do not wait for it.
+      await new Promise(resolve => setTimeout(resolve, batch[0].id === "q0" ? 40 : 1));
+      active--;
+      return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])), groups: { 平方根: [batch[0].id] } });
+    });
+    const result = await tagConvertedQuestions("/w", document, "练习.doc", { ...credentials, baseUrl: "https://api.deepseek.com/v1" }, new AbortController().signal);
+    expect(maximum).toBe(8);
+    expect(runImportAgent).toHaveBeenCalledTimes(16);
+    expect(result?.tagged).toBe(601);
+    expect(result?.teacherGroups).toEqual([["平方根", ["q600"]]]);
+  });
+
   it("leaves the document untouched when a concurrent tag batch fails", async () => {
     memoryStore({ groups: [], tags: [] });
     const document = paper("九年级数学练习", Array.from({ length: 81 }, (_, i) => question(`q${i}`, "求平方根")));
@@ -113,6 +132,52 @@ describe("tagging converted questions", () => {
     await expect(tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal)).rejects.toThrow("service unavailable");
     expect(settled).toBe(2);
     expect(document).toEqual(before);
+  });
+  it("asks again for a batch that takes far longer than the paper's others, however slow the model is", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const document = paper("九年级数学练习", Array.from({ length: 121 }, (_, i) => question(`q${i}`, "求平方根")));
+    const late: boolean[] = [];
+    let stalled = 0;
+    runImportAgent.mockImplementation(async (used, input) => {
+      const batch = JSON.parse(input).questions;
+      // The second batch stalls the first time it is asked. Nothing has come back yet to say how long a request takes.
+      if (batch[0].id === "q40" && !stalled++) {
+        late.push(used.isLate(600_000));
+        await new Promise(resolve => setTimeout(resolve, 40));
+        // The others took some milliseconds: late only after half a minute.
+        late.push(used.isLate(29_000), used.isLate(31_000));
+        throw new Error("aborted");
+      }
+      await new Promise(resolve => setTimeout(resolve, 5));
+      return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
+    });
+    const result = await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
+    expect(late).toEqual([false, false, true]);
+    expect(stalled).toBe(2);
+    expect(result?.tagged).toBe(121);
+  });
+  it("gives a slow model's requests several times as long as its others took", async () => {
+    memoryStore({ groups: [], tags: [] });
+    let clock = 0, begun = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const document = paper("九年级数学练习", Array.from({ length: 121 }, (_, i) => question(`q${i}`, "求平方根")));
+      const late: boolean[] = [];
+      let allBegun = () => {};
+      const together = new Promise<void>(resolve => { allBegun = resolve; });
+      runImportAgent.mockImplementation(async (used, input) => {
+        const batch = JSON.parse(input).questions;
+        // The first three are asked together, and each takes 40 seconds.
+        if (batch[0].id === "q120") late.push(used.isLate(190_000), used.isLate(210_000));
+        else {
+          if (++begun === 3) { clock = 40_000; allBegun(); }
+          await together;
+        }
+        return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
+      });
+      await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
+      expect(late).toEqual([false, true]);
+    } finally { now.mockRestore(); }
   });
   it("asks a batch once more when its reply cannot be read", async () => {
     memoryStore({ groups: [], tags: [] });
