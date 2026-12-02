@@ -159,7 +159,20 @@ function numberRuns(numbers: string[]): string[] {
   }
   return runs.flatMap(run => run.length >= 3 ? [`${run[0]}～${run.at(-1)}`] : run.map(String));
 }
+/**
+ * A run the model stopped (the balance, the Key or the model itself): what is left and what to do, which is all a teacher
+ * needs. Its questions to check are only what it did not get to, and continuing redoes none of what is done.
+ */
+export function conversionServiceText(followUp: Pick<ImportFollowUp, "service" | "pages">): string {
+  const left = !followUp.pages.length ? "还没转完" : followUp.pages.length > PAGES_NAMED ? `还有 ${followUp.pages.length} 页没转好` : `第 ${followUp.pages.join("、")} 页还没转好`;
+  return `${followUp.service}，${left}；${serviceFix(followUp.service ?? "")}继续转换，已转好的部分不重做`;
+}
+/** A conversion that waited behind one the model stopped, and was not started: it would only have stopped the same way. */
+export const conversionHeldText = (service: string) => `${service}，还没开始转换；${serviceFix(service)}继续`;
+const serviceFix = (service: string) => /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
+
 export function conversionFollowUpText(followUp: ImportFollowUp): string {
+  if (followUp.service) return conversionServiceText(followUp);
   if (followUp.items && !numberedOnce(followUp.items)) return [followUp.service, `有 ${conversionFollowUpItems(followUp).length} 处请检查`].filter(Boolean).join("，");
   const runs = numberRuns(followUp.questions);
   const questions = !runs.length ? "" : runs.length > PAGES_NAMED ? `有 ${new Set(followUp.questions).size} 道题请检查` : `第 ${runs.join("、")} 题请检查`;

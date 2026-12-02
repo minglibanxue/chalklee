@@ -178,7 +178,7 @@ export async function getAiSettings(purpose: AiPurpose = "assistant"): Promise<A
   const { service: active, model } = chosenFor(settings, purpose);
   return {
     baseUrl: active?.baseUrl ?? "", model: model ?? "", structureModel: active?.structureModel ?? "",
-    hasApiKey: Boolean(active?.encryptedApiKey), ready: Boolean(active && model), serviceName: active?.name
+    hasApiKey: Boolean(active?.encryptedApiKey), ready: Boolean(active && model), serviceName: active?.name, provider: active?.provider
   };
 }
 

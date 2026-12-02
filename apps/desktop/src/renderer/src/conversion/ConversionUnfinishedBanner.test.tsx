@@ -14,7 +14,7 @@ const record = (reason?: string) => ({ questionCount: 12, model: "flash", conver
 const task = (patch: Partial<ConversionTask> = {}, reason?: string): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source, snapshot: source, sourceHash: "a", status: "draft",
   result: { file: { ...source, path, extension: "chalklee" }, record: record(reason) } as unknown as ConversionTask["result"], createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const callbacks = () => ({ onContinue: vi.fn(async () => {}), onConvertPart: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onAcknowledge: vi.fn(async () => {}), onReview: vi.fn(async () => {}), onReveal: vi.fn(), onOpenSource: vi.fn(), onAsk: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask, handlers = callbacks(), model = "flash") => { act(() => root.render(<ConversionUnfinishedBanner task={value} model={model} {...handlers} />)); return handlers; };
+const render = (value: ConversionTask, handlers = callbacks(), model = "flash", topUp?: { label: string; url: string }) => { act(() => root.render(<ConversionUnfinishedBanner task={value} model={model} topUp={topUp} {...handlers} />)); return handlers; };
 const labels = () => Array.from(container.querySelectorAll("button")).map(item => item.textContent);
 const click = (text: string) => act(async () => { Array.from(container.querySelectorAll("button")).find(item => item.textContent === text)!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
 
@@ -47,10 +47,14 @@ describe("unfinished conversion banner on a document", () => {
     expect(handlers.onAcknowledge).toHaveBeenCalledWith("t1");
   });
   it("sends the teacher to settings for the service or another model", async () => {
-    const handlers = render(task({}, "模型余额或额度不足，进度已保存"));
+    const handlers = render(task({}, "模型的 Key 无法使用，进度已保存"));
     expect(labels()).toEqual(["知道了", "继续转换", "打开模型设置"]);
     await click("打开模型设置");
     expect(handlers.onChooseModel).toHaveBeenCalled();
+    // A balance is not topped up in settings: without a service's site to send the teacher to, continuing comes first.
+    render(task({}, "模型余额或额度不足，进度已保存"), handlers);
+    expect(labels()).toEqual(["知道了", "打开模型设置", "继续转换"]);
+    expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
     render(task({ unfinishedRuns: 4 }), handlers);
     expect(labels()).toEqual(["知道了", "换个模型转换"]);
     render(task({ unfinishedRuns: 4 }), handlers, "another");
@@ -74,7 +78,7 @@ describe("unfinished conversion banner on a document", () => {
     expect(unfinishedConversionFor([stopped], path)?.id).toBe("t1");
     const handlers = render(stopped);
     expect(container.querySelector("strong")!.textContent).toBe("转换未完成");
-    expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("模型的 Key 无法使用，第 1 页保留为原图");
+    expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("模型的 Key 无法使用，第 1 页还没转好；改好 Key 后继续转换，已转好的部分不重做");
     expect(container.querySelector(".has-error")).not.toBeNull();
     expect(container.querySelector(".is-done")).toBeNull();
     expect(labels()).toEqual(["知道了", "继续转换", "打开模型设置"]);
@@ -83,6 +87,23 @@ describe("unfinished conversion banner on a document", () => {
     await click("继续转换");
     expect(handlers.onContinue).toHaveBeenCalledWith("t1");
   });
+  it("sends the teacher whose balance ran out to top up, then makes continuing the thing to do", async () => {
+    const followUp = { service: "模型余额或额度不足", questions: ["1", "2", "3"], pages: [5, 8], items: [{ question: "1", reason: "请检查" }] };
+    const stopped = task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] });
+    const opened = vi.fn();
+    vi.stubGlobal("open", opened); Object.assign(window, { open: opened });
+    const handlers = render(stopped, callbacks(), "flash", { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" });
+    // What is left and what to do, not the questions it did not get to.
+    expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("模型余额或额度不足，第 5、8 页还没转好；充值后继续转换，已转好的部分不重做");
+    expect(labels()).toEqual(["知道了", "去 DeepSeek 充值", "继续转换"]);
+    expect(container.querySelector("button.primary")!.textContent).toBe("去 DeepSeek 充值");
+    await click("去 DeepSeek 充值");
+    expect(opened).toHaveBeenCalledWith("https://platform.deepseek.com/", "_blank", "noopener");
+    expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
+    await click("继续转换");
+    expect(handlers.onContinue).toHaveBeenCalledWith("t1");
+  });
+
   it("offers continuing for a page kept as an image, and goes to it in the document", async () => {
     const page = { page: 4, reason: "保留为原图" };
     const handlers = render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 3, model: "flash", conversion: { followUp: { questions: [], pages: [4], items: [page], rerun: true } } } } as unknown as ConversionTask["result"] }));

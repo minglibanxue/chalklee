@@ -744,6 +744,23 @@ describe("conversions driven by external agents", () => {
     expect(queue.list()[0]).toMatchObject({ id: task.id, into: handed.file.path });
     expect(queue.list()[0].unfinishedRuns).toBeUndefined();
   });
+  it("holds the conversions waiting behind one the model stopped for its balance, and continues them all once topped up", async () => {
+    const { queue, jobs, options, wait, convert } = await setup(1);
+    const root = path.dirname(options.filePath);
+    await queue.enqueue(source("first", root), false, false, "batch"); await wait("first", "running");
+    await queue.enqueue(source("second", root), false, false, "batch"); await queue.enqueue(source("third", root), false, false, "batch");
+    const handed = result(jobs.get("first")!.task);
+    handed.record.conversion!.followUp = { questions: [], pages: [3], service: "模型余额或额度不足" };
+    await saveResult(handed, jobs.get("first")!.task);
+    jobs.get("first")!.resolve(handed); await wait("first", "completed");
+    // The others would only stop the same way, each leaving a document of page images.
+    for (const name of ["second", "third"]) expect(queue.list().find(task => task.sourceHash === name)).toMatchObject({ status: "stopped", error: "模型余额或额度不足，还没开始转换；充值后继续" });
+    expect(convert).toHaveBeenCalledTimes(1);
+    await queue.batch("batch", "resume"); await wait("first", "running");
+    jobs.get("first")!.resolve(result(jobs.get("first")!.task)); await wait("second", "running");
+    expect(queue.list().find(task => task.sourceHash === "third")?.status).toBe("queued");
+  });
+
   it("starts an agent's new session for an original clean, and closes the session it replaces", async () => {
     const { options } = await setup();
     const stopExternal = vi.fn(async () => {});

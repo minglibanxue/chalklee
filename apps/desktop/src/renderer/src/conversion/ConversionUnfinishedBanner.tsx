@@ -4,6 +4,8 @@ import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conver
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import { pageRangesText } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
+import { ServiceSteps } from "./ServiceSteps";
+import type { TopUpPlace } from "./topUp";
 import { useConversionClock } from "./hooks";
 
 const FIX_ONE_BY_ONE = 5;
@@ -22,10 +24,12 @@ export function unfinishedConversionFor(tasks: readonly ConversionTask[], docume
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk }: {
+export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
+  /** Where that model's balance is topped up, for the services ChalkLee guides teachers to. */
+  topUp?: TopUpPlace;
   onContinue(id: string): Promise<void>;
   /** Converts more of the PDF into this document, or the last part again. */
   onConvertPart(task: ConversionTask, part: ConversionPartRequest): Promise<void>;
@@ -140,9 +144,9 @@ export function ConversionUnfinishedBanner({ task, model, onContinue, onConvertP
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
       </> : <>
         <button type="button" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}>知道了</button>
-        {nextStep === "settings" ? <button type="button" disabled={busy} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button> : null}
-        {nextStep === "continue" ? <button type="button" className="primary" disabled={busy} onClick={() => void run(() => onContinue(task.id))}>{task.agent ? "改用 ChalkLee AI 转换" : continueLabel}</button>
-          : <button type="button" className="primary" onClick={onChooseModel}>{nextStep === "model" ? "换个模型转换" : "打开模型设置"}</button>}
+        {nextStep === "settings" ? <ServiceSteps reason={followUp?.service ?? unfinished.detail} topUp={topUp} busy={busy} continueLabel={continueLabel} onContinue={() => void run(() => onContinue(task.id))} onChooseModel={onChooseModel} />
+          : nextStep === "continue" ? <button type="button" className="primary" disabled={busy} onClick={() => void run(() => onContinue(task.id))}>{task.agent ? "改用 ChalkLee AI 转换" : continueLabel}</button>
+          : <button type="button" className="primary" onClick={onChooseModel}>换个模型转换</button>}
       </>}
     </div>
   </div>;

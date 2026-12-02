@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
+import { AUTO_CONTINUE_LIMIT, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
 import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
@@ -573,8 +573,24 @@ export class ConversionTaskQueue {
       // Back in the queue before anyone is told: a run that goes again has not ended.
       if (this.continuesByItself(task)) this.continueByItself(task);
       else this.continueWithRest(task);
+      this.holdForModel(task);
       try { await this.persist(); } catch { task.error = "任务记录保存失败；已生成的文件仍保留在原目录。"; }
       this.active.delete(task.id); this.changed(); this.pump();
+    }
+  }
+  /**
+   * The model stopped this run for its balance, its Key or the model itself. Those waiting behind it would stop the same
+   * way at once, each leaving a document of page images. They wait as stopped instead, saying why, until the teacher puts
+   * it right and continues them: 继续 on the batch card, or on each.
+   */
+  private holdForModel(task: ConversionTask) {
+    if (task.agent || task.status === "queued") return;
+    const service = conversionStoppedByService(task) ? conversionFollowUp(task)!.service
+      : task.status === "draft" ? conversionServiceProblem(task.result?.record.conversion?.units?.find(unit => unit.reason && conversionServiceProblem(unit.reason))?.reason ?? "")
+      : task.status === "failed" ? conversionServiceProblem(task.error ?? "") : undefined;
+    if (!service) return;
+    for (const other of this.tasks) if (other !== task && other.status === "queued" && !this.active.has(other.id) && !other.agent) {
+      other.status = "stopped"; other.error = conversionHeldText(service); other.updatedAt = Date.now(); delete other.priority;
     }
   }
   /** A run that fell short goes again unless only the teacher can fix why it stopped; continuing reuses what is done. */
