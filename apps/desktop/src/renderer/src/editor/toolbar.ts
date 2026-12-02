@@ -120,7 +120,20 @@ function isChineseFontName(name: string): boolean {
   return lower in KNOWN_CHINESE_FONT_LABELS || /[\u4e00-\u9fff]/.test(name);
 }
 
-function quoteCssFontFamily(name: string): string {
+/** A face this computer has, as the font menus offer it: not when a preset already stands for it or it is not a face to show. */
+export function localFontEntry(raw: string): { family: string; label: string; chinese: boolean } | undefined {
+  const family = raw.trim(), lower = family.toLowerCase();
+  if (!family || family.startsWith(".") || family.startsWith("#") || lower.startsWith("katex_") || PRESET_COVERED_LOCAL_FAMILIES.has(lower)) return undefined;
+  const label = KNOWN_CHINESE_FONT_LABELS[lower] ?? family;
+  return { family, label, chinese: isChineseFontName(family) || isChineseFontName(label) };
+}
+
+/** The generic family behind a local face, for the characters it lacks. */
+export function localFontFallback(name: string): "serif" | "sans-serif" {
+  return /serif|song|kai|fangsong|wenkai|宋|楷|仿/i.test(name) ? "serif" : "sans-serif";
+}
+
+export function quoteCssFontFamily(name: string): string {
   const cleaned = name.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
   if (/^[0-9]/.test(cleaned) || /[^A-Za-z0-9\s\u4e00-\u9fff_-]/.test(cleaned)) {
     return `"${cleaned.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -220,15 +233,12 @@ export function chalkLeeFontFamilyOptions(
   const localCjk: ChalkLeeFontFamilyPreset[] = [];
   const localLatin: ChalkLeeFontFamilyPreset[] = [];
   for (const raw of localFamilies) {
-    const family = raw.trim();
-    const lower = family.toLowerCase();
-    if (!family || family.startsWith(".") || lower.startsWith("katex_") || PRESET_COVERED_LOCAL_FAMILIES.has(lower)) continue;
-    const label = KNOWN_CHINESE_FONT_LABELS[lower] ?? family;
-    if (seenLabels.has(label.toLowerCase())) continue;
+    const entry = localFontEntry(raw);
+    if (!entry || seenLabels.has(entry.label.toLowerCase())) continue;
+    const { family, label, chinese } = entry;
     seenLabels.add(label.toLowerCase());
-    const chinese = isChineseFontName(family) || isChineseFontName(label);
     const cssFamily = quoteCssFontFamily(family);
-    const fallback = /serif|song|kai|fangsong|wenkai|宋|楷|仿/i.test(`${family} ${label}`) ? "serif" : "sans-serif";
+    const fallback = localFontFallback(`${family} ${label}`);
     const value = chinese ? withLeadingLatin(`${cssFamily}, ${fallback}`, leadingLatin) : cssFamily;
     (chinese ? localCjk : localLatin).push({ label, value, script: chinese ? "chinese" : "latin" });
   }

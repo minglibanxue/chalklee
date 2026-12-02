@@ -1,10 +1,9 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
-import {
-  CHINESE_FONT_OPTIONS, LATIN_FONT_OPTIONS, setChalkLeeChineseFont, setChalkLeeLatinFont,
-  useChalkLeeChineseFont, useChalkLeeLatinFont, type ChalkLeeChineseFont, type ChalkLeeLatinFont
-} from "../editor/latinFont";
+import { setChalkLeeChineseFont, setChalkLeeLatinFont, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
+import { useLocalFontFamilies } from "../editor/localFonts";
+import { chineseFontOptions, latinFontOptions } from "./fontOptions";
 import { THEME_COLOR_OPTIONS, getThemeColorOption, getThemeVariant, type EffectiveAppearance, type ThemeColor, type ThemeMode } from "../theme/themes";
 import { SettingsGroup, SettingsPageHeader, SettingsRow } from "./settingsControls";
 
@@ -30,6 +29,10 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
   const current = getThemeVariant(getThemeColorOption(appearance.color), appearance.appearance);
   const chineseFont = useChalkLeeChineseFont();
   const latinFont = useChalkLeeLatinFont();
+  // The system lists its fonts only in answer to a click, so they are read when a list is first opened.
+  const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
+  const chineseOptions = useMemo(() => chineseFontOptions(localFamilies), [localFamilies]);
+  const latinOptions = useMemo(() => latinFontOptions(localFamilies), [localFamilies]);
   return <div className="settings-general">
     <SettingsPageHeader title="通用" />
     <SettingsGroup>
@@ -62,12 +65,12 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
     </SettingsGroup>
     <SettingsGroup title="文档默认字体">
       <SettingsRow id="general-chinese-font" label="中文字体">
-        <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={CHINESE_FONT_OPTIONS}
-          onChange={value => setChalkLeeChineseFont(value as ChalkLeeChineseFont)} />
+        <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={chineseOptions}
+          menuWidth={240} onOpen={loadLocalFonts} onChange={setChalkLeeChineseFont} />
       </SettingsRow>
       <SettingsRow id="general-latin-font" label="英文字体">
-        <AppSelect className="settings-select" label="英文字体" value={latinFont} options={LATIN_FONT_OPTIONS}
-          onChange={value => setChalkLeeLatinFont(value as ChalkLeeLatinFont)} />
+        <AppSelect className="settings-select" label="英文字体" value={latinFont} options={latinOptions}
+          menuWidth={240} onOpen={loadLocalFonts} onChange={setChalkLeeLatinFont} />
       </SettingsRow>
     </SettingsGroup>
   </div>;

@@ -13,6 +13,8 @@ export interface AppSelectOption {
   action?: boolean;
   /** Toggle options keep their check column and leave the menu open when clicked. */
   toggle?: boolean;
+  /** The label's own style, so that a font is listed in its face. */
+  style?: import("react").CSSProperties;
 }
 
 export function nextAppSelectOption(options: readonly AppSelectOption[], current: number, direction: 1 | -1) {
