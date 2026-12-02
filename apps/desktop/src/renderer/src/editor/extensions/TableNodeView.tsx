@@ -1,13 +1,15 @@
 import type { Editor } from "@tiptap/core";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
-import { CellSelection, addRowAfter, addRowBefore, deleteRow, mergeCells, selectedRect, splitCell } from "@tiptap/pm/tables";
+import { CellSelection, deleteRow, mergeCells, selectedRect, splitCell } from "@tiptap/pm/tables";
+import { TextSelection } from "@tiptap/pm/state";
 import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
 import { chalkLeeElementScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
-import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt } from "./tableCommands";
+import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
 
 export function TableNodeView({ editor, node, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -20,6 +22,9 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const [previewColumnWidths, setPreviewColumnWidths] = useState<number[] | null>(null);
   const [resizingBoundary, setResizingBoundary] = useState<number | null>(null);
   const [resizingRow, setResizingRow] = useState<number | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [toolsOffsetPx, setToolsOffsetPx] = useState(0);
+  const tableToolsAnchorRef = useRef<HTMLDivElement>(null);
   const tableToolsRef = useRef<HTMLDivElement>(null);
   const tableToolsMenuRef = useRef<HTMLDivElement>(null);
   const tableToolsTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -126,6 +131,41 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       editor.off("transaction", refresh);
     };
   }, [editor, getPos]);
+  // The toolbar follows a long table down the screen. Sticky positioning cannot do it: the paper is scaled, so the
+  // stuck place drifts from the table by the zoom and lands on its rows. Work it out on screen and scale it back.
+  const toolsShown = Boolean(activeCell) || selected;
+  useEffect(() => {
+    const anchor = tableToolsAnchorRef.current;
+    const figure = anchor?.parentElement;
+    const scroller = anchor?.closest<HTMLElement>(".chalklee-editor-scroll");
+    if (!toolsShown || !anchor || !figure || !scroller) {
+      setToolsOffsetPx(0);
+      return;
+    }
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const box = figure.getBoundingClientRect();
+      const tools = tableToolsRef.current?.getBoundingClientRect();
+      // How far the toolbar's top sits above the anchor, on screen, at the current zoom.
+      const reach = tools ? anchor.getBoundingClientRect().top - tools.top : 0;
+      const stickAt = scroller.getBoundingClientRect().top + TABLE_TOOLS_STICKY_GAP_PX + reach;
+      const offset = Math.max(0, Math.min(box.height, stickAt - box.top)) / chalkLeeElementScale(figure);
+      setToolsOffsetPx((current) => Math.abs(current - offset) < .5 ? current : offset);
+    };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    update();
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(figure);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      observer?.disconnect();
+    };
+  }, [toolsShown]);
   useEffect(() => {
     if (!openToolsMenu) return;
     const focusFrame = window.requestAnimationFrame(() => {
@@ -186,7 +226,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   };
   const startColumnResize = (boundaryIndex: number) => (event: React.PointerEvent<HTMLButtonElement>) => {
     const table = tableGridRef.current?.querySelector<HTMLTableElement>(":scope > table[data-chalklee-table]");
-    if (!table) return;
+    // A right-click (or Control-click) on a line opens the table menu instead.
+    if (!table || event.button !== 0 || event.ctrlKey) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -212,7 +253,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       // A click on a cell border without dragging is a click in the cell, not a width change.
       const clicked = pointerEvent.type === "pointerup" && Math.abs(pointerEvent.clientX - startX) < CHALKLEE_TABLE_CLICK_SLOP_PX;
       completeColumnResize(pointerId, clicked ? startX : pointerEvent.clientX, pointerEvent.type === "pointerup" && !clicked);
-      if (clicked) placeChalkLeeCaretInCellAt(editor, pointerEvent.clientX, pointerEvent.clientY);
+      if (clicked) placeChalkLeeCaretInCellAt(editor, pointerEvent.clientX, pointerEvent.clientY, pointerEvent.shiftKey);
     };
     window.addEventListener("pointermove", move, { capture: true, passive: false });
     window.addEventListener("pointerup", finish, { capture: true, passive: false });
@@ -273,7 +314,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   };
   const startRowResize = (rowIndex: number) => (event: React.PointerEvent<HTMLButtonElement>) => {
     const rowElement = tableRowElement(rowIndex);
-    if (!rowElement) return;
+    if (!rowElement || event.button !== 0 || event.ctrlKey) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -298,7 +339,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       // A click near the row border without dragging goes into the cell and leaves its height automatic.
       const clicked = pointerEvent.type === "pointerup" && Math.abs(pointerEvent.clientY - startY) < CHALKLEE_TABLE_CLICK_SLOP_PX;
       completeRowResize(pointerId, clicked ? startY : pointerEvent.clientY, pointerEvent.type === "pointerup" && !clicked);
-      if (clicked) placeChalkLeeCaretInCellAt(editor, pointerEvent.clientX, pointerEvent.clientY);
+      if (clicked) placeChalkLeeCaretInCellAt(editor, pointerEvent.clientX, pointerEvent.clientY, pointerEvent.shiftKey);
     };
     window.addEventListener("pointermove", move, { capture: true, passive: false });
     window.addEventListener("pointerup", finish, { capture: true, passive: false });
@@ -318,6 +359,22 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       measuredRowHeightPt(rowIndex),
       event.key === "ArrowUp" ? -3 : 3
     ));
+  };
+  /** The stretches of a column line to put drag handles on: not through merged cells, not across a page gap. */
+  const columnLineSegments = (boundaryIndex: number): Array<{ key: string; style: React.CSSProperties }> => {
+    if (rowMetrics.length !== rowCount) return [{ key: "all", style: {} }];
+    const segments: Array<{ key: string; style: React.CSSProperties }> = [];
+    for (const [start, end] of chalkLeeTableLineRuns(node, "column", boundaryIndex)) {
+      let from = start;
+      for (let row = start + 1; row <= end; row += 1) {
+        const previous = rowMetrics[row - 1];
+        if (row < end && rowMetrics[row].topPx <= previous.topPx + previous.heightPx + 1) continue;
+        const top = rowMetrics[from].topPx;
+        segments.push({ key: String(from), style: { top, height: previous.topPx + previous.heightPx - top, bottom: "auto" } });
+        from = row;
+      }
+    }
+    return segments;
   };
   const selectAxis = (axis: "row" | "column", index: number) => (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -382,27 +439,84 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const hasTableSelection = Boolean(activeCell && cellSelection);
   const canMergeSelection = Boolean(cellSelection?.multiple && mergeCells(editor.state));
   const canSplitSelection = Boolean(hasTableSelection && splitCell(editor.state));
+  // Read out for screen readers only; the highlighted cells already show it on the paper.
   const selectionStatus = !activeCell
-    ? "先点单元格"
+    ? ""
     : cellSelection?.rowSelection && cellSelection.columnSelection
       ? "已选整张表格"
       : cellSelection?.rowSelection
         ? `已选第 ${cellSelection.top + 1}${cellSelection.rowSpan > 1 ? `–${cellSelection.bottom}` : ""} 行`
         : cellSelection?.columnSelection
           ? `已选第 ${cellSelection.left + 1}${cellSelection.columnSpan > 1 ? `–${cellSelection.right}` : ""} 列`
-    : cellSelection?.multiple
-      ? `已选 ${cellSelection.rowSpan}行 × ${cellSelection.columnSpan}列 · ${cellSelection.cellCount}格`
-      : activeCell.rowspan > 1 || activeCell.colspan > 1
-        ? `${activeCell.rowIndex + 1}行${activeCell.logicalColumnIndex + 1}列 · 合并格 ${activeCell.rowspan}×${activeCell.colspan}`
-        : `${activeCell.rowIndex + 1}行${activeCell.logicalColumnIndex + 1}列 · 拖选多格`;
+          : cellSelection?.multiple
+            ? `已选 ${cellSelection.rowSpan} 行 ${cellSelection.columnSpan} 列`
+            : `第 ${activeCell.rowIndex + 1} 行第 ${activeCell.logicalColumnIndex + 1} 列`;
+  const selectedRowCount = cellSelection?.multiple ? cellSelection.rowSpan : 1;
+  const selectedColumnCount = cellSelection?.multiple ? cellSelection.columnSpan : 1;
+  const rowsWord = selectedRowCount > 1 ? ` ${selectedRowCount} 行` : "行";
+  const columnsWord = selectedColumnCount > 1 ? ` ${selectedColumnCount} 列` : "列";
+  const mergeSelection = () => runTableCommand(editor, mergeChalkLeeCells);
+  const splitSelection = () => runTableCommand(editor, splitCell);
+  const insertRows = (side: "before" | "after") => insertChalkLeeTableRows(editor, side);
+  const insertColumns = (side: "before" | "after") => {
+    if (position !== false) runTableColumnCommand(editor, position, side === "before" ? "add-before" : "add-after");
+  };
+  const deleteRows = () => runTableCommand(editor, deleteRow);
+  const deleteColumns = () => {
+    if (position !== false) runTableColumnCommand(editor, position, "delete");
+  };
+  const closeContextMenu = useCallback((restoreFocus?: boolean) => {
+    setContextMenu(null);
+    if (restoreFocus) window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+  }, [editor]);
+  useEffect(() => {
+    const grid = tableGridRef.current;
+    if (!grid) return;
+    const open = (event: MouseEvent) => {
+      // On a cell's border the click lands on the handle for dragging the line; the menu is for the cell beneath.
+      const cell = (event.target as Element | null)?.closest?.("td") ?? chalkLeeTableCellElementAt(editor, event.clientX, event.clientY);
+      if (!cell || !grid.contains(cell) || !editor.isEditable) return;
+      event.preventDefault();
+      // Right-clicking outside the selected cells first puts the caret where the click was, as Word does.
+      if (!cell.classList.contains("selectedCell") && !cell.hasAttribute("data-chalklee-active-cell")) {
+        const found = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (found && cell.contains(editor.view.domAtPos(found.pos).node)) {
+          editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(found.pos))));
+          editor.view.focus();
+        } else {
+          placeChalkLeeCaretInCellAt(editor, event.clientX, event.clientY);
+        }
+      }
+      setOpenToolsMenu(null);
+      setConfirmDelete(false);
+      setContextMenu({ x: event.clientX, y: event.clientY });
+    };
+    grid.addEventListener("contextmenu", open);
+    return () => grid.removeEventListener("contextmenu", open);
+  }, [editor]);
+  const contextMenuItems = (): AppContextMenuItem[] => {
+    const size = chalkLeeTableSelectionSize(editor.state);
+    const rows = size.rows > 1 ? ` ${size.rows} 行` : "行";
+    const columns = size.columns > 1 ? ` ${size.columns} 列` : "列";
+    const canMerge = editor.state.selection instanceof CellSelection
+      && editor.state.selection.$anchorCell.pos !== editor.state.selection.$headCell.pos && mergeCells(editor.state);
+    const canSplit = splitCell(editor.state);
+    return [
+      ...(canMerge ? [{ value: "merge", label: "合并单元格", icon: <Merge size={14} />, onSelect: mergeSelection }] : []),
+      ...(canSplit ? [{ value: "split", label: "拆分单元格", icon: <Split size={14} />, onSelect: splitSelection }] : []),
+      { value: "row-before", label: `在上方插入${rows}`, icon: <BetweenHorizontalStart size={14} />, separatorBefore: canMerge || canSplit, onSelect: () => insertRows("before") },
+      { value: "row-after", label: `在下方插入${rows}`, icon: <BetweenHorizontalEnd size={14} />, onSelect: () => insertRows("after") },
+      { value: "column-before", label: `在左侧插入${columns}`, icon: <BetweenVerticalStart size={14} />, onSelect: () => insertColumns("before") },
+      { value: "column-after", label: `在右侧插入${columns}`, icon: <BetweenVerticalEnd size={14} />, onSelect: () => insertColumns("after") },
+      { value: "delete-rows", label: "删除所选行", icon: <Trash2 size={14} />, tone: "danger", separatorBefore: true, disabled: rowCount <= size.rows, onSelect: deleteRows },
+      { value: "delete-columns", label: "删除所选列", icon: <Trash2 size={14} />, tone: "danger", disabled: columnCount <= size.columns, onSelect: deleteColumns }
+    ];
+  };
   return (
     <NodeViewWrapper as="figure" className={`chalklee-table-node${selected ? " selected" : ""}`} data-node-id={node.attrs.id}>
-      <div className="chalklee-table-tools-anchor" contentEditable={false}>
+      <div ref={tableToolsAnchorRef} className="chalklee-table-tools-anchor" contentEditable={false} style={toolsOffsetPx ? { top: toolsOffsetPx } : undefined}>
         <div ref={tableToolsRef} className="chalklee-table-tools" role="toolbar" aria-label="表格操作" contentEditable={false}>
-        <span className="chalklee-table-tools-status" role="status" aria-live="polite" title={`${rowCount} × ${columnCount} · ${selectionStatus}`}>
-          <strong>{rowCount} × {columnCount}</strong><span>· {selectionStatus}</span>
-        </span>
-        <i className="chalklee-table-tools-separator" aria-hidden="true" />
+        <span className="chalklee-table-tools-status" role="status" aria-live="polite">{selectionStatus}</span>
         <div className="chalklee-table-tool-group row-menu">
           <button
             type="button"
@@ -425,8 +539,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
               onKeyDown={navigateToolsMenu}
             >
               <header><Rows3 size={13} /><span>行操作</span></header>
-              <TableToolsMenuItem icon={<BetweenHorizontalStart size={14} />} label="在上方插入行" disabled={!hasTableSelection} onClick={runMenuAction(() => runTableCommand(editor, addRowBefore))} />
-              <TableToolsMenuItem icon={<BetweenHorizontalEnd size={14} />} label="在下方插入行" disabled={!hasTableSelection} onClick={runMenuAction(() => runTableCommand(editor, addRowAfter))} />
+              <TableToolsMenuItem icon={<BetweenHorizontalStart size={14} />} label={`在上方插入${rowsWord}`} disabled={!hasTableSelection} onClick={runMenuAction(() => insertRows("before"))} />
+              <TableToolsMenuItem icon={<BetweenHorizontalEnd size={14} />} label={`在下方插入${rowsWord}`} disabled={!hasTableSelection} onClick={runMenuAction(() => insertRows("after"))} />
               <TableToolsMenuItem icon={<Rows3 size={14} />} label="选择所在行" disabled={!activeCell || position === false} onClick={runMenuAction(() => {
                 if (activeCell && position !== false) selectTableAxis(editor, position, "row", activeCell.rowIndex, false);
               })} />
@@ -448,7 +562,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
                 })}
               />
               <div className="chalklee-table-tools-menu-separator" role="separator" />
-              <TableToolsMenuItem icon={<Trash2 size={14} />} label="删除所选行" danger disabled={!hasTableSelection || rowCount <= (cellSelection?.rowSpan ?? 1)} onClick={runMenuAction(() => runTableCommand(editor, deleteRow))} />
+              <TableToolsMenuItem icon={<Trash2 size={14} />} label="删除所选行" danger disabled={!hasTableSelection || rowCount <= (cellSelection?.rowSpan ?? 1)} onClick={runMenuAction(deleteRows)} />
             </div>
           ) : null}
         </div>
@@ -474,19 +588,13 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
               onKeyDown={navigateToolsMenu}
             >
               <header><Columns3 size={13} /><span>列操作</span></header>
-              <TableToolsMenuItem icon={<BetweenVerticalStart size={14} />} label="在左侧插入列" disabled={!hasTableSelection} onClick={runMenuAction(() => {
-                if (position !== false) runTableColumnCommand(editor, position, "add-before");
-              })} />
-              <TableToolsMenuItem icon={<BetweenVerticalEnd size={14} />} label="在右侧插入列" disabled={!hasTableSelection} onClick={runMenuAction(() => {
-                if (position !== false) runTableColumnCommand(editor, position, "add-after");
-              })} />
+              <TableToolsMenuItem icon={<BetweenVerticalStart size={14} />} label={`在左侧插入${columnsWord}`} disabled={!hasTableSelection} onClick={runMenuAction(() => insertColumns("before"))} />
+              <TableToolsMenuItem icon={<BetweenVerticalEnd size={14} />} label={`在右侧插入${columnsWord}`} disabled={!hasTableSelection} onClick={runMenuAction(() => insertColumns("after"))} />
               <TableToolsMenuItem icon={<Columns3 size={14} />} label="选择所在列" disabled={!activeCell || position === false} onClick={runMenuAction(() => {
                 if (activeCell && position !== false) selectTableAxis(editor, position, "column", activeCell.logicalColumnIndex, false);
               })} />
               <div className="chalklee-table-tools-menu-separator" role="separator" />
-              <TableToolsMenuItem icon={<Trash2 size={14} />} label="删除所选列" danger disabled={!hasTableSelection || columnCount <= (cellSelection?.columnSpan ?? 1)} onClick={runMenuAction(() => {
-                if (position !== false) runTableColumnCommand(editor, position, "delete");
-              })} />
+              <TableToolsMenuItem icon={<Trash2 size={14} />} label="删除所选列" danger disabled={!hasTableSelection || columnCount <= (cellSelection?.columnSpan ?? 1)} onClick={runMenuAction(deleteColumns)} />
             </div>
           ) : null}
         </div>
@@ -494,17 +602,17 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           type="button"
           className="chalklee-table-tool-action"
           disabled={!canMergeSelection}
-          title={canMergeSelection ? "合并所选矩形单元格" : "拖动或按住 Shift 选择相邻单元格后合并"}
+          title={canMergeSelection ? "合并单元格" : "拖过几个格子或按住 Shift 点选，再合并"}
           aria-label="合并单元格"
-          onClick={run(() => runTableCommand(editor, mergeCells))}
+          onClick={run(mergeSelection)}
         ><Merge size={13} /><span>合并</span></button>
         <button
           type="button"
           className="chalklee-table-tool-action"
           disabled={!canSplitSelection}
-          title="拆分当前横向或纵向合并单元格"
+          title="拆分单元格"
           aria-label="拆分单元格"
-          onClick={run(() => runTableCommand(editor, splitCell))}
+          onClick={run(splitSelection)}
         ><Split size={13} /><span>拆分</span></button>
         <div className="chalklee-table-tool-group more-menu">
           <button
@@ -617,12 +725,17 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           })}
         </div>
         <div className="chalklee-table-row-resize-layer" aria-label="表格行高调整" contentEditable={false}>
-          {rowMetrics.map((metric, rowIndex) => (
+          {rowMetrics.flatMap((metric, rowIndex) => chalkLeeTableLineRuns(node, "row", rowIndex).map(([start, end], run) => (
             <button
-              key={rowIndex}
+              key={`${rowIndex}-${start}`}
               type="button"
+              tabIndex={run === 0 ? undefined : -1}
               className={`chalklee-table-row-resize-handle${resizingRow === rowIndex ? " active" : ""}`}
-              style={{ top: metric.topPx + metric.heightPx }}
+              style={{
+                top: metric.topPx + metric.heightPx,
+                left: `${columnPercentages.slice(0, start).reduce((sum, value) => sum + value, 0)}%`,
+                width: `${columnPercentages.slice(start, end).reduce((sum, value) => sum + value, 0)}%`
+              }}
               role="separator"
               aria-orientation="horizontal"
               aria-label={`调整第 ${rowIndex + 1} 行高度`}
@@ -637,20 +750,21 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
                 if (position !== false) setTableRowHeight(editor, position, rowIndex, null);
               }}
             />
-          ))}
+          )))}
         </div>
         {columnCount > 1 ? (
           <div className="chalklee-table-column-resize-layer" aria-label="表格列宽调整" contentEditable={false}>
-            {columnPercentages.slice(0, -1).map((_, boundaryIndex) => {
+            {columnPercentages.slice(0, -1).flatMap((_, boundaryIndex) => {
               const cumulativePercentage = columnPercentages.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
               const cumulativeWidth = renderedColumnWidths.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
               const totalWidth = renderedColumnWidths.reduce((sum, width) => sum + width, 0);
-              return (
+              return columnLineSegments(boundaryIndex).map((segment, run) => (
                 <button
-                  key={boundaryIndex}
+                  key={`${boundaryIndex}-${segment.key}`}
                   type="button"
+                  tabIndex={run === 0 ? undefined : -1}
                   className={`chalklee-table-column-resize-handle${resizingBoundary === boundaryIndex ? " active" : ""}`}
-                  style={{ left: `${cumulativePercentage}%` }}
+                  style={{ left: `${cumulativePercentage}%`, ...segment.style }}
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={`调整第 ${boundaryIndex + 1} 列和第 ${boundaryIndex + 2} 列宽度`}
@@ -666,14 +780,18 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
                     updateAttributes({ columnWidthsPt: equalChalkLeeTableColumnWidths(columnCount, measuredColumnWidths().reduce((a, b) => a + b, 0)) });
                   }}
                 />
-              );
+              ));
             })}
           </div>
         ) : null}
       </div>
+      {contextMenu ? <AppContextMenu x={contextMenu.x} y={contextMenu.y} label="表格操作" items={contextMenuItems()} onClose={closeContextMenu} /> : null}
     </NodeViewWrapper>
   );
 }
+
+/** Room left above the toolbar at the top of the scrolling paper area once the table's top has gone past. */
+const TABLE_TOOLS_STICKY_GAP_PX = 8;
 
 function TableToolsMenuItem({
   icon,

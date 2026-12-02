@@ -15,7 +15,6 @@
   width: 18px; height: 18px; box-sizing: border-box; border: .5px solid var(--cm-ui-border); border-radius: 3px; background: var(--cm-ui-surface); cursor: pointer;
 }
 .chalklee-table-size-grid > span.on { border-color: var(--cm-theme-selection-border); background: var(--cm-theme-step-5); }
-.chalklee-table-size-picker > footer { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); }
 
 /* ⌘F: a compact find bar floating at the top right of the paper area. */
 .chalklee-find-bar {

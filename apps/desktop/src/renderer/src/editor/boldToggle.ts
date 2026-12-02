@@ -21,11 +21,13 @@ export function chalkLeeBoldActive(state: EditorState) {
   const { selection } = state;
   if (selection.empty) return chalkLeeTextLooksBold(state.storedMarks ?? selection.$from.marks(), boldByDefault(selection.$from));
   let any = false, all = true;
-  state.doc.nodesBetween(selection.from, selection.to, (node, position) => {
-    if (!node.isText) return;
-    any = true;
-    if (!chalkLeeTextLooksBold(node.marks, boldByDefault(state.doc.resolve(position)))) all = false;
-  });
+  for (const range of selection.ranges) {
+    state.doc.nodesBetween(range.$from.pos, range.$to.pos, (node, position) => {
+      if (!node.isText) return;
+      any = true;
+      if (!chalkLeeTextLooksBold(node.marks, boldByDefault(state.doc.resolve(position)))) all = false;
+    });
+  }
   return any && all;
 }
 

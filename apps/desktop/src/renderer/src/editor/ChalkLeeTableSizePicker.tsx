@@ -43,7 +43,6 @@ export function ChalkLeeTableSizePicker({ onPick, onBack }: { onPick(rows: numbe
             onClick={() => onPick(row, column)} />;
         })}
       </div>
-      <footer>移动或用方向键选择大小 · 点击或 Enter 插入 · 之后可继续增删行列</footer>
     </div>
   );
 }

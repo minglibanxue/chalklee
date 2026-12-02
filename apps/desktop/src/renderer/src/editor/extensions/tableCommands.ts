@@ -1,8 +1,8 @@
 import { Extension, type Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, deleteColumn, goToNextCell, selectedRect, tableEditing } from "@tiptap/pm/tables";
+import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, goToNextCell, mergeCells, selectedRect, tableEditing } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { insertChalkLeeTableColumnWidth, removeChalkLeeTableColumnWidth, resizeChalkLeeTableRowHeight } from "../editing";
 
@@ -155,9 +155,14 @@ export function handleChalkLeeTablePaste(
 export const ChalkLeeTableKeyboardExtension = Extension.create({
   name: "chalkLeeTableKeyboard",
   addKeyboardShortcuts() {
+    const clear = () => clearChalkLeeSelectedCells(this.editor.state, (transaction) => this.editor.view.dispatch(transaction.scrollIntoView()));
     return {
       Tab: () => moveBetweenTableCells(this.editor, 1),
-      "Shift-Tab": () => moveBetweenTableCells(this.editor, -1)
+      "Shift-Tab": () => moveBetweenTableCells(this.editor, -1),
+      Backspace: clear,
+      "Mod-Backspace": clear,
+      Delete: clear,
+      "Mod-Delete": clear
     };
   },
   addProseMirrorPlugins() {
@@ -166,6 +171,19 @@ export const ChalkLeeTableKeyboardExtension = Extension.create({
       props: {
         handlePaste(view, event) {
           return handleChalkLeeTablePaste(view, event);
+        },
+        handleDOMEvents: {
+          // Cutting cells copies them as usual, then empties them the way Delete does, keeping how they line up.
+          cut(view, event) {
+            if (!(view.state.selection instanceof CellSelection) || !event.clipboardData) return false;
+            const { dom, text } = view.serializeForClipboard(view.state.selection.content());
+            event.preventDefault();
+            event.clipboardData.clearData();
+            event.clipboardData.setData("text/html", dom.innerHTML);
+            event.clipboardData.setData("text/plain", text);
+            clearChalkLeeSelectedCells(view.state, (transaction) => view.dispatch(transaction.scrollIntoView().setMeta("uiEvent", "cut")));
+            return true;
+          }
         },
         decorations(state) {
           if (state.selection instanceof CellSelection) {
@@ -191,6 +209,80 @@ export const ChalkLeeTableKeyboardExtension = Extension.create({
     })];
   }
 });
+
+/**
+ * Empties the selected cells as Word does: the text goes, and each cell keeps its first paragraph with its
+ * alignment and spacing, so a centred table stays centred. Returns false for any other selection.
+ */
+export function clearChalkLeeSelectedCells(state: EditorState, dispatch?: (transaction: Transaction) => void) {
+  const { selection, schema } = state;
+  if (!(selection instanceof CellSelection)) return false;
+  const paragraph = schema.nodes.paragraph;
+  const transaction = state.tr;
+  selection.forEachCell((cell, position) => {
+    const first = cell.firstChild;
+    if (cell.childCount === 1 && first?.type === paragraph && first.content.size === 0) return;
+    const blank = first?.type === paragraph
+      ? paragraph.create(first.attrs, null, first.marks)
+      : paragraph.create({ id: `node_${crypto.randomUUID()}`, textAlign: first?.attrs.textAlign ?? null });
+    transaction.replaceWith(transaction.mapping.map(position + 1), transaction.mapping.map(position + cell.nodeSize - 1), blank);
+  });
+  if (transaction.docChanged) dispatch?.(transaction);
+  return true;
+}
+
+/** Merges the selected cells and leaves the caret at the end of what they held, ready to type on. */
+export function mergeChalkLeeCells(state: EditorState, dispatch?: (transaction: Transaction) => void) {
+  if (!dispatch) return mergeCells(state);
+  return mergeCells(state, (transaction) => {
+    const { selection } = transaction;
+    if (selection instanceof CellSelection) {
+      const cell = selection.$anchorCell;
+      const end = cell.pos + (cell.nodeAfter?.nodeSize ?? 2) - 1;
+      transaction.setSelection(TextSelection.near(transaction.doc.resolve(end), -1));
+    }
+    dispatch(transaction);
+  });
+}
+
+/** How many rows and columns the selected cells cover, for "insert 2 rows above" and the like; 1 × 1 for the caret. */
+export function chalkLeeTableSelectionSize(state: EditorState) {
+  if (!(state.selection instanceof CellSelection)) return { rows: 1, columns: 1 };
+  try {
+    const rect = selectedRect(state);
+    return { rows: rect.bottom - rect.top, columns: rect.right - rect.left };
+  } catch {
+    return { rows: 1, columns: 1 };
+  }
+}
+
+/** Runs a table command several times as one change, so one undo takes back all of it. */
+function repeatTableCommand(state: EditorState, command: Command, times: number): Transaction | null {
+  const transaction = state.tr;
+  let current = state;
+  for (let index = 0; index < Math.max(1, times); index += 1) {
+    let produced: Transaction | null = null;
+    if (!command(current, (next) => { produced = next; })) break;
+    const next = produced as Transaction | null;
+    if (!next) break;
+    next.steps.forEach((step) => transaction.step(step));
+    current = current.apply(next);
+  }
+  if (!transaction.docChanged) return null;
+  transaction.setSelection(Selection.fromJSON(transaction.doc, current.selection.toJSON()));
+  return transaction;
+}
+
+/** Inserts as many rows as are selected, above or below them, the way Word inserts "2 rows above". */
+export function insertChalkLeeTableRows(editor: Editor, side: "before" | "after") {
+  const transaction = repeatTableCommand(editor.state, side === "before" ? addRowBefore : addRowAfter, chalkLeeTableSelectionSize(editor.state).rows);
+  if (!transaction) return false;
+  normalizeChalkLeeTableRepeatHeaders(transaction);
+  alignBlankChalkLeeTableCells(transaction);
+  editor.view.dispatch(transaction.scrollIntoView());
+  editor.view.focus();
+  return true;
+}
 
 function selectionCellInTable(editor: Editor, tablePosition: number) {
   const selection = editor.state.selection;
@@ -311,8 +403,9 @@ export function resetTableRowHeights(editor: Editor, tablePosition: number, top:
 }
 
 /**
- * Blank cells in the table around the selection take the alignment of the cell above
- * (or to the left), so rows and columns added to a centred table stay centred.
+ * Cells a command has just made (blank, not yet given an id) in the table around the selection take the alignment
+ * of the cell above or to the left, or below or to the right when added along the top or left edge, so rows and
+ * columns added to a centred table stay centred. Blank cells the teacher already had keep their own alignment.
  */
 export function alignBlankChalkLeeTableCells(transaction: Transaction) {
   const { $from } = transaction.selection;
@@ -321,19 +414,36 @@ export function alignBlankChalkLeeTableCells(transaction: Transaction) {
   if (depth <= 0) return;
   const table = $from.node(depth), tableStart = $from.start(depth);
   const map = TableMap.get(table);
-  const alignmentAt = (row: number, column: number) => row < 0 || column < 0 ? null
-    : table.nodeAt(map.map[row * map.width + column])?.firstChild?.attrs.textAlign ?? null;
-  const done = new Set<number>();
-  for (let row = 0; row < map.height; row += 1) {
-    for (let column = 0; column < map.width; column += 1) {
-      const offset = map.map[row * map.width + column];
-      if (done.has(offset)) continue;
-      done.add(offset);
-      const paragraph = table.nodeAt(offset)?.firstChild;
-      if (table.nodeAt(offset)?.childCount !== 1 || paragraph?.type.name !== "paragraph" || paragraph.content.size || paragraph.attrs.textAlign) continue;
-      const alignment = alignmentAt(row - 1, column) ?? alignmentAt(row, column - 1);
-      if (alignment) transaction.setNodeMarkup(tableStart + offset + 1, undefined, { ...paragraph.attrs, textAlign: alignment });
+  const assigned = new Map<number, string>();
+  const alignmentAt = (row: number, column: number) => {
+    if (row < 0 || column < 0 || row >= map.height || column >= map.width) return null;
+    const offset = map.map[row * map.width + column];
+    return assigned.get(offset) ?? table.nodeAt(offset)?.firstChild?.attrs.textAlign ?? null;
+  };
+  const isNew = (offset: number) => {
+    const cell = table.nodeAt(offset), paragraph = cell?.firstChild;
+    return cell?.childCount === 1 && paragraph?.type.name === "paragraph" && !paragraph.content.size
+      && !paragraph.attrs.textAlign && paragraph.attrs.id == null;
+  };
+  const pass = (rows: number[], columns: number[], neighbours: Array<[number, number]>) => {
+    for (const row of rows) {
+      for (const column of columns) {
+        const offset = map.map[row * map.width + column];
+        if (assigned.has(offset) || !isNew(offset)) continue;
+        for (const [rowStep, columnStep] of neighbours) {
+          const alignment = alignmentAt(row + rowStep, column + columnStep);
+          if (alignment) { assigned.set(offset, alignment); break; }
+        }
+      }
     }
+  };
+  const rows = Array.from({ length: map.height }, (_, index) => index);
+  const columns = Array.from({ length: map.width }, (_, index) => index);
+  pass(rows, columns, [[-1, 0], [0, -1]]);
+  pass([...rows].reverse(), [...columns].reverse(), [[1, 0], [0, 1]]);
+  for (const [offset, textAlign] of assigned) {
+    const paragraph = table.nodeAt(offset)!.firstChild!;
+    transaction.setNodeMarkup(tableStart + offset + 1, undefined, { ...paragraph.attrs, textAlign });
   }
 }
 
@@ -347,7 +457,10 @@ export function runTableCommand(editor: Editor, command: Command): boolean {
   return changed;
 }
 
-/** Keep Word's repeated-header rows as a contiguous prefix after row insertion/deletion. */
+/**
+ * Keep Word's repeated-header rows as a contiguous prefix after row insertion/deletion, and let them take in every
+ * row a header cell reaches down to, so merging or adding rows inside a header never leaves a cell half repeated.
+ */
 export function normalizeChalkLeeTableRepeatHeaders(transaction: Transaction) {
   transaction.doc.descendants((node, position) => {
     if (node.type.name !== "table") return;
@@ -356,6 +469,12 @@ export function normalizeChalkLeeTableRepeatHeaders(transaction: Transaction) {
       if (node.child(rowIndex).attrs.repeatAsHeader === true) lastHeaderRow = rowIndex;
     }
     if (lastHeaderRow < 0) return false;
+    for (let rowIndex = 0; rowIndex <= lastHeaderRow && rowIndex < node.childCount; rowIndex += 1) {
+      node.child(rowIndex).forEach((cell) => {
+        const rowspan = Math.max(1, Math.floor(Number(cell.attrs.rowspan ?? 1)) || 1);
+        lastHeaderRow = Math.min(node.childCount - 1, Math.max(lastHeaderRow, rowIndex + rowspan - 1));
+      });
+    }
     let rowPosition = position + 1;
     for (let rowIndex = 0; rowIndex < node.childCount; rowIndex += 1) {
       const row = transaction.doc.nodeAt(rowPosition);
@@ -370,6 +489,7 @@ export function normalizeChalkLeeTableRepeatHeaders(transaction: Transaction) {
   return transaction;
 }
 
+/** Inserts as many columns as are selected (or deletes the selected ones), keeping the saved column widths in step. */
 export function runTableColumnCommand(editor: Editor, tablePosition: number, action: "add-before" | "add-after" | "delete"): boolean {
   let rect;
   try {
@@ -383,8 +503,17 @@ export function runTableColumnCommand(editor: Editor, tablePosition: number, act
   let command: Command;
   if (action === "add-before" || action === "add-after") {
     const insertionIndex = action === "add-before" ? rect.left : rect.right;
-    nextColumnWidths = insertChalkLeeTableColumnWidth(rect.table.attrs.columnWidthsPt, columnCount, insertionIndex);
-    command = action === "add-before" ? addColumnBefore : addColumnAfter;
+    const count = chalkLeeTableSelectionSize(editor.state).columns;
+    let widths: unknown = rect.table.attrs.columnWidthsPt;
+    for (let index = 0; index < count; index += 1) widths = insertChalkLeeTableColumnWidth(widths, columnCount + index, insertionIndex);
+    nextColumnWidths = Array.isArray(widths) ? widths : null;
+    const single = action === "add-before" ? addColumnBefore : addColumnAfter;
+    command = (state, dispatch) => {
+      const transaction = repeatTableCommand(state, single, count);
+      if (!transaction) return false;
+      dispatch?.(transaction);
+      return true;
+    };
   } else {
     let remainingCount = columnCount;
     let widths: unknown = rect.table.attrs.columnWidthsPt;
@@ -433,10 +562,39 @@ export function parseTableColumnWidths(value: string | null): number[] | null {
 
 export const CHALKLEE_TABLE_CLICK_SLOP_PX = 3;
 
-/** Puts the caret at the end of the cell under the pointer, looking beneath the table's own overlays. */
-export function placeChalkLeeCaretInCellAt(editor: Editor, x: number, y: number) {
-  const cell = document.elementsFromPoint(x, y).find((element): element is HTMLElement =>
-    (element.tagName === "TD" || element.tagName === "TH") && editor.view.dom.contains(element));
+/**
+ * Where a grid line really runs, as [start, end) runs: the rows along the line after column `boundary`, or with
+ * axis "row" the columns along the line under row `boundary`. A merged cell has no line through its middle, so
+ * the handles for dragging widths and heights leave it alone.
+ */
+export function chalkLeeTableLineRuns(table: ProseMirrorNode, axis: "column" | "row", boundary: number): Array<[number, number]> {
+  const map = TableMap.get(table);
+  const length = axis === "column" ? map.height : map.width;
+  const runs: Array<[number, number]> = [];
+  for (let index = 0; index < length; index += 1) {
+    const drawn = axis === "column"
+      ? boundary + 1 >= map.width || map.map[index * map.width + boundary] !== map.map[index * map.width + boundary + 1]
+      : boundary + 1 >= map.height || map.map[boundary * map.width + index] !== map.map[(boundary + 1) * map.width + index];
+    if (!drawn) continue;
+    const last = runs[runs.length - 1];
+    if (last && last[1] === index) last[1] = index + 1;
+    else runs.push([index, index + 1]);
+  }
+  return runs;
+}
+
+/** The table cell under a point on screen, looking beneath the table's own handles drawn over it. */
+export function chalkLeeTableCellElementAt(editor: Editor, x: number, y: number) {
+  return document.elementsFromPoint(x, y).find((element): element is HTMLElement =>
+    (element.tagName === "TD" || element.tagName === "TH") && editor.view.dom.contains(element)) ?? null;
+}
+
+/**
+ * Puts the caret at the end of the cell under the pointer, looking beneath the table's own overlays.
+ * With Shift held it selects from the current cell to that one instead, as a Shift-click inside the cell does.
+ */
+export function placeChalkLeeCaretInCellAt(editor: Editor, x: number, y: number, extend = false) {
+  const cell = chalkLeeTableCellElementAt(editor, x, y);
   if (!cell) return;
   let inside: number;
   try { inside = editor.view.posAtDOM(cell, 0); } catch { return; }
@@ -444,11 +602,29 @@ export function placeChalkLeeCaretInCellAt(editor: Editor, x: number, y: number)
   for (let depth = $inside.depth; depth > 0; depth -= 1) {
     const role = $inside.node(depth).type.spec.tableRole;
     if (role !== "cell" && role !== "header_cell") continue;
-    const end = $inside.after(depth) - 1;
-    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(end), -1)));
+    const $cell = editor.state.doc.resolve($inside.before(depth));
+    const $anchor = extend ? selectionAnchorCell(editor.state) : null;
+    if ($anchor && $anchor.pos !== $cell.pos && $anchor.node(-1) === $cell.node(-1)) {
+      editor.view.dispatch(editor.state.tr.setSelection(new CellSelection($anchor, $cell)));
+    } else {
+      const end = $inside.after(depth) - 1;
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(end), -1)));
+    }
     editor.view.focus();
     return;
   }
+}
+
+/** The cell a Shift-click extends from: the selection's anchor cell, or the cell holding the caret. */
+function selectionAnchorCell(state: EditorState) {
+  const { selection } = state;
+  if (selection instanceof CellSelection) return selection.$anchorCell;
+  const $anchor = selection.$anchor;
+  for (let depth = $anchor.depth; depth > 0; depth -= 1) {
+    const role = $anchor.node(depth).type.spec.tableRole;
+    if (role === "cell" || role === "header_cell") return state.doc.resolve($anchor.before(depth));
+  }
+  return null;
 }
 
 function moveBetweenTableCells(editor: Editor, direction: -1 | 1): boolean {

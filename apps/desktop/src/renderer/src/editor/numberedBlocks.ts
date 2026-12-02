@@ -2,6 +2,7 @@ import { splitBlockAs } from "@tiptap/pm/commands";
 import { closeHistory, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { PluginKey, TextSelection, type EditorState, type StateField, type Transaction } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import { canonicalChalkLeeKind } from "@chalklee/format";
 import { chalkLeeExpectedTopLevelQuestionNumber } from "./extensions/authoringShared";
@@ -104,11 +105,14 @@ export function chalkLeeListKeyTransaction(state: EditorState, key: "Enter" | "B
 
 type TextBlock = { node: ProseMirrorNode; position: number };
 export function chalkLeeSelectedTextBlocks(state: EditorState): TextBlock[] {
-  if (!(state.selection instanceof TextSelection)) return [];
+  // Selected table cells take a list together, one range per cell.
+  if (!(state.selection instanceof TextSelection) && !(state.selection instanceof CellSelection)) return [];
   const blocks: TextBlock[] = [];
-  state.doc.nodesBetween(state.selection.from, state.selection.to, (node, position) => {
-    if (["paragraph", "heading"].includes(node.type.name)) blocks.push({ node, position });
-  });
+  for (const range of state.selection.ranges) {
+    state.doc.nodesBetween(range.$from.pos, range.$to.pos, (node, position) => {
+      if (["paragraph", "heading"].includes(node.type.name)) blocks.push({ node, position });
+    });
+  }
   return blocks;
 }
 

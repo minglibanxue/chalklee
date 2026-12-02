@@ -17,14 +17,14 @@ export function setSelectedBlockStyle(editor: Editor, value: string) {
 
 export function isTextAligned(editor: Editor | null, alignment: "left" | "center" | "right" | "justify") {
   if (!editor) return false;
-  const node = editor.state.selection.$from.parent;
-  if (node.type.name !== "paragraph" && node.type.name !== "heading") return false;
+  const node = currentTextBlock(editor);
+  if (!node) return false;
   return (node.attrs.textAlign ?? "left") === alignment;
 }
 
 export function activeTextAlignment(editor: Editor | null): "left" | "center" | "right" | "justify" {
   if (!editor) return "left";
-  const alignment = editor.state.selection.$from.parent.attrs.textAlign;
+  const alignment = currentTextBlock(editor)?.attrs.textAlign;
   return alignment === "center" || alignment === "right" || alignment === "justify" ? alignment : "left";
 }
 
@@ -49,25 +49,14 @@ export function normalizeToolbarColor(value: string) {
 }
 
 export function setTextAlignment(editor: Editor, alignment: "left" | "center" | "right" | "justify") {
-  const { doc, selection } = editor.state;
-  const transaction = editor.state.tr;
-  const positions: Array<{ node: typeof selection.$from.parent; position: number }> = [];
-  doc.nodesBetween(selection.from, selection.to, (node, position) => {
-    if (node.type.name === "paragraph" || node.type.name === "heading") positions.push({ node, position });
-  });
-  if (!positions.length && (selection.$from.parent.type.name === "paragraph" || selection.$from.parent.type.name === "heading")) {
-    positions.push({ node: selection.$from.parent, position: selection.$from.before() });
-  }
-  for (const item of positions) {
-    transaction.setNodeMarkup(item.position, undefined, { ...item.node.attrs, textAlign: alignment }, item.node.marks);
-  }
-  if (transaction.docChanged) editor.view.dispatch(transaction.scrollIntoView());
-  editor.view.focus();
+  setSelectedBlockAttributes(editor, { textAlign: alignment });
 }
 
+/** The paragraph the toolbar reports on: the caret's, or for selected table cells the first in the cell clicked last. */
 export function currentTextBlock(editor: Editor) {
   const node = editor.state.selection.$from.parent;
-  return node.type.name === "paragraph" || node.type.name === "heading" ? node : null;
+  if (node.type.name === "paragraph" || node.type.name === "heading") return node;
+  return selectedTextBlocks(editor.state)[0]?.node ?? null;
 }
 
 export function setTextStyleAttribute(editor: Editor, attribute: ChalkLeeTextStyleAttribute, value: string | number | null) {
@@ -83,7 +72,10 @@ export function setTextStyleAttribute(editor: Editor, attribute: ChalkLeeTextSty
   }
 
   const transaction = editor.state.tr;
-  applyChalkLeeTextStyleAttributeToRange(transaction, selection.from, selection.to, markType, attribute, value);
+  // Selected table cells are one range each, so a size or colour reaches every cell at once.
+  for (const range of selection.ranges) {
+    applyChalkLeeTextStyleAttributeToRange(transaction, range.$from.pos, range.$to.pos, markType, attribute, value);
+  }
   if (transaction.docChanged) editor.view.dispatch(transaction.scrollIntoView());
   editor.view.focus();
 }
@@ -105,16 +97,19 @@ export function toggleSelectedListType(editor: Editor, listType: ChalkLeeListTyp
   editor.view.focus();
 }
 
+/** The paragraphs and headings the selection touches; for selected table cells, those in every cell. */
 function selectedTextBlocks(state: EditorState) {
   const { doc, selection } = state;
   const blocks: Array<{ node: typeof selection.$from.parent; position: number }> = [];
   const seen = new Set<number>();
-  doc.nodesBetween(selection.from, selection.to, (node, position) => {
-    if ((node.type.name === "paragraph" || node.type.name === "heading") && !seen.has(position)) {
-      blocks.push({ node, position });
-      seen.add(position);
-    }
-  });
+  for (const range of selection.ranges) {
+    doc.nodesBetween(range.$from.pos, range.$to.pos, (node, position) => {
+      if ((node.type.name === "paragraph" || node.type.name === "heading") && !seen.has(position)) {
+        blocks.push({ node, position });
+        seen.add(position);
+      }
+    });
+  }
   const parent = selection.$from.parent;
   if (!blocks.length && (parent.type.name === "paragraph" || parent.type.name === "heading")) {
     blocks.push({ node: parent, position: selection.$from.before() });

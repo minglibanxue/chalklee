@@ -78,10 +78,11 @@
   margin: 6pt 0 7.5pt;
 }
 
+/* Moved down by the table view (top) to follow a long table; the paper is scaled, so sticky would drift onto the rows. */
 .chalklee-table-tools-anchor {
-  position: sticky;
+  position: relative;
   z-index: 7;
-  top: 43px;
+  top: 0;
   height: 0;
   pointer-events: none;
 }
@@ -220,10 +221,11 @@
   outline-offset: 1px;
 }
 
+/* Left and width come from the view, so a handle stops where a merged cell interrupts the line. */
 .chalklee-table-row-resize-handle {
   position: absolute;
-  right: 0;
   left: 0;
+  width: 100%;
   height: 10px;
   margin-top: -5px;
   padding: 0;
@@ -306,11 +308,11 @@
   user-select: none !important;
 }
 
-/* Compact enough to sit in the space reserved above the table rather than on the text before it. */
+/* Compact enough to sit in the space reserved above the table, clear of the 8px column selectors along its top. */
 .chalklee-table-tools {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 3px);
+  bottom: calc(100% + 10px);
   z-index: 7;
   display: flex;
   align-items: center;
@@ -329,8 +331,9 @@
   transition: opacity 120ms ease, transform 120ms ease;
 }
 
-/* Only while working in the table, so passing the mouse over it never covers the line above. */
+/* Only while working in the table (caret or selected cells), so passing the mouse over it never covers the line above. */
 .chalklee-table-node:has(td[data-chalklee-active-cell]) .chalklee-table-tools,
+.chalklee-table-node:has(td.selectedCell) .chalklee-table-tools,
 .chalklee-table-node.selected .chalklee-table-tools,
 .chalklee-table-node:focus-within .chalklee-table-tools {
   opacity: 1;
@@ -338,37 +341,14 @@
   transform: translateY(0) scale(var(--chalklee-editor-inverse-zoom, 1));
 }
 
+/* Announced to screen readers; the highlighted cells already show the selection. */
 .chalklee-table-tools-status {
-  min-width: 0;
-  max-width: 190px;
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 0 7px;
-  white-space: nowrap;
-  font-size: var(--cm-font-size-small);
-}
-
-.chalklee-table-tools-status > strong {
-  flex: none;
-  color: var(--cm-ui-subtle);
-  font-weight: 700;
-}
-
-.chalklee-table-tools-status > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--cm-ui-muted);
-  font-weight: 600;
-}
-
-.chalklee-table-tools-separator {
+  position: absolute;
   width: 1px;
-  height: 18px;
-  flex: none;
-  margin: 0 1px;
-  background: var(--cm-ui-border);
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .chalklee-table-tool-group {

@@ -1,13 +1,17 @@
-import { getSchema } from "@tiptap/core";
+import { getSchema, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { addColumnAfter, addRowAfter } from "@tiptap/pm/tables";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { CellSelection, TableMap, addColumnAfter, addRowAfter } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
-import { alignBlankChalkLeeTableCells, distributeChalkLeeTablePaste } from "./extensions/tableCommands";
+import { alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { createTableTemplate } from "./editing";
+import { chalkLeeExtensions } from "./editorSchema";
+import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
+import { setTextAlignment, setTextStyleAttribute } from "./textFormatting";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlockMathNode, ChalkLeeInlineMathNode, ChalkLeeTableNode, ChalkLeeTableRowNode, ChalkLeeTableCellNode, ...chalkLeeStructuralExtensions]);
 
@@ -46,5 +50,109 @@ describe("table cells", () => {
     const alignments: unknown[] = [];
     transaction.doc.descendants(node => { if (node.type.name === "tableCell") alignments.push(node.firstChild!.attrs.textAlign); });
     expect(alignments).toEqual(Array(6).fill("center"));
+  });
+});
+
+const fullSchema = getSchema(chalkLeeExtensions);
+
+/** A 3 × 3 table of centred numbers; cell (row, column) holds `${row}${column}`. */
+function numberTable(extra: { columnWidthsPt?: number[] } = {}) {
+  let next = 0;
+  const table = createTableTemplate(3, 3, () => `id_${next++}`);
+  table.attrs = { ...table.attrs, ...extra };
+  table.content!.forEach((row, rowIndex) => row.content!.forEach((cell, columnIndex) => {
+    cell.content![0].content = [{ type: "text", text: `${rowIndex}${columnIndex}` }];
+  }));
+  return fullSchema.nodeFromJSON({ type: "doc", content: [table] });
+}
+
+function cellAt(doc: ProseMirrorNode, row: number, column: number) {
+  const table = doc.firstChild!;
+  return 1 + TableMap.get(table).positionAt(row, column, table);
+}
+
+/** Just enough of an editor for the toolbar commands: they read the state and dispatch to the view. */
+function fakeEditor(initial: EditorState) {
+  let state = initial;
+  return {
+    get state() { return state; },
+    view: { dispatch: (transaction: Transaction) => { state = state.apply(transaction); }, focus: () => {} }
+  } as unknown as Editor;
+}
+
+function paragraphs(doc: ProseMirrorNode) {
+  const found: ProseMirrorNode[] = [];
+  doc.descendants(node => { if (node.type.name === "paragraph") found.push(node); });
+  return found;
+}
+
+describe("selected table cells", () => {
+  it("take alignment, size and bold together, not only the cell clicked last", () => {
+    const doc = numberTable();
+    const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, selection: CellSelection.create(doc, cellAt(doc, 0, 0), cellAt(doc, 1, 1)) }));
+    setTextAlignment(editor, "right");
+    setTextStyleAttribute(editor, "fontSizePt", 14);
+    expect(chalkLeeBoldActive(editor.state)).toBe(false);
+    chalkLeeToggleBold(editor.state, editor.view.dispatch);
+    expect(chalkLeeBoldActive(editor.state)).toBe(true);
+    const looks = paragraphs(editor.state.doc).map(paragraph => [paragraph.textContent, paragraph.attrs.textAlign,
+      paragraph.firstChild!.marks.find(mark => mark.type.name === "textStyle")?.attrs.fontSizePt ?? null,
+      paragraph.firstChild!.marks.some(mark => mark.type.name === "bold")]);
+    expect(looks).toEqual([
+      ["00", "right", 14, true], ["01", "right", 14, true], ["02", "center", null, false],
+      ["10", "right", 14, true], ["11", "right", 14, true], ["12", "center", null, false],
+      ["20", "center", null, false], ["21", "center", null, false], ["22", "center", null, false]
+    ]);
+  });
+
+  it("empty with Delete but keep their alignment and paragraphs", () => {
+    const doc = numberTable();
+    let state = EditorState.create({ schema: fullSchema, doc, selection: CellSelection.create(doc, cellAt(doc, 0, 1), cellAt(doc, 1, 2)) });
+    expect(clearChalkLeeSelectedCells(state, transaction => { state = state.apply(transaction); })).toBe(true);
+    const cleared = paragraphs(state.doc).map(paragraph => [paragraph.textContent, paragraph.attrs.textAlign]);
+    expect(cleared).toEqual([["00", "center"], ["", "center"], ["", "center"], ["10", "center"], ["", "center"], ["", "center"], ["20", "center"], ["21", "center"], ["22", "center"]]);
+    expect(paragraphs(state.doc).map(paragraph => paragraph.attrs.id)).toEqual(paragraphs(doc).map(paragraph => paragraph.attrs.id));
+    expect(state.selection).toBeInstanceOf(CellSelection);
+  });
+
+  it("merge with the caret left in the merged cell, and a merged header cell takes its rows into the header", () => {
+    const doc = numberTable();
+    let state = EditorState.create({ schema: fullSchema, doc });
+    state = state.apply(state.tr.setNodeMarkup(1, undefined, { ...doc.firstChild!.firstChild!.attrs, repeatAsHeader: true }));
+    state = state.apply(state.tr.setSelection(CellSelection.create(state.doc, cellAt(state.doc, 0, 0), cellAt(state.doc, 1, 0))));
+    expect(mergeChalkLeeCells(state, transaction => { state = state.apply(normalizeChalkLeeTableRepeatHeaders(transaction)); })).toBe(true);
+    const table = state.doc.firstChild!;
+    expect(table.firstChild!.firstChild!.attrs.rowspan).toBe(2);
+    expect([0, 1, 2].map(row => table.child(row).attrs.repeatAsHeader)).toEqual([true, true, null]);
+    expect(tableCanRepeatHeaderRows(table, 2)).toBe(true);
+    expect(state.selection).toBeInstanceOf(TextSelection);
+    expect(state.selection.$from.parent.textContent).toBe("10");
+  });
+
+  it("insert as many rows or columns as are selected, as one change", () => {
+    const doc = numberTable({ columnWidthsPt: [100, 100, 100] });
+    const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, selection: CellSelection.create(doc, cellAt(doc, 0, 0), cellAt(doc, 1, 1)) }));
+    const before = editor.state;
+    expect(insertChalkLeeTableRows(editor, "before")).toBe(true);
+    expect(editor.state.doc.firstChild!.childCount).toBe(5);
+    // Rows added along the top edge line up with the centred row below them.
+    expect(paragraphs(editor.state.doc).slice(0, 6).map(paragraph => [paragraph.textContent, paragraph.attrs.textAlign]))
+      .toEqual(Array(6).fill(["", "center"]));
+    expect(runTableColumnCommand(editor, 0, "add-after")).toBe(true);
+    const table = editor.state.doc.firstChild!;
+    expect(TableMap.get(table).width).toBe(5);
+    expect(table.attrs.columnWidthsPt).toHaveLength(5);
+    expect(before.doc.firstChild!.childCount).toBe(3);
+  });
+
+  it("have no width or height handles through a merged cell", () => {
+    const doc = numberTable();
+    let state = EditorState.create({ schema: fullSchema, doc, selection: CellSelection.create(doc, cellAt(doc, 0, 0), cellAt(doc, 1, 1)) });
+    mergeChalkLeeCells(state, transaction => { state = state.apply(transaction); });
+    const table = state.doc.firstChild!;
+    expect(chalkLeeTableLineRuns(table, "column", 0)).toEqual([[2, 3]]);
+    expect(chalkLeeTableLineRuns(table, "column", 1)).toEqual([[0, 3]]);
+    expect(chalkLeeTableLineRuns(table, "row", 0)).toEqual([[2, 3]]);
+    expect(chalkLeeTableLineRuns(table, "row", 2)).toEqual([[0, 3]]);
   });
 });
