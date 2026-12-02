@@ -36,6 +36,11 @@ export interface ImportUnit {
   page?: number;
   /** Normalized [x, y, width, height] (0..1) of the source PDF page when a spread was split into halves. */
   sourceRegion?: [number, number, number, number];
+  /**
+   * Where each block lies on the PDF page, by its ref: [left, top, width, height] in thousandths of the page. Known from
+   * OCR, a text layer and crops; a block a model wrote from the page alone has none.
+   */
+  sourceBoxes?: Record<string, [number, number, number, number]>;
   text?: string;
   /** A scanned page, read from its picture: one with no text layer, or only the hidden one a scanner adds. */
   scanned?: boolean;

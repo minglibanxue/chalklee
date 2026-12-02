@@ -74,6 +74,7 @@ import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
+import { sourceNodeAt, sourcePlaceOf, type SourceBox, type SourcePlace } from "./sourceLinks";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
 import type { AgentEditorRequest, AgentEditorSnapshot } from "../../../shared/agent/editing";
 import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentContentTransaction, chalkLeeAgentDocumentTransaction, chalkLeeAgentQuestionTransaction, chalkLeeAgentRunStep, chalkLeeEndsAgentRun, type ChalkLeeAgentRun } from "./agentTransaction";
@@ -125,6 +126,17 @@ interface ChalkLeeEditorProps {
 
 const CHALKLEE_WHEEL_IDLE_MS = 180;
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
+
+/** The ids of the nodes a selection is in, innermost first; a selected node itself before them. */
+function selectionNodeIds(selection: EditorState["selection"]): string[] {
+  const ids: string[] = [];
+  if (selection instanceof NodeSelection && typeof selection.node.attrs?.id === "string" && selection.node.attrs.id) ids.push(selection.node.attrs.id);
+  for (let depth = selection.$from.depth; depth >= 1; depth--) {
+    const id = selection.$from.node(depth).attrs?.id;
+    if (typeof id === "string" && id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
 
 export const ChalkLeeEditorPane = memo(function ChalkLeeEditorPane({ data, onError, ...props }: ChalkLeeEditorProps & { data: ArrayBuffer }) {
   const [editableArchive, setEditableArchive] = useState<EditableChalkLeeArchive | null>(null);
@@ -2250,7 +2262,26 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return insertImageData({ fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt }, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
   }, [editor, insertImageData, replaceImageData]);
 
-  const sourcePlace = useCallback((): { page?: number; sourceText?: string } | null => {
+  // Comparing with the original: told each block of the original the caret moves into, once per block.
+  const sourcePlaceListenerRef = useRef<((place: SourcePlace) => void) | null>(null);
+  const lastSourcePlaceRef = useRef("");
+  useEffect(() => {
+    if (!editor) return;
+    const tell = () => {
+      const listener = sourcePlaceListenerRef.current;
+      if (!listener || editor.isDestroyed || !editorFocusedRef.current) return;
+      const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], selectionNodeIds(editor.state.selection));
+      const key = place ? `${place.nodeId}:${place.page}` : "";
+      if (!place || key === lastSourcePlaceRef.current) return;
+      lastSourcePlaceRef.current = key;
+      listener(place);
+    };
+    editor.on("selectionUpdate", tell);
+    editor.on("focus", tell);
+    return () => { editor.off("selectionUpdate", tell); editor.off("focus", tell); };
+  }, [editor]);
+
+  const sourcePlace = useCallback((): { page?: number; sourceText?: string; box?: SourceBox } | null => {
     if (!editor || editor.isDestroyed || !editorFocusedRef.current) return null;
     const { selection } = editor.state;
     const candidateIds: string[] = [];
@@ -2268,12 +2299,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!questionNode && (node.type.name === "question" || node.type.name === "questionGroup")) questionNode = node;
       if (!paragraphText && node.type.name === "paragraph") paragraphText = node.textContent;
     }
-    const anchors = archiveRef.current.document.provenance?.anchors ?? [];
-    let page: number | undefined;
-    for (const id of candidateIds) {
-      const match = anchors.find(anchor => anchor.nodeId === id && anchor.locator?.kind === "pdf" && typeof anchor.locator.page === "number");
-      if (match?.locator.page) { page = match.locator.page; break; }
-    }
+    const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], candidateIds);
+    const page = place?.page, box = place?.box;
     let rawSnippet = "";
     if (questionNode) {
       questionNode.descendants(child => {
@@ -2291,7 +2318,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (text.length >= 6) rawSnippet = text;
     }
     const sourceText = rawSnippet ? rawSnippet.slice(0, 32).trim() : undefined;
-    return page !== undefined || sourceText ? { page, sourceText } : null;
+    return page !== undefined || sourceText ? { page, sourceText, ...(box ? { box } : {}) } : null;
   }, [editor]);
 
   const controller = useMemo<PreviewController>(() => ({
@@ -2303,6 +2330,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     imageCaptureTarget,
     applyCapturedImage,
     sourcePlace,
+    setSourcePlaceListener: listener => { sourcePlaceListenerRef.current = listener; lastSourcePlaceRef.current = ""; },
+    revealSourcePoint: point => {
+      if (!editor) return undefined;
+      const order: string[] = [];
+      editor.state.doc.descendants(node => { if (typeof node.attrs?.id === "string") order.push(node.attrs.id); return true; });
+      const place = sourceNodeAt(archiveRef.current.document.provenance?.anchors ?? [], point, order);
+      if (!place || !controller.revealConversionPlace?.({ nodeId: place.nodeId })) return undefined;
+      // Gone to by the original: telling the original about it again would only turn it back to the same place.
+      lastSourcePlaceRef.current = `${place.nodeId}:${place.page}`;
+      return place;
+    },
     layoutReport: () => editor && paperRef.current ? chalkLeeLayoutReport(paperRef.current, pageAppearanceRef.current, chalkLeeLayoutLabels(editor.state.doc)) : null,
     describeSelection: () => {
       if (!editor || editor.isDestroyed) return null;

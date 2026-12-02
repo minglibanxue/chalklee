@@ -51,6 +51,7 @@ import { restoreScannedWritingLines } from "./pdfWritingLines";
 import { omitVerifiedPdfWatermarks } from "./pdfWatermarks";
 import { stripDistributorPromo, stripDistributorPromoBlocks } from "../../shared/conversion/promo";
 import { removeSupersededCacheFiles } from "./cacheStorage";
+import { pageInkRows, placeSourceBlocks, type PlacedText } from "./sourceBoxes";
 
 const VERSION = "pdf-references-60";
 /** Pages prepared at the same time. */
@@ -228,7 +229,7 @@ export async function preparePdfReferences(options: {
     const fingerprint = hash([VERSION, original.id, original.pdfText, original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image),
       ...original.drawings?.length ? [original.drawings.map(({ dataUrl: _pixels, ...image }) => image)] : []]);
     const file = path.join(cacheDirectory, `${original.id}-${fingerprint}-references.json`);
-    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"] } | undefined;
+    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"] } | undefined;
     try {
       if ((await lstat(file)).isSymbolicLink()) throw new Error("原稿识别缓存不能是符号链接。");
       const value = JSON.parse(await readFile(file, "utf8"));
@@ -284,9 +285,15 @@ export async function preparePdfReferences(options: {
         const decision = source ? await checkPdfNativeText(credentials, source, signal, observe)
           : { useNative: false, reason: `部分公式未能按文字层可靠识别，使用视觉识别（${rejectedStrips.map(detail => `${detail.ref}：${detail.error}`).join("；")}）` };
         let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false, figureDoubts: ImportUnit["figureDoubts"], textDoubts: ImportUnit["textDoubts"];
+        /** Words with their places on the page, from the reading the page's words came from: OCR's or the text layer's. */
+        let placed: PlacedText[] | undefined;
+        const placedBy = (layouts: readonly { text?: string; box: number[] }[]): PlacedText[] => layouts.flatMap(layout => layout.text ? [{ text: layout.text, box: layout.box.slice(0, 4) as PlacedText["box"] }] : []);
         /** The page read in halves, word for word, while the model reads it whole. */
         let halvesRead: Promise<string[] | undefined> | undefined;
-        if (decision.useNative) unit = { ...source!, nativeReferences: true, blocks: stripDistributorPromoBlocks(source!.pdfText!.blocks) };
+        if (decision.useNative) {
+          unit = { ...source!, nativeReferences: true, blocks: stripDistributorPromoBlocks(source!.pdfText!.blocks) };
+          placed = source!.pdfText!.lines.map(line => ({ ref: line.ref, text: line.text, box: line.box }));
+        }
         else {
           stage = "正在识别"; emit(`正在识别${original.label}的文字、公式和配图`);
           const figureSource = pdfFigureRepairCandidates(original);
@@ -502,6 +509,7 @@ export async function preparePdfReferences(options: {
               credentials: { ...credentials, reasoningEffort: undefined }, signal, observe, second: found[1], usualType: await book().usualType(original.id), copy, readPart: dataUrl => book().part(dataUrl)
             });
             let transcript = ocrPageTranscript(checked.recognition, { firstPage: index === 0, ...printedOnce(original) });
+            placed = placedBy(checked.recognition.layouts);
             transcript = { ...transcript, markdown: delimitBareFormulas(transcript.markdown) };
             transcript = groupAdjacentPdfFigures(completePdfFigureStrokes(groupAdjacentPdfFigures(transcript, figureSource), figureSource), figureSource);
             lockTranscript(transcript);
@@ -652,6 +660,8 @@ export async function preparePdfReferences(options: {
               }
               const transcript = ocrPageTranscript(recognition, { firstPage: index === 0, ...printedOnce(original), figureNames: true });
               reading = formatTranscript(transcript);
+              // Kept when the conversion model corrects this reading too: most of its words stay where OCR found them.
+              placed = placedBy(recognition.layouts);
               recognized = await references(transcript);
               recognizedByOcr = true;
             } catch (error) {
@@ -754,6 +764,18 @@ export async function preparePdfReferences(options: {
         saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
           recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；已用 OCR 模型识别` : correctedOcr ? `${decision.reason}；已用 OCR 模型识别，转换模型对照原页修正` : decision.reason,
           ...(figureDoubts?.length ? { figureDoubts } : {}), ...(textDoubts?.length ? { textDoubts } : {}) };
+        // Read by a model from the page alone, a page's words have no places of their own: only its pictures do. OCR's places
+        // are fitted to the page's rows of print; a text layer's are exact.
+        const fromOcr = (recognizedByOcr || correctedOcr) && !decision.useNative;
+        let rows: ReturnType<typeof pageInkRows> | undefined;
+        try {
+          const picture = fromOcr ? nativeImage.createFromDataURL(page.dataUrl) : undefined;
+          if (picture && !picture.isEmpty()) rows = pageInkRows(picture.toBitmap(), picture.getSize());
+        } catch {
+          // Without the page's picture, OCR's places are kept as it gave them.
+        }
+        const boxes = placeSourceBlocks(unit.blocks, unit.images, fromOcr || decision.useNative ? placed ?? [] : [], original.sourceRegion, rows);
+        if (Object.keys(boxes).length) saved.sourceBoxes = boxes;
         signal.throwIfAborted();
         const temporary = `${file}.${randomUUID()}.next`;
         await writeFile(temporary, JSON.stringify({ fingerprint, ...saved }), { flag: "wx", mode: 0o600 });
@@ -781,7 +803,7 @@ export async function preparePdfReferences(options: {
         saved = imagePage(`${original.label}内容识别未完成，已保留原稿，可继续转换。`, `${stage}${original.label}未完成：${shown}`);
       }
     }
-    units[index] = { ...pageUnit(original, page, saved.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"),
+    units[index] = { ...pageUnit(original, page, saved.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"), ...(saved.sourceBoxes ? { sourceBoxes: saved.sourceBoxes } : {}),
       ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}), ...(saved.textDoubts?.length ? { textDoubts: saved.textDoubts } : {}) };
     settle(index, units[index]);
     warnings.push(...saved.warnings);

@@ -722,6 +722,8 @@ export type ChalkLeeSourceAnchor = {
     paragraphStart?: number;
     paragraphEnd?: number;
     page?: number;
+    /** For `pdf` sources: where on the page, as [left, top, width, height] in thousandths of the page's width and height. */
+    box?: [number, number, number, number];
     /** For `chalklee` sources: the copied question's ID in the source document. */
     nodeId?: ChalkLeeId;
     note?: string;

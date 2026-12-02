@@ -249,6 +249,38 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     };
     container.addEventListener("wheel", handleWheel, { passive: false, capture: true });
 
+    // Comparing with a converted document: the place of the block the teacher is at, outlined on its page; and where the
+    // teacher clicks a page, told back so the document can go to the block printed there.
+    let sourcePlace: { page: number; box?: [number, number, number, number] } | undefined;
+    let sourceMarker: HTMLElement | null = null;
+    let pointListener: ((point: { page: number; x: number; y: number }) => void) | null = null;
+    let pressed: { x: number; y: number } | null = null;
+    const markSourcePlace = () => {
+      const view = sourcePlace?.box ? pdfViewer.getPageView(sourcePlace.page - 1) as PDFPageView | undefined : undefined;
+      if (!view?.div || !sourcePlace?.box) { sourceMarker?.remove(); return; }
+      sourceMarker ??= Object.assign(document.createElement("div"), { className: "pdf-source-place" });
+      const [x, y, width, height] = sourcePlace.box;
+      Object.assign(sourceMarker.style, { left: `${x / 10}%`, top: `${y / 10}%`, width: `${width / 10}%`, height: `${height / 10}%` });
+      if (sourceMarker.parentElement !== view.div) view.div.append(sourceMarker);
+    };
+    // A page drawn again lets go of what it did not draw itself.
+    const handlePageRendered = ({ pageNumber }: { pageNumber: number }) => { if (pageNumber === sourcePlace?.page) markSourcePlace(); };
+    eventBus.on("pagerendered", handlePageRendered);
+    const handlePointerDown = (event: PointerEvent) => { pressed = event.button === 0 ? { x: event.clientX, y: event.clientY } : null; };
+    const handlePointerUp = (event: PointerEvent) => {
+      const start = pressed;
+      pressed = null;
+      // A click: not a drag, a selection of words or a link.
+      if (!pointListener || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4 || !(window.getSelection()?.isCollapsed ?? true)) return;
+      const target = event.target as Element | null;
+      if (target?.closest("a, .annotationLayer section")) return;
+      const page = target?.closest<HTMLElement>(".page[data-page-number]"), rect = page?.getBoundingClientRect();
+      if (!page || !rect?.width || !rect.height) return;
+      pointListener({ page: Number(page.dataset.pageNumber), x: (event.clientX - rect.left) / rect.width * 1000, y: (event.clientY - rect.top) / rect.height * 1000 });
+    };
+    container.addEventListener("pointerdown", handlePointerDown);
+    container.addEventListener("pointerup", handlePointerUp);
+
     let observedWidth = container.clientWidth;
     const scrollbars = attachOverlayScrollbars(container, viewerElement, scrollbarX, scrollbarY, {
       cornerPx: PDF_SCROLLBAR_CORNER_PX,
@@ -330,6 +362,22 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         if (target) void linkService.goToDestination(target as string | unknown[]);
       },
       scrollElement: () => container,
+      showSourceRegion: place => {
+        finishWheelZoom();
+        sourcePlace = place;
+        const view = pdfViewer.getPageView(place.page - 1) as PDFPageView | undefined;
+        if (!view?.div) { pdfViewer.currentPageNumber = Math.min(pdfViewer.pagesCount, Math.max(1, place.page)); return; }
+        const pageRect = view.div.getBoundingClientRect(), frame = container.getBoundingClientRect();
+        // Where only the page is known, as a paragraph just written, a page already in sight is where the teacher is: the
+        // original stays put.
+        if (!place.box && pageRect.bottom > frame.top + 24 && pageRect.top < frame.bottom - 24) { markSourcePlace(); return; }
+        // The place a third of the way down, where the eye goes next; a page whose place is not known, from its top.
+        const top = pageRect.top - frame.top + container.scrollTop + (place.box ? place.box[1] / 1000 * pageRect.height - container.clientHeight / 3 : -8);
+        const left = place.box && pageRect.width > container.clientWidth ? pageRect.left - frame.left + container.scrollLeft + place.box[0] / 1000 * pageRect.width - 16 : container.scrollLeft;
+        container.scrollTo({ top: Math.max(0, top), left: Math.max(0, left) });
+        markSourcePlace();
+      },
+      setSourcePointListener: listener => { pointListener = listener; },
       captureRect,
       captureNeedsCleanViewport: false
     };
@@ -410,6 +458,11 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         firstTextLayerReady();
       }
       container.removeEventListener("wheel", handleWheel, true);
+      container.removeEventListener("pointerdown", handlePointerDown);
+      container.removeEventListener("pointerup", handlePointerUp);
+      eventBus.off("pagerendered", handlePageRendered);
+      sourceMarker?.remove();
+      pointListener = null;
       scrollbars.dispose();
       if (wheelFrame !== null) window.cancelAnimationFrame(wheelFrame);
       controlGestureActive = false;

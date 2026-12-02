@@ -1109,6 +1109,7 @@
             "paragraphStart": { "type": "integer", "minimum": 0 },
             "paragraphEnd": { "type": "integer", "minimum": 0 },
             "page": { "type": "integer", "minimum": 1 },
+            "box": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1000 }, "minItems": 4, "maxItems": 4 },
             "nodeId": { "$ref": "#/$defs/id" },
             "note": { "type": "string" }
           }

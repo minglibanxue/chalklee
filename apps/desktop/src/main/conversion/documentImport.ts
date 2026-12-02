@@ -188,7 +188,10 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   };
   const plan = answerEntryPlan(reply.blocks);
   // Whatever kind names the model used, the document keeps the one vocabulary.
-  let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks))) as ChalkLeeBlockNode[];
+  // Which node each block of the original became, so the node can be found where the block is printed.
+  const sourceNodes = new Map<string, string>();
+  let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks),
+    undefined, (before, after) => { if (originals.has(before)) sourceNodes.set(after, before); })) as ChalkLeeBlockNode[];
   const answers = plan.entries.map(({ index, parents, rootOnly }) => ({ nodeId: blocks[index].attrs.id, parents, ...(rootOnly ? { rootOnly } : {}), continuesPrevious: index === 0 && reply.continuesPrevious, unit: unit.id, unitIndex }));
   const questions = plan.blocks.flatMap((block: any, index) => {
     if (!["question", "questionGroup"].includes(block.type) || plan.entries.some(entry => entry.index === index)) return [];
@@ -233,7 +236,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   if (unit.nativeReferences || unit.page) walk(blocks, node => {
     if (node.type === "questionStem" && !node.content?.length) node.content = [{ type: "paragraph", attrs: { id: `node_${randomUUID()}` }, content: [] }];
   });
-  return { blocks, assets, answers, questions, removedFormulas };
+  return { blocks, assets, answers, questions, removedFormulas, sourceNodes };
 }
 
 /**

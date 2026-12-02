@@ -391,6 +391,18 @@
   scrollbar-width: none;
 }
 
+/* Comparing with a converted document: where the block the teacher is at is printed, marked as the document marks it. */
+.pdf-viewer-container .pdf-source-place {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border-radius: 2px;
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42);
+  outline-offset: 2px;
+  background: rgb(var(--cm-theme-accent-rgb) / .06);
+  pointer-events: none;
+}
+
 .pdf-viewer-container::-webkit-scrollbar {
   display: none;
   width: 0;

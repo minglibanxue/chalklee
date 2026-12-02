@@ -44,6 +44,7 @@ import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE } from "../../../shared/settings/ocr";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
+import type { SourceBox } from "../editor/sourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -1266,11 +1267,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!request || request.seq === besideShownRequestRef.current || !controller || besideRuntime.fileId !== sourceBeside.tab.file.fileId || !besideRuntime.state.pageCount) return;
     besideShownRequestRef.current = request.seq;
     const found = !!request.text && !!controller.goToText?.(request.text);
-    if (!found && request.page) controller.goToPage(request.page);
+    if (!found && request.page) {
+      if (request.box && controller.showSourceRegion) controller.showSourceRegion({ page: request.page, box: request.box });
+      else controller.goToPage(request.page);
+    }
     // Opening the original narrows the document and lays it out again, which stops a jump made before; it is made now.
     const reveal = request.reveal;
     if (reveal) requestAnimationFrame(() => viewerControllerRef.current?.revealConversionPlace?.(reveal));
   }, [sourceBeside, besideRuntime]);
+  // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
+  // the block printed where the teacher clicks the original. Only at those moments, never by scrolling: the two are not
+  // laid out alike, and following each other's scrolling would put them out of step.
+  useEffect(() => {
+    const original = besideShown && sourceBeside.tab.file.extension === "pdf" && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+    const document = viewerController;
+    if (!original?.showSourceRegion || !document?.setSourcePlaceListener) return;
+    document.setSourcePlaceListener(place => original.showSourceRegion!({ page: place.page, box: place.box }));
+    // Picking out a screenshot is no going to a place.
+    if (!sourceCaptureActive) original.setSourcePointListener?.(point => {
+      const place = document.revealSourcePoint?.(point);
+      if (place) original.showSourceRegion!({ page: place.page, box: place.box });
+    });
+    return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); };
+  }, [besideShown, sourceBeside?.tab.file.fileId, besideRuntime, viewerController, sourceCaptureActive]);
   // It belongs to the document it was opened from, and gives the right pane back when that document is left.
   useEffect(() => {
     if (sourceBeside && !besideShown) closeSourceBeside();
@@ -1284,8 +1303,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    * Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both.
    * `reveal` is the place to show in the document too, as the banner's places are; the properties' 原稿 row has none.
    */
-  function openSourceBeside(owner: OpenTab, file: WorkspaceFileNode, place: { page?: number; sourceText?: string }, reveal?: ImportFollowUpItem) {
-    const { page, sourceText: text } = place, request = { page, text, seq: ++besideRequestRef.current };
+  function openSourceBeside(owner: OpenTab, file: WorkspaceFileNode, place: { page?: number; sourceText?: string; box?: SourceBox }, reveal?: ImportFollowUpItem) {
+    const { page, sourceText: text, box } = place, request = { page, text, ...(box ? { box } : {}), seq: ++besideRequestRef.current };
     // Already open beside this document: only turn it to the place.
     if (besideShown && sourceBeside.ownerId === owner.file.fileId && sourceBeside.tab.file.fileId === file.fileId) {
       setSourceBeside({ ...sourceBeside, place: request });
@@ -3028,7 +3047,7 @@ interface SourceBeside {
   ownerId: string;
   tab: OpenTab;
   /** The latest place asked for; `seq` tells a repeated request for the same place from one already shown. */
-  place: { page?: number; text?: string; seq: number; /** The place to show in the document too, once both sides are laid out. */ reveal?: ImportFollowUpItem } | null;
+  place: { page?: number; text?: string; /** Where on the page, when the conversion knew. */ box?: SourceBox; seq: number; /** The place to show in the document too, once both sides are laid out. */ reveal?: ImportFollowUpItem } | null;
   /** The right pane was open before and comes back when the original closes. */
   restoreRight: boolean;
 }

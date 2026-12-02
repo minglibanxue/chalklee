@@ -32,15 +32,18 @@ export function parseImportReply(text: string): { blocks: unknown[]; warnings: s
   return { blocks: value.blocks, warnings: (value.warnings as string[] | undefined) ?? [], continuesPrevious: value.continuesPrevious === true };
 }
 
-export function regenerateImportIds(value: unknown, createId: () => string = () => `node_${crypto.randomUUID()}`): unknown {
-  if (Array.isArray(value)) return value.map(item => regenerateImportIds(item, createId));
+/** `onId`: told each node's id before and after, as which node a block of the original became. */
+export function regenerateImportIds(value: unknown, createId: () => string = () => `node_${crypto.randomUUID()}`, onId?: (before: string, after: string) => void): unknown {
+  if (Array.isArray(value)) return value.map(item => regenerateImportIds(item, createId, onId));
   if (!value || typeof value !== "object") return value;
   const node = value as Record<string, unknown>;
   const result = { ...node };
   if (typeof node.type === "string" && !["text", "hardBreak", "mathInline"].includes(node.type)) {
     result.attrs = { ...(node.attrs && typeof node.attrs === "object" ? node.attrs : {}), id: createId() };
+    const before = (node.attrs as { id?: unknown } | undefined)?.id;
+    if (onId && typeof before === "string") onId(before, (result.attrs as { id: string }).id);
   }
-  if (Array.isArray(node.content)) result.content = node.content.filter(child => !(child && typeof child === "object" && child.type === "text" && child.text === "")).map(child => regenerateImportIds(child, createId));
+  if (Array.isArray(node.content)) result.content = node.content.filter(child => !(child && typeof child === "object" && child.type === "text" && child.text === "")).map(child => regenerateImportIds(child, createId, onId));
   if (["mathInline", "blockMath", "image", "imageInline", "blank", "hardBreak"].includes(String(node.type)) && Array.isArray(result.content) && result.content.length === 0) delete result.content;
   return result;
 }

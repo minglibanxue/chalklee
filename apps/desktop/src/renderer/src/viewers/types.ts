@@ -1,3 +1,4 @@
+import type { SourceBox, SourcePlace } from "../editor/sourceLinks";
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
@@ -124,6 +125,9 @@ export type ImageCaptureTarget =
   | { mode: "insert"; label: string }
   | { mode: "copy"; label: string };
 
+/** A click on a page of a PDF original, in thousandths of the page's width and height. */
+export interface SourcePoint { page: number; x: number; y: number }
+
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
   zoomOut(anchor?: ZoomPoint): void;
@@ -147,8 +151,16 @@ export interface PreviewController {
   imageCaptureTarget?(): ImageCaptureTarget;
   /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
   applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
-  /** ChalkLee editors only: original page or printed passage for the current selection. */
-  sourcePlace?(): { page?: number; sourceText?: string } | null;
+  /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
+  sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox } | null;
+  /** ChalkLee editors only: told the original's place of each block the caret moves into while comparing; null stops it. */
+  setSourcePlaceListener?(listener: ((place: SourcePlace) => void) | null): void;
+  /** ChalkLee editors only: go to the block printed at this place of a PDF original and mark it; undefined where none is known. */
+  revealSourcePoint?(point: SourcePoint): SourcePlace | undefined;
+  /** PDF originals only: bring this place of a page into view and outline it, or the page where no place is known. */
+  showSourceRegion?(place: { page: number; box?: SourceBox }): void;
+  /** PDF originals only: told where the teacher clicks a page, in thousandths of the page; null stops it. */
+  setSourcePointListener?(listener: ((point: SourcePoint) => void) | null): void;
   /** A pristine paper can recreate its view from the unchanged archive. */
   captureDormantView?(): DormantPaperView | null;
   /** ChalkLee editors only: select a question, mark the search terms in it and bring the first match into view. */

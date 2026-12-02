@@ -1,9 +1,10 @@
 import { sourceFormat } from "../../../shared/document/kinds";
 import { createHash } from "node:crypto";
 import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula } from "../../../shared/conversion/importDocument";
-import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { ImportImage, ImportNotice, PreparedImport, SourceFragmentRevision } from "../../../shared/conversion/types";
 import { prepareReply, normalizeImportLayout } from "../documentImport";
+import { boxOfRef } from "../sourceBoxes";
 import { wordPaperContext } from "../wordPlan";
 import { placePartSolutions } from "../partSolutions";
 import { dropRepeatedEndings } from "../repeatedEndings";
@@ -140,12 +141,22 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     if (!appendImportBlocks(document.content.content, prepared.blocks, reply.continuesPrevious)) throw new Error(`片段 ${fragment.key} 不能接入前一题，请修正顺序或续题归属。`);
     answers.push(...prepared.answers.filter(entry => document.content.content.some(block => block.attrs?.id === entry.nodeId)));
     for (const asset of prepared.assets) assets.set(asset.id, asset);
+    // A node made from one block of the original is where that block is printed: on its own page, at its place there when
+    // the reading knew it. Comparing with the original goes from one to the other by these.
+    const placed = new Map<string, ChalkLeeSourceAnchor["locator"]>();
+    for (const [nodeId, ref] of prepared.sourceNodes) {
+      const source = units.find(source => source.page && ref.startsWith(`${source.id}_`));
+      if (!source) continue;
+      const box = boxOfRef(source.sourceBoxes, ref);
+      placed.set(nodeId, { kind: "pdf", page: source.page!, ...(box ? { box } : {}) });
+    }
     // A PDF page locates a question in its original; a Word original has no pages, so its nodes carry no anchors.
     for (const source of units.filter(source => source.page)) walkAutonomous(prepared.blocks, node => {
       const figure = node.type === "image" && draft.figures.find(figure => figure.id === node.attrs?.assetId);
       if (figure && figure.unitId !== source.id) return;
-      if (node.attrs?.id) document.provenance!.anchors!.push({ nodeId: node.attrs.id, sourceId: "original", locator: source.page ? { kind: "pdf", page: source.page } : { kind: sourceFormat(input.sourcePath), note: source.id } });
+      if (node.attrs?.id && !placed.has(node.attrs.id)) document.provenance!.anchors!.push({ nodeId: node.attrs.id, sourceId: "original", locator: source.page ? { kind: "pdf", page: source.page } : { kind: sourceFormat(input.sourcePath), note: source.id } });
     });
+    for (const [nodeId, locator] of placed) document.provenance!.anchors!.push({ nodeId, sourceId: "original", locator });
     notices.push(...fragment.warnings.map(message => ({ message, ...(units[0].page ? { page: units[0].page } : {}) })));
   }
   const repeated = incompleteSource ? { issues: [], links: [], notices: [], removedIds: [], removedFormulas: new Map<string, number>() }

@@ -627,6 +627,22 @@ describe("whole-document autonomous import", () => {
     draft.fragments = ["first", "duplicate"].map((key, order) => ({ ...fragment(key, order, "part_1", [{ ref: "source_1" }]), warnings: [], continuesPrevious: false }));
     expect(assessAutonomousDraft(input, draft, compileAutonomousDraft(input, template, draft)).some(issue => issue.includes("source_1") && issue.includes("当前 2 次"))).toBe(true);
   });
+  it("places each node made from a block of a PDF on its own page, and where the reading found it there", () => {
+    const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
+    input.units = [
+      { id: "page_1", label: "第1页", page: 1, nativeReferences: true, blocks: [paragraph("page_1_source_1", "1. 一辆车从甲地开往乙地，")], images: [], sourceBoxes: { page_1_source_1: [100, 820, 700, 40] } },
+      { id: "page_2", label: "第2页", page: 2, nativeReferences: true, blocks: [paragraph("page_2_source_1", "求两地相距多少千米？")], images: [] }
+    ];
+    const draft = newAutonomousDraft();
+    draft.fragments = [{ key: "q1", order: 0, unitIds: ["page_1", "page_2"], blocks: [{ type: "question", number: "1", kind: "free-response", stem: [{ ref: "page_1_source_1", stripPrefix: "1." }, { ref: "page_2_source_1" }] }], warnings: [], continuesPrevious: false }];
+    const { document } = compileAutonomousDraft(input, makeDocument("test", input, "source.pdf"), draft);
+    const question = document.content.content[0] as any, [first, second] = question.content[0].content as any[];
+    const anchorsOf = (id: string) => document.provenance!.anchors!.filter(anchor => anchor.nodeId === id).map(anchor => anchor.locator);
+    expect(anchorsOf(first.attrs.id)).toEqual([{ kind: "pdf", page: 1, box: [100, 820, 700, 40] }]);
+    expect(anchorsOf(second.attrs.id)).toEqual([{ kind: "pdf", page: 2 }]);
+    // The question is over both pages.
+    expect(anchorsOf(question.attrs.id)).toEqual([{ kind: "pdf", page: 1 }, { kind: "pdf", page: 2 }]);
+  });
   it("asks about a printed question left outside every question, not about numbered lines after the paper", () => {
     const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
     input.units = [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
