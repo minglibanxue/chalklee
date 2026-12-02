@@ -313,6 +313,47 @@ export interface AiServicesView {
   reasoningLevels: AiReasoning[];
 }
 
+/**
+ * The guided setup, once the service accepted the key and it was saved: whether the account can pay for requests,
+ * and its balance as the service reports it (such as "9.80 元") when it says; only DeepSeek does.
+ */
+export interface AiSetupView extends AiServicesView {
+  savedId: string;
+  available: boolean;
+  balance?: string;
+}
+
+/**
+ * A service the guided setup offers, for a teacher who has an account there or is about to open one. A key is
+ * tried at each place in turn (套餐 before 按量付费, China Mainland before international) until one accepts it,
+ * so the teacher never has to know which kind of key they hold.
+ */
+export interface AiSetupProvider {
+  id: AiProviderId;
+  /** The name teachers know it by. */
+  label: string;
+  places: readonly { provider: AiProviderId; region?: AiProviderRegion["id"] }[];
+  /** Where to sign up and pay. */
+  consoleUrl: string;
+  /** What a copied key looks like there; such text on the clipboard is filled in by itself. */
+  keyPattern?: RegExp;
+}
+
+const SK_KEY = /^sk-[A-Za-z0-9_-]{20,200}$/;
+export const AI_SETUP_PROVIDERS: readonly AiSetupProvider[] = [
+  { id: "deepseek", label: "DeepSeek", places: [{ provider: "deepseek" }], consoleUrl: "https://platform.deepseek.com/", keyPattern: /^sk-[0-9a-f]{32}$/i },
+  { id: "qianwen", label: "千问", places: [{ provider: "qianwen-token-plan" }, { provider: "qianwen" }], consoleUrl: "https://platform.qianwenai.com/", keyPattern: SK_KEY },
+  { id: "volcengine", label: "火山方舟", places: [{ provider: "volcengine", region: "cn" }, { provider: "volcengine", region: "global" }], consoleUrl: "https://console.volcengine.com/ark",
+    keyPattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
+  { id: "moonshot", label: "Kimi", places: [{ provider: "moonshot", region: "cn" }, { provider: "moonshot", region: "global" }], consoleUrl: "https://platform.moonshot.cn/", keyPattern: SK_KEY },
+  { id: "zhipu", label: "智谱", places: [{ provider: "zhipu", region: "cn" }, { provider: "zhipu", region: "global" }], consoleUrl: "https://open.bigmodel.cn/",
+    keyPattern: /^[0-9a-f]{32}\.[A-Za-z0-9]{16}$/i },
+  { id: "tokenhub", label: "腾讯云", places: [{ provider: "tokenhub", region: "cn" }, { provider: "tokenhub", region: "global" }], consoleUrl: "https://console.cloud.tencent.com/tokenhub", keyPattern: SK_KEY }
+];
+export const aiSetupProvider = (id: unknown) => AI_SETUP_PROVIDERS.find(item => item.id === id);
+/** A sentence naming a service, with the space Chinese text keeps beside a Latin name: “打开 DeepSeek”, but “打开千问”. */
+export const namingService = (text: string) => text.replace(/([\u4e00-\u9fff])(?=[A-Za-z0-9])|([A-Za-z0-9])(?=[\u4e00-\u9fff])/g, "$1$2 ");
+
 /** An unsaved form. A blank key keeps the stored key of the same service. */
 export interface AiServiceDraft extends Omit<AiServiceConfig, "id"> {
   id?: string;

@@ -82,7 +82,7 @@ import { PluginCenterSidebar, PluginCenterView } from "../plugins/PluginCenter";
 import { SearchTabMenu } from "./SearchTabMenu";
 import { TabManagerMenu } from "./TabManagerMenu";
 import { GlobalStatusBar, DocumentViewControls } from "./DocumentViewControls";
-import { StartPage } from "./StartPage";
+import { StartPage, type StartSteps } from "./StartPage";
 
 const QuestionTagTreePanel = lazy(() => import("../questionBank/QuestionTagTreePanel").then(module => ({ default: module.QuestionTagTreePanel })));
 const QuestionLibraryView = lazy(() => import("../questionBank/QuestionLibraryView").then(module => ({ default: module.QuestionLibraryView })));
@@ -231,6 +231,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const [settingsAiSection, setSettingsAiSection] = useState<"search" | undefined>();
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
+  /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
+  const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(): void } | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   useEffect(() => {
     if (documentOnly) return;
@@ -454,8 +456,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return file && !openPaths.has(file.path) ? [{ file, openedAt: recent.openedAt }] : [];
     });
   }, [workspaceIndex, tabs, recentDocuments]);
+  // Until the folder holds a ChalkLee, the start page leads through the steps to the first one.
+  const firstSteps = !documentOnly && !workspaceLoading && (!workspace || !workspaceIndex.files.some(file => file.extension === "chalklee"));
+  const [startAi, setStartAi] = useState<StartSteps["ai"]>(null);
+  useEffect(() => {
+    if (!firstSteps) return;
+    let current = true;
+    window.chalkLee.getAiSettings().then(({ ready, model, serviceName }) => { if (current) setStartAi({ ready, name: serviceName || model }); })
+      .catch(() => { if (current) setStartAi({ ready: false }); });
+    return () => { current = false; };
+  }, [firstSteps, aiSettingsRevision]);
+  const startOriginals = useMemo(() => firstSteps && workspace
+    ? [...conversionTargets(workspace.root, conversionTasks).start].sort((left, right) => right.modifiedAt - left.modifiedAt) : [], [firstSteps, workspace, conversionTasks]);
+  const startConverting = firstSteps ? conversionTasks.find(task => task.workspaceRoot === workspace?.root.path && conversionIsActive(task))?.source.path.split(/[\\/]/).pop() : undefined;
+  const startSteps: StartSteps | undefined = firstSteps ? {
+    ai: startAi, originals: startOriginals, converting: startConverting,
+    onSetUpAi: () => setUpModel(() => undefined, false),
+    onConvert: file => {
+      openFile(file);
+      void startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
+    }
+  } : undefined;
   const startPage = <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
-    loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry}
+    loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry} steps={startSteps}
     onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspace()} />;
   const treeDirectoryPaths = workspaceIndex.directoryPaths;
   const anyTreeDirectoryExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
@@ -1104,9 +1127,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void window.chalkLee.getWorkspaceFileClipboard().then(setFileClipboard).catch(error => notify(errorMessage(error)));
   }, [workspace?.root.path]);
 
+  /** Opens ChalkLee AI settings to set up a model; once one can convert, settings close and `after` carries on. */
+  function setUpModel(after: () => void, conversion = true) {
+    setSettingsConversionGuide(conversion);
+    setSettingsAfterSetup({ run: after });
+    setSettingsPage("ai");
+  }
+
+  function closeSettings() {
+    setSettingsPage(null); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setSettingsAfterSetup(null);
+    setAiSettingsRevision(value => value + 1);
+  }
+
   async function startConversion(request: StartConversionRequest) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
+    if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error)))); return; }
     await window.chalkLee.startConversion(request);
   }
 
@@ -1181,13 +1216,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   async function resumeConversion(id: string) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
+    if (!settings.ready) { setUpModel(() => void resumeConversion(id).catch(error => notify(errorMessage(error)))); return; }
     await window.chalkLee.resumeConversion(id);
   }
 
   async function proofreadConversion(id: string) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
+    if (!settings.ready) { setUpModel(() => void proofreadConversion(id).catch(error => notify(errorMessage(error)))); return; }
     await window.chalkLee.proofreadConversion(id);
   }
 
@@ -2077,14 +2112,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function openBatchConversion(targets: ConversionTargets) {
     try {
       const settings = await window.chalkLee.getAiSettings();
-      if (!settings.ready) { setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
+      if (!settings.ready) { setUpModel(() => void openBatchConversion(targets)); return; }
       setBatchConversion({ targets, model: settings.serviceName ? `${settings.serviceName} · ${settings.model}` : settings.model });
     } catch (error) { notify(errorMessage(error)); }
   }
 
   async function startBatchConversion(files: WorkspaceFileNode[]) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setBatchConversion(null); setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
+    if (!settings.ready) { setBatchConversion(null); setUpModel(() => void startBatchConversion(files).catch(error => notify(errorMessage(error)))); return; }
     const batch = crypto.randomUUID();
     let started = 0;
     const failed: string[] = [];
@@ -2925,7 +2960,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onMode: mode => setThemePreference(current => ({ ...current, mode })),
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
-        onClose={() => { setSettingsPage(null); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setAiSettingsRevision(value => value + 1); }} /> : null}
+        onReady={settingsAfterSetup ? () => { closeSettings(); settingsAfterSetup.run(); } : undefined}
+        onClose={closeSettings} /> : null}
       {whiteboardEntry ? (
         <Suspense fallback={<LoadingState label="正在打开讲解白板…" />}>
           <WhiteboardOverlay

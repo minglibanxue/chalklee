@@ -3,7 +3,7 @@ import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff,
 import {
   AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
-  type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
+  type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView, type AiSetupView
 } from "../../../shared/settings/aiProviders";
 import { isDeepSeekService, isZhipuCnService, uniqueName } from "../../../shared/settings/addedServices";
 import { OCR_NONE, ocrProvider, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
@@ -22,6 +22,7 @@ import {
 import { OcrForm } from "./OcrSettings";
 import { REQUIREMENTS_MAX_LENGTH } from "../../../shared/conversion/requirements";
 import { SearchForm } from "./SearchSettings";
+import { ModelSetup } from "./ModelSetup";
 
 /**
  * The ChalkLee AI page: its two jobs, conversations and converting originals, each with its model and the
@@ -50,11 +51,15 @@ export function defaultConfigName(label: string, others: readonly Pick<AiService
   return uniqueName(label, others.map(service => service.name));
 }
 
-export function AiModelSettings({ services, loadError, route, conversionGuide = false, onRoute, onServices, onSaved, leaveGuard }: {
+export function AiModelSettings({ services, loadError, route, conversionGuide = false, onReady, onExternalApps, onRoute, onServices, onSaved, leaveGuard }: {
   services: AiServicesView | null;
   loadError?: string;
   route: AiRoute;
   conversionGuide?: boolean;
+  /** Opened to get something going (a conversion, the start page's steps): called once a model can convert, instead of staying on this page. */
+  onReady?(): void;
+  /** Opens 外部连接, the way for teachers who already use an AI app with its own model. */
+  onExternalApps?(): void;
   onRoute(route: AiRoute): void;
   onServices(view: AiServicesView): void;
   onSaved(view: AiServicesView, savedId: string): void;
@@ -64,6 +69,8 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
   const [search, setSearch] = useState<SearchSettingsView | null>(null);
   const [addedError, setAddedError] = useState<{ ocr?: string; search?: string }>({});
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  // The setup steps stay while the key is saved but the account has no money, so the teacher can check again after paying.
+  const [guiding, setGuiding] = useState(false);
   const listed = route.view === "list";
   // Saving a DeepSeek model adds DeepSeek OCR and search, and their forms change these choices: read them again after either.
   useEffect(() => {
@@ -117,8 +124,19 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
   const service = route.view === "edit" ? services.services.find(item => item.id === route.serviceId) : undefined;
   if (service) return <ConfigForm key={service.id} service={service} services={services.services} initialProvider={service.provider} conversionGuide={conversionGuide} jobs={jobsOf("model", service.id)}
     onBack={back} onServices={onServices} onSaved={onSaved} onNotice={setSaveNotice} leaveGuard={leaveGuard} />;
-  return <Overview services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice}
-    onRoute={navigate} onServices={onServices} onOcr={setOcr} onSearch={setSearch} onDismissNotice={() => setSaveNotice(null)} />;
+  const setUp = (view: AiSetupView) => {
+    onServices(view);
+    setGuiding(!view.available);
+    if (!view.available) return;
+    if (onReady && view.conversion) { onReady(); return; }
+    const saved = view.services.find(item => item.id === view.savedId);
+    const companions = saved && isDeepSeekService(saved.baseUrl) ? "，并自动补齐 DeepSeek OCR 和 DeepSeek 搜索"
+      : saved && isZhipuCnService(saved.baseUrl) ? "，并自动补齐智谱 GLM-OCR 和智谱联网搜索" : "";
+    setSaveNotice(`已接好“${saved?.name ?? "AI 大模型"}”${view.balance ? `，余额 ${view.balance}` : ""}${companions}。`);
+  };
+  return <Overview services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice} guiding={guiding}
+    onExternalApps={onExternalApps}
+    onRoute={next => { setGuiding(false); navigate(next); }} onServices={onServices} onSetUp={setUp} onOcr={setOcr} onSearch={setSearch} onDismissNotice={() => setSaveNotice(null)} />;
 }
 
 /** A new OCR model: DeepSeek OCR while there is none, otherwise PaddleOCR-VL. */
@@ -143,13 +161,14 @@ function Loading({ error, onBack }: { error?: string; onBack(): void }) {
 /** One sentence per line: the header is 640px wide, and a wrapped explanation would end on a stray word. */
 const lines = (...sentences: string[]) => sentences.flatMap((sentence, index) => index ? [<br key={index} />, sentence] : [sentence]);
 /** Said where conversion sends the person here: what the built-in conversion needs, and the way that needs no model. */
-const CONVERSION_GUIDE = lines("转换需要一个支持图片输入的模型，保存后回到文档再点一次转换即可开始。", "不想配置的话，也可以把原稿交给 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。");
+const CONVERSION_GUIDE = lines("转换需要先接上 AI 大模型，接好后会接着转换。", "不想配置的话，也可以把原稿交给 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。");
 const CONVERSION_READY = "模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。";
 const modelValue = (serviceId: string, model: string) => `${serviceId}\u0000${model}`;
 
-function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, onRoute, onServices, onOcr, onSearch, onDismissNotice }: {
+function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, guiding, onExternalApps, onRoute, onServices, onSetUp, onOcr, onSearch, onDismissNotice }: {
   services: AiServicesView; ocr: OcrSettingsView | null; search: SearchSettingsView | null; errors: { ocr?: string; search?: string }; conversionGuide: boolean; saveNotice: string | null;
-  onRoute(route: AiRoute): void; onServices(view: AiServicesView): void; onOcr(view: OcrSettingsView): void; onSearch(view: SearchSettingsView): void; onDismissNotice(): void;
+  guiding: boolean; onExternalApps?(): void;
+  onRoute(route: AiRoute): void; onServices(view: AiServicesView): void; onSetUp(view: AiSetupView): void; onOcr(view: OcrSettingsView): void; onSearch(view: SearchSettingsView): void; onDismissNotice(): void;
 }) {
   const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; tags?: string }>({});
   const add = (provider?: string) => onRoute({ view: "new", ...(provider ? { provider } : {}) });
@@ -163,18 +182,14 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       detail={config.name === SEARCH_SERVICE_LABELS[config.provider] ? "" : SEARCH_SERVICE_LABELS[config.provider]}
       onOpen={() => onRoute({ view: "search", configId: config.id })} />)
   ];
-  // Nothing runs without a model, so the page asks for one; OCR models and search services added before stay listed below.
-  if (!services.services.length) return <>
+  // Nothing runs without a model, so the page leads through getting one; OCR models and search services added before stay listed below.
+  // Teachers who already use an AI app with its own model are told of 外部连接, unless the header coming from a conversion said so.
+  const externalApps = onExternalApps && !conversionGuide
+    ? <>已经在用 WorkBuddy 等 AI 应用，也可以在<button type="button" className="settings-inline-button" onClick={onExternalApps}>外部连接</button>中接入它们，不用在这里配置。</> : undefined;
+  if (!services.services.length || guiding) return <>
     <SettingsPageHeader title="ChalkLee AI" description={description} />
-    <SettingsGroup id={added.length ? undefined : "ai-services"}>
-      <div className="settings-empty">
-        <div className="settings-empty-icon" aria-hidden="true"><Sparkles size={22} /></div>
-        <strong>还没有添加 AI 大模型</strong>
-        <span>{lines("添加一个模型，就能使用 ChalkLee AI 对话，", "并把 PDF、Word 原稿和 Markdown 转换为 ChalkLee。")}</span>
-        <button type="button" className="settings-primary" data-setting-id="ai-add" onClick={() => add()}><Plus size={14} aria-hidden="true" />添加 AI 大模型</button>
-      </div>
-    </SettingsGroup>
-    {added.length ? <SettingsGroup id="ai-services" title="模型和服务">{added}</SettingsGroup> : null}
+    <ModelSetup footnote={externalApps} onSaved={onSetUp} onOther={() => add()} />
+    {added.length && !guiding ? <SettingsGroup id="added-services" title="模型和服务">{added}</SettingsGroup> : null}
   </>;
   const set = (kind: "ocr" | "search" | "tags", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
   const chooseOcr = (choice: string) => { set("ocr"); window.chalkLee.chooseOcr(choice).then(onOcr, error => set("ocr", settingsErrorMessage(error))); };

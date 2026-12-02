@@ -83,6 +83,7 @@ const api: ChalkLeeDesktopApi = {
   revealOcrKey: (id, field) => ipcRenderer.invoke("ocr:reveal-key", id, field),
   testOcrConnection: draft => ipcRenderer.invoke("ocr:test", draft),
   saveAiService: draft => ipcRenderer.invoke("ai:save-service", draft),
+  setupAiService: (provider, apiKey, serviceId) => ipcRenderer.invoke("ai:setup-service", provider, apiKey, serviceId),
   deleteAiService: id => ipcRenderer.invoke("ai:delete-service", id),
   revealAiKey: id => ipcRenderer.invoke("ai:reveal-key", id),
   selectAiModel: (serviceId, model) => ipcRenderer.invoke("ai:select-model", serviceId, model),

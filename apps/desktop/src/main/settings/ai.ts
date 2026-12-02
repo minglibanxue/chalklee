@@ -4,8 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { app, safeStorage, session } from "electron";
 import type { AiSettings } from "../../shared/conversion/types";
 import {
-  AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiProviderPreset, defaultAiServiceName, isAiCliProvider,
-  type AiApiStyle, type AiReasoning, type AiProxyMode, type AiServiceConfig, type AiServiceDraft, type AiServicesView
+  AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiProviderPreset, aiSetupProvider, defaultAiServiceName, namingService, isAiCliProvider, presetBaseUrl, presetModels,
+  type AiApiStyle, type AiReasoning, type AiProxyMode, type AiServiceConfig, type AiServiceDraft, type AiServicesView, type AiSetupProvider, type AiSetupView
 } from "../../shared/settings/aiProviders";
 import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
@@ -264,6 +264,92 @@ export function saveAiService(draft: AiServiceDraft): Promise<AiServicesView & {
     if (addsZhipu) await Promise.allSettled([addCompanionOcr("glm-ocr", apiKey), addCompanionSearch("zhipu", apiKey)]);
     return { ...await view(next), savedId: service.id };
   });
+}
+
+const DEEPSEEK_BALANCE_URL = "https://api.deepseek.com/user/balance";
+
+/** Whether a DeepSeek key works and its account has money left: a free request that spends no tokens. */
+export async function deepSeekBalance(apiKey: string): Promise<{ available: boolean; balance?: string }> {
+  let response: Response;
+  try {
+    response = await fetch(DEEPSEEK_BALANCE_URL, { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  } catch {
+    throw new Error("连不上 DeepSeek，请检查网络后重试。");
+  }
+  if (response.status === 401 || response.status === 403) throw new Error("这个 API Key 不对。请在 DeepSeek 新建一个，完整复制后再粘贴。");
+  if (!response.ok) throw new Error(`DeepSeek 暂时没有回应（${response.status}），请稍后重试。`);
+  const body = await response.json().catch(() => null) as { is_available?: unknown; balance_infos?: unknown } | null;
+  const infos = (Array.isArray(body?.balance_infos) ? body.balance_infos : []) as { currency?: unknown; total_balance?: unknown }[];
+  const info = infos.find(item => item?.currency === "CNY") ?? infos[0];
+  const amount = typeof info?.total_balance === "string" || typeof info?.total_balance === "number" ? String(info.total_balance) : "";
+  const balance = amount ? `${amount} ${info.currency === "USD" ? "美元" : "元"}` : undefined;
+  // Only an explicit "no" stops the setup; were DeepSeek to change its reply, the conversion still names an empty account.
+  return { available: body?.is_available !== false, ...(balance ? { balance } : {}) };
+}
+
+/** Why a service turned a key away, from what its test request reported. */
+function setupProblem(message: string): "key" | "money" | "model" | "network" | undefined {
+  if (/insufficient.{0,10}(?:quota|balance)|allocated quota exceeded|\b402\b|余额|欠费|arrearage|account.{0,20}(?:overdue|suspended)/i.test(message)) return "money";
+  if (/\b401\b|unauthori[sz]ed|invalid.{0,20}(?:api.?key|token|authorization)|incorrect api key|authentication|鉴权失败/i.test(message)) return "key";
+  if (/\b40[34]\b|forbidden|not.?open|未开通|model.{0,30}(?:not.?found|does not exist|not.{0,10}(?:available|activated))/i.test(message)) return "model";
+  if (/timed?\s*out|timeout|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|fetch failed|network|socket hang up|超时/i.test(message)) return "network";
+  return undefined;
+}
+
+/** What a service said, without its JSON wrapping or the key. */
+function serviceSaid(message: string, key: string): string {
+  let said = message;
+  const json = message.match(/\{[\s\S]*\}/)?.[0];
+  if (json) {
+    try {
+      const value = JSON.parse(json) as { error?: { message?: unknown }; message?: unknown; msg?: unknown };
+      const text = value.error?.message ?? value.message ?? value.msg;
+      if (typeof text === "string" && text.trim()) said = text.trim();
+    } catch { /* Keep the text as it came. */ }
+  }
+  said = said.split(key).join("[已隐藏]");
+  return said.length > 160 ? `${said.slice(0, 160)}…` : said;
+}
+
+/**
+ * The guided setup for a teacher who has never used an API. The key is checked before it is saved, so a wrong one
+ * is never kept: DeepSeek answers a free balance query; the other services a one-line request (`test`), at each of
+ * their places in turn until one accepts the key. A key that works on an account without money is saved all the
+ * same, so the teacher need not copy it again after paying; checking again passes the id it was saved under.
+ */
+export async function setupAiService(providerId: unknown, apiKey: unknown, serviceId: unknown, test: (credentials: ImportCredentials[]) => Promise<unknown>): Promise<AiSetupView> {
+  const guided = aiSetupProvider(providerId);
+  if (!guided) throw new Error("请从列出的服务中选择一个。");
+  const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!key) throw new Error("请先粘贴 API Key。");
+  if (key.length > 4096 || /\s/.test(key)) throw new Error("API Key 格式不正确，请检查是否多复制了空格或换行。");
+  const id = typeof serviceId === "string" && serviceId ? serviceId : undefined;
+  const draftAt = (place: AiSetupProvider["places"][number]): AiServiceDraft => {
+    const preset = aiProviderPreset(place.provider);
+    const baseUrl = presetBaseUrl(preset, place.region);
+    return { ...(id ? { id } : {}), provider: preset.id, name: "", baseUrl, api: preset.apis[0], models: [presetModels(preset, baseUrl).model], proxy: "direct", apiKey: key };
+  };
+  if (guided.id === "deepseek") {
+    const account = await deepSeekBalance(key);
+    return { ...await saveAiService(draftAt(guided.places[0])), ...account };
+  }
+  let stopped: Error | undefined;
+  for (const place of guided.places) {
+    const draft = draftAt(place);
+    try {
+      await test(await draftAiCredentials(draft, true));
+      return { ...await saveAiService(draft), available: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const problem = setupProblem(message);
+      if (problem === "money") return { ...await saveAiService(draft), available: false };
+      // The next place may still take the key (a pay-as-you-go key is refused by the 套餐 address); the first
+      // answer that is not about the key itself is the one worth telling.
+      if (problem !== "key") stopped ??= new Error(problem === "model" ? `这个账号还不能用模型“${draft.models[0]}”，${namingService(`请在${guided.label}控制台开通后重试。`)}`
+        : problem === "network" ? namingService(`连不上${guided.label}，请检查网络后重试。`) : `${namingService(`${guided.label}没有接通`)}：${serviceSaid(message, key)}`);
+    }
+  }
+  throw stopped ?? new Error(namingService(`这个 API Key 不对。请在${guided.label}新建一个，完整复制后再粘贴。`));
 }
 
 export function deleteAiService(id: string): Promise<AiServicesView> {

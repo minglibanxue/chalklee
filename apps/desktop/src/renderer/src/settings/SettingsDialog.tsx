@@ -23,8 +23,10 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
-export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onClose }: {
+export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, onClose }: {
   initialPage?: SettingsPage; initialAiSection?: "search"; conversionGuide?: boolean; logoSrc: string;
+  /** Opened to get something going: called, instead of staying open, once a saved model can convert. */
+  onReady?(): void;
   /** The same appearance the top bar's theme menu changes. */
   appearance: AppearanceControls;
   updateState?: AppUpdateState | null;
@@ -165,8 +167,12 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
       </button>)}
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
   </>;
-  else if (page === "ai") content = <AiModelSettings services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onRoute={route} onServices={setServices}
-    onSaved={(view, savedId) => { setServices(view); setAiRoute({ view: "list" }); setFocus({ anchor: `service-${savedId}`, fallback: "ai-services", nonce: Date.now() }); }}
+  else if (page === "ai") content = <AiModelSettings services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={() => go("mcp")} onRoute={route} onServices={setServices}
+    onSaved={(view, savedId) => {
+      setServices(view);
+      if (onReady && view.conversion) { onReady(); return; }
+      setAiRoute({ view: "list" }); setFocus({ anchor: `service-${savedId}`, fallback: "ai-services", nonce: Date.now() });
+    }}
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} tab={mcpTab} onTab={setMcpTab} onSettings={setMcp} />;

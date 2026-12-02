@@ -1,5 +1,5 @@
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
-import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
+import type { AiProviderId, AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult, AiSetupView } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
@@ -271,6 +271,8 @@ export interface ChalkLeeDesktopApi {
   revealOcrKey(id: string, field: OcrKeyField): Promise<string>;
   testOcrConnection(draft: OcrConfigDraft): Promise<OcrConnectionTest>;
   saveAiService(draft: AiServiceDraft): Promise<AiServicesView & { savedId: string }>;
+  /** The guided setup: checks a key with one of the listed services and saves it as a model; again with the id it was saved under after paying. */
+  setupAiService(provider: AiProviderId, apiKey: string, serviceId?: string): Promise<AiSetupView>;
   deleteAiService(id: string): Promise<AiServicesView>;
   /** Decrypts a saved key when the person asks to view it. */
   revealAiKey(id: string): Promise<string>;

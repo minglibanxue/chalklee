@@ -300,3 +300,122 @@
   font-size: var(--cm-font-size-small);
   line-height: 16px;
 }
+
+/* Before the folder holds a ChalkLee: the three steps to the first one, the next step's button under its words. */
+.start-page-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 12px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .04);
+  list-style: none;
+}
+
+.start-page-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 12px;
+  padding: 14px 16px;
+}
+
+.start-page-step + .start-page-step {
+  box-shadow: inset 0 .5px 0 var(--cm-ui-border);
+}
+
+.start-page-step-marker {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--cm-ui-muted);
+  background: var(--cm-neutral-step-3);
+  font-size: var(--cm-font-size-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-page-step-marker .loading-spinner {
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+}
+
+.start-page-step.is-current .start-page-step-marker {
+  color: var(--cm-theme-on-accent);
+  background: var(--cm-theme-accent-strong);
+}
+
+.start-page-step.is-done .start-page-step-marker {
+  color: var(--cm-ui-success);
+  background: var(--cm-ui-success-surface);
+}
+
+.start-page-step-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.start-page-step-copy strong {
+  color: var(--cm-ui-heading);
+  font-size: var(--cm-font-size-body);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.start-page-step.is-done .start-page-step-copy strong {
+  color: var(--cm-ui-muted);
+  font-weight: 500;
+}
+
+.start-page-step-copy p {
+  margin: 0;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  line-height: 18px;
+}
+
+.start-page-step-action {
+  grid-column: 2;
+  min-width: 0;
+  margin-top: 12px;
+}
+
+/* Originals to convert: the same rows as 最近打开, pulled out by their padding so the icons line up with the words above. */
+.start-page-step-files {
+  display: grid;
+  margin: -4px -10px -6px -8px;
+}
+
+.start-page-step-files > button {
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 4px 8px;
+  color: var(--cm-ui-text);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-page-step-files > button:focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48);
+  outline-offset: -2px;
+}
+
+.start-page-step-convert {
+  color: var(--cm-theme-accent-ink);
+  font-size: var(--cm-font-size-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
