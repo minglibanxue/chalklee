@@ -42,6 +42,7 @@ import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
+import { OCR_NONE } from "../../../shared/settings/ocr";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -229,7 +230,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const workspaceSnapshotRef = useRef(workspace);
   workspaceSnapshotRef.current = workspace;
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
-  const [settingsAiSection, setSettingsAiSection] = useState<"search" | undefined>();
+  const [settingsAiSection, setSettingsAiSection] = useState<"search" | "ocr" | undefined>();
+  // The long scan whose page choice sent the teacher to set up OCR: asked again once OCR is chosen.
+  const ocrReturnRef = useRef<string>();
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
   const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(): void } | null>(null);
@@ -371,12 +374,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // Named on the built-in conversion button's tooltip; re-read when an original is shown or settings close.
   const [conversionModel, setConversionModel] = useState<string>();
   const [conversionModelId, setConversionModelId] = useState<string>();
+  const [ocrMissing, setOcrMissing] = useState(false);
   const showsSource = !documentOnly && !!activeTab && isOriginalKind(activeTab.file.extension);
   const usesConversionModel = showsSource || !!unfinishedTask;
   useEffect(() => {
     if (!usesConversionModel) return;
     let current = true;
     window.chalkLee.getAiSettings().then(({ ready, model, serviceName }) => { if (current) { setConversionModel(ready ? serviceName || model : undefined); setConversionModelId(ready ? model : undefined); } }).catch(() => undefined);
+    window.chalkLee.getOcrSettings().then(({ choice }) => { if (current) setOcrMissing(choice === OCR_NONE); }).catch(() => undefined);
     return () => { current = false; };
   }, [usesConversionModel, activeTab?.file.path, aiSettingsRevision]);
   const sidebarPreviewOpen = sidebarDragPreview?.side === "left" ? !sidebarDragPreview.collapsed : sidebarOpen;
@@ -1140,6 +1145,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function closeSettings() {
     setSettingsPage(null); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setSettingsAfterSetup(null);
     setAiSettingsRevision(value => value + 1);
+    // Back from setting up OCR for a long scan: its pages are asked again, now to be read by OCR.
+    const back = ocrReturnRef.current;
+    ocrReturnRef.current = undefined;
+    if (back) void window.chalkLee.getOcrSettings().then(({ choice }) => { if (choice !== OCR_NONE) setPartAskedFor(back); }).catch(() => undefined);
   }
 
   /** More of a long PDF for the document it is being converted into, or its last part again. */
@@ -2758,6 +2767,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 {activeTab && !documentOnly && isOriginalKind(activeTab.file.extension) ? <SourceConversionBanner key={`${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
                   noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
                   pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
+                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing}
+                  onSetUpOcr={() => { ocrReturnRef.current = activeTab.file.path; setSettingsAiSection("ocr"); setSettingsPage("ai"); }}
                   askPart={partAskedFor === activeTab.file.path} onPartAsked={() => setPartAskedFor(undefined)}
                   onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}
                   resultAvailable={!currentSourceConversion?.result || !workspace || workspace.scannedAt < (currentSourceConversion.finishedAt ?? 0)

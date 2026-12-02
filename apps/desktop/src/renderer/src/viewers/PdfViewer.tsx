@@ -7,6 +7,8 @@ import type { OutlineItem, PreviewController, PreviewState, SourceCaptureRect, S
 import { intersectWithPage } from "../conversion/sourceCapture";
 import { nearestZoomPage, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "./zoomAnchor";
 import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
+import { mostlyScanned } from "../conversion/scannedPdf";
+import { LONG_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -366,7 +368,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         });
         pdfViewer.setDocument(pdfDocument);
         linkService.setDocument(pdfDocument);
-        onState({ pageCount: pdfDocument.numPages });
+        onState({ pageCount: pdfDocument.numPages, scanned: undefined });
 
         // The visible page and its selectable text get first use of the worker.
         // XFA-only documents use a form layer instead of the ordinary text layer.
@@ -384,6 +386,11 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         };
         appendItems(rawOutline, 1);
         onOutline(outline);
+        // Converting a long scan is much slower without OCR; the banner says so where the pages are chosen.
+        if (pdfDocument.numPages > LONG_ORIGINAL_PAGES) {
+          const scanned = await mostlyScanned(pdfDocument, () => !disposed).catch(() => undefined);
+          if (!disposed && scanned !== undefined) onState({ scanned });
+        }
       })
       .catch(() => {
         if (!disposed) onError("PDF 无法读取，文件可能已损坏、加密或仍在写入中。");

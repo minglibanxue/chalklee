@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Info } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { countPages, FIRST_PART_PAGES, nextPart, pageRangeProblem, PART_PAGES, remainingPages, type PageRange } from "../../../shared/conversion/parts";
 import type { ConversionPartRequest } from "../../../shared/conversion/tasks";
@@ -7,7 +7,7 @@ import type { ConversionPartRequest } from "../../../shared/conversion/tasks";
  * Converts a long PDF a part at a time. It asks which pages under its button, with the likely ones filled in: the first
  * few to see how it goes, then the next ones, or all that are left.
  */
-export function ConvertPartButton({ label, pageCount, converted = [], primary = false, disabled = false, title, startOpen = false, onStart, onClose }: {
+export function ConvertPartButton({ label, pageCount, converted = [], primary = false, disabled = false, title, startOpen = false, suggestOcr = false, onSetUpOcr, onStart, onClose }: {
   label: string;
   pageCount: number;
   /** The pages converted so far. */
@@ -17,6 +17,10 @@ export function ConvertPartButton({ label, pageCount, converted = [], primary = 
   title?: string;
   /** Asks at once, when the teacher chose this somewhere else. */
   startOpen?: boolean;
+  /** A long scan with no OCR set up: the model would read every page itself, which takes far longer. */
+  suggestOcr?: boolean;
+  /** Opens the settings where OCR is chosen. */
+  onSetUpOcr?(): void;
   onStart(part: ConversionPartRequest): Promise<void>;
   onClose?(): void;
 }) {
@@ -31,13 +35,16 @@ export function ConvertPartButton({ label, pageCount, converted = [], primary = 
   return <>
     <button ref={ref} type="button" className={primary ? "primary" : undefined} disabled={disabled} title={title} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => open ? close(true) : setOpen(true)}>{label}{primary ? <ArrowRight size={14} aria-hidden="true" /> : null}</button>
-    {open ? <PartPrompt anchor={ref} pageCount={pageCount} converted={converted} onStart={async part => { await onStart(part); close(false); }} onClose={close} /> : null}
+    {open ? <PartPrompt anchor={ref} pageCount={pageCount} converted={converted} onStart={async part => { await onStart(part); close(false); }} onClose={close}
+      onSetUpOcr={suggestOcr && onSetUpOcr ? () => { close(false); onSetUpOcr(); } : undefined} /> : null}
   </>;
 }
 
-function PartPrompt({ anchor, pageCount, converted, onStart, onClose }: {
+function PartPrompt({ anchor, pageCount, converted, onStart, onClose, onSetUpOcr }: {
   anchor: RefObject<HTMLButtonElement>; pageCount: number; converted: readonly PageRange[];
   onStart(part: ConversionPartRequest): Promise<void>;
+  /** Given when OCR is worth setting up first; converting without it stays one click away. */
+  onSetUpOcr?(): void;
   /** `refocus`: give focus back to the button, unless the person clicked somewhere else. */
   onClose(refocus: boolean): void;
 }) {
@@ -103,10 +110,14 @@ function PartPrompt({ anchor, pageCount, converted, onStart, onClose }: {
       <input id={`${name}-all`} type="radio" name={name} checked={all} onChange={() => { setError(""); setAll(true); }} />
       <label htmlFor={`${name}-all`}>{converted.length ? `剩余的全部 ${left} 页` : `全部 ${pageCount} 页`}</label>
     </div>
+    {onSetUpOcr ? <p className="conversion-part-advice"><Info size={14} aria-hidden="true" />没有设置文字识别（OCR），扫描页要由模型逐页识别，整本会慢很多，建议先设置 OCR。</p> : null}
     {error ? <p className="source-conversion-prompt-error" role="alert">{error}</p> : null}
     <footer>
       <button type="button" disabled={busy} onClick={() => onClose(true)}>取消</button>
-      <button type="submit" className="primary" disabled={busy}>{busy ? "正在开始" : "开始转换"}</button>
+      {onSetUpOcr ? <>
+        <button type="submit" disabled={busy}>{busy ? "正在开始" : "仍然转换"}</button>
+        <button type="button" className="primary" disabled={busy} onClick={onSetUpOcr}>设置 OCR</button>
+      </> : <button type="submit" className="primary" disabled={busy}>{busy ? "正在开始" : "开始转换"}</button>}
     </footer>
   </form>;
 }

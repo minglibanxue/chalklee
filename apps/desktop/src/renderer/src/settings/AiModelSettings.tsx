@@ -6,7 +6,7 @@ import {
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView, type AiSetupView
 } from "../../../shared/settings/aiProviders";
 import { isDeepSeekService, isZhipuCnService, uniqueName } from "../../../shared/settings/addedServices";
-import { OCR_NONE, ocrProvider, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
+import { OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
 import {
   DEFAULT_SEARCH_PROVIDER, SEARCH_BUILT_IN_LABELS, SEARCH_CHAT_MODEL, SEARCH_NONE, SEARCH_SERVICE_LABELS, supportsBuiltInWebSearch, type SearchProviderId, type SearchSettingsView
 } from "../../../shared/settings/webSearch";
@@ -195,7 +195,6 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
   const chooseOcr = (choice: string) => { set("ocr"); window.chalkLee.chooseOcr(choice).then(onOcr, error => set("ocr", settingsErrorMessage(error))); };
   const chooseSearch = (choice: string) => { set("search"); window.chalkLee.chooseSearch(choice).then(onSearch, error => set("search", settingsErrorMessage(error))); };
   const chatModel = services.services.find(item => item.id === services.current?.serviceId);
-  const conversionModel = services.services.find(item => item.id === services.conversion?.serviceId);
   const chatSupportsSearch = supportsBuiltInWebSearch(chatModel);
   const chatSearchSelected = search?.choice === SEARCH_CHAT_MODEL;
   const chatSearchExtra = chatSupportsSearch && chatModel
@@ -216,10 +215,10 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
     </SettingsGroup>
     <SettingsGroup id="ai-conversion" title="转换原稿">
       <ModelRow id="ai-conversion-model" name="转换模型" purpose="conversion" services={services} onServices={onServices} onAdd={() => add()} />
-      {/* Without OCR the conversion model reads scanned and other image-only pages itself, so the option is that model by name. */}
-      <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="识别扫描件和图片页，专用 OCR 更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" configMeta={SERVICE_TYPE_LABELS.ocr} error={chooseError.ocr || errors.ocr}
-        none={conversionModel ? { value: OCR_NONE, label: conversionModel.name, meta: SERVICE_TYPE_LABELS.model, icon: <AiProviderLogo provider={conversionModel.provider} /> }
-          : { value: OCR_NONE, label: SERVICE_TYPE_LABELS.model, icon: <Sparkles size={14} /> }}
+      {/* OCR is an extra the conversion can do without: without it the conversion model reads scanned pages itself. Named
+          after that model, the choice looked like an OCR that model's maker offers. */}
+      <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" error={chooseError.ocr || errors.ocr}
+        none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由转换模型直接识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => add(newOcrProvider(ocr))} />
       <SettingsRow id="ai-conversion-tags" label="自动打知识点标签" error={chooseError.tags || undefined}>
         <SettingsSwitch checked={services.conversionTags} label="自动打知识点标签"

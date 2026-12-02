@@ -43,6 +43,8 @@ export interface PreviewState {
   zoomMode: "manual" | "fit-width";
   currentPage: number;
   pageCount: number;
+  /** A long PDF whose pages are mostly scans; known a moment after it opens, left out for anything else. */
+  scanned?: boolean;
   showAnswers?: boolean;
   showAnalysis?: boolean;
 }

@@ -12,7 +12,7 @@ const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fil
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const handlers = () => ({ onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void } = {}) => {
+const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void } = {}) => {
   act(() => root.render(<SourceConversionBanner file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
 };
@@ -108,6 +108,29 @@ describe("source conversion banner", () => {
       expect([pages("开始页").value, pages("结束页").value]).toEqual(["1", "10"]);
       await submit();
       expect(onPartAsked).toHaveBeenCalled();
+    });
+
+    it("suggests OCR where the pages of a long scan are chosen, and still converts without it", async () => {
+      const onSetUpOcr = vi.fn(), long = { pageCount: 195, scanned: true, ocrMissing: true, conversionModel: "DeepSeek", onSetUpOcr };
+      let callbacks = render(undefined, handlers(), file, long);
+      await press("先转一部分");
+      expect(prompt()!.textContent).toContain("没有设置文字识别（OCR）");
+      expect(Array.from(prompt()!.querySelectorAll("footer button")).map(item => item.textContent)).toEqual(["取消", "仍然转换", "设置 OCR"]);
+      await press("设置 OCR");
+      expect(onSetUpOcr).toHaveBeenCalledOnce();
+      expect(callbacks.onStart).not.toHaveBeenCalled();
+      expect(prompt()).toBeNull();
+      await press("先转一部分"); await submit();
+      expect(callbacks.onStart).toHaveBeenCalledWith(expect.objectContaining({ part: { from: 1, to: 10 } }));
+
+      // Pages with a text layer are read from it, with OCR set up nothing is to be said, and a short scan is soon read.
+      for (const other of [{ scanned: false }, { ocrMissing: false }, { pageCount: 20, askPart: true }, { conversionModel: undefined }]) {
+        callbacks = render(undefined, handlers(), file, { ...long, ...other });
+        if (!prompt()) await press("先转一部分");
+        expect(prompt()!.textContent).not.toContain("OCR");
+        expect(prompt()!.querySelector("footer .primary")!.textContent).toBe("开始转换");
+        act(() => root.render(<></>));
+      }
     });
 
     it("keeps the prompt open with the reason when the conversion can't start", async () => {

@@ -58,7 +58,7 @@ export const ocrProvider = (id: OcrProviderId): OcrProvider => OCR_PROVIDERS.fin
 /** Scanned pages read by the conversion model itself, without OCR. */
 export const OCR_NONE = "conversion";
 /** Names of the built-in choices; an added model cannot take one. */
-export const OCR_BUILT_IN_LABELS: Record<string, string> = { [OCR_NONE]: "AI 大模型" };
+export const OCR_BUILT_IN_LABELS: Record<string, string> = { [OCR_NONE]: "不用 OCR" };
 
 export interface OcrConfigView {
   id: string;

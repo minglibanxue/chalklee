@@ -37,7 +37,7 @@ describe("OCR settings", () => {
     expect(third).toEqual({ choice: third.configs[2].id, configs: [config(firstId), config(secondId, `${BAIDU} 2`), deepSeek(third.configs[2].id)] });
     expect(await conversionOcr()).toEqual({ provider: "deepseek", connection: { apiKey: "sk-deepseek" } });
     await expect(revealOcrKey(third.configs[2].id, "secretKey")).rejects.toThrow("Secret Key");
-    await expect(saveOcrConfig({ name: "AI 大模型", apiKey: "ak", secretKey: "sk" })).rejects.toThrow("已有名为“AI 大模型”的选项");
+    await expect(saveOcrConfig({ name: "不用 OCR", apiKey: "ak", secretKey: "sk" })).rejects.toThrow("已有名为“不用 OCR”的选项");
     await expect(saveOcrConfig({ id: secondId, name: BAIDU.toLowerCase() })).rejects.toThrow("已有名为");
     expect(await revealOcrKey(firstId, "apiKey")).toBe("ak-1");
   });

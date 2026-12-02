@@ -183,13 +183,13 @@ describe("settings window", () => {
     expect(menuOptions()[0].querySelector(".app-select-check")).not.toBeNull();
     expect(menuOptions().at(-1)?.querySelector(".app-select-check")).toBeNull();
     await click(trigger("ai-chat-model"));
-    // The conversion configuration and OCR services are marked with the same types used in the list below.
-    expect(await menu("ai-conversion-ocr")).toEqual(["DeepSeekAI 大模型", "DeepSeek OCR文字识别", "添加文字识别…"]);
-    expect(menuOptions().map(option => option.querySelector(".app-select-meta")?.textContent ?? "")).toEqual(["AI 大模型", "文字识别", ""]);
+    // Doing without OCR is said as such, not by the conversion model's name, which reads like an OCR of its maker's.
+    expect(await menu("ai-conversion-ocr")).toEqual(["不用 OCR", "DeepSeek OCR", "添加文字识别…"]);
+    expect(menuOptions()[0].getAttribute("title")).toBe("扫描件和图片页由转换模型直接识别");
     expect(container.querySelectorAll(".app-select-menu .app-select-option-icon")).toHaveLength(3);
-    await pick("DeepSeekAI 大模型");
+    await pick("不用 OCR");
     expect(chalkLee.chooseOcr).toHaveBeenLastCalledWith("conversion");
-    expect(trigger("ai-conversion-ocr").textContent).toBe("DeepSeek");
+    expect(trigger("ai-conversion-ocr").textContent).toBe("不用 OCR");
     expect(await menu("ai-search")).toEqual(["关闭", "DeepSeek 搜索", "添加联网搜索…"]);
     expect(container.querySelectorAll(".app-select-menu .app-select-option-icon")).toHaveLength(3);
     await pick("关闭");
@@ -252,7 +252,7 @@ describe("settings window", () => {
 
   it("adds, changes and deletes OCR models in the same list as models, and the new one does the job", async () => {
     const { chalkLee } = await mount();
-    expect(await menu("ai-conversion-ocr")).toEqual(["DeepSeekAI 大模型", "添加文字识别…"]);
+    expect(await menu("ai-conversion-ocr")).toEqual(["不用 OCR", "添加文字识别…"]);
     await pick("添加文字识别…");
     await flush();
     expect(chalkLee.chooseOcr).not.toHaveBeenCalled();
@@ -319,7 +319,7 @@ describe("settings window", () => {
     expect(chalkLee.deleteOcrConfig).toHaveBeenCalledWith("ocr-2");
     expect(container.querySelector("h1")?.textContent).toBe("ChalkLee AI");
     expect(ocrRow("ocr-2")).toBeNull();
-    expect(trigger("ai-conversion-ocr").textContent).toBe("DeepSeek");
+    expect(trigger("ai-conversion-ocr").textContent).toBe("不用 OCR");
   });
 
   it("leads a conversation's search setup to its row and adds a search service with its own key and addresses", async () => {
@@ -599,8 +599,8 @@ describe("settings window", () => {
     expect(chalkLee.selectAiModel).not.toHaveBeenCalled();
     await flush();
     expect(row().querySelector(".app-select-trigger")?.textContent).toBe("百炼");
-    expect(ocrRow().textContent).toContain("百炼");
-    expect(ocrRow().textContent).not.toContain("Qwen-OCR");
+    // Another model has no OCR picked for it: the row says so rather than naming that model.
+    expect(ocrRow().textContent).toBe("不用 OCR");
     expect(container.querySelector('[data-setting-id="ai-conversion-tags"]')).not.toBeNull();
   });
 

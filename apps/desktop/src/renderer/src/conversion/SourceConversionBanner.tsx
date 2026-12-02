@@ -26,10 +26,16 @@ export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "er
  * Two ways to convert, told apart by who does the work: "用 ChalkLee AI 转换" runs the built-in conversion on the model from
  * settings, "交给 WorkBuddy" copies an instruction for the person's own AI app, which converts through ChalkLee MCP.
  */
-export function SourceConversionBanner({ file, task, pageCount = 0, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded }: {
+export function SourceConversionBanner({ file, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded }: {
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
   /** How many pages the PDF on show has; 0 until it is known. */
   pageCount?: number;
+  /** Most of the PDF's pages are scans, read as pictures. */
+  scanned?: boolean;
+  /** Scans would be read by the conversion model itself: no OCR is set up. */
+  ocrMissing?: boolean;
+  /** Opens the settings where OCR is chosen. */
+  onSetUpOcr?(): void;
   /** The teacher chose 先转一部分 elsewhere, so the banner asks which pages. */
   askPart?: boolean;
   onPartAsked?(): void;
@@ -105,6 +111,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, askPart = fa
   // A long PDF is first tried on a few pages. One too long to convert at once can only be converted in parts.
   const tooLong = isPdf && pageCount > MAX_PART_PAGES;
   const partsFirst = isPdf && (askPart || pageCount > LONG_ORIGINAL_PAGES);
+  // A long scan read page by page by the model takes several times as long as with OCR: suggested where its pages are chosen.
+  const suggestOcr = isPdf && scanned && ocrMissing && !!conversionModel && pageCount > LONG_ORIGINAL_PAGES;
   // Only the app currently working is named. Any connected app may pick up saved progress.
   const named = active ? externalAgentLabel(agent) : undefined;
   const helper = named ?? EXTERNAL;
@@ -199,7 +207,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, askPart = fa
           {task?.part ? <button type="button" disabled={disabled || submitting} title={`${builtIn}；你改过的内容保留`}
             onClick={() => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part: { from: task.part!.from, to: task.part!.to } }))}>重转这部分</button> : null}
           <button type="button" onClick={() => task ? onOpenResult(task) : onOpenDocument(partly!.path)}>打开 ChalkLee</button>
-          <ConvertPartButton label="接着转" primary pageCount={pages!.count} converted={pages!.parts} disabled={disabled || submitting} title={builtIn} onStart={startPart} />
+          <ConvertPartButton label="接着转" primary pageCount={pages!.count} converted={pages!.parts} disabled={disabled || submitting} title={builtIn} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} />
         </>
         : hasResult ? <>
           {awaiting ? <>
@@ -225,7 +233,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, askPart = fa
             onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}交给外部 AI 应用</button>}
           {partsFirst && (!task || unavailableResult) || tooLong && task && !task.part
             ? <ConvertPartButton label={askPart || pageCount > LONG_ORIGINAL_PAGES ? "先转一部分" : "用 ChalkLee AI 转换"} primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
-              startOpen={askPart && pageCount > 0} onStart={startPart} onClose={onPartAsked} />
+              startOpen={askPart && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={onPartAsked} />
             : <button type="button" className={nextStep === "continue" ? "primary" : undefined} disabled={disabled || submitting} title={builtIn}
             onClick={() => void run(() => unavailableResult ? onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, force: true, priority: true }) : task ? onResume(task.id) : onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }))}>
             {submitting ? "正在开始" : unavailableResult ? "重新转换" : !task ? "用 ChalkLee AI 转换" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}{nextStep === "continue" ? <ArrowRight size={14} aria-hidden="true" /> : null}

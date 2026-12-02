@@ -24,7 +24,7 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
 export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, onClose }: {
-  initialPage?: SettingsPage; initialAiSection?: "search"; conversionGuide?: boolean; logoSrc: string;
+  initialPage?: SettingsPage; initialAiSection?: "search" | "ocr"; conversionGuide?: boolean; logoSrc: string;
   /** Opened to get something going: called, instead of staying open, once a saved model can convert. */
   onReady?(): void;
   /** The same appearance the top bar's theme menu changes. */
@@ -42,8 +42,9 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [localUpdate, setLocalUpdate] = useState<AppUpdateState | null>(updateState ?? null);
   const [errors, setErrors] = useState<Partial<Record<SettingsPage, string>>>({});
-  // Conversations that need search lead to the row where its service is chosen.
-  const [focus, setFocus] = useState<{ anchor: string; fallback: string; nonce: number } | null>(initialAiSection === "search" ? { anchor: "ai-search", fallback: FALLBACK_ANCHOR.ai, nonce: 0 } : null);
+  // Conversations that need search, and long scans converted without OCR, lead to the row where its service is chosen.
+  const [focus, setFocus] = useState<{ anchor: string; fallback: string; nonce: number } | null>(initialAiSection
+    ? { anchor: initialAiSection === "search" ? "ai-search" : "ai-conversion-ocr", fallback: FALLBACK_ANCHOR.ai, nonce: 0 } : null);
   // Asked in the middle of the window, wherever the person tried to leave from.
   const [leave, setLeave] = useState<{ action: () => void; label: string; saving: boolean } | null>(null);
   const leaveRef = useRef<HTMLDivElement>(null);
