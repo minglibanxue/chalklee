@@ -419,3 +419,37 @@
   font-weight: 500;
   white-space: nowrap;
 }
+
+.start-page-step-more {
+  margin: 10px 0 0;
+  color: var(--cm-ui-subtle);
+  font-size: var(--cm-font-size-small);
+  line-height: 18px;
+}
+
+.start-page-footnote {
+  margin: -8px 2px 0;
+  color: var(--cm-ui-subtle);
+  font-size: var(--cm-font-size-small);
+  line-height: 18px;
+  text-align: center;
+}
+
+.start-page-inline-button {
+  display: inline;
+  padding: 0 2px;
+  border: 0;
+  color: var(--cm-theme-accent-ink);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.start-page-inline-button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.start-page-inline-button:disabled {
+  opacity: .5;
+  cursor: default;
+}

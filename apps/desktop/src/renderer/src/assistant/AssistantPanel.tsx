@@ -579,7 +579,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
           <button type="button" className="question-bank-icon-button" aria-label="关闭提示" onClick={assistant.clearNotice}><X size={13} /></button></div> : null}
         {!configured && !disabledReason ? <div className="assistant-setup">
           <Settings size={15} aria-hidden="true" />
-          <span>先配置模型和 API Key，即可开始使用。</span>
+          <span>先接上 AI 大模型，即可开始对话。</span>
           <button type="button" className="assistant-setup-action" onClick={() => onOpenSettings()}>去设置<ChevronRight size={13} aria-hidden="true" /></button>
         </div> : null}
         <AssistantComposer ref={composerRef} draft={activeDraft} onDraftChange={onActiveDraftChange} context={context} running={running}

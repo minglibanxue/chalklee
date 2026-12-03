@@ -187,7 +187,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     try { await onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part, ...(!task && partly ? { into: partly.path } : {}) }); }
     finally { pending.current = false; if (mounted.current) setSubmitting(false); }
   };
-  const builtIn = conversionModel ? `ChalkLee AI 用“${conversionModel}”识别题目、公式和排版，可在“设置 → ChalkLee AI”中更换` : "需要先添加模型，点击后打开设置";
+  const builtIn = conversionModel ? `ChalkLee AI 用“${conversionModel}”识别题目、公式和排版，可在“设置 → ChalkLee AI”中更换` : "需要先接上 AI 大模型，点击后打开设置";
   const done = !active && !submitting && !error && !unfinished && !stopped && !(inParts && task?.paused) && (hasResult || !!existing || inParts);
   const nextStep = task && unfinished ? conversionNextStep(task, unfinished, conversionModelId) : "continue";
   // The steps fill the line, so leaving the page is said on hover; they change every minute, so screen readers are not told each one.

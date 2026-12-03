@@ -158,7 +158,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   {
     id: "volcengine", official: true, label: "火山方舟", mark: "豆", description: "豆包等模型，国际站为 BytePlus ModelArk",
     regions: regions(
-      { baseUrl: "https://ark.cn-beijing.volces.com/api/v3", keyUrl: "https://console.volcengine.com/ark" },
+      { baseUrl: "https://ark.cn-beijing.volces.com/api/v3", keyUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey" },
       { baseUrl: "https://ark.ap-southeast.bytepluses.com/api/v3", keyUrl: "https://console.byteplus.com/ark" }, "国际（BytePlus）"),
     baseUrl: "https://ark.cn-beijing.volces.com/api/v3", apis: CHAT,
     model: "deepseek-v4-1-flash-261017", models: ["deepseek-v4-1-flash-261017", "glm-5-3-flash-260828"], keyRequired: true
@@ -291,6 +291,8 @@ export interface AiServiceConfig {
   proxyUrl?: string;
   /** Where a command-line tool is installed; looked up on the computer when omitted. */
   command?: string;
+  /** Saved during first-run setup when the key worked but the account had no balance yet; cleared once confirmed or edited. */
+  setupUnpaid?: boolean;
 }
 
 export interface AiServiceView extends AiServiceConfig {
@@ -351,6 +353,18 @@ export const AI_SETUP_PROVIDERS: readonly AiSetupProvider[] = [
   { id: "tokenhub", label: "腾讯云", places: [{ provider: "tokenhub", region: "cn" }, { provider: "tokenhub", region: "global" }], consoleUrl: "https://console.cloud.tencent.com/tokenhub", keyPattern: SK_KEY }
 ];
 export const aiSetupProvider = (id: unknown) => AI_SETUP_PROVIDERS.find(item => item.id === id);
+/** The guided setup entry a saved configuration belongs to, if any. */
+export const aiSetupProviderFor = (provider: string | undefined) =>
+  provider ? AI_SETUP_PROVIDERS.find(item => item.places.some(place => place.provider === provider)) : undefined;
+/** A friendly name for teachers: shows the service they picked alongside an unfamiliar model ID (e.g. "火山方舟（deepseek-v4-1-flash-261017）"). */
+export function aiServiceDisplayName(provider: string | undefined, name: string | undefined): string {
+  const clean = name?.trim() ?? "";
+  const service = aiSetupProviderFor(provider)?.label ?? (provider ? aiProviderPreset(aiProviderGroup(provider as AiProviderId)).label : "");
+  if (!service) return clean;
+  if (!clean) return service;
+  if (clean.toLocaleLowerCase().includes(service.toLocaleLowerCase())) return clean;
+  return `${service}（${clean}）`;
+}
 /** A sentence naming a service, with the space Chinese text keeps beside a Latin name: “打开 DeepSeek”, but “打开千问”. */
 export const namingService = (text: string) => text.replace(/([\u4e00-\u9fff])(?=[A-Za-z0-9])|([A-Za-z0-9])(?=[\u4e00-\u9fff])/g, "$1$2 ");
 

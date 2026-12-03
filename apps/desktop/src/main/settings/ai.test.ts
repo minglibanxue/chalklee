@@ -282,13 +282,18 @@ describe("AI service settings", () => {
     const unpaid = await setupAiService("deepseek", key, undefined, test);
     // The key works, so it is kept before the account is paid for: after paying, the teacher need not copy it again.
     expect(unpaid).toMatchObject({ available: false, balance: "0.00 元", conversion: { serviceId: unpaid.savedId, model: "deepseek-flash" } });
-    expect(unpaid.services).toMatchObject([{ provider: "deepseek", name: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-flash"], hasApiKey: true }]);
+    expect(unpaid.services).toMatchObject([{ provider: "deepseek", name: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-flash"], hasApiKey: true, setupUnpaid: true }]);
+    // Until paid, conversion settings report unpaid rather than ready so the start page does not mark step 2 done.
+    expect(await getAiSettings("conversion")).toMatchObject({ ready: false, unpaid: true, serviceName: "deepseek-flash", provider: "deepseek" });
     expect((await getOcrSettings()).configs.map(config => config.provider)).toEqual(["deepseek"]);
 
     fetchMock.mockResolvedValueOnce(reply({ is_available: true, balance_infos: [{ currency: "USD", total_balance: "1.20" }, { currency: "CNY", total_balance: "10.00" }] }));
-    const paid = await setupAiService("deepseek", key, unpaid.savedId, test);
+    // Passing an empty key with savedId reuses the stored key (e.g. after closing and reopening settings).
+    const paid = await setupAiService("deepseek", "", unpaid.savedId, test);
     expect(paid).toMatchObject({ available: true, balance: "10.00 元", savedId: unpaid.savedId });
     expect(paid.services).toHaveLength(1);
+    expect(paid.services[0].setupUnpaid).toBeUndefined();
+    expect(await getAiSettings("conversion")).toMatchObject({ ready: true, serviceName: "deepseek-flash", provider: "deepseek" });
     expect((await getOcrSettings()).configs).toHaveLength(1);
     expect(await revealAiKey(paid.savedId)).toBe(key);
     // DeepSeek's free balance query is enough; no request is sent to its model.

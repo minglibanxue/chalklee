@@ -172,6 +172,7 @@
 .settings-page-header { margin: 12px 2px 24px; }
 .settings-page-header h1 { margin: 0; color: var(--cm-ui-heading); font-size: var(--cm-font-size-title); font-weight: 650; line-height: 1.35; letter-spacing: -.025em; }
 .settings-page-header p { max-width: 640px; margin: 8px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-body); line-height: 1.65; text-wrap: pretty; }
+.settings-page-header p .settings-inline-button { font-size: inherit; line-height: inherit; vertical-align: baseline; }
 
 .settings-dialog .settings-back {
   height: 28px;
@@ -565,7 +566,9 @@
   cursor: pointer;
 }
 .model-setup-providers > button .ai-provider-logo { width: 16px; height: 16px; }
+.model-setup-providers > button .model-setup-rec { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 400; }
 .model-setup-providers > button.selected { border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.model-setup-providers > button.selected .model-setup-rec { color: inherit; opacity: .78; }
 .model-setup-step {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;
@@ -592,6 +595,7 @@
 .model-setup-step > a.settings-secondary { text-decoration: none; }
 .model-setup-step > a.settings-secondary > svg { color: var(--cm-ui-muted); }
 .model-setup-field { grid-column: 2 / -1; display: flex; gap: 8px; margin-top: 10px; }
+.model-setup-field > .settings-input-group { min-width: 0; flex: 1; }
 .model-setup-field > .settings-input { width: auto; min-width: 0; flex: 1; }
 .model-setup-field > .settings-secondary > svg { color: var(--cm-ui-muted); }
 .model-setup-status { grid-column: 2 / -1; margin: 8px 0 0; }

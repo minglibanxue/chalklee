@@ -81,10 +81,16 @@ function validChoice(services: readonly StoredService[], id: string | null | und
 }
 
 function withCurrent(settings: StoredSettings): StoredSettings {
-  const chat = validChoice(settings.services, settings.activeId, settings.activeModel);
+  const paidReady = (service: StoredService) => ready(service) && !service.setupUnpaid;
+  const paidConversion = (service: StoredService) => convertsOriginals(service) && !service.setupUnpaid;
+  const pick = (id: string | null | undefined, model: string | undefined, paid: (service: StoredService) => boolean, fallback: (service: StoredService) => boolean) => {
+    const chosen = validChoice(settings.services, id, model, paid);
+    return chosen.id ? chosen : validChoice(settings.services, id, model, fallback);
+  };
+  const chat = pick(settings.activeId, settings.activeModel, paidReady, ready);
   // Settings saved while one model served both start conversion from that model.
   const inherited = settings.conversionId === undefined;
-  const conversion = validChoice(settings.services, inherited ? settings.activeId : settings.conversionId, inherited ? settings.activeModel : settings.conversionModel, convertsOriginals);
+  const conversion = pick(inherited ? settings.activeId : settings.conversionId, inherited ? settings.activeModel : settings.conversionModel, paidConversion, convertsOriginals);
   return { ...settings, activeId: chat.id, activeModel: chat.model, conversionId: conversion.id, conversionModel: conversion.model };
 }
 
@@ -93,11 +99,15 @@ export function parseAiSettings(value: unknown): StoredSettings {
   if (!value || typeof value !== "object") return emptySettings();
   const record = value as Partial<StoredSettings>;
   if (record.version !== 2 || !Array.isArray(record.services)) return emptySettings();
-  const services = record.services.filter(service => service && typeof service.id === "string").map(service => ({
-    ...service, provider: aiProviderPreset(service.provider).id, api: allowedApi(service.provider, service.api),
-    models: Array.isArray(service.models) ? service.models.filter((item): item is string => typeof item === "string" && Boolean(item)) : [],
-    proxy: AI_PROXY_MODES.some(mode => mode.value === service.proxy) ? service.proxy : "direct"
-  }) satisfies StoredService);
+  const services = record.services.filter(service => service && typeof service.id === "string").map(service => {
+    const { setupUnpaid, ...rest } = service;
+    return {
+      ...rest, provider: aiProviderPreset(service.provider).id, api: allowedApi(service.provider, service.api),
+      models: Array.isArray(service.models) ? service.models.filter((item): item is string => typeof item === "string" && Boolean(item)) : [],
+      proxy: AI_PROXY_MODES.some(mode => mode.value === service.proxy) ? service.proxy : "direct",
+      ...(setupUnpaid === true ? { setupUnpaid: true as const } : {})
+    } satisfies StoredService;
+  });
   return withCurrent({ version: 2, activeId: typeof record.activeId === "string" ? record.activeId : null, activeModel: record.activeModel,
     ...(typeof record.conversionId === "string" || record.conversionId === null ? { conversionId: record.conversionId, conversionModel: record.conversionModel } : {}),
     ...(record.conversionTags === false ? { conversionTags: false as const } : {}),
@@ -176,9 +186,11 @@ function chosenFor(settings: StoredSettings, purpose: AiPurpose): { service?: St
 export async function getAiSettings(purpose: AiPurpose = "assistant"): Promise<AiSettings> {
   const settings = await readSettings();
   const { service: active, model } = chosenFor(settings, purpose);
+  const unpaid = Boolean(active?.setupUnpaid);
   return {
     baseUrl: active?.baseUrl ?? "", model: model ?? "", structureModel: active?.structureModel ?? "",
-    hasApiKey: Boolean(active?.encryptedApiKey), ready: Boolean(active && model), serviceName: active?.name, provider: active?.provider
+    hasApiKey: Boolean(active?.encryptedApiKey), ready: Boolean(active && model && !unpaid),
+    ...(unpaid ? { unpaid: true } : {}), serviceName: active?.name, provider: active?.provider
   };
 }
 
@@ -239,7 +251,7 @@ function storedKeyFor(previous: StoredService | undefined, baseUrl: string): str
   return previous.encryptedApiKey;
 }
 
-export function saveAiService(draft: AiServiceDraft): Promise<AiServicesView & { savedId: string }> {
+export function saveAiService(draft: AiServiceDraft, options?: { setupUnpaid?: boolean }): Promise<AiServicesView & { savedId: string }> {
   return serialized(async () => {
     const settings = await readSettings();
     const { config, apiKey } = validateDraft(draft, true);
@@ -252,7 +264,11 @@ export function saveAiService(draft: AiServiceDraft): Promise<AiServicesView & {
     if (apiKey) { requireEncryption(); encryptedApiKey = safeStorage.encryptString(apiKey).toString("base64"); }
     else if (!isAiCliProvider(config.provider)) encryptedApiKey = storedKeyFor(previous, config.baseUrl);
     if (!encryptedApiKey && aiProviderPreset(config.provider).keyRequired) throw new Error("请输入 API Key。");
-    const service: StoredService = { id: previous?.id ?? randomUUID(), ...config, ...(encryptedApiKey ? { encryptedApiKey } : {}) };
+    const service: StoredService = {
+      id: previous?.id ?? randomUUID(), ...config,
+      ...(encryptedApiKey ? { encryptedApiKey } : {}),
+      ...(options?.setupUnpaid ? { setupUnpaid: true as const } : {})
+    };
     const services = previous ? settings.services.map(item => item.id === service.id ? service : item) : [...settings.services, service];
     // The first usable service serves both the AI panel and conversion until the teacher chooses otherwise.
     const next = withCurrent({ ...settings, services, ...(settings.activeId ? {} : { activeId: service.id }), ...(settings.conversionId ? {} : { conversionId: service.id }) });
@@ -320,10 +336,15 @@ function serviceSaid(message: string, key: string): string {
 export async function setupAiService(providerId: unknown, apiKey: unknown, serviceId: unknown, test: (credentials: ImportCredentials[]) => Promise<unknown>): Promise<AiSetupView> {
   const guided = aiSetupProvider(providerId);
   if (!guided) throw new Error("请从列出的服务中选择一个。");
-  const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  const id = typeof serviceId === "string" && serviceId ? serviceId : undefined;
+  let key = typeof apiKey === "string" ? apiKey.trim() : "";
+  // Re-checking a key saved before paying does not ask the teacher to copy it again, even after closing settings.
+  if (!key && id) {
+    const saved = (await readSettings()).services.find(item => item.id === id);
+    if (saved?.encryptedApiKey && guided.places.some(place => place.provider === saved.provider)) key = decryptKey(saved.encryptedApiKey);
+  }
   if (!key) throw new Error("请先粘贴 API Key。");
   if (key.length > 4096 || /\s/.test(key)) throw new Error("API Key 格式不正确，请检查是否多复制了空格或换行。");
-  const id = typeof serviceId === "string" && serviceId ? serviceId : undefined;
   const draftAt = (place: AiSetupProvider["places"][number]): AiServiceDraft => {
     const preset = aiProviderPreset(place.provider);
     const baseUrl = presetBaseUrl(preset, place.region);
@@ -331,7 +352,7 @@ export async function setupAiService(providerId: unknown, apiKey: unknown, servi
   };
   if (guided.id === "deepseek") {
     const account = await deepSeekBalance(key);
-    return { ...await saveAiService(draftAt(guided.places[0])), ...account };
+    return { ...await saveAiService(draftAt(guided.places[0]), { setupUnpaid: !account.available }), ...account };
   }
   let stopped: Error | undefined;
   for (const place of guided.places) {
@@ -342,7 +363,7 @@ export async function setupAiService(providerId: unknown, apiKey: unknown, servi
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const problem = setupProblem(message);
-      if (problem === "money") return { ...await saveAiService(draft), available: false };
+      if (problem === "money") return { ...await saveAiService(draft, { setupUnpaid: true }), available: false };
       // The next place may still take the key (a pay-as-you-go key is refused by the 套餐 address); the first
       // answer that is not about the key itself is the one worth telling.
       if (problem !== "key") stopped ??= new Error(problem === "model" ? `这个账号还不能用模型“${draft.models[0]}”，${namingService(`请在${guided.label}控制台开通后重试。`)}`

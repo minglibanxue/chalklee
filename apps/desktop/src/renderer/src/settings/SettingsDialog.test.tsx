@@ -480,12 +480,16 @@ describe("settings window", () => {
   it("explains the model and next step when built-in conversion opens settings", async () => {
     const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
     await mount(empty, vi.fn(), "ai", appearance(), true);
-    const guide = "转换需要先接上 AI 大模型，接好后会接着转换。不想配置的话，也可以把原稿交给 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。";
+    const guide = "转换需要先接上 AI 大模型，接好后会接着转换。不想配置的话，也可以在外部连接中接入 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。";
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
     expect(container.querySelector('[data-setting-id="ai-conversion-model"]')).toBeNull();
     expect(container.querySelector('[data-setting-id="ai-search"]')).toBeNull();
     await click(button("使用其他服务"));
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
+    // The inline 外部连接 button in the conversion header navigates straight to 外部连接.
+    await click(container.querySelector(".settings-page-header p button")!);
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("外部连接");
     act(() => root.unmount()); root = createRoot(container);
     await mount(api(), vi.fn(), "ai", appearance(), true);
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe("模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。");
@@ -495,31 +499,58 @@ describe("settings window", () => {
     const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
     const key = `sk-${"0123456789abcdef".repeat(2)}`;
     const setupAiService = vi.fn(async (_provider: string, _key: string, _serviceId?: string): Promise<AiSetupView> => ({ ...services, savedId: "s1", available: true }))
-      .mockResolvedValueOnce({ ...services, savedId: "s1", available: false, balance: "0.00 元" })
+      .mockResolvedValueOnce({ ...services, services: [{ ...services.services[0], setupUnpaid: true }], savedId: "s1", available: false, balance: "0.00 元" })
       .mockResolvedValueOnce({ ...services, savedId: "s1", available: true, balance: "10.00 元" });
     const onReady = vi.fn();
     await mount({ ...api(true), listAiServices: vi.fn(async () => empty), setupAiService }, vi.fn(), "ai", appearance(), true, onReady);
-    expect(Array.from(container.querySelectorAll(".model-setup-providers button")).map(item => item.textContent)).toEqual(["DeepSeek", "千问", "火山方舟", "Kimi", "智谱", "腾讯云"]);
-    expect(container.querySelector('.model-setup-providers [aria-checked="true"]')?.textContent).toBe("DeepSeek");
+    expect(Array.from(container.querySelectorAll(".model-setup-providers button")).map(item => item.textContent)).toEqual(["DeepSeek推荐", "千问", "火山方舟", "Kimi", "智谱", "腾讯云"]);
+    expect(container.querySelector('.model-setup-providers [aria-checked="true"]')?.textContent).toBe("DeepSeek推荐");
     expect(Array.from(container.querySelectorAll(".model-setup-step .settings-row-label")).map(item => item.textContent)).toEqual(["注册并充值", "创建 API Key", "粘贴 API Key"]);
     // Coming from a conversion, the header already names the external apps.
     expect(container.querySelector('[data-setting-id="ai-services"] .settings-footnote')).toBeNull();
     const input = container.querySelector<HTMLInputElement>("#model-setup-key")!;
-    // Something typed waits to be checked.
+    // Something typed waits to be checked, and can be revealed to inspect typos.
     await type(input, "abc");
     expect(setupAiService).not.toHaveBeenCalled();
     expect(button("检查")).toBeDefined();
+    expect(input.type).toBe("password");
+    await click(container.querySelector('[aria-label="显示 API Key"]')!);
+    expect(input.type).toBe("text");
     // A whole key is checked and saved as soon as it is in, without a save button.
     await type(input, ` ${key}\n`);
     await flush();
     expect(setupAiService).toHaveBeenLastCalledWith("deepseek", key, undefined);
     expect(container.querySelector(".model-setup-status")?.textContent).toBe("Key 已保存，但账户余额不足（0.00 元）。在第 1 步充值后，点“重新检查”。重新检查");
     expect(onReady).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      await click(button("重新检查"));
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      // Checking again updates the configuration it saved, shows "已接好" briefly, then carries on.
+      expect(setupAiService).toHaveBeenLastCalledWith("deepseek", key, "s1");
+      expect(container.querySelector(".model-setup-status")?.textContent).toBe("已接好，余额 10.00 元");
+      expect(onReady).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(700); });
+      expect(onReady).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores the unpaid setup guide when reopening settings and re-checks with the stored key", async () => {
+    const volc = { ...services.services[0], provider: "volcengine" as const, name: "deepseek-v4-1-flash-261017", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", models: ["deepseek-v4-1-flash-261017"] };
+    const unpaidView: AiServicesView = { ...services, services: [{ ...volc, setupUnpaid: true }] };
+    const setupAiService = vi.fn(async (_provider: string, _key: string, _serviceId?: string): Promise<AiSetupView> => ({
+      ...services, services: [volc], savedId: "s1", available: true
+    }));
+    await mount({ ...api(), listAiServices: vi.fn(async () => unpaidView), setupAiService });
+    expect(container.querySelector('.model-setup-providers [aria-checked="true"]')?.textContent).toBe("火山方舟");
+    expect(container.querySelector('.model-setup-step a[href="https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey"]')?.textContent).toBe("打开 API Key 页面");
+    expect(container.querySelector(".model-setup-status")?.textContent).toBe("Key 已保存，但账户余额不足。在第 1 步充值后，点“重新检查”。重新检查");
     await click(button("重新检查"));
     await flush();
-    // Checking again updates the configuration it saved, and the conversion that was waiting carries on.
-    expect(setupAiService).toHaveBeenLastCalledWith("deepseek", key, "s1");
-    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(setupAiService).toHaveBeenLastCalledWith("volcengine", "", "s1");
+    expect(container.querySelector(".settings-save-notice")?.textContent).toBe("已接好火山方舟（deepseek-v4-1-flash-261017）。");
   });
 
   it("follows the chosen service, fills in its key copied on the way back, names a wrong key and confirms on the list", async () => {
@@ -545,7 +576,7 @@ describe("settings window", () => {
     await click(button("粘贴"));
     await flush();
     expect(container.querySelector('[data-setting-id="ai-conversion-model"]')).not.toBeNull();
-    expect(container.querySelector(".settings-save-notice")?.textContent).toBe("已接好“kimi-k3.1-pro”。");
+    expect(container.querySelector(".settings-save-notice")?.textContent).toBe("已接好 kimi-k3.1-pro。");
     expect(chalkLee.saveAiService).not.toHaveBeenCalled();
   });
 

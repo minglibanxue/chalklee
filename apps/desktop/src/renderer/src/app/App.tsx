@@ -42,7 +42,9 @@ import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
+import { aiServiceDisplayName, namingService } from "../../../shared/settings/aiProviders";
 import { OCR_NONE } from "../../../shared/settings/ocr";
+import { LONG_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import type { SourceBox } from "../editor/sourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
@@ -238,7 +240,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const ocrReturnRef = useRef<string>();
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
-  const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(): void } | null>(null);
+  const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(displayName?: string): void } | null>(null);
+  /** A PDF clicked from the start page's third step: waits for its page count so long scans ask which pages instead of running whole. */
+  const [pendingStartPdf, setPendingStartPdf] = useState<{ path: string; modifiedAt: number } | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   useEffect(() => {
     if (documentOnly) return;
@@ -475,7 +479,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (!firstSteps) return;
     let current = true;
-    window.chalkLee.getAiSettings().then(({ ready, model, serviceName }) => { if (current) setStartAi({ ready, name: serviceName || model }); })
+    window.chalkLee.getAiSettings().then(({ ready, unpaid, model, serviceName, provider }) => {
+      if (current) setStartAi({ ready, unpaid, name: aiServiceDisplayName(provider, serviceName || model) });
+    })
       .catch(() => { if (current) setStartAi({ ready: false }); });
     return () => { current = false; };
   }, [firstSteps, aiSettingsRevision]);
@@ -484,12 +490,35 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const startConverting = firstSteps ? conversionTasks.find(task => task.workspaceRoot === workspace?.root.path && conversionIsActive(task))?.source.path.split(/[\\/]/).pop() : undefined;
   const startSteps: StartSteps | undefined = firstSteps ? {
     ai: startAi, originals: startOriginals, converting: startConverting,
-    onSetUpAi: () => setUpModel(() => undefined, false),
+    onSetUpAi: () => setUpModel(displayName => {
+      if (displayName) notify(`${namingService(`已接好${displayName}`)}，现在可以转换原稿了`);
+    }, false),
     onConvert: file => {
+      if (file.extension === "pdf") {
+        setPendingStartPdf({ path: file.path, modifiedAt: file.modifiedAt });
+        openFile(file);
+        return;
+      }
+      setPendingStartPdf(null);
       openFile(file);
       void startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
     }
   } : undefined;
+  useEffect(() => {
+    if (!pendingStartPdf) return;
+    if (!activeTab || activeTab.file.path !== pendingStartPdf.path || activeTab.error || activeTab.missing) {
+      setPendingStartPdf(null);
+      return;
+    }
+    if (viewerOwnerId !== activeTab.file.fileId || previewState.pageCount <= 0) return;
+    const target = pendingStartPdf;
+    setPendingStartPdf(null);
+    if (previewState.pageCount > LONG_ORIGINAL_PAGES) {
+      setPartAskedFor(target.path);
+      return;
+    }
+    void startConversion({ sourcePath: target.path, expectedModifiedAt: target.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
+  }, [pendingStartPdf, activeTab?.file.path, activeTab?.file.fileId, activeTab?.error, activeTab?.missing, viewerOwnerId, previewState.pageCount]);
   const startPage = <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
     loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry} steps={startSteps}
     onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspace()} />;
@@ -1141,7 +1170,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [workspace?.root.path]);
 
   /** Opens ChalkLee AI settings to set up a model; once one can convert, settings close and `after` carries on. */
-  function setUpModel(after: () => void, conversion = true) {
+  function setUpModel(after: (displayName?: string) => void, conversion = true) {
     setSettingsConversionGuide(conversion);
     setSettingsAfterSetup({ run: after });
     setSettingsPage("ai");
@@ -3044,7 +3073,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onMode: mode => setThemePreference(current => ({ ...current, mode })),
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
-        onReady={settingsAfterSetup ? () => { closeSettings(); settingsAfterSetup.run(); } : undefined}
+        onReady={settingsAfterSetup ? displayName => { closeSettings(); settingsAfterSetup.run(displayName); } : undefined}
         onClose={closeSettings} /> : null}
       {whiteboardEntry ? (
         <Suspense fallback={<LoadingState label="正在打开讲解白板…" />}>

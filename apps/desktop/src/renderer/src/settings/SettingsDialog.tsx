@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Info, Plug, Search, Settings, Sparkles, X } from "lucide-react";
-import { aiProviderGroup, type AiProviderId, type AiServicesView } from "../../../shared/settings/aiProviders";
+import { aiProviderGroup, aiServiceDisplayName, type AiProviderId, type AiServicesView } from "../../../shared/settings/aiProviders";
 import { hasUnseenAppUpdate, type AboutInfo, type AppUpdateState, type McpSettingsView } from "../../../shared/settings/app";
 import { highlightText } from "../ui/highlightText";
 import { useTextInputContextMenu } from "../ui/TextInputContextMenu";
@@ -26,7 +26,7 @@ const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-langua
 export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, onClose }: {
   initialPage?: SettingsPage; initialAiSection?: "search" | "ocr"; conversionGuide?: boolean; logoSrc: string;
   /** Opened to get something going: called, instead of staying open, once a saved model can convert. */
-  onReady?(): void;
+  onReady?(displayName?: string): void;
   /** The same appearance the top bar's theme menu changes. */
   appearance: AppearanceControls;
   updateState?: AppUpdateState | null;
@@ -171,7 +171,11 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   else if (page === "ai") content = <AiModelSettings services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={() => go("mcp")} onRoute={route} onServices={setServices}
     onSaved={(view, savedId) => {
       setServices(view);
-      if (onReady && view.conversion) { onReady(); return; }
+      if (onReady && view.conversion) {
+        const saved = view.services.find(item => item.id === savedId);
+        onReady(saved ? aiServiceDisplayName(saved.provider, saved.name) : undefined);
+        return;
+      }
       setAiRoute({ view: "list" }); setFocus({ anchor: `service-${savedId}`, fallback: "ai-services", nonce: Date.now() });
     }}
     leaveGuard={leaveGuard} />;
