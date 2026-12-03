@@ -828,6 +828,15 @@ describe("lossless Word source plans", () => {
       { type: "question", number: "(2)", stem: [{ ref: "p2", stripPrefix: "（2）" }] }] }], source, undefined, doubts);
     expect(doubts).toEqual([]);
   });
+  it("takes parts printed as ⑴⑵ as the question's parts", () => {
+    const texts: [string, string][] = [["q", "8. 如图，在平面直角坐标系中，直线AB经过点A。"], ["p1", "⑴求直线AB的解析式；"], ["p2", "⑵求点C坐标；"]];
+    const source = { ...unit(texts.map(([id, text]) => paragraph(id, text))), sourceRoles: Object.fromEntries(texts.map(([id]) => [id, "body" as const])),
+      sourceQuestionNumbers: Object.fromEntries(texts.map(([id]) => [id, "8"])) };
+    const doubts: string[] = [];
+    assertWordImportPlan([{ type: "questionGroup", number: "8", material: [{ ref: "q", stripPrefix: "8." }], questions: [
+      { type: "question", number: "⑴", stem: [{ ref: "p1", stripPrefix: "⑴" }] }, { type: "question", number: "⑵", stem: [{ ref: "p2", stripPrefix: "⑵" }] }] }], source, undefined, doubts);
+    expect(doubts).toEqual([]);
+  });
   it("takes the part a 【小问N详解】 label names over the parts an analysis before it went through", () => {
     const texts: [string, string, string][] = [["q", "26. 已知点 A、B。", "body"], ["p1", "（1）求 a，b 的值；", "body"], ["p2", "（2）证明 CD=AD；", "body"], ["p3", "（3）求 CN。", "body"],
       ["sol", "【解析】", "analysis"], ["an1", "【分析】（1）由平方的非负性质即可求解；", "analysis"], ["an2", "（2）连接 CD，则 CD=AD；", "analysis"], ["an3", "（3）连接 AM，DM。", "analysis"],

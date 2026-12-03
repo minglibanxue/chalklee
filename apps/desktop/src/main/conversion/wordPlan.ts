@@ -64,6 +64,8 @@ export function attachGroupSolutions(blocks: any, entries: Map<string, { role: s
  * A circled number or a small roman numeral is a part of a part, a level below (1)(2).
  */
 function printedSubNumbers(text: string): { number: string; inner: boolean }[] {
+  // "⑴" is "(1)" printed as one character.
+  text = text.replace(/[⑴-⒇]/g, mark => mark.normalize("NFKC"));
   const lead = text.match(/^\s*(?:(?:[（(]\s*(?:\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|XI|XII|[Ⅰ-Ⅻⅰ-ⅻ])\s*[）)]|[①-⑳])\s*)+/i)?.[0] ?? "";
   return [...lead.matchAll(/[（(]\s*([^（()）]+?)\s*[）)]|([①-⑳])/g)].map(match => match[2]
     ? { number: match[2], inner: true }

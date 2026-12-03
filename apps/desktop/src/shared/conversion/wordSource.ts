@@ -257,7 +257,8 @@ export function mergeAdjacentBlanks(content: ChalkLeeInlineNode[], unbracketed =
 }
 
 // "()12." has the answer's brackets before the number, and "(1)22." a mark misprinted there.
-const NUMBER_LABEL = /^(?:\d{1,3},|(?:\(\d{0,2}\))?\d+[.、)](?:[A-H][.、:：)])?|(?:\(\d+\))?(?:\(\d+\)|\((?:I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻⅰ-ⅻ])\)|[①-⑳])|\([A-H]\)|[A-H][.、:：)])$/i;
+// "⑴" is "(1)" printed as one character.
+const NUMBER_LABEL = /^(?:\d{1,3},|(?:\(\d{0,2}\))?\d+[.、)](?:[A-H][.、:：)])?|(?:\(\d+\))?(?:\(\d+\)|\((?:I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻⅰ-ⅻ])\)|[①-⑳⑴-⒇])|\([A-H]\)|[A-H][.、:：)])$/i;
 const compactPrefix = (s: string) => s.replace(/\s/g, "").replace(/．/g, ".").replace(/，/g, ",").replace(/（/g, "(").replace(/）/g, ")");
 export function wordPrefixLength(text: string, prefix: string): number {
   const label = compactPrefix(prefix);
