@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
+import { AUTO_CONTINUE_LIMIT, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
 import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
@@ -32,8 +32,8 @@ function dropSupersededResults(task: ConversionTask) {
 }
 
 export type ExternalConversionEvent =
-  | ({ kind: "open"; sessionId: string; agent: string; connectionId?: string } & Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash">)
-  | { kind: "activity"; sessionId: string }
+  | ({ kind: "open"; sessionId: string; agent: string; connectionId?: string; own?: boolean } & Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash">)
+  | { kind: "activity"; sessionId: string; own?: boolean }
   | { kind: "call-start"; sessionId: string; connectionId?: string; agent?: string }
   | { kind: "call-end"; sessionId: string }
   | { kind: "cancelled"; sessionId: string }
@@ -422,7 +422,7 @@ export class ConversionTaskQueue {
           id: randomUUID(), createdAt: now, updatedAt: now, status: "running", elapsedMs: 0, attempt: 1, attempts: [] };
         this.tasks.push(task);
       }
-      Object.assign(task, { source: event.source, snapshot: event.snapshot, agent: event.agent, sessionId: event.sessionId, status: "running",
+      Object.assign(task, { source: event.source, snapshot: event.snapshot, agent: event.agent, sessionId: event.sessionId, status: "running", externalOwn: event.own || undefined,
         startedAt: now, updatedAt: now, finishedAt: undefined, progress: undefined, error: undefined, externalWait: undefined, retryOf: undefined, into: undefined, dismissed: false, reviewed: undefined,
         // A new conversion by another hand: an earlier proofread, batch or count of unfinished runs is not this one's.
         phase: undefined, proofreadFromMs: undefined, proofreadChanges: undefined, unfinishedRuns: undefined, batchId: undefined, priority: undefined, requested: undefined });
@@ -450,6 +450,7 @@ export class ConversionTaskQueue {
       if (event.kind === "cancelled") {
         this.waitForExternal(task, "cancelled", now);
       } else if (event.kind === "activity" || event.kind === "call-start") {
+        if (event.kind === "activity" && event.own) task.externalOwn = true;
         if (event.kind === "call-start") {
           if (event.agent) task.agent = event.agent;
           this.externalCalls.set(event.sessionId, (this.externalCalls.get(event.sessionId) ?? 0) + 1);
@@ -499,7 +500,7 @@ export class ConversionTaskQueue {
       const connection = task.sessionId && this.externalOwners.get(task.sessionId);
       if (connection && now - (this.externalConnections.get(connection) ?? 0) >= EXTERNAL_CONNECTION_TIMEOUT_MS) {
         this.waitForExternal(task, "disconnected", task.updatedAt); changed = true;
-      } else if (!(task.sessionId && this.externalCalls.has(task.sessionId)) && now - task.updatedAt >= idleMs) {
+      } else if (!(task.sessionId && this.externalCalls.has(task.sessionId)) && now - task.updatedAt >= (task.externalOwn ? Math.max(idleMs, EXTERNAL_OWN_DOCUMENT_IDLE_MS) : idleMs)) {
         this.waitForExternal(task, "idle", task.updatedAt); changed = true;
       }
     }

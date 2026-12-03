@@ -126,6 +126,57 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 保存时去掉所属节点已删除或已撤销的锚点，以及不再锚定任何内容的 `chalklee` 来源。转换产生的来源描述整份文档的出处，因此保留。副本不与来源同步，锚点只用于追溯和定位。
 
+## 最小示例
+
+一份带两道题的文档：选择题的题干里有行内公式和一张题图，选项是公式，带答案；填空题用 `blank` 表示填空线。`assets/fig_1.png` 是题图，`manifest.json` 列出它：
+
+```json
+{
+  "format": "chalklee",
+  "formatVersion": "0.1",
+  "mediaType": "application/vnd.chalklee+zip",
+  "documentPath": "document.json",
+  "documentId": "document_example",
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-03T00:00:00.000Z",
+  "assets": [{ "id": "fig_1", "path": "assets/fig_1.png", "mediaType": "image/png", "byteLength": 11763, "sha256": "图片字节的 SHA-256" }]
+}
+```
+
+`document.json`：
+
+```json
+{
+  "schemaVersion": "chalklee/0.3",
+  "id": "document_example",
+  "metadata": { "title": "期中测试", "createdAt": "2026-12-03T00:00:00.000Z", "updatedAt": "2026-12-03T00:00:00.000Z" },
+  "appearance": {},
+  "content": { "type": "doc", "content": [
+    { "type": "heading", "attrs": { "id": "h1", "level": 2 }, "content": [{ "type": "text", "text": "一、选择题" }] },
+    { "type": "question", "attrs": { "id": "q1", "kind": "choice", "number": { "mode": "fixed", "label": "1" }, "score": 3 }, "content": [
+      { "type": "questionStem", "attrs": { "id": "q1_stem" }, "content": [
+        { "type": "paragraph", "attrs": { "id": "q1_p" }, "content": [
+          { "type": "text", "text": "如图，" }, { "type": "mathInline", "attrs": { "latex": "\\angle 1" } }, { "type": "text", "text": " 等于（　　）." }] },
+        { "type": "image", "attrs": { "id": "q1_fig", "assetId": "fig_1", "widthPt": 120, "heightPt": 80, "textAlign": "center" } }] },
+      { "type": "optionGroup", "attrs": { "id": "q1_options" }, "content": [
+        { "type": "option", "attrs": { "id": "q1_a", "label": "A" }, "content": [
+          { "type": "paragraph", "attrs": { "id": "q1_a_p" }, "content": [{ "type": "mathInline", "attrs": { "latex": "100^\\circ" } }] }] },
+        { "type": "option", "attrs": { "id": "q1_b", "label": "B" }, "content": [
+          { "type": "paragraph", "attrs": { "id": "q1_b_p" }, "content": [{ "type": "mathInline", "attrs": { "latex": "105^\\circ" } }] }] }] },
+      { "type": "questionAnswer", "attrs": { "id": "q1_answer" }, "content": [
+        { "type": "paragraph", "attrs": { "id": "q1_answer_p" }, "content": [{ "type": "text", "text": "B" }] }] }] },
+    { "type": "question", "attrs": { "id": "q2", "number": { "mode": "fixed", "label": "2" } }, "content": [
+      { "type": "questionStem", "attrs": { "id": "q2_stem" }, "content": [
+        { "type": "paragraph", "attrs": { "id": "q2_p" }, "content": [
+          { "type": "text", "text": "点 P 到 " }, { "type": "mathInline", "attrs": { "latex": "y" } }, { "type": "text", "text": " 轴的距离是" },
+          { "type": "blank", "attrs": { "id": "q2_blank", "widthPt": 60 } }, { "type": "text", "text": "." }] }] }] }] },
+  "provenance": { "method": "import", "sources": [{ "id": "original", "type": "pdf", "fileName": "期中测试.pdf" }],
+    "anchors": [{ "nodeId": "q1", "sourceId": "original", "locator": { "kind": "pdf", "page": 1, "box": [80, 270, 840, 120] } }] }
+}
+```
+
+`appearance` 为空时使用标准样式。题号写成 `fixed` 时按原稿印的号；从 1 起连续的固定题号在编辑后存为 `auto`。
+
 ## 标准样式
 
 `appearance` 只保存文档改过的部分。`appearance.page`、`appearance.body`、`appearance.defaults` 中的每一项，以及 `questionStyles`、`optionStyles`、`answerStyles`、`analysisStyles` 中的每个命名样式，要么省略，要么整项属于文档自己：页边距、字体列表和一个命名样式各算一项。标准选项样式包含 `option.exam`（字母标号）、`option.checkbox`（选项后方框 `marker: "square-after"`，用于小学画“√”选择题）与 `option.plain`（无标号 `marker: "none"`）。

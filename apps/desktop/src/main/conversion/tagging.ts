@@ -215,14 +215,16 @@ async function taggingContext(root: string, document: ChalkLeeDocument, relative
 }
 
 /** The same vocabulary and hierarchy are used by built-in and external AI. */
-export async function conversionTaggingRequest(root: string, document: ChalkLeeDocument, relativePath: string) {
+/** `byId`: questions are named by their own node IDs, as in a document the agent built itself. */
+export async function conversionTaggingRequest(root: string, document: ChalkLeeDocument, relativePath: string, byId = false) {
   const context = await taggingContext(root, document, relativePath);
   if (!context) return null;
   return { instructions: taggingPrompt(context.own), paper: document.metadata.title, course: context.course?.id ?? null,
-    ...context.vocabulary, knowledgePoints: knowledgeTree(context.knowledge), questions: context.entries.map((entry, index) => ({ ...questionDigest(entry), id: `question_${index + 1}` })) };
+    ...context.vocabulary, knowledgePoints: knowledgeTree(context.knowledge), questions: context.entries.map((entry, index) => ({ ...questionDigest(entry), id: byId ? entry.questionId : `question_${index + 1}` })) };
 }
 
-export interface ExternalConversionTags { tags: Record<string, string[]>; groups?: Record<string, string[]> }
+/** `byId`: the tags name questions by their node IDs rather than by `question_N`. */
+export interface ExternalConversionTags { tags: Record<string, string[]>; groups?: Record<string, string[]>; byId?: boolean }
 
 function finishTagging(document: ChalkLeeDocument, context: NonNullable<Awaited<ReturnType<typeof taggingContext>>>,
   tags: Map<string, string[]>, chosen: Map<string, string[]>, calls: ImportModelCall[]): ConversionTagging {
@@ -240,8 +242,8 @@ export async function applyExternalConversionTags(root: string, document: ChalkL
   if (!context) return null;
   // Compilation regenerates document node IDs. Revision-bound ordinal keys
   // keep the external request stable without retaining another document copy.
-  const ids = new Map(context.entries.map((entry, index) => [`question_${index + 1}`, entry.questionId]));
-  if (Object.keys(reply.tags).some(id => !ids.has(id))) throw new Error("知识点标签引用了已变化的题目，请 read_draft 后使用当前 tagging.questions 中的 id。");
+  const ids = new Map(context.entries.map((entry, index) => [reply.byId ? entry.questionId : `question_${index + 1}`, entry.questionId]));
+  if (Object.keys(reply.tags).some(id => !ids.has(id))) throw new Error(reply.byId ? "知识点标签引用的题目不在文档中，请使用 tagging.questions 中的 id。" : "知识点标签引用了已变化的题目，请 read_draft 后使用当前 tagging.questions 中的 id。");
   const tags = Object.fromEntries(Object.entries(reply.tags).map(([id, value]) => [ids.get(id)!, value]));
   const parsed = parseTaggingReply(JSON.stringify({ ...reply, tags }), new Set(ids.values()), context.clean);
   return finishTagging(document, context, parsed.tags, parsed.groups, []);

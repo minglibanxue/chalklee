@@ -5,7 +5,7 @@ import path from "node:path";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
 import { ConversionTaskQueue } from "./taskQueue";
-import { conversionForFile, conversionStatusText, conversionUnfinished, EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, type ConversionTask } from "../../shared/conversion/tasks";
+import { conversionForFile, conversionStatusText, conversionUnfinished, EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, type ConversionTask } from "../../shared/conversion/tasks";
 import type { ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { sourceFormat } from "../../shared/document/kinds";
@@ -618,6 +618,18 @@ describe("conversions driven by external agents", () => {
     expect(queue.list()[0].status).toBe("draft");
     expect(conversionForFile(queue.list(), "/workspace/a.pdf")?.result?.file.path).toBe("/workspace/a-1.chalklee");
     expect(convert).not.toHaveBeenCalled();
+  });
+  it("gives an agent making the whole document itself longer between calls before saying it is idle", async () => {
+    const { queue } = await setup();
+    await queue.trackExternal({ ...open("a", "s1"), own: true });
+    await queue.trackExternal(open("b", "s2"));
+    await queue.trackExternal({ kind: "activity", sessionId: "s2", own: true });
+    const [first, second] = queue.list();
+    await queue.expireExternal(Math.max(first.updatedAt, second.updatedAt) + EXTERNAL_CONVERSION_IDLE_MS * 3);
+    expect(queue.list().map(task => task.status)).toEqual(["running", "running"]);
+    expect(conversionStatusText(queue.list()[0])).toBe("WorkBuddy 正在转换");
+    await queue.expireExternal(Math.max(first.updatedAt, second.updatedAt) + EXTERNAL_OWN_DOCUMENT_IDLE_MS);
+    expect(queue.list().map(task => task.externalWait)).toEqual(["idle", "idle"]);
   });
   it("keeps agents off a source ChalkLee is converting and lets a newer session supersede an older one", async () => {
     const { queue, wait } = await setup();

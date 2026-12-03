@@ -40,6 +40,8 @@ export interface ConversionTask {
   agent?: string;
   /** The client may still be connected while its conversation is idle or cancelled. */
   externalWait?: "idle" | "disconnected" | "cancelled";
+  /** The agent makes the whole document with its own tools, and may work a long while between calls to ChalkLee. */
+  externalOwn?: boolean;
   sessionId?: string;
   attempts: { attempt: number; status: ConversionStatus; finishedAt: number; result?: ImportResult; pendingReviewCount?: number; agent?: string }[];
   dismissed?: boolean;
@@ -240,6 +242,8 @@ export const conversionOpenTarget = (task: Pick<ConversionTask, "status" | "erro
   task.result && (task.status !== "draft" || conversionUnfinished(task).usable) ? "result" : "source";
 /** Connection heartbeats prove connectivity, not that a conversation is still converting. */
 export const EXTERNAL_CONVERSION_IDLE_MS = 2 * 60_000;
+/** An agent making the whole document itself writes and runs its own code between calls, while still connected. */
+export const EXTERNAL_OWN_DOCUMENT_IDLE_MS = 15 * 60_000;
 export const EXTERNAL_CONNECTION_HEARTBEAT_MS = 15_000;
 export const EXTERNAL_CONNECTION_TIMEOUT_MS = 45_000;
 export function conversionStatusText(task: ConversionTask): string {

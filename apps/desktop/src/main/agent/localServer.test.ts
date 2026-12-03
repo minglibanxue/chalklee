@@ -178,6 +178,11 @@ describe("local external-agent MCP and browser editor", () => {
     expect(guide.instructions).toContain("sourceEntries");
     expect(guide.instructions).toContain("questionGroup");
     expect(guide.instructions).toContain("preview_document");
+    // An agent writing the whole document itself reads the format and the schema it is checked against.
+    const format = JSON.parse((((await agent.callTool({ name: "conversion_guide", arguments: { part: "document" } })).content) as { text: string }[])[0].text);
+    expect(format.format).toContain("manifest.json");
+    const schema = JSON.parse((((await agent.callTool({ name: "conversion_guide", arguments: { part: "schema" } })).content) as { text: string }[])[0].text);
+    expect(JSON.parse(schema.schema).title).toContain("ChalkLee");
     expect(service.workspaceService.list).not.toHaveBeenCalled();
     expect(service.openDocument).not.toHaveBeenCalled();
     expect(service.readSource).not.toHaveBeenCalled();

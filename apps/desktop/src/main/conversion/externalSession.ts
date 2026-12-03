@@ -1,14 +1,14 @@
 import { conversionTaggingRequest, type ExternalConversionTags } from "./tagging";
 import { conversionRequirements } from "../settings/ai";
 import { sourceFormat } from "../../shared/document/kinds";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { lstat, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
-import { chalkLeeSchemaErrors, readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeSchemaErrors, readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
 import { renderChalkLeeDocx } from "../workspace/docxExport";
-import type { PreparedImport, ImportResult, ImportUnitResult, SourceFragmentEdit } from "../../shared/conversion/types";
+import type { PreparedImport, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportRecord, ImportResult, ImportUnitResult, SourceFragmentEdit } from "../../shared/conversion/types";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
 import { AgentWorkspaceService, type AgentWorkspaceOptions } from "../agent/workspace";
 import type { AgentEditorBridge } from "../agent/editorBridge";
@@ -32,6 +32,8 @@ import { pdfNativeCheckLines } from "./pdfNativeText";
 import { preserveImportPage } from "./draft";
 import { assemblyProgress, compileUnfinishedReferenceDraft, damagedContentIssues, keptConcerns, sourceLayoutLabels, structureConcerns } from "./referenceDraft";
 import { referenceFollowUp, settleReferenceDraft } from "./referenceFallback";
+import { ownDocumentGaps } from "./ownDocumentGaps";
+import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
 
 /** Source pixels and template are immutable. Copy editable state only so each
  * write remains atomic without duplicating every page's encoded image. */
@@ -74,6 +76,67 @@ export interface ExternalImportOptions {
 }
 
 interface ExternalClient { connectionId?: string; agent?: string; signal?: AbortSignal }
+
+/** A place the converting AI wants the teacher to check: a node of its document, the printed number of a question, or a page of the original. */
+export interface ExternalCheck { nodeId?: string; question?: string; page?: number; reason: string }
+
+/** A whole document the agent made its own way, with any tools and code it has, delivered as the conversion of the session's original. */
+export interface OwnDocumentDelivery { document: string; checks?: ExternalCheck[] }
+
+/** What a delivery saves, however it was made. */
+interface Delivery {
+  document: ChalkLeeDocument; assets: ChalkLeeArchiveAssetInput[]; notices: ImportNotice[];
+  conversion: Omit<NonNullable<ImportRecord["conversion"]>, "strategy" | "status" | "structureModel" | "calls" | "cachedUnits">;
+}
+
+const OWN_DOCUMENT_BYTES = 200 * 1024 * 1024;
+
+/**
+ * The ChalkLee this original already has beside it, converted whole or not yet finished: converting it again goes into that
+ * one, merged with the teacher's edits, as ChalkLee's own converting again does, so one original stays one document.
+ */
+async function existingConversion(sourcePath: string, sourceHash: string): Promise<string | undefined> {
+  const directory = path.dirname(sourcePath), type = sourceTypeOf(path.basename(sourcePath));
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  const found: { file: string; whole: boolean; modified: number }[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.chalklee$/i.test(entry.name)) continue;
+    const file = path.join(directory, entry.name);
+    try {
+      const source = (await readWorkspaceConversionSources(file)).find(item => item.type === type && item.sha256?.toLowerCase() === sourceHash.toLowerCase());
+      // A book converted in parts is gone on with by its parts.
+      if (!source || source.convertedParts?.length) continue;
+      found.push({ file, whole: source.coverage !== "partial", modified: (await stat(file)).mtimeMs });
+    } catch { /* An unreadable document is not one to write into. */ }
+  }
+  return found.sort((a, b) => Number(b.whole) - Number(a.whole) || b.modified - a.modified)[0]?.file;
+}
+
+/** The agent's places to check: stepped through at the top of the document, and as notes on their questions, so whoever edits
+ * the document next (the teacher, ChalkLee AI or an agent reading toCheck) finds them. */
+function ownChecks(document: ChalkLeeDocument, checks: ExternalCheck[]): { followUp?: ImportFollowUp; notices: ImportNotice[] } {
+  if (!checks.length) return { notices: [] };
+  const owners = new Map<string, string | undefined>();
+  const visit = (node: any, question?: string) => {
+    const id = node?.attrs?.id, own = id && (node.type === "question" || node.type === "questionGroup") ? id : question;
+    if (id) owners.set(id, own);
+    if (Array.isArray(node?.content)) node.content.forEach((child: any) => visit(child, own));
+  };
+  visit(document.content);
+  for (const check of checks) {
+    if (check.nodeId && !owners.has(check.nodeId)) throw new Error(`checks 中的 nodeId“${check.nodeId}”不在文档中。`);
+    if (!check.nodeId && !check.question && !check.page) throw new Error("checks 的每一处至少写 nodeId、question 或 page 之一，老师才能找到它。");
+  }
+  return {
+    followUp: { questions: [...new Set(checks.flatMap(check => check.question ? [check.question] : []))], pages: [],
+      items: checks.map(({ nodeId, question, page, reason }) => ({ ...(question ? { question } : {}), ...(page ? { page } : {}), ...(nodeId ? { nodeId } : {}), reason })) },
+    // A question number alone is found by its printed number, as in ChalkLee's own notes.
+    notices: checks.map(({ nodeId, question, page, reason }) => {
+      const owner = nodeId && owners.get(nodeId);
+      return { message: question && !owner ? `第 ${question} 题：${reason}` : reason, ...(page ? { page } : {}), ...(nodeId ? { nodeId } : {}), ...(owner ? { questionIds: [owner] } : {}) };
+    })
+  };
+}
 
 /** Render a ChalkLee through the real editor and print path; at most three page images. `stop` is the request's own stop, such as ChalkLee AI's stop button. */
 export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal) {
@@ -212,7 +275,8 @@ export class ExternalImportService {
     if (directory && entry.kind !== "directory") throw new Error("请选择文件夹。");
     return { root, ...entry };
   }
-  openDocument(candidate: string, agent = "外部 Agent") {
+  /** `own`: the agent makes the whole document with its own tools, so a long while between its calls is work, not a pause. */
+  openDocument(candidate: string, agent = "外部 Agent", own = false) {
     return this.run(async () => {
       this.client.getStore()?.signal?.throwIfAborted();
       const entry = await this.entry(candidate);
@@ -220,12 +284,14 @@ export class ExternalImportService {
       const source = await snapshotConversionSource(entry.root, { sourcePath: entry.path });
       const id = randomUUID();
       // Shown as converting before page rendering, which can take a while on long sources.
-      await this.options.track?.({ kind: "open", sessionId: id, agent, connectionId: this.client.getStore()?.connectionId, workspaceRoot: source.workspaceRoot, source: source.source, snapshot: source.snapshot, sourceHash: source.sourceHash });
+      await this.options.track?.({ kind: "open", sessionId: id, agent, connectionId: this.client.getStore()?.connectionId, workspaceRoot: source.workspaceRoot, source: source.source, snapshot: source.snapshot, sourceHash: source.sourceHash, ...(own ? { own } : {}) });
       return this.duringSession(id, async () => {
         const stop = new AbortController();
         this.preparing.set(id, stop);
         try {
-          const input = await this.options.worker.prepare({ ...source, id, attempt: 1 }, AbortSignal.any([this.controller.signal, stop.signal]), () => {});
+          const prepared = await this.options.worker.prepare({ ...source, id, attempt: 1 }, AbortSignal.any([this.controller.signal, stop.signal]), () => {});
+          const into = await existingConversion(entry.path, source.sourceHash);
+          const input = into ? { ...prepared, into } : prepared;
           const title = source.source.name.replace(/\.(pdf|docx?|tex|md|markdown)$/i, "");
           const session: ExternalSession = { version: 1, id, root: entry.root, sourceName: source.source.name, sourceCopy: source.snapshot.path, input,
             template: makeDocument(title, input, path.relative(entry.root, source.snapshot.path).split(path.sep).join("/")), draft: newAutonomousDraft(), viewedPreviewPages: [], agent,
@@ -264,14 +330,16 @@ export class ExternalImportService {
       sourceKind, unitCount: units.length, units,
       ...(sourceKind === "pdf" ? { pageCount: units.length } : {}), warnings: session.input.warnings,
       ...(session.pdfSources ? { sourcePreparation: this.sourcePreparation(session) } : {}),
-      revision: session.draft.revision, fragments: session.draft.fragments.map(({ key, order, unitIds }) => ({ key, order, unitIds })), result: session.result };
+      revision: session.draft.revision, fragments: session.draft.fragments.map(({ key, order, unitIds }) => ({ key, order, unitIds })), result: session.result,
+      ...(session.input.into && !session.result ? { convertsInto: path.relative(session.root, session.input.into).split(path.sep).join("/"),
+        convertsIntoNote: "原稿旁已有这份 ChalkLee，交付的结果写回这一份：老师没改过的内容换成新结果，老师改过的保留，写入前的内容存为版本。" } : {}) };
   }
   private sourcePreparation(session: ExternalSession) {
     if (!session.pdfSources) return undefined;
     const prepared = new Set(session.pdfSources.pages.map(page => page.unitId));
     return { ready: session.pdfSources.ready, preparedUnits: [...prepared], pendingUnits: session.input.units.filter(unit => !prepared.has(unit.id)).map(unit => unit.id),
       next: session.pdfSources.ready ? "read_source 读取固定引用，每次最多十二个部分；按完整题或题组写入 fragments，完成后 finish 自动检查并保存。"
-        : "read_source 每次查看最多三张完整原页，然后 write_fragments.sourcePages 保存这三页。box 仅用于放大，不能代替完整原页。已准备页面无需重复识别。" };
+        : "read_source 每次查看最多三张完整原页，然后 write_fragments.sourcePages 保存这三页。box 仅用于放大，不能代替完整原页。已准备页面无需重复识别。用自己的工具做好整份文档时不走这些步骤，见指南“自己做好整份文档”。" };
   }
   listSessions() {
     return this.run(async () => {
@@ -476,7 +544,7 @@ export class ExternalImportService {
         remainingPages: Array.from({ length: preview.value.pageCount }, (_, index) => index + 1).filter(page => !session.viewedPreviewPages.includes(page)), images: images.images };
     });
   }
-  finish(id: string, agentName: string, draft = false, tags?: ExternalConversionTags & { revision: number }, keep: { id: string; reason: string }[] = []) {
+  finish(id: string, agentName: string, draft = false, tags?: ExternalConversionTags & { revision?: number }, keep: { id: string; reason: string }[] = []) {
     return this.runSession(id, async () => {
       let session = await this.session(id);
       const proofreading = !!session.result;
@@ -524,18 +592,10 @@ export class ExternalImportService {
         kept = open.map(issue => ({ issue, reason: session.keepReasons![autonomousIssueId(issue)] }));
         concerns = keptConcerns(open);
       } else compiled.notices.push(...issues.map(message => ({ message })));
-      const title = session.sourceName.replace(/\.(pdf|docx?|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
-      if (proofreading) {
-        // A second delivery is the proofread of the draft the teacher already has: it goes into that document in place.
-        const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, compiled.document, compiled.assets, compiled.notices,
-          { strategy: "autonomous-v1", status: "converted", proofread: "done", ...(session.input.units.every(unit => unit.nativeReferences) ? { sourceReferences: true } : {}), ...(session.draft.sourceRevisions?.length ? { sourceRevisions: session.draft.sourceRevisions } : {}), structureModel: `external:${agentName}`, calls: [], cachedUnits: 0,
-            answers: compiled.answers, agent: { rounds: 0, resumed: false, actions: [], previewPages: this.previews.get(id)?.value.pageCount ?? 0, ...(kept.length ? { kept } : {}) } });
-        const updated = await applyProofread({ root: session.root, file: session.result!.file, by: agentName, editors: this.options.editors, changed: this.options.changed }, proofread);
-        session.result = { file: updated.file, record: updated.record }; session.deliveredRevision = autonomousRevision(session.draft); await this.store(session);
-        this.notify({ kind: "finished", sessionId: id, result: session.result });
-        this.previews.get(id)?.host.close(); this.previews.delete(id); this.sessions.delete(id);
-        return { ...session.result, previewUrl: this.options.editorUrl(updated.file.path), proofread: { applied: updated.applied, keptTeacherEdits: updated.kept } };
-      }
+      const references = { ...(session.input.units.every(unit => unit.nativeReferences) ? { sourceReferences: true } : {}), ...(session.draft.sourceRevisions?.length ? { sourceRevisions: session.draft.sourceRevisions } : {}) };
+      const agent = { rounds: 0, resumed: false, actions: [], previewPages: this.previews.get(id)?.value.pageCount ?? 0, ...(kept.length ? { kept } : {}) };
+      // Settling above may have changed the draft, so what is delivered is identified as it now is.
+      if (proofreading) return this.deliver(session, agentName, { ...compiled, conversion: { ...references, answers: compiled.answers, agent } }, autonomousRevision(session.draft), draft);
       // The places to check, as for ChalkLee AI: the teacher steps through them at the top of the document.
       const followUp = draft ? undefined : referenceFollowUp(session.input, [], concerns, []);
       // As ChalkLee AI records an unfinished delivery: which pages are still the original image, so the teacher is told those.
@@ -543,19 +603,114 @@ export class ExternalImportService {
         const kept = session.pdfSources?.pages.find(page => page.unitId === unit.id && page.recognition === "source-image");
         return { id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), status: kept ? "source-preserved" : "converted", ...(kept ? { reason: kept.reason } : {}) };
       }) : undefined;
-      const result = await saveImportDocument({ root: session.root, input: session.input, title, sourceName: session.sourceName, credentials }, compiled.document, compiled.assets, compiled.notices,
-        { strategy: "autonomous-v1", status: draft ? "draft" : "converted", ...(followUp ? { followUp } : {}), ...(units ? { units } : {}), ...(session.input.units.every(unit => unit.nativeReferences) ? { sourceReferences: true } : {}), ...(session.draft.sourceRevisions?.length ? { sourceRevisions: session.draft.sourceRevisions } : {}), structureModel: `external:${agentName}`, calls: [], cachedUnits: 0,
-          answers: compiled.answers, agent: { rounds: 0, resumed: false, actions: [], previewPages: this.previews.get(id)?.value.pageCount ?? 0, ...(kept.length ? { kept } : {}) } }, this.controller.signal, () => {}, tags);
-      session.result = result; session.deliveredRevision = autonomousRevision(session.draft); await this.store(session); this.remember(session); this.options.changed(result.file.path);
-      this.notify({ kind: "finished", sessionId: id, result });
-      this.previews.get(id)?.host.close(); this.previews.delete(id);
-      // ChalkLee tidies by the teacher's 转换要求 with its own model; an external delivery leaves that to the agent.
-      const requirements = draft ? "" : await Promise.resolve().then(() => conversionRequirements()).catch(() => "");
-      return { ...result, previewUrl: this.options.editorUrl(result.file.path),
-        ...(draft ? {} : { next: requirements
-          ? "转换完成。老师设置了转换要求：请先用 conversion_requirements 传入这份文档的 path 按要求整理，再打开结果，简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
-          : "转换完成。请打开结果，简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
+      return this.deliver(session, agentName, { ...compiled, conversion: { ...(followUp ? { followUp } : {}), ...(units ? { units } : {}), ...references, answers: compiled.answers, agent } }, autonomousRevision(session.draft), draft, tags);
     });
+  }
+  /** The document the agent is making on its own, rendered through the real editor and print path as ChalkLee will show and print
+   * it, so the agent sees it before delivering. Invalid content is reported as finish would report it. */
+  previewOwn(id: string, file: string, pages?: number[], html = false) {
+    this.notify({ kind: "activity", sessionId: id, own: true });
+    return this.runSession(id, async () => {
+      const session = await this.session(id), mine = await this.ownDocument(session, file);
+      const { renderedHtml, htmlTruncated, ...value } = await renderChalkLeePreview(mine.bytes, pages, this.controller.signal);
+      // What finish will ask about, shown while the document is still being made.
+      const gaps = ownDocumentGaps(session.input.units, mine.document).map(gap => ({ id: autonomousIssueId(gap.issue), issue: gap.issue, ...(session.keepReasons?.[autonomousIssueId(gap.issue)] ? { kept: true } : {}) }));
+      return { ...value, pages: value.images.map(image => image.page), ...(html ? { renderedHtml, htmlTruncated } : {}),
+        ...(gaps.length ? { missing: gaps, missingNote: "原稿这些文字在文档中找不到。漏掉的补进文档；确实不该收进文档的，finish 时在 keep 中写 id 和 reason。" } : {}) };
+    });
+  }
+  /** Delivers a whole document the agent made its own way, without ChalkLee's steps. Like a draft assembled here, its first whole
+   * delivery is tagged from the teacher's tree, so that delivery first answers with what to choose from. */
+  finishOwn(id: string, agentName: string, own: OwnDocumentDelivery, draft = false, tags?: ExternalConversionTags, keep: { id: string; reason: string }[] = []) {
+    this.notify({ kind: "activity", sessionId: id, own: true });
+    return this.runSession(id, async () => {
+      const session = await this.session(id);
+      // After a whole delivery, the next is that document's proofread. A draft delivered before is gone on with in its document.
+      const proofreading = !!session.result && proofreadable(session);
+      const mine = await this.ownDocument(session, own.document);
+      // The same file delivered the same way again is that delivery; the draft's file delivered whole is not.
+      const again = session.deliveredRevision === mine.revision && (session.result?.record.conversion?.status === "draft") === draft;
+      if (session.result && (again || proofreading && draft)) return { ...session.result, previewUrl: this.options.editorUrl(session.result.file.path) };
+      if (tags && (draft || proofreading)) throw new Error("知识点标签随首次完整转换交付，已交付文档请使用正常题目编辑。");
+      const checks = ownChecks(mine.document, own.checks ?? []);
+      // The program cannot read the paper for the agent, but it can tell what of the original's text is not in the document.
+      // Each place is put in or kept with a reason, and those kept are shown to the teacher.
+      let kept: { issue: string; reason: string }[] = [], keptPlaces: ImportFollowUpItem[] = [];
+      if (!draft) {
+        if (keep.length) { session.keepReasons = { ...session.keepReasons, ...Object.fromEntries(keep.map(item => [item.id, item.reason])) }; await this.store(session); }
+        const gaps = ownDocumentGaps(session.input.units, mine.document);
+        const unexplained = gaps.filter(gap => !session.keepReasons?.[autonomousIssueId(gap.issue)]);
+        if (unexplained.length) throw new Error(`${unexplained.map(gap => `[${autonomousIssueId(gap.issue)}] ${gap.issue}`).join("\n")}\n逐条处理：漏掉的内容按原稿补进文档再交；核对原稿后确实不该收进文档的（页眉页脚、水印、印在图里的字等），或这一部分原稿的文字层本身不对，再调用 finish 时在 keep 中写这一条的 id 和 reason，reason 写清原稿那里是什么。`);
+        kept = gaps.map(gap => ({ issue: gap.issue, reason: session.keepReasons![autonomousIssueId(gap.issue)] }));
+        keptPlaces = gaps.map((gap, index) => ({ ...(gap.page ? { page: gap.page } : {}), reason: `${gap.place}。${agentName} 的说明：${kept[index].reason}` }));
+      }
+      const pageCount = await this.renderOwn(mine.bytes);
+      if (!draft && !proofreading && !tags) {
+        const tagging = await conversionTaggingRequest(session.root, mine.document, path.relative(session.root, session.input.sourcePath), true);
+        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题选知识点，再调用 finish，document 不变，传 tags:{tags:{\"题目id\":[\"知识点\"]},groups:{…}}；不打标签传 tags:{tags:{}}。" };
+      }
+      const places = [...checks.followUp?.items ?? [], ...keptPlaces];
+      const followUp: ImportFollowUp | undefined = !draft && !proofreading && places.length ? { questions: checks.followUp?.questions ?? [], pages: [], items: places } : undefined;
+      const notices = [...checks.notices, ...keptPlaces.map(place => ({ message: place.reason, ...(place.page ? { page: place.page } : {}) }))];
+      return this.deliver(session, agentName, { document: mine.document, assets: mine.assets, notices,
+        conversion: { ...(followUp ? { followUp } : {}), agent: { rounds: 0, resumed: false, actions: [], previewPages: pageCount, ...(kept.length ? { kept } : {}) } } },
+        mine.revision, draft, tags && { ...tags, byId: true });
+    });
+  }
+  /** Saves a delivery as the session's conversion. Once one was delivered whole, the next is its proofread and goes into that document in place. */
+  private async deliver(session: ExternalSession, agentName: string, delivery: Delivery, revision: string, draft: boolean, tags?: ExternalConversionTags) {
+    const id = session.id, title = session.sourceName.replace(/\.(pdf|docx?|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
+    const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0 });
+    if (session.result && proofreadable(session)) {
+      const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, delivery.document, delivery.assets, delivery.notices, { ...record("converted"), proofread: "done" });
+      const updated = await applyProofread({ root: session.root, file: session.result.file, by: agentName, editors: this.options.editors, changed: this.options.changed }, proofread);
+      session.result = { file: updated.file, record: updated.record }; session.deliveredRevision = revision; await this.store(session);
+      this.notify({ kind: "finished", sessionId: id, result: session.result });
+      this.previews.get(id)?.host.close(); this.previews.delete(id); this.sessions.delete(id);
+      return { ...session.result, previewUrl: this.options.editorUrl(updated.file.path), proofread: { applied: updated.applied, keptTeacherEdits: updated.kept } };
+    }
+    // A draft delivered before is gone on with in its document, as the original's earlier conversion is (input.into).
+    const input = session.result ? { ...session.input, into: session.result.file.path } : session.input;
+    const result = await saveImportDocument({ root: session.root, input, title, sourceName: session.sourceName, credentials }, delivery.document, delivery.assets, delivery.notices,
+      record(draft ? "draft" : "converted"), this.controller.signal, () => {}, tags);
+    session.result = result; session.deliveredRevision = revision; await this.store(session); this.remember(session); this.options.changed(result.file.path, result.file.path === input.into ? "changed" : "added");
+    this.notify({ kind: "finished", sessionId: id, result });
+    this.previews.get(id)?.host.close(); this.previews.delete(id);
+    // ChalkLee tidies by the teacher's 转换要求 with its own model; an external delivery leaves that to the agent.
+    const requirements = draft ? "" : await Promise.resolve().then(() => conversionRequirements()).catch(() => "");
+    return { ...result, previewUrl: this.options.editorUrl(result.file.path),
+      ...(draft ? {} : { next: requirements
+        ? "转换完成。老师设置了转换要求：请先用 conversion_requirements 传入这份文档的 path 按要求整理，再用 document_show 在 ChalkLee 中打开结果（ChalkLee 窗口没开时用 document_open 取得浏览器地址），简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
+        : "转换完成。请用 document_show 在 ChalkLee 中打开结果（ChalkLee 窗口没开时用 document_open 取得浏览器地址），简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
+  }
+  /** Reads a .chalklee the agent made itself and makes it the conversion of this session's original. Its content is the agent's;
+   * the original it converts, and the record of that, are ChalkLee's. */
+  private async ownDocument(session: ExternalSession, file: string) {
+    if (!path.isAbsolute(file) || !/\.chalklee$/i.test(file)) throw new Error("document 请传自己生成的 .chalklee 文件的本机绝对路径。");
+    const info = await stat(file).catch(() => null);
+    if (!info?.isFile()) throw new Error(`找不到文档：${file}`);
+    if (info.size > OWN_DOCUMENT_BYTES) throw new Error("文档超过 200 MB，请压缩其中的图片后再交付。");
+    const bytes = await readFile(file);
+    const archive = await readChalkLeeArchive(bytes).catch((error: unknown) => { throw new Error(`读取文档失败：${error instanceof Error ? error.message : String(error)}。格式见 conversion_guide({part:"document"})。`); });
+    const own = archive.document, original = session.template.provenance!.sources[0], now = new Date().toISOString();
+    // Anchors may place the document's content in the original ("original" is its source ID); others have nothing to point at here.
+    const anchors = (own.provenance?.anchors ?? []).filter(anchor => anchor.sourceId === original.id);
+    const document: ChalkLeeDocument = { ...own, id: session.template.id,
+      metadata: { ...own.metadata, title: own.metadata?.title?.trim() || session.template.metadata.title, createdAt: now, updatedAt: now },
+      provenance: { method: "import", sources: [structuredClone(original)], anchors } };
+    const assets = archive.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: archive.assets[asset.id] }));
+    // The same checks every delivered document passes: the schema, the structure, and every picture it refers to.
+    const checked = await validatedImportArchive(document, assets);
+    return { document, assets, bytes: checked, revision: `own:${createHash("sha256").update(bytes).digest("hex")}` };
+  }
+  /** Prints the document through the real editor, as finish does for a draft assembled here; a layout the print loses stops delivery. */
+  private async renderOwn(bytes: Uint8Array) {
+    const host = new ImportPreviewHost();
+    try {
+      const value = await host.render(bytes, this.controller.signal);
+      if (value.audit.issues.length) throw new Error(`排版检查未通过：\n${value.audit.issues.join("\n")}`);
+      return value.pageCount;
+    } finally { host.close(); }
   }
   async editorUrl(candidate?: string) {
     const entry = candidate ? await this.entry(candidate) : undefined;
