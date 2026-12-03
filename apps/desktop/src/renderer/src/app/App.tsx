@@ -37,6 +37,7 @@ import { addWorkspaceEntry, defaultWorkspaceEntryName, workspaceCreationDirector
 import { relocateWorkspacePath, workspaceOriginalOf, workspacePathContains } from "../../../shared/workspace/paths";
 import { relocateAcross, relocateWorkspaceFile, workspaceMutationSnapshot } from "../workspace/mutations";
 import { prepareWorkspaceEditors, workspaceEditorDirty } from "../workspace/editorSessions";
+import { nextPaint } from "./afterNextPaint";
 import { useUnsavedClose } from "./UnsavedClose";
 import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
@@ -154,6 +155,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   activeTabIdRef.current = activeTabId;
   const [blankTabOpen, setBlankTabOpen] = useState(false);
   const replaceTabRequestRef = useRef(0);
+  // The directory click whose file is about to take the current tab's place: its row is current and a spinner covers the paper meanwhile.
+  const [replacingTab, setReplacingTab] = useState<{ request: number; path: string } | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [treeFilterFocus, setTreeFilterFocus] = useState(0);
@@ -1645,26 +1648,36 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function openFileInCurrentTab(file: WorkspaceFileNode, newTab = false) {
     const current = tabsRef.current.find(tab => tab.file.fileId === activeTabIdRef.current);
     const request = ++replaceTabRequestRef.current;
+    setReplacingTab(null);
     if (newTab || !current || tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
     if (fileMutationRef.current) { notify("请等待当前文件操作完成"); return; }
     setTreeSelectedPath(file.path);
-    let release: (() => void) | undefined;
+    // Saving the paper and taking its editor down hold up the window for a long one: the spinner is shown over it first.
+    setReplacingTab({ request, path: file.path });
+    const superseded = () => request !== replaceTabRequestRef.current || activeTabIdRef.current !== current.file.fileId;
     try {
-      release = await prepareWorkspaceEditors(current.file.path, true);
-    } catch (error) {
-      if (request !== replaceTabRequestRef.current) return;
-      // Unsaved edits stay in their tab; the file opens beside it.
-      notify(`《${withoutDocumentExtension(current.file.name)}》未能保存，已在新标签页中打开：${errorMessage(error)}`);
-      openFile(file);
-      return;
-    } finally { release?.(); }
-    if (request !== replaceTabRequestRef.current || activeTabIdRef.current !== current.file.fileId) return;
-    if (tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
-    rememberRecentFiles([current.file, file]);
-    const replacement = createTab(file);
-    setTabs(tabs => tabs.map(tab => tab.viewId === current.viewId ? replacement : tab));
-    setActiveTabId(file.fileId);
-    void readTab(file);
+      await nextPaint();
+      if (superseded()) return;
+      let release: (() => void) | undefined;
+      try {
+        release = await prepareWorkspaceEditors(current.file.path, true);
+      } catch (error) {
+        if (request !== replaceTabRequestRef.current) return;
+        // Unsaved edits stay in their tab; the file opens beside it.
+        notify(`《${withoutDocumentExtension(current.file.name)}》未能保存，已在新标签页中打开：${errorMessage(error)}`);
+        openFile(file);
+        return;
+      } finally { release?.(); }
+      if (superseded()) return;
+      if (tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
+      rememberRecentFiles([current.file, file]);
+      const replacement = createTab(file);
+      setTabs(tabs => tabs.map(tab => tab.viewId === current.viewId ? replacement : tab));
+      setActiveTabId(file.fileId);
+      void readTab(file);
+    } finally {
+      if (request === replaceTabRequestRef.current) setReplacingTab(null);
+    }
   }
 
   function activateTab(fileId: string) {
@@ -2825,7 +2838,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   {organizeNotice ? <OrganizeNotice key={organizeNotice.id} record={organizeNotice} onUndo={() => undoOrganizeNotice(organizeNotice)} onDismiss={() => setOrganizeNotice(null)} /> : null}
                   {importedTargets ? <ImportedOriginalsNotice count={importedTargets.start.length} onDismiss={() => setImportedEntries(null)}
                     onConvert={() => { setImportedEntries(null); convertTargets(importedTargets); }} /> : null}
-                  <WorkspaceTree root={workspace.root} expanded={expanded} activePath={activeTab?.file.path ?? null} query={query} sort={treeSort} revealRequest={treeRevealRequest}
+                  <WorkspaceTree root={workspace.root} expanded={expanded} activePath={replacingTab?.path ?? activeTab?.file.path ?? null} query={query} sort={treeSort} revealRequest={treeRevealRequest}
                     creationControls={treeCreation ? { creation: treeCreation, onCreate: createTreeEntry, onCancel: () => setTreeCreation(null) } : undefined}
                     renameControls={treeRename ? { ...treeRename, onRename: async name => { await mutateTreeEntry(treeRename.node.path, false, () => window.chalkLee.renameWorkspaceEntry(treeRename.node.path, name)); }, onCancel: () => setTreeRename(null) } : undefined}
                     fileActions={workspaceContextActions.fileActions}
@@ -2993,6 +3006,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         onSaved={handleChalkLeeSaved}
                       />
                     ))}
+                    {replacingTab ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}
                   </section>
                 </div>
               </section>

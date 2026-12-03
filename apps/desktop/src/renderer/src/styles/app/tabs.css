@@ -586,6 +586,14 @@
   z-index: 1;
 }
 
+/* Over the paper a directory click is replacing, until the new file's own spinner takes over. */
+.document-opening-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-color: var(--cm-theme-canvas);
+}
+
 /* Skipping a ready pane hides its contents while the active pane covers its box.
    Leave inherited visibility and pointer events unchanged across tab switches. */
 .cached-document-viewer[data-paper-ready="true"]:not(.active) {

@@ -10,6 +10,7 @@ import type { OutlineItem, PreviewController, PreviewState } from "../viewers/ty
 import { type OpenTab, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE } from "./tabs";
 import { createPaperAgentConnection, type DormantPaperView } from "../editor/dormantPaper";
 import { LoadingState, ErrorState } from "./viewStates";
+import { afterNextPaint } from "./afterNextPaint";
 
 const loadChalkLeeEditor = () => import("../editor/ChalkLeeEditor");
 const loadMarkdownEditor = () => import("../markdown/MarkdownEditor");
@@ -116,7 +117,9 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   const error = tab.error ?? viewerError;
   const content = tab.content?.value;
   const paper = content && "archive" in content;
-  const dormant = Boolean(paper && sleeping && !active);
+  // A paper woken by its tab keeps its spinner until that frame is shown: building a long paper's editor holds up
+  // the window, and the click would otherwise seem to do nothing until the paper appeared.
+  const dormant = Boolean(paper && sleeping);
 
   // A live registration must remain even when no editor view is mounted. Agent
   // edits wake the tab and use the same editor transaction/undo path as before.
@@ -142,7 +145,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   }, [Boolean(paper), Boolean(tab.layoutSample), connection, tab.file.path]);
 
   useEffect(() => {
-    if (active) { setSleeping(false); return; }
+    if (active) return sleeping ? afterNextPaint(() => setSleeping(false)) : undefined;
     if (!paper || sleeping || tab.dirty || !controller) return;
     // Leave recently visited tabs warm for quick back-and-forth navigation.
     let timer: number;
@@ -158,7 +161,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     <div className={`cached-document-viewer${active ? " active" : ""}`} aria-hidden={!active}
       data-paper-ready={tab.file.extension === "chalklee" && state.pageCount > 0 && !dormant ? "true" : undefined}
       data-paper-dormant={dormant ? "true" : undefined}>
-      {tab.loading ? <LoadingState label="正在读取本地文件…" /> : null}
+      {tab.loading ? <LoadingState label="正在打开文档…" /> : null}
       {!tab.loading && error ? (
         <ErrorState
           message={error}
@@ -169,7 +172,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
         />
       ) : null}
       {!tab.loading && !error && content ? <Suspense fallback={<LoadingState label="正在打开文档…" />}>
-        {"archive" in content ? dormant ? null : (
+        {"archive" in content ? dormant ? active ? <LoadingState label="正在打开文档…" /> : null : (
           <ChalkLeeEditor
             editableArchive={content.archive}
             initialDormantView={dormantView.current}

@@ -451,7 +451,8 @@
   border-color: var(--cm-ui-divider);
   background: var(--cm-neutral-step-2);
   box-shadow: 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .05);
-  transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+  /* Colours change at once: a fade stalls while a long paper opens, leaving the old tab looking current. */
+  transition: transform .16s ease;
 }
 
 .unified-document-tab.active {
