@@ -37,11 +37,13 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; return; }
     const printed = entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text);
     if (printed) {
-      // A teacher's marker ("例1．", "【练习2】") is taken off as printed; otherwise the built-in anchor's.
-      const prefix = (compiled && matchQuestionPrefix(entry.text, compiled)?.label) || importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim();
+      // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
+      // is taken off as printed.
+      const custom = compiled && matchQuestionPrefix(entry.text, compiled)?.label;
+      const prefix = custom ? (/^\d+$/.test(printed) ? custom : undefined) : importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim();
       // "41. A. fantasy": a cloze question prints its number on the first option and has no stem of its own.
       const first = importNumberedFirstOption(entry.text)?.replace(/\s/g, "");
-      open = { number: printed, at, entries: [entry], stem: first ? [] : [{ ref: entry.ref, stripPrefix: prefix }], options: first ? [{ label: "A", content: [{ ref: entry.ref, stripPrefix: first }] }] : [], answer: [], analysis: [] };
+      open = { number: printed, at, entries: [entry], stem: first ? [] : [{ ref: entry.ref, ...(prefix ? { stripPrefix: prefix } : {}) }], options: first ? [{ label: "A", content: [{ ref: entry.ref, stripPrefix: first }] }] : [], answer: [], analysis: [] };
       found.push(open);
       return;
     }
@@ -78,7 +80,8 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
 const questionBlock = (candidate: Candidate) => {
   const stemText = candidate.entries.filter(entry => candidate.stem.some(part => part.ref === entry.ref)).map(entry => entry.text).join("\n");
   return {
-    type: "question", number: candidate.number,
+    // Its label printed in the stem, a question with a marker of words ("例1") is not numbered again.
+    type: "question", number: /^\d*$/.test(candidate.number) ? candidate.number : "",
     kind: candidate.options.length ? "choice" : /_{2,}/.test(stemText) ? "fill-blank" : "free-response",
     stem: candidate.stem,
     ...(candidate.options.length ? { options: candidate.options } : {}),

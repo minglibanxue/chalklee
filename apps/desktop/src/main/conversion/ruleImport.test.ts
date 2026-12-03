@@ -9,7 +9,7 @@ vi.mock("electron", () => ({ nativeImage: { createFromDataURL: vi.fn() } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(async () => { throw new Error("converting by rules asks no model"); }) }));
 
 const { importAppearance, importText } = await import("../../shared/conversion/importDocument");
-const { compileMarkerRules, markerRuleFromExample } = await import("../../shared/conversion/markerRules");
+const { compileMarkerRules, defaultMarkerRules, markerRuleFromExample } = await import("../../shared/conversion/markerRules");
 const { prepareStructuredImport } = await import("../../shared/conversion/prepareWord");
 const { parseMarkdownDocument } = await import("../../shared/markdown/document");
 const { importDocumentByRules } = await import("./ruleImport");
@@ -104,5 +104,32 @@ describe("converting by rules", () => {
     // Examples and practice are numbered apart.
     const marked = compileMarkerRules({ version: 1, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!] });
     expect(await places(["例1．计算 1+1。", "【点拨】凑十。", "例3．计算 4+4。", "【点拨】凑十。"], marked)).toEqual(["“例3．计算 4+4。”附近：前一题是例1，中间的题可能没有认出来，请核对"]);
+  });
+
+  it("keeps the practice after a worked example apart from its solution, and the solution's numbered steps in it", async () => {
+    const convert = async (lines: string[], rules = defaultMarkerRules()) => {
+      root && await rm(root, { recursive: true, force: true });
+      root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
+      const bytes = new TextEncoder().encode(lines.join("\n\n") + "\n"), sourcePath = path.join(root, "讲义.md");
+      await writeFile(sourcePath, bytes);
+      const signal = new AbortController().signal;
+      const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [],
+        splitRules: compileMarkerRules(rules) }, parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+      const result = await importDocumentByRules(root, input, signal, () => {});
+      expect(result.record.conversion?.followUp).toBeUndefined();
+      const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+      return document.content.content.map((block: any) => block.type !== "question" ? block.type
+        : [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map(importText)]);
+    };
+    // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example keeps its
+    // label in its stem and is not numbered again.
+    const marked = { version: 1 as const, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!] };
+    expect(await convert(["例1．计算 1+1。", "【点拨】凑十。", "1. 计算 2+2。", "2. 计算 3+3。", "例2．计算 4+4。", "【点拨】凑十。", "1. 计算 5+5。", "2. 计算 6+6。"], marked))
+      .toEqual([["none", "例1．计算 1+1。", "【点拨】凑十。"], ["1", "计算 2+2。"], ["2", "计算 3+3。"], ["none", "例2．计算 4+4。", "【点拨】凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
+    expect(await convert(["例3．计算 1+1。", "【解析】凑十。", "1. 计算 2+2。", "例4．计算 4+4。", "【解析】凑十。", "1. 计算 5+5。", "2. 计算 6+6。"]))
+      .toEqual([["none", "例3．计算 1+1。", "凑十。"], ["1", "计算 2+2。"], ["none", "例4．计算 4+4。", "凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
+    // Steps numbered from the label's line, or below a label alone on its line, are the solution's.
+    expect(await convert(["例1．计算 12×5。", "【解析】1. 先算 10×5=50。", "2. 再算 2×5=10。", "3. 相加得 60。", "例2．计算 13×5。", "【解析】", "1. 先算 10×5。", "2. 再算 3×5。", "例3．计算 14×5。"]))
+      .toEqual([["none", "例1．计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["none", "例2．计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["none", "例3．计算 14×5。"]]);
   });
 });

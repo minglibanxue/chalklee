@@ -1,6 +1,6 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
 import { importQuestionAnchors } from "./questionAnchors";
-import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, type CompiledSplitRules } from "./splitRules";
+import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, type CompiledSplitRules } from "./splitRules";
 import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading } from "./answerSource";
 
 // "【答案】", and per question "【24题答案】", "【1~3 题答案】" (a space may sit between the number and 题). A
@@ -674,14 +674,16 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
   const numbered = printedQuestionNumbers(blocks, scopes);
   // Custom prefixes take precedence over the built-in numeric anchors for the
   // same line: "例1"/"练习1" have no leading digit, so the anchor cannot see them.
+  // A marker keeps its words, as the questions are named: a worked example is
+  // numbered apart, and the practice after it, numbered from 1 again, is not
+  // its solution restating question 1.
   const texts = rules ? blocks.map(wordSourceText) : [];
   const nonQuestion = texts.map(text => isConfiguredNonQuestion(text, rules!));
   const customAnswer = texts.map(text => hasMarkedLine(text, rules!.answerMarkers));
   const customAnalysis = texts.map(text => hasMarkedLine(text, rules!.analysisMarkers));
   texts.forEach((text, index) => {
     if (nonQuestion[index]) { numbered[index] = undefined; return; }
-    const match = matchQuestionPrefix(text, rules!);
-    if (match) numbered[index] = match.number ?? match.label;
+    if (matchQuestionPrefix(text, rules!)) numbered[index] = questionStartAt(text, rules!);
   });
   // A solution shared by several questions may explain each one again:
   // "【答案】6．A　7．D", "【分析】…", "6．A．…", "7．A．…". Such a line belongs
@@ -725,7 +727,8 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     }
     const keyed = solving && !explained.size ? choiceKey(text) : [];
     if (keyed.length) { keyed.forEach(key => asked.add(key)); return; }
-    if (solving) end();
+    // A worked example opens a group of its own: the practice before it is not explained again in its solution.
+    if (solving || !/^\d+$/.test(number)) end();
     asked.add(number);
   });
   const occurrences = new Map<string, number>();
@@ -733,19 +736,22 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
   // "方法归纳：" then "1. … 2. …" inside an answer or analysis lists points of that question, not new questions.
   // The list ends at the next question's number; a reprinted question, with an answer or analysis of its own, is never one.
   const listed = new Set<number>();
-  const listAfter = (index: number, owner: string) => {
+  const listAfter = (index: number, owner: string, from = 1) => {
     const items: number[] = [];
     for (let at = index + 1; at < blocks.length; at++) {
       const line = wordSourceText(blocks[at]);
       if (blocks[at].type === "heading" || answerTitle(blocks[at], line) || importSectionLabel(line)) break;
       if (wordAnswerLabel.test(line) || wordAnalysisLabel.test(line)) return [];
       if (!numbered[at]) { if (!items.length) break; continue; }
-      if (numbered[at] !== String(items.length + 1) || numbered[at] === String(Number(owner) + 1)) break;
+      if (numbered[at] !== String(items.length + from) || numbered[at] === String(Number(owner) + 1)) break;
       items.push(at);
     }
     return items;
   };
   const askedNumbers = new Set<string>();
+  /** The answer or analysis label a line opens with, the teacher's or the built-in one. */
+  const solutionLabel = (text: string) => [...rules?.answerMarkers ?? [], ...rules?.analysisMarkers ?? [], wordAnswerLabel, wordAnalysisLabel]
+    .map(pattern => pattern.exec(text)).find(match => match?.index === 0)?.[0];
   // "证明：" or "解：" opening lines the student completes ("∴∠B=∠C（________）") belongs to the question: a solution
   // has nothing left to fill in. The lines up to the next question, label or heading are looked at for a blank.
   const fillIn = (index: number) => {
@@ -800,6 +806,13 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     if (shared.has(index)) questionNumber = undefined;
     if (scoringSection) { role = "body"; questionNumber = undefined; }
     if (!item && role !== "body" && questionNumber && /[：:]\s*$/.test(text)) for (const at of listAfter(index, questionNumber)) listed.add(at);
+    // A worked example's solution may number its steps from the label's own line ("【解析】1. 先算…") or the line after
+    // a bare label. The example is numbered apart, so nothing else tells those steps from practice numbered from 1.
+    else if (rules && !item && role !== "body" && questionNumber && !/^\d+$/.test(questionNumber)) {
+      const label = solutionLabel(text);
+      const rest = label === undefined ? undefined : text.slice(label.length);
+      if (rest !== undefined && (!rest.trim() || /^\s*1\s*[.．、]/.test(rest))) for (const at of listAfter(index, questionNumber, rest.trim() ? 2 : 1)) listed.add(at);
+    }
     if (numbered[index] && !item) askedNumbers.add(numbered[index]);
     // Converting by rules, a solution ends at a question whose number the rules did not read, so that question and
     // its options are not taken for the answer above.
