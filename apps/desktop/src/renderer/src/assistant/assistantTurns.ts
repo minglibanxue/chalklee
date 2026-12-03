@@ -1,4 +1,5 @@
 import type { AssistantApproval, AssistantChatMessage, AssistantToolDetails } from "../../../shared/agent/assistant";
+import { CHALKLEE_DIFFICULTY_LABELS, isChalkLeeDifficulty } from "@chalklee/format";
 import { isSkillsFolder, skillAt } from "../../../shared/skills";
 
 export type AssistantStepStatus = "running" | "waiting" | "done" | "error" | "stopped";
@@ -92,7 +93,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
       const filters = [
         args.year && `${args.year} 年`,
         args.grade && `${args.grade} 年级`,
-        args.difficulty && ({ easy: "容易", medium: "中等", hard: "较难" } as Record<string, string>)[args.difficulty],
+        isChalkLeeDifficulty(args.difficulty) && CHALKLEE_DIFFICULTY_LABELS[args.difficulty],
         solution,
         args.untagged && "未打标签",
         args.tag && `#${args.tag}`

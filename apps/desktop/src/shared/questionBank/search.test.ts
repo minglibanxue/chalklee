@@ -453,7 +453,7 @@ describe("question bank search", () => {
     const all = search(questions, { query: "" });
     expect(all.total).toBe(4);
     expect(all.facets.types).toEqual([{ value: "choice", count: 4 }]);
-    expect(all.facets.difficulties).toEqual([{ value: "easy", count: 1 }, { value: "medium", count: 0 }, { value: "hard", count: 0 }]);
+    expect(all.facets.difficulties).toEqual([{ value: "easy", count: 1 }, { value: "fairly-easy", count: 0 }, { value: "medium", count: 0 }, { value: "hard", count: 0 }, { value: "very-hard", count: 0 }]);
     expect(all.facets.tags).toEqual([{ value: "反比例函数", count: 1 }]);
     expect(search(questions, { query: "", difficulty: "easy" }).items.map(item => item.questionId)).toEqual(["a2"]);
     expect(search(questions, { query: "", type: "blank" }).facets.types).toEqual([{ value: "choice", count: 4 }, { value: "blank", count: 0 }]);
@@ -761,7 +761,8 @@ describe("solution completeness and AI review filter", () => {
     ]);
     const newPaper = documentWith([
       choice("n1", [text("新卷第一题")], ["1"], { difficulty: "medium", tags: ["2026"] }),
-      choice("n2", [text("新卷未定难度题")], ["1"])
+      choice("n2", [text("新卷未定难度题")], ["1"]),
+      choice("n3", [text("新卷压轴题")], ["1"], { difficulty: "very-hard", tags: ["2026"] })
     ]);
     const questions = [...index(oldPaper, "A旧卷.chalklee"), ...index(newPaper, "B新卷.chalklee")];
     assignDuplicateGroups(questions);
@@ -769,10 +770,10 @@ describe("solution completeness and AI review filter", () => {
     const run = (sort: "recent" | "year-desc" | "difficulty-asc" | "difficulty-desc" | "document") =>
       searchQuestionBank(questions, { query: "", sort }, { root: "/w", revision: 1, status, documentModifiedAt: filePath => modifiedAt[filePath] ?? 0 }).items.map(item => item.questionId);
 
-    expect(run("recent")).toEqual(["n1", "n2", "o1", "o2"]);
-    expect(run("year-desc")).toEqual(["n1", "o1", "o2", "n2"]);
-    expect(run("difficulty-asc")).toEqual(["o2", "n1", "o1", "n2"]);
-    expect(run("difficulty-desc")).toEqual(["o1", "n1", "o2", "n2"]);
-    expect(run("document")).toEqual(["o1", "o2", "n1", "n2"]);
+    expect(run("recent")).toEqual(["n1", "n2", "n3", "o1", "o2"]);
+    expect(run("year-desc")).toEqual(["n1", "n3", "o1", "o2", "n2"]);
+    expect(run("difficulty-asc")).toEqual(["o2", "n1", "o1", "n3", "n2"]);
+    expect(run("difficulty-desc")).toEqual(["n3", "o1", "n1", "o2", "n2"]);
+    expect(run("document")).toEqual(["o1", "o2", "n1", "n2", "n3"]);
   });
 });

@@ -14,7 +14,7 @@ import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame } from "@chalklee/format";
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
@@ -520,7 +520,7 @@ function QuestionSettings({
           <div className="chalklee-property-row">
             <span>难度</span>
             <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}
-            options={[{ value: "", label: "未设置" }, { value: "easy", label: "简单" }, { value: "medium", label: "中等" }, { value: "hard", label: "困难" }]} />
+            options={[{ value: "", label: "未设置" }, ...CHALKLEE_DIFFICULTIES.map(value => ({ value, label: CHALKLEE_DIFFICULTY_LABELS[value] }))]} />
           </div>
           <div className="chalklee-property-row">
             <span>分值</span>

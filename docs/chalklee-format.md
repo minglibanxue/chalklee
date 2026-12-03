@@ -70,6 +70,8 @@ questionGroup                   题组
 
 每个可选区域至多出现一次，语义校验检查它们的顺序。
 
+题目和题组可以带 `attrs.difficulty`，由易到难为 `easy`（易）、`fairly-easy`（较易）、`medium`（中档）、`hard`（较难）、`very-hard`（难），省略表示未设置难度。
+
 答案和解析可以带 `attrs.origin: "ai"`，表示这段内容由 ChalkLee AI 或外部 AI 应用写的，老师还没有核对；界面、打印和导出的标签写作“答案（AI）”“解析（AI）”。老师核对后去掉这个属性。
 
 ## 图片

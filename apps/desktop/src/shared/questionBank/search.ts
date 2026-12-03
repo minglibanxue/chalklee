@@ -1,6 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
-import { canonicalChalkLeeKind, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, canonicalChalkLeeKind, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
@@ -33,8 +33,10 @@ export const QUESTION_BANK_TYPES: ReadonlyArray<{ value: QuestionBankType; label
 
 export const QUESTION_BANK_TYPE_LABELS = Object.fromEntries(QUESTION_BANK_TYPES.map(type => [type.value, type.label])) as Record<QuestionBankType, string>;
 
-export type QuestionDifficulty = "easy" | "medium" | "hard";
-export const QUESTION_DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = { easy: "容易", medium: "中等", hard: "较难" };
+export type QuestionDifficulty = ChalkLeeDifficulty;
+export const QUESTION_DIFFICULTY_LABELS = CHALKLEE_DIFFICULTY_LABELS;
+/** How ChalkLee AI places a question on the five levels, so that it and teachers judge alike. */
+export const QUESTION_DIFFICULTY_GUIDE = "难度按全班大约多少人能做对来定：easy=易（几乎人人能做对，直接用一个概念或公式，得分率约 0.8 以上）、fairly-easy=较易（多数学生能做对，一两步就能完成，约 0.6–0.8）、medium=中档（一半左右能做对，要几步推理或一次转化，约 0.4–0.6）、hard=较难（少数能做对，要综合几个知识点或用到方法技巧，约 0.2–0.4）、very-hard=难（极少数能做对，全卷最难的那类，约 0.2 以下）";
 
 export type QuestionSolutionFilter = "complete" | "missing-answer" | "missing-analysis" | "ai";
 export const QUESTION_SOLUTION_FILTERS: ReadonlyArray<{ value: QuestionSolutionFilter; label: string }> = [
@@ -190,7 +192,7 @@ export interface QuestionBankFacets {
   years: QuestionBankCount<number>[];
   grades: QuestionBankCount<number>[];
   types: QuestionBankCount<QuestionBankType>[];
-  /** Always all three levels, so the dimension stays visible before any question is rated. */
+  /** Always every level, so the dimension stays visible before any question is rated. */
   difficulties: QuestionBankCount<QuestionDifficulty>[];
   /** Whether any question in the workspace has a difficulty yet. */
   rated: boolean;
@@ -336,7 +338,7 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
     patch.tags = tags.length ? tags : null;
   }
   if ("difficulty" in value) {
-    if (value.difficulty !== null && value.difficulty !== "easy" && value.difficulty !== "medium" && value.difficulty !== "hard") throw new Error("难度无效。");
+    if (value.difficulty !== null && !isChalkLeeDifficulty(value.difficulty)) throw new Error("难度无效。");
     patch.difficulty = value.difficulty;
   }
   if ("score" in value) {
@@ -359,7 +361,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     year: Number.isInteger(value.year) && (value.year as number) >= 1990 && (value.year as number) <= 2100 ? value.year as number : null,
     grade: Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? value.grade as number : null,
     type: QUESTION_BANK_TYPES.some(type => type.value === value.type) ? value.type as QuestionBankType : null,
-    difficulty: value.difficulty === "easy" || value.difficulty === "medium" || value.difficulty === "hard" ? value.difficulty : null,
+    difficulty: isChalkLeeDifficulty(value.difficulty) ? value.difficulty : null,
     solution: QUESTION_SOLUTION_FILTERS.some(item => item.value === value.solution) ? value.solution as QuestionSolutionFilter : null,
     tags: tags.length ? tags : null,
     tagUnits: tagUnits.length ? tagUnits : null,
@@ -733,7 +735,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         return text ? `${/^[(（].*[)）]$/.test(number) ? number : `${number})`} ${text}` : "";
       })].filter(Boolean).join("\n"));
       const attrs = node.attrs ?? {};
-      const difficulty = ["easy", "medium", "hard"].includes(attrs.difficulty) ? attrs.difficulty as QuestionDifficulty : null;
+      const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
       const tags: string[] = Array.isArray(attrs.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
       const tagged = tags.map(questionTagContext);
       const taggedYears = [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left);
@@ -1238,7 +1240,7 @@ export function questionAttributeValues(attrs: Record<string, unknown> | undefin
   const difficulty = attrs?.difficulty;
   return {
     tags: tags.length ? tags : null,
-    difficulty: difficulty === "easy" || difficulty === "medium" || difficulty === "hard" ? difficulty : null,
+    difficulty: isChalkLeeDifficulty(difficulty) ? difficulty : null,
     score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null
   };
 }
@@ -1353,6 +1355,9 @@ function bestQuestionMatches<T>(matches: T[], limit: number, compare: (left: T, 
   return heap.sort(compare);
 }
 
+/** Place of a difficulty when sorting easiest first (`direction` 1) or hardest first (-1); questions without one come last. */
+const difficultyRank = (difficulty: QuestionDifficulty | null, direction: 1 | -1) => difficulty ? CHALKLEE_DIFFICULTIES.indexOf(difficulty) * direction : Infinity;
+
 export function searchQuestionBank(
   questions: readonly IndexedQuestion[],
   request: QuestionBankSearchRequest,
@@ -1366,9 +1371,6 @@ export interface PreparedQuestionBankSearch {
   total: number;
   page(limit?: number): Pick<QuestionBankSearchResponse, "tokens" | "total" | "items" | "facets">;
 }
-
-const DIFFICULTY_ASC_RANK: Record<QuestionDifficulty, number> = { easy: 1, medium: 2, hard: 3 };
-const DIFFICULTY_DESC_RANK: Record<QuestionDifficulty, number> = { hard: 1, medium: 2, easy: 3 };
 
 export function prepareQuestionBankSearch(
   questions: readonly IndexedQuestion[],
@@ -1455,7 +1457,7 @@ export function prepareQuestionBankSearch(
     .map(grade => ({ value: grade.value, count: gradeCounts.get(grade.value) ?? 0 }));
   const types = QUESTION_BANK_TYPES.filter(type => universe.types.has(type.value) || type.value === request.type)
     .map(type => ({ value: type.value, count: typeCounts.get(type.value) ?? 0 }));
-  const difficulties = (Object.keys(QUESTION_DIFFICULTY_LABELS) as QuestionDifficulty[]).map(value => ({ value, count: difficultyCounts.get(value) ?? 0 }));
+  const difficulties = CHALKLEE_DIFFICULTIES.map(value => ({ value, count: difficultyCounts.get(value) ?? 0 }));
   const solutions = QUESTION_SOLUTION_FILTERS.map(({ value }) => ({ value, count: solutionCounts.get(value) ?? 0 }));
   const tags = [...new Set([...universe.tags, ...(request.tags ?? [])])]
     .map(value => ({ value, count: tagCounts.get(value) ?? 0 }));
@@ -1482,9 +1484,9 @@ export function prepareQuestionBankSearch(
     : sort === "year-desc"
       ? (left: Match, right: Match) => right.newestYear - left.newestYear || compareDefault(left, right)
       : sort === "difficulty-asc"
-        ? (left: Match, right: Match) => (left.difficulty ? DIFFICULTY_ASC_RANK[left.difficulty] : 99) - (right.difficulty ? DIFFICULTY_ASC_RANK[right.difficulty] : 99) || compareDefault(left, right)
+        ? (left: Match, right: Match) => difficultyRank(left.difficulty, 1) - difficultyRank(right.difficulty, 1) || compareDefault(left, right)
         : sort === "difficulty-desc"
-          ? (left: Match, right: Match) => (left.difficulty ? DIFFICULTY_DESC_RANK[left.difficulty] : 99) - (right.difficulty ? DIFFICULTY_DESC_RANK[right.difficulty] : 99) || compareDefault(left, right)
+          ? (left: Match, right: Match) => difficultyRank(left.difficulty, -1) - difficultyRank(right.difficulty, -1) || compareDefault(left, right)
           : sort === "document"
             ? compareDocument
             : compareDefault;

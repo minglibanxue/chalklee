@@ -7,7 +7,8 @@ import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/cont
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import { AGENT_DESIGN_GUIDE, agentDesignInternalSelectors, type AgentDesignPatch } from "../../../shared/agent/design";
 import { AGENT_OPTION_LAYOUTS } from "../../../shared/agent/editing";
-import { AGENT_CONTENT_FORMAT } from "../content";
+import { AGENT_CONTENT_FORMAT, AGENT_DIFFICULTY } from "../content";
+import { QUESTION_DIFFICULTY_GUIDE } from "../../../shared/questionBank/search";
 import { HTML_PAGE_MAX_CHARS, HTML_PAGE_MAX_STEPS } from "../../workspace/htmlPages";
 import { isWorkspaceSkill } from "../../workspace/skills";
 import {
@@ -225,7 +226,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_update", label: "修改题目", surfaces: BOTH, kind: "destructive",
-    description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 kind、score、difficulty（easy/medium/hard）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
+    description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 kind、score、difficulty（easy/fairly-easy/medium/hard/very-hard）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       edits: Type.Array(Type.Object({ questionId: Type.String({ minLength: 1 }), patch: Type.Object({
@@ -235,7 +236,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         given: Type.Optional(Type.Boolean({ description: "answer、analysis 是老师给出、原稿印的或原样搬来的，不是你写的；省略时标为“答案（AI）”" })),
         attrs: Type.Optional(Type.Object({
           kind: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })), score: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
-          difficulty: Type.Optional(Type.Union([Type.Literal("easy"), Type.Literal("medium"), Type.Literal("hard"), Type.Null()])),
+          difficulty: Type.Optional(Type.Union([AGENT_DIFFICULTY, Type.Null()], { description: QUESTION_DIFFICULTY_GUIDE })),
           tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 100 })),
           number: Type.Optional(Type.Union([
             Type.Object({ mode: Type.Literal("auto") }, strict), Type.Object({ mode: Type.Literal("none") }, strict),

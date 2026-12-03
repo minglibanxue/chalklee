@@ -50,3 +50,12 @@ export function canonicalChalkLeeKind(kind: unknown, group: boolean, structure: 
 
 export const chalkLeeKindLabel = (kind: unknown, group: boolean) => CHALKLEE_KIND_LABELS[canonicalChalkLeeKind(kind, group)];
 export const chalkLeeKindAllowsMultipleAnswers = (kind: unknown) => ["choice", "multiple-choice"].includes(canonicalChalkLeeKind(kind, false));
+
+/**
+ * A question's difficulty, easiest first. The values keep what older documents meant by
+ * `easy`, `medium` and `hard`; `fairly-easy` and `very-hard` came later.
+ */
+export const CHALKLEE_DIFFICULTIES = ["easy", "fairly-easy", "medium", "hard", "very-hard"] as const;
+export type ChalkLeeDifficulty = typeof CHALKLEE_DIFFICULTIES[number];
+export const CHALKLEE_DIFFICULTY_LABELS: Record<ChalkLeeDifficulty, string> = { "easy": "易", "fairly-easy": "较易", "medium": "中档", "hard": "较难", "very-hard": "难" };
+export const isChalkLeeDifficulty = (value: unknown): value is ChalkLeeDifficulty => (CHALKLEE_DIFFICULTIES as readonly unknown[]).includes(value);

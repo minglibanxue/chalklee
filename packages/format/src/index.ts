@@ -2,7 +2,7 @@ export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchi
 export { validateChalkLeeSemantics, type ChalkLeeValidationIssue } from "./validate";
 export { pruneChalkLeeProvenance } from "./provenance";
 export { canonicalChalkLeeKinds, chalkLeeAnswerLineRows, mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
-export { CHALKLEE_GROUP_KINDS, CHALKLEE_KIND_LABELS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, chalkLeeKindAllowsMultipleAnswers, chalkLeeKindLabel, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
+export { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_GROUP_KINDS, CHALKLEE_KIND_LABELS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, chalkLeeKindAllowsMultipleAnswers, chalkLeeKindLabel, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
 export * from "./types";
 export { compileChalkLeeDesign, compileChalkLeeDesignStyles, validateChalkLeeDesign, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, CHALKLEE_DESIGN_MAX_LENGTH, compileChalkLeeBoxStyleCss, validateChalkLeeBoxStyleCss, CHALKLEE_BOX_STYLE_CSS_MAX_LENGTH, CHALKLEE_BOX_STYLE_NAME } from "./design";
 export { chalkLeeSchemaErrors } from "./schema";

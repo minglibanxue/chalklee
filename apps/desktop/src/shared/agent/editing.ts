@@ -1,4 +1,4 @@
-import { chalkLeeGraphicIssues, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
+import { chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -22,7 +22,7 @@ export interface AgentQuestionPatch {
   attrs?: {
     kind?: string;
     score?: number | null;
-    difficulty?: "easy" | "medium" | "hard" | null;
+    difficulty?: ChalkLeeDifficulty | null;
     /** null or an empty list clears them. */
     tags?: string[] | null;
     number?: { mode: "auto" | "none" } | { mode: "fixed"; label: string };

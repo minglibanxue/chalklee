@@ -7,8 +7,10 @@ import {
   questionPaperName,
   type QuestionBankSearchRequest,
   type QuestionBankType,
+  type QuestionDifficulty,
   type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
+import { AGENT_DIFFICULTY } from "../content";
 import { fillAnswers, unansweredQuestions, type AnswerFillMode } from "../../conversion/answerFilling";
 import type { ImportCredentials } from "../../conversion/model";
 import { ASSISTANT, PathParam, defineTool, documentRef, displayName, output, relative, requireApp, strict, type ChalkLeeTool, type ToolConfirmation, type ToolHost } from "./toolKit";
@@ -51,7 +53,7 @@ const FillAnswersParams = Type.Object({
   year: Type.Optional(Type.Integer()),
   grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
   type: Type.Optional(Type.String()),
-  difficulty: Type.Optional(Type.Union([Type.Literal("easy"), Type.Literal("medium"), Type.Literal("hard")])),
+  difficulty: Type.Optional(AGENT_DIFFICULTY),
   solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
   untagged: Type.Optional(Type.Boolean()),
   tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })),
@@ -68,7 +70,7 @@ type FillAnswersArgs = {
   year?: number;
   grade?: number;
   type?: string;
-  difficulty?: "easy" | "medium" | "hard";
+  difficulty?: QuestionDifficulty;
   solution?: QuestionSolutionFilter;
   untagged?: boolean;
   tags?: string[];

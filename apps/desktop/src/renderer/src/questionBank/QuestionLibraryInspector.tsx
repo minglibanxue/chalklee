@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
 import { QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
 import { normalizeChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
@@ -168,7 +169,7 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
               setDifficulty(value);
               void save({ difficulty: (value || null) as QuestionAttributePatch["difficulty"] }, () => setDifficulty(previous));
             }}
-            options={[{ value: "", label: "未设置" }, ...(Object.entries(QUESTION_DIFFICULTY_LABELS) as Array<[string, string]>).map(([value, label]) => ({ value, label }))]} /></label>
+            options={[{ value: "", label: "未设置" }, ...CHALKLEE_DIFFICULTIES.map(value => ({ value, label: QUESTION_DIFFICULTY_LABELS[value] }))]} /></label>
           <label><span>分值</span><span className="chalklee-score-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={score} placeholder="—" disabled={saving}
             onChange={event => setScore(event.target.value)} onBlur={commitScore}
             onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /><span>分</span></span></label>

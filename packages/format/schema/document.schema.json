@@ -530,7 +530,7 @@
         "number": { "$ref": "#/$defs/questionNumber" },
         "sourceBlankId": { "$ref": "#/$defs/id" },
         "score": { "$ref": "#/$defs/nonNegative" },
-        "difficulty": { "enum": ["easy", "medium", "hard"] },
+        "difficulty": { "enum": ["easy", "fairly-easy", "medium", "hard", "very-hard"] },
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "styleRef": { "$ref": "#/$defs/id" },
         "frameLabel": { "type": "string", "maxLength": 120 }

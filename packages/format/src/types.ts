@@ -1,3 +1,4 @@
+import type { ChalkLeeDifficulty } from "./kinds";
 /** `chalklee/0.3` files store only the appearance items a document changed; `chalklee/0.2` files, still read, stored all. */
 export const CHALKLEE_SCHEMA_VERSION = "chalklee/0.3" as const;
 export const CHALKLEE_FORMAT_VERSION = "0.1" as const;
@@ -324,7 +325,7 @@ export type ChalkLeeQuestionAttrs = {
   number: ChalkLeeQuestionNumber;
   sourceBlankId?: ChalkLeeId;
   score?: number;
-  difficulty?: "easy" | "medium" | "hard";
+  difficulty?: ChalkLeeDifficulty;
   tags?: string[];
   styleRef?: string;
   /** Per-question frame title; omit to inherit the style label, use "" to hide it. */

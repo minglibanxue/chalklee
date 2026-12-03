@@ -164,14 +164,14 @@ describe("agent document structure editing", () => {
       { type: "heading", level: 2, text: "二、解答题" },
       { type: "question", kind: "choice", stem: ["已知 $f(x)=x^2$，则 $f(2)=$"], options: [{ label: "A", content: ["2"] }, { label: "B", content: ["4"] }], answer: ["B"], analysis: ["代入得 $4$"], score: 5, difficulty: "easy", tags: ["函数"] },
       { type: "question", number: "", stem: ["不编号的题"] },
-      { type: "questionGroup", material: ["材料"], questions: [{ stem: ["小题一"] }, { stem: ["小题二"], difficulty: "hard" }] }
+      { type: "questionGroup", material: ["材料"], questions: [{ stem: ["小题一"] }, { stem: ["小题二"], difficulty: "very-hard" }] }
     ]);
     const question = nodes[1] as ChalkLeeQuestionNode;
     expect(question.attrs).toMatchObject({ kind: "choice", number: { mode: "auto" }, score: 5, difficulty: "easy", tags: ["函数"] });
     expect(JSON.stringify(question)).toContain('"type":"mathInline"');
     expect((nodes[2] as ChalkLeeQuestionNode).attrs.number).toEqual({ mode: "none" });
     const group = nodes[3] as any;
-    expect(group.content.find((region: any) => region.type === "subQuestionList").content[1].attrs.difficulty).toBe("hard");
+    expect(group.content.find((region: any) => region.type === "subQuestionList").content[1].attrs.difficulty).toBe("very-hard");
     const document = insertAgentBlocks(sample(), nodes, { at: "end" });
     expect(() => assertImportDocument(document)).not.toThrow();
     expect(new Set(JSON.stringify(document).match(/node_[\w-]+/g)).size).toBeGreaterThan(10);
