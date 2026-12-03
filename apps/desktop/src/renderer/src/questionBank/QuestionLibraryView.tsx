@@ -22,6 +22,7 @@ import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNF
 import { questionBankHighlight, questionLocationOf, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
+import { LibraryFilterRow } from "./LibraryFilterRow";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, type QuestionSnapshotLoader } from "./questionSnapshotCache";
@@ -280,22 +281,16 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     if (facets && key === "solution" && !facets.showSolutions) return null;
     const chosen = filters[key];
     return (
-      <div key={key} className="question-library-filter" role="group" aria-label={label}>
-        <span className="question-library-filter-name">{label}</span>
-        <div className="question-library-filter-options">
-          <button type="button" className="question-library-option is-all" aria-pressed={chosen == null} onClick={() => setFilter(key, null)}>全部</button>
-          {(entries ?? []).map(entry => {
-            const on = chosen === entry.value;
-            return (
-              <button key={String(entry.value)} type="button" className="question-library-option" aria-pressed={on} disabled={!on && entry.count === 0}
-                onClick={() => setFilter(key, (on ? null : entry.value) as QuestionLibraryFilters[typeof key])}>
-                {filterLabel(key, entry.value)}<em>{entry.count}</em>
-              </button>
-            );
-          })}
-          {key === "difficulty" && facets && !facets.rated ? <span className="question-library-filter-hint">在右侧题目属性中设置难度后，即可按难度筛选</span> : null}
-        </div>
-      </div>
+      <LibraryFilterRow
+        key={key}
+        id={key}
+        name={label}
+        options={(entries ?? []).map(entry => ({
+          key: String(entry.value), label: filterLabel(key, entry.value), count: entry.count, on: chosen === entry.value, disabled: entry.count === 0
+        }))}
+        onPick={picked => setFilter(key, (picked == null ? null : entries?.find(entry => String(entry.value) === picked)?.value ?? null) as QuestionLibraryFilters[typeof key])}
+        hint={key === "difficulty" && facets && !facets.rated ? <span className="question-library-filter-hint">在右侧题目属性中设置难度后，即可按难度筛选</span> : null}
+      />
     );
   };
 

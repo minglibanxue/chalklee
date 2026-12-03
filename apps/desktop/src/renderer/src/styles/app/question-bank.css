@@ -265,10 +265,20 @@
 .question-library-filter-toggle:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 2px; }
 .question-library-count { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .question-library-conditions > .question-library-count { margin-left: auto; padding-left: 6px; }
-.question-library-filters { display: grid; gap: 2px; }
+.question-library-filters { display: grid; gap: 2px; max-width: 1120px; }
 .question-library-filter { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; }
 .question-library-filter-name { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 26px; }
-.question-library-filter-options { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; min-width: 0; }
+.question-library-filter-options { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; min-width: 0; }
+.question-library-filter-options > * { flex: none; }
+/* A long row keeps one line: values past it step out of the flow unseen, a chosen one takes the line's last place, 更多 ends the line. */
+.question-library-filter-options.is-folded { flex-wrap: nowrap; }
+.question-library-option.is-hidden { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+.question-library-option.is-pinned { order: 1; }
+.question-library-filter-more {
+  order: 2; height: 26px; display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding: 0 6px 0 8px; box-sizing: border-box;
+  border: 0; border-radius: 7px; color: var(--cm-ui-subtle); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
+}
+.question-library-filter-more:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 .question-library-option {
   height: 26px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; box-sizing: border-box;
   border: 1px solid transparent; border-radius: 7px; color: var(--cm-ui-text); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
