@@ -370,10 +370,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const activeTab = tabs.find((tab) => tab.file.fileId === activeTabId) ?? null;
   /** Open Markdown notes by whether they read like a paper for students (MarkdownEditor). */
   const [paperNotes, setPaperNotes] = useState<Record<string, boolean>>({});
+  // How a note read when it was opened: one that turns into a paper as the teacher types is not interrupted to offer converting.
+  const [paperOnOpen, setPaperOnOpen] = useState<Record<string, boolean>>({});
   const handleMarkdownPaper = useCallback((filePath: string, paper: boolean) => {
     setPaperNotes(current => current[filePath] === paper ? current : { ...current, [filePath]: paper });
+    setPaperOnOpen(current => filePath in current ? current : { ...current, [filePath]: paper });
   }, []);
-  /** The original whose markers the teacher is checking before converting by rules. */
+  /** The original or note whose markers the teacher is checking before converting by rules. */
   const [ruleDialogFor, setRuleDialogFor] = useState<string>();
   const importHistory = useImportHistory(activeTab?.file ?? null, fileMutationBusy);
   const sourceConversion = activeTab ? conversionForFile(conversionTasks, activeTab.file.path) : undefined;
@@ -1225,6 +1228,27 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const moved = item.file.path !== file.path;
     return { ...request, sourcePath: item.file.path, joined: [item.joined.path], ...(moved ? { expectedModifiedAt: item.file.modifiedAt } : {}),
       ...(item.into && !request.into ? { into: item.into } : {}), ...(moved && item.into ? { fromJoined: true } : {}) };
+  }
+
+  /** A note converts what is on disk, so its edits are saved first; any time it was saved at is the one converted. */
+  async function startBannerConversion(request: StartConversionRequest) {
+    if (!isMarkdownKind(request.sourcePath.split(".").pop()?.toLowerCase() ?? "")) return startConversion(request);
+    const release = await prepareWorkspaceEditors(request.sourcePath, true);
+    release();
+    await startConversion({ ...request, expectedModifiedAt: undefined });
+  }
+
+  /**
+   * A note that read like a paper when opened, never converted nor kept as a note, opens with the offer to convert in
+   * place of its toolbar, as an original does; "不需要转换" brings the toolbar.
+   */
+  function markdownOffersConversion(tab: OpenTab): boolean {
+    if (!workspace || documentOnly || !isMarkdownKind(tab.file.extension) || tab.file.skill || paperOnOpen[tab.file.path] !== true) return false;
+    const file = workspaceIndex.byPath.get(tab.file.path);
+    if (!file || file.noConversion || file.markdownConversions?.length) return false;
+    // Converted just now, before the scan names the result.
+    const task = conversionForFile(conversionTasks, tab.file.path);
+    return !(task?.result && (task.status === "completed" || task.status === "drafted"));
   }
 
   /** The original's own tab, which its finished ChalkLee takes over; one with unsaved edits keeps its place. */
@@ -2335,6 +2359,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // A skill often carries sample questions; it is a way of working, not a paper to convert.
   const activeMarkdownConversion = activeTab && isMarkdownKind(activeTab.file.extension) ? markdownConversionOf(activeTab) : undefined;
   const paperNote = !!activeTab && !activeTab.file.skill && paperNotes[activeTab.file.path] === true && activeMarkdownConversion?.state === "idle";
+  const activeMarkdownOffer = !!activeTab && markdownOffersConversion(activeTab);
   const assistantSuggestionHints = useMemo(() => ({
     convertible: workspaceConvertible,
     paperNote,
@@ -2898,7 +2923,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {ruleDialogFor ? <RuleConversionDialog key={ruleDialogFor} sourcePath={ruleDialogFor} onClose={() => setRuleDialogFor(undefined)} onConvert={async () => {
           const tab = tabs.find(item => item.file.path === ruleDialogFor);
-          await startConversion({ sourcePath: ruleDialogFor, expectedModifiedAt: tab?.loadedModifiedAt ?? tab?.file.modifiedAt, priority: true, method: "rules" });
+          await startBannerConversion({ sourcePath: ruleDialogFor, expectedModifiedAt: tab?.loadedModifiedAt ?? tab?.file.modifiedAt, priority: true, method: "rules" });
           setRuleDialogFor(undefined);
         }} /> : null}
         {pluginCenter.review ? <PluginReviewDialog review={pluginCenter.review.review} onConfirm={() => pluginCenter.answerReview(true)} onCancel={() => pluginCenter.answerReview(false)} /> : null}
@@ -2908,7 +2933,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             {activeTab || tabs.length ? (
               <section className="document-workspace-shell unified-source-workspace">
                 {!activeTab ? startPage : null}
-                {activeTab && !documentOnly && isOriginalKind(activeTab.file.extension) ? <SourceConversionBanner key={`${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
+                {/* A note saves as the teacher types, which is no reason to start the banner over. */}
+                {activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
                   noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
                   pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
                   scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp}
@@ -2919,7 +2945,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startConversion} onConvertByRules={() => setRuleDialogFor(activeTab.file.path)}
+                  onStart={startBannerConversion} onConvertByRules={() => setRuleDialogFor(activeTab.file.path)}
                   onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
@@ -2937,7 +2963,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         key={`${tab.viewId}:${tab.loadRevision}`}
                         tab={tab}
                         active={tab.file.fileId === activeTabId}
-                        showToolbar={!documentOnly}
+                        showToolbar={!documentOnly && !(tab === activeTab ? activeMarkdownOffer : markdownOffersConversion(tab))}
                         sourceCompare={tab === activeTab ? activeSourceCompare : undefined}
                         markdownConversion={tab === activeTab ? activeMarkdownConversion : undefined}
                         onMarkdownPaper={handleMarkdownPaper}

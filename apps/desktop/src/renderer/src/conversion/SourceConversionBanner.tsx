@@ -1,4 +1,4 @@
-import { canSkipConversion, documentKindLabel } from "../../../shared/document/kinds";
+import { canSkipConversion, documentKindLabel, isMarkdownKind } from "../../../shared/document/kinds";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { AlertCircle, ArrowRight, Check, ChevronDown, Clock3, Copy, LoaderCircle, Unplug } from "lucide-react";
 import type { McpSettingsView } from "../../../shared/settings/app";
@@ -117,7 +117,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const kept = (!task || unavailableResult) && isKeptOriginal(file.path);
   // Kept for reading, such as a textbook: nothing to convert until the teacher says otherwise.
   const notNeeded = !task && !existing && !earlier && !kept && !!file.noConversion;
-  const isPdf = file.extension === "pdf";
+  const isPdf = file.extension === "pdf", note = isMarkdownKind(file.extension);
   // How far converting in parts has got: from its task, or from the document itself once the task is no longer remembered.
   const partly = !existing && file.partConversion && sameWorkspaceDirectory(file.path, file.partConversion.path) ? file.partConversion : undefined;
   const pages = hasResult && task.status === "completed" ? conversionPages(task)
@@ -134,7 +134,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const status = error ? "暂时无法转换"
     : unavailableResult ? existing ? "已转换为 ChalkLee" : "转换结果不可用"
     : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : task.method === "rules" ? "正在按规则转换" : phrase("", agent ? helper : "ChalkLee AI", "正在转换") : conversionStatusText(task)
-    : submitting ? "正在开始转换" : inParts ? `已转换第 ${pageRangesText(pages!.parts)} 页` : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : `${documentKindLabel(file.extension)} 原稿`;
+    : submitting ? "正在开始转换" : inParts ? `已转换第 ${pageRangesText(pages!.parts)} 页` : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : note ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`;
   const pasteTo = resumeAgent ? "粘贴到任意已连接的外部 AI 应用中发送" : `粘贴到 WorkBuddy 等${EXTERNAL}中发送`;
   const description = error || (handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : "，进度会显示在这里"}`
     : active && agent ? [phrase("进度在", helper, "中查看"), conversionIdleText(task, now)].filter(Boolean).join("，")
@@ -152,6 +152,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     : kept ? "原文件已更改或移出工作区，这是转换时保存的副本，仅供对照"
     : notNeeded ? "不需要转换，只用来阅读"
     : partsFirst && pageCount ? `共 ${pageCount} 页，可以先转几页看看效果`
+    : note ? "转换为 ChalkLee 后可排版、打印，这份 Markdown 保留"
     : "转换为 ChalkLee 后可编辑题目、公式和排版，原稿保留"));
   const run = async (action: () => Promise<void>) => {
     if (pending.current) return;
@@ -258,8 +259,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
         : notNeeded ? onSetConversionNeeded ? <button type="button" disabled={disabled} title="重新计入待转换的原稿，之后可以转换"
             onClick={() => mark(true)}>需要转换</button> : null
         : <>
-          {onSetConversionNeeded && (!task || task.method === "rules") && canSkipConversion(file.extension) ? <button type="button" className="is-quiet" disabled={disabled || submitting}
-            title="课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"
+          {onSetConversionNeeded && (!task || task.method === "rules") && (canSkipConversion(file.extension) || note) ? <button type="button" className="is-quiet" disabled={disabled || submitting}
+            title={note ? "只在这里编辑，不转换为 ChalkLee；以后仍可转换" : "课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"}
             onClick={() => mark(false)}>不需要转换</button> : null}
           {/* Nothing converted yet, or the rules could not: any of the three ways may be chosen. */}
           {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split">

@@ -210,6 +210,17 @@ describe("source conversion banner", () => {
     expect(onSetConversionNeeded).toHaveBeenLastCalledWith(true);
   });
 
+  it("offers to convert a note that reads like a paper, or to keep it as a note", async () => {
+    const onSetConversionNeeded = vi.fn(async () => {});
+    const note = { ...file, extension: "md" as const, path: "/w/单元练习.md", name: "单元练习.md" };
+    render(undefined, { ...handlers(), onSetConversionNeeded } as ReturnType<typeof handlers>, note);
+    expect(container.querySelector("strong")!.textContent).toBe("Markdown 文档");
+    expect(detail()).toBe("转换为 ChalkLee 后可排版、打印，这份 Markdown 保留");
+    expect(labels()).toEqual(["不需要转换", "用 ChalkLee AI 转换"]);
+    await press("不需要转换");
+    expect(onSetConversionNeeded).toHaveBeenCalledWith(false);
+  });
+
   it("offers conversion when a readable historical result is in another folder", async () => {
     const result = { file: { ...file, path: "/w/备份/期中卷.chalklee", extension: "chalklee" } } as ConversionTask["result"];
     const callbacks = render(task({ status: "completed", result }), handlers(), file, { resultAvailable: true });
