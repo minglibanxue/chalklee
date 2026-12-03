@@ -866,10 +866,16 @@
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 4pt;
-  align-items: start;
+  /* The label sits on the first line's baseline, so a taller formula line does not leave it standing high. */
+  align-items: baseline;
   padding: 0;
   border: 0;
   border-radius: 0;
+}
+
+/* A picture's baseline is its bottom edge; a picture option keeps its label beside the picture's top. */
+[data-chalklee-option]:has(> .chalklee-option-content > :first-child:is([data-chalklee-image], [data-chalklee-graphic], .react-renderer)) {
+  align-items: start;
 }
 
 [data-chalklee-option]:focus-within {
