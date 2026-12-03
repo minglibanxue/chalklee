@@ -3,6 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
+import { chalkLeeAutomaticImageRows } from "./imageRows";
 
 export type ChalkLeeImageLayout = "auto" | "block" | "inline" | "wrap-left" | "wrap-right";
 export const isChalkLeeImage = (node: PMNode | null | undefined): node is PMNode => Boolean(node && ["image", "imageInline"].includes(node.type.name));
@@ -287,12 +288,27 @@ function embedFigureTransaction(state: EditorState, id: string) {
 /** Arrow keys on the move handle: up and down move a picture line past its neighbour;
  * left and right align it, change the side it wraps on, or step through a picture row.
  * A picture in running text moves one character at a time. */
+/** The automatic row a block picture is shown in, if it shares one with other pictures. */
+export function chalkLeeAutomaticRowOf(doc: PMNode, id: string) {
+  return chalkLeeAutomaticImageRows(doc).find(row => row.images.some(image => image.node.attrs.id === id)) ?? null;
+}
+
 export function chalkLeeNudgeImageTransaction(state: EditorState, id: string, direction: "up" | "down" | "left" | "right") {
   const image = findChalkLeeImage(state.doc, id);
   if (!image || image.node.attrs.imagePairId) return null;
   const role = chalkLeeImageRole(state.doc, image.pos);
   const back = direction === "up" || direction === "left";
   if (role === "text") return chalkLeeMoveImageTransaction(state, id, image.pos + (back ? -1 : 2));
+  // A picture in an automatic row changes places within it, or leaves past the block beside the row.
+  const row = role === "block" ? chalkLeeAutomaticRowOf(state.doc, id) : null;
+  if (row) {
+    if (direction === "left" || direction === "right") {
+      const sibling = row.images[row.images.findIndex(item => item.node.attrs.id === id) + (back ? -1 : 1)];
+      return sibling ? chalkLeeDropImageTransaction(state, id, { kind: "line", pos: back ? sibling.pos : sibling.pos + sibling.node.nodeSize }) : null;
+    }
+    const beside = back ? state.doc.resolve(row.from).nodeBefore : state.doc.resolve(row.to).nodeAfter;
+    return beside ? chalkLeeDropImageTransaction(state, id, { kind: "line", pos: back ? row.from - beside.nodeSize : row.to + beside.nodeSize }) : null;
+  }
   const $pos = state.doc.resolve(image.pos);
   if (direction === "left" || direction === "right") {
     if (role === "row") {

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeAlignImageTransaction, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
+import { chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
@@ -217,6 +217,20 @@ describe("moving picture lines", () => {
     expect(state.doc.child(1).firstChild!.attrs.id).toBe("r1");
     state = apply(state, chalkLeeDropImageTransaction(state, "blk", { kind: "inline", pos: 1 }));
     expect(state.doc.firstChild!.content.content.map(node => [node.type.name, node.attrs.id])).toEqual([["imageInline", "blk"], ["imageInline", "r2"]]);
+  });
+
+  it("moves a picture within its automatic row with left and right, and out of it with up and down", () => {
+    const stem = (state: EditorState) => { const out: string[] = []; state.doc.firstChild!.firstChild!.forEach(node => out.push(node.attrs.id)); return out; };
+    let state = stateFor(schema.nodes.question.create({ id: "q" }, schema.nodes.questionStem.create({ id: "s" }, [text("题干", "t"), img("a"), img("b"), text("后文", "z")])));
+    expect(chalkLeeAutomaticRowOf(state.doc, "a")?.images.map(image => image.node.attrs.id)).toEqual(["a", "b"]);
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "a", "right"));
+    expect(stem(state)).toEqual(["t", "b", "a", "z"]);
+    expect(chalkLeeNudgeImageTransaction(state, "a", "right")).toBeNull();
+    // Its alignment is the row's: left and right never take it out of the row.
+    expect(findChalkLeeImage(state.doc, "a")!.node.attrs.textAlign ?? "center").toBe("center");
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "a", "up"));
+    expect(stem(state)).toEqual(["a", "t", "b", "z"]);
+    expect(chalkLeeAutomaticRowOf(state.doc, "a")).toBeNull();
   });
 
   it("keeps a paragraph in a stem that loses its only figure", () => {

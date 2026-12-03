@@ -26,15 +26,20 @@ const alignTitles = { left: "图片左对齐", center: "图片居中", right: "�
 const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
 
 /** A move redraws the picture, so the move handle is focused again once it is back. */
-function focusMoveHandle(editor: NodeViewProps["editor"], id: string, frames = 6) {
+/** A moved picture can mount twice, in its place and then in a row of pictures: keep the handle focused
+ * through both, unless focus has gone somewhere other than the paper. */
+function focusMoveHandle(editor: NodeViewProps["editor"], id: string, frames = 8) {
   requestAnimationFrame(() => {
     if (editor.isDestroyed) return;
-    const handle = editor.view.dom.ownerDocument.querySelector<HTMLButtonElement>(`[data-chalklee-image][data-node-id="${CSS.escape(id)}"] .chalklee-image-tools button[aria-label="拖动图片"]`);
-    if (!handle) { if (frames > 1) focusMoveHandle(editor, id, frames - 1); return; }
-    if (handle.ownerDocument.activeElement === handle) return;
-    // The toolbar shows only while the paper has focus.
-    editor.view.focus();
-    handle.focus({ preventScroll: true });
+    const ownerDocument = editor.view.dom.ownerDocument, active = ownerDocument.activeElement;
+    if (active && active !== ownerDocument.body && !editor.view.dom.contains(active)) return;
+    const handle = ownerDocument.querySelector<HTMLButtonElement>(`[data-chalklee-image][data-node-id="${CSS.escape(id)}"] .chalklee-image-tools button[aria-label="拖动图片"]`);
+    if (handle && active !== handle) {
+      // The toolbar shows only while the paper has focus.
+      editor.view.focus();
+      handle.focus({ preventScroll: true });
+    }
+    if (frames > 1) focusMoveHandle(editor, id, frames - 1);
   });
 }
 
@@ -64,14 +69,17 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     }
   }), [editor, node.attrs.id, node.attrs.imagePairId]);
   const editable = selected && editor.isEditable;
-  const candidates = editable ? chalkLeePairCandidates(editor.state.doc) : undefined;
+  // Pairs across questions are not shown in columns, so columns offer none.
+  const columns = Number(editor.view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1;
+  const candidates = editable && columns === 1 ? chalkLeePairCandidates(editor.state.doc) : undefined;
   const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
   const previous = owner && candidates?.find(i => i.index === owner.index - 1);
   const next = owner && candidates?.find(i => i.index === owner.index + 1);
   const position = editable ? getPos() : undefined;
   const placed = typeof position === "number" && editor.state.doc.nodeAt(position)?.attrs.id === node.attrs.id;
   const role = placed ? chalkLeeImageRole(editor.state.doc, position) : inline ? "text" : "block";
-  const placement = placed && !node.attrs.imagePairId ? chalkLeeImageAlignment(editor.state.doc, position) : null;
+  // A picture in a row of pictures has no alignment of its own.
+  const placement = placed && !node.attrs.imagePairId && !slot ? chalkLeeImageAlignment(editor.state.doc, position) : null;
   const applyLayout = (value: ChalkLeeImageLayout | "wrap") => {
     // Wrapped pictures usually sit on the right; one the teacher aligned left stays on the left.
     const chosen = value === "wrap" ? role === "block" && node.attrs.textAlign === "left" ? "wrap-left" : "wrap-right" : value;

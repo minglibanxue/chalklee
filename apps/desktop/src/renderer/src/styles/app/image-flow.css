@@ -2,9 +2,8 @@
 [data-chalklee-image][data-image-layout="inline"] { display: inline-block; vertical-align: middle; margin: 0 2pt !important; line-height: normal; }
 [data-chalklee-image][data-image-layout="wrap-left"] { float: left; margin: 0 12pt 6pt 0 !important; clear: both; }
 [data-chalklee-image][data-image-layout="wrap-right"] { float: right; margin: 0 0 6pt 12pt !important; clear: both; }
-/* In a numbered stem, pictures on the left line up with the stem text and leave the number its column. */
-.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > .node-image > [data-chalklee-image]:is([data-image-layout="block"], [data-image-layout="auto"]) { margin-left: var(--chalklee-number-slot, 18pt); }
-.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > .node-image > [data-chalklee-image][data-image-layout="wrap-left"] { margin-left: var(--chalklee-number-slot, 18pt) !important; }
+/* In a numbered stem, pictures are placed within the stem text, as its paragraphs are, and leave the number its column. */
+.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > :is(.node-image, .chalklee-auto-image-row) { box-sizing: border-box; padding-left: var(--chalklee-number-slot, 18pt); }
 .chalklee-editor-content [data-chalklee-region]:has([data-image-layout^="wrap-"]),
 .chalklee-editor-content [data-chalklee-option]:has([data-image-layout^="wrap-"]) { display: flow-root; }
 .chalklee-editor-content > .node-question,
@@ -22,10 +21,12 @@
 .chalklee-image-pair-slot { min-height: 1px; }
 .chalklee-image-pair-label { margin-top: 5pt; font-size: 9pt; color: inherit; }
 .chalklee-image-pair-row[data-suspended="true"] { display: none; }
-.chalklee-image-drop-hint { position: fixed; z-index: 10000; box-sizing: border-box; pointer-events: none; border-radius: 1px; background: var(--cm-theme-accent-strong); }
-.chalklee-image-drop-hint[data-kind="box"] { display: flex !important; align-items: center; justify-content: center; border: 2px dashed var(--cm-theme-accent); border-radius: 6px; background: var(--cm-theme-selection-surface); color: var(--cm-theme-accent-deep); font-size: var(--cm-font-size-small); }
+/* Drop hints and the carried preview lie over the paper, which stays light in the dark appearance:
+   like the picture's selection outline, they use the accent with transparency and the page's own colour. */
+.chalklee-image-drop-hint { position: fixed; z-index: 10000; box-sizing: border-box; pointer-events: none; border-radius: 1px; background: rgb(var(--cm-theme-accent-rgb)); }
+.chalklee-image-drop-hint[data-kind="box"] { display: flex !important; align-items: center; justify-content: center; border: 2px dashed rgb(var(--cm-theme-accent-rgb) / .75); border-radius: 6px; background: rgb(var(--cm-theme-accent-rgb) / .1); color: rgb(var(--cm-theme-accent-rgb)); font-size: var(--cm-font-size-small); }
 .chalklee-image-drop-hint[style*="display: none"] { display: none !important; }
-.chalklee-image-drag-ghost { position: fixed; z-index: 10001; pointer-events: none; overflow: hidden; border-radius: 3px; opacity: .6; background: var(--cm-ui-surface); box-shadow: 0 6px 18px rgb(var(--cm-theme-shadow-rgb) / .18); }
+.chalklee-image-drag-ghost { position: fixed; z-index: 10001; pointer-events: none; overflow: hidden; border-radius: 3px; opacity: .6; background: var(--chalklee-page-background, var(--cm-ui-surface)); box-shadow: 0 6px 18px rgb(var(--cm-theme-shadow-rgb) / .18); }
 .chalklee-image-drag-ghost img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* While a picture is carried, its controls step aside so every drop place stays visible. */
 .chalklee-image-node.is-drag-source img { opacity: .35; }
