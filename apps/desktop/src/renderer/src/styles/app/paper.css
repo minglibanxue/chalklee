@@ -74,6 +74,8 @@
 .chalklee-editor-content {
   min-height: 100%;
   outline: none;
+  /* A quarter-em between Chinese and Latin letters or digits, as Word does by default: 共 4 页, 用 2B 铅笔. */
+  text-autospace: normal;
   caret-color: var(--cm-theme-accent-strong);
   counter-reset: chalklee-auto-question;
 }
