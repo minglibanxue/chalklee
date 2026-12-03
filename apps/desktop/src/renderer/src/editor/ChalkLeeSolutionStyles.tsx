@@ -6,7 +6,7 @@ import { CHALKLEE_SOLUTION_PRESETS, chalkLeeCurrentSolutionPreset, type ChalkLee
 import { chalkLeeSolutionPresetTransaction } from "./documentLooks";
 
 /**
- * “答案解析样式” in the question properties: the look of every answer and analysis of the document. Pointing at
+ * “答案解析” in the document properties' “样式”: the look of every answer and analysis of the document. Pointing at
  * one shows it on the paper; choosing it is one undoable step.
  */
 export function ChalkLeeSolutionStyles({ editor }: { editor: Editor }) {

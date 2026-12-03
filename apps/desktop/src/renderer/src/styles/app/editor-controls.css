@@ -19,8 +19,6 @@
 #chalklee-print-root .chalklee-print-appendix :is(h2, h3, h4) { break-after: avoid-page; }
 #chalklee-print-root .chalklee-print-solution-entry { display: flow-root; margin-bottom: 12pt; break-inside: auto; }
 #chalklee-print-root .chalklee-print-solution-entry > [data-chalklee-region] { position: relative; }
-.chalklee-question-settings .chalklee-option-layout .app-select { width: 116px; flex: none; }
-.chalklee-option-layout .app-select > .app-select-trigger { height: 30px; }
 .chalklee-image-tools .app-select { width: 112px; flex: none; }
 .chalklee-image-tools .app-select > .app-select-trigger { height: 26px; padding: 0 5px; border: 0; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
 @media print { .app-select-menu { display: none !important; } }

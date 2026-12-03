@@ -14,9 +14,7 @@ import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame, type ChalkLeeQuestionNumbering } from "@chalklee/format";
-import { ChalkLeeQuestionNumberingStyles } from "../ChalkLeeQuestionNumbering";
-import { ChalkLeeSolutionStyles } from "../ChalkLeeSolutionStyles";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame } from "@chalklee/format";
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
@@ -371,14 +369,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumberingPreview, frames }: {
+export function ChalkLeeQuestionProperties({ editor, context, frames }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
-  /** “题框”, before the question numbers. */
+  /** “题框”, last: the frame is this question's own, unlike the looks of the whole document. */
   frames?: React.ReactNode;
-  /** The document's question numbers, chosen at the end of every question's properties. */
-  numbering?: ChalkLeeQuestionNumbering;
-  onNumberingPreview?(numbering: ChalkLeeQuestionNumbering | null): void;
 }) {
   const withQuestion = (action: (position: number, node: ProseMirrorNode) => void) => {
     const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
@@ -407,11 +402,15 @@ export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumbe
     onOptionMove={(index, direction) => withQuestion(position => moveQuestionOption(editor, position, index, direction))}
     onOptionDelete={index => withQuestion(position => deleteQuestionOption(editor, position, index))}
     onReturnToEditor={() => editor.view.focus()}
-    solutionStyles={editor.isEditable ? <ChalkLeeSolutionStyles editor={editor} /> : null}
-    numberingStyles={<>{frames}<ChalkLeeQuestionNumberingStyles editor={editor} numbering={numbering} onPreview={onNumberingPreview ?? (() => undefined)} /></>}
+    frames={frames}
   />;
 }
 
+/**
+ * The question's own settings, in the same titled cards as the document properties: number, difficulty, score and
+ * tags; its options; its answer and analysis; its frame. The looks of every question of the document are in the
+ * document properties' “样式”.
+ */
 function QuestionSettings({
   ownerNodeId,
   framedName,
@@ -426,8 +425,7 @@ function QuestionSettings({
   onOptionMove,
   onOptionDelete,
   onReturnToEditor,
-  numberingStyles,
-  solutionStyles
+  frames
 }: {
   ownerNodeId: string;
   /** For a question its frame numbers, its name (例1): the number row only says so. */
@@ -443,9 +441,7 @@ function QuestionSettings({
   onOptionMove(index: number, direction: -1 | 1): void;
   onOptionDelete(index: number): void;
   onReturnToEditor(): void;
-  numberingStyles?: React.ReactNode;
-  /** The look of every answer and analysis of the document. */
-  solutionStyles?: React.ReactNode;
+  frames?: React.ReactNode;
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
   const number = node.attrs.number && typeof node.attrs.number === "object"
@@ -475,9 +471,21 @@ function QuestionSettings({
     setPendingRegionDelete(null);
     onRegionToggle(region, false);
   };
+  // Present, a part can be removed (asking once when it has content); absent, added.
+  const regionRow = (region: "questionAnswer" | "questionAnalysis", name: string, part: ProseMirrorNode | undefined) => {
+    const confirming = pendingRegionDelete === region;
+    return <div className="chalklee-property-row">
+      <span>{name}</span>
+      <button type="button" className={`chalklee-property-action${part ? " danger" : ""}${confirming ? " confirm" : ""}`}
+        title={part ? `删除${name}` : `添加${name}`}
+        onClick={() => toggleRegion(region, Boolean(part), Boolean(part?.textContent.trim()))}>
+        {part ? <Trash2 size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}{confirming ? "确认删除" : part ? "删除" : "添加"}
+      </button>
+    </div>;
+  };
   return (
     <div
-      className="chalklee-question-settings chalklee-question-settings-panel"
+      className="chalklee-question-settings chalklee-question-settings-panel chalklee-selection-properties"
       data-question-settings-owner={ownerNodeId}
       role="group"
       aria-label={isGroup ? "题组属性" : "题目属性"}
@@ -492,84 +500,79 @@ function QuestionSettings({
         onReturnToEditor();
       }
     }}>
-      <section className="chalklee-property-section chalklee-question-essential" aria-label="常用设置">
-        <div className="chalklee-question-settings-row">
-          {framedName ? <label title="由题框单独编号，可在下面的题框里关闭"><span>题号</span><AppSelect label="题号方式" value="frame" disabled onChange={() => undefined}
-            options={[{ value: "frame", label: `${framedName}（题框编号）` }]} /></label>
-          : <label><span>题号</span><AppSelect label="题号方式" value={number.mode} onChange={value => {
-            const mode = value as "auto" | "fixed" | "none" | "continue";
-            onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
-          }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
-            // A reading passage's questions run on from the paper's numbers.
-            ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} /></label>}
-          {!framedName && number.mode === "fixed" ? <label><span>编号</span><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></label> : null}
-        </div>
-        <div className="chalklee-question-settings-row">
-          <label><span>难度</span><AppSelect label="题目难度" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}
-            options={[{ value: "", label: "未设置" }, { value: "easy", label: "简单" }, { value: "medium", label: "中等" }, { value: "hard", label: "困难" }]} /></label>
-          <label><span>分值</span><span className="chalklee-score-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={node.attrs.score ?? ""} placeholder="—"
-            onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><span>分</span></span></label>
-        </div>
-        <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} />
-      </section>
-      {optionGroup ? <section className="chalklee-inspector-section chalklee-option-layout" aria-label="选项">
-        <header><strong>选项</strong><AppSelect label="选项排列" value={optionGroup.attrs.layout ?? "auto"} onChange={onOptionLayoutChange}
-          options={[{ value: "auto", label: "自动排列" }, { value: "inline", label: "行内排列" }, { value: "one-column", label: "一行一项" }, { value: "two-column", label: "一行两项" }, { value: "four-column", label: "一行四项" }]} /></header>
-        <div className="chalklee-question-option-controls" role="group" aria-label="调整选项">
-          <div className="chalklee-question-option-list">
-            {optionItems.map((option, index) => (
-              <div key={`${option.label}-${index}`} className="chalklee-question-option-row">
-                <strong>{option.label}</strong>
-                <span title={option.preview}>{option.preview || "待填写选项"}</span>
-                <div>
-                  <button type="button" title={`上移选项 ${option.label}`} aria-label={`上移选项 ${option.label}`} disabled={index === 0} onClick={() => onOptionMove(index, -1)}><ArrowUp size={11} /></button>
-                  <button type="button" title={`下移选项 ${option.label}`} aria-label={`下移选项 ${option.label}`} disabled={index === optionItems.length - 1} onClick={() => onOptionMove(index, 1)}><ArrowDown size={11} /></button>
-                  <button type="button" className="danger" title={`删除选项 ${option.label}`} aria-label={`删除选项 ${option.label}`} disabled={optionItems.length <= 2} onClick={() => onOptionDelete(index)}><Trash2 size={11} /></button>
-                </div>
-              </div>
-            ))}
+      <section className="chalklee-property-group" aria-label="常用设置">
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row">
+            <span>题号</span>
+            {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
+              title="由题框单独编号，可在下面的题框里关闭" options={[{ value: "frame", label: `${framedName}（题框编号）` }]} />
+            : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
+              const mode = value as "auto" | "fixed" | "none" | "continue";
+              onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
+            }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
+              // A reading passage's questions run on from the paper's numbers.
+              ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
           </div>
-          <button type="button" className="chalklee-question-option-add" disabled={optionItems.length >= 8} onClick={onOptionAdd}><Plus size={12} />添加选项</button>
+          {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
+            <span>编号</span>
+            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
+          </div> : null}
+          <div className="chalklee-property-row">
+            <span>难度</span>
+            <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}
+            options={[{ value: "", label: "未设置" }, { value: "easy", label: "简单" }, { value: "medium", label: "中等" }, { value: "hard", label: "困难" }]} />
+          </div>
+          <div className="chalklee-property-row">
+            <span>分值</span>
+            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={node.attrs.score ?? ""} placeholder="—"
+              onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
+          </div>
+          <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} />
+        </div>
+      </section>
+      {optionGroup ? <section className="chalklee-property-group" aria-label="选项">
+        <header>选项</header>
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row">
+            <span>排列</span>
+            <AppSelect className="chalklee-property-select" label="选项排列" menuWidth="fit" menuAlign="end" value={optionGroup.attrs.layout ?? "auto"} onChange={onOptionLayoutChange}
+              options={[{ value: "auto", label: "自动排列" }, { value: "inline", label: "行内排列" }, { value: "one-column", label: "一行一项" }, { value: "two-column", label: "一行两项" }, { value: "four-column", label: "一行四项" }]} />
+          </div>
+          {optionItems.map((option, index) => (
+            <div key={`${option.label}-${index}`} className="chalklee-property-row chalklee-option-row" role="group" aria-label={`选项 ${option.label}`}>
+              <strong>{option.label}</strong>
+              <span title={option.preview}>{option.preview || "待填写选项"}</span>
+              <button type="button" title={`上移选项 ${option.label}`} aria-label={`上移选项 ${option.label}`} disabled={index === 0} onClick={() => onOptionMove(index, -1)}><ArrowUp size={12} /></button>
+              <button type="button" title={`下移选项 ${option.label}`} aria-label={`下移选项 ${option.label}`} disabled={index === optionItems.length - 1} onClick={() => onOptionMove(index, 1)}><ArrowDown size={12} /></button>
+              <button type="button" className="danger" title={`删除选项 ${option.label}`} aria-label={`删除选项 ${option.label}`} disabled={optionItems.length <= 2} onClick={() => onOptionDelete(index)}><Trash2 size={12} /></button>
+            </div>
+          ))}
+          <button type="button" className="chalklee-property-row chalklee-property-link chalklee-option-add" disabled={optionItems.length >= 8} onClick={onOptionAdd}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" /><span>添加选项</span>
+          </button>
         </div>
       </section> : null}
 
-      {/* Answers belong to the question, not to its options: a section of their own. */}
-      <section className="chalklee-inspector-section chalklee-question-solution-section" aria-label="答案与解析">
-        <header><strong>答案与解析</strong></header>
-        <div className="chalklee-question-region-controls">
-          {answerNode || !answeredByParts(node) ? <button
-            type="button"
-            className={answerNode ? "active" : ""}
-            onClick={() => toggleRegion("questionAnswer", Boolean(answerNode), Boolean(answerNode?.textContent.trim()))}
-          >{answerNode ? <Trash2 size={12} /> : <Plus size={12} />}{pendingRegionDelete === "questionAnswer" ? "确认删除答案" : answerNode ? "删除答案" : "添加答案"}</button> : null}
-          <button
-            type="button"
-            className={analysisNode ? "active" : ""}
-            onClick={() => toggleRegion("questionAnalysis", Boolean(analysisNode), Boolean(analysisNode?.textContent.trim()))}
-          >{analysisNode ? <Trash2 size={12} /> : <Plus size={12} />}{pendingRegionDelete === "questionAnalysis" ? "确认删除解析" : analysisNode ? "删除解析" : "添加解析"}</button>
+      {/* Answers belong to the question, not to its options: a group of their own. */}
+      <section className="chalklee-property-group" aria-label="答案与解析">
+        <header>答案与解析</header>
+        <div className="chalklee-property-card">
+          {optionLabels.length ? (
+            <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
+              <span>正确答案{chalkLeeChoiceAnswerIsMultiple(currentKind, selectedAnswers) ? "（可多选）" : ""}</span>
+              <span className="chalklee-answer-picker-options">
+                {optionLabels.map((label) => (
+                  <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
+                    onClick={() => onAnswerToggle(label)}>{label}</button>
+                ))}
+              </span>
+            </div>
+          ) : null}
+          {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", answerNode) : null}
+          {regionRow("questionAnalysis", "解析", analysisNode)}
         </div>
-        {optionLabels.length ? (
-          <div className="chalklee-answer-picker" role="group" aria-label="正确答案">
-            <span>正确答案{chalkLeeChoiceAnswerIsMultiple(currentKind, selectedAnswers) ? "（可多选）" : ""}</span>
-            <span className="chalklee-answer-picker-options">
-              {optionLabels.map((label) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
-                  className={selectedAnswers.includes(label.toLocaleUpperCase()) ? "active" : ""}
-                  onClick={() => onAnswerToggle(label)}
-                >{label}</button>
-              ))}
-            </span>
-          </div>
-        ) : null}
       </section>
-      {solutionStyles ? <section className="chalklee-inspector-section" aria-label="答案解析样式">
-        <header><strong>答案解析样式</strong></header>
-        {solutionStyles}
-      </section> : null}
-      {numberingStyles}
+      {frames}
     </div>
   );
 }

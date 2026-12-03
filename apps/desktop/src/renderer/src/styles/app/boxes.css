@@ -59,11 +59,12 @@
 
 /* 盒子属性中的样式缩略图：与纸面相同的盒子结构和 CSS，按卡片宽度缩小，内容画成几道灰线。 */
 .chalklee-box-style-gallery { --chalklee-page-background: #ffffff; }
-.chalklee-box-style-gallery { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.chalklee-box-style-gallery { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
 .chalklee-box-style-group + .chalklee-box-style-group { margin-top: 4px; }
 .chalklee-box-style-group > small {
   display: block;
   margin-bottom: 6px;
+  padding-inline: 10px;
   color: var(--cm-ui-subtle);
   font-size: var(--cm-font-size-small);
 }

@@ -42,18 +42,21 @@ export function ChalkLeeQuestionFrames({ gallery, onPick, numbering }: {
     </button>
   );
   return (
-    <section className="chalklee-inspector-section chalklee-question-frames" aria-label="题框">
-      <header><strong>题框</strong></header>
+    <section className="chalklee-property-group chalklee-question-frames" aria-label="题框">
+      <header>题框</header>
       <div className="chalklee-box-style-thumbs">
         {gallery.own.map(thumb)}
         {thumb(gallery.none)}
         {gallery.presets.map(thumb)}
       </div>
-      {numbering ? <div className="chalklee-property-row chalklee-question-frame-numbering" data-on={numbering.on ? "true" : undefined}
-        title="这种题框的题从 1 起自己编号，如例1、例2，不占正文的题号">
-        <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span>单独编号</span>
-        <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
+      {/* Below the frames, so it appears without moving the one just chosen. */}
+      {numbering ? <div className="chalklee-property-card">
+        <div className="chalklee-property-row chalklee-question-frame-numbering" data-on={numbering.on ? "true" : undefined}
+          title="这种题框的题从 1 起自己编号，如例1、例2，不占正文的题号">
+          <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span>单独编号</span>
+          <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
+        </div>
       </div> : null}
     </section>
   );

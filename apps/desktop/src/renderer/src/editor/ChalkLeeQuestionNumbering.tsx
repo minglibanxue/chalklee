@@ -7,7 +7,7 @@ import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
 
 /**
- * “题号样式” in the question properties: the presets for every question number of the document. Pointing at one
+ * “题号” in the document properties' “样式”: the presets for every question number of the document. Pointing at one
  * shows it on the paper; choosing it is one undoable step.
  */
 export function ChalkLeeQuestionNumberingStyles({ editor, numbering, onPreview }: {
@@ -27,20 +27,17 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, onPreview }
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
   return (
-    <section className="chalklee-inspector-section chalklee-question-numbering-styles" aria-label="题号样式">
-      <header><strong>题号样式</strong></header>
-      <div className="chalklee-box-style-thumbs">
-        {CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => (
-          <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={preset.name}
-            onMouseEnter={() => onPreview(preset.numbering)} onMouseLeave={() => onPreview(null)}
-            onFocus={() => onPreview(preset.numbering)} onBlur={() => onPreview(null)}
-            onClick={() => { onPreview(null); pick(preset.numbering); }}>
-            <span className="chalklee-box-style-thumb-paper" aria-hidden="true"><NumberingThumb numbering={preset.numbering} /></span>
-            <small>{preset.name}</small>
-          </button>
-        ))}
-      </div>
-    </section>
+    <div className="chalklee-box-style-thumbs chalklee-question-numbering-styles" role="group" aria-label="题号样式">
+      {CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => (
+        <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={preset.name}
+          onMouseEnter={() => onPreview(preset.numbering)} onMouseLeave={() => onPreview(null)}
+          onFocus={() => onPreview(preset.numbering)} onBlur={() => onPreview(null)}
+          onClick={() => { onPreview(null); pick(preset.numbering); }}>
+          <span className="chalklee-box-style-thumb-paper" aria-hidden="true"><NumberingThumb numbering={preset.numbering} /></span>
+          <small>{preset.name}</small>
+        </button>
+      ))}
+    </div>
   );
 }
 

@@ -12,7 +12,7 @@ import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLay
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, looks, paper, detected, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, looks, stylesHost, paper, detected, onPaperChange }: {
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
   /** The questions and which have answers and analyses, with a way to go to those without. */
@@ -24,6 +24,8 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
   /** The whole look, chosen from the layouts. */
   looks?: ChalkLeeDocumentLooks;
+  /** Where the editor puts “样式”, the looks of every heading, question number and answer, before the layouts. */
+  stylesHost?(host: HTMLDivElement | null): void;
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
   detected?: { years: number[]; grades: number[] };
@@ -43,6 +45,7 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
     </section>
     {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
+    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
     {looks ? <ChalkLeeLayoutGallery looks={looks} /> : null}
   </div>;
 }

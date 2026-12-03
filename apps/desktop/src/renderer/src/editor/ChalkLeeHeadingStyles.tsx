@@ -2,15 +2,12 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { useEffect, useId, useMemo, useReducer, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
-import { CopyCheck } from "lucide-react";
 import { AppSelect } from "../ui/AppSelect";
-import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
-import { chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
-import { useChalkLeeInspector } from "./inspectorContext";
+import { chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const NUMBERING = [
@@ -63,10 +60,10 @@ function withoutHandNumbers(transaction: Transaction, fromLevel: number): number
 }
 
 /**
- * “标题样式”, shown while the caret is in a heading: the numbering and the look of every heading in the document,
+ * The look of every heading in the document, in the document properties' “样式”: the numbering, and the presets,
  * chosen once for all of them. Pointing at a look shows it on the paper; choosing it is one undoable step.
  */
-export function ChalkLeeHeadingProperties({ editor, design, layout, body, onPreview, onNotice }: {
+export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview, onNotice }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -78,7 +75,6 @@ export function ChalkLeeHeadingProperties({ editor, design, layout, body, onPrev
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current(null), []);
   const hover = useLookHover(onPreview);
-  const inspector = useChalkLeeInspector();
   const current = chalkLeeCurrentHeadingPreset(design?.css);
   const apply = (transaction: Transaction | null) => {
     if (!transaction) return;
@@ -117,65 +113,22 @@ export function ChalkLeeHeadingProperties({ editor, design, layout, body, onPrev
     stripNotice(stripped);
   };
   const looks = useMemo(() => CHALKLEE_HEADING_PRESETS.map(preset => ({ preset, css: chalkLeeHeadingLookCss(design, preset) })), [design]);
-  // The heading the caret is in, read again as the teacher formats it.
-  const [, refresh] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    editor.on("transaction", refresh);
-    return () => { editor.off("transaction", refresh); };
-  }, [editor]);
-  const handLook = (() => {
-    const { $from } = editor.state.selection;
-    for (let depth = $from.depth; depth > 0; depth--) {
-      const node = $from.node(depth);
-      if (node.type.name !== "heading") continue;
-      const level = Number(node.attrs.level);
-      let others = 0;
-      editor.state.doc.descendants(child => { if (child.type.name === "heading") { if (Number(child.attrs.level) === level) others++; return false; } });
-      const look = others > 1 ? chalkLeeHeadingLevelLookOf(node) : null;
-      return look ? { level, look } : null;
-    }
-    return null;
-  })();
-  const useEverywhere = () => {
-    if (!handLook) return;
-    const { transaction } = chalkLeeHeadingLevelLookTransaction(editor.state, handLook.level, handLook.look);
-    apply(transaction);
-    onNotice(`已把所有标题 ${handLook.level} 改成这样，可撤销`);
-  };
-  return (
-    <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel chalklee-heading-style-panel" role="group" aria-label="标题样式"
-      onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
-      {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给全文的标题设计一个新样式：${wish}`)} /> : null}
-      {handLook ? (
-        <div className="chalklee-question-region-controls chalklee-heading-everywhere">
-          <button type="button" onClick={useEverywhere}><CopyCheck size={12} aria-hidden="true" />{`所有标题 ${handLook.level} 都改成这样`}</button>
-        </div>
-      ) : null}
-      <div className="chalklee-box-style-gallery">
-        <section className="chalklee-inspector-section" aria-label="编号">
-          <div className="chalklee-property-card">
-            <div className="chalklee-property-row">
-              <span>标题编号</span>
-              <AppSelect className="chalklee-property-select" label="标题编号" menuWidth="fit" menuAlign="end"
-                value={layout.headingNumbering?.style ?? "none"} options={NUMBERING} onChange={numbering} />
-            </div>
-          </div>
-        </section>
-        <section className="chalklee-inspector-section" aria-label="预设样式">
-          <header><strong>预设样式</strong></header>
-          <div className="chalklee-box-style-thumbs chalklee-heading-thumbs">
-            {looks.map(({ preset, css }) => (
-              <button key={preset.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === preset.id} title={preset.name}
-                onMouseEnter={() => hover.enter(css)} onMouseLeave={hover.leave}
-                onFocus={() => hover.enter(css)} onBlur={hover.leave}
-                onClick={() => { hover.cancel(); pick(preset); }}>
-                <HeadingSheet css={css} body={body} numbering={layout.headingNumbering?.style ?? (preset.numbered ? "decimal" : null)} />
-                <small>{preset.name}</small>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
+  return <>
+    <div className="chalklee-property-row">
+      <span>编号</span>
+      <AppSelect className="chalklee-property-select" label="标题编号" menuWidth="fit" menuAlign="end"
+        value={layout.headingNumbering?.style ?? "none"} options={NUMBERING} onChange={numbering} />
     </div>
-  );
+    <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label="标题样式">
+      {looks.map(({ preset, css }) => (
+        <button key={preset.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === preset.id} title={preset.name}
+          onMouseEnter={() => hover.enter(css)} onMouseLeave={hover.leave}
+          onFocus={() => hover.enter(css)} onBlur={hover.leave}
+          onClick={() => { hover.cancel(); pick(preset); }}>
+          <HeadingSheet css={css} body={body} numbering={layout.headingNumbering?.style ?? (preset.numbered ? "decimal" : null)} />
+          <small>{preset.name}</small>
+        </button>
+      ))}
+    </div>
+  </>;
 }

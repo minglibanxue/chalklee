@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
@@ -6,18 +6,26 @@ import { questionPaperDetected } from "../../../shared/questionBank/search";
 import type { OutlineItem } from "../viewers/types";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
-import { activeChalkLeeInspectorTarget, useChalkLeeInspector, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { activeChalkLeeInspectorTarget, useChalkLeeInspector, type ChalkLeeInspectorPage, type ChalkLeeInspectorSubject, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties";
 import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
-const PAPER_ELEMENT_TITLES = { cover: "封面样式", toc: "目录样式", header: "页眉样式", footer: "页脚样式" } as const;
+const PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚" } as const;
+
+/** The selection page's name: what is selected, in two characters, so the switch keeps its width. */
+function subjectName(subject: ChalkLeeInspectorSubject | null) {
+  return !subject || subject.kind === "question" ? "题目" : subject.kind === "box" ? "盒子" : PAPER_ELEMENT_NAMES[subject.element];
+}
 
 interface InspectorProps {
   width?: number;
   hidden?: boolean;
   file: WorkspaceFileNode | null;
   inspectorTarget: ChalkLeeInspectorTarget | null;
+  /** Which page a ChalkLee shows: its own properties, or those of the thing selected on its paper. */
+  page?: ChalkLeeInspectorPage;
+  onPageChange?(page: ChalkLeeInspectorPage): void;
   /** The file's path within the workspace, whose folders may name the paper's year and grade. */
   relativePath?: string | null;
   /** The paper's outline, in order; question properties step through its questions. */
@@ -29,18 +37,44 @@ interface InspectorProps {
   onOpenFile?(file: WorkspaceFileNode): void;
 }
 
-/** The right pane's properties: of the document, or of the question, box, cover, contents, header or footer selected. */
-export function Inspector({ width, hidden, file, inspectorTarget, relativePath, outline, onOutline, onImportControlsHostChange, conversions, onOpenFile }: InspectorProps) {
+/**
+ * The right pane's properties. A ChalkLee has two pages, switched only by the teacher: the document's, and the selected
+ * question's, box's, cover's, contents', header's or footer's. Moving the caret about the paper changes what the second
+ * page shows, never which page is open, so the document's properties stay put while the teacher types.
+ */
+export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, relativePath, outline, onOutline, onImportControlsHostChange, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
   const paperLead = target?.paperLead, documentTags = target?.documentTags;
   const detectedPaper = useMemo(() => paperLead == null ? undefined : questionPaperDetected(paperLead, relativePath ?? file?.name ?? "", documentTags),
     [paperLead, documentTags, relativePath, file?.name]);
-  const showQuestionSettings = Boolean(target?.questionId || target?.boxId || target?.paperElement || target?.heading);
   const isChalkLee = file?.extension === "chalklee";
-  const title = target?.questionId ? "题目属性" : target?.boxId ? "盒子样式" : target?.paperElement ? PAPER_ELEMENT_TITLES[target.paperElement] : target?.heading ? "标题样式" : "文档属性";
-  const steps = target?.questionId ? questionSteps(outline, target.questionId) : null;
+  const paged = Boolean(isChalkLee && target);
+  const subject = target?.subject ?? null;
+  const shownPage: ChalkLeeInspectorPage = paged ? page : "document";
+  const steps = shownPage === "selection" && subject?.kind === "question" ? questionSteps(outline, subject.id) : null;
+  // Each page keeps its own place; going back to one finds it where it was left.
+  const scrollers = useRef<Record<ChalkLeeInspectorPage, HTMLElement | null>>({ document: null, selection: null });
+  const scrollTops = useRef<Record<ChalkLeeInspectorPage, number>>({ document: 0, selection: 0 });
+  const choosePage = (next: ChalkLeeInspectorPage) => {
+    if (next === shownPage) return;
+    scrollTops.current[shownPage] = scrollers.current[shownPage]?.scrollTop ?? 0;
+    onPageChange?.(next);
+  };
+  useLayoutEffect(() => {
+    const scroller = scrollers.current[shownPage];
+    if (scroller && scroller.scrollTop !== scrollTops.current[shownPage]) scroller.scrollTop = scrollTops.current[shownPage];
+  }, [shownPage]);
+  const selectionAvailable = Boolean(subject) || shownPage === "selection";
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next = shownPage === "document" ? "selection" : "document";
+    if (next === "selection" && !selectionAvailable) return;
+    choosePage(next);
+    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-page="${next}"]`)?.focus();
+  };
 
   return (
     <aside className="workspace-inspector document-outline-panel" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
@@ -48,8 +82,14 @@ export function Inspector({ width, hidden, file, inspectorTarget, relativePath, 
         <h2 className="inspector-section-heading">
           <span id={`${id}-heading`} className="inspector-section-toggle">
             <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />
-            <span className="inspector-section-title">{title}</span>
-            {target?.questionId && target.questionLabel ? <span className="inspector-section-detail" aria-live="polite">{target.questionLabel}</span> : null}
+            {paged ? <span className="inspector-pages" role="tablist" aria-label="属性">
+              <button type="button" role="tab" data-page="document" id={`${id}-document-tab`} aria-controls={`${id}-document`} aria-selected={shownPage === "document"}
+                tabIndex={shownPage === "document" ? 0 : -1} onClick={() => choosePage("document")} onKeyDown={onTabKey}>文档</button>
+              <button type="button" role="tab" data-page="selection" id={`${id}-selection-tab`} aria-controls={`${id}-selection`} aria-selected={shownPage === "selection"}
+                tabIndex={shownPage === "selection" ? 0 : -1} disabled={!selectionAvailable} title={selectionAvailable ? undefined : "在纸上选中题目、盒子或页眉页脚后可用"}
+                onClick={() => choosePage("selection")} onKeyDown={onTabKey}>{subjectName(subject)}</button>
+            </span> : <span className="inspector-section-title">文档属性</span>}
+            {steps && subject?.kind === "question" && subject.label ? <span className="inspector-section-detail" aria-live="polite">{subject.label}</span> : null}
             {steps ? <span className="sidebar-pane-actions inspector-question-steps">
               <button type="button" title="上一题" aria-label="上一题" disabled={!steps.previous} onClick={() => steps.previous && onOutline(steps.previous)}><ChevronUp size={15} aria-hidden="true" /></button>
               <button type="button" title="下一题" aria-label="下一题" disabled={!steps.next} onClick={() => steps.next && onOutline(steps.next)}><ChevronDown size={15} aria-hidden="true" /></button>
@@ -57,21 +97,22 @@ export function Inspector({ width, hidden, file, inspectorTarget, relativePath, 
           </span>
         </h2>
         <div role="region" aria-labelledby={`${id}-heading`} className="inspector-section-content">
-          <div className="chalklee-question-settings-host" hidden={!showQuestionSettings}>
-            <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
-              <div ref={questionInspector.setHost} />
+          {paged ? <div className="inspector-page" id={`${id}-selection`} role="tabpanel" aria-labelledby={`${id}-selection-tab`} hidden={shownPage !== "selection"}>
+            <SidebarOverlayScrollArea ref={element => { scrollers.current.selection = element; }} className="chalklee-question-settings-scroll">
+              <div ref={questionInspector.setHost} className="inspector-selection-host" />
+              {subject ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="在纸上选中题目或盒子" />}
+            </SidebarOverlayScrollArea>
+          </div> : null}
+          <div className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
+            <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
+              {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
+                elements={target.paperElements} onElementsChange={target.changePaperElements} looks={target.looks} stylesHost={questionInspector.setStylesHost}
+                paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
+                : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
+                : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
+              {file ? <div ref={onImportControlsHostChange} className="inspector-import-host" /> : null}
             </SidebarOverlayScrollArea>
           </div>
-          {showQuestionSettings ? null : (
-          <SidebarOverlayScrollArea className="inspector-tab-content document-properties-tab">
-            {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
-              elements={target.paperElements} onElementsChange={target.changePaperElements} looks={target.looks}
-              paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
-              : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
-              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
-            {file ? <div ref={onImportControlsHostChange} className="inspector-import-host" /> : null}
-          </SidebarOverlayScrollArea>
-          )}
         </div>
       </section>
     </aside>

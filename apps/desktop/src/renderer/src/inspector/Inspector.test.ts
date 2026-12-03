@@ -6,6 +6,7 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { Inspector, questionSteps } from "./Inspector";
 import { parseHTML } from "linkedom";
 import type { OutlineItem } from "../viewers/types";
+import type { ChalkLeeInspectorPage, ChalkLeeInspectorSubject } from "../editor/inspectorContext";
 
 describe("stepping through questions", () => {
   const outline: OutlineItem[] = [
@@ -28,41 +29,58 @@ describe("stepping through questions", () => {
 describe("contextual properties presentation", () => {
   const file = { path: "/lesson.chalklee", extension: "chalklee", status: "editable", size: 2048, modifiedAt: 0 } as WorkspaceFileNode;
   const page: ChalkLeePageAppearance = { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 42, bottom: 48, left: 54 }, background: { type: "solid", color: "#ffffff" }, printBackground: false };
-  function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null }, relativePath = "lesson.chalklee") {
+  function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null }, relativePath = "lesson.chalklee",
+    options: { page?: ChalkLeeInspectorPage; subject?: ChalkLeeInspectorSubject | null } = {}) {
+    const subject = options.subject !== undefined ? options.subject : questionId ? { kind: "question" as const, id: questionId, label: "第 2 题" } : null;
     return renderToStaticMarkup(createElement(Inspector, {
-      inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId, questionLabel: questionId ? "第 2 题" : null, page: currentPage, changePage: () => undefined,
+      inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId, questionLabel: questionId ? "第 2 题" : null, subject, page: currentPage, changePage: () => undefined,
         paper, paperLead: "期中考试", changePaper: () => undefined },
-      file: currentFile, relativePath, onOutline: () => undefined,
+      file: currentFile, relativePath, onOutline: () => undefined, page: options.page,
       outline: [{ id: "q1", label: "第 1 题 · 函数", level: 1, kind: "question", target: "q1" }, { id: "q2", label: "第 2 题", level: 1, kind: "question", target: "q2" }]
     }));
   }
+  const tabs = (html: string) => Array.from(parseHTML(html).document.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    .map(tab => [tab.textContent, tab.getAttribute("aria-selected"), tab.disabled]);
 
-  it("titles the selected question's properties with its number and steps to the questions around it", () => {
+  it("keeps the document's page while a question is selected, until the teacher opens the question's", () => {
     const html = render("q2");
-    expect(html).not.toContain('role="tab"');
+    expect(tabs(html)).toEqual([["文档", "true", false], ["题目", "false", false]]);
+    // The document's properties show; the question's number and steps belong to its own page.
+    expect(html).toContain("纸张设置");
+    expect(html).not.toContain('aria-label="上一题"');
     expect(html).not.toContain("data-outline-id");
+  });
+
+  it("titles the selected question's page with its number and steps to the questions around it", () => {
+    const html = render("q2", file, page, undefined, undefined, { page: "selection" });
+    expect(tabs(html)).toEqual([["文档", "false", false], ["题目", "true", false]]);
     const { document } = parseHTML(html);
     const step = (label: string) => document.querySelector<HTMLButtonElement>(`.inspector-section-heading [aria-label="${label}"]`)!;
     expect([step("上一题").disabled, step("下一题").disabled]).toEqual([false, true]);
-    expect(render(null)).not.toContain('aria-label="上一题"');
-    expect(html).not.toContain('aria-label="标签"');
-    expect(html).toContain('<span class="inspector-section-title">题目属性</span>');
     expect(html).toContain("第 2 题");
     expect(html).not.toContain("第 2 题 · 属性");
-    expect(html).not.toContain("关闭题目设置");
     expect(html).not.toContain('role="dialog"');
-    expect(html).not.toContain('class="property-row"');
-    expect(html).not.toContain('aria-label="文档标签"');
+    // The document's page stays mounted behind it, keeping its place.
+    expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="纸张设置"]')).not.toBeNull();
+  });
+
+  it("names the selection page after what is selected and offers it only once something is", () => {
+    expect(tabs(render(null))).toEqual([["文档", "true", false], ["题目", "false", true]]);
+    expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "box", id: "b1" } }))[1]).toEqual(["盒子", "false", false]);
+    expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "paperElement", element: "header" } }))[1]).toEqual(["页眉", "false", false]);
+    // Left on the selection page when the selected thing is gone, it says what to do and stays reachable.
+    const gone = render(null, file, page, undefined, undefined, { page: "selection" });
+    expect(tabs(gone)[1]).toEqual(["题目", "true", false]);
+    expect(gone).toContain("在纸上选中题目或盒子");
   });
 
   it("keeps paper inside document properties without subject or document tag controls", () => {
     const html = render(null);
-    for (const value of ["文档属性", "纸张设置", "纸张属性", "A4", "纵向", "210 × 297 mm", "页边距", 'aria-label="上页边距（毫米）"', 'value="12.7"', 'value="16.9"']) expect(html).toContain(value);
+    for (const value of ["纸张设置", "纸张属性", "A4", "纵向", "210 × 297 mm", "页边距", 'aria-label="上页边距（毫米）"', 'value="12.7"', 'value="16.9"']) expect(html).toContain(value);
     expect(html).toContain('role="combobox" aria-label="纸张方向"');
     expect(html).not.toContain('aria-label="纸张底色"');
     expect(html).not.toContain("题目边框");
     expect(html).not.toContain('role="switch"');
-    expect(html).toContain('class="chalklee-question-settings-host" hidden=""');
     expect(html).not.toContain('aria-label="文档学科"');
     expect(html).not.toContain('aria-label="文档标签"');
     expect(html).not.toContain('aria-label="添加题目标签"');
@@ -96,6 +114,8 @@ describe("contextual properties presentation", () => {
     const html = render(null, { ...file, extension });
     expect(html).toContain(extension === "md" || extension === "markdown" ? "Markdown 文档" : extension.toUpperCase());
     expect(html).toContain("2.0 KB");
+    expect(html).toContain("文档属性");
+    expect(html).not.toContain('role="tab"');
     expect(html).toContain(extension === "md" || extension === "markdown" ? "可编辑" : "只读预览");
     expect(html).not.toContain("文件位置");
     expect(html).not.toContain(file.path);

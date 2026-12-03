@@ -23,7 +23,7 @@ vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, 
   return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties()}>题目属性</button></div>;
 } }));
 vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
-vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width }: any) => <aside data-testid="inspector" style={{ width, display: hidden ? "none" : undefined }} /> }));
+vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width, page }: any) => <aside data-testid="inspector" data-page={page} style={{ width, display: hidden ? "none" : undefined }} /> }));
 vi.mock("../workspace/WorkspaceTree", () => ({ WorkspaceTree: () => <div data-testid="tree" /> }));
 vi.mock("../ui/IconTooltipLayer", () => ({ IconTooltipLayer: () => null }));
 vi.mock("../conversion/SingleImport", () => ({ AiSettingsDialog: () => null, SingleImportControls: () => null }));
@@ -420,11 +420,14 @@ describe("independent browser document view", () => {
     await mount(false);
     const rail = (label: string) => document.querySelector<HTMLButtonElement>(`.app-titlebar [aria-label="${label}"]`)!;
     const click = async (element: Element) => { await act(async () => { element.dispatchEvent(new window.Event("click", { bubbles: true })); }); };
+    // The properties open at the document's page; a question's "属性" opens the selected thing's page.
+    expect(document.querySelector("[data-testid=inspector]")?.getAttribute("data-page")).toBe("document");
     for (const panel of ["选题篮", "ChalkLee AI"]) {
       if (rail(panel).getAttribute("aria-pressed") !== "true") await click(rail(panel));
       await click(document.querySelector('[data-editor-path] [aria-label="打开题目属性"]')!);
       expect(rail("属性").getAttribute("aria-pressed")).toBe("true");
       expect(rail(panel).getAttribute("aria-pressed")).toBe("false");
+      expect(document.querySelector("[data-testid=inspector]")?.getAttribute("data-page")).toBe("selection");
     }
   });
 

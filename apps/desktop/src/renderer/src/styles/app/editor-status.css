@@ -50,7 +50,3 @@
 .chalklee-question-settings-panel .chalklee-question-settings-row { gap: 8px; }
 .chalklee-question-settings-panel label { flex: initial; gap: 4px; }
 .chalklee-question-settings-panel .chalklee-question-settings-row > label { flex: 1; }
-.chalklee-question-settings-panel .chalklee-question-region-controls button { min-height: 28px; font-size: var(--cm-font-size-small); }
-.chalklee-question-settings-panel .chalklee-answer-picker-options button { min-width: 24px; height: 28px; font-size: var(--cm-font-size-small); }
-.chalklee-question-settings-panel .chalklee-question-option-controls { padding: 8px; gap: 6px; border: 0; border-radius: 8px; background: var(--cm-ui-surface-soft); }
-.chalklee-question-settings-panel .chalklee-question-option-controls > header select { height: 28px; }

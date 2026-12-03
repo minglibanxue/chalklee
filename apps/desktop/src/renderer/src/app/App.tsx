@@ -68,7 +68,7 @@ import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext } from "../editor/layoutSampleTab";
-import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, inspectorCrowdsDocument, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
@@ -173,6 +173,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [inspectorExplicitOpen, setInspectorExplicitOpen] = useState(false);
   const [inspectorNarrow, setInspectorNarrow] = useState(() => window.matchMedia(INSPECTOR_COLLAPSE_MEDIA).matches);
   const [questionSettingsHost, setQuestionSettingsHost] = useState<HTMLDivElement | null>(null);
+  const [documentStylesHost, setDocumentStylesHost] = useState<HTMLDivElement | null>(null);
+  // The properties' page, chosen by the teacher and kept across documents; the paper's "属性" and "样式" open the selection page.
+  const [inspectorPage, setInspectorPage] = useState<ChalkLeeInspectorPage>("document");
   const [importControlsHost, setImportControlsHost] = useState<HTMLDivElement | null>(null);
   const [publishedInspectorTarget, setPublishedInspectorTarget] = useState<ChalkLeeInspectorTarget | null>(null);
   const updateInspectorTarget = useCallback((target: ChalkLeeInspectorTarget) => {
@@ -182,6 +185,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setPublishedInspectorTarget(current => current?.owner === owner ? null : current);
   }, []);
   const showQuestionProperties = useCallback(() => {
+    setInspectorPage("selection");
     setRightPanel("inspector");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
@@ -465,15 +469,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const questionInspector = useMemo(() => ({
     host: questionSettingsHost,
     setHost: setQuestionSettingsHost,
+    stylesHost: documentStylesHost,
+    setStylesHost: setDocumentStylesHost,
     updateTarget: updateInspectorTarget,
     releaseTarget: releaseInspectorTarget,
     propertiesVisible: inspectorShown && !libraryPlace,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)
-  }), [documentOnly, questionSettingsHost, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, showQuestionProperties]);
-  const propertiesToggle = useMemo(() => ({ propertiesVisible: inspectorShown && !libraryPlace, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
-    [documentOnly, inspectorShown, libraryPlace, showQuestionProperties]);
+  }), [documentOnly, questionSettingsHost, documentStylesHost, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, showQuestionProperties]);
+  // The paper's "属性" and "样式" stay offered until the selection page itself shows.
+  const propertiesToggle = useMemo(() => ({ propertiesVisible: inspectorShown && !libraryPlace && inspectorPage === "selection", propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
+    [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
   const basketWorkspaceRoot = documentOnly ? null : workspace?.root.path ?? null;
   const questionBasketControls = useMemo(() => basketWorkspaceRoot
     ? createQuestionBasketControls(basketWorkspaceRoot, questionBasket, toggleDocumentQuestionRef, basketDropAcceptsRef, insertBasketQuestionsRef)
@@ -3108,6 +3115,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
+          page={inspectorPage} onPageChange={setInspectorPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} onImportControlsHostChange={setImportControlsHost}
           conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
         {basketShown ? (
