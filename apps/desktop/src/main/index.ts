@@ -831,6 +831,8 @@ function registerIpc(): void {
   handleDesktop("layouts:save", (_event, layout: ChalkLeeLayout) => layoutLibrary.save(layout));
   handleDesktop("layouts:rename", (_event, name: string, next: string) => layoutLibrary.rename(name, next));
   handleDesktop("layouts:delete", (_event, name: string) => layoutLibrary.delete(name));
+  handleDesktop("layouts:default", () => layoutLibrary.defaultLayout());
+  handleDesktop("layouts:set-default", (_event, name: string | null) => layoutLibrary.setDefault(name));
   handleDesktop("document:activate-workspace", async (event, requestId: string) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("请在 ChalkLee 桌面应用中打开文件。");
     return openWorkspace(desktopDocumentLinks.workspaceToOpen(requestId));

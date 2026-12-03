@@ -13,7 +13,7 @@ import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName } from "../../shared/questionBank/search";
-import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { applyChalkLeeLayout, chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
 import { applyHtmlEdits, createWorkspacePage, readWorkspacePage, writeWorkspacePage } from "../workspace/htmlPages";
@@ -56,7 +56,7 @@ export interface AgentWorkspaceOptions {
   /** Screens of a workspace HTML page as it runs, with the errors it reported. */
   renderPage?(file: string, screens?: number[], steps?: HtmlPageStep[]): Promise<HtmlPageShots>;
   /** Built-in and saved layouts, for document_style_read and applying one by name. */
-  layouts?: { list(): Promise<Array<ChalkLeeLayout & { builtIn: boolean }>>; find(name: string): Promise<ChalkLeeLayout | null>; save(layout: ChalkLeeLayout): Promise<unknown> };
+  layouts?: { list(): Promise<Array<ChalkLeeLayout & { builtIn: boolean }>>; find(name: string): Promise<ChalkLeeLayout | null>; save(layout: ChalkLeeLayout): Promise<unknown>; defaultLayout?(): Promise<ChalkLeeLayout | null> };
   /** The conversion record of a converted ChalkLee, for its questions still to be checked. */
   history?(file: string): Promise<ImportHistory | null>;
   /** Who edits through this service, for the version kept before each edit (e.g. "ChalkLee AI", "外部 Agent"). */
@@ -231,7 +231,10 @@ export class AgentWorkspaceService {
   createDocument(directory: string, name: string, blocks?: unknown[]) {
     return this.run(async () => {
       const entry = await this.entry(directory, true), title = name.replace(/\.chalklee$/i, "").trim();
-      const empty = createEmptyChalkLeeDocument(title), nodes = blocks?.length ? agentContentBlocks(blocks) : [];
+      // A new document starts in the layout the teacher chose for new documents.
+      const standard = createEmptyChalkLeeDocument(title), nodes = blocks?.length ? agentContentBlocks(blocks) : [];
+      const layout = await this.options.layouts?.defaultLayout?.().catch(() => null);
+      const empty = layout ? applyChalkLeeLayout(standard, layout) : standard;
       // Content opening with a first-level heading names the document: it becomes the title line,
       // in the title's standard look, instead of a second title under it.
       const [first] = nodes, heading = empty.content.content[0];

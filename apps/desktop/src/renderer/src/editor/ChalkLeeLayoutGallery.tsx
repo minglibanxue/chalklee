@@ -1,5 +1,5 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { Ellipsis, PencilLine, Plus, Trash2 } from "lucide-react";
+import { Ellipsis, FilePlus2, PencilLine, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
@@ -107,11 +107,13 @@ type Tile = { layout: ChalkLeeLayout; saved: boolean };
 export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
   const library = window.chalkLee;
   const [saved, setSaved] = useState<ChalkLeeLayout[] | null>(null);
-  const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [defaultName, setDefaultName] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     library?.listLayouts?.().then(items => { if (current) setSaved(items); }).catch(() => { if (current) setSaved(null); });
+    library?.defaultLayout?.().then(layout => { if (current) setDefaultName(layout?.name ?? null); }).catch(() => undefined);
     return () => { current = false; };
   }, [library]);
   // Nothing stays previewed once the gallery is gone.
@@ -136,7 +138,18 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
     library?.renameLayout(layout.name, next).then(setSaved).catch(fail("改名"));
   };
   const remove = (layout: ChalkLeeLayout) => library?.deleteLayout(layout.name)
-    .then(items => { setSaved(items); looks.notice(`已从我的版式删除“${layout.name}”，用过它的文档不受影响`); }).catch(fail("删除"));
+    .then(items => {
+      setSaved(items);
+      if (defaultName === layout.name) setDefaultName(null);
+      looks.notice(`已从我的版式删除“${layout.name}”，用过它的文档不受影响`);
+    }).catch(fail("删除"));
+  // New documents, from the file tree, the question basket or ChalkLee AI, start in the default layout.
+  const makeDefault = (layout: ChalkLeeLayout | null) => library?.setDefaultLayout?.(layout?.name ?? null)
+    .then(next => {
+      setDefaultName(next?.name ?? null);
+      looks.notice(next ? `以后新建的文档默认用“${next.name}”版式` : "以后新建的文档用标准样子");
+    }).catch(fail("设置默认版式"));
+  const openMenu = (layout: ChalkLeeLayout, own: boolean, x: number, y: number) => setMenu({ layout, own, x, y });
 
   const tile = ({ layout, saved: own }: Tile) => {
     const current = looks.current === layout.name;
@@ -146,9 +159,10 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           onMouseEnter={() => hover.enter(layout)} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(layout)} onBlur={hover.leave}
           onClick={() => { hover.cancel(); looks.apply(layout); }}
-          onContextMenu={own ? (event) => { event.preventDefault(); setMenu({ layout, x: event.clientX, y: event.clientY }); } : undefined}>
+          onContextMenu={library || own ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
           <ChalkLeeLookSheet layout={layout} body={looks.body} />
-          {renaming === layout.name ? null : <small>{layout.name}</small>}
+          {renaming === layout.name ? null : <small>{layout.name}{defaultName === layout.name
+            ? <span className="chalklee-layout-default-badge" title="新建的文档默认用这套版式">默认</span> : null}</small>}
         </button>
         {own && renaming === layout.name ? <input className="chalklee-box-style-rename" aria-label="版式名称" autoFocus defaultValue={layout.name} maxLength={NAME_LIMIT}
           onFocus={(event) => event.currentTarget.select()}
@@ -157,8 +171,8 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
             if (event.key === "Enter") { event.preventDefault(); rename(layout, event.currentTarget.value); }
             else if (event.key === "Escape") { event.preventDefault(); rename(layout, null); }
           }} /> : null}
-        {own ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
-          onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setMenu({ layout, x: rect.left, y: rect.bottom + 2 }); }}>
+        {own || library ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
+          onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openMenu(layout, own, rect.left, rect.bottom + 2); }}>
           <Ellipsis size={12} />
         </button> : null}
       </div>
@@ -189,8 +203,13 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
         </div>
       </div>
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.layout.name}的操作`} onClose={() => setMenu(null)} items={[
-        { value: "rename", label: "改名", icon: <PencilLine size={14} />, onSelect: () => setRenaming(menu.layout.name) },
-        { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
+        ...(library ? [defaultName === menu.layout.name
+          ? { value: "undefault", label: "取消新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(null) }
+          : { value: "default", label: "设为新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(menu.layout) }] : []),
+        ...(menu.own ? [
+          { value: "rename", label: "改名", icon: <PencilLine size={14} />, onSelect: () => setRenaming(menu.layout.name) },
+          { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
+        ] : [])
       ]} /> : null}
     </section>
   );

@@ -1,7 +1,7 @@
 import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, FolderRoot, Palette, PanelLeft, PanelRight, Scissors, Search, Settings, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { createChalkLeeArchive, openChalkLeeArchiveForEditing } from "@chalklee/format";
+import { createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
 import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WriteDocumentResult, DesktopDocumentOpenRequest } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
@@ -63,6 +63,7 @@ import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
+import { applyChalkLeeLayout } from "../../../shared/document/layouts";
 import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
@@ -119,6 +120,12 @@ function createQuestionBasketControls(
       if (accepts.current(filePath)) void insert.current(keys, placement);
     }
   };
+}
+
+/** A new document in the layout the teacher chose for new documents, if any; the standard look otherwise. */
+async function withDefaultLayout(document: ChalkLeeDocument): Promise<ChalkLeeDocument> {
+  const layout = await window.chalkLee.defaultLayout?.().catch(() => null);
+  return layout ? applyChalkLeeLayout(document, layout) : document;
 }
 
 export function App({ documentOnly = false }: { documentOnly?: boolean }) {
@@ -1140,7 +1147,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       let entry: WorkspaceNode;
       if (creation.kind === "chalklee") {
-        const document = createEmptyChalkLeeDocument(name.replace(/\.chalklee$/i, ""));
+        const document = await withDefaultLayout(createEmptyChalkLeeDocument(name.replace(/\.chalklee$/i, "")));
         const bytes = await createChalkLeeArchive(document);
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         entry = await window.chalkLee.createChalkLee(creation.directoryPath, name, buffer);
@@ -2031,6 +2038,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const today = new Date();
       const name = defaultWorkspaceEntryName(directory, "chalklee", `组卷 ${today.getMonth() + 1}月${today.getDate()}日`);
       const paper = createQuestionPaper(withoutDocumentExtension(name), snapshots);
+      paper.document = await withDefaultLayout(paper.document);
       const bytes = await createChalkLeeArchive(paper.document, paper.assets.map(({ id, path, mediaType, data }) => ({ id, path, mediaType, data })));
       const entry = await window.chalkLee.createChalkLee(directory.path, name, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       if (workspaceRootRef.current !== rootPath) return;

@@ -10,6 +10,8 @@ const NAME_LIMIT = 40;
 /** Layouts the teacher saved from a document, shared by every workspace. Built-in ones come first. */
 export class LayoutLibrary {
   private items: ChalkLeeLayout[] | null = null;
+  /** The layout new documents start in, built-in or saved; null for the standard look. */
+  private defaultName: string | null = null;
   private writes: Promise<unknown> = Promise.resolve();
   constructor(private readonly file: string) {}
 
@@ -18,6 +20,7 @@ export class LayoutLibrary {
       try {
         const value = JSON.parse(await readFile(this.file, "utf8"));
         this.items = Array.isArray(value?.layouts) ? value.layouts.filter(isLayout).slice(0, MAX_SAVED_LAYOUTS) : [];
+        this.defaultName = typeof value?.defaultName === "string" ? value.defaultName : null;
       } catch { this.items = []; }
     }
     return structuredClone(this.items!);
@@ -34,6 +37,21 @@ export class LayoutLibrary {
     if (!found) return null;
     const { builtIn: _builtIn, ...layout } = found;
     return layout;
+  }
+
+  /** The layout new documents start in, when the teacher chose one and it still exists. */
+  async defaultLayout(): Promise<ChalkLeeLayout | null> {
+    await this.saved();
+    return this.defaultName ? this.find(this.defaultName) : null;
+  }
+
+  /** New documents start in this layout from now on; null goes back to the standard look. */
+  async setDefault(name: string | null): Promise<ChalkLeeLayout | null> {
+    const items = await this.saved();
+    if (name !== null && !(await this.find(name))) throw new Error("找不到这个版式，可能已被删除。");
+    this.defaultName = name;
+    await this.write(items);
+    return this.defaultLayout();
   }
 
   /** Saving under an existing name of the teacher's replaces it; built-in names stay the app's. */
@@ -60,12 +78,14 @@ export class LayoutLibrary {
     const index = items.findIndex(item => item.name === name);
     if (index < 0) throw new Error("找不到这个版式，可能已被删除。");
     items[index] = { ...items[index], name: wanted, ...(items[index].design ? { design: { ...items[index].design!, name: wanted } } : {}) };
+    if (this.defaultName === name) this.defaultName = wanted;
     return this.write(items);
   }
 
   /** Forget one of the teacher's layouts; documents that used it keep their look. */
   async delete(name: string): Promise<ChalkLeeLayout[]> {
     const items = await this.saved();
+    if (this.defaultName === name && !CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name)) this.defaultName = null;
     return this.write(items.filter(item => item.name !== name));
   }
 
@@ -74,7 +94,7 @@ export class LayoutLibrary {
     const write = this.writes.then(async () => {
       await mkdir(path.dirname(this.file), { recursive: true });
       const temporary = `${this.file}.${randomUUID()}.next`;
-      await writeFile(temporary, JSON.stringify({ version: 1, layouts: items }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ version: 1, layouts: items, ...(this.defaultName ? { defaultName: this.defaultName } : {}) }), { mode: 0o600 });
       await rename(temporary, this.file);
     });
     this.writes = write.catch(() => undefined);

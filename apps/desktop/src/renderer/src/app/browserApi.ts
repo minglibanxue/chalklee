@@ -68,6 +68,7 @@ export function installBrowserApi() {
     renameBoxStyle: (id, name) => invoke("box-styles:rename", id, name), deleteBoxStyle: id => invoke("box-styles:delete", id),
     listLayouts: () => invoke("layouts:list"), saveLayout: layout => invoke("layouts:save", layout),
     renameLayout: (name, next) => invoke("layouts:rename", name, next), deleteLayout: name => invoke("layouts:delete", name),
+    defaultLayout: () => invoke("layouts:default"), setDefaultLayout: name => invoke("layouts:set-default", name),
     testAiConnection: () => invoke("ai:test"), importDocument: () => Promise.reject(new Error("请通过转换任务或 MCP 转换文档。")),
     cancelImport: source => invoke("ai:cancel-import", source), onImportProgress: listener => on("ai:import-progress", listener),
     readImportHistory: file => invoke("ai:import-history", file),

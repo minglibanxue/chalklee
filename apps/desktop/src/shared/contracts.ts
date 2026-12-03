@@ -317,6 +317,9 @@ export interface ChalkLeeDesktopApi {
   saveLayout(layout: ChalkLeeLayout): Promise<ChalkLeeLayout[]>;
   renameLayout(name: string, next: string): Promise<ChalkLeeLayout[]>;
   deleteLayout(name: string): Promise<ChalkLeeLayout[]>;
+  /** The layout new documents start in; null for the standard look. */
+  defaultLayout(): Promise<ChalkLeeLayout | null>;
+  setDefaultLayout(name: string | null): Promise<ChalkLeeLayout | null>;
   importDocument(input: PreparedImport): Promise<ImportResult>;
   cancelImport(sourcePath: string): Promise<void>;
   onImportProgress(listener: (progress: ImportProgress) => void): () => void;
