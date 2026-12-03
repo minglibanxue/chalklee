@@ -4,7 +4,7 @@ export { pruneChalkLeeProvenance } from "./provenance";
 export { canonicalChalkLeeKinds, chalkLeeAnswerLineRows, mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
 export { CHALKLEE_GROUP_KINDS, CHALKLEE_KIND_LABELS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, chalkLeeKindAllowsMultipleAnswers, chalkLeeKindLabel, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
 export * from "./types";
-export { compileChalkLeeDesign, compileChalkLeeDesignStyles, validateChalkLeeDesign, CHALKLEE_DESIGN_MAX_LENGTH, compileChalkLeeBoxStyleCss, validateChalkLeeBoxStyleCss, CHALKLEE_BOX_STYLE_CSS_MAX_LENGTH, CHALKLEE_BOX_STYLE_NAME } from "./design";
+export { compileChalkLeeDesign, compileChalkLeeDesignStyles, validateChalkLeeDesign, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, CHALKLEE_DESIGN_MAX_LENGTH, compileChalkLeeBoxStyleCss, validateChalkLeeBoxStyleCss, CHALKLEE_BOX_STYLE_CSS_MAX_LENGTH, CHALKLEE_BOX_STYLE_NAME } from "./design";
 export { chalkLeeSchemaErrors } from "./schema";
 export { isChalkLeeBoxStyleShape } from "./boxStyleSchema";
 export { CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_RUNNING_COLOR, CHALKLEE_RUNNING_FONT_SIZE_PT, CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing, type ChalkLeeRunningField, type ChalkLeeRunningLook, type ChalkLeeRunningSlot } from "./running";

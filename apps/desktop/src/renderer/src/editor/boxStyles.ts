@@ -81,6 +81,11 @@ export function chalkLeeApplyBoxStyleToAllTransaction(state: EditorState, choice
   return selected === null ? transaction : transaction.setSelection(NodeSelection.create(transaction.doc, selected));
 }
 
-/** A style shown on one box while the pointer is on its thumbnail; nothing is written. */
-export const ChalkLeeBoxStylePreviewContext = createContext<{ boxId: string; style: ChalkLeeBoxStyle } | null>(null);
+/**
+ * Styles shown on boxes while the pointer is on a thumbnail, by box id: one box's style, or every box's under a
+ * previewed layout. `name` is the style's name in the previewed CSS; `label`, when given, is the title shown.
+ * Nothing is written.
+ */
+export type ChalkLeeBoxStylePreview = Record<string, { name: string; style: ChalkLeeBoxStyle; label?: string }>;
+export const ChalkLeeBoxStylePreviewContext = createContext<ChalkLeeBoxStylePreview | null>(null);
 export const useChalkLeeBoxStylePreview = () => useContext(ChalkLeeBoxStylePreviewContext);

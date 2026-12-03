@@ -11,7 +11,7 @@ import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "../ChalkLeeQuestionFrameLabel";
 import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "../layoutAppearance";
-import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, useChalkLeeBoxStylePreview } from "../boxStyles";
+import { useChalkLeeBoxStylePreview } from "../boxStyles";
 import { commonIdAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
@@ -62,12 +62,12 @@ function BoxNodeView({ editor, node, getPos, selected }: NodeViewProps) {
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const id = String(node.attrs.id);
   // While the pointer is on a style's thumbnail, this box shows that style; nothing is written.
-  const preview = useChalkLeeBoxStylePreview();
-  const previewed = preview?.boxId === id ? chalkLeeBoxStyleAppearance(preview.style) : null;
+  const preview = useChalkLeeBoxStylePreview()?.[id];
+  const previewed = preview ? chalkLeeBoxStyleAppearance(preview.style) : null;
   const runtimeFrame = (previewed?.runtimeFrame ?? node.attrs.runtimeFrame) as ChalkLeeQuestionFrame | null;
   const ownLabel = typeof node.attrs.label === "string" ? node.attrs.label : null;
-  const frame: ChalkLeeQuestionFrame = { ...(runtimeFrame ?? { label: "" }), label: previewed ? ownLabel ?? runtimeFrame?.label ?? "" : chalkLeeBoxLabel(layout, node.attrs) };
-  const styleName = previewed ? CHALKLEE_BOX_STYLE_PREVIEW_NAME
+  const frame: ChalkLeeQuestionFrame = { ...(runtimeFrame ?? { label: "" }), label: previewed ? preview!.label ?? ownLabel ?? runtimeFrame?.label ?? "" : chalkLeeBoxLabel(layout, node.attrs) };
+  const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
   const inspector = useChalkLeePropertiesToggle();
   const [menuOpen, setMenuOpen] = useState(false);

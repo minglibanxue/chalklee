@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeHeadingNumberer, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
 const box = (id: string, attrs: Partial<ChalkLeeBoxNode["attrs"]>, line: string): ChalkLeeBoxNode => ({ type: "box", attrs: { id, ...attrs }, content: [text(`${id}_p`, line)] });
@@ -31,13 +31,12 @@ describe("ChalkLee layouts", () => {
     const boxes = after.content.content.filter((node): node is ChalkLeeBoxNode => node.type === "box");
     expect(boxes.map(node => [node.attrs.id, node.attrs.styleRef ?? null, node.attrs.label ?? null])).toEqual([
       ["note", "box.note", null],
-      // No 小结 style in the layout: the default style shows, and the box keeps its title.
-      ["summary", null, "小结"],
+      // No 小结 style in the layout: the style whose title means the same shows, and the box keeps its title.
+      ["summary", "box.method", "小结"],
       ["own", null, "四种基本解法"]
     ]);
     expect(JSON.stringify(boxes.map(node => node.content))).toBe(JSON.stringify(before.content.content.slice(1).map(node => (node as ChalkLeeBoxNode).content)));
     expect(after.appearance.headerFooter?.header?.right).toContain("{page}");
-    expect(after.appearance.headingNumbering).toEqual({ style: "decimal", fromLevel: 2 });
     expect(after.appearance.design?.name).toBe("蓝绿");
     expect(valid(after)).toEqual([]);
     // The original document is left as it was.
@@ -98,5 +97,39 @@ describe("ChalkLee layouts", () => {
     const carried = chalkLeeLayoutFromDocument(after, "带题框");
     expect(Object.keys(carried.questionStyles ?? {})).toContain("question.example");
     expect(Object.keys(carried.questionStyles ?? {})).not.toContain(after.appearance.defaults.questionStyleRef);
+  });
+  it("finds a box or framed question the style whose title means the same", () => {
+    let next = 0;
+    const document = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
+    document.content.content.push(box("warn", { label: "易错提醒" }, "开方要非负"), box("tips", { label: "解题技巧" }, "先化简"), box("odd", { label: "阅读材料" }, "一段材料"));
+    const result = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "深蓝")!);
+    const refs = Object.fromEntries(result.content.content.filter((node): node is ChalkLeeBoxNode => node.type === "box").map(node => [node.attrs.id, node.attrs.styleRef ?? null]));
+    expect(refs).toEqual({ warn: "box.note", tips: "box.method", odd: null });
+    expect(valid(result)).toEqual([]);
+  });
+
+  it("does not number headings twice: one numbered by hand keeps its own numbers", () => {
+    let next = 0;
+    const heading = (value: string) => ({ type: "heading" as const, attrs: { id: `h_${++next}`, level: 2 as const }, content: [{ type: "text" as const, text: value }] });
+    const numbered: ChalkLeeLayout = { name: "带编号", headingNumbering: { style: "chinese", fromLevel: 2 } };
+    const byHand = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
+    byHand.content.content.push(heading("一、知识回顾"), heading("二、典型例题"));
+    expect(applyChalkLeeLayout(byHand, numbered).appearance.headingNumbering).toBeUndefined();
+    const plain = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
+    plain.content.content.push(heading("知识回顾"), heading("典型例题"));
+    expect(applyChalkLeeLayout(plain, numbered).appearance.headingNumbering).toEqual({ style: "chinese", fromLevel: 2 });
+    // A layout without numbering leaves the document's as it is.
+    plain.appearance.headingNumbering = { style: "decimal", fromLevel: 2 };
+    expect(applyChalkLeeLayout(plain, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.headingNumbering).toEqual({ style: "decimal", fromLevel: 2 });
+  });
+
+  it("takes off only the numbers automatic numbering replaces", () => {
+    expect(["一、知识回顾", "（一）定义", "(二) 性质", "1. 集合", "1.2 定义", "3 函数"].map(text => text.slice(chalkLeeHandNumberLength(text))))
+      .toEqual(["知识回顾", "定义", "性质", "集合", "定义", "函数"]);
+    expect(["第三章 函数", "2024年中考复习", "一次函数", "十分重要的方法"].map(chalkLeeHandNumberLength)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("ships layouts that pass the document checks", () => {
+    for (const layout of CHALKLEE_BUILTIN_LAYOUTS) expect([layout.name, valid(applyChalkLeeLayout(handout(), layout))]).toEqual([layout.name, []]);
   });
 });

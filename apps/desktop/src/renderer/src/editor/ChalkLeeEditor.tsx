@@ -82,7 +82,11 @@ import { chalkLeeDesignLayoutCss } from "./designLayout";
 import { chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeInsertBoxTransaction, selectedChalkLeeBox } from "./extensions/boxNodes";
 import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
-import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxStylesCss } from "./boxStyles";
+import { ChalkLeeHeadingProperties } from "./ChalkLeeHeadingProperties";
+import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
+import { chalkLeeCurrentLayoutName, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, type ChalkLeeLookPreview } from "./documentLooks";
+import { chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
 import { ChalkLeePageDecorationLayer, ChalkLeeRunningLines } from "./ChalkLeeRunningLines";
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
@@ -220,19 +224,26 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [paperStylePreview, setPaperStylePreview] = useState<ChalkLeePaperStylePreview | null>(null);
   // The sheet each top-level heading is on, for the page numbers in the contents.
   const [headingPages, setHeadingPages] = useState<Record<string, number>>({});
-  const shownLayout = useMemo(() => chalkLeeLayoutWithPaperPreview(layout, paperStylePreview), [layout, paperStylePreview]);
+  // A whole layout or a heading look shown on the paper while its thumbnail is pointed at; never written.
+  const [lookPreview, setLookPreview] = useState<ChalkLeeLookPreview | null>(null);
+  const lookLayout = lookPreview?.layout ?? layout;
+  const shownLayout = useMemo(() => chalkLeeLayoutWithPaperPreview(lookLayout, paperStylePreview), [lookLayout, paperStylePreview]);
   const questionNumberPaper = useMemo(() => chalkLeeQuestionNumberPaperAttributes(shownLayout.questionNumbering), [shownLayout.questionNumbering]);
   const [designLayoutCss, setDesignLayoutCss] = useState("");
   const designScope = useMemo(() => `doc-${crypto.randomUUID()}`, []);
-  const designSource = design?.css;
+  const designSource = lookPreview ? lookPreview.css || undefined : design?.css;
   const designStyles = useMemo(() => designSource ? compileChalkLeeDesignStyles(designSource, designScope) : null, [designSource, designScope]);
   const designCss = designStyles?.css ?? "";
   // Each box style's own decoration CSS, and the style previewed on a box while its thumbnail is pointed at.
   const [boxStylePreview, setBoxStylePreview] = useState<{ boxId: string; style: ChalkLeeBoxStyle } | null>(null);
+  const boxPreviews = useMemo<ChalkLeeBoxStylePreview | null>(() => boxStylePreview
+    ? { [boxStylePreview.boxId]: { name: CHALKLEE_BOX_STYLE_PREVIEW_NAME, style: boxStylePreview.style } }
+    : lookPreview?.boxes ?? null, [boxStylePreview, lookPreview]);
   const boxStylesCss = useMemo(() => {
     const root = `[data-chalklee-design="${designScope}"] .chalklee-editor-content`;
-    return chalkLeeBoxStylesCss({ ...layout.boxStyles, ...(boxStylePreview ? { [CHALKLEE_BOX_STYLE_PREVIEW_NAME]: boxStylePreview.style } : {}) }, root);
-  }, [layout.boxStyles, boxStylePreview, designScope]);
+    const previewed = Object.fromEntries(Object.values(boxPreviews ?? {}).map(entry => [entry.name, entry.style]));
+    return chalkLeeBoxStylesCss({ ...lookLayout.boxStyles, ...previewed }, root);
+  }, [lookLayout.boxStyles, boxPreviews, designScope]);
   const pageMetricsRef = useRef({ currentPage: 1, pageCount: 1 });
   const paperSheetsRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(initialDormantView?.zoom ?? 100);
@@ -596,7 +607,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     const paper = paperRef.current;
-    if (!paper || !designRef.current?.css) { setDesignLayoutCss(""); return; }
+    if (!paper || !designCss) { setDesignLayoutCss(""); return; }
     const sync = () => {
       setDesignLayoutCss(chalkLeeDesignLayoutCss(paper, designScope));
       paginationSchedulerRef.current?.schedule();
@@ -702,15 +713,62 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.on("update", sync);
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
   }, [editor]);
+  // The caret in a heading shows the headings' style.
+  const [caretInHeading, setCaretInHeading] = useState(false);
+  useEffect(() => {
+    if (!editor) return;
+    const sync = () => {
+      const { $from, $to } = editor.state.selection;
+      setCaretInHeading($from.parent.type.name === "heading" && $from.sameParent($to));
+    };
+    sync();
+    editor.on("selectionUpdate", sync);
+    editor.on("update", sync);
+    return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
+  }, [editor]);
+  // The document's whole look: its layout, chosen in document properties.
+  const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor!.getJSON()) as ChalkLeeRootNode }), [editor]);
+  const previewLayout = useCallback((chosen: ChalkLeeLayout | null) => {
+    if (!chosen || !editor) { setLookPreview(null); return; }
+    setLookPreview(chalkLeeLayoutLookPreview(currentDocument(), chosen));
+  }, [editor, currentDocument]);
+  const applyLayout = useCallback((chosen: ChalkLeeLayout) => {
+    if (!editor || !editor.isEditable) return;
+    setLookPreview(null);
+    flushChalkLeePendingEditorDrafts(editor);
+    const before = currentDocument();
+    const { document: next, transaction } = chalkLeeLayoutTransaction(editor.state, before, chosen,
+      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)));
+    // Choosing the layout the document is in again brings back its look where boxes were changed by hand.
+    if (JSON.stringify({ a: next.appearance, c: next.content }) === JSON.stringify({ a: before.appearance, c: before.content })) {
+      setEditorNotice(`已是“${chosen.name}”版式`);
+      return;
+    }
+    // Framed questions find their styles in the document; the old ones stay for undo.
+    archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document,
+      appearance: { ...archiveRef.current.document.appearance, questionStyles: next.appearance.questionStyles } } };
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    setEditorNotice(chalkLeeCurrentLayoutName(before) === chosen.name ? `已恢复“${chosen.name}”版式的样子，可撤销` : `已换成“${chosen.name}”版式，可撤销恢复`);
+  }, [editor, currentDocument]);
+  const looks = useMemo<ChalkLeeDocumentLooks | undefined>(() => editor ? {
+    current: chalkLeeCurrentLayoutName(archiveRef.current.document),
+    own: chalkLeeLayoutFromDocument(archiveRef.current.document, chalkLeeCurrentLayoutName(archiveRef.current.document) ?? ""),
+    body: layoutDocument.appearance.body,
+    preview: previewLayout, apply: applyLayout, notice: setEditorNotice,
+    ...(inspector.askAssistant ? { askAssistant: inspector.askAssistant } : {})
+  // archiveRef follows design, layout and page, which are listed so the looks follow them.
+  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, inspector.askAssistant]);
   // What was clicked last decides the properties: a cover, contents, header or footer over the caret's question or box.
   const inspectedQuestionId = selectedPaperElement ? null : questionId;
   const boxId = questionId || selectedPaperElement ? null : selectedBoxId;
+  const headingSelected = caretInHeading && !questionId && !selectedPaperElement && !boxId;
   useLayoutEffect(() => {
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId: inspectedQuestionId, questionLabel: inspectedQuestionId ? questionContext?.label ?? null : null, boxId,
-      paperElement: selectedPaperElement, pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
-      paperElements, changePaperElements, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper });
-  }, [active, editor, filePath, inspectedQuestionId, questionId, questionContext?.label, boxId, selectedPaperElement, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, paperSettings, paperLead, archive.document.metadata.tags, changePaper, inspector.updateTarget]);
+      heading: headingSelected, paperElement: selectedPaperElement, pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
+      paperElements, changePaperElements, looks: editor.isEditable ? looks : undefined, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper });
+  }, [active, editor, filePath, inspectedQuestionId, questionId, questionContext?.label, boxId, headingSelected, selectedPaperElement, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, looks, paperSettings, paperLead, archive.document.metadata.tags, changePaper, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -2577,6 +2635,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <ChalkLeePaperElementProperties key={selectedPaperElement} editor={editor} layout={layout} element={selectedPaperElement} onPreview={setPaperStylePreview} />,
         inspector.host
       ) : null}
+      {active && editor && headingSelected && inspector.host && inspector.propertiesVisible ? createPortal(
+        <ChalkLeeHeadingProperties editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body}
+          onPreview={css => setLookPreview(css === null ? null : { css })} onNotice={setEditorNotice} />,
+        inspector.host
+      ) : null}
       {active && editor && boxId && inspector.host && inspector.propertiesVisible ? createPortal(
         <ChalkLeeBoxProperties key={boxId} editor={editor} boxId={boxId}
           onPreview={style => setBoxStylePreview(style ? { boxId, style } : null)} onNotice={setEditorNotice} />,
@@ -3126,9 +3189,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-zoom={zoom / 100}
               data-column-count={columnCount}
               data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource ? "true" : undefined}
-              data-heading-numbering={layout.headingNumbering?.style}
-              data-side-decorations={layout.pageDecorations?.some(decoration => decoration.place !== "content") ? "true" : undefined}
-              data-heading-from={layout.headingNumbering ? layout.headingNumbering.fromLevel ?? 2 : undefined}
+              data-heading-numbering={shownLayout.headingNumbering?.style}
+              data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place !== "content") ? "true" : undefined}
+              data-heading-from={shownLayout.headingNumbering ? shownLayout.headingNumbering.fromLevel ?? 2 : undefined}
               data-pristine={editor && chalkLeePristineBodySelectionPosition(editor.state.doc) !== null ? "true" : undefined}
               data-assistant={assistantBinding ? "true" : undefined}
               onPointerDown={(event) => {
@@ -3161,7 +3224,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
                   <ChalkLeeImageAssistantBindingContext.Provider value={imageAssistantBinding}>
-                    <ChalkLeeBoxStylePreviewContext.Provider value={boxStylePreview}>
+                    <ChalkLeeBoxStylePreviewContext.Provider value={boxPreviews}>
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
                           <EditorContent className="chalklee-editor-surface" style={editorSurfaceStyle} editor={editor} />

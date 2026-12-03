@@ -227,7 +227,10 @@ describe("AgentWorkspaceService content edits", () => {
     const result = await styled.updateStyle("期中试卷.chalklee", undefined, { headingNumbering: { style: "chinese" } }, undefined, "初三复习");
     expect(result).toMatchObject({ savedLayout: "初三复习" });
     expect(library.get("初三复习").headingNumbering).toEqual({ style: "chinese" });
-    await writeFile(path.join(root, "另一份.chalklee"), await createChalkLeeArchive(sample()));
+    // Headings written without numbers take the layout's; ones numbered by hand keep their own (see layouts.test).
+    const other = sample();
+    other.content.content = other.content.content.map(node => node.type === "heading" ? { ...node, content: [{ type: "text", text: "选择题" }] } as typeof node : node);
+    await writeFile(path.join(root, "另一份.chalklee"), await createChalkLeeArchive(other));
     await styled.updateStyle("另一份.chalklee", undefined, {}, { name: "初三复习" });
     expect((await readChalkLeeArchive(await readFile(path.join(root, "另一份.chalklee")))).document.appearance.headingNumbering).toEqual({ style: "chinese" });
   });

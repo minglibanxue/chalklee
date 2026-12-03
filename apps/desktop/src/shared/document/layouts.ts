@@ -68,23 +68,73 @@ export function chalkLeeLayoutName(document: ChalkLeeDocument): string | null {
 const trimmed = (value: string | undefined) => (value ?? "").trim();
 
 /**
- * Give a document another layout as one change. Each box keeps its title and takes the layout's
- * box style with the same title (注意 → 注意), otherwise the layout's default box style.
+ * What a box or frame title is for, so 易错提醒 finds a layout's 注意 and 典例精讲 its 例题. Checked in this order;
+ * a title that says none of these has no kind.
+ */
+const LABEL_KINDS: ReadonlyArray<[string, RegExp]> = [
+  ["note", /注意|易错|易混|警示|提醒|误区|陷阱|警告|温馨|提示/],
+  ["goal", /目标|要求|课标|考纲|考点|重难点|重点难点/],
+  ["example", /例/],
+  ["practice", /练|训练|检测|巩固|变式|作业|提升|拓展/],
+  ["method", /方法|技巧|规律|步骤|总结|小结|归纳|反思|策略|思路|点拨|解题/],
+  ["knowledge", /定义|定理|性质|公式|概念|知识|要点|梳理|回顾|结论|法则|推论|基础/]
+];
+export function chalkLeeLabelKind(label: string | undefined): string | null {
+  const text = trimmed(label);
+  return text ? LABEL_KINDS.find(([, pattern]) => pattern.test(text))?.[0] ?? null : null;
+}
+
+/** The style for a title: the one with the same title, else the first whose title means the same. */
+function styleForLabel(styles: Record<string, { frame?: { label?: string } }>, label: string): string | undefined {
+  const text = trimmed(label);
+  if (!text) return undefined;
+  const entries = Object.entries(styles);
+  const same = entries.find(([, style]) => trimmed(style.frame?.label) === text);
+  if (same) return same[0];
+  const kind = chalkLeeLabelKind(text);
+  return kind ? entries.find(([, style]) => chalkLeeLabelKind(style.frame?.label) === kind)?.[0] : undefined;
+}
+
+/** The box style a layout gives a box with this title, as applying it would. */
+export function chalkLeeLayoutBoxStyle(layout: Pick<ChalkLeeLayout, "boxStyles" | "boxStyleRef">, label: string): ChalkLeeBoxStyle {
+  const styles = layout.boxStyles ?? {};
+  const ref = styleForLabel(styles, label) ?? layout.boxStyleRef;
+  return (ref ? styles[ref] : undefined) ?? CHALKLEE_DEFAULT_BOX_STYLE;
+}
+
+const HAND_NUMBER = /^\s*(?:[一二三四五六七八九十百]+\s*[、.．]|[（(]\s*[一二三四五六七八九十]+\s*[)）]|\d+(?:\.\d+)*\s*[、.．\s]|第\s*[一二三四五六七八九十百\d]+\s*[章节讲课单元部分篇])/;
+
+/** A number written by hand that automatic numbering takes the place of: 一、 （一） 1. 1.2; 第三章 stays, being part of the title. */
+const REPLACEABLE_NUMBER = /^\s*(?:[一二三四五六七八九十百]+\s*[、.．]|[（(]\s*[一二三四五六七八九十]+\s*[)）]|\d+(?:\.\d+)*(?:\s*[、.．]|\s))\s*/;
+
+/** How many characters at the start of a heading are a hand-written number that automatic numbering replaces. */
+export function chalkLeeHandNumberLength(text: string): number {
+  return REPLACEABLE_NUMBER.exec(text)?.[0].length ?? 0;
+}
+
+/** Whether the headings that would be numbered already start with a number written by hand. */
+export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromLevel = 2): boolean {
+  const texts: string[] = [];
+  for (const node of document.content.content) {
+    if (node.type !== "heading" || Number(node.attrs?.level) < fromLevel) continue;
+    texts.push(((node.content ?? []) as Array<{ text?: string }>).map(child => child.text ?? "").join(""));
+  }
+  return texts.length > 0 && texts.filter(text => HAND_NUMBER.test(text)).length * 2 >= texts.length;
+}
+
+/**
+ * Give a document another layout as one change. Each box keeps its title and takes the layout's box style with the
+ * same title (注意 → 注意), else one whose title means the same (易错提醒 → 注意), otherwise the default box style.
  */
 export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout): ChalkLeeDocument {
   const next = structuredClone(document);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
-  const byLabel = new Map<string, string>();
-  for (const [ref, style] of Object.entries(styles)) {
-    const label = trimmed(style.frame?.label);
-    if (label && !byLabel.has(label)) byLabel.set(label, ref);
-  }
   const defaultRef = layout.boxStyleRef && styles[layout.boxStyleRef] ? layout.boxStyleRef : undefined;
   for (const node of next.content.content) {
     if (node.type !== "box") continue;
     const label = typeof node.attrs.label === "string" ? node.attrs.label : chalkLeeDocumentBoxStyle(before, node.attrs.styleRef).frame?.label ?? "";
-    const ref = byLabel.get(trimmed(label)) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
+    const ref = styleForLabel(styles, label) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
     if (ref) node.attrs.styleRef = ref;
     else delete node.attrs.styleRef;
     // The title is the teacher's; it stays even when the new style would show another one.
@@ -103,8 +153,9 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   else delete appearance.defaults.boxStyleRef;
   if (layout.headerFooter) appearance.headerFooter = structuredClone(layout.headerFooter);
   else delete appearance.headerFooter;
-  if (layout.headingNumbering) appearance.headingNumbering = { ...layout.headingNumbering };
-  else delete appearance.headingNumbering;
+  // Numbering belongs to the headings as much as to the look: a layout without it leaves the document's, and
+  // headings already numbered by hand are not numbered twice.
+  if (layout.headingNumbering && !chalkLeeHeadingsNumberedByHand(next, layout.headingNumbering.fromLevel ?? 2)) appearance.headingNumbering = { ...layout.headingNumbering };
   if (layout.questionNumbering) appearance.questionNumbering = { ...layout.questionNumbering };
   else delete appearance.questionNumbering;
   if (layout.pageDecorations?.length) appearance.pageDecorations = structuredClone(layout.pageDecorations);
@@ -113,26 +164,26 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
 }
 
 /**
- * Framed questions take the layout's frame with the same title (例题 → 例题) and keep their own title.
+ * Framed questions take the layout's frame with the same title (例题 → 例题), else one whose title means the same
+ * (典例精讲 → 例题), and keep their own title.
  * The layout's frames are added beside the document's styles, so earlier versions still find theirs.
  */
 function applyQuestionFrames(document: ChalkLeeDocument, frames: Record<string, ChalkLeeQuestionStyle>) {
   const styles = document.appearance.questionStyles;
-  const byLabel = new Map<string, string>();
+  const added: Record<string, ChalkLeeQuestionStyle> = {};
   for (const [ref, style] of Object.entries(frames)) {
     let target = ref;
     for (let suffix = 2; styles[target] && JSON.stringify(styles[target]) !== JSON.stringify(style); suffix++) target = `${ref}.${suffix}`;
     styles[target] = structuredClone(style);
-    const label = trimmed(style.frame?.label);
-    if (label && !byLabel.has(label)) byLabel.set(label, target);
+    if (trimmed(style.frame?.label)) added[target] = styles[target];
   }
-  if (!byLabel.size) return;
+  if (!Object.keys(added).length) return;
   const visit = (node: any) => {
     if (node.type === "question" || node.type === "questionGroup") {
       const current = styles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
       if (decorated(current)) {
         const label = typeof node.attrs.frameLabel === "string" ? node.attrs.frameLabel : current.frame?.label ?? "";
-        const ref = byLabel.get(trimmed(label)) ?? (current.frame ? byLabel.get(trimmed(current.frame.label)) : undefined);
+        const ref = styleForLabel(added, label) ?? (current.frame ? styleForLabel(added, current.frame.label) : undefined);
         if (ref) {
           node.attrs.styleRef = ref;
           if (typeof node.attrs.frameLabel !== "string" && trimmed(styles[ref].frame?.label) !== trimmed(label)) node.attrs.frameLabel = label;
@@ -144,60 +195,5 @@ function applyQuestionFrames(document: ChalkLeeDocument, frames: Record<string, 
   document.content.content.forEach(visit);
 }
 
-const box = (accent: string, tint: string | undefined, label: string, extra: Partial<ChalkLeeQuestionStyle> = {}): ChalkLeeQuestionStyle => ({
-  ...(tint ? { backgroundColor: tint } : {}),
-  border: { style: "solid", widthPt: .75, color: accent },
-  borderRadiusPt: 5,
-  paddingPt: { top: 15, right: 16, bottom: 11, left: 16 },
-  spaceBeforePt: 16,
-  spaceAfterPt: 12,
-  frame: { label, design: "line", labelPosition: "top-left", labelStyle: "filled", accentColor: accent },
-  ...extra
-});
-
-const blue = "#1d4f91", green = "#2e7d4f", orange = "#d9822b";
-const handoutCss = `:root { --design-primary: ${blue}; --design-secondary: ${green}; }
-h1 { color: var(--design-primary); text-align: center; font-size: 22pt !important; letter-spacing: .06em; margin-bottom: 8pt !important; }
-h1 span { font-size: inherit !important; }
-h2 { color: var(--design-primary); border-bottom: 1pt solid var(--design-primary); padding-bottom: 3pt; margin-top: 16pt !important; margin-bottom: 8pt !important; }
-h3 { color: var(--design-secondary); margin-top: 12pt !important; }
-h2 strong, h3 strong { color: inherit; }
-[data-chalklee-box] strong { color: var(--design-primary); }`;
-const plainCss = `h1 { text-align: center; font-size: 20pt !important; letter-spacing: .06em; margin-bottom: 8pt !important; }
-h1 span { font-size: inherit !important; }
-h2 { border-bottom: .75pt solid #111827; padding-bottom: 3pt; margin-top: 16pt !important; margin-bottom: 8pt !important; }
-h3 { margin-top: 12pt !important; }`;
-
 /** Shipped with the app and named by how they look, so any paper can take any of them. Teachers' own layouts follow. */
-export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
-  { name: "标准" },
-  {
-    name: "蓝绿",
-    design: { css: handoutCss },
-    page: { printBackground: true },
-    boxStyles: {
-      "box.handout": box(blue, "#eef4fb", ""),
-      "box.goal": box(blue, "#eef4fb", "学习目标"),
-      "box.definition": box(blue, "#eef4fb", "定义"),
-      "box.note": box(orange, "#fff5e9", "注意"),
-      "box.method": box(green, "#eef8f1", "方法总结"),
-      "box.example": box(green, "#eef8f1", "例题")
-    },
-    boxStyleRef: "box.handout",
-    questionStyles: { "question.example": { ...box(blue, undefined, "例题"), gapPt: 6, breakInside: "avoid" } },
-    headerFooter: { header: { left: "{title}", right: "第 {page} 页／共 {pages} 页", rule: true }, color: "#374151", ruleColor: "#4b5563" },
-    headingNumbering: { style: "decimal", fromLevel: 2 }
-  },
-  {
-    name: "黑白线框",
-    design: { css: plainCss },
-    boxStyles: {
-      "box.plain": box("#111827", undefined, "", { frame: { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain", accentColor: "#111827" }, borderRadiusPt: 3 }),
-      "box.note": box("#111827", undefined, "注意", { border: { style: "dashed", widthPt: .75, color: "#111827" }, frame: { label: "注意", design: "line", labelPosition: "top-left", labelStyle: "plain", accentColor: "#111827" }, borderRadiusPt: 3 })
-    },
-    boxStyleRef: "box.plain",
-    questionStyles: { "question.example": { ...box("#111827", undefined, "例题", { frame: { label: "例题", design: "line", labelPosition: "top-left", labelStyle: "plain", accentColor: "#111827" }, borderRadiusPt: 3 }), gapPt: 6, breakInside: "avoid" } },
-    headerFooter: { header: { left: "{title}", right: "第 {page} 页", rule: true }, footer: {}, color: "#111827" },
-    headingNumbering: { style: "chinese", fromLevel: 2 }
-  }
-];
+export { CHALKLEE_BUILTIN_LAYOUTS } from "./builtinLayouts";

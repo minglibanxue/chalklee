@@ -49,6 +49,26 @@ export class LayoutLibrary {
     return this.write([...items, entry]);
   }
 
+  /** A new name for one of the teacher's layouts; documents that used it keep their look. */
+  async rename(name: string, next: string): Promise<ChalkLeeLayout[]> {
+    const wanted = next.replace(/\s+/g, " ").trim();
+    if (!wanted) throw new Error("请给版式起一个名字。");
+    if (wanted.length > NAME_LIMIT) throw new Error(`版式名称不超过 ${NAME_LIMIT} 个字。`);
+    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === wanted)) throw new Error(`“${wanted}”是内置版式的名称，请换一个名字。`);
+    const items = await this.saved();
+    if (wanted !== name && items.some(item => item.name === wanted)) throw new Error(`已有名为“${wanted}”的版式。`);
+    const index = items.findIndex(item => item.name === name);
+    if (index < 0) throw new Error("找不到这个版式，可能已被删除。");
+    items[index] = { ...items[index], name: wanted, ...(items[index].design ? { design: { ...items[index].design!, name: wanted } } : {}) };
+    return this.write(items);
+  }
+
+  /** Forget one of the teacher's layouts; documents that used it keep their look. */
+  async delete(name: string): Promise<ChalkLeeLayout[]> {
+    const items = await this.saved();
+    return this.write(items.filter(item => item.name !== name));
+  }
+
   private write(items: ChalkLeeLayout[]): Promise<ChalkLeeLayout[]> {
     this.items = items;
     const write = this.writes.then(async () => {

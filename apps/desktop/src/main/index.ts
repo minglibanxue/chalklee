@@ -70,6 +70,7 @@ import { AgentWorkspaceService } from "./agent/workspace";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
+import type { ChalkLeeLayout } from "../shared/document/layouts";
 import { BoxStyleLibrary } from "./settings/boxStyles";
 import type { ChalkLeeNamedBoxStyle } from "../shared/document/boxStyleCheck";
 import { AssistantService } from "./agent/assistant/service";
@@ -822,6 +823,10 @@ function registerIpc(): void {
   handleDesktop("box-styles:save", (_event, style: ChalkLeeNamedBoxStyle) => boxStyleLibrary.save(style));
   handleDesktop("box-styles:rename", (_event, id: string, name: string) => boxStyleLibrary.rename(id, name));
   handleDesktop("box-styles:delete", (_event, id: string) => boxStyleLibrary.delete(id));
+  handleDesktop("layouts:list", () => layoutLibrary.saved());
+  handleDesktop("layouts:save", (_event, layout: ChalkLeeLayout) => layoutLibrary.save(layout));
+  handleDesktop("layouts:rename", (_event, name: string, next: string) => layoutLibrary.rename(name, next));
+  handleDesktop("layouts:delete", (_event, name: string) => layoutLibrary.delete(name));
   handleDesktop("document:activate-workspace", async (event, requestId: string) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("请在 ChalkLee 桌面应用中打开文件。");
     return openWorkspace(desktopDocumentLinks.workspaceToOpen(requestId));

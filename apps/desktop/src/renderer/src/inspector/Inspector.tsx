@@ -36,9 +36,9 @@ export function Inspector({ width, hidden, file, inspectorTarget, relativePath, 
   const paperLead = target?.paperLead, documentTags = target?.documentTags;
   const detectedPaper = useMemo(() => paperLead == null ? undefined : questionPaperDetected(paperLead, relativePath ?? file?.name ?? "", documentTags),
     [paperLead, documentTags, relativePath, file?.name]);
-  const showQuestionSettings = Boolean(target?.questionId || target?.boxId || target?.paperElement);
+  const showQuestionSettings = Boolean(target?.questionId || target?.boxId || target?.paperElement || target?.heading);
   const isChalkLee = file?.extension === "chalklee";
-  const title = target?.questionId ? "题目属性" : target?.boxId ? "盒子样式" : target?.paperElement ? PAPER_ELEMENT_TITLES[target.paperElement] : "文档属性";
+  const title = target?.questionId ? "题目属性" : target?.boxId ? "盒子样式" : target?.paperElement ? PAPER_ELEMENT_TITLES[target.paperElement] : target?.heading ? "标题样式" : "文档属性";
   const steps = target?.questionId ? questionSteps(outline, target.questionId) : null;
 
   return (
@@ -64,7 +64,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, relativePath, 
           {showQuestionSettings ? null : (
           <SidebarOverlayScrollArea className="inspector-tab-content document-properties-tab">
             {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} page={target.page} onPageChange={target.changePage}
-              elements={target.paperElements} onElementsChange={target.changePaperElements}
+              elements={target.paperElements} onElementsChange={target.changePaperElements} looks={target.looks}
               paper={target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
               : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
               : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}

@@ -4,6 +4,7 @@ import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
+import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 
 export interface ChalkLeeInspectorTarget {
   owner: HTMLElement;
@@ -12,6 +13,8 @@ export interface ChalkLeeInspectorTarget {
   questionLabel: string | null;
   /** A box selected whole, shown with its own properties when no question is selected. */
   boxId?: string | null;
+  /** The caret in a heading, when no question, box or paper part is selected: the headings' style shows. */
+  heading?: boolean;
   /** A cover, contents, header or footer selected on the paper, shown with its own style. */
   paperElement?: ChalkLeePaperElement | null;
   /** A box the caret is in, or selected text, when no question is selected. */
@@ -21,6 +24,8 @@ export interface ChalkLeeInspectorTarget {
   /** Cover, contents, header and footer, turned on and off in the paper settings. */
   paperElements?: ChalkLeePaperElements;
   changePaperElements?(patch: ChalkLeePaperElementsPatch): void;
+  /** The document's whole look, chosen from the layouts; absent where the document cannot be edited. */
+  looks?: ChalkLeeDocumentLooks;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
@@ -35,7 +40,7 @@ export function activeChalkLeeInspectorTarget(target: ChalkLeeInspectorTarget | 
 
 export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget | null, next: ChalkLeeInspectorTarget) {
   return current?.owner === next.owner && current.filePath === next.filePath
-    && current.questionId === next.questionId && current.questionLabel === next.questionLabel && current.boxId === next.boxId && current.paperElement === next.paperElement && current.pointedAt === next.pointedAt
+    && current.questionId === next.questionId && current.questionLabel === next.questionLabel && current.boxId === next.boxId && current.heading === next.heading && current.looks === next.looks && current.paperElement === next.paperElement && current.pointedAt === next.pointedAt
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags

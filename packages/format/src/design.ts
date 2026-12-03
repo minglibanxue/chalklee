@@ -18,8 +18,12 @@ const decorationPseudoElements = ["::before", "::after", "::marker"];
 const inlineImage = /^data:image\/(svg\+xml|png|jpeg|gif|webp)[;,]/i;
 const protectedSelector = ':not(:where(.chalklee-question-object-head, .chalklee-question-object-head *, .chalklee-question-settings, .chalklee-question-settings *, .chalklee-image-tools, .chalklee-image-tools *, .chalklee-image-resize-controls, .chalklee-image-resize-controls *, .chalklee-table-tools, .chalklee-table-tools *, .chalklee-page-gap, .chalklee-page-gap *, .chalklee-page-gap-table, .chalklee-page-gap-table *, .chalklee-column-page-skip, .chalklee-column-page-skip *, .chalklee-question-frame-label[data-label-style="filled"], .chalklee-question-frame-label[data-label-style="filled"] *))';
 
-export function compileChalkLeeDesign(css: string, scopeId: string): string {
-  return compileDesign(css, scopeId, false).css;
+/**
+ * The document CSS scoped to one paper. On the paper editing controls stay the application's; `keepControls: false`
+ * is for previews drawn without any, which may sit inside the application's own panels.
+ */
+export function compileChalkLeeDesign(css: string, scopeId: string, { keepControls = true }: { keepControls?: boolean } = {}): string {
+  return compileDesign(css, scopeId, false, keepControls).css;
 }
 
 /** Compile the scoped sheet and identify styles an isolated question can measure. */
@@ -27,7 +31,7 @@ export function compileChalkLeeDesignStyles(css: string, scopeId: string): { css
   return compileDesign(css, scopeId, true);
 }
 
-function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean) {
+function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean, keepControls = true) {
   if (typeof css !== "string" || css.length > CHALKLEE_DESIGN_MAX_LENGTH) throw new Error("文档 CSS 不能超过 100000 字符。");
   if (!/^[a-zA-Z0-9_-]+$/.test(scopeId)) throw new Error("无效的文档样式作用域。");
   // Escaped tokens can conceal URL functions or reserved internal variables.
@@ -64,7 +68,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
           });
           if (prepareMeasurement) localSelectors &&= isLocalLayoutSelector(selector);
           // Intersect the final target with the content subtree, regardless of ancestor/sibling selectors.
-          selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${protectedSelector}${pseudoElement}`);
+          selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${keepControls ? protectedSelector : ""}${pseudoElement}`);
         }
       });
     }).processSync(rule.selector);
@@ -208,3 +212,60 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
 }
 
 export function validateChalkLeeBoxStyleCss(css: string): void { compileChalkLeeBoxStyleCss(css, "validation", "[data-chalklee-validation]"); }
+
+/** The comment that opens a document's heading look in its CSS: `/* chalklee-headings: <id> *\/`, closed by `/* end chalklee-headings *\/`. */
+const HEADINGS_OPEN = /^chalklee-headings:\s*([A-Za-z0-9_-]+)$/;
+const HEADINGS_CLOSE = "end chalklee-headings";
+const HEADING_TAG = /^h[1-6]$/i;
+
+/** The heading look a document's CSS names, such as `band`; null when headings follow the app or a free design. */
+export function chalkLeeDesignHeadingsId(css: string | undefined): string | null {
+  if (!css?.includes("chalklee-headings")) return null;
+  let id: string | null = null;
+  try { postcss.parse(css).each(node => { if (!id && node.type === "comment") id = HEADINGS_OPEN.exec(node.text.trim())?.[1] ?? null; }); }
+  catch { return null; }
+  return id;
+}
+
+/**
+ * The document CSS with another heading look: rules that style headings themselves (h1 to h6, their ::after and the
+ * like, not what sits inside them) and the previous marked look are taken out, then the new look is added, marked
+ * with its id, after the rest. `null` leaves headings to the application. Everything else in the CSS stays.
+ */
+export function chalkLeeDesignWithHeadings(css: string | undefined, headings: { id: string; css: string } | null): string {
+  const sheet = postcss.parse(css ?? "");
+  let inBlock = false;
+  sheet.each(node => {
+    if (node.type === "comment") {
+      const text = node.text.trim();
+      if (HEADINGS_OPEN.test(text)) { inBlock = true; node.remove(); return; }
+      if (text === HEADINGS_CLOSE) { inBlock = false; node.remove(); return; }
+    }
+    if (inBlock) { node.remove(); return; }
+    if (node.type === "rule") withoutHeadingSelectors(node);
+    else if (node.type === "atrule") {
+      node.each(child => { if (child.type === "rule") withoutHeadingSelectors(child); });
+      if (!node.nodes?.length) node.remove();
+    }
+  });
+  let rest = sheet.toString().trim();
+  if (headings) rest = `${rest ? `${rest}\n` : ""}/* chalklee-headings: ${headings.id} */\n${headings.css.trim()}\n/* ${HEADINGS_CLOSE} */`;
+  return rest;
+}
+
+/** Drop the selectors whose subject is a heading; the rule goes when none is left. */
+function withoutHeadingSelectors(rule: Rule) {
+  const kept: string[] = [];
+  selectorParser(root => {
+    root.each(selector => {
+      // The subject is the last compound: what follows the last combinator.
+      const nodes = selector.nodes;
+      let start = nodes.length;
+      while (start > 0 && nodes[start - 1].type !== "combinator") start--;
+      const heading = nodes.slice(start).some(node => node.type === "tag" && HEADING_TAG.test(node.value));
+      if (!heading) kept.push(selector.toString().trim());
+    });
+  }).processSync(rule.selector);
+  if (!kept.length) rule.remove();
+  else rule.selector = kept.join(", ");
+}

@@ -7,16 +7,19 @@ import { ChalkLeePaperProperties } from "./ChalkLeePaperProperties";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
+import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, page, onPageChange, elements, onElementsChange, paper, detected, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ skill, page, onPageChange, elements, onElementsChange, looks, paper, detected, onPaperChange }: {
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
   page: ChalkLeePageAppearance;
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
+  /** The whole look, chosen from the layouts. */
+  looks?: ChalkLeeDocumentLooks;
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
   detected?: { years: number[]; grades: number[] };
@@ -35,6 +38,7 @@ export function ChalkLeeDocumentProperties({ skill, page, onPageChange, elements
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
     </section>
     {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
+    {looks ? <ChalkLeeLayoutGallery looks={looks} /> : null}
   </div>;
 }
 

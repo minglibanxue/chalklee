@@ -9,7 +9,7 @@ import { CHALKLEE_BOX_STYLE_NAME_LIMIT } from "../../../shared/document/boxStyle
 import { chalkLeeSavedBoxStyleName, type SavedBoxStyle } from "../../../shared/document/savedBoxStyle";
 import { AppContextMenu, type AppContextMenuItem } from "../ui/AppContextMenu";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
-import { chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleTransaction, chalkLeeBoxStylesCss, type ChalkLeeBoxStyleChoice } from "./boxStyles";
+import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleTransaction, chalkLeeBoxStylesCss, type ChalkLeeBoxStyleChoice } from "./boxStyles";
 import { findChalkLeeBox } from "./extensions/boxNodes";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -175,22 +175,28 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   const styles = layout?.boxStyles ?? {};
   const currentName = box ? chalkLeeBoxStyleName(layout, box.node.attrs.styleRef) : null;
   const currentStyle = currentName ? styles[currentName] : undefined;
+  const ownStyles = layout?.boxStyles, defaultName = layout?.boxStyleRef;
   const groups = useMemo(() => {
     let index = 0;
     const thumb = (choice: ChalkLeeBoxStyleChoice, title: string, savedStyle?: SavedBoxStyle): Thumb =>
       ({ key: `thumb-${index++}`, title, choice, current: choice.name === currentName, saved: savedStyle });
     // Newest first: a style just saved takes the place of 保存当前.
     const mine = [...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name, item));
+    // The document's own set, from its layout or ChalkLee AI: copies of presets and 我的样式 show in their groups.
+    let unnamed = 0;
+    const own = Object.entries(ownStyles ?? {}).filter(([name]) => !/^box\.(preset|mine)-/.test(name) && !name.startsWith(CHALKLEE_BOX_STYLE_PREVIEW_NAME))
+      .map(([name, style]) => thumb({ name, style }, style.name ?? (style.frame?.label || (name === defaultName ? "默认" : `样式 ${++unnamed}`))));
     const presets = CHALKLEE_BOX_PRESET_GROUPS.map(group => ({
       title: group, kind: "preset" as const,
       thumbs: CHALKLEE_BOX_PRESETS.filter(preset => preset.group === group)
         .map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))
     }));
     return [
+      ...(own.length ? [{ title: "本文档", kind: "document" as const, thumbs: own }] : []),
       ...(saved ? [{ title: "我的样式", kind: "mine" as const, thumbs: mine }] : []),
       ...presets
     ];
-  }, [saved, currentName]);
+  }, [saved, currentName, ownStyles, defaultName]);
   // The thumbnails' CSS, and the current style's for 保存当前.
   const galleryCss = useMemo(() => chalkLeeBoxStylesCss({
     ...Object.fromEntries(groups.flatMap(group => group.thumbs).map(thumb => [thumb.key, thumb.choice.style])),
@@ -212,6 +218,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   const canSaveCurrent = Boolean(library && currentStyle && !isSaved(currentStyle));
   const mineGroups = groups.filter(group => group.kind === "mine" && (group.thumbs.length || canSaveCurrent));
   const sections = [
+    ...groups.filter(group => group.kind === "document").map(group => ({ title: group.title, groups: [group] })),
     ...(mineGroups.length ? [{ title: "我的样式", groups: mineGroups }] : []),
     { title: "预设样式", groups: groups.filter(group => group.kind === "preset") }
   ];

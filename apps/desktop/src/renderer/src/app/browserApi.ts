@@ -66,6 +66,8 @@ export function installBrowserApi() {
     revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, copyText: text => navigator.clipboard.writeText(text), readText: () => navigator.clipboard.readText(),
     listBoxStyles: () => invoke("box-styles:list"), saveBoxStyle: style => invoke("box-styles:save", style),
     renameBoxStyle: (id, name) => invoke("box-styles:rename", id, name), deleteBoxStyle: id => invoke("box-styles:delete", id),
+    listLayouts: () => invoke("layouts:list"), saveLayout: layout => invoke("layouts:save", layout),
+    renameLayout: (name, next) => invoke("layouts:rename", name, next), deleteLayout: name => invoke("layouts:delete", name),
     testAiConnection: () => invoke("ai:test"), importDocument: () => Promise.reject(new Error("请通过转换任务或 MCP 转换文档。")),
     cancelImport: source => invoke("ai:cancel-import", source), onImportProgress: listener => on("ai:import-progress", listener),
     readImportHistory: file => invoke("ai:import-history", file),
