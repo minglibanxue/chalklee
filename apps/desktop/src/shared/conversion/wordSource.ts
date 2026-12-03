@@ -1,6 +1,6 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
 import { importQuestionAnchors } from "./questionAnchors";
-import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, type CompiledSplitRules } from "./splitRules";
+import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, type CompiledSplitRules } from "./splitRules";
 import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading } from "./answerSource";
 
 // "【答案】", and per question "【24题答案】", "【1~3 题答案】" (a space may sit between the number and 题). A
@@ -801,6 +801,12 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     if (scoringSection) { role = "body"; questionNumber = undefined; }
     if (!item && role !== "body" && questionNumber && /[：:]\s*$/.test(text)) for (const at of listAfter(index, questionNumber)) listed.add(at);
     if (numbered[index] && !item) askedNumbers.add(numbered[index]);
+    // Converting by rules, a solution ends at a question whose number the rules did not read, so that question and
+    // its options are not taken for the answer above.
+    if (rules && role !== "body" && !heading && !answerSection && !numbered[index] && !customAnswer[index] && !customAnalysis[index]
+      && !wordAnswerLabel.test(text) && !wordAnalysisLabel.test(text) && opensUnnumberedQuestion(text, blocks[index + 1] && wordSourceText(blocks[index + 1]))) {
+      role = "body"; questionNumber = undefined;
+    }
     const ref = block.attrs?.id ?? `source_block_${index + 1}`;
     const owner = numbers ? numbers[ref] : questionNumber;
     return { ref, type: block.type, text, role: roles?.[ref] ?? (heading ? "heading" as const : role), ...(owner ? { questionNumber: owner } : {}) };

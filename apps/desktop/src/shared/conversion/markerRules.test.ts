@@ -36,6 +36,13 @@ describe("marker rules", () => {
     ]);
   });
 
+  it("shows a question whose number the rules miss, as the conversion reads it", () => {
+    const lines = ["1. 甲题（  ）", "A．一", "B．二", "【答案】A", "【解析】逐项分析如下：", "A．对", "2：乙题（  ）", "A．甲", "B．乙"];
+    expect(previewMarkerRules(set(), lines).map(line => [line.kind, line.label ?? ""])).toEqual([
+      ["question", "1"], ["option", ""], ["option", ""], ["answer", ""], ["analysis", ""], ["body", ""], ["question", ""], ["option", ""], ["option", ""]
+    ]);
+  });
+
   it("starts with worked examples and practice, and keeps only markers that make sense from a saved list", () => {
     expect(defaultMarkerRules().rules.map(markerExample)).toEqual(["例1", "例题1", "练习1", "变式1", "第1题"]);
     expect(normalizeMarkerRules(undefined)).toEqual(defaultMarkerRules());

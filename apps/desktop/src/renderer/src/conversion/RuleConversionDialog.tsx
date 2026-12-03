@@ -66,7 +66,7 @@ export function RuleConversionDialog({ sourcePath, onConvert, onClose }: { sourc
         {lines === null ? <p>正在读取原稿…</p>
           : unreadable ? <p>{sampleError || "原稿开头的文字不能直接读取（多为扫描件），请用 ChalkLee AI 转换。"}</p>
           : <ol>{preview.map((line, index) => <li key={index} data-kind={line.kind}>
-            <span className="rule-conversion-tag">{line.kind === "question" ? line.label : line.kind === "body" ? "" : PREVIEW_TAGS[line.kind]}</span>
+            <span className="rule-conversion-tag">{line.kind === "question" ? line.label || "无题号" : line.kind === "body" ? "" : PREVIEW_TAGS[line.kind]}</span>
             <span className="rule-conversion-text" title={line.text}>{line.text}</span>
           </li>)}</ol>}
       </section>

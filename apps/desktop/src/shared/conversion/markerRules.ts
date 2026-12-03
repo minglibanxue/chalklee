@@ -5,7 +5,7 @@
  * reads an original with these markers on top of the built-in reading, without a model.
  */
 
-import { compileSplitRules, hasMarkedLine, isConfiguredNonQuestion, questionStartAt, type SplitRules } from "./splitRules";
+import { compileSplitRules, hasMarkedLine, isConfiguredNonQuestion, opensUnnumberedQuestion, questionStartAt, type SplitRules } from "./splitRules";
 import { wordAnalysisLabel, wordAnswerLabel } from "./wordSource";
 
 export type MarkerKind = "question" | "answer" | "analysis" | "ignore";
@@ -123,16 +123,19 @@ const PREVIEW_OPTION = /^\s*[A-H][.．、:：)）]/;
  */
 export function previewMarkerRules(set: MarkerRuleSet, lines: readonly string[]): MarkerPreviewLine[] {
   const compiled = compileSplitRules(compileMarkerRules(set));
-  let inQuestion = false, region: "stem" | "solution" = "stem";
-  return lines.flatMap((raw): MarkerPreviewLine[] => {
+  let inQuestion = false, region: "stem" | "solution" = "stem", options = false;
+  return lines.flatMap((raw, index): MarkerPreviewLine[] => {
     const text = raw.trim();
     if (!text) return [];
     if (isConfiguredNonQuestion(text, compiled)) return [{ text, kind: "ignore" }];
     const label = questionStartAt(text, compiled);
-    if (label) { inQuestion = true; region = "stem"; return [{ text, kind: "question", label }]; }
+    if (label) { inQuestion = true; region = "stem"; options = false; return [{ text, kind: "question", label }]; }
+    // A question whose number the rules cannot read, after one with its options or solution: converted unnumbered.
+    const next = lines.slice(index + 1).find(line => line.trim())?.trim();
+    if (inQuestion && (region === "solution" || options) && opensUnnumberedQuestion(text, next)) { region = "stem"; options = false; return [{ text, kind: "question", label: "" }]; }
     if (inQuestion && (hasMarkedLine(text, compiled.answerMarkers) || wordAnswerLabel.test(text))) { region = "solution"; return [{ text, kind: "answer" }]; }
     if (inQuestion && (hasMarkedLine(text, compiled.analysisMarkers) || wordAnalysisLabel.test(text))) { region = "solution"; return [{ text, kind: "analysis" }]; }
-    if (inQuestion && region === "stem" && PREVIEW_OPTION.test(text)) return [{ text, kind: "option" }];
+    if (inQuestion && region === "stem" && PREVIEW_OPTION.test(text)) { options = true; return [{ text, kind: "option" }]; }
     return [{ text, kind: "body" }];
   });
 }

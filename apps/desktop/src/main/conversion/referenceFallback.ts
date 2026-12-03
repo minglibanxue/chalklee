@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel } from "../../shared/conversion/answerSource";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { compileOptionalSplitRules, matchQuestionPrefix, questionStartAt, type CompiledSplitRules } from "../../shared/conversion/splitRules";
+import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
@@ -19,6 +19,8 @@ interface Candidate {
   number: string; at: number; entries: Entry[]; stem: any[]; options: { label: string; content: any[] }[]; answer: any[]; analysis: any[];
   /** Something between its options that belongs to neither, so its parts cannot be told apart. */
   unclear?: boolean;
+  /** Its options printed on one line, kept in the stem. */
+  inlineOptions?: boolean;
 }
 
 /** An answer label alone on its line carries nothing of its own; the label prefix is left for the compiler otherwise. */
@@ -43,6 +45,16 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       found.push(open);
       return;
     }
+    // Converting by rules, a question whose number the rules did not read, once the question before it has its own
+    // options or solution: unnumbered, with its line kept as printed. Otherwise its options run into the question
+    // above, which then cannot be told apart and is lost.
+    const next = entries[at + 1];
+    if (compiled && entry.role === "body" && next && !placed.has(next.ref) && next.role === "body" && opensUnnumberedQuestion(entry.text, next.text)
+      && (!open || open.options.length || open.inlineOptions || open.answer.length || open.analysis.length)) {
+      open = { number: "", at, entries: [entry], stem: [{ ref: entry.ref }], options: [], answer: [], analysis: [] };
+      found.push(open);
+      return;
+    }
     if (!open) return;
     open.entries.push(entry);
     if (entry.role === "answer") open.answer.push(solutionRef(entry));
@@ -54,7 +66,10 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       if (option?.[1] === String.fromCharCode(65 + open.options.length) && importOptionAnchors(entry.text).length <= 1)
         open.options.push({ label: option[1], content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] });
       else if (open.options.length) open.unclear = true;
-      else open.stem.push({ ref: entry.ref });
+      else {
+        open.stem.push({ ref: entry.ref });
+        if (option?.[1] === "A") open.inlineOptions = true;
+      }
     }
   });
   return found;
@@ -253,10 +268,11 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const found = questionCandidates(entries, placed, compiled), numbers = new Set(found.map(candidate => candidate.number));
   for (const candidate of found) {
     // A question shows by its options or solution, or by carrying on the numbering of one that did. A teacher's own
-    // marker is a question by their word; so is the first of a run they number from 1.
+    // marker is a question by their word; so is the first of a run they number from 1, and, converting by rules, one
+    // with its options printed on a line.
     const custom = !!compiled && !!matchQuestionPrefix(candidate.entries[0].text, compiled);
     const opensRun = !!compiled && candidate.number === "1" && numbers.has("2");
-    const marked = custom || opensRun || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
+    const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked || candidate.unclear || candidate.options.length === 1) continue;
     known.add(candidate.number);
     candidates.push(candidate);

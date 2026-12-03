@@ -87,3 +87,12 @@ export function questionStartAt(text: string, compiled: CompiledSplitRules): str
   if (custom) return custom.label.replace(/[ \t]*[.．、:：]+$/, "").trim() || custom.label;
   return importPunctuatedQuestionStart(text);
 }
+
+/**
+ * A question whose number the rules cannot read ("（1）", "2：", "- 2."): a line with a slot for its answer — "（　）", a
+ * blank, a question mark at its end — that a fresh run of options from A follows. An option-by-option analysis
+ * ("逐项分析如下：", "A．错误…") has no such slot, so it stays with its solution.
+ */
+export function opensUnnumberedQuestion(text: string, next: string | undefined): boolean {
+  return !!next && /^\s*A\s*[.．、]/.test(next) && /[（(]\s*[)）]|_{2,}|＿{2,}|[?？]\s*$/.test(text);
+}
