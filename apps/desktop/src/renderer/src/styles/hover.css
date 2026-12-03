@@ -192,7 +192,7 @@
   :root[data-appearance] .chalklee-toolbar-combo { border-radius: var(--chalklee-toolbar-radius); }
 
   /* Solid fills step from Radix 9 to 10 on hover. */
-  :root[data-appearance] body :is(.start-page-primary, .assistant-similar-submit, .assistant-similar-action.primary, .source-capture-bar button.primary, .figure-redraw-use, .figure-batch .is-primary):hover:not(:disabled) {
+  :root[data-appearance] body :is(.start-page-primary, .first-run-tip-next, .assistant-similar-submit, .assistant-similar-action.primary, .source-capture-bar button.primary, .figure-redraw-use, .figure-batch .is-primary):hover:not(:disabled) {
     color: var(--cm-theme-on-accent);
     background: var(--cm-theme-step-10);
   }
@@ -247,3 +247,5 @@
 
 .markdown-editor-toolbar button:hover { background: var(--cm-theme-hover-bg); }
 .markdown-editor-host .cm-button:hover { background: var(--cm-theme-hover-bg); }
+
+.first-run-tip-skip:hover { background: var(--cm-theme-hover-bg); }

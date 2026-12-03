@@ -28,7 +28,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
-  /** Where that model's balance is topped up, for the services ChalkLee guides teachers to. */
+  /** Where that model's balance is topped up, for the services whose console ChalkLee knows. */
   topUp?: TopUpPlace;
   onContinue(id: string): Promise<void>;
   /** Converts more of the PDF into this document, or the last part again. */

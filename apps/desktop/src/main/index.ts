@@ -21,7 +21,7 @@ import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readW
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { setOriginalConversionNeeded } from "./workspace/conversionMarks";
-import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags, setupAiService } from "./settings/ai";
+import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService } from "./settings/updates";
 import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
@@ -768,7 +768,6 @@ function registerSettingsIpc(): void {
   });
   ipcMain.handle("ocr:test", (event, value: unknown) => { fromWindow(event); return testOcrConnection(ocrDraft(value)); });
   ipcMain.handle("ai:save-service", (event, value: unknown) => { fromWindow(event); return saveAiService(draft(value)); });
-  ipcMain.handle("ai:setup-service", (event, provider: unknown, apiKey: unknown, serviceId: unknown) => { fromWindow(event); return setupAiService(provider, apiKey, serviceId, testAiCredentials); });
   ipcMain.handle("ai:delete-service", (event, id: unknown) => { fromWindow(event); return deleteAiService(String(id)); });
   ipcMain.handle("ai:reveal-key", (event, id: unknown) => { fromWindow(event); return revealAiKey(String(id)); });
   ipcMain.handle("ai:select-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model)); });

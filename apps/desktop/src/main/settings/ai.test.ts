@@ -17,7 +17,7 @@ vi.mock("electron", () => ({
 
 const {
   deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices,
-  parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setupAiService
+  parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning
 } = await import("./ai");
 const { getOcrSettings } = await import("./ocr");
 
@@ -262,75 +262,6 @@ describe("AI service settings", () => {
     expect(fetchMock).toHaveBeenLastCalledWith("https://api.anthropic.com/v1/models?limit=1000", expect.objectContaining({ headers: { "x-api-key": "sk-ant", "anthropic-version": "2023-06-01" } }));
     fetchMock.mockResolvedValueOnce(new Response("not found", { status: 404 }));
     await expect(listAiModels(draft({ apiKey: "sk-list" }))).rejects.toThrow("检查服务地址和接口格式");
-  });
-
-  it("checks a DeepSeek key with DeepSeek before saving it, and checks the same configuration again after paying", async () => {
-    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => reply({ error: { message: "Authentication Fails" } }, 401));
-    vi.stubGlobal("fetch", fetchMock);
-    const test = vi.fn(async () => undefined);
-    const key = `sk-${"0123456789abcdef".repeat(2)}`;
-    await expect(setupAiService("deepseek", ` ${key} `, undefined, test)).rejects.toThrow("这个 API Key 不对");
-    expect(fetchMock).toHaveBeenLastCalledWith("https://api.deepseek.com/user/balance", expect.objectContaining({ headers: expect.objectContaining({ Authorization: `Bearer ${key}` }) }));
-    expect((await listAiServices()).services).toEqual([]);
-    await expect(setupAiService("deepseek", "sk-a b", undefined, test)).rejects.toThrow("空格或换行");
-    await expect(setupAiService("custom", key, undefined, test)).rejects.toThrow("列出的服务");
-    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
-    await expect(setupAiService("deepseek", key, undefined, test)).rejects.toThrow("连不上 DeepSeek");
-
-    fetchMock.mockResolvedValueOnce(reply({ is_available: false, balance_infos: [{ currency: "CNY", total_balance: "0.00", granted_balance: "0.00", topped_up_balance: "0.00" }] }));
-    const unpaid = await setupAiService("deepseek", key, undefined, test);
-    // The key works, so it is kept before the account is paid for: after paying, the teacher need not copy it again.
-    expect(unpaid).toMatchObject({ available: false, balance: "0.00 元", conversion: { serviceId: unpaid.savedId, model: "deepseek-flash" } });
-    expect(unpaid.services).toMatchObject([{ provider: "deepseek", name: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-flash"], hasApiKey: true, setupUnpaid: true }]);
-    // Until paid, conversion settings report unpaid rather than ready so the start page does not mark step 2 done.
-    expect(await getAiSettings("conversion")).toMatchObject({ ready: false, unpaid: true, serviceName: "deepseek-flash", provider: "deepseek" });
-    expect((await getOcrSettings()).configs.map(config => config.provider)).toEqual(["deepseek"]);
-
-    fetchMock.mockResolvedValueOnce(reply({ is_available: true, balance_infos: [{ currency: "USD", total_balance: "1.20" }, { currency: "CNY", total_balance: "10.00" }] }));
-    // Passing an empty key with savedId reuses the stored key (e.g. after closing and reopening settings).
-    const paid = await setupAiService("deepseek", "", unpaid.savedId, test);
-    expect(paid).toMatchObject({ available: true, balance: "10.00 元", savedId: unpaid.savedId });
-    expect(paid.services).toHaveLength(1);
-    expect(paid.services[0].setupUnpaid).toBeUndefined();
-    expect(await getAiSettings("conversion")).toMatchObject({ ready: true, serviceName: "deepseek-flash", provider: "deepseek" });
-    expect((await getOcrSettings()).configs).toHaveLength(1);
-    expect(await revealAiKey(paid.savedId)).toBe(key);
-    // DeepSeek's free balance query is enough; no request is sent to its model.
-    expect(test).not.toHaveBeenCalled();
-  });
-
-  it("tries a key at each of a service's places until one takes it, and tells apart a wrong key, no money and an unopened model", async () => {
-    const tried: string[] = [];
-    const answers: (Error | undefined)[] = [];
-    const test = vi.fn(async ([credentials]: { baseUrl: string; model: string }[]) => {
-      tried.push(credentials.baseUrl);
-      const answer = answers.shift();
-      if (answer) throw answer;
-    });
-    const key = "sk-qianwen-0123456789abcdef";
-    // A pay-as-you-go key is refused at the 套餐 address and taken at the pay-as-you-go one.
-    answers.push(new Error('401: {"error":{"message":"Incorrect API key provided."}}'));
-    const saved = await setupAiService("qianwen", key, undefined, test);
-    expect(tried).toEqual(["https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", "https://maas.qianwenaiapi.com/compatible-mode/v1"]);
-    expect(saved).toMatchObject({ available: true, services: [{ provider: "qianwen", models: ["qwen3.8-flash"], hasApiKey: true }] });
-
-    tried.length = 0;
-    answers.push(new Error("401 Unauthorized"), new Error("401 Unauthorized"));
-    await expect(setupAiService("moonshot", "sk-kimi-0123456789abcdefghij", undefined, test)).rejects.toThrow("这个 API Key 不对。请在 Kimi 新建一个");
-    expect(tried).toEqual(["https://api.moonshot.cn/v1", "https://api.moonshot.ai/v1"]);
-    expect((await listAiServices()).services).toHaveLength(1);
-
-    answers.push(new Error('402: {"error":{"message":"Insufficient Balance"}}'));
-    const unpaid = await setupAiService("zhipu", "0123456789abcdef0123456789abcdef.ABCDEFGHIJKLMNOP", undefined, test);
-    expect(unpaid).toMatchObject({ available: false });
-    expect(unpaid.services.find(item => item.id === unpaid.savedId)).toMatchObject({ provider: "zhipu", baseUrl: "https://open.bigmodel.cn/api/paas/v4" });
-
-    // A model the account has not opened is named, even when the international site then refuses the key.
-    answers.push(new Error('404: {"error":{"code":"ModelNotOpen","message":"Your account has not activated the model."}}'), new Error("401 Unauthorized"));
-    await expect(setupAiService("volcengine", "01234567-89ab-cdef-0123-456789abcdef", undefined, test)).rejects.toThrow("这个账号还不能用模型“deepseek-v4-1-flash-261017”，请在火山方舟控制台开通后重试。");
-    answers.push(new Error(`500 ${"x".repeat(10)} sk-tencent-0123456789abcdef`), new Error("401"));
-    await expect(setupAiService("tokenhub", "sk-tencent-0123456789abcdef", undefined, test)).rejects.toThrow("腾讯云没有接通：500 xxxxxxxxxx [已隐藏]");
   });
 
   it("normalizes pasted addresses for each wire format", () => {

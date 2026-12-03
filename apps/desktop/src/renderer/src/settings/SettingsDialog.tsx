@@ -23,7 +23,7 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
-export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, onClose }: {
+export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, onRestartTips, onClose }: {
   initialPage?: SettingsPage; initialAiSection?: "search" | "ocr"; conversionGuide?: boolean; logoSrc: string;
   /** Opened to get something going: called, instead of staying open, once a saved model can convert. */
   onReady?(displayName?: string): void;
@@ -31,6 +31,8 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   appearance: AppearanceControls;
   updateState?: AppUpdateState | null;
   onUpdateState?(state: AppUpdateState): void;
+  /** Shows the first-run tips again from the first, absent where there are none (a document's own window). */
+  onRestartTips?(): void;
   onClose(): void;
 }) {
   const [page, setPage] = useState<SettingsPage>(initialPage);
@@ -181,7 +183,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} tab={mcpTab} onTab={setMcpTab} onSettings={setMcp} />;
-  else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} />;
+  else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} onRestartTips={onRestartTips} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
     <div ref={dialogRef} className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置"

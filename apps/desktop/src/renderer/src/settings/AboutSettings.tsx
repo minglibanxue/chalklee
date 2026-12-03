@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
 import type { AboutInfo, AppUpdateState } from "../../../shared/settings/app";
 import { SettingsGroup, SettingsRow, settingsErrorMessage, useCopy } from "./settingsControls";
 
@@ -32,7 +32,8 @@ function formatReleaseNotes(notes: string): string {
     .trim();
 }
 
-export function AboutSettings({ info, loadError, logoSrc, update, onUpdate }: {
+export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onRestartTips }: {
+  onRestartTips?(): void;
   info: AboutInfo | null;
   loadError?: string;
   logoSrc: string;
@@ -130,6 +131,9 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate }: {
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup>
+        {onRestartTips ? <SettingsRow id="about-tips" label="新手引导" description="跟着提示再走一遍转换、改题和导出。">
+          <button type="button" className="settings-secondary" onClick={onRestartTips}><RotateCcw size={13} aria-hidden="true" />重新开始</button>
+        </SettingsRow> : null}
         <SettingsRow id="about-copy" label="复制版本信息" description="反馈问题时附上，方便定位原因。">
           <button type="button" className="settings-secondary" onClick={() => { setError(""); copy("about", aboutSummary(info)).catch(cause => setError(settingsErrorMessage(cause))); }}>
             {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}{copied ? "已复制" : "复制"}

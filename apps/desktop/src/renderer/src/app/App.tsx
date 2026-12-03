@@ -43,9 +43,7 @@ import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
-import { aiServiceDisplayName, namingService } from "../../../shared/settings/aiProviders";
 import { OCR_NONE } from "../../../shared/settings/ocr";
-import { LONG_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import type { SourceBox } from "../editor/sourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
@@ -93,7 +91,9 @@ import { PluginCenterSidebar, PluginCenterView } from "../plugins/PluginCenter";
 import { SearchTabMenu } from "./SearchTabMenu";
 import { TabManagerMenu } from "./TabManagerMenu";
 import { GlobalStatusBar, DocumentViewControls } from "./DocumentViewControls";
-import { StartPage, type StartSteps } from "./StartPage";
+import { StartPage } from "./StartPage";
+import { FirstRunTip } from "./FirstRunTip";
+import { currentTip, useFirstRunTips } from "./firstRunTips";
 
 const QuestionTagTreePanel = lazy(() => import("../questionBank/QuestionTagTreePanel").then(module => ({ default: module.QuestionTagTreePanel })));
 const QuestionLibraryView = lazy(() => import("../questionBank/QuestionLibraryView").then(module => ({ default: module.QuestionLibraryView })));
@@ -258,8 +258,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
   const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(displayName?: string): void } | null>(null);
-  /** A PDF clicked from the start page's third step: waits for its page count so long scans ask which pages instead of running whole. */
-  const [pendingStartPdf, setPendingStartPdf] = useState<{ path: string; modifiedAt: number } | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   useEffect(() => {
     if (documentOnly) return;
@@ -498,54 +496,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return file && !openPaths.has(file.path) ? [{ file, openedAt: recent.openedAt }] : [];
     });
   }, [workspaceIndex, tabs, recentDocuments]);
-  // Until the folder holds a ChalkLee, the start page leads through the steps to the first one.
-  const firstSteps = !documentOnly && !workspaceLoading && (!workspace || !workspaceIndex.files.some(file => file.extension === "chalklee"));
-  const [startAi, setStartAi] = useState<StartSteps["ai"]>(null);
-  useEffect(() => {
-    if (!firstSteps) return;
-    let current = true;
-    window.chalkLee.getAiSettings().then(({ ready, unpaid, model, serviceName, provider }) => {
-      if (current) setStartAi({ ready, unpaid, name: aiServiceDisplayName(provider, serviceName || model) });
-    })
-      .catch(() => { if (current) setStartAi({ ready: false }); });
-    return () => { current = false; };
-  }, [firstSteps, aiSettingsRevision]);
-  const startOriginals = useMemo(() => firstSteps && workspace
-    ? [...conversionTargets(workspace.root, conversionTasks).start].sort((left, right) => right.modifiedAt - left.modifiedAt) : [], [firstSteps, workspace, conversionTasks]);
-  const startConverting = firstSteps ? conversionTasks.find(task => task.workspaceRoot === workspace?.root.path && conversionIsActive(task))?.source.path.split(/[\\/]/).pop() : undefined;
-  const startSteps: StartSteps | undefined = firstSteps ? {
-    ai: startAi, originals: startOriginals, converting: startConverting,
-    onSetUpAi: () => setUpModel(displayName => {
-      if (displayName) notify(`${namingService(`已接好${displayName}`)}，现在可以转换原稿了`);
-    }, false),
-    onConvert: file => {
-      if (file.extension === "pdf") {
-        setPendingStartPdf({ path: file.path, modifiedAt: file.modifiedAt });
-        openFile(file);
-        return;
-      }
-      setPendingStartPdf(null);
-      openFile(file);
-      void startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
-    }
-  } : undefined;
-  useEffect(() => {
-    if (!pendingStartPdf) return;
-    if (!activeTab || activeTab.file.path !== pendingStartPdf.path || activeTab.error || activeTab.missing) {
-      setPendingStartPdf(null);
-      return;
-    }
-    if (viewerOwnerId !== activeTab.file.fileId || previewState.pageCount <= 0) return;
-    const target = pendingStartPdf;
-    setPendingStartPdf(null);
-    if (previewState.pageCount > LONG_ORIGINAL_PAGES) {
-      setPartAskedFor(target.path);
-      return;
-    }
-    void startConversion({ sourcePath: target.path, expectedModifiedAt: target.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
-  }, [pendingStartPdf, activeTab?.file.path, activeTab?.file.fileId, activeTab?.error, activeTab?.missing, viewerOwnerId, previewState.pageCount]);
   const startPage = <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
-    loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry} steps={startSteps}
+    loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry}
     onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspace()} />;
   const treeDirectoryPaths = workspaceIndex.directoryPaths;
   const anyTreeDirectoryExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
@@ -2387,6 +2339,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       : ["queued", "preparing", "running", "saving"].includes(sourceConversionStatus) ? "converting" as const
         : currentSourceConversion?.result && (sourceConversionStatus === "completed" || sourceConversionStatus === "drafted") ? "converted" as const : null
   }), [workspaceConvertible, sourceConversionStatus, currentSourceConversion?.result, sourceNotNeeded, paperNote]);
+  // First-run tips point at the control for the next thing to do, wherever the teacher is: the folder, an original, a ChalkLee.
+  const workspaceHasChalkLee = workspaceIndex.files.some(file => file.extension === "chalklee");
+  const tips = useFirstRunTips({ enabled: !documentOnly, settled: !workspaceLoading, hasChalkLee: workspaceHasChalkLee });
+  const tipFront = place !== "documents" || !activeTab ? null
+    : activeTab.file.extension === "chalklee" ? "chalklee" as const
+      : isOriginalKind(activeTab.file.extension) || activeMarkdownOffer ? "original" as const : null;
+  const tipsSeen = tips.seen, tipsHaveWorkspace = Boolean(workspace), tipsHaveOriginals = workspaceConvertible > 0, tipsInSettings = settingsPage !== null;
+  const tip = useMemo(() => tips.on ? currentTip({ loading: workspaceLoading, workspace: tipsHaveWorkspace, hasOriginals: tipsHaveOriginals, settingsOpen: tipsInSettings, active: tipFront }, new Set(tipsSeen))
+    : null, [tips.on, tipsSeen, workspaceLoading, tipsHaveWorkspace, tipsHaveOriginals, tipsInSettings, tipFront]);
+  const stopTips = tips.stop;
+  useEffect(() => { if (tip === "done") stopTips(); }, [tip, stopTips]);
   const viewerControllerRef = useRef(viewerController);
   viewerControllerRef.current = viewerController;
   const describeAssistantSelection = useCallback(() => viewerControllerRef.current?.describeSelection?.() ?? null, []);
@@ -3178,7 +3141,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
         onReady={settingsAfterSetup ? displayName => { closeSettings(); settingsAfterSetup.run(displayName); } : undefined}
+        onRestartTips={documentOnly ? undefined : () => { closeSettings(); tips.restart(); }}
         onClose={closeSettings} /> : null}
+      <FirstRunTip step={tip && tip !== "done" ? tip : null} onSeen={tips.see} onSkip={tips.stop} />
       {whiteboardEntry ? (
         <Suspense fallback={<LoadingState label="正在打开讲解白板…" />}>
           <WhiteboardOverlay

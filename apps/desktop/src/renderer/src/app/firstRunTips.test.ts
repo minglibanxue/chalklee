@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { currentTip, type TipsState } from "./firstRunTips";
+
+const state = (patch: Partial<TipsState> = {}): TipsState => ({ loading: false, workspace: true, hasOriginals: true, settingsOpen: false, active: null, ...patch });
+const tip = (patch: Partial<TipsState> = {}, seen: string[] = []) => {
+  const step = currentTip(state(patch), new Set(seen));
+  return step && step !== "done" ? { number: step.number, ids: step.variants.map(variant => variant.id) } : step;
+};
+
+describe("first-run tips", () => {
+  it("leads from the folder to an original and its conversion, setting up AI on the way", () => {
+    expect(tip({ loading: true, workspace: false })).toBeNull();
+    expect(tip({ workspace: false })).toEqual({ number: 1, ids: ["folder", "folder"] });
+    expect(tip()).toEqual({ number: 2, ids: ["open"] });
+    expect(currentTip(state({ hasOriginals: false }), new Set())).toMatchObject({ variants: [{ body: "把 PDF、Word 原稿拖进左侧目录，再点开它。" }] });
+    expect(tip({ active: "original" })).toEqual({ number: 3, ids: ["convert", "converting", "converted"] });
+    // Waiting for a conversion is said once.
+    expect(tip({ active: "original" }, ["converting"])).toEqual({ number: 3, ids: ["convert", "converted"] });
+    expect(tip({ active: "original", settingsOpen: true })).toEqual({ number: 3, ids: ["setup-add", "setup-provider", "setup-key-link", "setup-key", "setup-test", "setup-save"] });
+    expect(tip({ active: "original", settingsOpen: true }, ["setup-provider", "setup-key-link", "setup-key", "setup-test", "setup-save"])).toEqual({ number: 3, ids: ["setup-add"] });
+  });
+
+  it("shows what to do with a ChalkLee once one is in front, then finishes", () => {
+    expect(tip({ active: "chalklee" })).toEqual({ number: 4, ids: ["edit", "edit"] });
+    // Moving on from editing holds wherever the teacher goes next.
+    expect(tip({ active: "original" }, ["edit"])).toEqual({ number: 5, ids: ["export"] });
+    expect(tip({ active: "chalklee" }, ["edit", "export"])).toEqual({ number: 6, ids: ["ai"] });
+    expect(tip({ active: "chalklee" }, ["edit", "export", "ai"])).toBe("done");
+  });
+});

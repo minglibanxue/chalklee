@@ -544,65 +544,6 @@
 .settings-empty > span { max-width: 440px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-body); line-height: 1.65; }
 .settings-empty .settings-primary { margin-top: 8px; }
 
-/* The setup steps shown while there is no model: the service, then number, what to do, and the button that does it. */
-.model-setup-providers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px 16px;
-  box-shadow: inset 0 -.5px 0 var(--settings-line);
-}
-.model-setup-providers > button {
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 8px;
-  border: .5px solid var(--settings-field-border);
-  border-radius: 8px;
-  color: var(--cm-ui-text);
-  background: var(--settings-field);
-  font-size: var(--cm-font-size-body);
-  cursor: pointer;
-}
-.model-setup-providers > button .ai-provider-logo { width: 16px; height: 16px; }
-.model-setup-providers > button .model-setup-rec { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 400; }
-.model-setup-providers > button.selected { border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-.model-setup-providers > button.selected .model-setup-rec { color: inherit; opacity: .78; }
-.model-setup-step {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0 12px;
-  padding: 13px 16px;
-}
-.model-setup-step + .model-setup-step { box-shadow: inset 0 .5px 0 var(--settings-line); }
-.model-setup-number {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  align-self: start;
-  margin-top: 1px;
-  border-radius: 50%;
-  color: var(--cm-ui-muted);
-  background: var(--cm-neutral-step-3);
-  font-size: var(--cm-font-size-small);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.model-setup-number.done { color: var(--cm-ui-success); background: var(--cm-ui-success-surface); }
-.model-setup-step > a.settings-secondary { text-decoration: none; }
-.model-setup-step > a.settings-secondary > svg { color: var(--cm-ui-muted); }
-.model-setup-field { grid-column: 2 / -1; display: flex; gap: 8px; margin-top: 10px; }
-.model-setup-field > .settings-input-group { min-width: 0; flex: 1; }
-.model-setup-field > .settings-input { width: auto; min-width: 0; flex: 1; }
-.model-setup-field > .settings-secondary > svg { color: var(--cm-ui-muted); }
-.model-setup-status { grid-column: 2 / -1; margin: 8px 0 0; }
-.settings-status.warn { align-items: center; color: var(--cm-ui-warning); }
-.settings-status.warn > svg { margin-top: 0; }
-.settings-status.warn > .settings-text-button { margin-left: auto; flex: none; }
-
 /* Service form footer */
 .settings-form { min-height: 100%; display: flex; flex-direction: column; }
 .settings-form-footer {

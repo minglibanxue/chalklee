@@ -11,8 +11,6 @@ export interface AiSettings {
   hasApiKey: boolean;
   /** An active service with its key (or a keyless local service) and a model, ready to use. */
   ready: boolean;
-  /** True when the key was saved in guided setup but the account still needs balance before converting. */
-  unpaid?: boolean;
   serviceName?: string;
   /** Who provides the model, so a teacher whose balance ran out can be sent where it is topped up. */
   provider?: string;

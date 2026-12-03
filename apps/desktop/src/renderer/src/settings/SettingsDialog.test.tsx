@@ -2,7 +2,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiServiceDraft, AiServicesView, AiSetupView } from "../../../shared/settings/aiProviders";
+import type { AiServiceDraft, AiServicesView } from "../../../shared/settings/aiProviders";
 import type { AppUpdateState } from "../../../shared/settings/app";
 import { activeChoice } from "../../../shared/settings/addedServices";
 import { DEFAULT_FETCH_BASE_URL, DEFAULT_SEARCH_BASE_URL, SEARCH_SERVICE_LABELS, searchProviderEndpoints, type SearchConfigDraft, type SearchConfigView, type SearchSettingsView } from "../../../shared/settings/webSearch";
@@ -87,7 +87,6 @@ const api = (deepSeek = false) => ({
   listAiModels: vi.fn(async () => [] as string[]),
   revealAiKey: vi.fn(async () => "sk-saved-123"),
   readText: vi.fn(async () => ""),
-  setupAiService: vi.fn(async (_provider: string, _key: string, _serviceId?: string): Promise<AiSetupView> => ({ ...services, savedId: "s1", available: true })),
   ...addedServices(deepSeek)
 });
 
@@ -236,15 +235,18 @@ describe("settings window", () => {
 
   it("keeps OCR and search listed under the empty state once the last model is deleted", async () => {
     const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
-    const { chalkLee } = await mount({ ...api(true), deleteAiService: vi.fn(async (_id: string) => empty) });
+    // The deleted model's key is still on the clipboard.
+    const { chalkLee } = await mount({ ...api(true), readText: vi.fn(async () => `sk-${"0123456789abcdef".repeat(2)}`), deleteAiService: vi.fn(async (_id: string) => empty) });
     await click(container.querySelector('[data-setting-id="service-s1"]')!);
     await flush();
     await click(button("删除"));
     await click(Array.from(container.querySelectorAll(".settings-confirm button")).find(item => item.textContent === "删除")!);
     await flush();
     expect(chalkLee.deleteAiService).toHaveBeenCalledWith("s1");
-    expect(container.querySelector('[data-setting-id="ai-services"] h2')?.textContent).toBe("接上 AI 大模型");
-    expect(Array.from(container.querySelectorAll('[data-setting-id="added-services"] .settings-service-row strong')).map(item => item.textContent)).toEqual(["DeepSeek OCR", "DeepSeek 搜索"]);
+    expect(container.querySelector(".settings-empty strong")?.textContent).toBe("还没有添加 AI 大模型");
+    expect(Array.from(container.querySelectorAll('[data-setting-id="ai-services"] .settings-service-row strong')).map(item => item.textContent)).toEqual(["DeepSeek OCR", "DeepSeek 搜索"]);
+    // Nothing is added back from what the clipboard holds: the model stays deleted.
+    expect(chalkLee.saveAiService).not.toHaveBeenCalled();
     await click(container.querySelector('[data-setting-id="ocr-ocr-deepseek"]')!);
     await flush();
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
@@ -484,7 +486,7 @@ describe("settings window", () => {
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
     expect(container.querySelector('[data-setting-id="ai-conversion-model"]')).toBeNull();
     expect(container.querySelector('[data-setting-id="ai-search"]')).toBeNull();
-    await click(button("使用其他服务"));
+    await click(button("添加 AI 大模型"));
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
     // The inline 外部连接 button in the conversion header navigates straight to 外部连接.
     await click(container.querySelector(".settings-page-header p button")!);
@@ -495,104 +497,11 @@ describe("settings window", () => {
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe("模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。");
   });
 
-  it("sets up DeepSeek from a pasted key, keeps the steps while the account has no money and carries on once it can pay", async () => {
-    const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
-    const key = `sk-${"0123456789abcdef".repeat(2)}`;
-    const setupAiService = vi.fn(async (_provider: string, _key: string, _serviceId?: string): Promise<AiSetupView> => ({ ...services, savedId: "s1", available: true }))
-      .mockResolvedValueOnce({ ...services, services: [{ ...services.services[0], setupUnpaid: true }], savedId: "s1", available: false, balance: "0.00 元" })
-      .mockResolvedValueOnce({ ...services, savedId: "s1", available: true, balance: "10.00 元" });
-    const onReady = vi.fn();
-    await mount({ ...api(true), listAiServices: vi.fn(async () => empty), setupAiService }, vi.fn(), "ai", appearance(), true, onReady);
-    expect(Array.from(container.querySelectorAll(".model-setup-providers button")).map(item => item.textContent)).toEqual(["DeepSeek推荐", "千问", "火山方舟", "Kimi", "智谱", "腾讯云"]);
-    expect(container.querySelector('.model-setup-providers [aria-checked="true"]')?.textContent).toBe("DeepSeek推荐");
-    expect(Array.from(container.querySelectorAll(".model-setup-step .settings-row-label")).map(item => item.textContent)).toEqual(["注册并充值", "创建 API Key", "粘贴 API Key"]);
-    // Coming from a conversion, the header already names the external apps.
-    expect(container.querySelector('[data-setting-id="ai-services"] .settings-footnote')).toBeNull();
-    const input = container.querySelector<HTMLInputElement>("#model-setup-key")!;
-    // Something typed waits to be checked, and can be revealed to inspect typos.
-    await type(input, "abc");
-    expect(setupAiService).not.toHaveBeenCalled();
-    expect(button("检查")).toBeDefined();
-    expect(input.type).toBe("password");
-    await click(container.querySelector('[aria-label="显示 API Key"]')!);
-    expect(input.type).toBe("text");
-    // A whole key is checked and saved as soon as it is in, without a save button.
-    await type(input, ` ${key}\n`);
-    await flush();
-    expect(setupAiService).toHaveBeenLastCalledWith("deepseek", key, undefined);
-    expect(container.querySelector(".model-setup-status")?.textContent).toBe("Key 已保存，但账户余额不足（0.00 元）。在第 1 步充值后，点“重新检查”。重新检查");
-    expect(onReady).not.toHaveBeenCalled();
-    vi.useFakeTimers();
-    try {
-      await click(button("重新检查"));
-      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-      // Checking again updates the configuration it saved, shows "已接好" briefly, then carries on.
-      expect(setupAiService).toHaveBeenLastCalledWith("deepseek", key, "s1");
-      expect(container.querySelector(".model-setup-status")?.textContent).toBe("已接好，余额 10.00 元");
-      expect(onReady).not.toHaveBeenCalled();
-      await act(async () => { vi.advanceTimersByTime(700); });
-      expect(onReady).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("restores the unpaid setup guide when reopening settings and re-checks with the stored key", async () => {
-    const volc = { ...services.services[0], provider: "volcengine" as const, name: "deepseek-v4-1-flash-261017", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", models: ["deepseek-v4-1-flash-261017"] };
-    const unpaidView: AiServicesView = { ...services, services: [{ ...volc, setupUnpaid: true }] };
-    const setupAiService = vi.fn(async (_provider: string, _key: string, _serviceId?: string): Promise<AiSetupView> => ({
-      ...services, services: [volc], savedId: "s1", available: true
-    }));
-    await mount({ ...api(), listAiServices: vi.fn(async () => unpaidView), setupAiService });
-    expect(container.querySelector('.model-setup-providers [aria-checked="true"]')?.textContent).toBe("火山方舟");
-    expect(container.querySelector('.model-setup-step a[href="https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey"]')?.textContent).toBe("打开 API Key 页面");
-    expect(container.querySelector(".model-setup-status")?.textContent).toBe("Key 已保存，但账户余额不足。在第 1 步充值后，点“重新检查”。重新检查");
-    await click(button("重新检查"));
-    await flush();
-    expect(setupAiService).toHaveBeenLastCalledWith("volcengine", "", "s1");
-    expect(container.querySelector(".settings-save-notice")?.textContent).toBe("已接好火山方舟（deepseek-v4-1-flash-261017）。");
-  });
-
-  it("follows the chosen service, fills in its key copied on the way back, names a wrong key and confirms on the list", async () => {
-    const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
-    const kimi = { id: "k1", provider: "moonshot" as const, name: "kimi-k3.1-pro", baseUrl: "https://api.moonshot.cn/v1", api: "openai-completions" as const, models: ["kimi-k3.1-pro"], proxy: "direct" as const, hasApiKey: true };
-    const key = "sk-kimi0123456789abcdefghij";
-    let clipboard = "copied text";
-    const setupAiService = vi.fn(async (_provider: string, _key: string, _serviceId?: string): Promise<AiSetupView> => ({ ...services, savedId: "s1", available: true }))
-      .mockRejectedValueOnce(new Error("这个 API Key 不对。请在 Kimi 新建一个，完整复制后再粘贴。"))
-      .mockResolvedValueOnce({ ...services, services: [kimi], current: { serviceId: "k1", model: "kimi-k3.1-pro" }, conversion: { serviceId: "k1", model: "kimi-k3.1-pro" }, savedId: "k1", available: true });
-    const { chalkLee } = await mount({ ...api(), listAiServices: vi.fn(async () => empty), readText: vi.fn(async () => clipboard), setupAiService });
-    await click(button("Kimi"));
-    expect(container.querySelector('.model-setup-step a[href="https://platform.moonshot.cn/console/api-keys"]')?.textContent).toBe("打开 API Key 页面");
-    expect(container.querySelector('[data-setting-id="ai-services"] .settings-footnote')?.textContent).toBe("已经在用 WorkBuddy 等 AI 应用，也可以在外部连接中接入它们，不用在这里配置。");
-    // Text that is not a key stays on the clipboard.
-    expect(container.querySelector<HTMLInputElement>("#model-setup-key")!.value).toBe("");
-    clipboard = key;
-    await act(async () => { window.dispatchEvent(new window.Event("focus")); });
-    await flush();
-    expect(setupAiService).toHaveBeenLastCalledWith("moonshot", key, undefined);
-    expect(container.querySelector(".model-setup-status")?.textContent).toBe("这个 API Key 不对。请在 Kimi 新建一个，完整复制后再粘贴。");
-    await type(container.querySelector<HTMLInputElement>("#model-setup-key")!, "");
-    await click(button("粘贴"));
-    await flush();
-    expect(container.querySelector('[data-setting-id="ai-conversion-model"]')).not.toBeNull();
-    expect(container.querySelector(".settings-save-notice")?.textContent).toBe("已接好 kimi-k3.1-pro。");
-    expect(chalkLee.saveAiService).not.toHaveBeenCalled();
-  });
-
-  it("leads teachers who already use an AI app to 外部连接", async () => {
-    const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
-    await mount({ ...api(), listAiServices: vi.fn(async () => empty) });
-    await click(container.querySelector('[data-setting-id="ai-services"] .settings-footnote button')!);
-    await flush();
-    expect(container.querySelector("h1")?.textContent).toBe("外部连接");
-  });
-
   it("closes once a model saved from the full form can convert, when settings opened to get something going", async () => {
     const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
     const onReady = vi.fn();
     const { chalkLee } = await mount({ ...api(), listAiServices: vi.fn(async () => empty) }, vi.fn(), "ai", appearance(), true, onReady);
-    await click(button("使用其他服务"));
+    await click(button("添加 AI 大模型"));
     await flush();
     await type(container.querySelector<HTMLInputElement>('[data-setting-id="ai-key"] input')!, "sk-new");
     await click(button("保存"));

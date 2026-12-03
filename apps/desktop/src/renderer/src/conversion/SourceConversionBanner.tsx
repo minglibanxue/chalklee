@@ -42,7 +42,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   ocrMissing?: boolean;
   /** Opens the settings where OCR is chosen. */
   onSetUpOcr?(): void;
-  /** Where the conversion model's balance is topped up, for the services ChalkLee guides teachers to. */
+  /** Where the conversion model's balance is topped up, for the services whose console ChalkLee knows. */
   topUp?: TopUpPlace;
   /** The teacher chose 先转一部分 elsewhere, so the banner asks which pages. */
   askPart?: boolean;

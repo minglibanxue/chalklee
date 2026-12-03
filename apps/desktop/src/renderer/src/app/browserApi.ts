@@ -61,7 +61,7 @@ export function installBrowserApi() {
     reportUnsavedChanges: () => {}, onCloseRequest: () => () => {}, answerCloseRequest: () => {},
     getAiSettings: () => invoke("ai:settings"),
     // Settings change keys and agent access; the browser editor cannot reach them.
-    listAiServices: desktopOnly, saveAiService: desktopOnly, setupAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectAiModel: desktopOnly, selectConversionModel: desktopOnly, setConversionTags: desktopOnly, setConversionRequirements: desktopOnly, setAiReasoning: desktopOnly,
+    listAiServices: desktopOnly, saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectAiModel: desktopOnly, selectConversionModel: desktopOnly, setConversionTags: desktopOnly, setConversionRequirements: desktopOnly, setAiReasoning: desktopOnly,
     getSearchSettings: desktopOnly, chooseSearch: desktopOnly, saveSearchConfig: desktopOnly, deleteSearchConfig: desktopOnly, revealSearchKey: desktopOnly, testSearchConnection: desktopOnly,
     getOcrSettings: desktopOnly, chooseOcr: desktopOnly, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,

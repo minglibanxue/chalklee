@@ -83,6 +83,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   about("about-version", "版本", "ChalkLee 当前版本与检查更新", ["version", "版本号", "更新", "检查更新", "新版本", "升级", "update", "release"]),
   about("about-runtime", "运行环境", "Electron、Chromium、Node.js 与系统版本", ["electron", "chromium", "chrome", "node", "系统", "macos", "windows"]),
   about("about-data", "数据目录", "ChalkLee AI 设置、外部 AI 应用的连接信息和转换任务的存放位置", ["数据", "目录", "文件夹", "位置", "userdata", "访达", "finder"]),
+  about("about-tips", "新手引导", "跟着提示走一遍打开文件夹、转换原稿、改题和导出", ["引导", "教程", "提示", "入门", "上手", "帮助", "新手", "help"]),
   about("about-copy", "复制版本信息", "反馈问题时附上版本和运行环境", ["复制", "反馈", "bug", "问题"]),
   about("about-logs", "问题记录", "反馈问题时一起发送的运行日志", ["日志", "log", "logs", "反馈", "bug", "问题", "崩溃", "排查", "诊断"]),
   about("about-license", "许可证", "开源许可证与版权信息", ["许可", "license", "agpl", "开源", "版权", "第三方"])

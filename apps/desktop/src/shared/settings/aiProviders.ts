@@ -291,8 +291,6 @@ export interface AiServiceConfig {
   proxyUrl?: string;
   /** Where a command-line tool is installed; looked up on the computer when omitted. */
   command?: string;
-  /** Saved during first-run setup when the key worked but the account had no balance yet; cleared once confirmed or edited. */
-  setupUnpaid?: boolean;
 }
 
 export interface AiServiceView extends AiServiceConfig {
@@ -316,19 +314,9 @@ export interface AiServicesView {
 }
 
 /**
- * The guided setup, once the service accepted the key and it was saved: whether the account can pay for requests,
- * and its balance as the service reports it (such as "9.80 元") when it says; only DeepSeek does.
- */
-export interface AiSetupView extends AiServicesView {
-  savedId: string;
-  available: boolean;
-  balance?: string;
-}
-
-/**
- * A service the guided setup offers, for a teacher who has an account there or is about to open one. A key is
- * tried at each place in turn (套餐 before 按量付费, China Mainland before international) until one accepts it,
- * so the teacher never has to know which kind of key they hold.
+ * A service many teachers already have an account with: where its configurations may sit (套餐 and 按量付费,
+ * China Mainland and international) and where to sign up and top up, for the button that leads there when the
+ * balance runs out.
  */
 export interface AiSetupProvider {
   id: AiProviderId;
@@ -337,23 +325,17 @@ export interface AiSetupProvider {
   places: readonly { provider: AiProviderId; region?: AiProviderRegion["id"] }[];
   /** Where to sign up and pay. */
   consoleUrl: string;
-  /** What a copied key looks like there; such text on the clipboard is filled in by itself. */
-  keyPattern?: RegExp;
 }
 
-const SK_KEY = /^sk-[A-Za-z0-9_-]{20,200}$/;
 export const AI_SETUP_PROVIDERS: readonly AiSetupProvider[] = [
-  { id: "deepseek", label: "DeepSeek", places: [{ provider: "deepseek" }], consoleUrl: "https://platform.deepseek.com/", keyPattern: /^sk-[0-9a-f]{32}$/i },
-  { id: "qianwen", label: "千问", places: [{ provider: "qianwen-token-plan" }, { provider: "qianwen" }], consoleUrl: "https://platform.qianwenai.com/", keyPattern: SK_KEY },
-  { id: "volcengine", label: "火山方舟", places: [{ provider: "volcengine", region: "cn" }, { provider: "volcengine", region: "global" }], consoleUrl: "https://console.volcengine.com/ark",
-    keyPattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
-  { id: "moonshot", label: "Kimi", places: [{ provider: "moonshot", region: "cn" }, { provider: "moonshot", region: "global" }], consoleUrl: "https://platform.moonshot.cn/", keyPattern: SK_KEY },
-  { id: "zhipu", label: "智谱", places: [{ provider: "zhipu", region: "cn" }, { provider: "zhipu", region: "global" }], consoleUrl: "https://open.bigmodel.cn/",
-    keyPattern: /^[0-9a-f]{32}\.[A-Za-z0-9]{16}$/i },
-  { id: "tokenhub", label: "腾讯云", places: [{ provider: "tokenhub", region: "cn" }, { provider: "tokenhub", region: "global" }], consoleUrl: "https://console.cloud.tencent.com/tokenhub", keyPattern: SK_KEY }
+  { id: "deepseek", label: "DeepSeek", places: [{ provider: "deepseek" }], consoleUrl: "https://platform.deepseek.com/" },
+  { id: "qianwen", label: "千问", places: [{ provider: "qianwen-token-plan" }, { provider: "qianwen" }], consoleUrl: "https://platform.qianwenai.com/" },
+  { id: "volcengine", label: "火山方舟", places: [{ provider: "volcengine", region: "cn" }, { provider: "volcengine", region: "global" }], consoleUrl: "https://console.volcengine.com/ark" },
+  { id: "moonshot", label: "Kimi", places: [{ provider: "moonshot", region: "cn" }, { provider: "moonshot", region: "global" }], consoleUrl: "https://platform.moonshot.cn/" },
+  { id: "zhipu", label: "智谱", places: [{ provider: "zhipu", region: "cn" }, { provider: "zhipu", region: "global" }], consoleUrl: "https://open.bigmodel.cn/" },
+  { id: "tokenhub", label: "腾讯云", places: [{ provider: "tokenhub", region: "cn" }, { provider: "tokenhub", region: "global" }], consoleUrl: "https://console.cloud.tencent.com/tokenhub" }
 ];
-export const aiSetupProvider = (id: unknown) => AI_SETUP_PROVIDERS.find(item => item.id === id);
-/** The guided setup entry a saved configuration belongs to, if any. */
+/** The listed service a saved configuration belongs to, if any. */
 export const aiSetupProviderFor = (provider: string | undefined) =>
   provider ? AI_SETUP_PROVIDERS.find(item => item.places.some(place => place.provider === provider)) : undefined;
 /** A friendly name for teachers: shows the service they picked alongside an unfamiliar model ID (e.g. "火山方舟（deepseek-v4-1-flash-261017）"). */

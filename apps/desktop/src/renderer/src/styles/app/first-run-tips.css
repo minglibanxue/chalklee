@@ -1,0 +1,63 @@
+/* First-run tips: a raised card beside the control it is about, and a ring around that control. Above settings (300). */
+.first-run-tip-ring {
+  position: fixed;
+  z-index: 350;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .55);
+  pointer-events: none;
+  animation: first-run-tip-in 250ms ease-out;
+}
+
+.first-run-tip {
+  position: fixed;
+  z-index: 351;
+  width: 264px;
+  box-sizing: border-box;
+  padding: 12px 14px 8px;
+  color: var(--cm-ui-text);
+  border: .5px solid var(--cm-ui-border);
+  /* The buttons sit 8px from the edge with 6px corners. */
+  border-radius: 14px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+  font: 400 var(--cm-font-size-body)/1.6 var(--cm-ui-font);
+  animation: first-run-tip-in 250ms ease-out;
+}
+
+.first-run-tip.is-measuring { top: 0; left: 0; visibility: hidden; animation: none; }
+
+.first-run-tip > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.first-run-tip > header > strong { min-width: 0; color: var(--cm-ui-heading); font-weight: 600; }
+.first-run-tip-count { flex: none; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
+.first-run-tip > p { margin: 2px 0 0; color: var(--cm-ui-muted); }
+
+.first-run-tip > footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin: 8px -6px 0 0; }
+.first-run-tip > footer > button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  cursor: pointer;
+}
+.first-run-tip-skip { margin-left: -10px; color: var(--cm-ui-muted); background: transparent; }
+.first-run-tip-next { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); font-weight: 600; }
+.first-run-tip > footer > button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48); outline-offset: 2px; }
+
+/* The arrow: a square turned on its corner, half of it showing past the edge toward the control. */
+.first-run-tip:not(.is-measuring)::before {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: .5px solid var(--cm-ui-border);
+  background: var(--cm-ui-surface-raised);
+  transform: rotate(45deg);
+}
+.first-run-tip.is-bottom::before { top: -5.5px; left: calc(var(--first-run-tip-arrow) - 5px); border-right: 0; border-bottom: 0; }
+.first-run-tip.is-top::before { bottom: -5.5px; left: calc(var(--first-run-tip-arrow) - 5px); border-left: 0; border-top: 0; }
+.first-run-tip.is-right::before { left: -5.5px; top: calc(var(--first-run-tip-arrow) - 5px); border-top: 0; border-right: 0; }
+.first-run-tip.is-left::before { right: -5.5px; top: calc(var(--first-run-tip-arrow) - 5px); border-bottom: 0; border-left: 0; }
+
+@keyframes first-run-tip-in { from { opacity: 0; } }
