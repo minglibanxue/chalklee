@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName } from "./pdfExport";
+import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName, studentExportName } from "./pdfExport";
 
 let root: string;
 beforeEach(async () => { root = await realpath(await mkdtemp(path.join(os.tmpdir(), "chalklee-pdf-export-"))); });
@@ -67,5 +67,13 @@ describe("PDF export destinations", () => {
     }
     await writeFile(path.join(root, "坏文档.chalklee"), "damaged");
     await expect(assertNotChalkLeeOriginal(path.join(root, "坏文档.chalklee"), path.join(root, "期中.pdf"))).resolves.toBeUndefined();
+  });
+});
+
+describe("the student version beside a teacher's export", () => {
+  it("takes the teacher's name with 学生版 in place of 教师版, or adds it", () => {
+    expect(studentExportName("/a/期中（教师版）.pdf")).toBe("期中（学生版）.pdf");
+    expect(studentExportName("/a/教师版讲义 教师版.docx")).toBe("教师版讲义 学生版.docx");
+    expect(studentExportName("/a/第三讲.pdf")).toBe("第三讲（学生版）.pdf");
   });
 });

@@ -11,10 +11,20 @@ export async function availablePdfExportPath(directory: string, fileName: string
 /** Marks a default export name, so it never matches the ChalkLee or the original the tree hides beside it. */
 export const EXPORT_SUFFIX = "（导出）";
 
-export function safeExportName(value: unknown, format: "pdf" | "docx"): string {
+export function safeExportName(value: unknown, format: "pdf" | "docx", suffix = EXPORT_SUFFIX): string {
   const candidate = typeof value === "string" ? value.trim().replace(/\.(pdf|docx)$/i, "") : "";
   const safe = candidate.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "").slice(0, 120);
-  return `${safe || "未命名讲义"}${EXPORT_SUFFIX}.${format}`;
+  return `${safe || "未命名讲义"}${suffix}.${format}`;
+}
+
+/** Marks the teacher's file when a student version is exported with it. */
+export const TEACHER_EXPORT_SUFFIX = "（教师版）";
+
+/** The student version's name beside a teacher's file: “教师版” becomes “学生版”, otherwise “（学生版）” is added. */
+export function studentExportName(teacherPath: string): string {
+  const extension = path.extname(teacherPath), base = path.basename(teacherPath, extension);
+  const at = base.lastIndexOf("教师版");
+  return `${at >= 0 ? `${base.slice(0, at)}学生版${base.slice(at + 3)}` : `${base}（学生版）`}${extension}`;
 }
 
 /** The first of “name.ext”, “name（2）.ext”… that does not exist yet. */

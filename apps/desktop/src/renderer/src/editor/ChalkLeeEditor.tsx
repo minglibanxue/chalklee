@@ -1667,7 +1667,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         view: options,
         data
       });
-      setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}`);
+      setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
     } catch (error) {
       setEditorNotice(`PDF 导出失败：${errorMessage(error)}`);
     } finally {
@@ -1685,7 +1685,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const { title, data } = await chalkLeeOutputArchive(editor, { ...archiveRef.current, document: chalkLeeWordDocument(archiveRef.current.document) }, filePath);
       const result = await window.chalkLee.exportChalkLeeDocx({ sourcePath: filePath, suggestedName: `${title}.docx`,
         data, ...options, answers: options.answers !== false, analysis: options.analysis !== false });
-      setEditorNotice(result.canceled ? "已取消 Word 导出" : `Word 已导出：${fileNameFromPath(result.filePath)}`);
+      setEditorNotice(result.canceled ? "已取消 Word 导出" : `Word 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
     } catch (error) { setEditorNotice(`Word 导出失败：${errorMessage(error)}`); }
     finally { setExportingDocx(false); }
   }, [editor, exportingDocx, exportingPdf, printing, filePath]);

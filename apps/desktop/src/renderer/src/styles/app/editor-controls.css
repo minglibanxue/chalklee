@@ -12,6 +12,8 @@
 .ai-import-dialog .chalklee-output-options fieldset label { flex-direction: row; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
 .ai-import-dialog .chalklee-output-options input[type="checkbox"] { width: auto; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
 .ai-import-dialog .chalklee-output-options .app-select-trigger { border-width: .5px; }
+.chalklee-output-options fieldset.chalklee-output-student { margin: 18px 0 0; }
+.ai-import-dialog .chalklee-output-options fieldset label:has(input:disabled) { color: var(--cm-ui-muted); cursor: default; }
 .chalklee-output-note { margin: 16px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 #chalklee-print-root .chalklee-print-appendix { break-before: page; }
 #chalklee-print-root .chalklee-print-appendix :is(h2, h3, h4) { break-after: avoid-page; }

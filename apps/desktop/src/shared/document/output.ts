@@ -5,6 +5,8 @@ export interface DocumentOutputOptions {
   answers?: boolean;
   analysis?: boolean;
   solutionPlacement?: "after-question" | "end";
+  /** Exporting only: a student version without answers and analysis is saved beside this one. */
+  studentCopy?: boolean;
 }
 
 export const outputSolutionsTitle = (options: DocumentOutputOptions) => options.answers === false ? "参考解析" : options.analysis === false ? "参考答案" : "参考答案与解析";

@@ -173,7 +173,7 @@ export interface ExportChalkLeePdfRequest {
 
 export type ExportChalkLeePdfResult =
   | { canceled: true }
-  | { canceled: false; filePath: string; byteLength: number };
+  | { canceled: false; filePath: string; byteLength: number; studentPath?: string };
 
 export interface ExportChalkLeeDocxRequest extends DocumentOutputOptions {
   sourcePath: string;
