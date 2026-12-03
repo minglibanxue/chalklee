@@ -3,7 +3,8 @@
    not replace the hover surface in dark mode or in nested panels. */
 .assistant-web-source:hover, .assistant-web-more:hover { background: var(--cm-theme-hover-bg); }
 :root,
-.chalklee-math-editor math-field {
+.chalklee-math-editor math-field,
+.chalklee-inline-math-editing math-field {
   --keycap-background-hover: var(--cm-theme-hover-bg);
   --keycap-primary-background-hover: var(--cm-theme-hover-bg);
   --keycap-secondary-background-hover: var(--cm-theme-hover-bg);

@@ -95,8 +95,57 @@
 .chalklee-math-editor-actions button { height: 32px; padding: 0 12px; }
 .chalklee-math-editor-actions button.primary { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); }
 .chalklee-math-editor-actions button.primary:hover:not(:disabled) { color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg); }
+/* An inline formula written in the line: the field takes the formula's place at the paper's size; what it replaces is hidden meanwhile. */
+.chalklee-math-being-edited, .chalklee-math-being-replaced { display: none; }
+.chalklee-inline-math-editing { display: inline-block; vertical-align: baseline; text-indent: 0; white-space: normal; }
+.chalklee-inline-math-editing math-field {
+  display: inline-block; min-width: 1.6em; padding: 0 2px; vertical-align: baseline;
+  color: inherit; background: rgb(var(--cm-theme-accent-rgb) / .06);
+  border: 0; border-radius: 3px; outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 1px;
+  font-size: inherit;
+  --caret-color: var(--cm-theme-accent-ink);
+  --selection-background-color: var(--cm-theme-selection-surface);
+  --selection-color: currentColor;
+  --contains-highlight-background-color: rgb(var(--cm-theme-accent-rgb) / .1);
+  --placeholder-color: var(--cm-ui-subtle);
+  --smart-fence-color: currentColor;
+}
+.chalklee-inline-math-editing math-field::part(container) { padding: 0; }
+.chalklee-inline-math-editing math-field::part(content) { padding: .08em 1px; }
+.chalklee-inline-math-editing math-field::part(virtual-keyboard-toggle),
+.chalklee-inline-math-editing math-field::part(menu-toggle) { display: none; }
+.chalklee-inline-math-bar {
+  display: none; position: fixed; inset: auto; z-index: 100; margin: 0;
+  max-width: min(600px, calc(100vw - 16px)); box-sizing: border-box; padding: 4px;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface-raised);
+  border: .5px solid var(--cm-ui-border); border-radius: 9px;
+  box-shadow: 0 6px 20px rgb(var(--cm-theme-shadow-rgb) / .14), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .06);
+  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+}
+.chalklee-inline-math-bar:popover-open { display: flex; flex-direction: column; gap: 4px; }
+.chalklee-inline-math-bar::backdrop { background: transparent; pointer-events: none; }
+.chalklee-inline-math-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+.chalklee-inline-math-bar button {
+  display: inline-grid; place-items: center; min-width: 26px; height: 26px; box-sizing: border-box; padding: 0 3px;
+  color: var(--cm-ui-fg); border: 0; border-radius: 5px; background: transparent;
+  font: 16px/1 "Times New Roman", serif; cursor: pointer;
+}
+.chalklee-inline-math-bar button:focus-visible { outline: 2px solid var(--cm-theme-accent-ink); outline-offset: 1px; }
+.chalklee-inline-math-bar .chalklee-inline-math-structure { min-width: 30px; overflow: hidden; font-size: 13px; }
+/* The equation system's two rows fit the bar's height. */
+.chalklee-inline-math-bar .chalklee-inline-math-structure:nth-child(6) { font-size: 8px; }
+.chalklee-inline-math-bar .chalklee-inline-math-more, .chalklee-inline-math-bar .chalklee-inline-math-source-toggle { color: var(--cm-ui-muted); }
+.chalklee-inline-math-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.chalklee-inline-math-bar .chalklee-inline-math-source-toggle[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-inline-math-bar-divider { flex: none; width: .5px; height: 16px; margin: 0 3px; background: var(--cm-ui-divider); }
+.chalklee-inline-math-source {
+  display: block; width: 100%; min-width: 300px; box-sizing: border-box; resize: vertical; padding: 6px 8px;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface); border: .5px solid var(--cm-ui-border); border-radius: 5px;
+  font: var(--cm-font-size-small)/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; outline: none;
+}
+.chalklee-inline-math-source:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .65); }
 @media print {
-  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-edit-trigger { display: none !important; }
+  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-edit-trigger, .chalklee-inline-math-bar { display: none !important; }
 }
 
 [data-chalklee-inline-math] {

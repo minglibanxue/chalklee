@@ -5,7 +5,8 @@ import { EditorState, NodeSelection, TextSelection, type Transaction } from "@ti
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathPopoverPosition, chalkLeeMathTarget, mapChalkLeeMathTarget, setChalkLeeMathFieldValue } from "./mathEditing";
+import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
+import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathPopoverPosition, chalkLeeMathTarget, mapChalkLeeMathTarget, setChalkLeeMathFieldValue } from "./mathEditing";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -157,6 +158,51 @@ describe("transactional formula editing", () => {
     expect(state.doc.textContent).toBe("甲丁");
     undo(state, tr => { state = state.apply(tr); });
     expect(state.doc.eq(doc)).toBe(true);
+  });
+});
+
+describe("formulas written in the line", () => {
+  it("goes back to the text on the side the caret left by, and removes an emptied formula in one undo", () => {
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [schema.text("甲"), math(), schema.text("乙")]));
+    let state = EditorState.create({ schema, doc, plugins: [history()] });
+    const target = chalkLeeMathTarget(state, { kind: "edit", position: 2, caret: "end" })!;
+    const before = chalkLeeMathCommitTransaction(state, target, "x^3", true, { side: "before" })!;
+    expect(before.doc.nodeAt(2)?.attrs.latex).toBe("x^3");
+    expect(before.selection.from).toBe(2);
+    expect(chalkLeeMathCommitTransaction(state, target, "  ", true)).toBeNull();
+    const removed = chalkLeeMathCommitTransaction(state, target, "", true, { removeEmpty: true })!;
+    state = state.apply(removed);
+    expect(state.doc.textContent).toBe("甲乙");
+    expect(state.selection.from).toBe(2);
+    let restored: EditorState = state;
+    undo(state, transaction => { restored = state.apply(transaction); });
+    expect(restored.doc.nodeAt(2)?.attrs.latex).toBe("x^2");
+  });
+
+  it("shows the field in the formula's place and follows edits elsewhere", () => {
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [schema.text("甲"), math(), schema.text("乙")]));
+    let state = EditorState.create({ schema, doc, plugins: [chalkLeeInlineMathEditingPlugin()] });
+    const element = {} as HTMLElement;
+    state = state.apply(state.tr.setMeta(chalkLeeInlineMathEditingKey, { key: "k", position: 2, editing: true, replaced: null, element }));
+    state = state.apply(state.tr.insertText("前", 1));
+    expect(chalkLeeInlineMathEditingKey.getState(state)?.position).toBe(3);
+    state = state.apply(state.tr.delete(3, 4));
+    expect(chalkLeeInlineMathEditingKey.getState(state)).toBeNull();
+  });
+
+  it("starts a new formula from selected plain text in one paragraph only", () => {
+    const doc = schema.nodes.doc.create(null, [paragraph("设 x2+1 为"), paragraph("下一段")]);
+    const state = EditorState.create({ schema, doc, selection: TextSelection.create(doc, 3, 7) });
+    expect(chalkLeeInlineMathSelectedSource(state)).toEqual({ from: 3, to: 7, text: "x2+1" });
+    expect(chalkLeeInlineMathSelectedSource(state.apply(state.tr.setSelection(TextSelection.create(doc, 3, 12))))).toBeNull();
+  });
+
+  it("finishes with Enter, cancels with Escape, removes an empty formula with Backspace, and waits during IME composition", () => {
+    expect(chalkLeeInlineMathKeyAction(key("Enter"), false)).toBe("commit");
+    expect(chalkLeeInlineMathKeyAction(key("Escape"), false)).toBe("cancel");
+    expect(chalkLeeInlineMathKeyAction(key("Backspace"), true)).toBe("remove");
+    expect(chalkLeeInlineMathKeyAction(key("Backspace"), false)).toBeNull();
+    expect(chalkLeeInlineMathKeyAction(key("Enter", { isComposing: true }), false)).toBeNull();
   });
 });
 

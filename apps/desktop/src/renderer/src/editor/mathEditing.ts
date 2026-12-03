@@ -10,14 +10,14 @@ export const CHALKLEE_PENDING_EDITOR_DRAFT_EVENT = "chalklee-pending-editor-draf
 export const CHALKLEE_FLUSH_PENDING_EDITOR_DRAFTS_EVENT = "chalklee-flush-pending-editor-drafts";
 
 export interface ChalkLeePendingEditorDraftDetail { key: string; pending: boolean }
-export type ChalkLeeMathEditRequest = { kind: "edit"; position: number }
+export type ChalkLeeMathEditRequest = { kind: "edit"; position: number; caret?: "start" | "end" }
   | { kind: "insert-inline" }
   | { kind: "insert-block"; position: number };
 
 export type ChalkLeeMathTarget = {
   bookmark: SelectionBookmark;
   marks: readonly Mark[];
-} & ({ kind: "edit"; position: number; nodeType: "mathInline" | "blockMath"; originalLatex: string }
+} & ({ kind: "edit"; position: number; nodeType: "mathInline" | "blockMath"; originalLatex: string; caret?: "start" | "end" }
   | { kind: "insert-inline" }
   | { kind: "insert-block"; position: number });
 
@@ -30,6 +30,23 @@ export function requestSelectedChalkLeeMathEdit(editor: Editor): boolean {
   if (!(selection instanceof NodeSelection)
     || !["mathInline", "blockMath"].includes(selection.node.type.name)) return false;
   requestChalkLeeMathEdit(editor, { kind: "edit", position: selection.from });
+  return true;
+}
+
+/** Set on the editor while a math editing host listens, so keys only lead into formulas that can be edited. */
+export const CHALKLEE_MATH_HOST_ATTRIBUTE = "data-chalklee-math-host";
+
+/**
+ * An arrow key at a formula's edge goes into it, its field opening at the side the caret came from, as moving
+ * through any other text would.
+ */
+export function enterAdjacentChalkLeeInlineMath(editor: Editor, direction: "forward" | "backward"): boolean {
+  const { selection } = editor.state;
+  if (!editor.isEditable || !editor.view.dom.hasAttribute(CHALKLEE_MATH_HOST_ATTRIBUTE) || !(selection instanceof TextSelection) || !selection.empty) return false;
+  const node = direction === "forward" ? selection.$from.nodeAfter : selection.$from.nodeBefore;
+  if (node?.type.name !== "mathInline") return false;
+  const position = direction === "forward" ? selection.from : selection.from - node.nodeSize;
+  requestChalkLeeMathEdit(editor, { kind: "edit", position, caret: direction === "forward" ? "start" : "end" });
   return true;
 }
 
@@ -73,10 +90,21 @@ function continueAfterMath(transaction: Transaction, position: number) {
   }
 }
 
-/** A completed formula is a single undoable edit; no placeholder touches the document. */
-export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkLeeMathTarget, draft: string, continueWriting = true) {
+/**
+ * A completed formula is a single undoable edit; no placeholder touches the document. Writing continues after the
+ * formula, or before it when the caret left it to the left. A formula emptied in the line is removed.
+ */
+export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkLeeMathTarget, draft: string, continueWriting = true,
+  { side = "after", removeEmpty = false }: { side?: "after" | "before"; removeEmpty?: boolean } = {}) {
   const latex = draft.trim();
-  if (!latex) return null;
+  if (!latex) {
+    if (!removeEmpty || target.kind !== "edit") return null;
+    const node = state.doc.nodeAt(target.position);
+    if (!node || node.type.name !== target.nodeType || String(node.attrs.latex ?? "") !== target.originalLatex) return null;
+    const transaction = state.tr.delete(target.position, target.position + node.nodeSize);
+    if (continueWriting && transaction.doc.resolve(target.position).parent.inlineContent) transaction.setSelection(TextSelection.create(transaction.doc, target.position));
+    return closeHistory(transaction);
+  }
   const transaction = state.tr;
   let position: number;
   if (target.kind === "edit") {
@@ -101,12 +129,23 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
     position = transaction.selection.from - 1;
     if (position < 0 || transaction.doc.nodeAt(position)?.type.name !== "mathInline") return null;
   }
-  if (continueWriting) continueAfterMath(transaction, position);
+  if (continueWriting && side === "before" && transaction.doc.resolve(position).parent.inlineContent) {
+    transaction.setSelection(TextSelection.create(transaction.doc, position));
+  } else if (continueWriting) continueAfterMath(transaction, position);
   return closeHistory(transaction);
 }
 
 type MathKey = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey">
   & Partial<Pick<KeyboardEvent, "isComposing" | "keyCode" | "shiftKey" | "altKey">>;
+
+/** Keys of the field written in the line: done, cancel, or leaving an empty formula with Backspace. */
+export function chalkLeeInlineMathKeyAction(event: MathKey, empty: boolean): "commit" | "cancel" | "remove" | null {
+  if (event.isComposing || event.keyCode === 229) return null;
+  if (event.key === "Escape") return "cancel";
+  if (event.key === "Backspace" && empty && !event.metaKey && !event.ctrlKey && !event.altKey) return "remove";
+  if (event.key === "Enter" && !event.shiftKey && !event.altKey) return "commit";
+  return null;
+}
 
 export function chalkLeeMathEditorKeyAction(event: MathKey, surface: "visual" | "source"): "commit" | "cancel" | null {
   if (event.isComposing || event.keyCode === 229) return null;

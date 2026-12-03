@@ -7,7 +7,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
-import { requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
+import { enterAdjacentChalkLeeInlineMath, requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
 import { chalkLeeMathNodeView } from "../mathNodeView";
 import { chalkLeeBlankNodeView } from "../blankTyping";
 
@@ -195,7 +195,9 @@ export const ChalkLeeInlineMathNode = Node.create({
     return {
       "Mod-Shift-m": () => { requestChalkLeeMathEdit(this.editor, { kind: "insert-inline" }); return true; },
       Enter: () => requestSelectedChalkLeeMathEdit(this.editor),
-      F2: () => requestSelectedChalkLeeMathEdit(this.editor)
+      F2: () => requestSelectedChalkLeeMathEdit(this.editor),
+      ArrowRight: () => enterAdjacentChalkLeeInlineMath(this.editor, "forward"),
+      ArrowLeft: () => enterAdjacentChalkLeeInlineMath(this.editor, "backward")
     };
   }
 });
