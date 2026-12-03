@@ -248,6 +248,33 @@ describe("external-agent conversion sessions", () => {
     const third = archive.document.content.content.find((block: any) => block.type === "question" && block.attrs.number?.label === "3") as any;
     expect(third.content.find((region: any) => region.type === "optionGroup").content.map((option: any) => option.attrs.label)).toEqual(["A", "B", "C", "D"]);
   });
+
+  it("points to a place by its paragraph in the delivered document where the number comes again", async () => {
+    const source = "练习", sourcePath = path.join(root, "练习.md"); await writeFile(sourcePath, source);
+    const texts = ["一、选择题", "1. 第一题题干", "这一段说明", "2. 第二题题干", "二、解答题", "1. 第三题题干", "2. 第四题题干"];
+    const blocks = texts.map((text, index) => ({ type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "text", text }] })) as any[];
+    const entries = wordSourceEntries(blocks);
+    input = { sourcePath, sourceHash: createHash("sha256").update(source).digest("hex"), page: importAppearance().page, warnings: [], units: [{ id: "part_1", label: "第 1 部分", blocks, images: [], nativeReferences: true,
+      sourceRoles: Object.fromEntries(entries.map(entry => [entry.ref, entry.role])), sourceQuestionNumbers: Object.fromEntries(entries.flatMap(entry => entry.questionNumber ? [[entry.ref, entry.questionNumber]] : [])) }] } as PreparedImport;
+    const { sessionId } = await service.openDocument(sourcePath);
+    await service.readSource(sessionId, [{ unitId: "part_1" }]);
+    const question = (number: string, ...stem: object[]) => ({ type: "question", number, kind: "solution", stem });
+    await service.writeFragments(sessionId, { expectedRevision: 0, fragments: [{ key: "all", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [
+      { ref: "source_1" }, question("1", { ref: "source_2", stripPrefix: "1." }), question("2", { ref: "source_3" }, { ref: "source_4", stripPrefix: "2." }),
+      { ref: "source_5" }, question("1", { ref: "source_6", stripPrefix: "1." }), question("2", { ref: "source_7", stripPrefix: "2." })
+    ] }] });
+    const asked = String(await service.finish(sessionId, "WorkBuddy").catch((error: Error) => error.message));
+    const keep = [...asked.matchAll(/\[(chk_[0-9a-f]{8})\]/g)].map(match => ({ id: match[1], reason: "原稿里这段说明印在第 2 题题干前面" }));
+    expect(keep.length).toBeGreaterThan(0);
+    const result = await service.finish(sessionId, "WorkBuddy", false, undefined, keep);
+    const [place] = result.record.conversion?.followUp?.items ?? [];
+    expect(place).toMatchObject({ question: "2", reason: "“这一段说明”可能属于第 1 题，请核对" });
+    // Question 2 is printed twice, so the place is the paragraph, as the delivered document names it.
+    const archive = await readChalkLeeArchive(await readFile(result.file.path));
+    const found: string[] = [], walk = (node: any) => { if (node?.attrs?.id === place.nodeId) found.push(importText(node)); (node?.content ?? []).forEach(walk); };
+    walk(archive.document.content);
+    expect(found).toEqual(["这一段说明"]);
+  });
   it("compiles the public authoring format for image options, grouped questions, tables and associated answers", async () => {
     const { sessionId } = await legacySession();
     await service.readSource(sessionId, [{ unitId: "page_1" }]);

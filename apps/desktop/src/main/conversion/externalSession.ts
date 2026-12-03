@@ -31,7 +31,7 @@ import { assignPdfSourceRoles } from "./pdfReferenceSource";
 import { pdfNativeCheckLines } from "./pdfNativeText";
 import { preserveImportPage } from "./draft";
 import { assemblyProgress, compileUnfinishedReferenceDraft, damagedContentIssues, keptConcerns, sourceLayoutLabels, structureConcerns } from "./referenceDraft";
-import { referenceFollowUp, settleReferenceDraft } from "./referenceFallback";
+import { followUpInDocument, referenceFollowUp, settleReferenceDraft } from "./referenceFallback";
 import { ownDocumentGaps } from "./ownDocumentGaps";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
 
@@ -597,7 +597,8 @@ export class ExternalImportService {
       // Settling above may have changed the draft, so what is delivered is identified as it now is.
       if (proofreading) return this.deliver(session, agentName, { ...compiled, conversion: { ...references, answers: compiled.answers, agent } }, autonomousRevision(session.draft), draft);
       // The places to check, as for ChalkLee AI: the teacher steps through them at the top of the document.
-      const followUp = draft ? undefined : referenceFollowUp(session.input, [], concerns, []);
+      const places = draft ? undefined : referenceFollowUp(session.input, [], concerns, []);
+      const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
       // As ChalkLee AI records an unfinished delivery: which pages are still the original image, so the teacher is told those.
       const units = draft ? session.input.units.map((unit): ImportUnitResult => {
         const kept = session.pdfSources?.pages.find(page => page.unitId === unit.id && page.recognition === "source-image");

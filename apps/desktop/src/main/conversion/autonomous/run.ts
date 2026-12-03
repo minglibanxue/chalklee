@@ -27,7 +27,7 @@ import { preparePdfReferences } from "../pdfReferences";
 import { conversionOcr } from "../../settings/ocr";
 import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, startReferencePlan, withOriginalParagraphs, type EarlyReferencePlan } from "../referenceAgent";
 import { collectSourceRefs, structureConcerns } from "../referenceDraft";
-import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp } from "../referenceFallback";
+import { followUpInDocument, recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp } from "../referenceFallback";
 
 /** Complete conversions are delivered directly; the proofread phase remains for existing tasks. */
 export type AutonomousPhase = "draft" | "proofread";
@@ -473,7 +473,8 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       try { concerns = structureConcerns(assessAutonomousDraft(input, withOriginalParagraphs(input, filled.draft), compiled), compiled.notices); }
       catch { concerns = []; }
     }
-    const followUp = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false) : undefined;
+    const places = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false) : undefined;
+    const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
     return saveImportDocument(session, compiled.document, compiled.assets, compiled.notices, {
       strategy: "autonomous-v1", status: failure && !delivering ? "draft" : "converted", ...(followUp ? { followUp } : {}), ...(pdfReferences ? { sourceReferences: true } : {}), ...(run.draft.sourceRevisions?.length ? { sourceRevisions: run.draft.sourceRevisions } : {}), structureModel: credentials.model, calls: [...calls, ...run.calls],
       cachedUnits: pdfReferences?.cachedUnits ?? (resumed ? draft.sourceChecks.length : 0), answers: compiled.answers, agent: { rounds: run.rounds, resumed, actions, previewPages: preview?.pageCount ?? 0, ...(run.kept.length ? { kept: run.kept } : {}) },
