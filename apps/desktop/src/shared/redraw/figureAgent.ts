@@ -13,12 +13,7 @@ export type FigureAgentRequest =
   | { operation: "start"; imageIds?: string[] }
   | { operation: "stop" }
   /** Draws all redrawn pictures with lines and text this many times as large as now, as the teacher asked in `said`. */
-  | { operation: "style"; lines: number; text: number; said: string }
-  /** Makes the pictures clear without a model; without pictures, all of them. */
-  | { operation: "clarify"; imageIds?: string[] };
-
-/** What making pictures clear came to: those made clear, those that were already, and those it could not be done to. */
-export interface FigureClarifiedCount { clarified: number; already: number; skipped: number }
+  | { operation: "style"; lines: number; text: number; said: string };
 
 export interface FigureStyled {
   changed: number;

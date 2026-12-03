@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import { createContext } from "react";
 import { CHALKLEE_REDRAW_SCALES, chalkLeeGraphicPicture, chalkLeeRedrawAtWidth, chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
-import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureClarifiedCount, FigureStyled } from "../../../shared/redraw/figureAgent";
+import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureStyled } from "../../../shared/redraw/figureAgent";
 import { figureAlignment, figureDifference, type FigureAlignment } from "../../../shared/redraw/figureDifference";
 import { earlierChanges, earlierStep, figureStatus, keptStep, laterStep, pendingStep, shownStep, type FigureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
 import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
@@ -111,7 +111,6 @@ export async function answerFigures(redraws: FigureRedraws, request: FigureAgent
       return { total: redraws.batch()!.total, done: redraws.batch()!.done };
     }
     case "style": return redraws.restyle(request.lines, request.text, request.said);
-    case "clarify": return redraws.clarify(request.imageIds);
     case "stop":
       redraws.stopAll();
       return { total: redraws.batch()?.total ?? 0, done: redraws.batch()?.done ?? 0 };
@@ -239,12 +238,6 @@ export class FigureRedraws {
   /** Whether the service failed while the pictures were drawn. */
   private broke = false;
   private list = false;
-  /** Makes pictures clear in the document, which only its editor can do. */
-  private clarifier: ((imageIds: readonly string[]) => Promise<{ clarified: readonly unknown[]; already: number; skipped: number }>) | null = null;
-  /** Offers to make a picture clear when the model would not draw it, beside the picture. */
-  private offer: ((imageId: string) => void) | null = null;
-  /** Pictures made clear while the document is open, which there is no use making clear again. */
-  private clear = new Set<string>();
 
   constructor(
     private readonly editor: Editor,
@@ -505,27 +498,6 @@ export class FigureRedraws {
   open(imageId: string): void { this.openId = imageId; void this.load(imageId); this.changed(); }
   close(): void { if (this.openId !== null) { this.openId = null; this.changed(); } }
 
-  setClarifier(
-    clarifier: (imageIds: readonly string[]) => Promise<{ clarified: readonly unknown[]; already: number; skipped: number }>, offer?: (imageId: string) => void
-  ) { this.clarifier = clarifier; this.offer = offer ?? null; }
-
-  /** Made clear, a picture still shows the same: what the model said of it holds for the clear one too. */
-  clarified(imageId: string, from: string, to: string): void {
-    this.clear.add(to);
-    if (this.state(imageId).declined === from) this.update(imageId, { declined: to, problem: null });
-    else this.changed();
-  }
-  isClear = (assetId: string): boolean => this.clear.has(assetId);
-
-  /** Makes the pictures clear without a model, all in one step to undo; without pictures, all of the document. */
-  async clarify(imageIds?: readonly string[]): Promise<FigureClarifiedCount> {
-    if (!this.clarifier || this.disposed || !this.editor.isEditable) throw new Error("文档现在不能修改，请稍后再试。");
-    const ids = figureIds(this.editor.state.doc);
-    if (imageIds?.some(id => !ids.includes(id))) throw new Error("文档里没有其中的题图，请先列出题图。");
-    const { clarified, already, skipped } = await this.clarifier(imageIds ?? ids);
-    return { clarified: clarified.length, already, skipped };
-  }
-
   /** Draws the picture anew, then opens the comparison beside it. */
   redraw(imageId: string): Promise<void> {
     // Drawn again, a picture whose drawing waits goes on waiting.
@@ -612,12 +584,6 @@ export class FigureRedraws {
       if (result.status !== "done") {
         record();
         if (result.status === "unsupported") this.update(imageId, { declined: assetId });
-        // Drawn for the first time on its own, a picture the model would not draw can still be made clear without it.
-        if (result.status === "unsupported" && !base && place && this.offer) {
-          this.update(imageId, { problem: `这张图（${result.kind}）不容易画准，图没有变。可以只让它变清晰，内容不变` });
-          this.offer(imageId);
-          return "declined";
-        }
         problem(result.status === "unsupported" ? `这张图（${result.kind}）不容易画准，图没有变。需要的话可以点“仍然重画”`
           : kind === "revise" ? "这次没有改成，图没有变，可以换个说法再试"
           : base ? "这次没有画成，图没有变，可以再试一次" : "题图重画失败，已保留原图，可以再试一次");

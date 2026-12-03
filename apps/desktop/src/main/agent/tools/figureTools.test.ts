@@ -24,7 +24,6 @@ function setup(drawn: ChalkLeeImageRedraw | null = null, used = false) {
     if (request.operation === "list") return [{ imageId: "i1", status: "none", question: "如图，" }];
     if (request.operation === "keep") drawing = request.redraw;
     if (request.operation === "style") return { changed: 2, unchanged: 1, crowded: 0, busy: 0 };
-    if (request.operation === "clarify") return { clarified: 2, already: 1, skipped: 0 };
     return request.operation === "start" || request.operation === "stop" ? { total: 3, done: 0 } : look();
   });
   const host = { surface: "mcp", root: "/work", documents: { info: async (candidate: string) => ({ path: `/work/${candidate}` }) }, app: { ui } } as unknown as ToolHost;
@@ -96,15 +95,6 @@ describe("figure_redraw", () => {
       await expect((async () => call(args))()).rejects.toThrow();
     }
     expect(requests).toHaveLength(1);
-  });
-
-  it("makes the pictures clear without a model, one or all of them, and nothing else with it", async () => {
-    const { call, requests } = setup();
-    expect((await call({ clarify: true })).value).toEqual({ path: "期中.chalklee", clarified: 2, already: 1, skipped: 0 });
-    await call({ clarify: true, imageId: "i1" });
-    expect(requests).toEqual([{ operation: "clarify" }, { operation: "clarify", imageIds: ["i1"] }]);
-    for (const args of [{ clarify: true, tikz: first, imageId: "i1" }, { clarify: true, decision: "use", imageId: "i1" }, { clarify: true, style: { lines: 1.2 }, said: "粗一点" }]) await expect((async () => call(args))()).rejects.toThrow();
-    expect(requests).toHaveLength(2);
   });
 
   it("works on ChalkLee documents in an open window only", async () => {

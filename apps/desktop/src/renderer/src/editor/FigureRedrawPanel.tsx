@@ -20,7 +20,7 @@ const within = (value: number) => Math.min(1, Math.max(0, value));
  * Keeps a panel beside a picture: below it, or above when there is more room, and always inside the editing area.
  * `shown` changes when what the panel shows does, so it is placed again.
  */
-export function useBesideFigure(panelRef: RefObject<HTMLElement | null>, editor: Editor, imageId: string, shown: unknown) {
+function useBesideFigure(panelRef: RefObject<HTMLElement | null>, editor: Editor, imageId: string, shown: unknown) {
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;

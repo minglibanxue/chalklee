@@ -101,23 +101,6 @@ describe("redrawing a picture", () => {
     }
   });
 
-  it("offers to make clear a picture the model would not draw, and keeps what it said for the clear picture", async () => {
-    const { redraws, asked, api, notify, current } = setup();
-    const offer = vi.fn();
-    redraws.setClarifier(async () => ({ clarified: [], already: 0, skipped: 0 }), offer);
-    const running = redraws.redraw("figure");
-    (await asked()).finish({ status: "unsupported", kind: "照片" });
-    await running;
-    expect([offer.mock.calls, notify.mock.calls.length, current(), redraws.openId]).toEqual([[["figure"]], 0, null, null]);
-    expect(redraws.state("figure").problem).toContain("（照片）不容易画准，图没有变。可以只让它变清晰");
-
-    // The clear picture is the same picture: asked again, it is drawn anyway rather than asked about once more.
-    redraws.clarified("figure", "asset", "clear");
-    redraws.clarified("figure", "other", "else");
-    expect([redraws.state("figure").declined, redraws.state("figure").problem]).toEqual(["clear", null]);
-    expect([redraws.isClear("clear"), redraws.isClear("asset")]).toEqual([true, false]);
-  });
-
   it("draws a picture the model would not draw when asked again, until it is drawn", async () => {
     const { redraws, asked, api, current } = setup();
     const once = async (result: FigureRedrawResult) => {
@@ -369,17 +352,6 @@ describe("drawing the pictures of a document", () => {
 describe("what an AI does with the pictures", () => {
   const keep = (mark: string, rest: Partial<Extract<FigureAgentRequest, { operation: "keep" }>> = {}): FigureAgentRequest =>
     ({ operation: "keep", imageId: "figure", assetId: "asset", redraw: drawn(mark), before: null, changed: null, ...rest });
-
-  it("makes pictures clear through the document's editor, and says how many", async () => {
-    const { redraws } = setup(null, [], ["b"]);
-    await expect(answerFigures(redraws, { operation: "clarify" })).rejects.toThrow("不能修改");
-    const clarifier = vi.fn(async (ids: readonly string[]) => ({ clarified: ids.slice(1), already: 1, skipped: 0 }));
-    redraws.setClarifier(clarifier);
-    expect(await answerFigures(redraws, { operation: "clarify" })).toEqual({ clarified: 1, already: 1, skipped: 0 });
-    expect(await answerFigures(redraws, { operation: "clarify", imageIds: ["b"] })).toEqual({ clarified: 0, already: 1, skipped: 0 });
-    expect(clarifier.mock.calls.map(([ids]) => ids)).toEqual([["figure", "b"], ["b"]]);
-    await expect(answerFigures(redraws, { operation: "clarify", imageIds: ["none"] })).rejects.toThrow("没有其中的题图");
-  });
 
   it("sees the pictures with what was done to them, and one with its original and its drawing", async () => {
     const { redraws } = setup(null, [{ id: "s", assetId: "asset", at: 1, kind: "draw", from: null, redraw: drawn("A"), waits: true }], ["b"]);

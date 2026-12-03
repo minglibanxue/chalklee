@@ -1,7 +1,7 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { TikzError } from "@chalklee/tikz";
-import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureClarifiedCount, FigureStyled } from "../../../shared/redraw/figureAgent";
+import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureStyled } from "../../../shared/redraw/figureAgent";
 import { FIGURE_SAID_MAX_LENGTH } from "../../../shared/redraw/figureRedraw";
 import { FIGURE_GRAMMAR, FIGURE_RULES, explainFigureError, figureFindings, figureFromSource, figureWidthCm } from "../../redraw/figureRedraw";
 import { ASSISTANT, BOTH, defineTool, documentRef, output, PathParam, relative, requireApp, strict, type ToolHost } from "./toolKit";
@@ -33,7 +33,7 @@ function shown({ original, drawing, ...look }: FigureAgentLook) {
 export const FIGURE_TOOLS = [
   defineTool({
     name: "figure_redraw", label: "重画题图", surfaces: BOTH, kind: "write",
-    description: `把 ChalkLee 文档里模糊的题图照原样重画成清晰的矢量图，由你看图写 TikZ，ChalkLee 出图。照片、写实插图等画不准的图，或老师只要图清楚一点、不要改内容时，用 clarify:true：不用模型，内容不变，老师可撤销，返回变清晰、已经清晰化过和处理不了的张数。只传 path：列出题图、状态（${STATUS}）和所在题目的开头。加 imageId：返回原图，已有重画图时还返回源码、重画图、差异图、程序查到的问题和老师提过的要求，并附 TikZ 的写法（rules、grammar）。再加 tikz（完整的 tikzpicture 环境）：出图并检查，有错时说明在第几行；成功后返回重画图和差异图，对照原图逐处核对，有漏画、多画、画错就改好再提交，直到一致（一般不超过 3 次）。画不准的图（照片、写实插图、只能靠描摹的图）不要提交，告诉老师，可以改用 clarify 让它变清晰。新画的图放到“待核对”，文档里仍是原图，由老师在 ChalkLee 中核对后采用；改已采用的图会直接更新，可在图片旁的面板撤销，这时用 said 写老师的原话，只改老师说到的地方。decision 只在老师明确说采用或保留原图时使用。老师要求文档里所有重画图的线条或文字统一调整时（如“线都粗一点，字大一点”），不要逐张改 TikZ，只传 path、style 和 said：style 的 lines、text 是相对现在的倍数（粗一点或大一点约 1.2，细一点或小一点约 0.85），程序统一调整，整批可以撤销，返回调整了几张（changed）、没有变化的（unchanged）、文字会更挤而没有放大字的（crowded）和正在重画而跳过的（busy）。会在界面打开该文档。`,
+    description: `把 ChalkLee 文档里模糊的题图照原样重画成清晰的矢量图，由你看图写 TikZ，ChalkLee 出图。只传 path：列出题图、状态（${STATUS}）和所在题目的开头。加 imageId：返回原图，已有重画图时还返回源码、重画图、差异图、程序查到的问题和老师提过的要求，并附 TikZ 的写法（rules、grammar）。再加 tikz（完整的 tikzpicture 环境）：出图并检查，有错时说明在第几行；成功后返回重画图和差异图，对照原图逐处核对，有漏画、多画、画错就改好再提交，直到一致（一般不超过 3 次）。画不准的图（照片、写实插图、只能靠描摹的图）不要提交，告诉老师这张图不容易画准，原图保留。新画的图放到“待核对”，文档里仍是原图，由老师在 ChalkLee 中核对后采用；改已采用的图会直接更新，可在图片旁的面板撤销，这时用 said 写老师的原话，只改老师说到的地方。decision 只在老师明确说采用或保留原图时使用。老师要求文档里所有重画图的线条或文字统一调整时（如“线都粗一点，字大一点”），不要逐张改 TikZ，只传 path、style 和 said：style 的 lines、text 是相对现在的倍数（粗一点或大一点约 1.2，细一点或小一点约 0.85），程序统一调整，整批可以撤销，返回调整了几张（changed）、没有变化的（unchanged）、文字会更挤而没有放大字的（crowded）和正在重画而跳过的（busy）。会在界面打开该文档。`,
     parameters: Type.Object({
       path: PathParam,
       imageId: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: "题图的 imageId，来自只传 path 时的列表" })),
@@ -43,15 +43,10 @@ export const FIGURE_TOOLS = [
         lines: Type.Optional(Type.Number({ minimum: 0.5, maximum: 2, description: "线条粗细的倍数" })),
         text: Type.Optional(Type.Number({ minimum: 0.5, maximum: 2, description: "文字大小的倍数" }))
       }, strict)),
-      decision: Type.Optional(Type.Union([Type.Literal("use"), Type.Literal("original")], { description: "use 采用待核对的重画图，original 保留原图" })),
-      clarify: Type.Optional(Type.Literal(true, { description: "让题图变清晰：不用模型，内容不变，可撤销；有 imageId 只处理这张，否则处理全部" }))
+      decision: Type.Optional(Type.Union([Type.Literal("use"), Type.Literal("original")], { description: "use 采用待核对的重画图，original 保留原图" }))
     }, strict),
-    execute: async ({ path: candidate, imageId, tikz, said, decision, style, clarify }, host, signal) => {
+    execute: async ({ path: candidate, imageId, tikz, said, decision, style }, host, signal) => {
       const file = await absolute(host, candidate), where = { path: relative(host.root, file) }, details = { documents: [documentRef(file)] };
-      if (clarify) {
-        if (tikz !== undefined || said !== undefined || decision || style) throw new Error("clarify 只和 path、imageId 一起使用。");
-        return output({ ...where, ...await ask<FigureClarifiedCount>(host, file, { operation: "clarify", ...(imageId ? { imageIds: [imageId] } : {}) }) }, details);
-      }
       if (style) {
         const { lines = 1, text = 1 } = style;
         if (imageId || tikz !== undefined || decision) throw new Error("style 调整文档里所有的重画图，只和 path、said 一起使用。");

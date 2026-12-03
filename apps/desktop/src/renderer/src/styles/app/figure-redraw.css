@@ -56,7 +56,6 @@
 
 /* Laid over each other, the two are drawn at the same size and place. */
 .figure-redraw-pictures[data-overlaid] { grid-template-columns: 1fr; }
-.figure-redraw-pictures[data-single] { grid-template-columns: 1fr; }
 .figure-redraw-pictures[data-overlaid] .figure-redraw-picture > img:first-child { max-height: min(420px, 50vh); }
 .figure-redraw-part { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .45; pointer-events: none; }
 .figure-redraw-part[data-selected] { opacity: .85; }
@@ -71,15 +70,6 @@
 .figure-redraw-panel .figure-redraw-icon-button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 
 .figure-redraw-panel > footer { display: flex; justify-content: flex-end; gap: 8px; }
-.figure-clarify-panel > footer { align-items: center; }
-/* The clear picture has more pixels; both are shown as large, so it is the sharpness that differs. */
-.figure-clarify-panel .figure-redraw-picture { width: 100%; }
-.figure-clarify-panel .figure-redraw-picture > img:first-child { width: 100%; max-height: min(300px, 40vh); object-fit: contain; }
-.figure-clarify-hint { display: flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; color: var(--cm-ui-muted); }
-.figure-clarify-hint > svg { flex: none; }
-/* Offered when the model would not draw a picture: only what was said and what can be done next. */
-.figure-clarify-panel[data-offered] { width: 380px; }
-.figure-clarify-panel[data-offered] > .figure-redraw-note { color: var(--cm-ui-text); }
 .figure-redraw-panel > footer > button { height: 28px; padding: 0 12px; border-radius: 7px; font: inherit; cursor: pointer; }
 .figure-redraw-keep { color: var(--cm-ui-text); background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border-strong); }
 .figure-redraw-use { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); border: 0; }

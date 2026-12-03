@@ -2,7 +2,7 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
 import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, ImageIcon, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_CLARIFY_IMAGE_EVENT, CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
+import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { showChalkLeeImageGestureCursor, useChalkLeeImageDrag } from "./imageDrag";
@@ -390,10 +390,11 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={12} />对照修改</button>
           : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={12} />核对重画图</button>
           : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={12} />换回重画图</button>
-          : redraws && !redraw ? <>
-            {declined && !redraws.isClear(assetId) ? <button type="button" disabled={working !== null || waiting} title="不用 AI，内容不变，可撤销" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_CLARIFY_IMAGE_EVENT, { detail: { nodeId: imageId } }))}>只变清晰</button> : null}
-            <button type="button" disabled={working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => void redraws.redraw(imageId)}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button>
-          </> : null : null}
+          : redraws && !redraw ? <button type="button" disabled={working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {
+            // The button is disabled while it draws; the paper keeps the focus, so the picture's tools stay, with "仍然重画" if the model would not draw it.
+            editor.view.focus();
+            void redraws.redraw(imageId);
+          }}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
         {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
         <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}>说明</button>
