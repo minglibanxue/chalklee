@@ -529,8 +529,9 @@ function measureChalkLeeAtom(
   // A framed question or box moves with the room kept above it for its title.
   const rect = (element.parentElement?.dataset.frameRoom === "true" ? element.parentElement : element).getBoundingClientRect();
   if (rect.height <= .5) return;
-  // A table's own element maps to its first row; a page beginning with the table starts before it.
-  const pos = chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : undefined);
+  // A table's own element maps to its first row; a page beginning with the table starts before it. A box kept
+  // whole maps to its first paragraph the same way, and would start the next page inside itself, under its title.
+  const pos = chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : element.matches(".chalklee-box") ? "box" : undefined);
   if (pos == null) return;
   useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top: rect.top, bottom: rect.bottom });
 }
