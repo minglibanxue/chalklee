@@ -333,7 +333,11 @@ export interface ReferenceFill {
   unplaced: boolean;
   /** Converting by rules, where the program could not be sure how the paper divides into questions. */
   doubts: RuleDoubt[];
+  /** Converting by rules, what each paragraph became, by its reference: the line opening a question, a part of one, or a section title. */
+  parts: Map<string, RulePart>;
 }
+
+export type RulePart = { part: "question"; label: string } | { part: "stem" | "option" | "answer" | "analysis" | "section" };
 
 /** One place a conversion by rules may have divided wrong: the question's printed number, its first paragraph, and why. */
 export interface RuleDoubt { number?: string; ref: string; reason: string }
@@ -418,9 +422,10 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, draft), true).document); return true; }
     catch { return false; }
   };
-  // An agent's draft that no longer compiles is left out, as the unfinished paper leaves it out.
-  const base = compiles(written) ? settleReferenceDraft(input, template, written) : { ...written, fragments: [] };
-  const known = new Set(compileAutonomousDraft(input, template, base, true).summary.mainQuestions);
+  // An agent's draft that no longer compiles is left out, as the unfinished paper leaves it out. Converting by rules
+  // starts from no draft at all, which has nothing to check or settle.
+  const base = !written.fragments.length ? written : compiles(written) ? settleReferenceDraft(input, template, written) : { ...written, fragments: [] };
+  const known = new Set(base.fragments.length ? compileAutonomousDraft(input, template, base, true).summary.mainQuestions : []);
   const entries = referenceSourceEntries(workingReferenceInput(input, base.sourceRevisions));
   const placed = new Set(base.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
   const candidates: Candidate[] = [];
@@ -461,12 +466,23 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const draft = withFragments(accepted.map(fragment));
   const covered = new Set(draft.fragments.flatMap(item => collectSourceRefs(item.blocks)));
   const rest = candidates.filter(candidate => !accepted.includes(candidate));
+  const parts = new Map<string, RulePart>();
+  if (compiled) {
+    for (const candidate of accepted) {
+      const answer = new Set(candidate.answer.map(item => item.ref)), analysis = new Set(candidate.analysis.map(item => item.ref));
+      const options = new Set(candidate.options.flatMap(option => option.content.map(item => item.ref)));
+      candidate.entries.forEach((entry, index) => parts.set(entry.ref, index === 0 ? { part: "question", label: candidate.number }
+        : { part: answer.has(entry.ref) ? "answer" : analysis.has(entry.ref) ? "analysis" : options.has(entry.ref) ? "option" : "stem" }));
+    }
+    for (const section of sections) parts.set((section.blocks[0] as { ref: string }).ref, { part: "section" });
+  }
   return {
     places: [...accepted, ...rest].flatMap(candidate => candidate.entries.length ? [{ number: candidate.number, ref: candidate.entries[0].ref }] : []),
     draft, organized: accepted.map(candidate => candidate.number),
     left: rest.map(candidate => candidate.number),
     unplaced: entries.some(entry => !covered.has(entry.ref)),
-    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered, placed) : []
+    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered, placed) : [],
+    parts
   };
 }
 

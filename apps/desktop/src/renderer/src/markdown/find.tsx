@@ -118,3 +118,16 @@ export function openFind(view: EditorView) {
 
 export const markdownFind = search({ top: true, literal: true, createPanel: findPanel,
   scrollToMatch: range => EditorView.scrollIntoView(range, MATCH_MARGIN) });
+
+/** Where these words are written the `occurrence`-th time, counted from 0, spacing aside; the first time when written fewer times. */
+export function markdownTextRange(source: string, text: string, occurrence = 0): { from: number; to: number } | null {
+  const wanted = text.replace(/\s/g, "");
+  if (!wanted) return null;
+  const places: number[] = [];
+  let joined = "";
+  for (let at = 0; at < source.length; at++) if (!/\s/.test(source[at]!)) { joined += source[at]; places.push(at); }
+  let found = joined.indexOf(wanted);
+  for (let skipped = 0; found >= 0 && skipped < occurrence; skipped++) found = joined.indexOf(wanted, found + 1);
+  if (found < 0) found = joined.indexOf(wanted);
+  return found < 0 ? null : { from: places[found]!, to: places[found + wanted.length - 1]! + 1 };
+}

@@ -111,28 +111,61 @@
 .source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger { width: 24px; height: 28px; padding: 0; justify-content: center; border: 0; border-left: .5px solid color-mix(in srgb, var(--cm-theme-on-accent) 40%, transparent); border-radius: 0 6px 6px 0; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .14); }
 .source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger > svg { color: inherit; }
 .source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger:is(:hover, :active, [aria-expanded="true"]):not(:disabled) { border-color: color-mix(in srgb, var(--cm-theme-on-accent) 40%, transparent); background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); box-shadow: none; }
-.ai-import-dialog.rule-conversion-dialog { width: min(560px, calc(100vw - 40px)); border-width: .5px; }
-.rule-conversion-dialog form > p { margin: 12px 0 14px; }
-.rule-conversion-rows { display: flex; flex-direction: column; gap: 8px; }
-.rule-conversion-row { display: flex; align-items: center; gap: 8px; }
-.rule-conversion-row > .rule-conversion-kind { width: 104px; flex: none; }
-.rule-conversion-row > .rule-conversion-kind > .app-select-trigger { border-width: .5px; }
-.ai-import-dialog .rule-conversion-row input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-width: .5px; border-radius: 7px; font-size: var(--cm-font-size-small); }
-.ai-import-dialog .rule-conversion-row input[aria-invalid="true"] { border-color: var(--cm-ui-danger-border); }
-.ai-import-dialog button.rule-conversion-remove { display: inline-flex; flex: none; padding: 6px; border: 0; background: transparent; color: var(--cm-ui-muted); }
-.ai-import-dialog button.rule-conversion-add { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 4px; border: 0; background: transparent; color: var(--cm-theme-accent-ink); }
-.ai-import-dialog :is(button.rule-conversion-remove, button.rule-conversion-add):hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
-.rule-conversion-preview { margin-top: 16px; border: .5px solid var(--cm-ui-divider); border-radius: 10px; overflow: hidden; }
-.rule-conversion-preview > header { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: .5px solid var(--cm-ui-divider); color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.rule-conversion-preview > p { margin: 0; padding: 12px; }
-.rule-conversion-preview > ol { max-height: 240px; margin: 0; padding: 6px 0; overflow-y: auto; list-style: none; }
-.rule-conversion-preview li { display: flex; gap: 10px; padding: 2px 12px; font-size: var(--cm-font-size-small); line-height: 1.7; }
-.rule-conversion-preview li[data-kind="question"]:not(:first-child) { margin-top: 6px; }
-.rule-conversion-tag { width: 52px; flex: none; overflow: hidden; color: var(--cm-ui-muted); text-overflow: ellipsis; white-space: nowrap; }
-.rule-conversion-preview li[data-kind="question"] > .rule-conversion-tag { color: var(--cm-theme-accent-ink); font-weight: 600; }
-.rule-conversion-text { min-width: 0; overflow: hidden; color: var(--cm-ui-text); text-overflow: ellipsis; white-space: nowrap; }
-.rule-conversion-preview li[data-kind="ignore"] > .rule-conversion-text { color: var(--cm-ui-muted); }
-.rule-conversion-dialog .rule-conversion-error { margin: 12px 0 0; color: var(--cm-ui-danger); }
+/* 按规则转换 in the right pane: the markers on top, the whole original as read below, converting at the foot. */
+.rule-conversion-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--cm-ui-text); font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font); }
+.rule-conversion-panel button { font: inherit; cursor: pointer; }
+.rule-conversion-panel button:focus-visible, .rule-marker-row input:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+.rule-conversion-markers { flex: none; max-height: 40%; overflow-y: auto; padding: 0 12px 8px; overscroll-behavior: contain; }
+.rule-conversion-markers > p { margin: 0 0 8px; color: var(--cm-ui-muted); line-height: 1.6; }
+.rule-marker-rows { display: flex; flex-direction: column; gap: 6px; }
+.rule-marker-row { display: flex; align-items: center; gap: 6px; }
+.rule-marker-row > .rule-marker-kind { width: 88px; flex: none; }
+.rule-marker-row > .rule-marker-kind > .app-select-trigger { height: 28px; border-width: .5px; }
+.rule-marker-row input { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px; outline: none; background: var(--cm-ui-surface-raised); color: var(--cm-ui-text); font: inherit; }
+.rule-marker-row input::placeholder { color: var(--cm-ui-subtle); }
+.rule-marker-row input[aria-invalid="true"] { border-color: var(--cm-ui-danger-border); }
+.rule-conversion-panel button.rule-marker-remove { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); }
+.rule-conversion-panel button.rule-marker-add { display: inline-flex; align-items: center; gap: 6px; height: 24px; margin: 6px 0 0 -6px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); }
+.rule-conversion-panel button:disabled { opacity: .4; cursor: default; }
+/* The count and where to check, above the lines they speak of. */
+.rule-conversion-summary { flex: none; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 0 12px; border-top: .5px solid var(--cm-ui-divider); color: var(--cm-ui-muted); }
+.rule-conversion-summary strong { color: var(--cm-ui-heading); font-weight: 600; }
+.rule-conversion-doubts { margin-left: 8px; color: var(--cm-ui-warning); }
+.rule-conversion-summary > svg { flex: none; color: var(--cm-ui-subtle); }
+.rule-conversion-steps { display: flex; margin-left: auto; }
+.rule-conversion-steps > button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); }
+.rule-conversion-lines { flex: 1; min-height: 0; overscroll-behavior: contain; }
+.rule-conversion-lines ol { margin: 0; padding: 0 6px 8px; list-style: none; }
+.rule-conversion-note { margin: 0; padding: 8px 12px; color: var(--cm-ui-muted); line-height: 1.6; }
+/* One row per line of the original: what it became, then its words. Rows far out of view are not laid out. */
+.rule-conversion-lines li { display: flex; align-items: flex-start; gap: 2px; border-radius: 6px; content-visibility: auto; contain-intrinsic-size: auto 24px; }
+.rule-conversion-lines li[data-kind="question"]:not(:first-child) { margin-top: 6px; }
+.rule-conversion-lines li[aria-current] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.rule-line-tag, .rule-conversion-lines .rule-line-kind { width: 60px; flex: none; }
+.rule-line-tag { overflow: hidden; padding-left: 6px; color: var(--cm-ui-subtle); line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.rule-conversion-lines li:is([data-kind="answer"], [data-kind="analysis"], [data-kind="option"]) .rule-line-tag { color: var(--cm-ui-muted); }
+.rule-conversion-lines li[data-kind="question"] .rule-line-tag { color: var(--cm-theme-accent-ink); font-weight: 600; }
+.rule-conversion-lines li[data-kind="stem"]:not([aria-current]) .rule-line-tag { visibility: hidden; }
+/* The line being looked at can be marked from its opening: its tag opens what it may be. */
+.rule-conversion-lines .rule-line-kind > .app-select-trigger { width: 100%; height: 24px; padding: 0 4px 0 6px; border: 0; background: transparent; box-shadow: none; color: var(--cm-theme-accent-ink); font-size: var(--cm-font-size-small); }
+.rule-conversion-lines .rule-line-kind > .app-select-trigger .app-select-placeholder { color: inherit; }
+.rule-conversion-panel .rule-line-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-text); text-align: left; }
+.rule-line-text > span { overflow: hidden; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.rule-line-text > span .ML__latex { font-size: 0.95em; }
+.rule-conversion-lines li:is([data-kind="paragraph"], [data-kind="heading"], [data-kind="ignore"], [data-kind="kept"]) .rule-line-text > span { color: var(--cm-ui-muted); }
+.rule-line-text > small { color: var(--cm-ui-warning); font-size: var(--cm-font-size-small); line-height: 1.5; }
+.rule-conversion-footer { flex: none; display: grid; gap: 6px; padding: 10px 12px 12px; border-top: .5px solid var(--cm-ui-divider); }
+.rule-conversion-footer > p { margin: 0; color: var(--cm-ui-danger); line-height: 1.5; }
+.rule-conversion-actions { display: flex; gap: 8px; }
+.rule-conversion-panel button.rule-conversion-other {
+  flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; color: var(--cm-ui-text); background: var(--cm-ui-surface-soft);
+  box-shadow: inset 0 0 0 .5px var(--cm-ui-border); font-size: var(--cm-font-size-body);
+}
+.rule-conversion-panel button.rule-conversion-start {
+  flex: 1; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong);
+  box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .14); font-size: var(--cm-font-size-body); font-weight: 500;
+}
+.rule-conversion-panel button.rule-conversion-start:disabled { opacity: 1; color: var(--cm-ui-subtle); background: var(--cm-ui-surface-soft); box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }
 /* The original beside its document: a card of the same width, read only. */
 .source-beside-frame { flex: 1 1 0; }
 /* A long file name gives way to the buttons, so 截图 and 关闭 always stay in the card. */

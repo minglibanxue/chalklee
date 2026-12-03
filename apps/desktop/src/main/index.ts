@@ -28,10 +28,11 @@ import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
 import { importSingleDocument, readImportHistory } from "./conversion/documentImport";
-import { importDocumentByRules, RULE_SAMPLE_PAGES, ruleSampleLines } from "./conversion/ruleImport";
+import { importDocumentByRules, previewRuleConversion, ruleReadingInput } from "./conversion/ruleImport";
 import { readMarkerRules, writeMarkerRules } from "./workspace/conversionRules";
 import { runImportAgent } from "./conversion/model";
 import type { ImportImage, PreparedImport } from "../shared/conversion/types";
+import { compileMarkerRules, normalizeMarkerRules, type RulePreview } from "../shared/conversion/markerRules";
 import type { ConversionBatchAction, StartConversionRequest } from "../shared/conversion/tasks";
 import { ConversionTaskQueue } from "./conversion/taskQueue";
 import { configureConversionStorage, removeUnusedConversionStorage } from "./conversion/cacheStorage";
@@ -149,6 +150,9 @@ let watcher: ReturnType<typeof startWorkspaceWatcher> | null = null;
 let pdfExportInProgress = false;
 const applicationWrites = new ApplicationWriteTracker();
 let activeImport: { sourcePath: string; controller: AbortController } | null = null;
+/** Trying markers on a PDF: its pages as read, kept while the teacher tries; and the latest request, the only one organized. */
+let rulePreview: { key: string; controller: AbortController; reading: Promise<PreparedImport> } | undefined;
+let rulePreviewTurn = 0;
 let conversionQueue: ConversionTaskQueue;
 let conversionWorker: ConversionWorkerHost;
 const conversionAnnouncer = new ConversionAnnouncer({
@@ -952,14 +956,31 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     return writeMarkerRules(workspaceRoot, rules);
   });
-  // The opening lines of an original as a conversion reads them, to show what the markers make of them.
-  handleDesktop("conversion:rule-sample", async (_event, sourcePath: string) => {
+  // What converting by rules would make of a whole original with these markers, nothing saved. A PDF's pages are read
+  // once and kept while the teacher tries markers; a Word or Markdown original is read again, its reading depending on them.
+  handleDesktop("conversion:rule-preview", async (_event, sourcePath: string, rules: unknown): Promise<RulePreview | null> => {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
-    const source = await snapshotConversionSource(workspaceRoot, { sourcePath });
-    const pdf = source.source.extension === "pdf";
-    const prepared = await conversionWorker.prepare({ ...source, id: "rule-sample", attempt: 0, ...(pdf ? { part: { from: 1, to: RULE_SAMPLE_PAGES, context: [] } } : {}) }, AbortSignal.timeout(60_000), () => {});
-    return ruleSampleLines(prepared);
+    const turn = ++rulePreviewTurn;
+    const splitRules = compileMarkerRules(normalizeMarkerRules(rules));
+    const source = await snapshotConversionSource(workspaceRoot, { sourcePath, method: "rules" });
+    let prepared: PreparedImport;
+    if (source.source.extension === "pdf") {
+      const key = `${source.source.path}\n${source.sourceHash}`;
+      if (rulePreview?.key !== key) {
+        rulePreview?.controller.abort();
+        const controller = new AbortController(), progress = (message: string) => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("conversion:rule-preview-progress", { sourcePath, message });
+        };
+        const reading = conversionWorker.prepare({ ...source, id: "rule-preview", attempt: 0, method: undefined }, controller.signal, progress).then(ruleReadingInput);
+        rulePreview = { key, controller, reading };
+        reading.catch(() => { if (rulePreview?.reading === reading) rulePreview = undefined; });
+      }
+      prepared = { ...structuredClone(await rulePreview.reading), splitRules };
+    } else prepared = await conversionWorker.prepare({ ...source, id: "rule-preview", attempt: 0, method: undefined }, AbortSignal.timeout(60_000), () => {}, splitRules);
+    // Markers changed again while the original was read: only the latest is worth organizing.
+    return turn === rulePreviewTurn ? previewRuleConversion(prepared) : null;
   });
+  handleDesktop("conversion:rule-preview-end", () => { rulePreview?.controller.abort(); rulePreview = undefined; });
   handleDesktop("conversion:proofread", async (_event, id: string) => {
     await getAiCredentials("conversion");
     return conversionQueue.proofread(id);

@@ -139,8 +139,9 @@ export interface PreviewController {
   setAnswersVisible?(visible: boolean): void;
   setAnalysisVisible?(visible: boolean): void;
   goToPage(page: number): void;
-  /** Word originals only: go to these printed words and mark them; false when they are not in the document. */
-  goToText?(text: string): boolean;
+  /** Word and Markdown originals: go to these printed words and mark them, the `occurrence`-th time they are printed
+   * counting from 0 (the first time when printed fewer times); false when they are not in the document. */
+  goToText?(text: string, occurrence?: number): boolean;
   goToOutline(target: unknown): void;
   /** The viewer's scroll area (ChalkLee outline rail and source capture wheel forwarding). */
   scrollElement?(): HTMLElement | null;

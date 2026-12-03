@@ -6,7 +6,7 @@ import { layoutWord, loadWord, visibleWordPages, wordAnchorAt, wordAnchorPoint, 
 import { DOCUMENT_PAGE_GAP_PX } from "./pageAppearance";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
 import { normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "./zoomAnchor";
-import { wordPageWithText, wordTextRange } from "./wordTextSearch";
+import { wordTextPlace, wordTextRange } from "./wordTextSearch";
 import "./ChalkWordViewer.css";
 
 export interface ChalkWordViewAnchor { pageIndex: number; x: number; y: number }
@@ -63,7 +63,7 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     let layout = latest.current.layout, geometry = latest.current.geometry;
     const gap = DOCUMENT_PAGE_GAP_PX;
     let zoom = initial.current.view.zoom, mode = initial.current.view.zoomMode, raf = 0, rootLeft = 0, reportedPage = -1;
-    let pendingPage: number | null = null, pendingText: string | null = null;
+    let pendingPage: number | null = null, pendingText: { text: string; occurrence: number } | null = null;
     let restoring = true, gesture: ReturnType<typeof capture> = null;
     const scrollbars = attachOverlayScrollbars(viewport, frame, x, y);
     function capture(point?: ZoomPoint, rect = viewport!.getBoundingClientRect()): (ChalkWordViewAnchor & { point: ZoomPoint }) | null {
@@ -115,20 +115,20 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     const FOUND = "chalk-word-found";
     const clearFound = () => { globalThis.CSS?.highlights?.delete(FOUND); };
     // The page mounts a frame or two after it scrolls into view.
-    const markText = (index: number, text: string, tries = 12) => {
+    const markText = (index: number, text: string, nth: number, tries = 12) => {
       const page = pagesRoot.current?.querySelector<HTMLElement>(`[data-page-number="${index + 1}"] .chalk-word-clip`);
-      const range = page && wordTextRange(page, text);
-      if (!range) { if (tries > 0) requestAnimationFrame(() => markText(index, text, tries - 1)); return; }
+      const range = page && wordTextRange(page, text, nth);
+      if (!range) { if (tries > 0) requestAnimationFrame(() => markText(index, text, nth, tries - 1)); return; }
       globalThis.CSS?.highlights?.set(FOUND, new Highlight(range));
       viewport.scrollTop += range.getBoundingClientRect().top - viewport.getBoundingClientRect().top - viewport.clientHeight / 3;
       schedule();
     };
-    const goToText = (text: string) => {
+    const goToText = (text: string, occurrence = 0) => {
       clearFound();
-      const index = wordPageWithText(layout.pages, text);
-      pendingText = index < 0 && latest.current.paginating ? text : null;
+      const { page: index, nth } = wordTextPlace(layout.pages, text, occurrence);
+      pendingText = index < 0 && latest.current.paginating ? { text, occurrence } : null;
       if (index < 0) return pendingText !== null;
-      goToPage(index + 1); markText(index, text);
+      goToPage(index + 1); markText(index, text, nth);
       return true;
     };
     let wheel: { base: number; delta: number; time: number; anchor: ReturnType<typeof capture> } | null = null;
@@ -179,7 +179,7 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
       if (!latest.current.layout || !latest.current.geometry) return;
       const anchor = capture(); layout = latest.current.layout; geometry = latest.current.geometry;
       if (mode === "fit-width") commit(fitPercent()); else commit(zoom);
-      if (pendingText !== null) goToText(pendingText);
+      if (pendingText !== null) goToText(pendingText.text, pendingText.occurrence);
       else if (pendingPage !== null && (pendingPage <= layout.pages.length || !latest.current.paginating)) goToPage(pendingPage);
       else { restore(anchor); schedule(); }
     };

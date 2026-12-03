@@ -50,7 +50,8 @@ import { attachSourceScrollSync } from "./sourceScrollSync";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
-import { RuleConversionDialog } from "../conversion/RuleConversionDialog";
+import { RuleConversionPanel, type RulePanelPoint } from "../conversion/RuleConversionPanel";
+import { setConversionMethod } from "../conversion/conversionMethod";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
@@ -107,7 +108,7 @@ const SIDEBAR_RESIZE_TARGETS = {
   left: ":scope > .app-titlebar > .app-titlebar-left, :scope > .app-body > .workspace-left-column",
   right: ":scope > .app-titlebar > .app-titlebar-right, :scope > .app-body > :is(.assistant-sidebar, .right-tool-sidebar, .workspace-inspector)"
 };
-type RightPanel = "inspector" | "assistant" | "basket" | "tasks";
+type RightPanel = "inspector" | "assistant" | "basket" | "tasks" | "rules";
 
 /** The provider can outlive the render that created it. Capture only the basket data and live actions. */
 function createQuestionBasketControls(
@@ -388,7 +389,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setPaperOnOpen(current => filePath in current ? current : { ...current, [filePath]: paper });
   }, []);
   /** The original or note whose markers the teacher is checking before converting by rules. */
-  const [ruleDialogFor, setRuleDialogFor] = useState<string>();
+  // Converting by rules is tried in the right pane beside its original; the pane gives back what it showed before.
+  const [rulesFor, setRulesFor] = useState<{ path: string; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
+  const [rulesPoint, setRulesPoint] = useState<RulePanelPoint>();
+  const rulesPointSeq = useRef(0);
   const importHistory = useImportHistory(activeTab?.file ?? null, fileMutationBusy);
   const sourceConversion = activeTab ? conversionForFile(conversionTasks, activeTab.file.path) : undefined;
   // A conversion speaks for the original as it was converted: once the file has changed since, its banner offers to convert
@@ -445,6 +449,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const assistantShown = assistantSection && inspectorVisible;
   const basketShown = !documentOnly && rightPanel === "basket" && inspectorVisible;
   const tasksShown = !documentOnly && rightPanel === "tasks" && inspectorVisible;
+  const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const inspectorShown = rightPanel === "inspector" && inspectorVisible;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
@@ -1334,6 +1339,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (sourceBeside && !besideShown) closeSourceBeside();
   }, [besideShown]);
+  // Trying rules belongs to its original: leaving it, or choosing another pane, ends it.
+  useEffect(() => {
+    if (!rulesFor) return;
+    if (rightPanel !== "rules") setRulesFor(undefined);
+    else if (place !== "documents" || activeTab?.file.path !== rulesFor.path) closeRulesPanel();
+  }, [rulesFor, rightPanel, place, activeTab?.file.path]);
+  // A click on the PDF original finds its line in the rules panel.
+  useEffect(() => {
+    const controller = rulesShown && viewerOwnerId === activeTab?.file.fileId ? viewerController : null;
+    if (!controller?.setSourcePointListener) return;
+    controller.setSourcePointListener(point => setRulesPoint({ ...point, seq: ++rulesPointSeq.current }));
+    return () => controller.setSourcePointListener?.(null);
+  }, [rulesShown, viewerController, viewerOwnerId, activeTab?.file.fileId]);
   // The right pane and the original share the same room: opening a right panel puts the original away.
   useEffect(() => {
     if (sourceBeside && inspectorVisible) closeSourceBeside(false);
@@ -1822,6 +1840,25 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function hideRightPane() {
     setInspectorOpen(false);
     setInspectorExplicitOpen(false);
+  }
+  function openRulesPanel(path: string) {
+    setRulesFor(current => current?.path === path ? current : { path, restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } });
+    setRightPanel("rules");
+    showRightPane();
+  }
+  function closeRulesPanel() {
+    if (!rulesFor) return;
+    setRulesFor(undefined);
+    if (rightPanel !== "rules") return;
+    setRightPanel(rulesFor.restore.panel);
+    if (!rulesFor.restore.open) hideRightPane();
+  }
+  /** Shows a line of the original the rules panel points to: where it is printed in a PDF, or its words otherwise. */
+  function locateInOriginal(place: { page?: number; box?: SourceBox; text?: string; occurrence?: number }) {
+    const controller = viewerOwnerId === activeTab?.file.fileId ? viewerController : null;
+    if (!controller) return;
+    if (place.page) { if (controller.showSourceRegion) controller.showSourceRegion({ page: place.page, ...(place.box ? { box: place.box } : {}) }); else controller.goToPage(place.page); }
+    else if (place.text) controller.goToText?.(place.text, place.occurrence);
   }
   /** Every right icon takes the whole pane; clicking the visible one closes it. */
   function selectRightPanel(panel: "assistant" | "basket" | "tasks" | "properties") {
@@ -2921,11 +2958,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onReapprove={pluginCenter.reapprove} onRestore={pluginCenter.restoreBuiltin} onImportFile={pluginCenter.importFile} />
           </section>
         ) : null}
-        {ruleDialogFor ? <RuleConversionDialog key={ruleDialogFor} sourcePath={ruleDialogFor} onClose={() => setRuleDialogFor(undefined)} onConvert={async () => {
-          const tab = tabs.find(item => item.file.path === ruleDialogFor);
-          await startBannerConversion({ sourcePath: ruleDialogFor, expectedModifiedAt: tab?.loadedModifiedAt ?? tab?.file.modifiedAt, priority: true, method: "rules" });
-          setRuleDialogFor(undefined);
-        }} /> : null}
         {pluginCenter.review ? <PluginReviewDialog review={pluginCenter.review.review} onConfirm={() => pluginCenter.answerReview(true)} onCancel={() => pluginCenter.answerReview(false)} /> : null}
         {pluginCenter.removing ? <PluginRemoveDialog plugin={pluginCenter.removing} onConfirm={pluginCenter.confirmRemove} onCancel={() => pluginCenter.setRemoving(null)} /> : null}
         <section ref={documentFrameRef} className="unified-document-frame" style={libraryPlace || pluginsPlace ? { display: "none" } : undefined}>
@@ -2945,7 +2977,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startBannerConversion} onConvertByRules={() => setRuleDialogFor(activeTab.file.path)}
+                  onStart={startBannerConversion} onConvertByRules={() => openRulesPanel(activeTab.file.path)}
                   onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
@@ -3112,6 +3144,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onSearch={searchFromBasket}
               />
             </Suspense>
+          </aside>
+        ) : null}
+        {rulesShown && rulesFor && activeTab ? (
+          <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
+            <RuleConversionPanel key={rulesFor.path} sourcePath={rulesFor.path} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
+              onLocate={locateInOriginal} onClose={closeRulesPanel} onConvert={async () => {
+                await startBannerConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules" });
+                closeRulesPanel();
+              }} onUseAi={() => { setConversionMethod("ai"); closeRulesPanel(); }} />
           </aside>
         ) : null}
         {tasksShown ? (

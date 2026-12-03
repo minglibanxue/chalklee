@@ -69,7 +69,13 @@ const api: ChalkLeeDesktopApi = {
   fetchRemoteImage: url => ipcRenderer.invoke("remote-image:fetch", url),
   getConversionRules: () => ipcRenderer.invoke("conversion:rules"),
   saveConversionRules: rules => ipcRenderer.invoke("conversion:save-rules", rules),
-  readConversionRuleSample: sourcePath => ipcRenderer.invoke("conversion:rule-sample", sourcePath),
+  previewRuleConversion: (sourcePath, rules) => ipcRenderer.invoke("conversion:rule-preview", sourcePath, rules),
+  endRuleConversionPreview: () => ipcRenderer.invoke("conversion:rule-preview-end"),
+  onRuleConversionPreviewProgress: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: { sourcePath: string; message: string }) => listener(progress);
+    ipcRenderer.on("conversion:rule-preview-progress", handler);
+    return () => ipcRenderer.removeListener("conversion:rule-preview-progress", handler);
+  },
   conversionPreparationReady: () => ipcRenderer.send("conversion-worker:ready"),
   getAiSettings: () => ipcRenderer.invoke("ai:settings"),
   testAiConnection: () => ipcRenderer.invoke("ai:test"),

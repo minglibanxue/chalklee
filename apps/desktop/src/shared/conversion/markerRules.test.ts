@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileSplitRules, matchQuestionPrefix } from "./splitRules";
-import { compileMarkerRules, defaultMarkerRules, markerExample, markerRuleFromExample, normalizeMarkerRules, previewMarkerRules, type MarkerKind, type MarkerRuleSet } from "./markerRules";
+import { compileMarkerRules, defaultMarkerRules, markerExample, markerFromLine, markerRuleFromExample, normalizeMarkerRules, type MarkerKind, type MarkerRuleSet } from "./markerRules";
 
 const set = (...rules: [MarkerKind, string][]): MarkerRuleSet => ({ version: 1, rules: rules.map(([kind, example], index) => markerRuleFromExample(kind, example, `r${index}`)!) });
 const compiled = (value: MarkerRuleSet) => compileSplitRules(compileMarkerRules(value));
@@ -29,18 +29,18 @@ describe("marker rules", () => {
     expect(rules.analysisMarkers[0].test("（*）提示：先画图")).toBe(true);
   });
 
-  it("shows how a conversion reads the lines", () => {
-    const lines = ["一、选择题", "例1．计算 3+5。", "A. 8", "B. 9", "【点拨】先算个位。", "注意：例题后面还有练习。", "2. 写出 9 的相邻数。", "【答案】8 和 10"];
-    expect(previewMarkerRules(set(["question", "例1．"], ["analysis", "【点拨】"], ["ignore", "注意："]), lines).map(line => [line.kind, line.label ?? ""])).toEqual([
-      ["body", ""], ["question", "例1"], ["option", ""], ["option", ""], ["analysis", ""], ["ignore", ""], ["question", "2"], ["answer", ""]
-    ]);
-  });
-
-  it("shows a question whose number the rules miss, as the conversion reads it", () => {
-    const lines = ["1. 甲题（  ）", "A．一", "B．二", "【答案】A", "【解析】逐项分析如下：", "A．对", "2：乙题（  ）", "A．甲", "B．乙"];
-    expect(previewMarkerRules(set(), lines).map(line => [line.kind, line.label ?? ""])).toEqual([
-      ["question", "1"], ["option", ""], ["option", ""], ["answer", ""], ["analysis", ""], ["body", ""], ["question", ""], ["option", ""], ["option", ""]
-    ]);
+  it("takes the marker a line begins with, and none from a line that begins with words", () => {
+    expect(markerFromLine("【点拨】由题意可知")).toBe("【点拨】");
+    expect(markerFromLine("例3．已知函数")).toBe("例3．");
+    expect(markerFromLine("例 12 已知")).toBe("例 12");
+    expect(markerFromLine("变式1-1 计算")).toBe("变式1");
+    expect(markerFromLine("第二题 填空")).toBe("第二题");
+    expect(markerFromLine("Example 4: Find x")).toBe("Example 4:");
+    expect(markerFromLine("点拨：先画图")).toBe("点拨：");
+    // Words with a number in them, an option, or a number alone are no marker.
+    for (const line of ["共3道小题", "下列说法正确的是（  ）", "A．一", "A：甲", "3. 计算", "已知函数f(x)=x2"]) expect(markerFromLine(line)).toBeUndefined();
+    // A number alone is read already: it makes no marker of its own.
+    expect(markerRuleFromExample("question", markerFromLine("例3．")!)).toMatchObject({ prefix: "例", number: "arabic", suffix: "．" });
   });
 
   it("starts with worked examples and practice, and keeps only markers that make sense from a saved list", () => {

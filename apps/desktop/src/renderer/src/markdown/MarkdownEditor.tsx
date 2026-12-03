@@ -16,7 +16,7 @@ import type { ViewerCallbacks, PreviewController } from "../viewers/types";
 import { frontmatterEnd, livePreview, previewFocus } from "./livePreview";
 import { insertFormula, insertLink, insertRule, insertTable, markdownFormat, setBlockStyle, toggleInline, toggleList, toggleQuote, type MarkdownFormat } from "./formatting";
 import { htmlToMarkdown } from "./paste";
-import { markdownFind, openFind } from "./find";
+import { markdownFind, markdownTextRange, openFind } from "./find";
 import { MARKDOWN_CLIPBOARD_ATTRIBUTE, markdownClipboardHtml } from "./render";
 import { MARKDOWN_PAGE, createMarkdownPrintRoot, nextPaint } from "./output";
 import { looksLikePaper } from "./paperLike";
@@ -189,7 +189,14 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     const noop = () => undefined;
     const controller: PreviewController = { zoomIn: noop, zoomOut: noop, beginZoomGesture: noop, setZoom: noop, endZoomGesture: noop, fitWidth: noop, goToPage: noop,
       scrollElement: () => view.scrollDOM,
-      goToOutline: target => { if (typeof target === "number") { const pos = Math.min(target, view.state.doc.length); view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start" }) }); view.focus(); } }
+      goToOutline: target => { if (typeof target === "number") { const pos = Math.min(target, view.state.doc.length); view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start" }) }); view.focus(); } },
+      // Words as read from the Markdown, spacing aside; selected where they are written, without taking the focus.
+      goToText: (text, occurrence = 0) => {
+        const found = markdownTextRange(view.state.doc.toString(), text, occurrence);
+        if (!found) return false;
+        view.dispatch({ selection: { anchor: found.from, head: found.to }, effects: EditorView.scrollIntoView(found.from, { y: "center" }) });
+        return true;
+      }
     };
     callbacks.current.onController(controller);
     const unregister = registerWorkspaceEditor(filePath, async saveChanges => {
@@ -322,3 +329,4 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     <div ref={host} className="markdown-editor-host" />
   </div>;
 }
+

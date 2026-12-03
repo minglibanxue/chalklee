@@ -10,9 +10,10 @@ vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(async () => { throw n
 
 const { importAppearance, importText } = await import("../../shared/conversion/importDocument");
 const { compileMarkerRules, defaultMarkerRules, markerRuleFromExample } = await import("../../shared/conversion/markerRules");
+type MarkerRuleSet = import("../../shared/conversion/markerRules").MarkerRuleSet;
 const { prepareStructuredImport } = await import("../../shared/conversion/prepareWord");
 const { parseMarkdownDocument } = await import("../../shared/markdown/document");
-const { importDocumentByRules } = await import("./ruleImport");
+const { importDocumentByRules, previewRuleConversion } = await import("./ruleImport");
 
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
@@ -131,5 +132,36 @@ describe("converting by rules", () => {
     // Steps numbered from the label's line, or below a label alone on its line, are the solution's.
     expect(await convert(["例1．计算 12×5。", "【解析】1. 先算 10×5=50。", "2. 再算 2×5=10。", "3. 相加得 60。", "例2．计算 13×5。", "【解析】", "1. 先算 10×5。", "2. 再算 3×5。", "例3．计算 14×5。"]))
       .toEqual([["none", "例1．计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["none", "例2．计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["none", "例3．计算 14×5。"]]);
+  });
+
+  it("shows what converting would make of every line, and the places it will list, without saving anything", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
+    const read = async (lines: string[], rules: MarkerRuleSet) => {
+      const bytes = new TextEncoder().encode(lines.join("\n\n") + "\n"), sourcePath = path.join(root, "讲义.md");
+      await writeFile(sourcePath, bytes);
+      const signal = new AbortController().signal;
+      return prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(rules) },
+        parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+    };
+    const lines = ["# 一、选择题", "注意：例题后面还有练习。", "例1．计算 3+5。", "A. 8", "B. 9", "【点拨】先算个位。", "2. 写出 9 的相邻数。", "【答案】相邻数是 8 和 10", "（1）甲题（  ）", "A．甲", "B．乙"];
+    const rules = { version: 1 as const, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!, markerRuleFromExample("ignore", "注意：")!] };
+    const preview = previewRuleConversion(await read(lines, rules));
+    if (!("lines" in preview)) throw new Error("not read");
+    expect(preview.lines.map(line => [line.kind, line.label ?? ""])).toEqual([
+      ["heading", ""], ["ignore", ""], ["question", "例1"], ["option", ""], ["option", ""], ["analysis", ""], ["question", "2"], ["answer", ""], ["question", ""], ["option", ""], ["option", ""]
+    ]);
+    expect(preview.lines.filter(line => line.doubt).map(line => [line.text, line.doubt])).toEqual([["（1）甲题（  ）", "没有读到题号，单独整理成了一道题，请核对"]]);
+    expect(preview.questions).toBe(3);
+    expect(await readdir(root)).toEqual(["讲义.md"]);
+    // The same markers convert to what was shown.
+    const result = await importDocumentByRules(root, await read(lines, rules), new AbortController().signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    expect(document.content.content.filter(block => block.type === "question")).toHaveLength(preview.questions);
+    expect(result.record.conversion?.followUp?.items).toHaveLength(1);
+    // Without the marker, the worked example is text, and its options are listed for checking.
+    const plain = previewRuleConversion(await read(lines, { version: 1, rules: [] }));
+    if (!("lines" in plain)) throw new Error("not read");
+    expect(plain.lines.slice(1, 6).map(line => line.kind)).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "paragraph"]);
+    expect(plain.lines.filter(line => line.doubt)).not.toHaveLength(0);
   });
 });

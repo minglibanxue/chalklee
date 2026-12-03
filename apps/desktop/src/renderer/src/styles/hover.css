@@ -40,7 +40,8 @@
     .question-basket-body,
     .assistant-history-item,
     .assistant-tab-target,
-    .conversion-task-file
+    .conversion-task-file,
+    .rule-line-text
   )) {
     /* Current, pressed and open controls keep their own fill and theme text under the pointer.
        :where() leaves the specificity unchanged. */
@@ -82,6 +83,7 @@
   :root[data-appearance] .question-tag-row:not(.active):hover,
   :root[data-appearance] .tag-preset-row:hover,
   :root[data-appearance] .conversion-task-row:hover,
+  :root[data-appearance] .rule-conversion-lines li:not([aria-current]):hover,
   :root[data-appearance] .assistant-tab.secondary:hover,
   :root[data-appearance] .assistant-history-row:is(:hover, :has(> .assistant-history-item:focus-visible)) {
     background: var(--cm-theme-hover-bg);
@@ -208,6 +210,7 @@
     .chalklee-question-basket-mark.selected,
     .question-card-basket.selected,
     .question-basket-insert,
+    .rule-conversion-start,
     .source-conversion-actions button.primary,
     .source-conversion-prompt button.primary,
     .assistant-setup > .assistant-setup-action,

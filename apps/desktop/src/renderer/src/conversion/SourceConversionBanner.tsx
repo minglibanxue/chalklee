@@ -197,8 +197,9 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     try { await onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part, ...(!task && partly ? { into: partly.path } : {}) }); }
     finally { pending.current = false; if (mounted.current) setSubmitting(false); }
   };
-  // An outside app converts an original whole, and can't add to a document begun in parts; the rules read it whole too.
-  const externalPossible = !tooLong && !task?.part, rulesPossible = !!onConvertByRules && !tooLong;
+  // An outside app converts an original whole, and can't add to a document begun in parts; the rules read it whole too,
+  // and only from a text layer, which a scan has not.
+  const externalPossible = !tooLong && !task?.part, rulesPossible = !!onConvertByRules && !tooLong && !(isPdf && scanned);
   const offered: ConversionMethodChoice = method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
   // Converting anew: an earlier conversion by rules, or a result that is gone, gives way to this one.
   const startWithAi = () => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(task || unavailableResult ? { force: true } : {}) }));
@@ -276,7 +277,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
               triggerIcon={<ChevronDown size={14} />} options={[
                 { value: "ai", label: CONVERSION_METHOD_LABELS.ai, action: true },
                 { value: "external", label: CONVERSION_METHOD_LABELS.external, action: true, disabled: !externalPossible },
-                ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）`, action: true, disabled: !rulesPossible }] : [])
+                ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）`, action: true, disabled: !rulesPossible, ...(isPdf && scanned ? { title: "扫描件的文字不能直接读取，请用 ChalkLee AI 转换" } : {}) }] : [])
               ]} onChange={value => choose(value as ConversionMethodChoice)} />
           </span> : <>
             {/* An outside app converts an original whole, and can't add to a document begun in parts. */}

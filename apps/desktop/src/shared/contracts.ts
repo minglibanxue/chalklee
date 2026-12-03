@@ -4,7 +4,7 @@ import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
-import type { MarkerRuleSet } from "./conversion/markerRules";
+import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
@@ -271,8 +271,12 @@ export interface ChalkLeeDesktopApi {
   /** The markers converting by rules follows in this workspace. */
   getConversionRules(): Promise<MarkerRuleSet>;
   saveConversionRules(rules: MarkerRuleSet): Promise<MarkerRuleSet>;
-  /** The opening lines of an original as a conversion reads them. */
-  readConversionRuleSample(sourcePath: string): Promise<string[]>;
+  /** What converting by rules would make of the whole original with these markers, nothing saved; null when newer markers came first. */
+  previewRuleConversion(sourcePath: string, rules: MarkerRuleSet): Promise<RulePreview | null>;
+  /** Done trying markers: the PDF pages read for it are let go. */
+  endRuleConversionPreview(): Promise<void>;
+  /** How far reading a PDF for trying markers has got. */
+  onRuleConversionPreviewProgress(listener: (progress: { sourcePath: string; message: string }) => void): () => void;
   fetchRemoteImage(url: string): Promise<{ ok: true; mediaType: string; data: Uint8Array } | { ok: false; reason: string }>;
   conversionPreparationReady(): void;
   getAiSettings(): Promise<AiSettings>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import { findCount, findQuery } from "./find";
+import { findCount, findQuery, markdownTextRange } from "./find";
 
 const matches = (doc: string, text: string) => {
   const cursor = findQuery(text).getCursor(EditorState.create({ doc })), found: string[] = [];
@@ -29,5 +29,14 @@ describe("finding in a note as in a ChalkLee document", () => {
     const edited = state.update({ changes: { from: 0, to: 2 }, selection: EditorSelection.range(0, 1) }).state;
     expect(findCount(edited, "a")).toEqual({ total: 2, current: 0 });
     expect(findCount(edited, "b")).toEqual({ total: 2, current: -1 });
+  });
+});
+
+describe("going to words a rules conversion read from a Markdown original", () => {
+  it("counts the times they are written, spacing aside, and falls back to the first", () => {
+    const source = "1. 甲题\n\n【答案】B\n\n2. 乙题\n\n【答案】 B\n";
+    expect(markdownTextRange(source, "【答案】B", 1)).toEqual({ from: source.lastIndexOf("【答案】"), to: source.lastIndexOf("B") + 1 });
+    expect(markdownTextRange(source, "【答案】B", 5)).toEqual({ from: source.indexOf("【答案】"), to: source.indexOf("B") + 1 });
+    expect(markdownTextRange(source, "丙", 0)).toBeNull();
   });
 });

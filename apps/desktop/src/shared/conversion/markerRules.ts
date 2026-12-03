@@ -5,8 +5,7 @@
  * reads an original with these markers on top of the built-in reading, without a model.
  */
 
-import { compileSplitRules, hasMarkedLine, isConfiguredNonQuestion, opensUnnumberedQuestion, questionStartAt, type SplitRules } from "./splitRules";
-import { wordAnalysisLabel, wordAnswerLabel } from "./wordSource";
+import type { SplitRules } from "./splitRules";
 
 export type MarkerKind = "question" | "answer" | "analysis" | "ignore";
 export type MarkerNumber = "none" | "arabic" | "chinese" | "letter";
@@ -112,30 +111,40 @@ export function normalizeMarkerRules(raw: unknown): MarkerRuleSet {
   return { version: 1, rules };
 }
 
-export type MarkerPreviewKind = "question" | "answer" | "analysis" | "option" | "ignore" | "body";
-export interface MarkerPreviewLine { text: string; kind: MarkerPreviewKind; /** The question's printed label. */ label?: string }
+/** What a line of the original became, converting by rules: a question's first line or one of its parts, a title, or the document's own text. */
+export type RuleLineKind = "question" | "stem" | "option" | "answer" | "analysis" | "heading" | "paragraph" | "ignore" | "kept";
 
-const PREVIEW_OPTION = /^\s*[A-H][.．、:：)）]/;
+export interface RuleLine {
+  text: string;
+  kind: RuleLineKind;
+  /** A question's printed number or label; empty for one without. */
+  label?: string;
+  /** Where the conversion is not sure, as it will list it for checking. */
+  doubt?: string;
+  /** In a PDF: its page, and where on it in thousandths of the page. */
+  page?: number;
+  box?: [number, number, number, number];
+}
+
+/** What converting by rules makes of a whole original, before anything is saved. */
+export type RulePreview = { lines: RuleLine[]; questions: number } | { unreadable: string };
+
+/** A marker printed in a bracket, "【点拨】", "[例3]". */
+const BRACKET_MARKER = /^[【\[［〔][^】\]］〕\s]{1,8}[】\]］〕]/;
+/**
+ * A label and its number, "例3．", "第2题", "Example 4:", "变式1" of "变式1-2"; the number's punctuation, a space or a
+ * number of its own has to end it, so "共3道" is no label.
+ */
+const NUMBERED_MARKER = /^([^\d\s【\[［〔(（.．、,，:：;；]{1,8}?)[ \t]?(\d{1,3}|[一二三四五六七八九十]{1,3})([.．、:：)）题]|(?=[ \t])|(?=[-－—]\d)|$)/;
+/** A word and its colon, "点拨：", "解：". */
+const WORD_MARKER = /^(?![A-Za-z][:：])[^\s\d:：，,。；;（(]{1,6}[:：]/;
 
 /**
- * How a conversion by these rules reads the lines of an original: which open a question, its answer or its analysis,
- * and which stay text. Answers and analyses belong to the question before them.
+ * The marker a line begins with, as a teacher would write it, so a line the conversion reads wrong can be marked from
+ * the line itself. A line beginning with no such label has none: its words are no marker.
  */
-export function previewMarkerRules(set: MarkerRuleSet, lines: readonly string[]): MarkerPreviewLine[] {
-  const compiled = compileSplitRules(compileMarkerRules(set));
-  let inQuestion = false, region: "stem" | "solution" = "stem", options = false;
-  return lines.flatMap((raw, index): MarkerPreviewLine[] => {
-    const text = raw.trim();
-    if (!text) return [];
-    if (isConfiguredNonQuestion(text, compiled)) return [{ text, kind: "ignore" }];
-    const label = questionStartAt(text, compiled);
-    if (label) { inQuestion = true; region = "stem"; options = false; return [{ text, kind: "question", label }]; }
-    // A question whose number the rules cannot read, after one with its options or solution: converted unnumbered.
-    const next = lines.slice(index + 1).find(line => line.trim())?.trim();
-    if (inQuestion && (region === "solution" || options) && opensUnnumberedQuestion(text, next)) { region = "stem"; options = false; return [{ text, kind: "question", label: "" }]; }
-    if (inQuestion && (hasMarkedLine(text, compiled.answerMarkers) || wordAnswerLabel.test(text))) { region = "solution"; return [{ text, kind: "answer" }]; }
-    if (inQuestion && (hasMarkedLine(text, compiled.analysisMarkers) || wordAnalysisLabel.test(text))) { region = "solution"; return [{ text, kind: "analysis" }]; }
-    if (inQuestion && region === "stem" && PREVIEW_OPTION.test(text)) { options = true; return [{ text, kind: "option" }]; }
-    return [{ text, kind: "body" }];
-  });
+export function markerFromLine(line: string): string | undefined {
+  const text = line.trim();
+  const found = text.match(BRACKET_MARKER)?.[0] ?? text.match(NUMBERED_MARKER)?.[0] ?? text.match(WORD_MARKER)?.[0];
+  return found?.trim() || undefined;
 }

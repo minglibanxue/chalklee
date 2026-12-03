@@ -6,6 +6,7 @@ import { readLatexCompanions } from "./latexCompanions";
 import { compileMarkerRules } from "../../shared/conversion/markerRules";
 import { readMarkerRules } from "../workspace/conversionRules";
 import type { PreparedImport } from "../../shared/conversion/types";
+import type { SplitRules } from "../../shared/conversion/splitRules";
 import type { ConversionPreparationReply, ConversionTask, PdfFigureRegion } from "../../shared/conversion/tasks";
 
 /** A dedicated renderer supplies DOM/canvas preprocessing without mounting the editor. */
@@ -60,7 +61,8 @@ export class ConversionWorkerHost {
     });
     return this.loading;
   }
-  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part" | "joined" | "method">>, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
+  /** `rules`: the markers to read by, in place of the workspace's saved ones, as when trying them before converting. */
+  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part" | "joined" | "method">>, signal: AbortSignal, progress: (message: string) => void, rules?: SplitRules): Promise<PreparedImport> {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       const aborted = () => { cleanup(); reject(signal.reason); };
@@ -80,7 +82,7 @@ export class ConversionWorkerHost {
       joined.push({ sourcePath: joinedFile, data: bytes.data });
     }
     // Read when the conversion runs, so converting again follows the markers as the teacher last saved them.
-    const splitRules = task.method === "rules" ? compileMarkerRules(await readMarkerRules(task.workspaceRoot)) : undefined;
+    const splitRules = rules ?? (task.method === "rules" ? compileMarkerRules(await readMarkerRules(task.workspaceRoot)) : undefined);
     signal.throwIfAborted();
     const requestId = `${task.id}:${task.attempt}:${randomUUID()}`;
     const worker = this.window;
