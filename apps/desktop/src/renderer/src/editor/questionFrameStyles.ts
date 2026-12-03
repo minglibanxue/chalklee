@@ -138,6 +138,68 @@ export function chalkLeeQuestionFrameStyleChange(state: EditorState, document: C
   return changeQuestionStyle(state, document, questionId, choice.styleRef, choice.style);
 }
 
+/**
+ * The frames a teacher can give a question, as “题框” shows them: the document's own first (例题、变式训练 from its
+ * layout), named by their titles, then no frame, then the preset shapes the document does not have yet.
+ */
+export function chalkLeeQuestionFrameGallery(document: ChalkLeeDocument, node: ProseMirrorNode, paper?: ProseMirrorNode) {
+  const { questionStyles: styles, defaults } = document.appearance;
+  const currentRef = String(node.attrs.styleRef ?? defaults.questionStyleRef);
+  const current = styles[currentRef];
+  const currentSignature = current && hasDecoration(current) ? styleSignature(current) : null;
+  // Styles of layouts chosen earlier stay in the document for undo: one frame per title is offered, the one in use
+  // first, otherwise the latest; an untitled frame only while a question uses it.
+  const used = new Map<string, number>();
+  paper?.descendants(child => {
+    if (child.type.name === "question" || child.type.name === "questionGroup") used.set(String(child.attrs.styleRef ?? defaults.questionStyleRef), (used.get(String(child.attrs.styleRef ?? defaults.questionStyleRef)) ?? 0) + 1);
+  });
+  const entries = Object.entries(styles);
+  const rank = (ref: string) => [Number(ref === currentRef), used.get(ref) ?? 0, entries.findIndex(([key]) => key === ref)];
+  const better = (left: string, right: string) => {
+    const [a, b] = [rank(left), rank(right)];
+    return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  };
+  const seen = new Set<string>();
+  const byName = new Map<string, ChalkLeeQuestionFrameChoice>();
+  for (const [ref, style] of [...entries].sort(([left], [right]) => better(right, left))) {
+    const signature = styleSignature(style);
+    if (!hasDecoration(style)) continue;
+    seen.add(signature);
+    const name = style.frame?.label.trim() || "";
+    if (!name && paper && !used.get(ref) && ref !== currentRef) continue;
+    const key = name || signature;
+    if (byName.has(key)) continue;
+    byName.set(key, { id: `document:${ref}`, name: name || "文档样式", styleRef: ref, style, selected: signature === currentSignature });
+  }
+  // Shown in the document's own order, so the thumbnails do not move as questions take frames.
+  const own = [...byName.values()].sort((left, right) => entries.findIndex(([key]) => key === left.styleRef) - entries.findIndex(([key]) => key === right.styleRef));
+  const accent = current?.frame?.accentColor ?? Object.values(styles).find(style => style.frame?.accentColor)?.frame?.accentColor ?? chalkLeeFrameColors[0].color;
+  // Preset shapes in the document's colour, each under a name of its own so no other question's frame changes.
+  const presetChoices = presets.slice(1).flatMap(preset => {
+    const style = recolorChalkLeeFrame(preset.style, accent);
+    if (seen.has(styleSignature(style))) return [];
+    let ref = `question.frame.${preset.id}.v2`;
+    for (let suffix = 2; styles[ref]; suffix++) ref = `question.frame.${preset.id}.v2.${suffix}`;
+    return [{ id: preset.id, name: preset.name, styleRef: ref, style, selected: false }];
+  });
+  const none = presets[0];
+  return {
+    own,
+    none: { id: "none", name: "不加框", styleRef: "", style: none.style, selected: !currentSignature },
+    presets: presetChoices
+  };
+}
+
+/** The question takes a frame from the gallery in one step; no frame takes the document's plain question style. */
+export function chalkLeeQuestionFramePick(state: EditorState, document: ChalkLeeDocument, questionId: string, choice: ChalkLeeQuestionFrameChoice) {
+  if (choice.selected) return null;
+  if (choice.id !== "none") return changeQuestionStyle(state, document, questionId, choice.styleRef, choice.style);
+  const context = findChalkLeeQuestionContext(state.doc, questionId);
+  if (!context) return null;
+  const plain = chalkLeeQuestionFrameChoices(document, context.node).find(item => item.id === "none");
+  return plain ? changeQuestionStyle(state, document, questionId, plain.styleRef, plain.style) : null;
+}
+
 /** Copy-on-write definitions keep sibling questions and every undo step intact. */
 export function chalkLeeQuestionFrameCustomizationChange(state: EditorState, document: ChalkLeeDocument, questionId: string, patch: ChalkLeeFramePatch) {
   const context = findChalkLeeQuestionContext(state.doc, questionId);

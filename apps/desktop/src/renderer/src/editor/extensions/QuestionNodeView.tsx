@@ -367,9 +367,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumberingPreview }: {
+export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumberingPreview, frames }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
+  /** “题框”, before the question numbers. */
+  frames?: React.ReactNode;
   /** The document's question numbers, chosen at the end of every question's properties. */
   numbering?: ChalkLeeQuestionNumbering;
   onNumberingPreview?(numbering: ChalkLeeQuestionNumbering | null): void;
@@ -397,7 +399,7 @@ export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumbe
     onOptionMove={(index, direction) => withQuestion(position => moveQuestionOption(editor, position, index, direction))}
     onOptionDelete={index => withQuestion(position => deleteQuestionOption(editor, position, index))}
     onReturnToEditor={() => editor.view.focus()}
-    numberingStyles={<ChalkLeeQuestionNumberingStyles editor={editor} numbering={numbering} onPreview={onNumberingPreview ?? (() => undefined)} />}
+    numberingStyles={<>{frames}<ChalkLeeQuestionNumberingStyles editor={editor} numbering={numbering} onPreview={onNumberingPreview ?? (() => undefined)} /></>}
   />;
 }
 

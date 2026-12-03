@@ -84,6 +84,8 @@ import { chalkLeeInsertBoxTransaction, selectedChalkLeeBox } from "./extensions/
 import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
 import { ChalkLeeHeadingProperties } from "./ChalkLeeHeadingProperties";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
+import { ChalkLeeQuestionFrames } from "./ChalkLeeQuestionFrames";
+import { chalkLeeQuestionFrameGallery, chalkLeeQuestionFramePick } from "./questionFrameStyles";
 import { chalkLeeCurrentLayoutName, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
@@ -2628,6 +2630,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           context={questionContext}
           numbering={layout.questionNumbering}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}
+          frames={editor.isEditable ? <ChalkLeeQuestionFrames gallery={chalkLeeQuestionFrameGallery(archiveRef.current.document, questionContext.node, editor.state.doc)}
+            onPick={choice => {
+              const result = chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, questionContext.id, choice);
+              if (!result) return;
+              // The frame's definition joins the document's question styles; the old ones stay for undo.
+              archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document,
+                appearance: { ...archiveRef.current.document.appearance, questionStyles: result.document.appearance.questionStyles } } };
+              editor.view.dispatch(closeHistory(result.transaction));
+              editor.view.dispatch(closeHistory(editor.state.tr));
+            }} /> : null}
         />,
         inspector.host
       ) : null}

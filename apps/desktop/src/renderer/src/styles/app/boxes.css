@@ -134,6 +134,8 @@
   opacity: .16;
 }
 .chalklee-box-style-thumb-paper .chalklee-box-content > i:last-child { width: 62%; }
+/* A question without a frame: the stem lines alone, where a framed one has its border and title. */
+.chalklee-box-style-thumb-paper > .chalklee-question-frame-thumb[data-frame-plain] { border: 0; background: none; padding: 0 24pt; }
 /* Each thumbnail sits in a cell with its "…" menu button, shown while the cell is pointed at or focused. */
 .chalklee-box-style-thumb-cell { position: relative; min-width: 0; display: flex; flex-direction: column; }
 .chalklee-box-style-thumb-more {

@@ -9,7 +9,7 @@ import { createEmptyChalkLeeDocument, createQuestionTemplate, sanitizeChalkLeeEd
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionAppearance, resolveChalkLeeQuestionFrame } from "./questionAppearance";
-import { chalkLeeCurrentQuestionStyle, chalkLeeQuestionFrameChoices, chalkLeeQuestionFrameCustomizationChange, chalkLeeQuestionFrameStyleChange } from "./questionFrameStyles";
+import { chalkLeeCurrentQuestionStyle, chalkLeeQuestionFrameChoices, chalkLeeQuestionFrameCustomizationChange, chalkLeeQuestionFrameGallery, chalkLeeQuestionFramePick, chalkLeeQuestionFrameStyleChange } from "./questionFrameStyles";
 import { chalkLeeFrameColors, chalkLeeFrameLabelText, chalkLeeFrameTint, normalizeChalkLeeFrameColor } from "./frameCustomization";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
@@ -25,6 +25,31 @@ function examState() {
   const state = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content: questions }), plugins: [history()] });
   return { document, state };
 }
+
+describe("题框 in the question properties", () => {
+  it("offers the document's own frames first and frames one question without touching the other", () => {
+    const initial = examState();
+    const example = { ...initial.document.appearance.questionStyles["question.exam"], border: { style: "solid" as const, widthPt: .75, color: "#1d4f91" },
+      frame: { label: "例题", design: "band" as const, labelPosition: "top-left" as const, labelStyle: "filled" as const, accentColor: "#1d4f91" } };
+    const document: ChalkLeeDocument = { ...initial.document, appearance: { ...initial.document.appearance, questionStyles: { ...initial.document.appearance.questionStyles, "question.example": example } } };
+    const gallery = chalkLeeQuestionFrameGallery(document, initial.state.doc.firstChild!);
+    expect(gallery.own.map(choice => choice.name)).toEqual(["例题"]);
+    expect(gallery.none.selected).toBe(true);
+    expect(gallery.presets.length).toBeGreaterThan(3);
+    expect(gallery.presets.every(choice => !document.appearance.questionStyles[choice.styleRef])).toBe(true);
+
+    const framed = chalkLeeQuestionFramePick(initial.state, document, "first", gallery.own[0])!;
+    const state = initial.state.apply(framed.transaction);
+    expect(state.doc.firstChild!.attrs.styleRef).toBe("question.example");
+    expect(state.doc.lastChild!.eq(initial.state.doc.lastChild!)).toBe(true);
+    const again = chalkLeeQuestionFrameGallery(framed.document, state.doc.firstChild!);
+    expect(again.own[0].selected).toBe(true);
+    expect(chalkLeeQuestionFramePick(state, framed.document, "first", again.own[0])).toBeNull();
+
+    const plain = chalkLeeQuestionFramePick(state, framed.document, "first", again.none)!;
+    expect(state.apply(plain.transaction).doc.firstChild!.attrs.runtimeFrame).toBeNull();
+  });
+});
 
 describe("question frame style data", () => {
   it("offers every preset to an ordinary exam and persists a selected frame without changing the other question", async () => {
