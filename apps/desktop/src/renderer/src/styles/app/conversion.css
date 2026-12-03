@@ -135,8 +135,9 @@
 .rule-conversion-dialog .rule-conversion-error { margin: 12px 0 0; color: var(--cm-ui-danger); }
 /* The original beside its document: a card of the same width, read only. */
 .source-beside-frame { flex: 1 1 0; }
-.app-shell .source-beside-header > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.app-shell .source-beside-header .sidebar-pane-actions { gap: 4px; opacity: 1; }
+/* A long file name gives way to the buttons, so 截图 and 关闭 always stay in the card. */
+.app-shell .source-beside-header > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.app-shell .source-beside-header .sidebar-pane-actions { flex: none; gap: 4px; opacity: 1; }
 .app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger {
   width: auto;
   height: 24px;
