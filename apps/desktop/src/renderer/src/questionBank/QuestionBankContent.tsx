@@ -5,7 +5,7 @@ import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFo
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
-import { QUESTION_BANK_TYPE_LABELS, normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { highlightText } from "../ui/highlightText";
 import type { QuestionBankHighlight } from "./questionPresentation";
 
@@ -35,7 +35,7 @@ export function questionSourceLabel(entry: { documentTitle: string; number: stri
 }
 
 export function QuestionTypeTag({ type }: { type: QuestionBankEntry["type"] }) {
-  return <span className="question-type-tag" data-type={type}>{QUESTION_BANK_TYPE_LABELS[type]}</span>;
+  return <span className="question-type-tag">{type}</span>;
 }
 
 function Formula({ latex, highlight, block = false }: { latex: string; highlight: QuestionBankHighlight; block?: boolean }) {

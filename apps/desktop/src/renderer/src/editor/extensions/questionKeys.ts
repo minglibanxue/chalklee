@@ -375,6 +375,7 @@ function chalkLeePristineQuestionAttrsForBackspace(question: ProseMirrorNode, al
     && question.attrs.sourceBlankId == null
     && question.attrs.score == null
     && question.attrs.difficulty == null
+    && question.attrs.typeName == null
     && question.attrs.tags == null
     && question.attrs.styleRef == null;
 }

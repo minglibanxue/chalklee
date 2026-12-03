@@ -9,7 +9,6 @@ import {
   normalizeQuestionLatex,
   normalizeQuestionQuery,
   normalizeQuestionText,
-  questionBankType,
   questionPaperContext,
   questionPaperGrades,
   questionPaperYears,
@@ -22,6 +21,7 @@ import {
   summarizeQuestionBank,
   type IndexedQuestion
 } from "./search";
+import { structuralQuestionType } from "./questionTypes";
 
 const text = (value: string) => ({ type: "text", text: value });
 const math = (latex: string) => ({ type: "mathInline", attrs: { latex } });
@@ -61,14 +61,19 @@ describe("question bank extraction", () => {
           choice("s1", [text("What is the passage about?")], ["Music", "Opera"]),
           { ...choice("s2", [text("Why?")], ["Because"]), attrs: { id: "s2", kind: "single-choice", number: { mode: "fixed", label: "(2)" } } }
         ] }
-      ] }
+      ] },
+      { type: "heading", attrs: { id: "h3", level: 2 }, content: [text("三、实验探究题（共 2 小题，共 12 分）")] },
+      choice("q3", [text("小明探究浮力大小")], ["甲", "乙"]),
+      choice("q4", [text("画出小球受力示意图")], ["甲", "乙"], { typeName: "作图题" })
     ]);
-    const [first, group] = extractQuestionBankEntries(document, { path: "/w/卷.chalklee", relativePath: "卷.chalklee", documentTitle: "卷" });
-    expect(first).toMatchObject({ questionId: "q1", number: "1", section: "一、选择题", type: "choice", stem: "反比例函数 $y=\\dfrac{k}{x}$ 的图象", answer: "B", tags: ["反比例函数"], score: 3, difficulty: "medium", group: false });
+    const [first, group, underHeading, own] = extractQuestionBankEntries(document, { path: "/w/卷.chalklee", relativePath: "卷.chalklee", documentTitle: "卷" });
+    expect(first).toMatchObject({ questionId: "q1", number: "1", section: "一、选择题", type: "选择题", stem: "反比例函数 $y=\\dfrac{k}{x}$ 的图象", answer: "B", tags: ["反比例函数"], score: 3, difficulty: "medium", group: false });
     expect(first.options).toEqual([{ label: "A", text: "第一象限" }, { label: "B", text: "第二象限" }]);
-    expect(group).toMatchObject({ questionId: "g1", number: "21", section: "二、阅读理解", type: "reading", group: true, subQuestionCount: 2, imageCount: 1 });
+    expect(group).toMatchObject({ questionId: "g1", number: "21", section: "二、阅读理解", type: "阅读理解", group: true, subQuestionCount: 2, imageCount: 1 });
     expect(group.subQuestions).toEqual([{ number: "1", text: "What is the passage about? A. Music　B. Opera" }, { number: "(2)", text: "Why? A. Because" }]);
     expect(group.answer).toBe("1) B\n(2) B");
+    // The section heading names the type before how the question is answered; one set on the question comes first.
+    expect([underHeading.type, own.type]).toEqual(["实验探究题", "作图题"]);
   });
 
   it("changes the content hash only when the saved question changes", () => {
@@ -99,10 +104,10 @@ describe("question bank extraction", () => {
     const questions = index(document, "完形卷.chalklee");
     expect(questions.map(question => question.questionId)).toEqual(["cloze"]);
     expect(questions[0].subQuestions).toHaveLength(10);
-    const result = search(questions, { query: "终段关键词 第9空选项 第10空选项", type: "cloze" });
+    const result = search(questions, { query: "终段关键词 第9空选项 第10空选项", type: "完形填空" });
     expect(result.total).toBe(1);
     expect(result.items[0]).toMatchObject({ questionId: "cloze", group: true, subQuestionCount: 10 });
-    expect(result.facets.types).toEqual([{ value: "cloze", count: 1 }]);
+    expect(result.facets.types).toEqual([{ value: "完形填空", count: 1 }]);
   });
 
   it("keeps ordinary independent questions separate and preserves existing cloze groups", () => {
@@ -119,18 +124,21 @@ describe("question bank extraction", () => {
     expect(index(document, "试卷.chalklee").map(question => question.questionId)).toEqual(["q1", "q2", "cloze"]);
   });
 
-  it("folds importer kinds into a few teacher-facing types", () => {
+  it("names a question under no type heading by how it is answered", () => {
     const cases: Array<[string, boolean, string]> = [
-      ["choice", false, "choice"], ["single-choice", false, "choice"], ["single-choice", false, "choice"],
-      ["blank", false, "blank"], ["fill-blank", false, "blank"], ["solution", false, "solution"], ["free-response", false, "solution"],
-      ["free-response", false, "solution"], ["free-response", false, "solution"], ["cloze", true, "cloze"], ["cloze", true, "cloze"],
-      ["reading", true, "reading"], ["grammarFill", true, "grammar-fill"], ["grammar-fill", true, "grammar-fill"],
-      ["informationMatching", true, "matching"], ["sentence-restoration", true, "sentence-restoration"], ["writing", false, "writing"],
-      ["group", true, "solution"]
+      ["choice", false, "选择题"], ["single-choice", false, "选择题"], ["multiple-choice", false, "多选题"], ["true-false", false, "判断题"],
+      ["blank", false, "填空题"], ["fill-blank", false, "填空题"], ["solution", false, "解答题"], ["free-response", false, "解答题"],
+      ["cloze", true, "完形填空"], ["reading", true, "阅读理解"], ["grammarFill", true, "语法填空"], ["informationMatching", true, "信息匹配"],
+      ["writing", false, "作文"], ["group", true, "综合题"]
     ];
-    for (const [kind, group, type] of cases) expect([kind, questionBankType(kind, group)]).toEqual([kind, type]);
-    expect(questionBankType("general", false, { options: true, blanks: false })).toBe("choice");
-    expect(questionBankType("general", false, { options: false, blanks: true })).toBe("blank");
+    const structure = { options: false, blanks: false };
+    for (const [kind, group, type] of cases) expect([kind, structuralQuestionType(kind, group, structure, null)]).toEqual([kind, type]);
+    expect(structuralQuestionType("general", false, { options: true, blanks: false }, null)).toBe("选择题");
+    expect(structuralQuestionType("general", false, { options: false, blanks: true }, null)).toBe("填空题");
+    // Each subject's own name: English calls the essay 书面表达, 初中 the seven-in-five 短文还原.
+    expect(structuralQuestionType("writing", false, structure, "初中英语")).toBe("书面表达");
+    expect(structuralQuestionType("sentence-restoration", true, structure, "初中英语")).toBe("短文还原");
+    expect(structuralQuestionType("sentence-restoration", true, structure, "高中英语")).toBe("七选五");
   });
 });
 
@@ -145,9 +153,14 @@ describe("question bank normalization", () => {
   });
 
   it("drops unknown request fields from IPC", () => {
-    expect(normalizeQuestionBankRequest({ query: 3, year: "2026", grade: 13, type: "bogus", difficulty: "hard", solution: "bogus", sort: "bogus", source: "/w", tags: ["x".repeat(300), 3], limit: 20 }))
+    expect(normalizeQuestionBankRequest({ query: 3, year: "2026", grade: 13, type: 3, difficulty: "hard", solution: "bogus", sort: "bogus", source: "/w", tags: ["x".repeat(300), 3], limit: 20 }))
       .toEqual({ query: "", year: null, grade: null, type: null, difficulty: "hard", solution: null, tags: null, tagUnits: null, tagMatch: "any", untagged: false, sort: "default", limit: 20 });
     expect(normalizeQuestionBankRequest({ query: "", sort: "difficulty-desc" }).sort).toBe("difficulty-desc");
+    // Types are the names teachers see; the broad groups older searches used become those names.
+    expect(normalizeQuestionBankRequest({ query: "", type: "实验探究题" }).type).toBe("实验探究题");
+    expect(normalizeQuestionBankRequest({ query: "", type: "choice" }).type).toBe("选择题");
+    expect(normalizeQuestionBankRequest({ query: "", type: "toString" }).type).toBe("toString");
+    expect(normalizeQuestionBankRequest({ query: "", type: "题".repeat(21) }).type).toBeNull();
     expect(normalizeQuestionBankRequest({ query: "", solution: "missing-answer" }).solution).toBe("missing-answer");
     expect(normalizeQuestionBankRequest({ query: "", tags: ["易错", "易错", "压轴"] }).tags).toEqual(["易错", "压轴"]);
     expect(normalizeQuestionBankRequest({ query: "", year: 2026, grade: 9 })).toMatchObject({ year: 2026, grade: 9 });
@@ -452,11 +465,11 @@ describe("question bank search", () => {
   it("counts facets against the other active filters and always lists every difficulty", () => {
     const all = search(questions, { query: "" });
     expect(all.total).toBe(4);
-    expect(all.facets.types).toEqual([{ value: "choice", count: 4 }]);
+    expect(all.facets.types).toEqual([{ value: "选择题", count: 4 }]);
     expect(all.facets.difficulties).toEqual([{ value: "easy", count: 1 }, { value: "fairly-easy", count: 0 }, { value: "medium", count: 0 }, { value: "hard", count: 0 }, { value: "very-hard", count: 0 }]);
     expect(all.facets.tags).toEqual([{ value: "反比例函数", count: 1 }]);
     expect(search(questions, { query: "", difficulty: "easy" }).items.map(item => item.questionId)).toEqual(["a2"]);
-    expect(search(questions, { query: "", type: "blank" }).facets.types).toEqual([{ value: "choice", count: 4 }, { value: "blank", count: 0 }]);
+    expect(search(questions, { query: "", type: "填空题" }).facets.types).toEqual([{ value: "选择题", count: 4 }, { value: "填空题", count: 0 }]);
     // Values stay listed with a zero count when the search leaves nothing for them.
     expect(search(questions, { query: "元宵" }).facets.tags).toEqual([{ value: "反比例函数", count: 0 }]);
   });

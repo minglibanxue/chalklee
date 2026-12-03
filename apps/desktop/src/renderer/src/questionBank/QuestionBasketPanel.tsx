@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, ShoppingBasket, SquareLibrary, X } from "lucide-react";
-import { QUESTION_BANK_TYPES, QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
+import { QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
 import { CHALKLEE_BASKET_DRAG_TYPE } from "../editor/questionBasket";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
+import { compareQuestionTypes } from "../../../shared/questionBank/questionTypes";
 import { QuestionBankText, QuestionPreview, QuestionSnapshotView, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
 import { basketItemKey, questionLocationOf } from "./questionPresentation";
 
@@ -143,7 +144,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
   const summary = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of usable) counts.set(item.entry!.type, (counts.get(item.entry!.type) ?? 0) + 1);
-    const types = QUESTION_BANK_TYPES.filter(type => counts.has(type.value)).map(type => ({ ...type, count: counts.get(type.value)! }));
+    const types = [...counts.keys()].sort(compareQuestionTypes).map(value => ({ value, label: value, count: counts.get(value)! }));
     const scored = usable.length > 0 && usable.every(item => item.entry!.score != null);
     return { types, score: scored ? usable.reduce((total, item) => total + item.entry!.score!, 0) : null };
   }, [usable]);

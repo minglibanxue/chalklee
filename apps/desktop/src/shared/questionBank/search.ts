@@ -1,37 +1,28 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, canonicalChalkLeeKind, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
+import { compareQuestionTypes, questionTypeOf, QUESTION_TYPE_MAX_LENGTH } from "./questionTypes";
+import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
 
-/** Normalized question types offered as search filters; raw `kind` values vary by importer. */
-export type QuestionBankType =
-  | "choice"
-  | "blank"
-  | "solution"
-  | "cloze"
-  | "reading"
-  | "grammar-fill"
-  | "matching"
-  | "sentence-restoration"
-  | "writing"
-  | "other";
+/**
+ * A question's type as teachers name it (实验探究题, 单词拼写), from questionTypes.ts: the one set
+ * on the question, else its section heading, else how it is answered.
+ */
+export type QuestionBankType = string;
 
-export const QUESTION_BANK_TYPES: ReadonlyArray<{ value: QuestionBankType; label: string }> = [
-  { value: "choice", label: "选择题" },
-  { value: "blank", label: "填空题" },
-  { value: "solution", label: "解答题" },
-  { value: "cloze", label: "完形填空" },
-  { value: "reading", label: "阅读理解" },
-  { value: "grammar-fill", label: "语法填空" },
-  { value: "matching", label: "信息匹配" },
-  { value: "sentence-restoration", label: "句子还原" },
-  { value: "writing", label: "书面表达" },
-  { value: "other", label: "其他" }
-];
-
-export const QUESTION_BANK_TYPE_LABELS = Object.fromEntries(QUESTION_BANK_TYPES.map(type => [type.value, type.label])) as Record<QuestionBankType, string>;
+/** Older searches and agents filtered by these broad groups. */
+const LEGACY_TYPE_NAMES: Record<string, string> = {
+  "choice": "选择题", "blank": "填空题", "solution": "解答题", "cloze": "完形填空", "reading": "阅读理解", "grammar-fill": "语法填空",
+  "matching": "信息匹配", "sentence-restoration": "句子还原", "writing": "书面表达", "other": "综合题"
+};
+export const questionBankTypeFilter = (value: unknown): QuestionBankType | null => {
+  if (typeof value !== "string") return null;
+  const name = (Object.hasOwn(LEGACY_TYPE_NAMES, value) ? LEGACY_TYPE_NAMES[value] : value).trim();
+  return name && name.length <= QUESTION_TYPE_MAX_LENGTH ? name : null;
+};
 
 export type QuestionDifficulty = ChalkLeeDifficulty;
 export const QUESTION_DIFFICULTY_LABELS = CHALKLEE_DIFFICULTY_LABELS;
@@ -360,7 +351,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     query: (text(value.query, 2000) ?? "").slice(0, 300),
     year: Number.isInteger(value.year) && (value.year as number) >= 1990 && (value.year as number) <= 2100 ? value.year as number : null,
     grade: Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? value.grade as number : null,
-    type: QUESTION_BANK_TYPES.some(type => type.value === value.type) ? value.type as QuestionBankType : null,
+    type: questionBankTypeFilter(value.type),
     difficulty: isChalkLeeDifficulty(value.difficulty) ? value.difficulty : null,
     solution: QUESTION_SOLUTION_FILTERS.some(item => item.value === value.solution) ? value.solution as QuestionSolutionFilter : null,
     tags: tags.length ? tags : null,
@@ -370,17 +361,6 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     sort: typeof value.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, value.sort) ? value.sort as QuestionBankSort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
-}
-
-/* ---------- type normalization ---------- */
-
-export function questionBankType(kind: unknown, group: boolean, structure: { options: boolean; blanks: boolean } = { options: false, blanks: false }): QuestionBankType {
-  const canonical = canonicalChalkLeeKind(kind, group, structure);
-  const types: Record<string, QuestionBankType> = {
-    "choice": "choice", "single-choice": "choice", "multiple-choice": "choice", "true-false": "choice", "fill-blank": "blank", "free-response": "solution", "writing": "writing",
-    "composite": "solution", "reading": "reading", "cloze": "cloze", "grammar-fill": "grammar-fill", "sentence-restoration": "sentence-restoration", "matching": "matching"
-  };
-  return types[canonical] ?? "other";
 }
 
 /* ---------- text and formula normalization ---------- */
@@ -526,7 +506,7 @@ function optionsOf(node: JsonNode): QuestionBankOption[] {
 // What a teacher would call a different question. Layout and typography (alignment,
 // spacing, fonts, colors, image size) are left out: the editor normalizes them on
 // the first save of a converted paper, which must not flag untouched questions.
-const FINGERPRINT_ATTRS = new Set(["latex", "assetId", "label", "kind", "number", "score", "difficulty", "tags", "colspan", "rowspan"]);
+const FINGERPRINT_ATTRS = new Set(["latex", "assetId", "label", "kind", "number", "score", "difficulty", "typeName", "tags", "colspan", "rowspan"]);
 const FINGERPRINT_MARKS = new Set(["bold", "italic", "underline", "strike", "superscript", "subscript"]);
 
 function questionFingerprint(node: unknown): unknown {
@@ -673,6 +653,45 @@ export function questionPaperContext(document: ChalkLeeDocument, relativePath: s
   };
 }
 
+const SUBJECTS: Array<[string, RegExp]> = [
+  ["语文", /语文/], ["数学", /数学/], ["英语", /英语|english/i], ["物理", /物理/], ["化学", /化学/],
+  ["生物学", /生物/], ["历史", /历史/], ["地理", /地理/], ["道德与法治", /道德与法治|道法/], ["思想政治", /思想政治|政治/], ["科学", /科学/]
+];
+
+/** The paper's subject and stage from its title, opening lines and path; null when either is unclear. */
+export function questionPaperCourse(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): PresetCourse | null {
+  const textOf = (node: any): string => node.text ?? (node.content ?? []).map(textOf).join("");
+  const opening: string[] = [];
+  for (const node of document.content.content) {
+    if (node.type === "question" || node.type === "questionGroup" || opening.length >= 8) break;
+    opening.push(textOf(node));
+  }
+  return questionCourseFrom(opening.join("\n"), document.metadata.title ?? "", document.metadata.grade, relativePath);
+}
+
+/** The same from text already read: the lines before the first question, the title, a grade set on the paper and its path. */
+export function questionCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string): PresetCourse | null {
+  // Printed exam titles are stronger evidence than a downloaded filename or
+  // containing folder, which can name the wrong examination stage.
+  const evidence = [opening, title, ...relativePath.split("/").reverse()]
+    .map(text => text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu, ""));
+  const subjects = evidence.map(text => SUBJECTS.filter(([, pattern]) => pattern.test(text)).map(([subject]) => subject)).find(subjects => subjects.length === 1) ?? [];
+  let stage = QUESTION_GRADES.find(entry => entry.value === grade)?.stage;
+  for (const text of evidence) {
+    if (stage) break;
+    const stages = new Set(questionPaperDetected(text, "").grades.map(value => QUESTION_GRADES.find(entry => entry.value === value)?.stage));
+    if (/高中|高考|普通高等学校招生/.test(text)) stages.add("高中");
+    if (/初中|中考/.test(text)) stages.add("初中");
+    if (/小学/.test(text)) stages.add("小学");
+    stages.delete(undefined);
+    if (stages.size === 1) stage = [...stages][0];
+  }
+  if (!stage) return null;
+  // 初中 calls it 道德与法治 and 高中 思想政治; “政治” means the stage's own.
+  const subject = ["道德与法治", "思想政治"].includes(subjects[0]) ? stage === "高中" ? "思想政治" : "道德与法治" : subjects[0];
+  return PRESET_COURSES.find(course => course.stage === stage && course.subject === subject) ?? null;
+}
+
 // 中考／高考 name an exam rather than a class, so as tags they stay ordinary tags.
 const GRADE_TAGS = new Map(QUESTION_GRADES.flatMap(grade => [grade.label, ...grade.aliases.filter(alias => !alias.endsWith("考"))].map(name => [name, grade.value] as const)));
 
@@ -708,13 +727,22 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
     return figures;
   };
   let section = "";
+  // Section headings by level; a question takes its type from the nearest one that names one.
+  const headings: string[] = [];
+  const course = questionPaperCourse(document, file.relativePath)?.id ?? null;
   let ordinal = 0;
   // Numbers as the paper prints them (shared/document/numbering.ts).
   const { places, frames } = chalkLeeQuestionNumbers(nodes, document.appearance);
   const placeOf = (node: JsonNode) => places.get(String(node.attrs?.id ?? "")) ?? 0;
   const visit = (nodes: JsonNode[]) => {
     for (const node of nodes) {
-      if (node.type === "heading") { section = tidy(nodeText(node)); continue; }
+      if (node.type === "heading") {
+        section = tidy(nodeText(node));
+        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
+        headings.length = level;
+        headings[level - 1] = section;
+        continue;
+      }
       if (node.type !== "question" && node.type !== "questionGroup") { if (node.content) visit(node.content); continue; }
       ordinal++;
       const group = node.type === "questionGroup";
@@ -747,7 +775,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         questionId: String(attrs.id ?? ""),
         number,
         section,
-        type: questionBankType(attrs.kind, group, { options: Boolean(region(node, "optionGroup")), blanks: countNodes(node, ["blank"]) > 0 }),
+        type: questionTypeOf({ typeName: attrs.typeName, kind: attrs.kind, group, options: Boolean(region(node, "optionGroup")), blanks: countNodes(node, ["blank"]) > 0 },
+          headings.filter(Boolean).reverse(), course),
         kind: String(attrs.kind ?? ""),
         group,
         stem,
@@ -1455,8 +1484,8 @@ export function prepareQuestionBankSearch(
     .map(value => ({ value, count: yearCounts.get(value) ?? 0 }));
   const grades = QUESTION_GRADES.filter(grade => universe.grades.has(grade.value) || grade.value === request.grade)
     .map(grade => ({ value: grade.value, count: gradeCounts.get(grade.value) ?? 0 }));
-  const types = QUESTION_BANK_TYPES.filter(type => universe.types.has(type.value) || type.value === request.type)
-    .map(type => ({ value: type.value, count: typeCounts.get(type.value) ?? 0 }));
+  const types = [...new Set([...universe.types, ...(request.type ? [request.type] : [])])].sort(compareQuestionTypes)
+    .map(value => ({ value, count: typeCounts.get(value) ?? 0 }));
   const difficulties = CHALKLEE_DIFFICULTIES.map(value => ({ value, count: difficultyCounts.get(value) ?? 0 }));
   const solutions = QUESTION_SOLUTION_FILTERS.map(({ value }) => ({ value, count: solutionCounts.get(value) ?? 0 }));
   const tags = [...new Set([...universe.tags, ...(request.tags ?? [])])]

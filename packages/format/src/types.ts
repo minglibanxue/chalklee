@@ -326,6 +326,8 @@ export type ChalkLeeQuestionAttrs = {
   sourceBlankId?: ChalkLeeId;
   score?: number;
   difficulty?: ChalkLeeDifficulty;
+  /** The type teachers call it, as 实验探究题; omitted, it follows the section heading, then `kind`. */
+  typeName?: string;
   tags?: string[];
   styleRef?: string;
   /** Per-question frame title; omit to inherit the style label, use "" to hide it. */

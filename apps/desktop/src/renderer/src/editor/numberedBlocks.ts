@@ -126,7 +126,7 @@ function correctableQuestion(state: EditorState) {
   if (question.type.name !== "question" || question.childCount !== 1
     || canonicalChalkLeeKind(question.attrs.kind, false) !== "free-response" || stem?.type.name !== "questionStem" || stem.childCount !== 1
     || stem.attrs.styleRef != null || source?.kind !== "question-number"
-    || ["sourceBlankId", "score", "difficulty", "tags", "styleRef"].some((key) => question.attrs[key] != null)
+    || ["sourceBlankId", "score", "difficulty", "typeName", "tags", "styleRef"].some((key) => question.attrs[key] != null)
     || stem.content.content.some((node) => node.type.name !== "paragraph" || node.attrs.listType != null)) return null;
   let raw: ProseMirrorNode;
   try { raw = state.schema.nodeFromJSON(source.paragraph); } catch { return null; }

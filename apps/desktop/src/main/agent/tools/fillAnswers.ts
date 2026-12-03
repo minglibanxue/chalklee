@@ -2,11 +2,10 @@ import { Type } from "typebox";
 import { agentQuestionInventory } from "../../../shared/agent/editing";
 import { reuseExistingSolutions, type QuestionContentNode } from "../../../shared/questionBank/contentEdit";
 import {
-  QUESTION_BANK_TYPES,
   QUESTION_SOLUTION_FILTERS,
   questionPaperName,
+  questionBankTypeFilter,
   type QuestionBankSearchRequest,
-  type QuestionBankType,
   type QuestionDifficulty,
   type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
@@ -97,7 +96,7 @@ async function searchTargets(args: FillAnswersArgs, host: ToolHost, part: FillPa
     query: args.query ?? "",
     year: args.year ?? null,
     grade: args.grade ?? null,
-    type: args.type as QuestionBankType | undefined,
+    type: questionBankTypeFilter(args.type),
     difficulty: args.difficulty ?? null,
     tags: args.tags ?? null,
     untagged: args.untagged === true,
@@ -211,7 +210,7 @@ export const FILL_ANSWER_TOOLS: ChalkLeeTool[] = [
     label: "补答案与解析",
     surfaces: ASSISTANT,
     kind: "write",
-    description: `批量给缺少答案或解析的题目补写答案和解析：若工作区其他文档的同题副本中已有题面完全一致的非 AI 现成答案或解析，优先直接沿用（不标 AI）；其余复用转换时的并发带图补答案程序（每次 3 题、并发 3 批、附带原题配图和题组材料、校验公式、没把握不猜、作文不补）并标为“答案（AI）”“解析（AI）”。已有答案和解析不动，补写或沿用的结果会同步到题库中原本为空的副本；写入前保存已打开的文档并保留版本，整批可撤销。可传 path 补整份文档，或传 questions 指定题目，或按题库筛选条件（query、year、grade、type、difficulty、solution、untagged、tags）批量补全；一次最多 ${MAX_FILL_QUESTIONS} 题，超过 ${CONFIRM_QUESTION_THRESHOLD} 题或跨多份文档时会先请老师确认。题型可选：${QUESTION_BANK_TYPES.map(type => `${type.value}=${type.label}`).join("、")}；答案解析状态可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。`,
+    description: `批量给缺少答案或解析的题目补写答案和解析：若工作区其他文档的同题副本中已有题面完全一致的非 AI 现成答案或解析，优先直接沿用（不标 AI）；其余复用转换时的并发带图补答案程序（每次 3 题、并发 3 批、附带原题配图和题组材料、校验公式、没把握不猜、作文不补）并标为“答案（AI）”“解析（AI）”。已有答案和解析不动，补写或沿用的结果会同步到题库中原本为空的副本；写入前保存已打开的文档并保留版本，整批可撤销。可传 path 补整份文档，或传 questions 指定题目，或按题库筛选条件（query、year、grade、type、difficulty、solution、untagged、tags）批量补全；一次最多 ${MAX_FILL_QUESTIONS} 题，超过 ${CONFIRM_QUESTION_THRESHOLD} 题或跨多份文档时会先请老师确认。题型写老师看到的名称（如“实验探究题”“单词拼写”，question_search 的 facets.types 列出工作区已有的题型）；答案解析状态可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。`,
     parameters: FillAnswersParams,
     confirm: async (args, host) => fillAnswersConfirmation(await planFillAnswers(args, host)),
     execute: async (args, host, signal) => {

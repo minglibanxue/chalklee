@@ -59,6 +59,7 @@ const Question = Node.create({
     frameLabel: { default: null, rendered: false },
     score: { default: null },
     difficulty: { default: null },
+    typeName: { default: null },
     tags: { default: null },
     styleRef: { default: null }
   }),
@@ -83,6 +84,7 @@ const QuestionGroup = Node.create({
     sourceBlankId: { default: null },
     score: { default: null },
     difficulty: { default: null },
+    typeName: { default: null },
     tags: { default: null },
     styleRef: { default: null }
   }),

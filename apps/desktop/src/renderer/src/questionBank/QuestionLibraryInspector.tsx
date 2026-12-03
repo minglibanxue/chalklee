@@ -1,7 +1,7 @@
 import { ArrowUpRight, ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
-import { QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
+import { QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
 import { normalizeChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
 import { AppSelect } from "../ui/AppSelect";
@@ -158,7 +158,7 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
       </section>
       <section className="chalklee-property-section chalklee-question-essential" aria-label="常用设置">
         <div className="chalklee-question-settings-row">
-          <label><span>题型</span><span className="question-library-readonly" title="题型在文档中修改">{QUESTION_BANK_TYPE_LABELS[question.type]}</span></label>
+          <label><span>题型</span><span className="question-library-readonly" title="题型在文档中修改">{question.type}</span></label>
           <label><span>小题</span><span className="question-library-readonly">{question.subQuestionCount ? `${question.subQuestionCount} 道` : "无"}</span></label>
         </div>
         <div className="chalklee-question-settings-row">

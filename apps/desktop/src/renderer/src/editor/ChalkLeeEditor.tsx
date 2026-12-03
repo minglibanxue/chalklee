@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
-import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import { questionCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
@@ -765,6 +765,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
   const paperLead = useMemo(() => editorDoc ? chalkLeePaperLead(editorDoc, archive.document.metadata.title) : "", [editorDoc, archive.document.metadata.title]);
+  // The stage and subject decide the question types offered. The editor knows the file but not the
+  // workspace, so only the file name and its two folders count, as the library reads the path inside the workspace.
+  const typeCourse = useMemo(() => questionCourseFrom(paperLead, "", paperSettings.grade ?? undefined, filePath.split(/[\\/]/).slice(-3).join("/"))?.id ?? null,
+    [paperLead, paperSettings.grade, filePath]);
   // The box the caret is in, or selected text, shows in ChalkLee AI's message box like a selected question.
   const [pointedAt, setPointedAt] = useState<AssistantPointedAt | null>(null);
   useEffect(() => {
@@ -2676,6 +2680,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           key={subjectQuestion.id}
           editor={editor}
           context={subjectQuestion}
+          typeCourse={typeCourse}
           frames={editor.isEditable ? <ChalkLeeQuestionFrames gallery={chalkLeeQuestionFrameGallery(archiveRef.current.document, subjectQuestion.node, editor.state.doc)}
             onPick={choice => applyFrameStyleChange(chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, subjectQuestion.id, choice))}
             numbering={questionFrameNumbering(subjectQuestion)} /> : null}

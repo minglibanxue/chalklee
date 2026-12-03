@@ -1,5 +1,5 @@
 import {
-  QUESTION_BANK_SORT_LABELS, QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS,
+  QUESTION_BANK_SORT_LABELS, QUESTION_DIFFICULTY_LABELS, questionBankTypeFilter, QUESTION_SOLUTION_LABELS,
   type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankSort, type QuestionBankType, type QuestionDifficulty, type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
 import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./tagSelection";
@@ -156,7 +156,7 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
     filters: {
       year: number(filters.year),
       grade: number(filters.grade),
-      type: typeof filters.type === "string" && Object.hasOwn(QUESTION_BANK_TYPE_LABELS, filters.type) ? filters.type as QuestionBankType : null,
+      type: questionBankTypeFilter(filters.type),
       difficulty: typeof filters.difficulty === "string" && Object.hasOwn(QUESTION_DIFFICULTY_LABELS, filters.difficulty) ? filters.difficulty as QuestionDifficulty : null,
       solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null
     },

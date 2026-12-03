@@ -74,8 +74,8 @@ describe("similar_questions tool", () => {
     const batch = result.details?.similarQuestions;
     expect(batch?.source).toMatchObject({ relativePath: "期中测试.chalklee", documentTitle: "期中测试", questionId: "q3", label: "第 3 题" });
     expect(batch?.questions).toHaveLength(2);
-    expect(batch?.questions[0]).toMatchObject({ direction: "举一反三", type: "choice", difficulty: "easy", score: 3, tags: ["一元二次方程"], hasSolutions: true });
-    expect(batch?.questions[1]).toMatchObject({ direction: "生活情境", type: "solution", difficulty: "medium", score: 6, hasSolutions: true });
+    expect(batch?.questions[0]).toMatchObject({ direction: "举一反三", type: "选择题", difficulty: "easy", score: 3, tags: ["一元二次方程"], hasSolutions: true });
+    expect(batch?.questions[1]).toMatchObject({ direction: "生活情境", type: "解答题", difficulty: "medium", score: 6, hasSolutions: true });
     // Graphic SVG survives intact inside the candidate stem.
     const stem = (batch!.questions[1].node.content as any[]).find(part => part.type === "questionStem");
     expect(stem.content.some((block: any) => block.type === "graphic" && String(block.attrs?.svg).includes("<rect"))).toBe(true);
@@ -125,7 +125,7 @@ describe("similar_questions tool", () => {
       relativePath: AI_SIMILAR_BASKET_PATH,
       questionId: candidate.id,
       status: "ready",
-      entry: { type: "choice", score: 4, difficulty: "easy", documentTitle: "AI 相似题 · 生活情境" }
+      entry: { type: "选择题", score: 4, difficulty: "easy", documentTitle: "AI 相似题 · 生活情境" }
     });
     expect(written[0].entry?.stem).toContain("新能源车");
 

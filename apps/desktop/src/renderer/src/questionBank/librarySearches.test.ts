@@ -61,7 +61,7 @@ describe("saved search tabs", () => {
 
   it("keeps only valid conditions from a damaged record", () => {
     storage.set("chalklee.question-library.searches:/w", JSON.stringify({
-      searches: [null, { query: 3, sort: "bogus", filters: { grade: "九", type: "toString", difficulty: "hard", solution: "ai" }, selection: { scope: "tags", nodes: [{ kind: "tag" }] } }],
+      searches: [null, { query: 3, sort: "bogus", filters: { grade: "九", type: 5, difficulty: "hard", solution: "ai" }, selection: { scope: "tags", nodes: [{ kind: "tag" }] } }],
       active: 7
     }));
     const loaded = loadLibrarySearches("/w", false);

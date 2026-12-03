@@ -1,7 +1,7 @@
 import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
-import { QUESTION_BANK_TYPES, QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
+import { QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
 import { AGENT_DIFFICULTY } from "../content";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
 import { ASSISTANT, BOTH, PathParam, WITH_PLUGINS, defineTool, documentRef, output, relative, requireApp, strict, type BankInsertResult, type ChalkLeeTool, type ToolHost } from "./toolKit";
@@ -96,7 +96,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型可选：${QUESTION_BANK_TYPES.map(type => `${type.value}=${type.label}`).join("、")}。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按作答方式；返回的 facets.types 列出工作区已有的题型。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY),
@@ -113,7 +113,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
         questions: response.items.map(item => {
           const state = questionSolutionStateOf(item);
           return {
-            path: item.relativePath, questionId: item.questionId, document: item.documentTitle, number: item.number, type: QUESTION_BANK_TYPE_LABELS[item.type],
+            path: item.relativePath, questionId: item.questionId, document: item.documentTitle, number: item.number, type: item.type,
             stem: clip(item.stem, 200), options: item.options.length ? item.options.map(option => `${option.label}. ${clip(option.text, 40)}`).join(" ") : undefined,
             subQuestions: item.subQuestionCount || undefined, answer: item.answer ? clip(item.answer, 60) : undefined, images: item.imageCount || undefined,
             ...(state.missingAnswer ? { missingAnswer: true } : {}), ...(state.missingAnalysis ? { missingAnalysis: true } : {}), ...(state.ai ? { aiSolution: true } : {}),
@@ -122,7 +122,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
           };
         }),
         facets: {
-          types: response.facets.types.map(entry => `${QUESTION_BANK_TYPE_LABELS[entry.value]} ${entry.count}`),
+          types: response.facets.types.map(entry => `${entry.value} ${entry.count}`),
           years: response.facets.years.slice(0, 12).map(entry => `${entry.value} ${entry.count}`),
           ...(response.facets?.showSolutions && response.facets?.solutions ? { solutions: response.facets.solutions.map(entry => `${QUESTION_SOLUTION_FILTERS.find(item => item.value === entry.value)!.label} ${entry.count}`) } : {}),
           tags: response.facets.tags.slice(0, 20).map(entry => `${entry.value} ${entry.count}`)

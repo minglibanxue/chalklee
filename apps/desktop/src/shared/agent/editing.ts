@@ -2,6 +2,7 @@ import { chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, 
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
+import { kindForQuestionType } from "../questionBank/questionTypes";
 
 export type AgentQuestion = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
 export type AgentRegionContent = Array<string | ChalkLeeQuestionContentBlock>;
@@ -23,6 +24,8 @@ export interface AgentQuestionPatch {
     kind?: string;
     score?: number | null;
     difficulty?: ChalkLeeDifficulty | null;
+    /** The type teachers see (实验探究题); null goes back to the section heading's. */
+    typeName?: string | null;
     /** null or an empty list clears them. */
     tags?: string[] | null;
     number?: { mode: "auto" | "none" } | { mode: "fixed"; label: string };
@@ -199,6 +202,10 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
       if (value === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(value);
     }
+    // An essay type keeps the question a writing task, which answer filling and the library skip.
+    const writingKind = patch.attrs?.kind === undefined && patch.attrs?.typeName !== undefined
+      ? kindForQuestionType(patch.attrs.typeName ?? null, question.attrs.kind, question.type === "questionGroup") : undefined;
+    if (writingKind) question.attrs.kind = writingKind;
     const regions: any[] = question.content;
     const region = (type: string, content: any[], required = false) => {
       const previous = regions.find(node => node.type === type);

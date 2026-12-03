@@ -145,7 +145,7 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     await expect(call("question_insert", { path: "组卷.chalklee", questions: [{ path: "期中.chalklee", questionId: "q1" }] })).rejects.toThrow("需要打开 ChalkLee 窗口");
     const searchQuestions = vi.fn(async () => ({
       total: 1, status: { state: "ready", indexedDocuments: 1, totalDocuments: 1 }, facets: { types: [{ value: "choice", count: 1 }], years: [], tags: [] },
-      items: [{ relativePath: "期中.chalklee", questionId: "q1", documentTitle: "期中", number: "1", type: "choice", stem: "一次函数 y = 2x + 1", options: [], subQuestionCount: 0, answer: "C", imageCount: 0, score: null, difficulty: null, tags: [], years: [], grades: [], duplicates: [] }]
+      items: [{ relativePath: "期中.chalklee", questionId: "q1", documentTitle: "期中", number: "1", type: "选择题", stem: "一次函数 y = 2x + 1", options: [], subQuestionCount: 0, answer: "C", imageCount: 0, score: null, difficulty: null, tags: [], years: [], grades: [], duplicates: [] }]
     }));
     const insertUi = vi.fn(async () => ({ inserted: 1, skipped: 0, questionIds: ["n1"] }));
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();

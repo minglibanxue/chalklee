@@ -2,7 +2,6 @@ import { ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, Folder
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS,
-  QUESTION_BANK_TYPE_LABELS,
   QUESTION_DIFFICULTY_LABELS,
   isQuestionContextTag,
   type QuestionBankCount,
@@ -658,7 +657,7 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
       className={`question-card${selected ? " selected" : ""}${editing ? " editing" : ""}${shellLive ? "" : " question-card-placeholder"}`}
       role="option"
       aria-selected={selected}
-      aria-label={`${QUESTION_BANK_TYPE_LABELS[item.type]}，${item.documentTitle}${item.number ? ` 第 ${item.number} 题` : ""}`}
+      aria-label={`${item.type}，${item.documentTitle}${item.number ? ` 第 ${item.number} 题` : ""}`}
       tabIndex={0}
       data-question-key={questionKey(item)}
       style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + (topics.length ? CARD_FOOT : 0)}px)`,

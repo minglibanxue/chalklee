@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
-  QUESTION_BANK_TYPE_LABELS, QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
+  QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import {
@@ -30,7 +30,7 @@ export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
   if (key === "year") return String(value);
   if (key === "grade") return questionGradeLabel(Number(value));
-  if (key === "type") return QUESTION_BANK_TYPE_LABELS[value as keyof typeof QUESTION_BANK_TYPE_LABELS] ?? String(value);
+  if (key === "type") return String(value);
   if (key === "solution") return QUESTION_SOLUTION_LABELS[value as keyof typeof QUESTION_SOLUTION_LABELS] ?? String(value);
   return QUESTION_DIFFICULTY_LABELS[value as keyof typeof QUESTION_DIFFICULTY_LABELS] ?? String(value);
 }

@@ -1,6 +1,8 @@
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
+import { questionPaperCourse } from "../questionBank/search";
+import { questionTypeOf } from "../questionBank/questionTypes";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
 export type AgentContentPosition = { after: string } | { before: string } | { at: "start" | "end" };
@@ -49,9 +51,18 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   // Numbers as the paper prints them: a box's questions continue the document's, a group's subquestions count from 1
   // unless the group continues the paper's numbers.
   const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
-  const visit = (nodes: any[], depth: number) => {
+  // The type teachers see, as the question bank names it; subquestions take their group's.
+  const course = questionPaperCourse(document, "")?.id ?? null;
+  const headings: string[] = [];
+  const hasBlank = (node: any): boolean => node.type === "blank" || (node.content ?? []).some(hasBlank);
+  const visit = (nodes: any[], depth: number, inGroup = false) => {
     for (const node of nodes) {
       const isQuestion = node.type === "question" || node.type === "questionGroup";
+      if (node.type === "heading") {
+        const level = Math.max(1, Math.min(6, Number(node.attrs.level) || 1));
+        headings.length = level;
+        headings[level - 1] = plain(node).replace(/\s+/g, " ").trim();
+      }
       const text = plain(node).replace(/\s+/g, " ").trim();
       const entry: Record<string, unknown> = { id: node.attrs?.id, type: node.type };
       if (depth) entry.depth = depth;
@@ -65,6 +76,10 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
         entry.number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
         if (chalkLeeGroupContinuesNumbers(node)) entry.subquestionsContinueNumbers = true;
         entry.kind = node.attrs.kind;
+        if (!inGroup) entry.questionType = questionTypeOf({
+          typeName: node.attrs.typeName, kind: node.attrs.kind, group: node.type === "questionGroup",
+          options: node.content.some((region: any) => region.type === "optionGroup" && region.content?.length), blanks: hasBlank(node)
+        }, headings.filter(Boolean).reverse(), course);
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
         if (node.attrs.difficulty) entry.difficulty = node.attrs.difficulty;
         if (node.attrs.tags?.length) entry.tags = node.attrs.tags;
@@ -81,7 +96,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if (node.type === "box") visit(node.content, depth + 1);
       if (node.type === "questionGroup") {
         const list = node.content.find((region: any) => region.type === "subQuestionList");
-        if (list) visit(list.content, depth + 1);
+        if (list) visit(list.content, depth + 1, true);
       }
     }
   };

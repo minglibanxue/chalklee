@@ -21,6 +21,8 @@ import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolu
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { ChalkLeeQuestionFrameLabel } from "../ChalkLeeQuestionFrameLabel";
 import { AppSelect } from "../../ui/AppSelect";
+import { kindForQuestionType } from "../../../../shared/questionBank/questionTypes";
+import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeOptionPreview, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
@@ -369,9 +371,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, frames }: {
+export function ChalkLeeQuestionProperties({ editor, context, frames, typeCourse = null }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
+  /** The paper's stage and subject (初中物理), which decides the types offered. */
+  typeCourse?: string | null;
   /** “题框”, last: the frame is this question's own, unlike the looks of the whole document. */
   frames?: React.ReactNode;
 }) {
@@ -382,12 +386,20 @@ export function ChalkLeeQuestionProperties({ editor, context, frames }: {
   // A question of the paper whose frame numbers it (例1) takes its number from the frame.
   const paperLevel = ["doc", "box"].includes(editor.state.doc.resolve(Math.min(context.position, editor.state.doc.content.size)).parent.type.name);
   const framedName = paperLevel && chalkLeeNumberingFrame({ type: context.node.type.name, attrs: context.node.attrs }) ? context.label : undefined;
+  const isGroup = context.node.type.name === "questionGroup";
+  // Subquestions take their group's type, as the question bank lists them.
+  const questionType = paperLevel ? chalkLeeQuestionTypeChoice(editor.state.doc, context.position, context.node, typeCourse) : undefined;
   return <QuestionSettings
     ownerNodeId={context.id}
     framedName={framedName}
     node={chalkLeeQuestionWithSolutions(editor.state.doc, context.node)}
-    isGroup={context.node.type.name === "questionGroup"}
+    isGroup={isGroup}
+    questionType={questionType}
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
+    onTypeChange={typeName => withQuestion((position, node) => {
+      const kind = kindForQuestionType(typeName, node.attrs.kind, node.type.name === "questionGroup");
+      editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName, ...kind ? { kind } : {} }));
+    })}
     onTagsChange={change => {
       if (editor.isDestroyed) return;
       const transaction = chalkLeeQuestionTagsTransaction(editor.state, context.id, change);
@@ -425,6 +437,8 @@ function QuestionSettings({
   onOptionMove,
   onOptionDelete,
   onReturnToEditor,
+  questionType,
+  onTypeChange,
   frames
 }: {
   ownerNodeId: string;
@@ -441,6 +455,9 @@ function QuestionSettings({
   onOptionMove(index: number, direction: -1 | 1): void;
   onOptionDelete(index: number): void;
   onReturnToEditor(): void;
+  /** Shown for a question of the paper, not for a subquestion. */
+  questionType?: ChalkLeeQuestionTypeChoice;
+  onTypeChange?(typeName: string | null): void;
   frames?: React.ReactNode;
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
@@ -502,6 +519,15 @@ function QuestionSettings({
     }}>
       <section className="chalklee-property-group" aria-label="常用设置">
         <div className="chalklee-property-card">
+          {questionType && onTypeChange ? <div className="chalklee-property-row">
+            <span>题型</span>
+            <AppSelect className="chalklee-property-select" label="题型" menuWidth="fit" menuAlign="end" value={questionType.own ? questionType.shown : ""}
+              onChange={value => onTypeChange(value || null)}
+              options={[
+                { value: "", label: questionType.own ? "自动识别" : questionType.auto },
+                ...questionType.choices.filter(name => questionType.own || name !== questionType.auto).map(name => ({ value: name, label: name }))
+              ]} />
+          </div> : null}
           <div className="chalklee-property-row">
             <span>题号</span>
             {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}

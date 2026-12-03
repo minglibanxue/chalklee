@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import type { QuestionTagTree } from "../../shared/questionBank/tagTree";
+import { questionPaperCourse } from "../../shared/questionBank/search";
 
 const runImportAgent = vi.hoisted(() => vi.fn());
 vi.mock("./model", () => ({ runImportAgent, IMPORT_PROMPT_VERSION: "test", PDF_IMPORT_SYSTEM_PROMPT: "pdf" }));
@@ -18,7 +19,7 @@ vi.mock("../../shared/questionBank/tagPresets/tagPresets", () => ({
   loadPresetCourse: async () => ({ knowledge: [["数与式", [["实数", ["平方根", "立方根"]], "代数式"]], ["函数", ["一次函数", "反比例函数"]]], textbooks: [] })
 }));
 
-const { applyExternalConversionTags, conversionTaggingRequest, conversionCourse, parseTaggingReply, placeConversionTags, setConversionTagStore, tagCleaner, tagConvertedQuestions } = await import("./tagging");
+const { applyExternalConversionTags, conversionTaggingRequest, parseTaggingReply, placeConversionTags, setConversionTagStore, tagCleaner, tagConvertedQuestions } = await import("./tagging");
 const { makeDocument, saveImportDocument } = await import("./documentImport");
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -48,22 +49,22 @@ describe("conversion course", () => {
       { type: "heading", attrs: { id: "title", level: 1 }, content: [text("2026年普通高等学校招生全国统一考试")] },
       { type: "paragraph", content: [text("数 学")] }, question("q1", "求函数值")
     ]);
-    expect(conversionCourse(document, "原稿.pdf")?.id).toBe("高中数学");
-    expect(conversionCourse(paper("初二连词", [question("q1", "and")]), "english/练习.doc")?.id).toBe("初中英语");
+    expect(questionPaperCourse(document, "原稿.pdf")?.id).toBe("高中数学");
+    expect(questionPaperCourse(paper("初二连词", [question("q1", "and")]), "english/练习.doc")?.id).toBe("初中英语");
   });
   it("uses the printed exam title before conflicting download names and folders", () => {
     const document = paper("高考数学原卷", [{ type: "heading", attrs: { id: "title", level: 1 }, content: [text("2024年初中毕业数学试卷")] }, question("q1", "求平方根")]);
-    expect(conversionCourse(document, "高考/高中/数学.docx")?.id).toBe("初中数学");
+    expect(questionPaperCourse(document, "高考/高中/数学.docx")?.id).toBe("初中数学");
   });
   it("reads the subject and stage from the title and path", () => {
-    expect(conversionCourse(paper("2025年九年级数学期中试卷", []), "数学/期中.pdf")?.id).toBe("初中数学");
-    expect(conversionCourse(paper("期中试卷", []), "初二/政治/期中.pdf")?.id).toBe("初中道德与法治");
-    expect(conversionCourse(paper("高考政治模拟", []), "模拟.pdf")?.id).toBe("高中思想政治");
+    expect(questionPaperCourse(paper("2025年九年级数学期中试卷", []), "数学/期中.pdf")?.id).toBe("初中数学");
+    expect(questionPaperCourse(paper("期中试卷", []), "初二/政治/期中.pdf")?.id).toBe("初中道德与法治");
+    expect(questionPaperCourse(paper("高考政治模拟", []), "模拟.pdf")?.id).toBe("高中思想政治");
   });
 
   it("gives none when the subject or stage is unclear", () => {
-    expect(conversionCourse(paper("七年级期中试卷", []), "期中.pdf")).toBeNull();
-    expect(conversionCourse(paper("数学练习", []), "练习.pdf")).toBeNull();
+    expect(questionPaperCourse(paper("七年级期中试卷", []), "期中.pdf")).toBeNull();
+    expect(questionPaperCourse(paper("数学练习", []), "练习.pdf")).toBeNull();
   });
 });
 
