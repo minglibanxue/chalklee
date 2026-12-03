@@ -85,6 +85,8 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   const doubts: string[] = [];
   // Nodes get ids of their own, so the fragment each came from is kept for naming it.
   const fragmentOf = new Map<string, string>();
+  /** The first node each paragraph of the original became, to go to a place named by its paragraph. */
+  const sourceNodes = new Map<string, string>();
   const normalizedRemovedFormulas = new Map<string, number>();
   // Found over the whole paper: a fragment may hold only some of the key's lines, and none of an answer key printed at the end.
   const paperEntries = input.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
@@ -134,6 +136,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
       sourceQuestionNumbers: Object.assign({}, ...units.map(unit => unit.sourceQuestionNumbers)) };
     const reply = { blocks: normalizeImportStructuredContent(structuredClone(fragment.blocks)), continuesPrevious: fragment.continuesPrevious, warnings: fragment.warnings };
     const prepared = prepareReply(reply, unit, importContinuationTarget(document.content.content), index, doubts, misprinted, paper);
+    for (const [nodeId, ref] of prepared.sourceNodes) if (!sourceNodes.has(ref)) sourceNodes.set(ref, nodeId);
     for (const [latex, count] of prepared.removedFormulas) normalizedRemovedFormulas.set(latex, (normalizedRemovedFormulas.get(latex) ?? 0) + count);
     questionSources.push(...prepared.questions);
     walkAutonomous(prepared.blocks, node => { if (node.attrs?.id) fragmentOf.set(node.attrs.id, fragment.key); });
@@ -209,7 +212,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   visit(document.content);
   document.provenance!.anchors = document.provenance!.anchors!.filter(anchor => ids.has(anchor.nodeId));
   for (const id of usedAssets) if (!assets.has(id)) throw new Error(`图片 ${id} 不存在。请先裁图，或使用 read_source 列出的原生图片ID。`);
-  return { document, assets: [...assets.values()].filter(asset => usedAssets.has(asset.id)), notices, answers: answerResult.report, summary, contentAudit, repeated, doubts, fragmentOf, inventory: importQuestionInventory(document.content) };
+  return { document, assets: [...assets.values()].filter(asset => usedAssets.has(asset.id)), notices, answers: answerResult.report, summary, contentAudit, repeated, doubts, fragmentOf, sourceNodes, inventory: importQuestionInventory(document.content) };
 }
 
 /**

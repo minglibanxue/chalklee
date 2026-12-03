@@ -62,4 +62,47 @@ describe("converting by rules", () => {
     const [first] = await convert(["1. 下列函数中是一次函数的是（  ）", "A．y=x²", "B．y=2x+1", "【答案】B", "【解析】本题考查一次函数。", "逐项分析如下：", "A．不是；", "B．是。", "2. 乙题（  ）", "A．甲", "B．乙"]);
     expect(first.at(-1)).toBe("questionAnalysis:本题考查一次函数。 逐项分析如下： A．不是； B．是。");
   });
+
+  it("points the teacher to where the rules may have divided the paper wrong, and only there", async () => {
+    const { followUpItemText } = await import("../../shared/conversion/tasks");
+    const places = async (lines: string[], rules = compileMarkerRules({ version: 1, rules: [] })) => {
+      root && await rm(root, { recursive: true, force: true });
+      root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
+      const bytes = new TextEncoder().encode(lines.join("\n\n") + "\n"), sourcePath = path.join(root, "练习.md");
+      await writeFile(sourcePath, bytes);
+      const signal = new AbortController().signal;
+      const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: rules },
+        parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+      const result = await importDocumentByRules(root, input, signal, () => {});
+      const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+      const ids = new Set<string>(), walk = (node: any) => { if (node?.attrs?.id) ids.add(node.attrs.id); (node?.content ?? []).forEach(walk); };
+      walk(document.content);
+      const items = result.record.conversion?.followUp?.items ?? [];
+      // Each place is gone to by its paragraph in this document, also where the question was left as text.
+      expect(items.every(item => item.nodeId && ids.has(item.nodeId))).toBe(true);
+      return items.map(followUpItemText);
+    };
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "【答案】A", "2. 乙题（  ）", "A．甲", "B．乙", "【答案】B", "3. 计算 1+1。", "【答案】2"])).toEqual([]);
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "C．三", "D．四", "（1）乙题（  ）", "A．甲", "B．乙", "C．丙", "D．丁"]))
+      .toEqual(["“（1）乙题（  ）”附近：没有读到题号，单独整理成了一道题，请核对"]);
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "2. 乙题（  ）", "A．甲", "B．乙", "4. 丁题（  ）", "A．甲", "B．乙", "4. 戊题（  ）", "A．甲", "B．乙"]))
+      .toEqual(["第 4 题：前一题是第 2 题，中间的题可能没有认出来，请核对", "第 4 题：前一题也是第 4 题，请核对"]);
+    // A heading may start the numbering again.
+    expect(await places(["# 一、选择题", "1. 甲题（  ）", "A．一", "B．二", "2. 乙题（  ）", "A．甲", "B．乙", "# 二、填空题", "1. 丙题____", "【答案】3"])).toEqual([]);
+    // The next question taken for the rest of an answer, unlike an analysis that goes through the options.
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "【答案】A", "2：乙题", "A．甲", "B．乙", "【答案】B"]))
+      .toEqual(["“2：乙题”附近：像是另一道题，并进了上一题的答案，请核对"]);
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "【答案】B", "逐项分析如下：", "A．不对", "B．对", "2. 乙题（  ）", "A．甲", "B．乙"])).toEqual([]);
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "乙题", "A．甲", "B．乙", "2. 丙题（  ）", "A．甲", "B．乙"]))
+      .toEqual(["第 1 题：没能分清这道题的选项，留作了普通段落，请核对"]);
+    // A number misprinted with a comma breaks the run, and the questions after it are one place.
+    expect(await places(["1. 计算 1+1。", "2. 计算 2+2。", "3, 计算 3+3。", "4. 计算 4+4。", "5. 计算 5+5。", "6. 计算 6+6。"]))
+      .toEqual(["第 4 题：从这里到第 6 题都像是题目，没有认出来，留作了普通段落，请核对"]);
+    // Options in no question, unlike points under a line that introduces them.
+    expect(await places(["# 二、阅读", "阅读下面短文，从短文后的选项中选出可以填入空白处的最佳选项。", "A．甲句", "B．乙句", "# 参考答案", "（2）原因：", "A．肯定原因", "B．否定原因"]))
+      .toEqual(["“阅读下面短文，从短文后的选项中选…”附近：像是一道题，没有认出来，留作了普通段落，请核对"]);
+    // Examples and practice are numbered apart.
+    const marked = compileMarkerRules({ version: 1, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!] });
+    expect(await places(["例1．计算 1+1。", "【点拨】凑十。", "例3．计算 4+4。", "【点拨】凑十。"], marked)).toEqual(["“例3．计算 4+4。”附近：前一题是例1，中间的题可能没有认出来，请核对"]);
+  });
 });

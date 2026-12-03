@@ -247,6 +247,80 @@ export interface ReferenceFill {
   places: OrganizedQuestion[];
   /** Some of the paper's text is still outside any structure, so the teacher is told even when it has no number to name. */
   unplaced: boolean;
+  /** Converting by rules, where the program could not be sure how the paper divides into questions. */
+  doubts: RuleDoubt[];
+}
+
+/** One place a conversion by rules may have divided wrong: the question's printed number, its first paragraph, and why. */
+export interface RuleDoubt { number?: string; ref: string; reason: string }
+
+const OPTION_A = /^\s*A\s*[.．、]/, OPTION_B = /^\s*B\s*[.．、]/;
+
+/**
+ * Where a conversion by rules may have divided the paper wrong, so the teacher checks those few places rather than every
+ * question: a question without a number, one left as text, a number that does not follow the one before (examples and
+ * practice are numbered apart, and a heading may start the numbering again), and lines with options in no question.
+ */
+function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[], rest: Candidate[], covered: Set<string>): RuleDoubt[] {
+  const doubts: RuleDoubt[] = [];
+  const add = (number: string | undefined, ref: string, reason: string) => doubts.push({ ...(number ? { number } : {}), ref, reason });
+  const last = new Map<string, number>();
+  // Questions left unread one after another, as after a number misprinted ("80,") breaks the run, are one place.
+  let unread: { doubt: RuleDoubt; to: number } | undefined;
+  let from = 0;
+  for (const candidate of found) {
+    if (entries.slice(from, candidate.at).some(entry => entry.role === "heading")) last.clear();
+    from = candidate.at + 1;
+    const ref = candidate.entries[0].ref, taken = accepted.includes(candidate);
+    const dropped = !taken && (candidate.unclear || candidate.options.length === 1), left = rest.includes(candidate);
+    // A numbered line with nothing of a question, such as "1. 本卷满分 100 分", is none of the paper's numbering; one that
+    // carries on no number, as "2." after a "1." taken into a solution, is a question that was not read.
+    if (!taken && !dropped && !left && (!candidate.number || candidate.number === "1")) continue;
+    if (!candidate.number) { add(undefined, ref, taken ? "没有读到题号，单独整理成了一道题，请核对" : "没能整理成题目，留作了普通段落，请核对"); last.clear(); continue; }
+    const doubted = !taken;
+    const digits = candidate.number.match(/\d+/)?.[0];
+    if (dropped) add(candidate.number, ref, "没能分清这道题的选项，留作了普通段落，请核对");
+    else if (left) add(candidate.number, ref, "没能整理成题目，留作了普通段落，请核对");
+    else if (!taken && unread && /^\d+$/.test(candidate.number) && Number(candidate.number) === unread.to + 1) {
+      unread.to = Number(candidate.number);
+      unread.doubt.reason = `从这里到第 ${unread.to} 题都像是题目，没有认出来，留作了普通段落，请核对`;
+    } else if (!taken) {
+      add(candidate.number, ref, "像是一道题，没有认出来，留作了普通段落，请核对");
+      if (/^\d+$/.test(candidate.number)) unread = { doubt: doubts.at(-1)!, to: Number(candidate.number) };
+    }
+    if (taken || dropped || left) unread = undefined;
+    if (!digits) continue;
+    const kind = candidate.number.replace(/\d+/, "#"), number = Number(digits), before = last.get(kind);
+    last.set(kind, number);
+    if (doubted || before === undefined || number === 1 || number === before + 1) continue;
+    const previous = kind === "#" ? `第 ${before} 题` : kind.replace("#", String(before));
+    add(candidate.number, ref, number > before + 1 ? `前一题是${previous}，中间的题可能没有认出来，请核对`
+      : number === before ? `前一题也是${previous}，请核对` : `前一题是${previous}，题号接不上，请核对`);
+  }
+  // A run of options after an answer, under a line that is neither the label nor an introduction ("逐项分析如下："), is
+  // most likely the next question, its number unread, taken for the rest of the answer.
+  for (const candidate of accepted) {
+    const answer = candidate.entries.filter(entry => entry.role === "answer");
+    const at = answer.findIndex((entry, index) => index > 0 && OPTION_A.test(entry.text) && answer.slice(index + 1).some(other => OPTION_B.test(other.text)));
+    const stem = answer[at - 1];
+    if (stem && !wordAnswerLabel.test(stem.text) && !/[:：]\s*$/.test(stem.text)) add(undefined, stem.ref, "像是另一道题，并进了上一题的答案，请核对");
+  }
+  // Options in no question: the question they belong to was not read, and they are there as text.
+  const inQuestions = new Set(found.flatMap(candidate => candidate.entries.map(entry => entry.ref)));
+  let run: Entry[] = [];
+  const flush = () => {
+    // Points of an answer under a line that introduces them ("（2）原因（10分）：", "A.肯定原因…") are no question.
+    const at = run.findIndex(entry => OPTION_A.test(entry.text)), lead = run[at - 1];
+    if (at >= 0 && !(lead && /[:：]\s*$/.test(lead.text)) && (importOptionAnchors(run[at].text).length >= 2 || run.slice(at + 1).some(entry => OPTION_B.test(entry.text))))
+      add(undefined, (lead ?? run[at]).ref, "像是一道题，没有认出来，留作了普通段落，请核对");
+    run = [];
+  };
+  for (const entry of entries) {
+    if (entry.role === "body" && !covered.has(entry.ref) && !inQuestions.has(entry.ref)) run.push(entry);
+    else flush();
+  }
+  flush();
+  return doubts;
 }
 
 /**
@@ -305,8 +379,21 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     places: [...accepted, ...rest].flatMap(candidate => candidate.entries.length ? [{ number: candidate.number, ref: candidate.entries[0].ref }] : []),
     draft, organized: accepted.map(candidate => candidate.number),
     left: rest.map(candidate => candidate.number),
-    unplaced: entries.some(entry => !covered.has(entry.ref))
+    unplaced: entries.some(entry => !covered.has(entry.ref)),
+    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered) : []
   };
+}
+
+/**
+ * Places name the paragraphs of the original; the document's nodes made from them have ids of their own. A place whose
+ * paragraph is no longer a node of its own keeps the original's, and is gone to by its question.
+ */
+export function followUpInDocument(followUp: ImportFollowUp, sourceNodes: ReadonlyMap<string, string>, document: ChalkLeeDocument): ImportFollowUp {
+  const ids = new Set<string>();
+  const walk = (node: any) => { if (typeof node?.attrs?.id === "string") ids.add(node.attrs.id); if (Array.isArray(node?.content)) node.content.forEach(walk); };
+  walk(document.content);
+  const node = (ref: string) => { const id = sourceNodes.get(ref); return id && ids.has(id) ? id : ref; };
+  return followUp.items ? { ...followUp, items: followUp.items.map(item => item.nodeId ? { ...item, nodeId: node(item.nodeId) } : item) } : followUp;
 }
 
 const CONCERN_REF = /(?<![\w-])[\w-]*source_[\w-]+/;
@@ -419,12 +506,15 @@ export const concernKind = (concern: string) => concern.replace(/(?<![\w-])[\w-]
 const MISFIT_QUESTIONS = 3;
 
 /** The questions and pages to point the teacher to, from what the program organized and what its checks still doubt. */
-export function referenceFollowUp(input: PreparedImport, numbers: readonly (string | OrganizedQuestion)[], concerns: string[], pages: number[], service?: string, unplaced = false): ImportFollowUp | undefined {
+export function referenceFollowUp(input: PreparedImport, numbers: readonly (string | OrganizedQuestion)[], concerns: string[], pages: number[], service?: string, unplaced = false, doubts: readonly RuleDoubt[] = []): ImportFollowUp | undefined {
   const entries = referenceSourceEntries(input);
   const owner = new Map(entries.map(entry => [entry.ref, entry.questionNumber]));
   const printed = printedQuestions(entries);
-  /** `found`: what recognition doubts there, and in how many pictures or lines. */
-  interface Place { question?: string; line?: Entry; reason?: string; found: Map<string, number>; picture?: string }
+  /**
+   * `found`: what recognition doubts there, and in how many pictures or lines. `exact`: found by its paragraph, as a
+   * question the program left as text is not in the document as one.
+   */
+  interface Place { question?: string; line?: Entry; reason?: string; found: Map<string, number>; picture?: string; exact?: boolean }
   const places = new Map<string, Place>();
   const placeOf = (number: string | undefined, line?: Entry) => {
     // Without its paragraph, a number says which question it is only where it is printed once.
@@ -482,18 +572,31 @@ export function referenceFollowUp(input: PreparedImport, numbers: readonly (stri
     if (typeof item === "string") note(item, "由程序整理，请核对");
     else note(item.number, "由程序整理，请核对", byRef.get(item.ref));
   }
+  const doubted = new Set<string>();
+  for (const doubt of doubts) {
+    const line = byRef.get(doubt.ref);
+    if (!line) continue;
+    // A teacher's marker such as "例2" is no number to go to: its words are. A number doubted twice is two places.
+    const number = doubt.number && /^\d+$/.test(doubt.number) ? doubt.number : undefined;
+    const key = `ref:${line.ref}`, again = !!number && doubted.has(number);
+    if (number) doubted.add(number);
+    let place = number && !again ? placeOf(number, line) : places.get(key);
+    if (!place) places.set(key, place = { ...(number ? { question: number } : {}), found: new Map() });
+    if (!place.reason) { place.reason = doubt.reason; place.line = line; }
+    place.exact = true;
+  }
   // A structure doubt that names no question gives the teacher nothing to look at, so it raises no notice by itself.
   if (!places.size && !pages.length && !service && !unplaced) return undefined;
   // A label printed under every question ("【小问1详解】") would always find its first copy in the original.
   const printedTimes = new Map<string, number>();
   for (const entry of entries) { const text = searchableText(entry.text); if (text) printedTimes.set(text, (printedTimes.get(text) ?? 0) + 1); }
   const once = (entry?: Entry) => { const text = entry && searchableText(entry.text); return text && printedTimes.get(text) === 1 ? text : undefined; };
-  const locate = ({ question: number, line: known }: Place) => {
+  const locate = ({ question: number, line: known, exact: byParagraph }: Place) => {
     const times = number ? printed.times.get(number) ?? 0 : 0;
     const line = known ?? (number && times <= 1 ? entries.find(entry => entry.questionNumber === number) : undefined);
     const page = line && pageOfUnit(line.unitId);
     // A number that comes again, in this part or another, and a place without one are told apart by the paragraph.
-    const exact = line && (!number || times > 1 || input.part) ? { nodeId: line.ref } : {};
+    const exact = line && (!number || times > 1 || input.part || byParagraph) ? { nodeId: line.ref } : {};
     if (line && !number) {
       // The words just before a picture say where it is, as in "例 5 看图 2-3".
       const at = entries.indexOf(line), near = entries.slice(Math.max(0, at - 6), at + 1).reverse().find(entry => entry.unitId === line.unitId && searchableText(entry.text));

@@ -11,7 +11,7 @@ import { preserveImportPage } from "./draft";
 import { readConversionSource } from "./originals";
 import { assignPdfSourceRoles } from "./pdfReferenceSource";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
-import { organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
+import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
 import { cropImportImage } from "./review";
 
 /** The pages of a PDF whose lines show what the markers make of it. */
@@ -95,8 +95,9 @@ export async function importDocumentByRules(rootPath: string, input: PreparedImp
   const filled = organizeRemainingReferences(input, template, newAutonomousDraft());
   const compiled = compileUnfinishedReferenceDraft(input, template, filled.draft);
   signal.throwIfAborted();
-  // Every question is the program's: only pages kept as images are worth pointing out.
-  const followUp = kept.length ? referenceFollowUp(input, [], [], kept) : undefined;
+  // Every question is the program's, so only where it was not sure how the paper divides is pointed out, with the pages kept as images.
+  const places = kept.length || filled.doubts.length ? referenceFollowUp(input, [], [], kept, undefined, false, filled.doubts) : undefined;
+  const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
   const units = input.units.map((unit): ImportUnitResult => {
     const image = !!unit.page && kept.includes(unit.page);
     return { id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), status: image ? "source-preserved" : "converted", ...(image ? { reason: "这一页的文字不能直接读取，保留为原稿图片" } : {}) };
