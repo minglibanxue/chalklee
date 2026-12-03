@@ -5,6 +5,7 @@ import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
+import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 
 export interface ChalkLeeInspectorTarget {
   owner: HTMLElement;
@@ -31,6 +32,9 @@ export interface ChalkLeeInspectorTarget {
   paperLead: string;
   documentTags?: readonly string[];
   changePaper?(patch: Partial<ChalkLeePaperSettings>): void;
+  /** The questions and which have answers and analyses, counted while the properties show. */
+  questionStats?: ChalkLeeQuestionStats;
+  revealQuestionWithout?(region: "answer" | "analysis"): void;
 }
 
 /** A background editor must never leak its target into another document's inspector. */
@@ -44,7 +48,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
-    && current.changePaper === next.changePaper ? current : next;
+    && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout ? current : next;
 }
 
 /** Selection updates properties without switching the right pane's current content. */

@@ -1,5 +1,6 @@
-import { Book, PanelBottom, PanelTop, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, ChevronRight, CircleCheck, ListOrdered, MessageSquareText, PanelBottom, PanelTop, TableOfContents, type LucideIcon } from "lucide-react";
 import type { ChalkLeePageAppearance } from "@chalklee/format";
+import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { QUESTION_GRADES, questionGradeLabel } from "../../../shared/questionBank/search";
 import { AppSelect } from "../ui/AppSelect";
@@ -11,9 +12,12 @@ import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLay
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, page, onPageChange, elements, onElementsChange, looks, paper, detected, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, looks, paper, detected, onPaperChange }: {
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
+  /** The questions and which have answers and analyses, with a way to go to those without. */
+  questions?: ChalkLeeQuestionStats;
+  onRevealQuestionWithout?(region: "answer" | "analysis"): void;
   page: ChalkLeePageAppearance;
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
@@ -32,6 +36,7 @@ export function ChalkLeeDocumentProperties({ skill, page, onPageChange, elements
         <div className="chalklee-property-row chalklee-skill-use"><span>用途</span><p>{skill.description || "未写用途"}</p></div>
       </div>
     </section> : null}
+    {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
     {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
     <section className="chalklee-property-group" aria-label="纸张设置">
       <header>纸张</header>
@@ -40,6 +45,30 @@ export function ChalkLeeDocumentProperties({ skill, page, onPageChange, elements
     {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
     {looks ? <ChalkLeeLayoutGallery looks={looks} /> : null}
   </div>;
+}
+
+/**
+ * How many questions the document has, and how many still lack an answer or analysis, as before printing the
+ * teacher's version or after a conversion. Each lack goes to those questions one by one.
+ */
+function ChalkLeeQuestionCounts({ stats, onReveal }: { stats: ChalkLeeQuestionStats; onReveal?(region: "answer" | "analysis"): void }) {
+  const lack = (region: "answer" | "analysis", label: string, Icon: LucideIcon, missing: number) => missing && onReveal
+    ? <button type="button" className="chalklee-property-row chalklee-property-link" title={`转到下一道没有${label}的题`} onClick={() => onReveal(region)}>
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span><small>{missing} 道没有</small><ChevronRight size={14} aria-hidden="true" />
+    </button>
+    : <div className="chalklee-property-row chalklee-property-count">
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span><small>{missing ? `${missing} 道没有` : "都有"}</small>
+    </div>;
+  return <section className="chalklee-property-group" aria-label="题目">
+    <header>题目</header>
+    <div className="chalklee-property-card">
+      <div className="chalklee-property-row chalklee-property-count">
+        <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>总数</span><small>{stats.total} 道</small>
+      </div>
+      {lack("answer", "答案", CircleCheck, stats.withoutAnswer)}
+      {lack("analysis", "解析", MessageSquareText, stats.withoutAnalysis)}
+    </div>
+  </section>;
 }
 
 /**

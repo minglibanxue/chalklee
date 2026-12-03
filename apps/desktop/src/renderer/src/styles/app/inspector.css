@@ -97,6 +97,8 @@
 .chalklee-property-link:disabled { cursor: default; }
 .chalklee-property-link:disabled > :is(span, small, svg:last-child) { color: var(--cm-ui-subtle); }
 .chalklee-property-link:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+/* A count beside its name; it lines up with the status of the rows that open something, past their chevron. */
+.chalklee-property-count > small { flex: none; padding-right: 22px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 .ai-conversion-status { color: var(--cm-ui-muted); }
 .ai-conversion-properties.has-error .ai-conversion-status { color: var(--cm-ui-text); }
 .source-file-properties { display: flex; flex-direction: column; gap: 14px; min-width: 0; color: var(--cm-ui-text); }

@@ -109,6 +109,7 @@ import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt 
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
+import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
 import { setSelectedBlockStyle, isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile, cropChalkLeeImageBytes, clarifyChalkLeeImageBytes } from "./imageFiles";
@@ -646,6 +647,48 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const questionContext = useMemo(() => active && editorDoc && selectedQuestionId
     ? findChalkLeeQuestionContext(editorDoc, selectedQuestionId) : null, [active, editorDoc, selectedQuestionId]);
   const questionId = questionContext?.id ?? null;
+  // Counted again with each change while the properties show, so they follow typing and undo; the same counts keep
+  // their object, so the properties stay as they are.
+  const questionStatsRef = useRef<ChalkLeeQuestionStats>();
+  const questionStats = useMemo(() => {
+    if (!active || !editorDoc || !inspector.propertiesVisible) return undefined;
+    const counted = chalkLeeQuestionStats(editorDoc);
+    if (!sameQuestionStats(questionStatsRef.current, counted)) questionStatsRef.current = counted;
+    return questionStatsRef.current;
+  }, [active, editorDoc, inspector.propertiesVisible]);
+  // The question each of “没有答案” and “没有解析” last went to.
+  const lastWithoutRef = useRef<Record<"answer" | "analysis", string | null>>({ answer: null, analysis: null });
+  const revealQuestion = useCallback((questionId: string, terms?: { words: readonly string[]; tokens: readonly string[] }) => {
+    if (!editor) return;
+    flushChalkLeePendingEditorDrafts(editor);
+    const question = findChalkLeeQuestionContext(editor.state.doc, questionId);
+    if (!question) return;
+    editor.view.dispatch(chalkLeeSearchHighlightTransaction(editor.state, questionId, terms));
+    editor.chain().setNodeSelection(question.position).focus(undefined, { scrollIntoView: false }).run();
+    editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: questionId } }));
+    // Bring the first visible match into view; hidden answers fall back to the question's top.
+    window.requestAnimationFrame(() => {
+      const elements = Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []).filter(candidate => candidate.dataset.nodeId === questionId);
+      const element = elements[0];
+      const hit = elements.flatMap(element => Array.from(element.querySelectorAll<HTMLElement>(".chalklee-search-hit, .chalklee-search-hit-math"))).find(candidate => candidate.getClientRects().length > 0);
+      if (hit && element && hit.getBoundingClientRect().bottom - element.getBoundingClientRect().top > (scrollerRef.current?.clientHeight ?? 0) * .6) hit.scrollIntoView({ block: "center", behavior: "smooth" });
+      else element?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }, [editor]);
+
+  /**
+   * The next question without an answer (or analysis) after the one last gone to: the properties show while no question
+   * is selected, so going on from there passes each one in turn, and one given its answer meanwhile drops out.
+   */
+  const revealQuestionWithout = useCallback((region: "answer" | "analysis") => {
+    if (!editor) return;
+    const stats = chalkLeeQuestionStats(editor.state.doc);
+    const id = nextQuestionAmong(stats, region === "answer" ? stats.withoutAnswerIds : stats.withoutAnalysisIds, lastWithoutRef.current[region]);
+    if (!id) return;
+    lastWithoutRef.current[region] = id;
+    revealQuestion(id);
+  }, [editor, revealQuestion]);
+
   useLayoutEffect(() => {
     if (active && inspector.host) inspector.host.scrollTop = 0;
   }, [active, questionId, inspector.host]);
@@ -802,8 +845,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId: inspectedQuestionId, questionLabel: inspectedQuestionId ? questionContext?.label ?? null : null, boxId,
       heading: headingSelected, paperElement: selectedPaperElement, pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
-      paperElements, changePaperElements, looks: editor.isEditable ? looks : undefined, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper });
-  }, [active, editor, filePath, inspectedQuestionId, questionId, questionContext?.label, boxId, headingSelected, selectedPaperElement, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, looks, paperSettings, paperLead, archive.document.metadata.tags, changePaper, inspector.updateTarget]);
+      paperElements, changePaperElements, looks: editor.isEditable ? looks : undefined, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper,
+      questionStats, revealQuestionWithout });
+  }, [active, editor, filePath, inspectedQuestionId, questionId, questionContext?.label, boxId, headingSelected, selectedPaperElement, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, looks, paperSettings, paperLead, archive.document.metadata.tags, changePaper, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -2521,23 +2565,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const pageTopInScroll = scroller.scrollTop + sheet.getBoundingClientRect().top - scrollerRect.top;
       scroller.scrollTo({ top: Math.max(0, pageTopInScroll - 14), behavior: "smooth" });
     },
-    revealQuestion: (questionId, terms) => {
-      if (!editor) return;
-      flushChalkLeePendingEditorDrafts(editor);
-      const question = findChalkLeeQuestionContext(editor.state.doc, questionId);
-      if (!question) return;
-      editor.view.dispatch(chalkLeeSearchHighlightTransaction(editor.state, questionId, terms));
-      editor.chain().setNodeSelection(question.position).focus(undefined, { scrollIntoView: false }).run();
-      editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: questionId } }));
-      // Bring the first visible match into view; hidden answers fall back to the question's top.
-      window.requestAnimationFrame(() => {
-        const elements = Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []).filter(candidate => candidate.dataset.nodeId === questionId);
-        const element = elements[0];
-        const hit = elements.flatMap(element => Array.from(element.querySelectorAll<HTMLElement>(".chalklee-search-hit, .chalklee-search-hit-math"))).find(candidate => candidate.getClientRects().length > 0);
-        if (hit && element && hit.getBoundingClientRect().bottom - element.getBoundingClientRect().top > (scrollerRef.current?.clientHeight ?? 0) * .6) hit.scrollIntoView({ block: "center", behavior: "smooth" });
-        else element?.scrollIntoView({ block: "start", behavior: "smooth" });
-      });
-    },
+    revealQuestion,
     revealConversionPlace: ({ question, page, nodeId, assetId }) => {
       if (!editor) return false;
       // The picture or paragraph itself, while the teacher has it; else its question.
@@ -2602,7 +2630,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageCaptureTarget, insertQuestions, present, sourcePlace, waitForPrintLayout]);
+  }), [applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageCaptureTarget, insertQuestions, present, revealQuestion, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

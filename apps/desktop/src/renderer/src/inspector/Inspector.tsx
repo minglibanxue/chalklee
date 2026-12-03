@@ -64,7 +64,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, relativePath, 
           </div>
           {showQuestionSettings ? null : (
           <SidebarOverlayScrollArea className="inspector-tab-content document-properties-tab">
-            {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} page={target.page} onPageChange={target.changePage}
+            {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
               elements={target.paperElements} onElementsChange={target.changePaperElements} looks={target.looks}
               paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
               : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
