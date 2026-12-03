@@ -1,3 +1,4 @@
+import { questionsOutOfOrder } from "../questionOrder";
 import { sourceFormat } from "../../../shared/document/kinds";
 import { createHash } from "node:crypto";
 import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula } from "../../../shared/conversion/importDocument";
@@ -271,6 +272,9 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
   const issues: string[] = [];
   issues.push(...compiled.contentAudit.issues);
   issues.push(...compiled.repeated.issues, ...compiled.doubts.map(doubt => STRUCTURE_DOUBT + doubt));
+  for (const { first, second } of questionsOutOfOrder(compiled.document.content.content as any[])) {
+    issues.push(`${STRUCTURE_DOUBT}第${first}题排在了第${second}题前面：按原稿顺序调整这两道题（片段的 order，或题目在片段中的先后）。`);
+  }
   const actualNumbers = new Set<string>();
   walkAutonomous(compiled.document.content, node => {
     if (node.type === "question" && node.attrs.number?.label) actualNumbers.add(node.attrs.number.label);
