@@ -1,4 +1,4 @@
-import { ArrowRight, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { countPages, FIRST_PART_PAGES, nextPart, pageRangeProblem, PART_PAGES, remainingPages, type PageRange } from "../../../shared/conversion/parts";
 import type { ConversionPartRequest } from "../../../shared/conversion/tasks";
@@ -34,7 +34,7 @@ export function ConvertPartButton({ label, pageCount, converted = [], primary = 
   };
   return <>
     <button ref={ref} type="button" className={primary ? "primary" : undefined} disabled={disabled} title={title} aria-haspopup="dialog" aria-expanded={open}
-      onClick={() => open ? close(true) : setOpen(true)}>{label}{primary ? <ArrowRight size={14} aria-hidden="true" /> : null}</button>
+      onClick={() => open ? close(true) : setOpen(true)}>{label}</button>
     {open ? <PartPrompt anchor={ref} pageCount={pageCount} converted={converted} onStart={async part => { await onStart(part); close(false); }} onClose={close}
       onSetUpOcr={suggestOcr && onSetUpOcr ? () => { close(false); onSetUpOcr(); } : undefined} /> : null}
   </>;

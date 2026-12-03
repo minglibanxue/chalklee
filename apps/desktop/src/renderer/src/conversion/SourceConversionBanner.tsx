@@ -230,7 +230,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           {nextStep === "settings" ? <ServiceSteps reason={unfinished!.detail} topUp={topUp} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
             // Continuing is the one thing to do at first; what is done becomes a way out once it keeps stopping.
             : unfinished?.stuck && unfinished.usable ? <button type="button" onClick={() => onOpenResult(task)}>先用已转好的部分</button> : null}
-          {nextStep === "settings" ? null : nextStep === "continue" ? <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={() => void run(() => onResume(task.id))}>{submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}<ArrowRight size={14} aria-hidden="true" /></button>
+          {nextStep === "settings" ? null : nextStep === "continue" ? <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={() => void run(() => onResume(task.id))}>{submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}</button>
             : <button type="button" className="primary" onClick={onChooseModel}>{nextStep === "model" ? "换个模型转换" : "打开模型设置"}<ArrowRight size={14} aria-hidden="true" /></button>}
         </>
         : inParts ? <>
@@ -270,7 +270,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
                 onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{CONVERSION_METHOD_LABELS.external}</button>
               : partsFirst || tooLong ? <ConvertPartButton label={askPart || pageCount > LONG_ORIGINAL_PAGES ? "先转一部分" : CONVERSION_METHOD_LABELS.ai} primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
                 startOpen={(askPart || partsAsked) && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={() => { setPartsAsked(false); onPartAsked?.(); }} />
-              : <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={startWithAi}>{submitting ? "正在开始" : unavailableResult ? "重新转换" : CONVERSION_METHOD_LABELS.ai}<ArrowRight size={14} aria-hidden="true" /></button>}
+              : <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={startWithAi}>{submitting ? "正在开始" : unavailableResult ? "重新转换" : CONVERSION_METHOD_LABELS.ai}</button>}
             {/* Each way starts when chosen, the one shown included. */}
             <AppSelect className="source-conversion-method" label="转换方式" title="选择转换方式" value={offered} menuWidth="fit" menuAlign="end" disabled={disabled || submitting}
               triggerIcon={<ChevronDown size={14} />} options={[
@@ -290,7 +290,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
                 startOpen={askPart && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={onPartAsked} />
               : <button type="button" className={nextStep === "continue" ? "primary" : undefined} disabled={disabled || submitting} title={builtIn}
               onClick={() => void run(() => onResume(task.id))}>
-              {submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}{nextStep === "continue" ? <ArrowRight size={14} aria-hidden="true" /> : null}
+              {submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}
             </button>}
             {nextStep === "continue" || !agent && unfinished?.service && nextStep === "settings" ? null : <button type="button" className="primary" onClick={onChooseModel}>{nextStep === "model" ? "换个模型转换" : "打开模型设置"}<ArrowRight size={14} aria-hidden="true" /></button>}
           </>}
