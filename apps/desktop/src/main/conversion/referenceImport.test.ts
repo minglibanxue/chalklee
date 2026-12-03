@@ -680,22 +680,65 @@ describe("shared reference conversion", () => {
     expect(vi.mocked(runImportAgent).mock.calls.filter(call => call[6] === "reference-plan-repair")).toHaveLength(0);
   });
 
-  it("leaves only what the repair could not place to the agent and keeps the rest", async () => {
+  it("organizes by rules what the repair could not place, and delivers without the agent", async () => {
     const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
     const rewritten = { key: "rewritten", blocks: [{ type: "question", number: "1", stem: ["改写原文"] }] };
     vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan" ? JSON.stringify({ fragments: [{ key: "title", blocks: [{ ref: "pdf_title" }] }, rewritten] })
       : args[6] === "reference-plan-repair" ? JSON.stringify({ fragments: [rewritten] }) : recognize(...args));
+    exercise = async () => { throw new Error("规则已补齐，不应启动 Agent"); };
+    const result = await importSingleDocument(root, input, new AbortController().signal, () => {});
+    expect(result.record.conversion).toMatchObject({ status: "converted", answers: { matched: 1 }, agent: { rounds: 0 } });
+    expect(result.record.conversion?.agent?.actions.map(action => [action.tool, action.ok])).toEqual([["plan", false], ["rules", true]]);
+    const content = (await readChalkLeeArchive(await readFile(result.file.path))).document.content.content as any[];
+    expect(content.filter(block => block.type === "question").map(block => block.attrs.number.label)).toEqual(["1", "2"]);
+    expect(importText({ type: "doc", content } as any)).toMatch(/一、解答题[\s\S]*已知[\s\S]*续页条件[\s\S]*结果为[\s\S]*原稿第二题/);
+  });
+
+  it("leaves the paper to the agent when what the rules organized does not show as it should", async () => {
+    const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+    const rewritten = { key: "rewritten", blocks: [{ type: "question", number: "1", stem: ["改写原文"] }] };
+    vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan" ? JSON.stringify({ fragments: [{ key: "title", blocks: [{ ref: "pdf_title" }] }, rewritten] })
+      : args[6] === "reference-plan-repair" ? JSON.stringify({ fragments: [rewritten] }) : recognize(...args));
+    renderIssues = ["实际编辑器中的公式内容或数量与 ChalkLee 不一致。"];
     exercise = async (options, prompt) => {
       expect(prompt).toContain("<fragments>");
-      expect(prompt).toContain('"key":"title"');
       expect(prompt).toMatch(/原因：.*引用原稿段落/);
+      // The rules' questions are not kept: the agent goes on from what the model wrote.
       expect(content(await call(options, "read_draft")).fragments).toEqual(["title"]);
+      renderIssues = [];
       expect(content(await call(options, "write_fragments", { removeKeys: ["title"], fragments: [section] })).error).toBeUndefined();
       expect(content(await call(options, "finish", { summary: "已按原稿整理" })).completed).toBe(true);
     };
     const result = await importSingleDocument(root, input, new AbortController().signal, () => {});
     expect(result.record.conversion).toMatchObject({ status: "converted", answers: { matched: 1 } });
     expect(result.record.conversion?.agent?.actions[0]).toMatchObject({ tool: "plan", ok: false, args: { fragments: ["title"] } });
+    expect(result.record.conversion?.agent?.actions[1]).toMatchObject({ tool: "rules", ok: false });
+  });
+
+  it("points the teacher to a question the rules kept whole, its parts not divided", async () => {
+    const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
+    const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [],
+      blocks: [paragraph("title", "期末练习"), paragraph("q1", "1. 已知 a=2。"), paragraph("p1", "⑴求 a+1；"), paragraph("p2", "⑵求 a+2。"), paragraph("q2", "2. 计算 3+4。")],
+      sourceRoles: { title: "body" as const, q1: "body" as const, p1: "body" as const, p2: "body" as const, q2: "body" as const }, sourceQuestionNumbers: { q1: "1", p1: "1", p2: "1", q2: "2" } }] };
+    exercise = async () => { throw new Error("不应启动 Agent"); };
+    const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+    // The model leaves both questions out, and its repair writes nothing more.
+    vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan-repair" ? JSON.stringify({ fragments: [] }) : recognize(...args));
+    const texts = { title: "期末练习", q1: "1. 已知 a=2。", p1: "⑴求 a+1；", p2: "⑵求 a+2。", q2: "2. 计算 3+4。" };
+    const run = await draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
+      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {},
+      earlyPlan: { source: referenceAgentSource(words), entries: Object.entries(texts).map(([ref, text]) => ({ ref, text })), calls: [], cancel: () => {},
+        plan: Promise.resolve({ fragments: [{ key: "title", blocks: [{ ref: "title" }], part: 0 }], failures: [], ranges: [{ from: 0, to: 5 }], outputs: [] }) } });
+    expect(run.failure).toBe("");
+    expect(run.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "program_1_1", "program_2_4"]);
+    expect(run.doubts).toEqual([{ number: "1", ref: "q1", reason: "小问没有分开，整道题写在了一起，请核对" }]);
+    // A worked example's "解：" read the parts after it as the solution: the teacher is shown them as well.
+    const solved = { ...words, units: [{ ...words.units[0], sourceRoles: { ...words.units[0].sourceRoles, p1: "analysis" as const, p2: "analysis" as const } }] };
+    const again = await draftWithReferences({ input: solved, template: makeDocument("试卷", solved, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
+      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {},
+      earlyPlan: { source: referenceAgentSource(solved), entries: Object.entries(texts).map(([ref, text]) => ({ ref, text })), calls: [], cancel: () => {},
+        plan: Promise.resolve({ fragments: [{ key: "title", blocks: [{ ref: "title" }], part: 0 }], failures: [], ranges: [{ from: 0, to: 5 }], outputs: [] }) } });
+    expect(again.doubts).toEqual([{ number: "1", ref: "q1", reason: "解析里有小问编号，请核对小问是否写进了解析" }]);
   });
 
   it("reuses a first pass started before figures were final, except fragments whose paragraphs changed since", async () => {

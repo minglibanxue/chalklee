@@ -25,6 +25,8 @@ import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLay
 import { illustratedScan, importIllustratedPages } from "../pageAgentImport";
 import { preparePdfReferences } from "../pdfReferences";
 import { conversionOcr } from "../../settings/ocr";
+import { readMarkerRules } from "../../workspace/conversionRules";
+import { compileMarkerRules } from "../../../shared/conversion/markerRules";
 import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, startReferencePlan, withOriginalParagraphs, type EarlyReferencePlan } from "../referenceAgent";
 import { collectSourceRefs, structureConcerns } from "../referenceDraft";
 import { followUpInDocument, recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp } from "../referenceFallback";
@@ -426,6 +428,8 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       // Reference assembly already has the complete source. Keep the chosen
       // reasoning setting instead of the visual-agent loop safeguard above.
       input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal, earlyPlan,
+      // What the first pass leaves is organized by the markers the teacher set for converting by rules.
+      rules: compileMarkerRules(await readMarkerRules(session.root)),
       progress: (message, completed) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message }),
       preview: async (compiled, pages) => {
         const renderSignal = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
@@ -473,7 +477,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       try { concerns = structureConcerns(assessAutonomousDraft(input, withOriginalParagraphs(input, filled.draft), compiled), compiled.notices); }
       catch { concerns = []; }
     }
-    const places = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false) : undefined;
+    const places = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false, failure ? [] : run.doubts) : undefined;
     const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
     return saveImportDocument(session, compiled.document, compiled.assets, compiled.notices, {
       strategy: "autonomous-v1", status: failure && !delivering ? "draft" : "converted", ...(followUp ? { followUp } : {}), ...(pdfReferences ? { sourceReferences: true } : {}), ...(run.draft.sourceRevisions?.length ? { sourceRevisions: run.draft.sourceRevisions } : {}), structureModel: credentials.model, calls: [...calls, ...run.calls],

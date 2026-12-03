@@ -8,7 +8,7 @@ import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from 
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
-import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleCaptionedFigures, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
+import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleCaptionedFigures, settleLeftLines, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
 
 const paragraphs = (texts: string[]) => texts.map((text, index) => ({ type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "text", text }] })) as ChalkLeeBlockNode[];
 const prepared = (texts: string[], splitRules?: SplitRules): PreparedImport => {
@@ -53,6 +53,37 @@ describe("organizing what the agent left", () => {
     expect(filled.draft.fragments[0].key).toBe("q1");
     expect(written.fragments).toHaveLength(1);
     expect(questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document)).toHaveLength(3);
+  });
+
+  it("makes a line printing only a question's number, left out before its options, the start of that question", () => {
+    // A cloze's option rows, each a number and then its options, as a Word table splits them.
+    const cloze = ["The boxes ____1____ toys, and people ____2____ them.", "1.", "A. hold", "B. take", "2.", "A. love", "B. hate"];
+    const input = prepared(cloze), base = template(input);
+    const item = (number: string, first: number) => ({ type: "question", number, kind: "choice", stem: [],
+      options: [{ label: "A", content: [{ ref: `source_${first}`, stripPrefix: "A." }] }, { label: "B", content: [{ ref: `source_${first + 1}`, stripPrefix: "B." }] }] });
+    const written = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "cloze", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [
+      { type: "questionGroup", number: "", kind: "composite", material: [{ ref: "source_1" }], questions: [item("1", 3), item("2", 6)] }] }] };
+    const group = settleLeftLines(input, base, written as any).fragments[0].blocks[0] as any;
+    expect(group.questions.map((question: any) => question.stem)).toEqual([[{ ref: "source_2", stripPrefix: "1." }], [{ ref: "source_5", stripPrefix: "2." }]]);
+    // With nothing left, the rules make no question of their own of these numbers.
+    const settled = settleLeftLines(input, base, written as any);
+    expect(organizeRemainingReferences({ ...input, splitRules: compileMarkerRules({ version: 1, rules: [] }) }, base, settled).organized).toEqual([]);
+    expect(questions(compileUnfinishedReferenceDraft(input, base, settled).document)).toHaveLength(1);
+  });
+
+  it("puts a passage's introduction left outside into the analysis of its group", () => {
+    const passage = ["Tom likes apples. He eats one every day.", "21. What does Tom like?", "A. Apples.", "B. Pears.", "22. How often does Tom eat one?", "A. Every day.", "B. Never.",
+      "【答案】A", "【导语】本文介绍了汤姆的爱好。", "【21题详解】细节理解题。"];
+    const input = prepared(passage), base = template(input);
+    const part = (number: string, stem: number) => ({ type: "question", number, kind: "choice", stem: [{ ref: `source_${stem}`, stripPrefix: `${number}.` }],
+      options: [{ label: "A", content: [{ ref: `source_${stem + 1}`, stripPrefix: "A." }] }, { label: "B", content: [{ ref: `source_${stem + 2}`, stripPrefix: "B." }] }] });
+    const written = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "reading", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [
+      { type: "questionGroup", number: "", kind: "composite", material: [{ ref: "source_1" }], questions: [{ ...part("21", 2), answer: [{ ref: "source_8" }] }, part("22", 5)] }] }] };
+    const group = settleLeftLines(input, base, written as any).fragments[0].blocks[0] as any;
+    expect(group.analysis.map((item: any) => item.ref)).toEqual(["source_9"]);
+    // "【21题详解】" names its question: it goes there as an answer entry, as the answers do.
+    expect(group.questions[0]).not.toHaveProperty("analysis");
+    expect(written.fragments[0].blocks[0]).not.toHaveProperty("analysis");
   });
 
   describe("by the teacher's rules", () => {

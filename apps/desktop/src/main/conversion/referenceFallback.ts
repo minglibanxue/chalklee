@@ -1,11 +1,11 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { importSectionLabel } from "../../shared/conversion/answerSource";
+import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
-import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
+import { wordAnalysisLabel, wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
 import { collectSourceRefs, referenceSourceEntries, withOriginalParagraphs } from "./referenceDraft";
 import { workingReferenceInput } from "./referenceSources";
@@ -234,6 +234,87 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
   catch { return draft; }
 }
 
+/**
+ * Lines the draft left out that can only be one question's, put in it without retyping:
+ * - a line printing only a question's number ("1." in a row of a cloze's options), right before that question's
+ *   content: the first line of its stem, the number taken off as it would be anywhere;
+ * - a passage's introduction (【导语】) printed among the solutions with no number of its own: the analysis of the group
+ *   whose questions the solutions after it explain, in printed order. Marked as a solution, it cannot stay as text.
+ * Lines with a number of their own become answer entries when placed, and go to their questions as the answers do.
+ * Only a number the draft has exactly once takes a line, and a question that would no longer compile is left as it was.
+ */
+export function settleLeftLines(input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft): AutonomousDraft {
+  const entries = referenceSourceEntries(workingReferenceInput(input, draft.sourceRevisions));
+  const position = new Map(entries.map((entry, index) => [entry.ref, index]));
+  const placed = new Set(draft.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
+  const key = (number: unknown) => normalizeImportNumber(String(number ?? "")).replace(/[.．、\s]/g, "");
+  /** The question numbered so and the group it is a part of, when the draft has that number exactly once. */
+  const find = (fragments: AutonomousFragment[], number: string) => {
+    const found: { fragment: AutonomousFragment; block: any; group?: any }[] = [];
+    const visit = (fragment: AutonomousFragment, block: any, group?: any) => {
+      if (!["question", "questionGroup"].includes(block?.type)) return;
+      if (key(block.number) === number) found.push({ fragment, block, group });
+      if (Array.isArray(block.questions)) block.questions.forEach((child: any) => visit(fragment, child, block));
+    };
+    fragments.forEach(fragment => fragment.blocks.forEach(block => visit(fragment, block)));
+    return found.length === 1 ? found[0] : undefined;
+  };
+  const moves: { number: string; lines: Entry[]; kind: "number" | "introduction"; prefix?: string }[] = [];
+  entries.forEach((entry, at) => {
+    if (placed.has(entry.ref)) return;
+    const printed = entry.role === "body" && entry.questionNumber ? importQuestionAnchors(entry.text).find(match => match.index === 0 && match[1] === entry.questionNumber) : undefined;
+    if (printed && !entry.text.slice(printed[0].length).trim()) {
+      // Only right before the question's own lines: nothing placed elsewhere comes between.
+      const owner = find(draft.fragments, key(entry.questionNumber));
+      const own = new Set(owner ? collectSourceRefs(owner.block) : []);
+      const next = entries.slice(at + 1).find(item => placed.has(item.ref));
+      if (next && own.has(next.ref)) moves.push({ number: key(entry.questionNumber), lines: [entry], kind: "number", prefix: entry.text.trim() });
+      return;
+    }
+    if (entry.role !== "analysis" || entry.questionNumber) return;
+    const previous = moves.at(-1), last = previous?.lines.at(-1);
+    if (previous?.kind === "introduction" && last && position.get(last.ref) === at - 1) { previous.lines.push(entry); return; }
+    if (!wordAnalysisLabel.test(entry.text) || !entry.text.replace(wordAnalysisLabel, "").trim()) return;
+    const next = entries.slice(at + 1).find(item => (item.role === "answer" || item.role === "analysis") && item.questionNumber);
+    if (next) moves.push({ number: key(next.questionNumber), lines: [entry], kind: "introduction" });
+  });
+  // All of them at once, and halves of them where a question would no longer compile.
+  const apply = (chosen: typeof moves) => {
+    const trial = { ...draft, fragments: draft.fragments.map(fragment => structuredClone(fragment)) };
+    for (const move of chosen) {
+      const owner = find(trial.fragments, move.number);
+      if (!owner) continue;
+      for (const line of move.lines) {
+        if (move.kind === "number") {
+          const region = owner.block.type === "questionGroup" ? "material" : "stem";
+          owner.block[region] = [{ ref: line.ref, stripPrefix: move.prefix }, ...(Array.isArray(owner.block[region]) ? owner.block[region] : [])];
+        } else {
+          const block = owner.group ?? owner.block, list = Array.isArray(block.analysis) ? block.analysis : [];
+          // Before the first line of the analysis printed after it, so the analysis reads as printed.
+          const after = list.findIndex((item: any) => typeof item?.ref === "string" && (position.get(item.ref) ?? -1) > position.get(line.ref)!);
+          block.analysis = after < 0 ? [...list, { ref: line.ref }] : [...list.slice(0, after), { ref: line.ref }, ...list.slice(after)];
+        }
+        if (!owner.fragment.unitIds.includes(line.unitId)) owner.fragment.unitIds.push(line.unitId);
+      }
+    }
+    return trial;
+  };
+  const compiles = (trial: AutonomousDraft) => {
+    try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, trial), true).document); return true; }
+    catch { return false; }
+  };
+  const accepted: typeof moves = [];
+  const take = (group: typeof moves) => {
+    if (!group.length) return;
+    if (compiles(apply([...accepted, ...group]))) { accepted.push(...group); return; }
+    if (group.length === 1) return;
+    const middle = Math.ceil(group.length / 2);
+    take(group.slice(0, middle)); take(group.slice(middle));
+  };
+  take(moves.filter(move => find(draft.fragments, move.number)));
+  return accepted.length ? apply(accepted) : draft;
+}
+
 /** What the program puts right before a draft is delivered, without retyping a word. */
 export const settleReferenceDraft = (input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft) =>
   settleCaptionedFigures(input, template, settleStrandedParts(input, template, settleNumberedChoices(input, template, draft)));
@@ -264,7 +345,7 @@ const OPTION_A = /^\s*A\s*[.．、]/, OPTION_B = /^\s*B\s*[.．、]/;
  * question: a question without a number, one left as text, a number that does not follow the one before (examples and
  * practice are numbered apart, and a heading may start the numbering again), and lines with options in no question.
  */
-function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[], rest: Candidate[], covered: Set<string>): RuleDoubt[] {
+function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[], rest: Candidate[], covered: Set<string>, placed: Set<string>): RuleDoubt[] {
   const doubts: RuleDoubt[] = [];
   const add = (number: string | undefined, ref: string, reason: string) => doubts.push({ ...(number ? { number } : {}), ref, reason });
   const last = new Map<string, number>();
@@ -272,7 +353,8 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
   let unread: { doubt: RuleDoubt; to: number } | undefined;
   let from = 0;
   for (const candidate of found) {
-    if (entries.slice(from, candidate.at).some(entry => entry.role === "heading")) last.clear();
+    // Questions ChalkLee AI organized in between carry the numbering on, as does a heading starting it again.
+    if (entries.slice(from, candidate.at).some(entry => entry.role === "heading" || placed.has(entry.ref))) last.clear();
     from = candidate.at + 1;
     const ref = candidate.entries[0].ref, taken = accepted.includes(candidate);
     const dropped = !taken && (candidate.unclear || candidate.options.length === 1), left = rest.includes(candidate);
@@ -328,7 +410,8 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
 
 /**
  * Organizes what the agent left, without a model and without retyping: every paragraph keeps its reference. Only what
- * the paper marks clearly becomes a question; a numbered note that merely looks like one stays as text.
+ * the paper marks clearly becomes a question; a numbered note that merely looks like one stays as text. With the
+ * teacher's markers (`splitRules`), it reads as converting by rules does and says where it is not sure.
  */
 export function organizeRemainingReferences(input: PreparedImport, template: ChalkLeeDocument, written: AutonomousDraft): ReferenceFill {
   const compiles = (draft: AutonomousDraft) => {
@@ -383,7 +466,7 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     draft, organized: accepted.map(candidate => candidate.number),
     left: rest.map(candidate => candidate.number),
     unplaced: entries.some(entry => !covered.has(entry.ref)),
-    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered) : []
+    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered, placed) : []
   };
 }
 
