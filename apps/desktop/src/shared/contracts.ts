@@ -4,6 +4,7 @@ import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
+import type { MarkerRuleSet } from "./conversion/markerRules";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
@@ -267,6 +268,11 @@ export interface ChalkLeeDesktopApi {
   onConversionPreparation(listener: (request: ConversionPreparationRequest) => void): () => void;
   reportConversionPreparation(reply: ConversionPreparationReply): void;
   /** Conversion worker only: one picture a Markdown original names by its web address. */
+  /** The markers converting by rules follows in this workspace. */
+  getConversionRules(): Promise<MarkerRuleSet>;
+  saveConversionRules(rules: MarkerRuleSet): Promise<MarkerRuleSet>;
+  /** The opening lines of an original as a conversion reads them. */
+  readConversionRuleSample(sourcePath: string): Promise<string[]>;
   fetchRemoteImage(url: string): Promise<{ ok: true; mediaType: string; data: Uint8Array } | { ok: false; reason: string }>;
   conversionPreparationReady(): void;
   getAiSettings(): Promise<AiSettings>;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import type { ConversionTask } from "../../../shared/conversion/tasks";
 import { externalConnectionOf, SourceConversionBanner, type ExternalConnection } from "./SourceConversionBanner";
+import { setConversionMethod } from "./conversionMethod";
 
 let root: Root;
 let container: HTMLElement;
@@ -17,7 +18,22 @@ const render = (value: ConversionTask | undefined, callbacks = handlers(), shown
   return callbacks;
 };
 const button = (text: string) => Array.from(container.querySelectorAll("button")).find(item => item.textContent === text);
-const labels = () => Array.from(container.querySelectorAll("button")).map(item => item.textContent);
+/** The banner's own buttons; the ways to convert under the arrow are read with `methods`. */
+const labels = () => Array.from(container.querySelectorAll("button:not(.app-select-trigger):not([role='option'])")).map(item => item.textContent);
+const methodMenu = () => container.querySelector<HTMLButtonElement>(".source-conversion-method .app-select-trigger");
+const options = () => Array.from(container.querySelectorAll<HTMLButtonElement>("[role='option']"));
+/** The ways under the arrow, those that can't be used now marked. */
+const toggle = () => act(() => { methodMenu()!.dispatchEvent(new window.Event("click", { bubbles: true })); });
+const methods = () => {
+  toggle();
+  const listed = options().map(option => `${option.textContent}${option.disabled ? "（不可用）" : ""}`);
+  toggle();
+  return listed;
+};
+const chooseMethod = async (text: string) => {
+  toggle();
+  await act(async () => { options().find(option => option.textContent === text)!.dispatchEvent(new window.Event("click", { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 0)); });
+};
 const detail = () => container.querySelector(".source-conversion-detail")!.textContent;
 const prompt = () => container.querySelector(".source-conversion-prompt");
 /** Clicks and lets the hand-off's connection check settle. */
@@ -26,6 +42,8 @@ const press = (text: string) => act(async () => { button(text)!.click(); await n
 beforeEach(() => {
   const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>');
   vi.stubGlobal("window", window); vi.stubGlobal("document", document); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The menu of ways to convert tells other menus it opened.
+  vi.stubGlobal("CustomEvent", window.CustomEvent);
   // The connection prompt opens in the top layer.
   const element = window.HTMLElement.prototype, matches = element.matches;
   Object.assign(element, {
@@ -34,6 +52,7 @@ beforeEach(() => {
     matches(this: HTMLElement, selector: string) { return selector === ":popover-open" ? this.hasAttribute("data-popover-open") : matches.call(this, selector); }
   });
   container = document.getElementById("root")!; root = createRoot(container);
+  setConversionMethod("ai");
 });
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
@@ -42,11 +61,37 @@ describe("source conversion banner", () => {
     const doc = { ...file, extension: "doc" as const, path: "/w/旧试卷.DOC", name: "旧试卷.DOC" };
     const callbacks = render(undefined, handlers(), doc);
     expect(container.querySelector("strong")!.textContent).toBe("DOC 原稿");
-    expect(labels()).toEqual(["交给外部 AI 应用", "用 ChalkLee AI 转换"]);
-    await press("交给外部 AI 应用");
+    expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用"]);
+    await chooseMethod("交给外部 AI 应用");
     expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
-    await press("用 ChalkLee AI 转换");
+    // The way chosen is the one offered next time.
+    expect(labels()).toEqual(["如何接入", "交给外部 AI 应用"]);
+    await chooseMethod("用 ChalkLee AI 转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: doc.path, expectedModifiedAt: doc.modifiedAt, priority: true });
+    expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
+  });
+
+  it("converts by rules from under the arrow, and offers it first after that", async () => {
+    const onConvertByRules = vi.fn();
+    const callbacks = { ...handlers(), onConvertByRules } as ReturnType<typeof handlers>;
+    render(undefined, callbacks);
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用", "按规则转换"]);
+    await chooseMethod("按规则转换");
+    expect(onConvertByRules).toHaveBeenCalledTimes(1);
+    expect(labels()).toEqual(["按规则转换"]);
+    await press("按规则转换");
+    expect(onConvertByRules).toHaveBeenCalledTimes(2);
+    expect(callbacks.onStart).not.toHaveBeenCalled();
+    // A conversion by rules that could not finish leaves every way open, ChalkLee AI starting over.
+    render(task({ status: "failed", method: "rules", error: "这份 PDF 没有可以直接读取的文字（多为扫描件），不能按规则转换。请用 ChalkLee AI 转换。" }), callbacks);
+    expect(detail()).toContain("不能按规则转换");
+    await chooseMethod("用 ChalkLee AI 转换");
+    expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, priority: true, force: true });
+    // Too long for one go: only part by part, by ChalkLee AI.
+    render(undefined, callbacks, file, { pageCount: 260 });
+    expect(labels()).toEqual(["先转一部分"]);
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用（不可用）", "按规则转换（不可用）"]);
   });
 
   describe("a long PDF", () => {
@@ -58,10 +103,10 @@ describe("source conversion banner", () => {
 
     it("is tried on its first pages, while a short one converts at once", async () => {
       const callbacks = render(undefined, handlers(), file, { pageCount: 20 });
-      expect(labels()).toEqual(["交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+      expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
       render(undefined, callbacks, file, { pageCount: 60 });
       expect(detail()).toBe("共 60 页，可以先转几页看看效果");
-      expect(labels()).toEqual(["交给外部 AI 应用", "先转一部分"]);
+      expect(labels()).toEqual(["先转一部分"]);
       await press("先转一部分");
       expect([pages("开始页").value, pages("结束页").value]).toEqual(["1", "10"]);
       await submit();
@@ -73,6 +118,7 @@ describe("source conversion banner", () => {
       const callbacks = render(undefined, handlers(), file, { pageCount: 260 });
       // An outside app could only convert it whole, which is too long.
       expect(labels()).toEqual(["先转一部分"]);
+      expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用（不可用）"]);
       await press("先转一部分");
       expect(container.textContent).toContain("全部 260 页");
       choose(1);
@@ -153,7 +199,7 @@ describe("source conversion banner", () => {
     const onSetConversionNeeded = vi.fn(async () => {});
     const callbacks = { ...handlers(), onSetConversionNeeded } as ReturnType<typeof handlers>;
     render(undefined, callbacks);
-    expect(labels()).toEqual(["不需要转换", "交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+    expect(labels()).toEqual(["不需要转换", "用 ChalkLee AI 转换"]);
     await press("不需要转换");
     expect(onSetConversionNeeded).toHaveBeenCalledWith(false);
     render(undefined, callbacks, { ...file, noConversion: true });
@@ -167,7 +213,7 @@ describe("source conversion banner", () => {
   it("offers conversion when a readable historical result is in another folder", async () => {
     const result = { file: { ...file, path: "/w/备份/期中卷.chalklee", extension: "chalklee" } } as ConversionTask["result"];
     const callbacks = render(task({ status: "completed", result }), handlers(), file, { resultAvailable: true });
-    expect(labels()).toEqual(["交给外部 AI 应用", "重新转换"]);
+    expect(labels()).toEqual(["重新转换"]);
     expect(detail()).toContain("移到别处");
     await press("重新转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, force: true, priority: true });
@@ -198,7 +244,7 @@ describe("source conversion banner", () => {
     const finished = task({ status: "completed", result });
     const callbacks = render(finished, handlers(), file, { resultAvailable: false });
     expect(container.querySelector("strong")!.textContent).toBe("转换结果不可用");
-    expect(labels()).toEqual(["交给外部 AI 应用", "重新转换"]);
+    expect(labels()).toEqual(["重新转换"]);
     expect(detail()).toContain("原稿保留");
     await press("重新转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, force: true, priority: true });
@@ -248,13 +294,13 @@ describe("source conversion banner", () => {
     expect(detail()).toBe("转换为 ChalkLee 后可编辑题目、公式和排版，原稿保留");
     // Teachers know AI apps, not agents.
     expect(container.textContent).not.toContain("Agent");
-    expect(labels()).toEqual(["交给外部 AI 应用", "用 ChalkLee AI 转换"]);
-    expect(button("交给外部 AI 应用")!.getAttribute("title")).toBe("复制一句转换指令，到 WorkBuddy、Codex 等外部 AI 应用中粘贴发送；它用自己的模型转换，结果保存在这个工作区");
+    expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
     expect(button("用 ChalkLee AI 转换")!.getAttribute("title")).toContain("ChalkLee AI 用“qwen3-vl-plus-百炼”识别");
-    await press("交给外部 AI 应用");
+    await chooseMethod("交给外部 AI 应用");
+    expect(button("交给外部 AI 应用")!.getAttribute("title")).toBe("复制一句转换指令，到 WorkBuddy、Codex 等外部 AI 应用中粘贴发送；它用自己的模型转换，结果保存在这个工作区");
     expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
     // The label stays put; the check icon and the detail say it was copied, with a way to connect an app.
-    expect(labels()).toEqual(["如何接入", "交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+    expect(labels()).toEqual(["如何接入", "交给外部 AI 应用"]);
     expect(detail()).toContain("已复制，粘贴到 WorkBuddy 等外部 AI 应用中发送，进度会显示在这里");
     // Where to paste stays after the button's brief check mark is gone.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 2100)); });
@@ -262,20 +308,21 @@ describe("source conversion banner", () => {
     await act(async () => button("如何接入")!.click());
     expect(callbacks.onSetUpAgent).toHaveBeenCalled();
     expect(callbacks.onStart).not.toHaveBeenCalled();
-    await act(async () => button("用 ChalkLee AI 转换")!.click());
+    await chooseMethod("用 ChalkLee AI 转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, priority: true });
   });
   it("does not infer a new conversion's app from a deleted historical result", async () => {
     const completed = task({ status: "completed", agent: "WorkBuddy", result: { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" } } as ConversionTask["result"] });
     render(completed, handlers(), { ...file, extension: "docx", name: "期中卷.docx" }, { resultAvailable: false });
-    expect(labels()).toEqual(["交给外部 AI 应用", "重新转换"]);
-    await press("交给外部 AI 应用");
+    expect(labels()).toEqual(["重新转换"]);
+    await chooseMethod("交给外部 AI 应用");
     expect(detail()).toContain("粘贴到 WorkBuddy 等外部 AI 应用中发送");
     render(undefined, handlers(), file);
-    expect(labels()).toEqual(["交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+    expect(labels()).toEqual(["交给外部 AI 应用"]);
   });
   it("stops and asks before copying while outside apps cannot connect", async () => {
     const callbacks = { ...handlers(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "off") };
+    setConversionMethod("external");
     render(undefined, callbacks, file);
     await press("交给外部 AI 应用");
     // Nothing is copied yet: the prompt under the button has to be answered.
@@ -295,6 +342,7 @@ describe("source conversion banner", () => {
   });
   it("explains a connection that failed to start, and copies only when asked", async () => {
     const callbacks = { ...handlers(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "off"), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "failed") };
+    setConversionMethod("external");
     render(undefined, callbacks);
     await press("交给外部 AI 应用");
     await press("打开连接并复制");

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { readConversionSource } from "./originals";
 import { readLatexCompanions } from "./latexCompanions";
+import { compileMarkerRules } from "../../shared/conversion/markerRules";
+import { readMarkerRules } from "../workspace/conversionRules";
 import type { PreparedImport } from "../../shared/conversion/types";
 import type { ConversionPreparationReply, ConversionTask, PdfFigureRegion } from "../../shared/conversion/tasks";
 
@@ -58,7 +60,7 @@ export class ConversionWorkerHost {
     });
     return this.loading;
   }
-  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part" | "joined">>, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
+  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part" | "joined" | "method">>, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       const aborted = () => { cleanup(); reject(signal.reason); };
@@ -77,6 +79,8 @@ export class ConversionWorkerHost {
       const { path: joinedFile, bytes } = await readConversionSource(task.workspaceRoot, entry.source.path, entry.sourceHash);
       joined.push({ sourcePath: joinedFile, data: bytes.data });
     }
+    // Read when the conversion runs, so converting again follows the markers as the teacher last saved them.
+    const splitRules = task.method === "rules" ? compileMarkerRules(await readMarkerRules(task.workspaceRoot)) : undefined;
     signal.throwIfAborted();
     const requestId = `${task.id}:${task.attempt}:${randomUUID()}`;
     const worker = this.window;
@@ -92,12 +96,12 @@ export class ConversionWorkerHost {
           cleanup();
           // The answer originals as recorded, each at the place its content was read from.
           const joinedInputs = input.joined?.map((entry, index) => ({ ...entry, sourcePath: task.joined![index].source.path, sourceSnapshotPath: joined[index].sourcePath }));
-          resolve({ ...input, sourcePath: task.source.path, sourceSnapshotPath: sourceFile, ...(task.retryOf ? { retryOf: task.retryOf } : {}), ...(task.into ? { into: task.into } : {}), ...(joinedInputs?.length ? { joined: joinedInputs } : {}) });
+          resolve({ ...input, ...(splitRules ? { splitRules } : {}), sourcePath: task.source.path, sourceSnapshotPath: sourceFile, ...(task.retryOf ? { retryOf: task.retryOf } : {}), ...(task.into ? { into: task.into } : {}), ...(joinedInputs?.length ? { joined: joinedInputs } : {}) });
         },
         reject: error => { cleanup(); reject(error); }, progress
       });
       signal.addEventListener("abort", abort, { once: true });
-      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}), ...(task.part ? { part: task.part } : {}), ...(joined.length ? { joined } : {}) }); }
+      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}), ...(task.part ? { part: task.part } : {}), ...(joined.length ? { joined } : {}), ...(splitRules ? { splitRules } : {}) }); }
       catch (error) { cleanup(); reject(error); }
     });
   }

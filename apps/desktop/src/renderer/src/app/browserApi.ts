@@ -55,6 +55,8 @@ export function installBrowserApi() {
     onConversionTasks: listener => on("conversion:changed", listener), onConversionReveal: () => () => {},
     onConversionPreparation: () => () => {}, reportConversionPreparation: () => {}, conversionPreparationReady: () => {},
     fetchRemoteImage: async () => ({ ok: false, reason: "浏览器中不能转换原稿。" }),
+    getConversionRules: () => invoke("conversion:rules"), saveConversionRules: rules => invoke("conversion:save-rules", rules),
+    readConversionRuleSample: sourcePath => invoke("conversion:rule-sample", sourcePath),
     // The browser asks before leaving a page with unsaved edits by itself.
     reportUnsavedChanges: () => {}, onCloseRequest: () => () => {}, answerCloseRequest: () => {},
     getAiSettings: () => invoke("ai:settings"),

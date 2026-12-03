@@ -28,6 +28,8 @@ import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
 import { importSingleDocument, readImportHistory } from "./conversion/documentImport";
+import { importDocumentByRules, RULE_SAMPLE_PAGES, ruleSampleLines } from "./conversion/ruleImport";
+import { readMarkerRules, writeMarkerRules } from "./workspace/conversionRules";
 import { runImportAgent } from "./conversion/model";
 import type { ImportImage, PreparedImport } from "../shared/conversion/types";
 import type { ConversionBatchAction, StartConversionRequest } from "../shared/conversion/tasks";
@@ -40,7 +42,7 @@ import { ConversionAnnouncer } from "./conversion/announcer";
 import { ConversionWorkerHost } from "./conversion/workerHost";
 import { downloadRemoteImage } from "./workspace/remoteImages";
 import { setPdfFigureRenderer } from "./conversion/sharpFigures";
-import { conversionPartRequest, snapshotConversionSources } from "./conversion/sources";
+import { conversionPartRequest, snapshotConversionSource, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
 import { workspacePathContains } from "../shared/workspace/paths";
 import { conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
@@ -921,6 +923,8 @@ function registerIpc(): void {
   handleDesktop("conversion:start", async (_event, request: StartConversionRequest) => {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     const root = workspaceRoot;
+    // The rules need no model, and read a whole original in one go.
+    if (request.method === "rules") return conversionQueue.enqueue(await snapshotConversionSource(root, { ...request, part: undefined }), true, request.priority === true);
     await getAiCredentials("conversion");
     const [source, ...apart] = await snapshotConversionSources(root, request, files => conversionWorker.pdfPageCounts(files));
     if (request.part !== undefined) return conversionQueue.convertPart(source, conversionPartRequest(request.part), request.priority === true);
@@ -937,8 +941,25 @@ function registerIpc(): void {
   });
   handleDesktop("conversion:stop", (_event, id: string) => conversionQueue.stop(id));
   handleDesktop("conversion:resume", async (_event, id: string) => {
-    await getAiCredentials("conversion");
+    await conversionQueue.ready;
+    if (conversionQueue.list().find(task => task.id === id)?.method !== "rules") await getAiCredentials("conversion");
     return conversionQueue.resume(id);
+  });
+  handleDesktop("conversion:rules", async () => {
+    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    return readMarkerRules(workspaceRoot);
+  });
+  handleDesktop("conversion:save-rules", async (_event, rules: unknown) => {
+    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    return writeMarkerRules(workspaceRoot, rules);
+  });
+  // The opening lines of an original as a conversion reads them, to show what the markers make of them.
+  handleDesktop("conversion:rule-sample", async (_event, sourcePath: string) => {
+    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    const source = await snapshotConversionSource(workspaceRoot, { sourcePath });
+    const pdf = source.source.extension === "pdf";
+    const prepared = await conversionWorker.prepare({ ...source, id: "rule-sample", attempt: 0, ...(pdf ? { part: { from: 1, to: RULE_SAMPLE_PAGES, context: [] } } : {}) }, AbortSignal.timeout(60_000), () => {});
+    return ruleSampleLines(prepared);
   });
   handleDesktop("conversion:proofread", async (_event, id: string) => {
     await getAiCredentials("conversion");
@@ -1680,7 +1701,8 @@ app.whenReady().then(() => {
     filePath: path.join(app.getPath("userData"), "conversion-tasks.json"),
     prepare: (task, signal, progress) => conversionWorker.prepare(task, signal, progress),
     convertedParts: (source, filePath) => readConvertedParts(source.workspaceRoot, filePath, source.sourceHash),
-    convert: (task, input, signal, progress) => importSingleDocument(task.workspaceRoot, input, signal, progress, conversionThinkingForTesting()),
+    convert: (task, input, signal, progress) => task.method === "rules" ? importDocumentByRules(task.workspaceRoot, input, signal, progress)
+      : importSingleDocument(task.workspaceRoot, input, signal, progress, conversionThinkingForTesting()),
     // Testing conversion quality: every new conversion recognizes the original again.
     freshCache: process.env.CHALKLEE_CONVERSION_CACHE === "fresh",
     proofread: async (task, input, signal, progress) => {

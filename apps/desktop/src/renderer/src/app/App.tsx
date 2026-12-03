@@ -50,6 +50,7 @@ import type { SourceBox } from "../editor/sourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
+import { RuleConversionDialog } from "../conversion/RuleConversionDialog";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
@@ -372,6 +373,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const handleMarkdownPaper = useCallback((filePath: string, paper: boolean) => {
     setPaperNotes(current => current[filePath] === paper ? current : { ...current, [filePath]: paper });
   }, []);
+  /** The original whose markers the teacher is checking before converting by rules. */
+  const [ruleDialogFor, setRuleDialogFor] = useState<string>();
   const importHistory = useImportHistory(activeTab?.file ?? null, fileMutationBusy);
   const sourceConversion = activeTab ? conversionForFile(conversionTasks, activeTab.file.path) : undefined;
   // A conversion speaks for the original as it was converted: once the file has changed since, its banner offers to convert
@@ -1202,15 +1205,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   async function startConversion(request: StartConversionRequest) {
-    const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error)))); return; }
+    // Converting by rules asks no model.
+    if (request.method !== "rules") {
+      const settings = await window.chalkLee.getAiSettings();
+      if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error)))); return; }
+    }
     await window.chalkLee.startConversion(withAnswerFile(request));
   }
 
-  /** A paper started by itself takes its answer file beside it along, and an answer file goes after its paper. */
+  /**
+   * A paper started by itself takes its answer file beside it along, and an answer file goes after its paper. The rules
+   * convert the original they are given, alone.
+   */
   function withAnswerFile(request: StartConversionRequest): StartConversionRequest {
     const file = workspaceIndex.byPath.get(request.sourcePath);
-    if (!file || request.joined || request.part !== undefined || request.batch || request.retryOf) return request;
+    if (!file || request.method === "rules" || request.joined || request.part !== undefined || request.batch || request.retryOf) return request;
     const item = conversionItemFor(file, workspaceIndex.files, convertingPaths(conversionTasks));
     if (!item.joined) return request;
     const moved = item.file.path !== file.path;
@@ -2887,6 +2896,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onReapprove={pluginCenter.reapprove} onRestore={pluginCenter.restoreBuiltin} onImportFile={pluginCenter.importFile} />
           </section>
         ) : null}
+        {ruleDialogFor ? <RuleConversionDialog key={ruleDialogFor} sourcePath={ruleDialogFor} onClose={() => setRuleDialogFor(undefined)} onConvert={async () => {
+          const tab = tabs.find(item => item.file.path === ruleDialogFor);
+          await startConversion({ sourcePath: ruleDialogFor, expectedModifiedAt: tab?.loadedModifiedAt ?? tab?.file.modifiedAt, priority: true, method: "rules" });
+          setRuleDialogFor(undefined);
+        }} /> : null}
         {pluginCenter.review ? <PluginReviewDialog review={pluginCenter.review.review} onConfirm={() => pluginCenter.answerReview(true)} onCancel={() => pluginCenter.answerReview(false)} /> : null}
         {pluginCenter.removing ? <PluginRemoveDialog plugin={pluginCenter.removing} onConfirm={pluginCenter.confirmRemove} onCancel={() => pluginCenter.setRemoving(null)} /> : null}
         <section ref={documentFrameRef} className="unified-document-frame" style={libraryPlace || pluginsPlace ? { display: "none" } : undefined}>
@@ -2905,7 +2919,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startConversion} onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
+                  onStart={startConversion} onConvertByRules={() => setRuleDialogFor(activeTab.file.path)}
+                  onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
                   onCheckConnection={async () => externalConnectionOf(await window.chalkLee.getMcpSettings())}

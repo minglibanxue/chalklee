@@ -188,7 +188,7 @@ export interface ImportRecord {
   pages?: ConvertedPageCount;
   /** The originals converted after the first into this ChalkLee, as its answers printed on their own. */
   joined?: { sourceName: string; sourcePath: string; sourceHash: string }[];
-  conversion?: { strategy: "staged-v1" | "autonomous-v1"; status?: "converted" | "draft";
+  conversion?: { strategy: "staged-v1" | "autonomous-v1" | "rules-v1"; status?: "converted" | "draft";
     /** PDF recognition was frozen before the shared reference-based structuring stage. */
     sourceReferences?: boolean;
     sourceRevisions?: SourceFragmentRevision[];

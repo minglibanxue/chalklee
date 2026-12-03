@@ -13,7 +13,7 @@ import { readWorkspaceConversionSources } from "./workspaceLinks";
 import { sourceFormat } from "../../shared/document/kinds";
 import { appLog } from "../diagnostics/log";
 
-type Source = Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into" | "joined">;
+type Source = Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into" | "joined" | "method">;
 /** A paper converted with its answer file is another conversion than the paper on its own. */
 const sameJoined = (task: Pick<ConversionTask, "joined">, source: Pick<ConversionTask, "joined">) =>
   (task.joined ?? []).map(entry => entry.sourceHash).join() === (source.joined ?? []).map(entry => entry.sourceHash).join();
@@ -180,6 +180,8 @@ export class ConversionTaskQueue {
       if (existing.source.path === source.source.path) existing.source = source.source;
       if (source.joined) existing.joined = source.joined;
       if (batchId) existing.batchId = batchId;
+      // Converting again follows the way it is asked for this time.
+      if (!conversionIsActive(existing)) { if (source.method) existing.method = source.method; else delete existing.method; }
       // Starting an unfinished original picks it up where it stopped.
       if (!conversionIsActive(existing) && existing.status === "draft" && !force && await this.canReuseResult(existing)) return this.resume(existing.id, source.retryOf, priority);
       if (!conversionIsActive(existing) && (force || !["completed", "drafted"].includes(existing.status) && !proofreadPending(existing) || !await this.canReuseResult(existing))) return this.resume(existing.id, source.retryOf, priority, true, source.into);
@@ -600,7 +602,8 @@ export class ConversionTaskQueue {
   }
   /** A run that fell short goes again unless only the teacher can fix why it stopped; continuing reuses what is done. */
   private continuesByItself(task: ConversionTask) {
-    if (task.phase === "proofread") return false;
+    // The rules read an original the same way each time.
+    if (task.phase === "proofread" || task.method === "rules") return false;
     if (["completed", "drafted"].includes(task.status)) delete task.unfinishedRuns;
     if (task.status !== "draft" && task.status !== "failed") return false;
     task.unfinishedRuns = (task.unfinishedRuns ?? 0) + 1;

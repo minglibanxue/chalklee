@@ -65,12 +65,16 @@ export interface ConversionTask {
   cacheScope?: string;
   /** Originals converted after `source` into the same ChalkLee: its answers, printed in a file of their own. */
   joined?: { source: WorkspaceFileNode; sourceHash: string }[];
+  /** Converted by the workspace's markers, without a model; absent for ChalkLee AI. */
+  method?: ConversionMethod;
 }
+/** How an original is converted when not by ChalkLee AI. */
+export type ConversionMethod = "rules";
 /** `priority`: started from the original the person is looking at, so it runs before batch work still waiting. */
 /** Pages of a PDF to convert into one document: these, the next ones, or all that are left, part by part. */
 export type ConversionPartRequest = PageRange | "next" | "rest";
 /** `part`: not the whole original at once. */
-export interface StartConversionRequest { part?: ConversionPartRequest; sourcePath: string; /** Originals converted after this one into the same ChalkLee: its answers, printed in a file of their own. */ joined?: string[]; /** Asked for from the answer file once its paper had a ChalkLee: what is new is the answers. */ fromJoined?: boolean; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
+export interface StartConversionRequest { method?: ConversionMethod; part?: ConversionPartRequest; sourcePath: string; /** Originals converted after this one into the same ChalkLee: its answers, printed in a file of their own. */ joined?: string[]; /** Asked for from the answer file once its paper had a ChalkLee: what is new is the answers. */ fromJoined?: boolean; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
 /** What the batch card does to every task of one batch at once. */
 export type ConversionBatchAction = "stop" | "resume" | "proofread" | "skip-proofread";
 /** A figure's place on a PDF page, in pixels of the page image the conversion cropped it from. */

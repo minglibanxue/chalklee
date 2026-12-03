@@ -115,7 +115,7 @@ export function normalizeMarkerRules(raw: unknown): MarkerRuleSet {
 export type MarkerPreviewKind = "question" | "answer" | "analysis" | "option" | "ignore" | "body";
 export interface MarkerPreviewLine { text: string; kind: MarkerPreviewKind; /** The question's printed label. */ label?: string }
 
-const PREVIEW_OPTION = /^\s*[A-H][.．、:：)）]\s*\S/;
+const PREVIEW_OPTION = /^\s*[A-H][.．、:：)）]/;
 
 /**
  * How a conversion by these rules reads the lines of an original: which open a question, its answer or its analysis,

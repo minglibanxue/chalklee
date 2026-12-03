@@ -90,9 +90,10 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
   const snapshot = source;
   // Continuing from a result's saved progress updates that result; converting again may name the paper to update.
   const into = typeof request.into === "string" ? request.into : history ? request.retryOf : undefined;
-  // Its answers, printed in a file of their own, are converted after it into the same ChalkLee.
+  // Its answers, printed in a file of their own, are converted after it into the same ChalkLee; converting by
+  // rules reads the paper alone.
   let joined: { source: WorkspaceFileNode; sourceHash: string }[] = [], apart: string | undefined;
-  for (const entry of Array.isArray(request.joined) ? request.joined.slice(0, 1) : []) {
+  for (const entry of request.method !== "rules" && Array.isArray(request.joined) ? request.joined.slice(0, 1) : []) {
     if (typeof entry !== "string") throw new Error("请选择要一起转换的答案原稿。");
     const joinedPath = await realpath(entry), kind = documentKind(joinedPath);
     if (joinedPath === sourcePath) continue;
@@ -108,5 +109,5 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
     const pages = extension === "pdf" && countPages ? await countPages([bytes.data, joinedBytes.data]).catch(() => undefined) : undefined;
     if (pages && pages[0] + pages[1] > MAX_PART_PAGES) { joined = []; apart = joinedPath; }
   }
-  return { workspaceRoot, source, snapshot, sourceHash, ...(history ? { retryOf: request.retryOf } : {}), ...(into ? { into } : {}), ...(joined.length ? { joined } : {}), ...(apart ? { apart } : {}) };
+  return { workspaceRoot, source, snapshot, sourceHash, ...(history ? { retryOf: request.retryOf } : {}), ...(into ? { into } : {}), ...(joined.length ? { joined } : {}), ...(apart ? { apart } : {}), ...(request.method === "rules" ? { method: "rules" as const } : {}) };
 }

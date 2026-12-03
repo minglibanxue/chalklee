@@ -104,6 +104,35 @@
 .source-conversion-actions button.primary:active:not(:disabled) { background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); }
 .source-conversion-actions button:disabled { opacity: .5; cursor: default; }
 .source-conversion-actions button.is-icon { width: 28px; padding: 0; }
+/* One button for the way used last, and an arrow for the others. */
+.source-conversion-split { display: inline-flex; flex: none; }
+.source-conversion-split > button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.source-conversion-split > .app-select.source-conversion-method { width: auto; flex: none; }
+.source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger { width: 24px; height: 28px; padding: 0; justify-content: center; border: 0; border-left: .5px solid color-mix(in srgb, var(--cm-theme-on-accent) 40%, transparent); border-radius: 0 6px 6px 0; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .14); }
+.source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger > svg { color: inherit; }
+.source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger:is(:hover, :active, [aria-expanded="true"]):not(:disabled) { border-color: color-mix(in srgb, var(--cm-theme-on-accent) 40%, transparent); background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); box-shadow: none; }
+.ai-import-dialog.rule-conversion-dialog { width: min(560px, calc(100vw - 40px)); border-width: .5px; }
+.rule-conversion-dialog form > p { margin: 12px 0 14px; }
+.rule-conversion-rows { display: flex; flex-direction: column; gap: 8px; }
+.rule-conversion-row { display: flex; align-items: center; gap: 8px; }
+.rule-conversion-row > .rule-conversion-kind { width: 104px; flex: none; }
+.rule-conversion-row > .rule-conversion-kind > .app-select-trigger { border-width: .5px; }
+.ai-import-dialog .rule-conversion-row input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-width: .5px; border-radius: 7px; font-size: var(--cm-font-size-small); }
+.ai-import-dialog .rule-conversion-row input[aria-invalid="true"] { border-color: var(--cm-ui-danger-border); }
+.ai-import-dialog button.rule-conversion-remove { display: inline-flex; flex: none; padding: 6px; border: 0; background: transparent; color: var(--cm-ui-muted); }
+.ai-import-dialog button.rule-conversion-add { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 4px; border: 0; background: transparent; color: var(--cm-theme-accent-ink); }
+.ai-import-dialog :is(button.rule-conversion-remove, button.rule-conversion-add):hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
+.rule-conversion-preview { margin-top: 16px; border: .5px solid var(--cm-ui-divider); border-radius: 10px; overflow: hidden; }
+.rule-conversion-preview > header { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: .5px solid var(--cm-ui-divider); color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.rule-conversion-preview > p { margin: 0; padding: 12px; }
+.rule-conversion-preview > ol { max-height: 240px; margin: 0; padding: 6px 0; overflow-y: auto; list-style: none; }
+.rule-conversion-preview li { display: flex; gap: 10px; padding: 2px 12px; font-size: var(--cm-font-size-small); line-height: 1.7; }
+.rule-conversion-preview li[data-kind="question"]:not(:first-child) { margin-top: 6px; }
+.rule-conversion-tag { width: 52px; flex: none; overflow: hidden; color: var(--cm-ui-muted); text-overflow: ellipsis; white-space: nowrap; }
+.rule-conversion-preview li[data-kind="question"] > .rule-conversion-tag { color: var(--cm-theme-accent-ink); font-weight: 600; }
+.rule-conversion-text { min-width: 0; overflow: hidden; color: var(--cm-ui-text); text-overflow: ellipsis; white-space: nowrap; }
+.rule-conversion-preview li[data-kind="ignore"] > .rule-conversion-text { color: var(--cm-ui-muted); }
+.rule-conversion-dialog .rule-conversion-error { margin: 12px 0 0; color: var(--cm-ui-danger); }
 /* The original beside its document: a card of the same width, read only. */
 .source-beside-frame { flex: 1 1 0; }
 .app-shell .source-beside-header > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
