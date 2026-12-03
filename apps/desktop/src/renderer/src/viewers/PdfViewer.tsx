@@ -10,6 +10,7 @@ import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
 import { mostlyScanned } from "../conversion/scannedPdf";
 import { LONG_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
+import { inSourceSight } from "../editor/sourceLinks";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -368,9 +369,15 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         const view = pdfViewer.getPageView(place.page - 1) as PDFPageView | undefined;
         if (!view?.div) { pdfViewer.currentPageNumber = Math.min(pdfViewer.pagesCount, Math.max(1, place.page)); return; }
         const pageRect = view.div.getBoundingClientRect(), frame = container.getBoundingClientRect();
-        // Where only the page is known, as a paragraph just written, a page already in sight is where the teacher is: the
-        // original stays put.
+        // Already in sight, as when scrolling with the document keeps it level, the original stays put; where only the page
+        // is known, as for a paragraph just written, a page in sight is enough.
         if (!place.box && pageRect.bottom > frame.top + 24 && pageRect.top < frame.bottom - 24) { markSourcePlace(); return; }
+        if (place.box) {
+          const boxTop = pageRect.top + place.box[1] / 1000 * pageRect.height, boxBottom = boxTop + place.box[3] / 1000 * pageRect.height;
+          const boxLeft = pageRect.left + place.box[0] / 1000 * pageRect.width;
+          const across = pageRect.width <= container.clientWidth || (boxLeft >= frame.left && boxLeft < frame.right - 48);
+          if (across && inSourceSight(boxTop, boxBottom, frame.top, frame.bottom)) { markSourcePlace(); return; }
+        }
         // The place a third of the way down, where the eye goes next; a page whose place is not known, from its top.
         const top = pageRect.top - frame.top + container.scrollTop + (place.box ? place.box[1] / 1000 * pageRect.height - container.clientHeight / 3 : -8);
         const left = place.box && pageRect.width > container.clientWidth ? pageRect.left - frame.left + container.scrollLeft + place.box[0] / 1000 * pageRect.width - 16 : container.scrollLeft;
@@ -378,6 +385,14 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         markSourcePlace();
       },
       setSourcePointListener: listener => { pointListener = listener; },
+      sourceRegionSpan: place => {
+        const view = pdfViewer.getPageView(place.page - 1) as PDFPageView | undefined;
+        if (!view?.div) return undefined;
+        const pageRect = view.div.getBoundingClientRect(), top = pageRect.top - container.getBoundingClientRect().top + container.scrollTop;
+        return place.box
+          ? { top: top + place.box[1] / 1000 * pageRect.height, bottom: top + (place.box[1] + place.box[3]) / 1000 * pageRect.height }
+          : { top, bottom: top + pageRect.height };
+      },
       captureRect,
       captureNeedsCleanViewport: false
     };

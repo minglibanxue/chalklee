@@ -1,4 +1,5 @@
 import type { SourceBox, SourcePlace } from "../editor/sourceLinks";
+import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
@@ -158,8 +159,12 @@ export interface PreviewController {
   /** ChalkLee editors only: go to the block printed at this place of a PDF original and mark it; undefined where none is known. */
   /** `sourceId`: which of the document's originals the point is on. */
   revealSourcePoint?(point: SourcePoint, sourceId?: string): SourcePlace | undefined;
-  /** PDF originals only: bring this place of a page into view and outline it, or the page where no place is known. */
+  /** ChalkLee editors only: each block printed on this original, with its top down the scrolling paper, for scrolling the two together. */
+  sourceScrollBlocks?(sourceId: string): SourceScrollBlock[];
+  /** PDF originals only: bring this place of a page into view and outline it, or the page where no place is known; left where it is when in sight. */
   showSourceRegion?(place: { page: number; box?: SourceBox }): void;
+  /** PDF originals only: where this place of a page, or the page, runs down the scrolling pages. */
+  sourceRegionSpan?(place: { page: number; box?: SourceBox }): { top: number; bottom: number } | undefined;
   /** PDF originals only: told where the teacher clicks a page, in thousandths of the page; null stops it. */
   setSourcePointListener?(listener: ((point: SourcePoint) => void) | null): void;
   /** A pristine paper can recreate its view from the unchanged archive. */

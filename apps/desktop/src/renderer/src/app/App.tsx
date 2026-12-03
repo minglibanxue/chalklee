@@ -46,6 +46,7 @@ import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/setting
 import { OCR_NONE } from "../../../shared/settings/ocr";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import type { SourceBox } from "../editor/sourceLinks";
+import { attachSourceScrollSync } from "./sourceScrollSync";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -1397,26 +1398,35 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [activeSourceOriginal, activeTab, importHistory, workspaceIndex]);
   const originalOf = (sourceId?: string) => (sourceId ? activeSourceOriginals.get(sourceId) : undefined) ?? activeSourceOriginal;
   // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
-  // the block printed where the teacher clicks the original. Only at those moments, never by scrolling: the two are not
-  // laid out alike, and following each other's scrolling would put them out of step.
+  // the block printed where the teacher clicks the original. Scrolling either one scrolls the other, level by the blocks
+  // the conversion knows the place of; answers gathered at the original's back do not pull it there and back.
+  const besidePdf = besideShown && sourceBeside.tab.file.extension === "pdf" && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
   useEffect(() => {
-    const original = besideShown && sourceBeside.tab.file.extension === "pdf" && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+    const original = besidePdf;
     const document = viewerController;
     if (!original?.showSourceRegion || !document?.setSourcePlaceListener) return;
     // A paper converted with its answer file has two originals: a place on the other one opens that one beside instead.
     const shownId = [...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside?.tab.file.fileId)?.[0];
+    // Picking out a screenshot holds both still, so the place being picked stays under the box.
+    const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
+    const scrolling = !sourceCaptureActive && shownId && documentPane && originalPane && document.sourceScrollBlocks && original.sourceRegionSpan
+      ? attachSourceScrollSync({ doc: documentPane, source: originalPane, blocks: () => document.sourceScrollBlocks!(shownId), span: place => original.sourceRegionSpan!(place) })
+      : null;
     document.setSourcePlaceListener(place => {
       const file = activeSourceOriginals.get(place.sourceId);
       if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
-      else original.showSourceRegion!({ page: place.page, box: place.box });
+      else {
+        scrolling?.level({ page: place.page, box: place.box });
+        original.showSourceRegion!({ page: place.page, box: place.box });
+      }
     });
     // Picking out a screenshot is no going to a place.
     if (!sourceCaptureActive) original.setSourcePointListener?.(point => {
       const place = document.revealSourcePoint?.(point, shownId);
       if (place) original.showSourceRegion!({ page: place.page, box: place.box });
     });
-    return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); };
-  }, [besideShown, sourceBeside?.tab.file.fileId, besideRuntime, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
+    return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
+  }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
 
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
   const handleFollowUpPlace = useCallback((place?: ImportFollowUpItem) => {

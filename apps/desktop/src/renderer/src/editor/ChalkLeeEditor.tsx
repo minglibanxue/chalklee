@@ -73,7 +73,8 @@ import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
-import { sourceNodeAt, sourcePlaceOf, type SourceBox, type SourcePlace } from "./sourceLinks";
+import { inSourceSight, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, type SourceBox, type SourcePlace } from "./sourceLinks";
+import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
 import type { AgentEditorRequest, AgentEditorSnapshot } from "../../../shared/agent/editing";
 import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentContentTransaction, chalkLeeAgentDocumentTransaction, chalkLeeAgentQuestionTransaction, chalkLeeAgentRunStep, chalkLeeEndsAgentRun, type ChalkLeeAgentRun } from "./agentTransaction";
@@ -2467,10 +2468,37 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const order: string[] = [];
       editor.state.doc.descendants(node => { if (typeof node.attrs?.id === "string") order.push(node.attrs.id); return true; });
       const place = sourceNodeAt(archiveRef.current.document.provenance?.anchors ?? [], point, order, sourceId);
-      if (!place || !controller.revealConversionPlace?.({ nodeId: place.nodeId })) return undefined;
+      if (!place) return undefined;
+      // A block already in sight, as when scrolling with the original keeps the two level, is only marked.
+      const exact = findChalkLeeConversionPlace(editor.state.doc, { nodeId: place.nodeId }), scroller = scrollerRef.current;
+      const dom = exact === null ? null : editor.view.nodeDOM(exact), rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+      const frame = scroller?.getBoundingClientRect();
+      if (exact !== null && rect && frame && rect.height > 0 && inSourceSight(rect.top, rect.bottom, frame.top, frame.bottom)) {
+        editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, exact));
+      } else if (!controller.revealConversionPlace?.({ nodeId: place.nodeId })) return undefined;
       // Gone to by the original: telling the original about it again would only turn it back to the same place.
       lastSourcePlaceRef.current = `${place.nodeId}:${place.sourceId}:${place.page}`;
       return place;
+    },
+    sourceScrollBlocks: sourceId => {
+      const scroller = scrollerRef.current;
+      if (!editor || editor.isDestroyed || !scroller) return [];
+      const places = sourcePlacesByNode(archiveRef.current.document.provenance?.anchors ?? [], sourceId);
+      if (!places.size) return [];
+      const frame = scroller.getBoundingClientRect(), blocks: SourceScrollBlock[] = [];
+      editor.state.doc.descendants((node, position) => {
+        const place = typeof node.attrs?.id === "string" ? places.get(node.attrs.id) : undefined;
+        if (!place) return true;
+        const dom = editor.view.nodeDOM(position), rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+        // Hidden, as answers are while the teacher hides them.
+        if (!rect?.height) return true;
+        const $position = editor.state.doc.resolve(position);
+        let answer = node.type.name === "questionAnswer" || node.type.name === "questionAnalysis";
+        for (let depth = $position.depth; depth > 0 && !answer; depth--) answer = ["questionAnswer", "questionAnalysis"].includes($position.node(depth).type.name);
+        blocks.push({ y: rect.top - frame.top + scroller.scrollTop, page: place.page, ...(place.box ? { box: place.box } : {}), answer });
+        return true;
+      });
+      return blocks;
     },
     layoutReport: () => editor && paperRef.current ? chalkLeeLayoutReport(paperRef.current, pageAppearanceRef.current, chalkLeeLayoutLabels(editor.state.doc)) : null,
     describeSelection: () => {
