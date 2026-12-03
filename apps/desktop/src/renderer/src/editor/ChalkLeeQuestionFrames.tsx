@@ -1,9 +1,9 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { SettingsSwitch } from "../settings/settingsControls";
 import type { ChalkLeeQuestionFrameChoice } from "./questionFrameStyles";
 import { chalkLeeQuestionAppearance } from "./questionAppearance";
-import { revealOpenedChoices } from "./revealOpened";
+import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 
 /** A question drawn small with the paper's frame markup and CSS: its frame and title, the stem as grey lines. */
 function FramePaper({ choice }: { choice: ChalkLeeQuestionFrameChoice }) {
@@ -27,9 +27,9 @@ function FramePaper({ choice }: { choice: ChalkLeeQuestionFrameChoice }) {
 }
 
 /**
- * “题框” in the question properties: a row naming this question's frame that opens the choices in place — the frames
- * this document has (例题、变式训练 from its layout), no frame, and the preset shapes. Choosing one frames this
- * question in one undoable step; its own title stays.
+ * “题框” in the question properties: a row naming this question's frame that opens the choices on a page of their own
+ * over the question's — the frames this document has (例题、变式训练 from its layout), no frame, and the preset shapes.
+ * Choosing one frames this question in one undoable step; its own title stays.
  */
 export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpenChange }: {
   gallery: { own: ChalkLeeQuestionFrameChoice[]; none: ChalkLeeQuestionFrameChoice; presets: ChalkLeeQuestionFrameChoice[] };
@@ -44,11 +44,19 @@ export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpe
   // A frame ChalkLee AI made for this question alone is none of the choices.
   const current = choices.find(choice => choice.selected)?.name ?? "自定义";
   const row = useRef<HTMLButtonElement>(null);
-  const opened = useRef(false);
+  const subpage = useRef<HTMLDivElement>(null);
+  // Where keyboard focus goes once the page has changed; nowhere when it only shows again for the next question.
+  const moved = useRef<"in" | "back" | null>(null);
   useLayoutEffect(() => {
-    if (opened.current && open) revealOpenedChoices(row.current);
-    opened.current = false;
+    const to = moved.current;
+    moved.current = null;
+    if (to === "in") arriveAtSubpage(subpage.current);
+    else if (to === "back") row.current?.focus({ preventScroll: true });
   }, [open]);
+  const back = () => {
+    if (subpage.current?.contains(document.activeElement)) moved.current = "back";
+    onOpenChange(false);
+  };
   const thumb = (choice: ChalkLeeQuestionFrameChoice) => (
     <button key={choice.id} type="button" className="chalklee-box-style-thumb" aria-pressed={choice.selected} title={choice.name}
       onClick={() => onPick(choice)}>
@@ -60,21 +68,18 @@ export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpe
     <section className="chalklee-property-group chalklee-question-frames" aria-label="题框">
       <header>题框</header>
       <div className="chalklee-property-card">
-        <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" aria-expanded={open}
-          onClick={() => { opened.current = !open; onOpenChange(!open); }}>
-          <span>样式</span><small>{current}</small>
-          {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+        <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => { moved.current = "in"; onOpenChange(true); }}>
+          <span>样式</span><small>{current}</small><ChevronRight size={14} aria-hidden="true" />
         </button>
-        {open ? <div className="chalklee-style-choices" role="group" aria-label="题框样式">
-          <div className="chalklee-box-style-thumbs">{choices.map(thumb)}</div>
-        </div> : null}
-        {/* Below the frames, so it appears without moving the one just chosen. */}
         {numbering ? <div className="chalklee-property-row chalklee-question-frame-numbering" data-on={numbering.on ? "true" : undefined}
           title="这种题框的题从 1 起自己编号，如例1、例2，不占正文的题号">
           <span>单独编号</span>
           <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
         </div> : null}
       </div>
+      {open ? <InspectorSubpage ref={subpage} page="selection" title="题框" onBack={back}>
+        <div className="chalklee-box-style-thumbs">{choices.map(thumb)}</div>
+      </InspectorSubpage> : null}
     </section>
   );
 }

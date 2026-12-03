@@ -174,6 +174,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [inspectorNarrow, setInspectorNarrow] = useState(() => window.matchMedia(INSPECTOR_COLLAPSE_MEDIA).matches);
   const [questionSettingsHost, setQuestionSettingsHost] = useState<HTMLDivElement | null>(null);
   const [documentStylesHost, setDocumentStylesHost] = useState<HTMLDivElement | null>(null);
+  const [subpageHosts, setSubpageHostsState] = useState<Record<ChalkLeeInspectorPage, HTMLDivElement | null>>({ document: null, selection: null });
+  const setSubpageHosts = useMemo(() => {
+    const set = (page: ChalkLeeInspectorPage) => (host: HTMLDivElement | null) => setSubpageHostsState(current => current[page] === host ? current : { ...current, [page]: host });
+    return { document: set("document"), selection: set("selection") };
+  }, []);
   // The properties' page, chosen by the teacher and kept across documents; the paper's "属性" and "样式" open the selection page.
   const [inspectorPage, setInspectorPage] = useState<ChalkLeeInspectorPage>("document");
   const [importControlsHost, setImportControlsHost] = useState<HTMLDivElement | null>(null);
@@ -469,13 +474,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setHost: setQuestionSettingsHost,
     stylesHost: documentStylesHost,
     setStylesHost: setDocumentStylesHost,
+    subpageHosts,
+    setSubpageHosts,
     updateTarget: updateInspectorTarget,
     releaseTarget: releaseInspectorTarget,
     propertiesVisible: inspectorShown && !libraryPlace,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)
-  }), [documentOnly, questionSettingsHost, documentStylesHost, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, showQuestionProperties]);
+  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, showQuestionProperties]);
   // The paper's "属性" and "样式" stay offered until the selection page itself shows.
   const propertiesToggle = useMemo(() => ({ propertiesVisible: inspectorShown && !libraryPlace && inspectorPage === "selection", propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);

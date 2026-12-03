@@ -102,16 +102,21 @@
 .app-shell .inspector-pages > button:disabled { color: var(--cm-ui-subtle); cursor: default; }
 .app-shell .inspector-pages > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 0; }
 /* Both pages stay mounted, each with its own scroll position; only the open one shows. */
-.inspector-page { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.inspector-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .inspector-page[hidden] { display: none; }
-/* “样式” in the document properties: each row opens its presets in place, under it in the same card. */
 .chalklee-document-styles-host:empty { display: none; }
-.chalklee-property-card > .chalklee-style-choices { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 10px; border-top: 0; }
-.chalklee-property-link[aria-expanded="true"] > small { color: var(--cm-ui-text); }
-/* Inside a card the choices already sit at the rows' inset: their group captions line up with the thumbnails. */
-.chalklee-style-choices .chalklee-box-style-group > small { padding-inline: 0; }
-/* Pages keep three to a row at the pane's usual width, inside the card's inset. */
-.chalklee-style-choices .chalklee-layout-thumbs { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+/* A row's choices on a page of their own, laid over the row's page. The page underneath keeps its place and leaves
+   sight once this one has slid in over it. */
+.inspector-subpage-host { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--cm-ui-surface-bright); }
+.inspector-subpage-host:empty { display: none; }
+.inspector-page:has(> .inspector-subpage-host:not(:empty)) > .sidebar-overlay-scroll-shell { visibility: hidden; transition: visibility 0s 250ms; }
+.inspector-subpage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: inherit; }
+.inspector-subpage .chalklee-question-settings { background: transparent; }
+.inspector-subpage-bar { display: flex; align-items: center; flex: none; padding: 4px 8px 0; }
+.inspector-subpage-back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-body); font-weight: 600; cursor: pointer; }
+.inspector-subpage-back > svg { flex: none; color: var(--cm-ui-muted); }
+.inspector-subpage-back > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.inspector-subpage-back:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 /* The selected question's own settings use the document properties' cards and rows. */
 .chalklee-question-settings.chalklee-selection-properties { gap: 16px; }
 /* Every selection panel sits on the pane itself, as the document properties do. */

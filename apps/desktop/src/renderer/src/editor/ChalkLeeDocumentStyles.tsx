@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { ChalkLeeDesign, ChalkLeeQuestionNumbering, ChalkLeeTextAppearance } from "@chalklee/format";
-import { Fragment, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, ListTree, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, ListTree, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
@@ -9,17 +9,17 @@ import { ChalkLeeHeadingNumbering, ChalkLeeHeadingStyles } from "./ChalkLeeHeadi
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
+import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { revealOpenedChoices } from "./revealOpened";
 
 export type ChalkLeeDocumentStylePart = "layout" | "headings" | "numbers" | "solutions";
 
 /**
- * “样式” in the document properties: every look of the whole document in one place, each a row with the look in use
- * that opens its choices in place, one at a time, so the pane stays short. 版式 sets them all together; the rows
- * after it change one part of it. They are here, and not with a heading or a question, because choosing one changes
- * every heading, question number or answer of the document: what a single heading chooses is its level, in the
- * toolbar.
+ * “样式” in the document properties: every look of the whole document in one place, each a row naming the look in use
+ * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
+ * 版式 sets them all together; the rows after it change one part of it. They are here, and not with a heading or a
+ * question, because choosing one changes every heading, question number or answer of the document: what a single
+ * heading chooses is its level, in the toolbar.
  */
 export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice }: {
   editor: Editor;
@@ -30,51 +30,62 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, ha
   looks?: ChalkLeeDocumentLooks;
   /** Question numbers and answers only matter to a document with questions. */
   hasQuestions: boolean;
-  /** The row opened, kept by the editor so it stays open while the properties are away. */
+  /** The row whose choices show, kept by the editor so they still show when the properties come back. */
   open: ChalkLeeDocumentStylePart | null;
   onOpenChange(open: ChalkLeeDocumentStylePart | null): void;
   onHeadingPreview(css: string | null): void;
   onNumberingPreview(numbering: ChalkLeeQuestionNumbering | null): void;
   onNotice(text: string): void;
 }) {
-  const section = useRef<HTMLElement>(null);
-  const opened = useRef(false);
+  const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
+    ...(looks ? { layout: { name: "版式", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
+    headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
+      choices: () => <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} /> },
+    ...(hasQuestions ? {
+      numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering)?.name,
+        choices: () => <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} onPreview={onNumberingPreview} /> },
+      solutions: { name: "答案解析", Icon: CircleCheck, current: chalkLeeCurrentSolutionPreset(design?.css)?.name, choices: () => <ChalkLeeSolutionStyles editor={editor} /> }
+    } : {})
+  };
+  const shown = open && parts[open] ? open : null;
+  // A row gone with the last question takes its page with it, so it does not come back with the next one.
+  useEffect(() => { if (open && !shown) onOpenChange(null); }, [open, shown, onOpenChange]);
+  const rows = useRef<Partial<Record<ChalkLeeDocumentStylePart, HTMLButtonElement | null>>>({});
+  const subpage = useRef<HTMLDivElement>(null);
+  // Where keyboard focus goes once the page has changed: into the opened page, or back to the row it came from.
+  const moved = useRef<"in" | ChalkLeeDocumentStylePart | null>(null);
   useLayoutEffect(() => {
-    if (!opened.current) return;
-    opened.current = false;
-    revealOpenedChoices(section.current?.querySelector<HTMLElement>('[aria-expanded="true"]') ?? null);
-  }, [open]);
-  const toggle = (part: ChalkLeeDocumentStylePart) => {
-    opened.current = open !== part;
-    onOpenChange(open === part ? null : part);
+    const to = moved.current;
+    moved.current = null;
+    if (to === "in") arriveAtSubpage(subpage.current);
+    else if (to) rows.current[to]?.focus({ preventScroll: true });
+  }, [shown]);
+  const back = () => {
+    if (subpage.current?.contains(document.activeElement)) moved.current = shown;
+    onOpenChange(null);
   };
-  const row = (part: ChalkLeeDocumentStylePart, name: string, Icon: LucideIcon, current: string | null | undefined, choices: () => ReactNode) => {
-    const expanded = open === part;
-    return <Fragment key={part}>
-      <button type="button" className="chalklee-property-row chalklee-property-link" aria-expanded={expanded} onClick={() => toggle(part)}>
-        <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>
-        {/* A look ChalkLee AI wrote, or one level formatted by hand, is none of the choices. */}
-        <small>{current ?? "自定义"}</small>
-        {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-      </button>
-      {expanded ? <div className="chalklee-style-choices" role="group" aria-label={`${name}样式`}>{choices()}</div> : null}
-    </Fragment>;
+  const row = (part: ChalkLeeDocumentStylePart) => {
+    const { name, Icon, current } = parts[part]!;
+    return <button key={part} ref={element => { rows.current[part] = element; }} type="button" className="chalklee-property-row chalklee-property-link"
+      onClick={() => { moved.current = "in"; onOpenChange(part); }}>
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>
+      {/* A look ChalkLee AI wrote, or one level formatted by hand, is none of the choices. */}
+      <small>{current ?? "自定义"}</small>
+      <ChevronRight size={14} aria-hidden="true" />
+    </button>;
   };
-  return <section ref={section} className="chalklee-property-group chalklee-document-styles" aria-label="样式">
+  return <section className="chalklee-property-group chalklee-document-styles" aria-label="样式">
     <header>样式</header>
     <div className="chalklee-property-card">
-      {looks ? row("layout", "版式", LayoutTemplate, looks.current, () => <ChalkLeeLayoutGallery looks={looks} />) : null}
-      {row("headings", "标题", Heading, chalkLeeCurrentHeadingPreset(design?.css)?.name,
-        () => <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />)}
+      {parts.layout ? row("layout") : null}
+      {row("headings")}
       <div className="chalklee-property-row">
         <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>标题编号</span>
         <ChalkLeeHeadingNumbering editor={editor} layout={layout} onNotice={onNotice} />
       </div>
-      {hasQuestions ? <>
-        {row("numbers", "题号", Hash, chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering)?.name,
-          () => <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} onPreview={onNumberingPreview} />)}
-        {row("solutions", "答案解析", CircleCheck, chalkLeeCurrentSolutionPreset(design?.css)?.name, () => <ChalkLeeSolutionStyles editor={editor} />)}
-      </> : null}
+      {parts.numbers ? row("numbers") : null}
+      {parts.solutions ? row("solutions") : null}
     </div>
+    {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.name} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
   </section>;
 }

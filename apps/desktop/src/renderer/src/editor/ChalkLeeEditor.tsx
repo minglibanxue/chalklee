@@ -863,10 +863,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     : questionId ? { kind: "question", id: questionId, label: null }
     : selectedBoxId ? { kind: "box", id: selectedBoxId } : null;
   const [heldSubject, setHeldSubject] = useState<ChalkLeeInspectorSubject | null>(null);
-  // Which of the document's looks is open, and whether the question's frames are: kept while moving between questions.
+  // Which of the document's looks has its page open, and whether the question's frames have: kept while moving from
+  // question to question, so frames can be chosen for one after another. Selecting a box or a header leaves them.
   const [openDocumentStyles, setOpenDocumentStyles] = useState<ChalkLeeDocumentStylePart | null>(null);
   const [questionFramesOpen, setQuestionFramesOpen] = useState(false);
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
+  if (questionFramesOpen && paperSubject && paperSubject.kind !== "question") setQuestionFramesOpen(false);
   // Gone from the paper (deleted, undone, turned off), it is no longer shown.
   const subjectQuestion = useMemo(() => heldSubject?.kind !== "question" || !editorDoc ? null
     : heldSubject.id === questionContext?.id ? questionContext : findChalkLeeQuestionContext(editorDoc, heldSubject.id), [heldSubject, editorDoc, questionContext]);

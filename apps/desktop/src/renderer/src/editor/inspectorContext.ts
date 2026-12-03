@@ -72,6 +72,9 @@ export const ChalkLeeInspectorContext = createContext<{
   /** Where the document's looks go, on the document page: its layout, headings, question numbers and answers. */
   stylesHost?: HTMLDivElement | null;
   setStylesHost?(host: HTMLDivElement | null): void;
+  /** Over each page, where a row opened from it shows its choices, with a way back. */
+  subpageHosts?: Record<ChalkLeeInspectorPage, HTMLDivElement | null>;
+  setSubpageHosts?: Record<ChalkLeeInspectorPage, (host: HTMLDivElement | null) => void>;
   updateTarget(target: ChalkLeeInspectorTarget): void;
   releaseTarget(owner: HTMLElement): void;
   /** The properties show, either page: what goes on both pages is drawn. */

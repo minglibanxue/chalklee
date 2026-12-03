@@ -40,7 +40,9 @@ interface InspectorProps {
 /**
  * The right pane's properties. A ChalkLee has two pages, switched only by the teacher: the document's, and the selected
  * question's, box's, cover's, contents', header's or footer's. Moving the caret about the paper changes what the second
- * page shows, never which page is open, so the document's properties stay put while the teacher types.
+ * page shows, never which page is open, so the document's properties stay put while the teacher types. A row that
+ * opens many choices, such as the document's heading looks, opens them on a page of their own over its page, with a
+ * way back to the row.
  */
 export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, relativePath, outline, onOutline, onImportControlsHostChange, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
@@ -102,6 +104,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
               <div ref={questionInspector.setHost} className="inspector-selection-host" />
               {subject ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="在纸上选中题目或盒子" />}
             </SidebarOverlayScrollArea>
+            <div ref={questionInspector.setSubpageHosts?.selection} className="inspector-subpage-host" />
           </div> : null}
           <div className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
@@ -112,6 +115,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
               {file ? <div ref={onImportControlsHostChange} className="inspector-import-host" /> : null}
             </SidebarOverlayScrollArea>
+            {paged ? <div ref={questionInspector.setSubpageHosts?.document} className="inspector-subpage-host" /> : null}
           </div>
         </div>
       </section>
