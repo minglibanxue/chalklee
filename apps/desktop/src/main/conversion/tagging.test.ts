@@ -118,6 +118,23 @@ describe("tagging converted questions", () => {
     expect(result?.teacherGroups).toEqual([["平方根", ["q600"]]]);
   });
 
+  it("shares a paper among the requests sent at once, so no one reply holds up the rest", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const document = paper("九年级数学练习", Array.from({ length: 47 }, (_, i) => question(`q${i}`, "求平方根")));
+    const sizes: number[] = [];
+    runImportAgent.mockImplementation(async (_credentials, input) => {
+      const batch = JSON.parse(input).questions;
+      sizes.push(batch.length);
+      return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
+    });
+    expect((await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal))?.tagged).toBe(47);
+    expect(sizes.sort((a, b) => b - a)).toEqual([16, 16, 15]);
+    // A short paper is not split into requests that are mostly overhead.
+    sizes.length = 0;
+    await tagConvertedQuestions("/w", paper("练习", Array.from({ length: 12 }, (_, i) => question(`p${i}`, "求平方根"))), "练习.doc", credentials, new AbortController().signal);
+    expect(sizes.sort((a, b) => b - a)).toEqual([10, 2]);
+  });
+
   it("leaves the document untouched when a concurrent tag batch fails", async () => {
     memoryStore({ groups: [], tags: [] });
     const document = paper("九年级数学练习", Array.from({ length: 81 }, (_, i) => question(`q${i}`, "求平方根")));
@@ -126,7 +143,7 @@ describe("tagging converted questions", () => {
     runImportAgent.mockImplementation(async (_credentials, input) => {
       const batch = JSON.parse(input).questions;
       // Asked again once; a batch that fails twice leaves the paper untagged.
-      if (batch[0].id === "q40") throw new Error("service unavailable");
+      if (batch.some((q: any) => q.id === "q50")) throw new Error("service unavailable");
       await new Promise(resolve => setTimeout(resolve, 1)); settled++;
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
     });

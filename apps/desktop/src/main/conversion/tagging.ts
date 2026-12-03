@@ -30,7 +30,7 @@ export function setConversionTagStore(next: ConversionTagStore | null) { store =
 
 const MAX_TAGS_PER_QUESTION = 3;
 const MAX_TAG_LENGTH = 20;
-const BATCH = 40;
+const BATCH = 40, MIN_BATCH = 10;
 /** A request is stuck, not slow, once it is this old and this many times as old as the paper's others usually were. */
 const STUCK_MS = 30_000, STUCK_TIMES = 5;
 
@@ -240,11 +240,15 @@ export async function tagConvertedQuestions(root: string, document: ChalkLeeDocu
     replied.push(Date.now() - started);
     return parseTaggingReply(raw, new Set(batch.map(entry => entry.questionId)), clean);
   };
-  const batches: (typeof entries)[] = [];
-  for (let start = 0; start < entries.length; start += BATCH) batches.push(entries.slice(start, start + BATCH));
   // Each batch starts as another ends. DeepSeek does not limit requests at once: three in waves took a book's tags about
   // 30 of its 290 seconds. Other services keep three, for their limits.
   const atOnce = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl) ? 8 : 3;
+  // A reply takes as long as the tags it writes: a paper is shared among the requests sent at once, so 47 questions are
+  // not one reply of 40 and another of 7 (31 seconds of a 90-second conversion). Below ten, a request is mostly its own
+  // overhead.
+  const size = Math.min(BATCH, Math.max(MIN_BATCH, Math.ceil(entries.length / atOnce)));
+  const batches: (typeof entries)[] = [];
+  for (let start = 0; start < entries.length; start += size) batches.push(entries.slice(start, start + size));
   const replies: PromiseSettledResult<Awaited<ReturnType<typeof ask>>>[] = [];
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(atOnce, batches.length) }, async () => {
