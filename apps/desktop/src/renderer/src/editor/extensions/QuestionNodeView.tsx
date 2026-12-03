@@ -16,6 +16,7 @@ import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 import { ChalkLeeQuestionNumberingStyles } from "../ChalkLeeQuestionNumbering";
+import { ChalkLeeSolutionStyles } from "../ChalkLeeSolutionStyles";
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
@@ -406,6 +407,7 @@ export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumbe
     onOptionMove={(index, direction) => withQuestion(position => moveQuestionOption(editor, position, index, direction))}
     onOptionDelete={index => withQuestion(position => deleteQuestionOption(editor, position, index))}
     onReturnToEditor={() => editor.view.focus()}
+    solutionStyles={editor.isEditable ? <ChalkLeeSolutionStyles editor={editor} /> : null}
     numberingStyles={<>{frames}<ChalkLeeQuestionNumberingStyles editor={editor} numbering={numbering} onPreview={onNumberingPreview ?? (() => undefined)} /></>}
   />;
 }
@@ -424,7 +426,8 @@ function QuestionSettings({
   onOptionMove,
   onOptionDelete,
   onReturnToEditor,
-  numberingStyles
+  numberingStyles,
+  solutionStyles
 }: {
   ownerNodeId: string;
   /** For a question its frame numbers, its name (例1): the number row only says so. */
@@ -441,6 +444,8 @@ function QuestionSettings({
   onOptionDelete(index: number): void;
   onReturnToEditor(): void;
   numberingStyles?: React.ReactNode;
+  /** The look of every answer and analysis of the document. */
+  solutionStyles?: React.ReactNode;
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
   const number = node.attrs.number && typeof node.attrs.number === "object"
@@ -560,6 +565,10 @@ function QuestionSettings({
           </div>
         ) : null}
       </section>
+      {solutionStyles ? <section className="chalklee-inspector-section" aria-label="答案解析样式">
+        <header><strong>答案解析样式</strong></header>
+        {solutionStyles}
+      </section> : null}
       {numberingStyles}
     </div>
   );

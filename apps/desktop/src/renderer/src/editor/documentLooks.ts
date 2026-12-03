@@ -4,6 +4,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import { applyChalkLeeLayout, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
 import type { ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -46,6 +47,17 @@ export function chalkLeeHeadingLookCss(design: ChalkLeeDesign | null | undefined
 export function chalkLeeHeadingPresetTransaction(state: EditorState, preset: ChalkLeeHeadingPreset) {
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
   const css = chalkLeeHeadingLookCss(design, preset);
+  if (css === (design?.css ?? "")) return null;
+  const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  if (preset.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
+  return transaction;
+}
+
+/** One undoable step that gives every answer and analysis the preset's look; a filled look also prints backgrounds. */
+export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: ChalkLeeSolutionPreset) {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const css = chalkLeeDesignWithSolutionPreset(design?.css, preset);
   if (css === (design?.css ?? "")) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
