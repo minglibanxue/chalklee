@@ -116,8 +116,10 @@ describe("external PDF reference conversion", () => {
     expect(page.images.map((image: any) => image.id)).toEqual(["page_1", "pdf_candidate_1_1"]);
     const [candidate] = await service.readSource(sessionId, [{ unitId: "page_1", sourceImageId: "pdf_candidate_1_1_context" }]) as any[];
     expect(candidate.dataUrl).toBe(bitmap.toDataURL());
-    const chosen = JSON.stringify({ markdown: "1. 如图，求角的度数。\n\n[[figure_1]]", figures: [{ id: "figure_1", assetId: "pdf_candidate_1_1", questionNumber: "1", alt: "第1题图" }], uncertainties: [], warnings: [], coordinateFormat: "xyxy" });
+    // A picture the transcript leaves out is not kept, so asking to leave one out is not answered with a refusal.
+    const chosen = JSON.stringify({ markdown: "1. 如图，求角的度数。\n\n[[figure_1]]", figures: [{ id: "figure_1", assetId: "pdf_candidate_1_1", questionNumber: "1", alt: "第1题图" }], uncertainties: [], warnings: [], coordinateFormat: "xyxy", ignoredAssetIds: ["pdf_candidate_1_1_context"] });
     await service.writeFragments(sessionId, { expectedRevision: 0, sourcePages: [{ unitId: "page_1", mode: "transcript", transcript: chosen }] });
+    expect(JSON.stringify(await service.readDraft(sessionId))).not.toContain("已拒绝略去");
     const [fixed] = await service.readSource(sessionId, [{ unitId: "page_1" }]) as any[];
     expect(fixed.images.find((image: any) => image.id !== "page_1")).toMatchObject({ widthPt: 120 });
     expect(fixed.images.map((image: any) => image.id)).not.toContain("pdf_candidate_1_1_context");

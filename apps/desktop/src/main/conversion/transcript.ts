@@ -239,6 +239,9 @@ export function formatTranscript(transcript: ImportTranscript): string {
  */
 const isPlainPage = (text: string) => text.length >= 100 && !/^(?:```|\{|\[\s*[{"])/.test(text) && !/<\/?chalklee-metadata|\[\[figure_/.test(text);
 
+/** Pictures left out of a reading are put back where ChalkLee converts, so a request to leave out more than a margin's is refused. */
+export const IGNORE_REFUSED = "忽略请求包含整页参考图或非页边素材，已拒绝略去这些图像；正文素材仍保留。";
+
 /** `plain`: the reply to a page may be its text alone. */
 export function parseTranscript(text: string, unit: ImportUnit, options: { deferUnresolvedFigures?: boolean; preserveFigurePositions?: boolean; plain?: boolean } = {}): ImportTranscript {
   const cleaned = text.trim();
@@ -263,7 +266,7 @@ export function parseTranscript(text: string, unit: ImportUnit, options: { defer
   // verified margin candidates enter this list. Other assets remain retained.
   const requested = value.ignoredAssetIds ?? [];
   value.ignoredAssetIds = [...new Set(requested.filter(id => isMarginImage(unit, id)))];
-  if (requested.some(id => !isMarginImage(unit, id))) value.warnings.push("忽略请求包含整页参考图或非页边素材，已拒绝略去这些图像；正文素材仍保留。");
+  if (requested.some(id => !isMarginImage(unit, id))) value.warnings.push(IGNORE_REFUSED);
   for (const figure of value.figures) {
     if (!/^figure_\d+$/.test(figure.id) || ids.has(figure.id) || typeof figure.alt !== "string") throw new Error("题图编号无效或重复。");
     ids.add(figure.id);

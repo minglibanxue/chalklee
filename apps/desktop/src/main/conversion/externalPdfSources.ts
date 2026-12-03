@@ -2,7 +2,7 @@ import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import { pdfTranscriptReferences } from "./pdfReferenceSource";
 import { parsePdfNativeCheck } from "./pdfNativeText";
 import { applyPdfTextChecks, pdfTextConflicts } from "./pdfTextFidelity";
-import { lockTranscript, parseTranscript } from "./transcript";
+import { IGNORE_REFUSED, lockTranscript, parseTranscript } from "./transcript";
 import { completePdfFigureStrokes, groupAdjacentPdfFigures, inspectPdfTranscriptFigures } from "./pdfFigureFidelity";
 import { restoreScannedWritingLines } from "./pdfWritingLines";
 import { restorePdfTextUnderlines } from "./pdfTextFormatting";
@@ -48,6 +48,9 @@ export function freezeExternalPdfSource(unit: ImportUnit, source: ExternalPdfSou
   // by assetId instead of estimating its crop. Only the figures used are kept.
   const figureSource = pdfFigureRepairCandidates(unit);
   let transcript = parseTranscript(source.transcript, figureSource, { deferUnresolvedFigures: true, preserveFigurePositions: true });
+  // Here a picture the transcript does not show is left out whatever it asks, so a refused request to leave one out tells
+  // the agent, and the teacher after it, that a picture stayed which did not.
+  transcript.warnings = transcript.warnings.filter(warning => warning !== IGNORE_REFUSED);
   const conflicts = pdfTextConflicts(unit, transcript.markdown);
   if (conflicts.length > 8) throw new Error("本页文字层与视觉识别有多处内容差异，请重新查看原页后转录。");
   if (conflicts.length) {
