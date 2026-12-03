@@ -276,7 +276,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
               triggerIcon={<ChevronDown size={14} />} options={[
                 { value: "ai", label: CONVERSION_METHOD_LABELS.ai, action: true },
                 { value: "external", label: CONVERSION_METHOD_LABELS.external, action: true, disabled: !externalPossible },
-                ...(onConvertByRules ? [{ value: "rules", label: CONVERSION_METHOD_LABELS.rules, action: true, disabled: !rulesPossible }] : [])
+                ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）`, action: true, disabled: !rulesPossible }] : [])
               ]} onChange={value => choose(value as ConversionMethodChoice)} />
           </span> : <>
             {/* An outside app converts an original whole, and can't add to a document begun in parts. */}

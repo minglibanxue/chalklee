@@ -76,8 +76,8 @@ describe("source conversion banner", () => {
     const onConvertByRules = vi.fn();
     const callbacks = { ...handlers(), onConvertByRules } as ReturnType<typeof handlers>;
     render(undefined, callbacks);
-    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用", "按规则转换"]);
-    await chooseMethod("按规则转换");
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用", "按规则转换（不用 AI）"]);
+    await chooseMethod("按规则转换（不用 AI）");
     expect(onConvertByRules).toHaveBeenCalledTimes(1);
     expect(labels()).toEqual(["按规则转换"]);
     await press("按规则转换");
@@ -91,7 +91,7 @@ describe("source conversion banner", () => {
     // Too long for one go: only part by part, by ChalkLee AI.
     render(undefined, callbacks, file, { pageCount: 260 });
     expect(labels()).toEqual(["先转一部分"]);
-    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用（不可用）", "按规则转换（不可用）"]);
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用（不可用）", "按规则转换（不用 AI）（不可用）"]);
   });
 
   describe("a long PDF", () => {
