@@ -30,6 +30,9 @@
 .chalklee-image-drag-ghost img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* While a picture is carried, its controls step aside so every drop place stays visible. */
 .chalklee-image-node.is-drag-source img { opacity: .35; }
+/* The question the picture will land in takes the focus frame for the length of the drag. */
+body.chalklee-image-dragging .chalklee-question-object.is-editing:not(.is-image-drop-target)::before { opacity: 0; }
+body.chalklee-image-dragging .chalklee-question-object.is-image-drop-target::before { opacity: 1; }
 body.chalklee-image-dragging .chalklee-image-tools,
 body.chalklee-image-dragging .chalklee-image-resize-controls { visibility: hidden; }
 .chalklee-image-node img, .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grab; touch-action: none; }

@@ -354,6 +354,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           event.preventDefault(); event.stopPropagation();
           const transaction = chalkLeeNudgeImageTransaction(editor.state, String(node.attrs.id), arrows[event.key as keyof typeof arrows]);
           if (!transaction) return;
+          // Hand focus to the paper before the handle is removed with the moved picture: a removed focused
+          // element lets the browser put a caret beside it, which would replace the picture's selection.
+          editor.view.focus();
           editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr));
           focusMoveHandle(editor, String(node.attrs.id));
         }}><GripVertical size={13} /></button>

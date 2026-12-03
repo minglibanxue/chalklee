@@ -6,6 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, type PointerEvent } from "react";
 import { chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
 import type { ChalkLeeImageResizeHandle } from "./imageResize";
+import { chalkLeeElementScale } from "./viewport";
 
 type ImageGestureClass = "chalklee-image-dragging" | `chalklee-image-resizing-${ChalkLeeImageResizeHandle}`;
 type Box = { left: number; top: number; width: number; height: number };
@@ -30,6 +31,17 @@ function questionOf(doc: PMNode, pos: number) {
   const $pos = doc.resolve(pos);
   for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type.name === "question") return $pos.before(depth);
   return -1;
+}
+
+/** The innermost question, subquestion or group a drop lands in, as shown on the paper. */
+function questionElement(view: EditorView, doc: PMNode, pos: number) {
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    if (!["question", "questionGroup"].includes($pos.node(depth).type.name)) continue;
+    const dom = view.nodeDOM($pos.before(depth)) as HTMLElement | null;
+    return dom?.matches?.(".chalklee-question-object") ? dom : dom?.querySelector?.<HTMLElement>(".chalklee-question-object") ?? null;
+  }
+  return null;
 }
 
 function shownRect(view: EditorView, pos: number) {
@@ -79,7 +91,17 @@ function lineAt(view: EditorView, doc: PMNode, x: number, y: number) {
   return near.sort((a, b) => a.distance - b.distance)[0] ?? null;
 }
 
-/** The line at a block boundary, as wide as the block beside it: halfway into a narrow gap,
+/** Where a paragraph's or picture's own text column runs, inside the number column or indent it leaves:
+ * a line there reads as inside the question, a full-width one as between questions. */
+function textColumn(view: EditorView, line: { pos: number; node: PMNode }, rect: DOMRect) {
+  const dom = view.nodeDOM(line.pos) as HTMLElement | null;
+  if (!dom || !(line.node.isTextblock || line.node.isAtom) || typeof getComputedStyle !== "function") return { left: rect.left, right: rect.right };
+  const style = getComputedStyle(dom), scale = chalkLeeElementScale(dom);
+  const left = rect.left + (parseFloat(style.paddingLeft) || 0) * scale, right = rect.right - (parseFloat(style.paddingRight) || 0) * scale;
+  return right > left ? { left, right } : { left: rect.left, right: rect.right };
+}
+
+/** The line at a block boundary, as wide as the text of the block beside it: halfway into a narrow gap,
  * and close to the block across a wide one such as the end of a page. */
 function boundaryBox(view: EditorView, doc: PMNode, line: { pos: number; node: PMNode }, before: boolean, whole: DOMRect): Box {
   const pieces = fragments(view, line, whole), rect = before ? pieces.first : pieces.last;
@@ -89,7 +111,8 @@ function boundaryBox(view: EditorView, doc: PMNode, line: { pos: number; node: P
   const gap = other ? Math.max(0, before ? rect.top - other.bottom : other.top - rect.bottom) : 0;
   const offset = Math.min(gap / 2, 6);
   const y = before ? rect.top - offset : rect.bottom + offset;
-  return { left: rect.left, top: y - 1, width: rect.width, height: 2 };
+  const column = textColumn(view, line, rect);
+  return { left: column.left, top: y - 1, width: column.right - column.left, height: 2 };
 }
 
 /** Where a picture lands if released at (x, y), with the hint that shows exactly that place.
@@ -151,8 +174,9 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   const automatic = target?.closest<HTMLElement>("[data-automatic-image-row]");
   if (automatic) {
     const r = automatic.getBoundingClientRect(), before = y < r.top + r.height / 2;
+    const inset = (parseFloat(getComputedStyle(automatic).paddingLeft) || 0) * chalkLeeElementScale(automatic);
     const drop = valid({ kind: "line", pos: Number(before ? automatic.dataset.rowFrom : automatic.dataset.rowTo) });
-    return drop ? atLine(drop, { left: r.left, top: (before ? r.top - 4 : r.bottom + 4) - 1, width: r.width, height: 2 }) : null;
+    return drop ? atLine(drop, { left: r.left + inset, top: (before ? r.top - 4 : r.bottom + 4) - 1, width: r.width - inset, height: 2 }) : null;
   }
   const $source = state.doc.resolve(source.pos);
   const own = role === "figure" ? [$source.before(), $source.after()] : role === "block" ? [source.pos, source.pos + source.node.nodeSize] : [];
@@ -164,8 +188,9 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
         const side = x >= rect.left + rect.width * .62 ? "right" : x <= rect.left + rect.width * .38 && source.node.attrs.layout === "wrap-left" ? "left" : null;
         const drop = side && valid({ kind: "wrap", pos: line.pos, side });
         if (drop) {
-          const width = Math.min(size.width, rect.width * .55), height = size.width > 0 ? size.height * width / size.width : size.height;
-          return { drop, hint: { kind: "box", box: { left: side === "right" ? rect.right - width : rect.left, top: rect.top, width, height } } };
+          const column = textColumn(view, line, rect);
+          const width = Math.min(size.width, (column.right - column.left) * .55), height = size.width > 0 ? size.height * width / size.width : size.height;
+          return { drop, hint: { kind: "box", box: { left: side === "right" ? column.right - width : column.left, top: rect.top, width, height } } };
         }
         // Already wrapped beside this text on that side.
         if (side && source.node.attrs.layout === `wrap-${side}` && own[1] === line.pos) return null;
@@ -199,7 +224,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     const ownerDocument = handle.ownerDocument;
     const startX = event.clientX, startY = event.clientY, pointerId = event.pointerId;
     const controller = new AbortController();
-    let started = false, frame = 0;
+    let started = false, scrollFrame = 0;
     let restoreCursor: (() => void) | undefined;
     let last = { x: startX, y: startY };
     const figure = typeof handle.closest === "function" ? handle.closest<HTMLElement>("[data-chalklee-image]") : null;
@@ -230,9 +255,18 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       ghost.style.top = `${last.y + 14}px`;
     };
     const locate = () => editor.isDestroyed ? null : locateChalkLeeImageDrop(editor.view, editor.state, id, last.x, last.y, size);
+    // The question a picture will land in shows its frame, so a line on the border between two questions is never ambiguous.
+    let framed: HTMLElement | null = null;
+    const frame = (preview: ChalkLeeImageDropPreview | null) => {
+      const next = preview && preview.drop.kind !== "pair" ? questionElement(editor.view, editor.state.doc, preview.drop.pos) : null;
+      if (next !== framed) framed?.classList.remove("is-image-drop-target");
+      framed = next;
+      framed?.classList.add("is-image-drop-target");
+    };
     const update = () => {
       moveGhost();
       const preview = locate();
+      frame(preview);
       if (!preview) { hint.style.display = "none"; return; }
       const { kind, box, label } = preview.hint;
       hint.dataset.kind = kind;
@@ -245,12 +279,12 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
         const dy = last.y < r.top + 45 ? -10 : last.y > r.bottom - 45 ? 10 : 0;
         if (dy) { scroller.scrollTop += dy; update(); }
       }
-      frame = requestAnimationFrame(scroll);
+      scrollFrame = requestAnimationFrame(scroll);
     };
     const finish = (save: boolean) => {
       // Decide before the toolbar comes back under the pointer.
       const preview = save && started ? locate() : null;
-      controller.abort(); cancelAnimationFrame(frame); hint.remove(); ghost.remove();
+      controller.abort(); cancelAnimationFrame(scrollFrame); hint.remove(); ghost.remove(); frame(null);
       figure?.classList.remove("is-drag-source");
       cleanupRef.current = null;
       restoreCursor?.();
@@ -275,7 +309,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
         ownerDocument.body.append(hint, ghost);
         figure?.classList.add("is-drag-source");
         restoreCursor = showChalkLeeImageGestureCursor(ownerDocument, "chalklee-image-dragging", "grabbing");
-        frame = requestAnimationFrame(scroll);
+        scrollFrame = requestAnimationFrame(scroll);
       }
       next.preventDefault(); last = { x: next.clientX, y: next.clientY }; update();
     }, { signal: controller.signal, passive: false, capture: true });
