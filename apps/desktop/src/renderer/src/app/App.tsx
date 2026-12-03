@@ -63,7 +63,9 @@ import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
-import { applyChalkLeeLayout } from "../../../shared/document/layouts";
+import { applyChalkLeeLayout, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeLayoutSampleDocument } from "../../../shared/document/layoutSample";
+import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
@@ -668,7 +670,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (documentOnly || !initializedRef.current) return;
     const activePath = tabs.find((tab) => tab.file.fileId === activeTabId)?.file.path ?? null;
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ paths: tabs.map((tab) => tab.file.path), activePath }));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ paths: tabs.filter(tab => !tab.layoutSample).map((tab) => tab.file.path), activePath }));
   }, [documentOnly, activeTabId, tabs]);
 
   useEffect(() => {
@@ -834,6 +836,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           setRecentDocuments(current => current.map(item => moved.has(item.path) ? { ...item, path: moved.get(item.path)!.path } : item));
         }
         setTabs((current) => current.map((tab) => {
+          // A layout's sample paper is no workspace file.
+          if (tab.layoutSample) return tab;
           const match = listedWorkspaceFile(entries, tab.file) ?? moved.get(tab.file.path);
           // Retained originals live outside the visible workspace tree.
           if (!match && tab.file.path.replaceAll("\\", "/").startsWith(`${snapshot.root.path.replaceAll("\\", "/")}/.chalklee/sources/`)) return tab;
@@ -1577,6 +1581,33 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void readTab(file);
   }
 
+  /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout. */
+  async function openLayoutSampleNow(layout: ChalkLeeLayout, builtIn: boolean) {
+    const open = tabsRef.current.find(tab => tab.layoutSample?.name === layout.name && tab.layoutSample.builtIn === builtIn);
+    if (open) { setActiveTabId(open.file.fileId); showPlace("documents"); return; }
+    try {
+      const [bytes] = await Promise.all([createChalkLeeArchive(chalkLeeLayoutSampleDocument(layout)), prepareDocumentViewer("chalklee")]);
+      const archive = await openChalkLeeArchiveForEditing(bytes);
+      const fileId = `${LAYOUT_SAMPLE_PREFIX}${crypto.randomUUID()}`;
+      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: `版式样张：${layout.name}.chalklee`, extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
+      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: { name: layout.name, builtIn } };
+      setTabs(current => [...current, tab]);
+      setActiveTabId(fileId);
+      showPlaceRef.current("documents");
+    } catch (error) {
+      notify(`无法打开版式样张：${errorMessage(error)}`, true);
+    }
+  }
+  // Stable, so the editors that offer it are not told of a new one on every render.
+  const openLayoutSampleRef = useRef(openLayoutSampleNow);
+  openLayoutSampleRef.current = openLayoutSampleNow;
+  const layoutSamples = useMemo(() => ({
+    open: (layout: ChalkLeeLayout, builtIn: boolean) => { void openLayoutSampleRef.current(layout, builtIn); },
+    // A built-in layout's sample, once saved, is the sample of the teacher's copy.
+    saved: (path: string, sample: { name: string; builtIn: boolean }) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
+      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: `版式样张：${sample.name}.chalklee` } } : tab))
+  }), []);
+
   /** Directory clicks show the file in the current tab; only "+" or ⌘-click adds a tab. */
   async function openFileInCurrentTab(file: WorkspaceFileNode, newTab = false) {
     const current = tabsRef.current.find(tab => tab.file.fileId === activeTabIdRef.current);
@@ -1656,7 +1687,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void readTab(tab.file);
   }
 
-  function rememberRecentFiles(files: WorkspaceFileNode[]) {
+  function rememberRecentFiles(all: WorkspaceFileNode[]) {
+    const files = all.filter(file => !file.path.startsWith(LAYOUT_SAMPLE_PREFIX));
     if (!files.length) return;
     const now = Date.now();
     setRecentDocuments((current) => {
@@ -2256,7 +2288,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     return ids;
   }, [questionBasket, activeTab?.file.path, basketWorkspaceRoot]);
-  const questionInsertTarget: QuestionBasketInsertTarget = !activeTab || activeTab.file.extension !== "chalklee"
+  const questionInsertTarget: QuestionBasketInsertTarget = !activeTab || activeTab.file.extension !== "chalklee" || activeTab.layoutSample
     ? { title: null, reason: "先在中间打开要插入题目的 ChalkLee 文档" }
     : activeTab.loading || !activeTab.content || viewerOwnerId !== activeTab.file.fileId || !viewerController?.insertQuestions
       ? { title: null, reason: "文档正在打开，请稍候" }
@@ -2273,11 +2305,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const paperInView = !libraryConditions && !pluginsPlace;
   const assistantContext = useMemo<AssistantUiContext>(() => ({
     workspaceRoot: workspace?.root.path ?? null,
-    activeDocument: paperInView && activeTab ? { path: activeTab.file.path, name: activeTab.file.name, kind: activeTab.file.extension, dirty: activeTab.dirty } : null,
+    activeDocument: paperInView && activeTab && !activeTab.layoutSample ? { path: activeTab.file.path, name: activeTab.file.name, kind: activeTab.file.extension, dirty: activeTab.dirty } : null,
     selectedQuestion: paperInView && inspectorTarget?.questionId ? { id: inspectorTarget.questionId, label: inspectorTarget.questionLabel } : null,
     pointedAt: paperInView ? inspectorTarget?.pointedAt ?? null : null,
     pageCount: previewState.pageCount,
-    openDocuments: tabs.map(tab => ({ path: tab.file.path, name: tab.file.name, kind: tab.file.extension })),
+    openDocuments: tabs.filter(tab => !tab.layoutSample).map(tab => ({ path: tab.file.path, name: tab.file.name, kind: tab.file.extension })),
     basketCount: questionBasket.length,
     place: libraryConditions ? "library" : "documents",
     questionLibrary: libraryConditions ? {
@@ -2479,6 +2511,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <QuestionBasketContext.Provider value={questionBasketControls}>
     <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
+    <LayoutSampleContext.Provider value={documentOnly ? null : layoutSamples}>
     <ChalkLeeInspectorContext.Provider value={questionInspector}>
     <ChalkLeePropertiesToggleContext.Provider value={propertiesToggle}>
     <main
@@ -3101,6 +3134,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </main>
     </ChalkLeePropertiesToggleContext.Provider>
     </ChalkLeeInspectorContext.Provider>
+    </LayoutSampleContext.Provider>
     </QuestionAssistantContext.Provider>
     </QuestionWhiteboardContext.Provider>
     </QuestionBasketContext.Provider>

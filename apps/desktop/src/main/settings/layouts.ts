@@ -62,7 +62,10 @@ export class LayoutLibrary {
     if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name)) throw new Error(`“${name}”是内置版式的名称，请换一个名字。`);
     const entry = { ...structuredClone(layout), name };
     if (!isLayout(entry)) throw new Error("这份文档的版式无法保存，请检查样式后重试。");
-    const items = (await this.saved()).filter(item => item.name !== name);
+    const items = await this.saved();
+    // A layout saved again, as from its sample paper, keeps its place among the teacher's.
+    const index = items.findIndex(item => item.name === name);
+    if (index >= 0) return this.write(items.map((item, at) => at === index ? entry : item));
     if (items.length >= MAX_SAVED_LAYOUTS) throw new Error(`最多保存 ${MAX_SAVED_LAYOUTS} 个版式，请先删除不再使用的。`);
     return this.write([...items, entry]);
   }

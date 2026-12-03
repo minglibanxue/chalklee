@@ -1,5 +1,5 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { Ellipsis, FilePlus2, PencilLine, Plus, Trash2 } from "lucide-react";
+import { Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
@@ -20,6 +20,8 @@ export interface ChalkLeeDocumentLooks {
   apply(layout: ChalkLeeLayout): void;
   notice(text: string): void;
   askAssistant?(text: string): void;
+  /** Opens a layout's sample paper, with every kind of content in it, to restyle and save back. */
+  editSample?(layout: ChalkLeeLayout, builtIn: boolean): void;
 }
 
 const NAME_LIMIT = 40;
@@ -159,7 +161,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           onMouseEnter={() => hover.enter(layout)} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(layout)} onBlur={hover.leave}
           onClick={() => { hover.cancel(); looks.apply(layout); }}
-          onContextMenu={library || own ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
+          onContextMenu={library || own || looks.editSample ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
           <ChalkLeeLookSheet layout={layout} body={looks.body} />
           {renaming === layout.name ? null : <small>{layout.name}{defaultName === layout.name
             ? <span className="chalklee-layout-default-badge" title="新建的文档默认用这套版式">默认</span> : null}</small>}
@@ -171,7 +173,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
             if (event.key === "Enter") { event.preventDefault(); rename(layout, event.currentTarget.value); }
             else if (event.key === "Escape") { event.preventDefault(); rename(layout, null); }
           }} /> : null}
-        {own || library ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
+        {own || library || looks.editSample ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
           onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openMenu(layout, own, rect.left, rect.bottom + 2); }}>
           <Ellipsis size={12} />
         </button> : null}
@@ -203,6 +205,8 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
         </div>
       </div>
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.layout.name}的操作`} onClose={() => setMenu(null)} items={[
+        ...(looks.editSample ? [{ value: "sample", label: menu.own ? "在样张中修改" : "以它为起点新建版式", icon: <PencilRuler size={14} />,
+          onSelect: () => looks.editSample?.(menu.layout, !menu.own) }] : []),
         ...(library ? [defaultName === menu.layout.name
           ? { value: "undefault", label: "取消新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(null) }
           : { value: "default", label: "设为新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(menu.layout) }] : []),

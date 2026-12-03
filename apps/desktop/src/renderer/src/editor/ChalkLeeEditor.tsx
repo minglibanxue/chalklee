@@ -39,7 +39,8 @@ import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFont
 import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext } from "./editorContext";
-import { useChalkLeeInspector } from "./inspectorContext";
+import { ChalkLeeInspectorContext, useChalkLeeInspector } from "./inspectorContext";
+import { LayoutSampleBanner, LayoutSampleContext, saveChalkLeeLayoutSample, type ChalkLeeLayoutSample } from "./layoutSampleTab";
 import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
 import { presentChalkLeePaper } from "./presentation";
@@ -121,6 +122,8 @@ interface ChalkLeeEditorProps {
   initialDormantView?: DormantPaperView;
   agentConnection?: PaperAgentConnection;
   banner?: ReactNode;
+  /** A layout's sample paper: saving puts its look back into the layout, and nothing is written to a file. */
+  layoutSample?: ChalkLeeLayoutSample;
   sourceCompare?: { shown: boolean; onToggle(): void };
   onController(controller: PreviewController | null): void;
   onState(state: Partial<PreviewState>): void;
@@ -173,6 +176,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   initialDormantView,
   agentConnection,
   banner,
+  layoutSample,
   sourceCompare,
   onController,
   onState,
@@ -184,6 +188,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const { archive } = editableArchive;
   const archiveRef = useRef(archive);
   const inspector = useChalkLeeInspector();
+  // A sample paper is not a file: ChalkLee AI, the basket and the whiteboard, which work on files, stay away from it.
+  const sampleInspector = useMemo(() => layoutSample ? { ...inspector, askAssistant: undefined } : inspector, [inspector, layoutSample]);
+  const [sampleTarget, setSampleTarget] = useState<ChalkLeeLayoutSample | null>(layoutSample ?? null);
+  const sampleTargetRef = useRef(sampleTarget);
+  const layoutSamples = useContext(LayoutSampleContext);
+  const openLayoutSample = layoutSamples?.open;
   const inspectorHostRef = useRef(inspector.host);
   inspectorHostRef.current = inspector.host;
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
@@ -266,10 +276,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [editorNotice, setEditorNotice] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
-  const [autoSaveEnabled, setAutoSaveEnabled] = useState(readChalkLeeAutoSavePreference);
+  // A sample paper is saved back into its layout only when the teacher says so.
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState(() => !layoutSample && readChalkLeeAutoSavePreference());
   const autoSaveEnabledRef = useRef(autoSaveEnabled);
   useEffect(() => {
-    const refresh = () => setAutoSaveEnabled(readChalkLeeAutoSavePreference());
+    const refresh = () => setAutoSaveEnabled(!layoutSample && readChalkLeeAutoSavePreference());
     window.addEventListener(CHALKLEE_AUTO_SAVE_EVENT, refresh);
     return () => window.removeEventListener(CHALKLEE_AUTO_SAVE_EVENT, refresh);
   }, []);
@@ -778,9 +789,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     own: chalkLeeLayoutFromDocument(archiveRef.current.document, chalkLeeCurrentLayoutName(archiveRef.current.document) ?? ""),
     body: layoutDocument.appearance.body,
     preview: previewLayout, apply: applyLayout, notice: setEditorNotice,
-    ...(inspector.askAssistant ? { askAssistant: inspector.askAssistant } : {})
+    ...(sampleInspector.askAssistant ? { askAssistant: sampleInspector.askAssistant } : {}),
+    ...(openLayoutSample ? { editSample: openLayoutSample } : {})
   // archiveRef follows design, layout and page, which are listed so the looks follow them.
-  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, inspector.askAssistant]);
+  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, sampleInspector.askAssistant, openLayoutSample]);
   // What was clicked last decides the properties: a cover, contents, header or footer over the caret's question or box.
   const inspectedQuestionId = selectedPaperElement ? null : questionId;
   const boxId = questionId || selectedPaperElement ? null : selectedBoxId;
@@ -931,6 +943,23 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       });
       const issues = validateChalkLeeSemantics(normalizeChalkLeeDocument(nextDocument), savingArchive.manifest);
       if (issues.length) throw new Error(`文档结构校验失败：${issues[0].message}`);
+      const sample = sampleTargetRef.current;
+      if (sample) {
+        const target = await saveChalkLeeLayoutSample(nextDocument, sample);
+        sampleTargetRef.current = target;
+        setSampleTarget(target);
+        if (target.name !== sample.name) layoutSamples?.saved(filePath, target);
+        const hasNewerChanges = revisionRef.current !== savingRevision || pendingEditorDraftsRef.current.size > 0;
+        savedRevisionRef.current = savingRevision;
+        dirtyRef.current = hasNewerChanges;
+        setDirty(hasNewerChanges);
+        setSaveMessage(hasNewerChanges ? "有未存回的更改" : `已存回“${target.name}”`);
+        setEditorNotice(sample.builtIn
+          ? `已存成我的版式“${target.name}”，可以在任何文档的版式里选用`
+          : `已存回“${target.name}”，用过它的文档在版式里再点一下就换上新样子`);
+        onDirtyChange(hasNewerChanges);
+        return;
+      }
       const referencedAssets = referencedAssetIds(nextDocument);
       const { data, canonical } = await editableArchive.prepareSave(nextDocument, savingArchive.manifest.assets.filter((asset) => referencedAssets.has(asset.id)).map((asset) => ({
         id: asset.id,
@@ -970,9 +999,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       saveCompletionRef.current?.resolve();
       saveCompletionRef.current = null;
     }
-  }, [editor, editableArchive, filePath, onDirtyChange, onSaved]);
+  }, [editor, editableArchive, filePath, onDirtyChange, onSaved, layoutSamples]);
 
-  const basketControls = useContext(QuestionBasketContext);
+  const basketContext = useContext(QuestionBasketContext);
+  const basketControls = layoutSample ? null : basketContext;
   const basketBinding = useMemo<ChalkLeeQuestionBasketBinding | null>(() => basketControls ? {
     has: questionId => basketControls.contains(filePath, questionId),
     toggle: async questionId => {
@@ -986,8 +1016,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   } : null, [basketControls, filePath, save]);
   const basketDropLine = useChalkLeeBasketDrop(editor, scrollerRef, basketControls, filePath);
 
-  const askAssistant = useContext(QuestionAssistantContext);
-  const openWhiteboard = useContext(QuestionWhiteboardContext);
+  const assistantContext = useContext(QuestionAssistantContext);
+  const askAssistant = layoutSample ? null : assistantContext;
+  const whiteboardContext = useContext(QuestionWhiteboardContext);
+  const openWhiteboard = layoutSample ? null : whiteboardContext;
+  // The properties shown for a sample paper offer no ChalkLee AI either.
+  const inspectorPortal = (node: ReactNode) => createPortal(layoutSample
+    ? <ChalkLeeInspectorContext.Provider value={sampleInspector}>{node}</ChalkLeeInspectorContext.Provider> : node, inspector.host!);
   const openDocumentQuestionInWhiteboard = useCallback((questionId: string | null, source: "document" | "presentation", onAfterClose?: () => void) => {
     if (!openWhiteboard || !editor) return;
     const content = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
@@ -2643,7 +2678,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           else if (outputAction === "docx") void exportDocx(options);
           else void exportPdf(options);
         }} /> : null}
-      {active && editor && questionContext && !selectedPaperElement && inspector.host && inspector.propertiesVisible ? createPortal(
+      {active && editor && questionContext && !selectedPaperElement && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeQuestionProperties
           key={questionContext.id}
           editor={editor}
@@ -2653,22 +2688,18 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           frames={editor.isEditable ? <ChalkLeeQuestionFrames gallery={chalkLeeQuestionFrameGallery(archiveRef.current.document, questionContext.node, editor.state.doc)}
             onPick={choice => applyFrameStyleChange(chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, questionContext.id, choice))}
             numbering={questionFrameNumbering(questionContext)} /> : null}
-        />,
-        inspector.host
+        />
       ) : null}
-      {active && editor && selectedPaperElement && inspector.host && inspector.propertiesVisible ? createPortal(
-        <ChalkLeePaperElementProperties key={selectedPaperElement} editor={editor} layout={layout} element={selectedPaperElement} onPreview={setPaperStylePreview} />,
-        inspector.host
+      {active && editor && selectedPaperElement && inspector.host && inspector.propertiesVisible ? inspectorPortal(
+        <ChalkLeePaperElementProperties key={selectedPaperElement} editor={editor} layout={layout} element={selectedPaperElement} onPreview={setPaperStylePreview} />
       ) : null}
-      {active && editor && headingSelected && inspector.host && inspector.propertiesVisible ? createPortal(
+      {active && editor && headingSelected && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeHeadingProperties editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body}
-          onPreview={css => setLookPreview(css === null ? null : { css })} onNotice={setEditorNotice} />,
-        inspector.host
+          onPreview={css => setLookPreview(css === null ? null : { css })} onNotice={setEditorNotice} />
       ) : null}
-      {active && editor && boxId && inspector.host && inspector.propertiesVisible ? createPortal(
+      {active && editor && boxId && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeBoxProperties key={boxId} editor={editor} boxId={boxId}
-          onPreview={style => setBoxStylePreview(style ? { boxId, style } : null)} onNotice={setEditorNotice} />,
-        inspector.host
+          onPreview={style => setBoxStylePreview(style ? { boxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
       {showToolbar ? <div
         ref={toolbarRef}
@@ -3149,6 +3180,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           <div ref={setOverflowHost} className="chalklee-toolbar-overflow-items" />
         </div>
       </div> : null}
+      {sampleTarget ? <LayoutSampleBanner sample={sampleTarget} saving={saving} dirty={dirty} onSave={() => void save("manual")} /> : null}
       {banner ?? null}
       {saveFailed || editorNotice ? <div className="chalklee-editor-status" data-state={saveFailed || noticeHasError ? "error" : "notice"} role="status" aria-live={saveFailed || noticeHasError ? "assertive" : "polite"} aria-atomic="true">
         <span className="chalklee-editor-status-dot" aria-hidden="true" />

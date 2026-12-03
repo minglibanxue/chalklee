@@ -1,6 +1,7 @@
 import type { EditableChalkLeeArchive } from "@chalklee/format";
 import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WriteDocumentResult } from "../../../shared/contracts";
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
+import type { ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 
 /** What fills the middle and right panes. */
 export type WorkspacePlace = "documents" | "library" | "plugins";
@@ -21,6 +22,8 @@ export interface OpenTab {
   missing: boolean;
   dirty: boolean;
   loadRevision: number;
+  /** A layout's sample paper: in memory only, saved back into the layout. */
+  layoutSample?: ChalkLeeLayoutSample;
 }
 
 export interface RecentDocument {

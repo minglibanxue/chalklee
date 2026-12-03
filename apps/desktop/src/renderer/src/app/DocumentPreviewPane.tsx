@@ -121,7 +121,8 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   // A live registration must remain even when no editor view is mounted. Agent
   // edits wake the tab and use the same editor transaction/undo path as before.
   useEffect(() => {
-    if (!paper || !window.chalkLee?.registerAgentEditor || !window.chalkLee.onAgentEditorRequest) return;
+    // A layout's sample paper is no file: agents cannot be offered it.
+    if (!paper || tab.layoutSample || !window.chalkLee?.registerAgentEditor || !window.chalkLee.onAgentEditorRequest) return;
     let disposed = false;
     const register = () => { if (!disposed) void window.chalkLee.registerAgentEditor(connection.id, tab.file.path).catch(() => undefined); };
     const off = window.chalkLee.onAgentEditorRequest(request => {
@@ -138,7 +139,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     };
     window.addEventListener("pagehide", stop);
     return () => { window.removeEventListener("pagehide", stop); stop(); };
-  }, [Boolean(paper), connection, tab.file.path]);
+  }, [Boolean(paper), Boolean(tab.layoutSample), connection, tab.file.path]);
 
   useEffect(() => {
     if (active) { setSleeping(false); return; }
@@ -178,6 +179,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             active={active}
             showToolbar={showToolbar}
             banner={banner}
+            layoutSample={tab.layoutSample}
             sourceCompare={sourceCompare}
             onController={handleController}
             onState={handlePreviewState}

@@ -8,6 +8,7 @@ import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { activeChalkLeeInspectorTarget, useChalkLeeInspector, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties";
+import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
 const PAPER_ELEMENT_TITLES = { cover: "封面样式", toc: "目录样式", header: "页眉样式", footer: "页脚样式" } as const;
@@ -65,7 +66,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, relativePath, 
           <SidebarOverlayScrollArea className="inspector-tab-content document-properties-tab">
             {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} page={target.page} onPageChange={target.changePage}
               elements={target.paperElements} onElementsChange={target.changePaperElements} looks={target.looks}
-              paper={target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
+              paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
               : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
               : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
             {file ? <div ref={onImportControlsHostChange} className="inspector-import-host" /> : null}
