@@ -633,6 +633,12 @@ export type ChalkLeeQuestionFrame = {
   labelPosition?: "top-left" | "top-center" | "left";
   labelStyle?: "plain" | "filled";
   accentColor?: string;
+  /**
+   * Questions with this frame are numbered by it: the title shows each one's count among questions with the same
+   * title (例1, 例2), and they take no place among the paper's numbers. `false` says the teacher turned that off, so
+   * titles written with their number (例1, 例2) stay as written.
+   */
+  numbered?: boolean;
 };
 
 export type ChalkLeeOptionStyle = {

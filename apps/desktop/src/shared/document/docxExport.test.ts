@@ -71,6 +71,17 @@ describe("editable Word export", () => {
     expect(result).toContain(String.raw`\end{matrix}\right.`);
   });
 
+  it("writes frame titles as on the paper: 例1 before the stem, other titles above the question", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.questionStyles["numbered"] = { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "例", accentColor: "#1d4e89", numbered: true } };
+    document.appearance.questionStyles["titled"] = { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "典例精讲" } };
+    const framed = (id: string, styleRef: string) => ({ ...question(id), attrs: { ...question(id).attrs, styleRef } });
+    document.content.content.push(framed("a", "numbered"), question("b"), framed("c", "numbered"), framed("d", "titled"));
+    const model = await parseDocx(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
+    const lines = text(model).split("\n").filter(line => line.includes("选择正确的结果") || line.includes("典例精讲"));
+    expect(lines).toEqual(["例1 选择正确的结果", "1. 选择正确的结果", "例2 选择正确的结果", "典例精讲", "2. 选择正确的结果"]);
+  });
+
   it("keeps a heading made normal not bold in Word", async () => {
     const document = createEmptyChalkLeeDocument("标题");
     document.content.content = [{ type: "heading", attrs: { id: "title", level: 1 }, content: [

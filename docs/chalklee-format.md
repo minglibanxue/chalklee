@@ -225,6 +225,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 | `[data-chalklee-options]`、`[data-chalklee-option]`、`[data-chalklee-option-label]` | 选项组、单个选项、选项标号 |
 | `[data-chalklee-box]`、`[data-box-style="…"]` | 盒子，以及按样式名选择盒子 |
 | `[data-chalklee-frame-label]` | 盒子或题框的标题 |
+| `[data-chalklee-frame-number]` | 题框单独编号时标题后的序号，如“例1”的“1” |
 | `[data-chalklee-frame-decoration]` | 盒子的装饰层，覆盖整个盒子 |
 | `[data-chalklee-table]`、`[data-chalklee-image]`、`[data-chalklee-image-caption]` | 表格、图片和图注 |
 | `[data-chalklee-inline-math]`、`[data-chalklee-block-math]` | 行内公式和独立公式 |
@@ -260,6 +261,8 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 `frame` 可选。`labelPosition` 默认为 `top-left`，也支持 `top-center` 和 `left`；`labelStyle` 默认为 `plain`，也可以用 `filled`。`accentColor` 缺省时取边框颜色。标题为空时隐藏标题但不去掉边框，标题最多 120 个字符。`spaceBeforePt` 和 `spaceAfterPt` 是题目外的间距，`gapPt` 是题目内部各区域之间的间距，单位都是磅。
 
 可选的 `frame.design` 选择 `line`、`ribbon`、`fold`、`dashed`、`rail`、`double` 或 `band` 装饰，省略时保持原来的题框样子。装饰与颜色、边框样式和宽度、圆角及标题位置相互独立，由样式数据生成，不添加到可编辑内容中。
+
+`frame.numbered` 为 `true` 时，用这个题框的题由题框单独编号：标题后接这道题在同一标题的题中的序号，如“例1”“例2”“变式1”，标题以拉丁字母结尾时中间加一个空格（“Example 1”）。同一标题按这道题自己的 `frameLabel` 计数，没有时按样式的标题；这道题自己的标题已以数字结尾时照原样显示，仍占一个序号；空标题隐藏标题，也占一个序号。这些题不占正文的题号，题干前不显示题号，正文和盒子中的其他题照常编号。只对正文和盒子中的题生效，题组的小题仍按题组编号。`false` 表示老师关掉了单独编号，与省略时显示相同，但应用打开文档时不再把“例1”“例2”这样的标题改成题框编号。
 
 `runtimeFrame`、`runtimeStyle` 等运行时的显示属性不保存在文档中。一个样式被多个节点共用时，若只想改其中一个，应另建一个样式定义，并更新该节点的 `styleRef`。
 

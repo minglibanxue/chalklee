@@ -1,5 +1,5 @@
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
-import { chalkLeeQuestionPlaces } from "../document/numbering";
+import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
@@ -48,7 +48,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   const blocks: Array<Record<string, unknown>> = [];
   // Numbers as the paper prints them: a box's questions continue the document's, a group's subquestions count from 1
   // unless the group continues the paper's numbers.
-  const places = chalkLeeQuestionPlaces(document.content.content);
+  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const visit = (nodes: any[], depth: number) => {
     for (const node of nodes) {
       const isQuestion = node.type === "question" || node.type === "questionGroup";
@@ -62,7 +62,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
         if (node.attrs.styleRef) entry.style = node.attrs.styleRef;
       }
       if (isQuestion) {
-        entry.number = node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "");
+        entry.number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
         if (chalkLeeGroupContinuesNumbers(node)) entry.subquestionsContinueNumbers = true;
         entry.kind = node.attrs.kind;
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
@@ -96,7 +96,7 @@ const DOCUMENT_TEXT_LIMIT = 30_000;
  * with the numbers the paper shows, then their options, answers and analyses; formulas as $LaTeX$.
  */
 export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_TEXT_LIMIT): { text: string; truncated?: true } {
-  const places = chalkLeeQuestionPlaces(document.content.content);
+  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const inline = (nodes: any[] = []): string => nodes.map(node => node.type === "text" ? node.text ?? ""
     : node.type === "mathInline" ? `$${node.attrs?.latex ?? ""}$`
     : node.type === "blank" ? blankText(node)
@@ -105,7 +105,7 @@ export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_T
   const flat = (nodes: any[] = []) => lines(nodes).join(" ");
   const picture = (kind: string, attrs: any) => `[${kind}${attrs?.caption || attrs?.alt ? `：${attrs.caption || attrs.alt}` : ""}]`;
   const question = (node: any): string[] => {
-    const number = node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "");
+    const number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
     return node.content.flatMap((region: any): string[] => {
       if (region.type === "questionStem" || region.type === "questionMaterial") {
         const [first = "", ...rest] = lines(region.content);

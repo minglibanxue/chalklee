@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
-import type { ChalkLeeDocument, ChalkLeeQuestionStyle } from "@chalklee/format";
+import { chalkLeeFrameTitleHasNumber, chalkLeeQuestionCounter, type ChalkLeeDocument, type ChalkLeeQuestionStyle } from "@chalklee/format";
+import { chalkLeeQuestionStyleCopy } from "../../../shared/document/numbering";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeQuestionAppearance, resolveChalkLeeQuestionFrame } from "./questionAppearance";
 import { chalkLeeFrameColors, chalkLeeFrameTint, customizeChalkLeeFrameStyle, recolorChalkLeeFrame, type ChalkLeeFramePatch } from "./frameCustomization";
@@ -242,4 +243,102 @@ function changeQuestionStyle(state: EditorState, document: ChalkLeeDocument, que
       }
     }
   };
+}
+
+/** The paper's questions and groups with their positions, those in boxes included: the ones a frame can number. */
+function paperQuestions(doc: ProseMirrorNode) {
+  const questions: Array<{ node: ProseMirrorNode; position: number }> = [];
+  const isQuestion = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
+  doc.forEach((node, position) => {
+    if (isQuestion(node)) questions.push({ node, position });
+    else if (node.type.name === "box") node.forEach((child, offset) => { if (isQuestion(child)) questions.push({ node: child, position: position + 1 + offset }); });
+  });
+  return questions;
+}
+
+const NUMBERED_TITLE = /^(.*?\D)\s*\d{1,3}$/;
+
+/**
+ * “单独编号” for a question's frame: every question with the same frame is numbered by it from 1 (例1, 例2) and takes
+ * no place among the paper's numbers, or no longer is. Titles written with their number (例1, 例2) become the frame's
+ * title 例; turned off, each question keeps the title it showed, so nothing printed changes but the order no longer
+ * renumbers it. Copy-on-write like the other frame changes, in one undoable step.
+ */
+export function chalkLeeQuestionFrameNumberingChange(state: EditorState, document: ChalkLeeDocument, questionId: string, numbered: boolean) {
+  const context = findChalkLeeQuestionContext(state.doc, questionId);
+  if (!context) return null;
+  const { questionStyles: styles, defaults } = document.appearance;
+  const ref = String(context.node.attrs.styleRef ?? defaults.questionStyleRef);
+  const style = styles[ref];
+  if (!style?.frame || Boolean(style.frame.numbered) === numbered) return null;
+  const members = paperQuestions(state.doc).filter(({ node }) => String(node.attrs.styleRef ?? defaults.questionStyleRef) === ref);
+  if (!members.some(({ node }) => node.attrs.id === questionId)) return null;
+  const own = (node: ProseMirrorNode) => typeof node.attrs.frameLabel === "string" ? node.attrs.frameLabel.trim() : null;
+  let label = style.frame.label.trim();
+  const titles = new Map<ProseMirrorNode, string | null>();
+  if (numbered) {
+    // Titles that carry their number give the frame its title when it has none of its own words.
+    const prefixes = members.map(({ node }) => NUMBERED_TITLE.exec(own(node) ?? "")?.[1].trim()).filter((prefix): prefix is string => Boolean(prefix));
+    if ((!label || chalkLeeFrameTitleHasNumber(label)) && prefixes.length) label = prefixes.sort((a, b) => prefixes.filter(p => p === b).length - prefixes.filter(p => p === a).length)[0];
+    for (const { node } of members) {
+      const title = own(node);
+      const prefix = NUMBERED_TITLE.exec(title ?? "")?.[1].trim();
+      if (title !== null && (title === label || prefix === label)) titles.set(node, null);
+    }
+  } else {
+    const counter = chalkLeeQuestionCounter();
+    for (const { node } of paperQuestions(state.doc)) {
+      const shown = counter.frame({ type: node.type.name, attrs: node.attrs });
+      if (shown?.title && members.some(member => member.node === node)) titles.set(node, shown.title);
+    }
+  }
+  // Off is kept as `false`, so the titles it leaves (例1, 例2) are not taken for numbering again when the document opens.
+  const frame = { ...style.frame, label, numbered };
+  const next: ChalkLeeQuestionStyle = { ...style, frame };
+  const copy = chalkLeeQuestionStyleCopy(styles, ref.replace(/\.(un)?numbered(\.\d+)?$/, ""), next, numbered ? "numbered" : "unnumbered");
+  const appearance = chalkLeeQuestionAppearance(next);
+  const transaction = state.tr;
+  // Turned off, the questions take places among the paper's numbers again: automatic numbers they would move keep
+  // the number they print, as a run the paper renumbers from then on.
+  if (!numbered) for (const { node, position, label: fixed } of shiftedNumbers(state.doc, new Set(members.map(member => member.node)))) {
+    transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "fixed", label: fixed } });
+  }
+  for (const { node, position } of members) {
+    const title = titles.has(node) ? titles.get(node) : node.attrs.frameLabel;
+    transaction.setNodeMarkup(position, undefined, { ...node.attrs, styleRef: copy.ref, frameLabel: title ?? null, ...appearance });
+  }
+  return {
+    transaction,
+    document: { ...document, appearance: { ...document.appearance, questionStyles: { ...styles, [copy.ref]: structuredClone(next) } } }
+  };
+}
+
+/**
+ * Automatic numbers of the paper (questions in boxes and subquestions of a group that continues the paper's numbers
+ * included) that would change once `freed` no longer take their numbers from their frame.
+ */
+function shiftedNumbers(doc: ProseMirrorNode, freed: ReadonlySet<ProseMirrorNode>) {
+  const before = chalkLeeQuestionCounter(), after = chalkLeeQuestionCounter();
+  const counted = (node: ProseMirrorNode, free = false) => ({ type: node.type.name, attrs: free ? { ...node.attrs, runtimeFrame: null } : node.attrs });
+  const shifted: Array<{ node: ProseMirrorNode; position: number; label: string }> = [];
+  const take = (node: ProseMirrorNode, position: number, was: number | null, will: number | null) => {
+    if (was !== null && will !== null && was !== will && (node.attrs.number?.mode ?? "auto") === "auto") shifted.push({ node, position, label: String(was) });
+  };
+  const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((node, offset) => {
+    const position = start + offset;
+    if (node.type.name === "box") return visit(node, position + 1);
+    if (node.type.name !== "question" && node.type.name !== "questionGroup") return;
+    take(node, position, before.next(counted(node)), after.next(counted(node, freed.has(node))));
+    if (node.type.name !== "questionGroup") return;
+    const was = before.group(counted(node)), will = after.group(counted(node));
+    node.forEach((part, partOffset) => {
+      if (part.type.name === "subQuestionList") part.forEach((child, childOffset) => {
+        const at = position + 1 + partOffset + 1 + childOffset;
+        const [a, b] = [was(), will()];
+        if (node.attrs.number?.mode === "continue") take(child, at, a, b);
+      });
+    });
+  });
+  visit(doc, 0);
+  return shifted;
 }

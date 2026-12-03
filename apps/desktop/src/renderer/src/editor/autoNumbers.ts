@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
 
@@ -16,11 +16,14 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
   const decorations: Decoration[] = [];
   const counter = chalkLeeQuestionCounter();
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
-  const visit = (parent: ProseMirrorNode, contentStart: number, next: (node: ProseMirrorNode) => number | null) => {
+  const visit = (parent: ProseMirrorNode, contentStart: number, next: (node: ProseMirrorNode) => number | null, paper: boolean) => {
     parent.forEach((child, offset) => {
       const position = contentStart + offset;
       if (NUMBERED_NODES.has(child.type.name)) {
         const count = next(child);
+        // A question its frame numbers shows 例1 in the frame's title instead of a number of the paper's.
+        const framed = paper ? counter.frame(counted(child)) : null;
+        if (framed) decorations.push(Decoration.node(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed }));
         // A question reads a group's `continue` as automatic.
         if (count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto")) {
           decorations.push(Decoration.node(position, position + child.nodeSize, {
@@ -30,7 +33,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
         }
       }
       // Questions in a box continue the numbers around it; a group's subquestions count from 1, or on from the paper's.
-      if (child.type.name === "box") visit(child, position + 1, next);
+      if (child.type.name === "box") visit(child, position + 1, next, paper);
       if (child.type.name === "questionGroup") {
         const sub = counter.group(counted(child)), places = new Map<string, number>();
         child.forEach((part, partOffset) => {
@@ -38,7 +41,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
             const place = sub();
             if ((question.attrs.number?.mode ?? "auto") === "auto") places.set(String(question.attrs.id), place);
             return place;
-          });
+          }, false);
         });
         // Answers under a group that continues the paper's numbers are named by those numbers, as "33)".
         if (chalkLeeGroupContinuesNumbers(counted(child))) child.forEach((part, partOffset) => {
@@ -50,8 +53,13 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
       }
     });
   };
-  visit(doc, 0, child => counter.next(counted(child)));
+  visit(doc, 0, child => counter.next(counted(child)), true);
   return DecorationSet.create(doc, decorations);
+}
+
+/** For a question its frame numbers, its count and title (例1). */
+export function chalkLeeFrameNumberOf(decorations: readonly Decoration[]) {
+  return decorations.find(decoration => decoration.spec.frameNumber)?.spec.frameNumber as ChalkLeeFrameNumber | undefined;
 }
 
 /** The React wrapper owns its number as well as its frame styles. */

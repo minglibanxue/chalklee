@@ -85,7 +85,7 @@ import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
 import { ChalkLeeHeadingProperties } from "./ChalkLeeHeadingProperties";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionFrames } from "./ChalkLeeQuestionFrames";
-import { chalkLeeQuestionFrameGallery, chalkLeeQuestionFramePick } from "./questionFrameStyles";
+import { chalkLeeCurrentQuestionStyle, chalkLeeQuestionFrameGallery, chalkLeeQuestionFrameNumberingChange, chalkLeeQuestionFramePick } from "./questionFrameStyles";
 import { chalkLeeCurrentLayoutName, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
@@ -354,11 +354,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     ...archive.document,
     appearance: { ...archive.document.appearance, page: pageAppearance }
   }, latinFont, chineseFont), [archive.document, pageAppearance, latinFont, chineseFont]);
-  const editorContent = useMemo(
-    // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open.
-    () => prepareEditorContent(chalkLeeSequentialNumbersAsAuto(archive.document)),
-    [archive.document]
-  );
+  const editorContent = useMemo(() => {
+    // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open. So do frames
+    // titled 例1, 例2…: the styles that now number them join the document's, which only ever adds styles.
+    const numbered = chalkLeeSequentialNumbersAsAuto(archive.document);
+    const styles = numbered.appearance.questionStyles;
+    if (styles !== archive.document.appearance.questionStyles) {
+      const current = archiveRef.current.document;
+      archiveRef.current = { ...archiveRef.current, document: { ...current, appearance: { ...current.appearance, questionStyles: { ...styles, ...current.appearance.questionStyles } } } };
+    }
+    return prepareEditorContent(numbered);
+  }, [archive.document]);
   useEffect(() => { modifiedAtRef.current = modifiedAt; }, [modifiedAt]);
 
   const reportOutline = useCallback((editor: Editor) => {
@@ -631,6 +637,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useLayoutEffect(() => {
     if (active && inspector.host) inspector.host.scrollTop = 0;
   }, [active, questionId, inspector.host]);
+  // A frame's definition joins the document's question styles; the old ones stay for undo.
+  const applyFrameStyleChange = (result: { transaction: Transaction; document: ChalkLeeDocument } | null) => {
+    if (!result || !editor) return;
+    archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document,
+      appearance: { ...archiveRef.current.document.appearance, questionStyles: result.document.appearance.questionStyles } } };
+    editor.view.dispatch(closeHistory(result.transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+  };
+  /** “单独编号” for a framed question of the paper; a group's subquestions are numbered by their group. */
+  const questionFrameNumbering = (context: NonNullable<typeof questionContext>) => {
+    const frame = chalkLeeCurrentQuestionStyle(archiveRef.current.document, context.node)?.frame;
+    if (!frame || !editor || !["doc", "box"].includes(editor.state.doc.resolve(context.position).parent.type.name)) return undefined;
+    return { on: Boolean(frame.numbered), onChange: (on: boolean) => applyFrameStyleChange(chalkLeeQuestionFrameNumberingChange(editor.state, archiveRef.current.document, context.id, on)) };
+  };
   const changePage = useCallback((patch: ChalkLeePagePatch) => {
     if (!editor) return;
     const transaction = chalkLeePageSettingsTransaction(editor.state, patch);
@@ -2631,15 +2651,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           numbering={layout.questionNumbering}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}
           frames={editor.isEditable ? <ChalkLeeQuestionFrames gallery={chalkLeeQuestionFrameGallery(archiveRef.current.document, questionContext.node, editor.state.doc)}
-            onPick={choice => {
-              const result = chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, questionContext.id, choice);
-              if (!result) return;
-              // The frame's definition joins the document's question styles; the old ones stay for undo.
-              archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document,
-                appearance: { ...archiveRef.current.document.appearance, questionStyles: result.document.appearance.questionStyles } } };
-              editor.view.dispatch(closeHistory(result.transaction));
-              editor.view.dispatch(closeHistory(editor.state.tr));
-            }} /> : null}
+            onPick={choice => applyFrameStyleChange(chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, questionContext.id, choice))}
+            numbering={questionFrameNumbering(questionContext)} /> : null}
         />,
         inspector.host
       ) : null}

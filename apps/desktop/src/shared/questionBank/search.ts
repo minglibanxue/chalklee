@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import { canonicalChalkLeeKind, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
-import { chalkLeeQuestionPlaces } from "../document/numbering";
+import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
 
 /** Normalized question types offered as search filters; raw `kind` values vary by importer. */
@@ -708,7 +708,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   let section = "";
   let ordinal = 0;
   // Numbers as the paper prints them (shared/document/numbering.ts).
-  const places = chalkLeeQuestionPlaces(nodes);
+  const { places, frames } = chalkLeeQuestionNumbers(nodes, document.appearance);
   const placeOf = (node: JsonNode) => places.get(String(node.attrs?.id ?? "")) ?? 0;
   const visit = (nodes: JsonNode[]) => {
     for (const node of nodes) {
@@ -726,7 +726,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const subNumbers = subQuestions.map(sub => sub.number).filter(Boolean);
       const number = group && chalkLeeGroupContinuesNumbers(node)
         ? subNumbers.length ? `${subNumbers[0]}${subNumbers.length > 1 ? `–${subNumbers[subNumbers.length - 1]}` : ""}` : ""
-        : questionNumber(node.attrs, placeOf(node));
+        : frames.get(String(node.attrs?.id ?? ""))?.name ?? questionNumber(node.attrs, placeOf(node));
       const solutions = (type: string) => tidy([nodeText(region(node, type)), ...subs.map((sub, index) => {
         const text = tidy(nodeText(region(sub, type)));
         const number = subQuestions[index].number || String(index + 1);

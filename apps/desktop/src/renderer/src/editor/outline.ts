@@ -34,6 +34,8 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
       const isGroup = node.type.name === "questionGroup";
       const counted = { type: node.type.name, attrs: node.attrs };
       const index = counter.next(counted) ?? 0;
+      // A question its frame numbers is known by its title, as 例1.
+      const framed = counter.frame(counted);
       const childQuestionIds: string[] = [];
       if (isGroup) node.descendants(child => {
         if (child.type.name === "question") childQuestionIds.push(String(child.attrs.id));
@@ -64,8 +66,8 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
         }
         return;
       }
-      items.push({ id, label: questionOutlineLabel(node, index), questionGroup: isGroup, level,
-        kind: "question", target: id, parentId: headings.at(-1)?.id, childQuestionIds, ...printedNumber(node, index) });
+      items.push({ id, label: questionOutlineLabel(node, index, undefined, framed?.name), questionGroup: isGroup, level,
+        kind: "question", target: id, parentId: headings.at(-1)?.id, childQuestionIds, ...(framed ? { number: framed.name } : printedNumber(node, index)) });
       // A question group is one navigation target. Its internal headings and
       // subquestions belong to the paper, not the document's section outline.
       return;
@@ -100,12 +102,12 @@ function printedNumber(node: ProseMirrorNode, questionIndex: number): { number?:
 }
 
 /** A question in a passage without its own words is previewed by the passage. */
-function questionOutlineLabel(node: ProseMirrorNode, questionIndex: number, passage?: ProseMirrorNode) {
+function questionOutlineLabel(node: ProseMirrorNode, questionIndex: number, passage?: ProseMirrorNode, framedName?: string) {
   const isGroup = node.type.name === "questionGroup";
   // An unnumbered question (a writing task under its section) has no number on the paper, so none is made up for it.
   const unnumbered = (node.attrs.number as { mode?: unknown } | null)?.mode === "none";
   const fixedLabel = fixedNumber(node) ?? String(questionIndex);
-  const prefix = unnumbered ? isGroup ? "题组" : "题目" : isGroup ? `题组 ${fixedLabel}` : `第 ${fixedLabel} 题`;
+  const prefix = framedName ? framedName : unnumbered ? isGroup ? "题组" : "题目" : isGroup ? `题组 ${fixedLabel}` : `第 ${fixedLabel} 题`;
   const regionName = isGroup ? "questionMaterial" : "questionStem";
   const own = node.content.content.find(child => child.type.name === regionName);
   const preview = outlineExcerpt(own) || outlineExcerpt(passage?.content.content.find(child => child.type.name === "questionMaterial"));

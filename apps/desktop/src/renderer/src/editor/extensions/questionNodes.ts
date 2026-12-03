@@ -12,7 +12,7 @@ import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNod
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
-import { chalkLeeAutoNumberValue } from "../autoNumbers";
+import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 
 /** Text within an existing nonempty stem is drawn by ProseMirror itself. The
  * React wrapper only needs refreshing when its controls/structure change. */
@@ -36,7 +36,8 @@ const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
     // Position changes can renumber an unchanged question. Keep React's own
     // number current, including after a content edit resets the outer style.
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
-      || chalkLeeAutoNumberValue(oldDecorations) !== chalkLeeAutoNumberValue(newDecorations)) updateProps();
+      || chalkLeeAutoNumberValue(oldDecorations) !== chalkLeeAutoNumberValue(newDecorations)
+      || chalkLeeFrameNumberOf(oldDecorations)?.title !== chalkLeeFrameNumberOf(newDecorations)?.title) updateProps();
     return true;
   }
 };

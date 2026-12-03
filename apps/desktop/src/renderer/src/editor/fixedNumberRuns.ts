@@ -2,6 +2,7 @@ import { Extension, type JSONContent } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { chalkLeeNumberingFrame } from "@chalklee/format";
 import { chalkLeeFixedNumberRunChanges } from "../../../shared/document/numbering";
 import { chalkLeeFixedQuestionBlankLabels } from "./editing";
 
@@ -57,8 +58,12 @@ function questionLists(doc: ProseMirrorNode) {
     const walk = (parent: ProseMirrorNode, start: number) => parent.forEach((node, offset) => {
       const position = start + offset;
       if (node.type.name === "question" || node.type.name === "questionGroup") {
-        questions.push({ id: String(node.attrs.id ?? ""), number: node.attrs.number, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, node, position });
-        onlyEmptyLines = true;
+        // A question its frame numbers (例1) stands between the paper's numbers without taking one.
+        if (key === "doc" && chalkLeeNumberingFrame({ type: node.type.name, attrs: node.attrs })) onlyEmptyLines = false;
+        else {
+          questions.push({ id: String(node.attrs.id ?? ""), number: node.attrs.number, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, node, position });
+          onlyEmptyLines = true;
+        }
         node.forEach((child, childOffset) => {
           if (child.type.name === "subQuestionList") collect(child, String(child.attrs.id ?? ""), position + 1 + childOffset + 1);
         });

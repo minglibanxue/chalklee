@@ -14,9 +14,9 @@ import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 import { ChalkLeeQuestionNumberingStyles } from "../ChalkLeeQuestionNumbering";
-import { chalkLeeAutoNumberValue } from "../autoNumbers";
+import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -93,8 +93,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const outsideGapPosition = position === false ? null : questionOutsideGapPosition(editor, position, node.nodeSize);
   const isGroup = node.type.name === "questionGroup";
   const frame = resolveChalkLeeQuestionFrame(node.attrs.runtimeFrame as ChalkLeeQuestionFrame | null, node.attrs.frameLabel);
-  const numberMode = questionNumberMode(node.attrs.number, node.type.name === "questionGroup");
-  const questionLabel = formatQuestionLabel(node.attrs.number, isGroup);
+  // A question its frame numbers has its number in the frame's title (例1) and none before the stem.
+  const frameNumber = chalkLeeFrameNumberOf(decorations);
+  const numberMode = frameNumber ? "none" : questionNumberMode(node.attrs.number, node.type.name === "questionGroup");
+  const questionLabel = frameNumber ? frameNumber.name : formatQuestionLabel(node.attrs.number, isGroup);
+  const frameCount = frame && frameNumber?.title ? chalkLeeFrameNumberTitle(frame.label, frameNumber.count).slice(frame.label.trim().length) : "";
   const fixedNumber = numberMode === "fixed" && node.attrs.number && typeof node.attrs.number === "object"
     ? String((node.attrs.number as { label?: unknown }).label ?? "")
     : "";
@@ -222,7 +225,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
     >
       {frame?.design ? <span className="chalklee-frame-decoration" aria-hidden="true" contentEditable={false} /> : null}
-      {frame ? <ChalkLeeQuestionFrameLabel editor={editor} questionId={String(node.attrs.id)} frame={frame} /> : null}
+      {frame ? <ChalkLeeQuestionFrameLabel editor={editor} questionId={String(node.attrs.id)} frame={frame} count={frameCount} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -380,8 +383,12 @@ export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumbe
     const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
     if (current) action(current.position, current.node);
   };
+  // A question of the paper whose frame numbers it (例1) takes its number from the frame.
+  const paperLevel = ["doc", "box"].includes(editor.state.doc.resolve(Math.min(context.position, editor.state.doc.content.size)).parent.type.name);
+  const framedName = paperLevel && chalkLeeNumberingFrame({ type: context.node.type.name, attrs: context.node.attrs }) ? context.label : undefined;
   return <QuestionSettings
     ownerNodeId={context.id}
+    framedName={framedName}
     node={chalkLeeQuestionWithSolutions(editor.state.doc, context.node)}
     isGroup={context.node.type.name === "questionGroup"}
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
@@ -405,6 +412,7 @@ export function ChalkLeeQuestionProperties({ editor, context, numbering, onNumbe
 
 function QuestionSettings({
   ownerNodeId,
+  framedName,
   node,
   isGroup,
   onChange,
@@ -419,6 +427,8 @@ function QuestionSettings({
   numberingStyles
 }: {
   ownerNodeId: string;
+  /** For a question its frame numbers, its name (例1): the number row only says so. */
+  framedName?: string;
   node: NodeViewProps["node"];
   isGroup: boolean;
   onChange(attributes: Record<string, unknown>): void;
@@ -479,13 +489,15 @@ function QuestionSettings({
     }}>
       <section className="chalklee-property-section chalklee-question-essential" aria-label="常用设置">
         <div className="chalklee-question-settings-row">
-          <label><span>题号</span><AppSelect label="题号方式" value={number.mode} onChange={value => {
+          {framedName ? <label title="由题框单独编号，可在下面的题框里关闭"><span>题号</span><AppSelect label="题号方式" value="frame" disabled onChange={() => undefined}
+            options={[{ value: "frame", label: `${framedName}（题框编号）` }]} /></label>
+          : <label><span>题号</span><AppSelect label="题号方式" value={number.mode} onChange={value => {
             const mode = value as "auto" | "fixed" | "none" | "continue";
             onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
           }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
             // A reading passage's questions run on from the paper's numbers.
-            ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} /></label>
-          {number.mode === "fixed" ? <label><span>编号</span><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></label> : null}
+            ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} /></label>}
+          {!framedName && number.mode === "fixed" ? <label><span>编号</span><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></label> : null}
         </div>
         <div className="chalklee-question-settings-row">
           <label><span>难度</span><AppSelect label="题目难度" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}

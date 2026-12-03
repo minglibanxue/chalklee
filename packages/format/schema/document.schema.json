@@ -800,7 +800,8 @@
         "design": { "enum": ["line", "ribbon", "fold", "dashed", "rail", "double", "band"] },
         "labelPosition": { "enum": ["top-left", "top-center", "left"] },
         "labelStyle": { "enum": ["plain", "filled"] },
-        "accentColor": { "$ref": "#/$defs/color" }
+        "accentColor": { "$ref": "#/$defs/color" },
+        "numbered": { "type": "boolean" }
       }
     },
     "questionStyle": {

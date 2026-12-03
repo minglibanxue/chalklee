@@ -1,5 +1,5 @@
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
-import { chalkLeeQuestionPlaces } from "./numbering";
+import { chalkLeeQuestionNumbers } from "./numbering";
 
 export interface DocumentOutputOptions {
   answers?: boolean;
@@ -22,7 +22,7 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
   type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
   const result: Array<{ question: Question; label: string; section?: { id: string; title: string } }> = [];
   let section: { id: string; title: string } | undefined;
-  const places = chalkLeeQuestionPlaces(document.content.content);
+  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const hasSolution = (question: Question): boolean => question.content.some(part =>
     part.type === "questionAnswer" ? options.answers !== false && outputSolutionHasContent(part)
       : part.type === "questionAnalysis" ? options.analysis !== false && outputSolutionHasContent(part)
@@ -37,7 +37,8 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
     const number = block.attrs.number;
     // A group whose subquestions take the paper's numbers is named by them, as "第 33–36 题".
     const continued = chalkLeeGroupContinuesNumbers(block) ? block.content.flatMap(part => part.type === "subQuestionList" ? part.content.map(child => places.get(child.attrs.id)) : []).filter(place => place !== undefined) : null;
-    const label = continued ? continued.length ? `第 ${continued[0]}${continued.length > 1 ? `–${continued[continued.length - 1]}` : ""} 题` : "题组"
+    const framed = frames.get(block.attrs.id)?.name;
+    const label = framed ? framed : continued ? continued.length ? `第 ${continued[0]}${continued.length > 1 ? `–${continued[continued.length - 1]}` : ""} 题` : "题组"
       : number.mode === "none" ? block.type === "questionGroup" ? "题组" : "题目"
       : `${block.type === "questionGroup" ? "题组 " : "第 "}${number.mode === "fixed" ? number.label : places.get(block.attrs.id) ?? ""}${block.type === "questionGroup" ? "" : " 题"}`;
     result.push({ question: block, label, section });

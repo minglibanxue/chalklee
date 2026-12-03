@@ -4,12 +4,12 @@ import StarterKit from "@tiptap/starter-kit";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeRootNode } from "@chalklee/format";
+import { chalkLeeQuestionCounter, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument, createQuestionTemplate, sanitizeChalkLeeEditorJson } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionAppearance, resolveChalkLeeQuestionFrame } from "./questionAppearance";
-import { chalkLeeCurrentQuestionStyle, chalkLeeQuestionFrameChoices, chalkLeeQuestionFrameCustomizationChange, chalkLeeQuestionFrameGallery, chalkLeeQuestionFramePick, chalkLeeQuestionFrameStyleChange } from "./questionFrameStyles";
+import { chalkLeeCurrentQuestionStyle, chalkLeeQuestionFrameChoices, chalkLeeQuestionFrameCustomizationChange, chalkLeeQuestionFrameGallery, chalkLeeQuestionFrameNumberingChange, chalkLeeQuestionFramePick, chalkLeeQuestionFrameStyleChange } from "./questionFrameStyles";
 import { chalkLeeFrameColors, chalkLeeFrameLabelText, chalkLeeFrameTint, normalizeChalkLeeFrameColor } from "./frameCustomization";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
@@ -232,5 +232,66 @@ describe("question frame style data", () => {
     expect(chalkLeeFrameLabelText("#123456")).toBe("#123456");
     expect(chalkLeeFrameLabelText("#ffe10080")).toBe("#ffe10080");
     expect(chalkLeeFrameLabelText("#123456", "#ffffff80")).toBe("#123456");
+  });
+});
+
+describe("单独编号 for a question's frame", () => {
+  function handoutState(titles: Array<string | null>) {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const example = { border: { style: "solid" as const, widthPt: .75, color: "#1d4f91" }, frame: { label: "", design: "line" as const, accentColor: "#1d4f91" } };
+    document.appearance.questionStyles = { ...document.appearance.questionStyles, "question.example": example };
+    const questions = titles.map((title, index) => {
+      const question = createQuestionTemplate("free-response");
+      question.attrs = { ...question.attrs, id: `e${index + 1}`, number: { mode: "none" }, styleRef: "question.example", frameLabel: title, ...chalkLeeQuestionAppearance(example) };
+      return question;
+    });
+    const practice = createQuestionTemplate("free-response");
+    practice.attrs = { ...practice.attrs, id: "p", number: { mode: "auto" }, ...chalkLeeQuestionAppearance(document.appearance.questionStyles["question.exam"]) };
+    const state = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content: [...questions, practice] }), plugins: [history()] });
+    return { document, state };
+  }
+  const titles = (state: EditorState) => {
+    const counter = chalkLeeQuestionCounter();
+    const result: string[] = [];
+    state.doc.forEach(node => {
+      const place = counter.next({ type: node.type.name, attrs: node.attrs });
+      result.push(counter.frame({ type: node.type.name, attrs: node.attrs })?.title ?? String(place));
+    });
+    return result;
+  };
+
+  it("numbers every question with the frame from 1, taking titles written with their number, in one undoable step", () => {
+    const initial = handoutState(["例1", "例2", "例3"]);
+    const change = chalkLeeQuestionFrameNumberingChange(initial.state, initial.document, "e2", true)!;
+    const state = initial.state.apply(closeHistory(change.transaction));
+    expect(titles(state)).toEqual(["例1", "例2", "例3", "1"]);
+    expect(state.doc.firstChild!.attrs.frameLabel).toBeNull();
+    expect(change.document.appearance.questionStyles[state.doc.firstChild!.attrs.styleRef].frame).toMatchObject({ label: "例", numbered: true });
+    // Taking the second example out renumbers the third.
+    const removed = state.apply(state.tr.delete(state.doc.firstChild!.nodeSize, state.doc.firstChild!.nodeSize + state.doc.child(1).nodeSize));
+    expect(titles(removed)).toEqual(["例1", "例2", "1"]);
+    let undone = state;
+    undo(undone, transaction => { undone = undone.apply(transaction); });
+    expect(undone.doc.eq(initial.state.doc)).toBe(true);
+  });
+
+  it("turned off, keeps the titles the questions showed", () => {
+    const initial = handoutState([null, null]);
+    initial.document.appearance.questionStyles["question.example"].frame!.label = "例";
+    const on = chalkLeeQuestionFrameNumberingChange(initial.state, initial.document, "e1", true)!;
+    const numbered = initial.state.apply(on.transaction);
+    expect(titles(numbered)).toEqual(["例1", "例2", "1"]);
+    const off = chalkLeeQuestionFrameNumberingChange(numbered, on.document, "e1", false)!;
+    const plain = numbered.apply(off.transaction);
+    expect([plain.doc.child(0).attrs.frameLabel, plain.doc.child(1).attrs.frameLabel]).toEqual(["例1", "例2"]);
+    expect(off.document.appearance.questionStyles[plain.doc.child(0).attrs.styleRef].frame).toMatchObject({ label: "例", numbered: false });
+    // The practice after them keeps printing 1.
+    expect(titles(plain)).toEqual(["1", "2", "3"]);
+    expect(plain.doc.child(2).attrs.number).toEqual({ mode: "fixed", label: "1" });
+  });
+
+  it("does nothing for a question without a frame", () => {
+    const initial = handoutState(["例1"]);
+    expect(chalkLeeQuestionFrameNumberingChange(initial.state, initial.document, "p", true)).toBeNull();
   });
 });

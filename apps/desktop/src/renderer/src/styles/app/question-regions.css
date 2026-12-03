@@ -1146,3 +1146,5 @@
   break-before: avoid;
 }
 .chalklee-paper .chalklee-editor-content [data-frame-room="true"]:has(> [data-pagination-keep-together="true"]) { break-inside: avoid; }
+/* The count a numbering frame prints after its title, as the 1 of 例1; a Latin title keeps its space. */
+.chalklee-question-frame-number { white-space: pre; vertical-align: top; user-select: none; }

@@ -1,7 +1,7 @@
 import { chalkLeeGraphicIssues, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
-import { chalkLeeQuestionPlaces } from "../document/numbering";
+import { chalkLeeQuestionNumbers } from "../document/numbering";
 
 export type AgentQuestion = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
 export type AgentRegionContent = Array<string | ChalkLeeQuestionContentBlock>;
@@ -81,12 +81,12 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
     : ["mathInline", "blockMath"].includes(node.type) ? `$${node.attrs?.latex ?? ""}$`
     : (node.content ?? []).map(text).join(node.type === "paragraph" ? "" : " ");
   // Numbers as the paper prints them (shared/document/numbering.ts).
-  const places = chalkLeeQuestionPlaces(document.content.content);
+  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const visit = (nodes: any[], parentId?: string) => {
     for (const node of nodes) {
       if (node.type === "heading" && !parentId) section = text(node);
       if (node.type === "question" || node.type === "questionGroup") {
-        questions.push({ id: node.attrs.id, type: node.type, number: node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""),
+        questions.push({ id: node.attrs.id, type: node.type, number: frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "")),
           ...(parentId ? { parentId } : {}), section, text: text(node), node });
         for (const region of node.content) if (region.type === "subQuestionList") visit(region.content, node.attrs.id);
       } else if (node.type === "box") visit(node.content, parentId);

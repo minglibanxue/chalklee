@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { ImportImage, ImportModelCall } from "../../shared/conversion/types";
 import { patchAgentQuestions } from "../../shared/agent/editing";
-import { chalkLeeQuestionPlaces } from "../../shared/document/numbering";
+import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { usableFormulaLatex } from "./wordFormulas";
 
@@ -68,8 +68,9 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
       text, ...(existingAnswer ? { existingAnswer } : {}), needs, images: parts.flatMap(part => imagesOf(part))
     };
   };
-  const places = chalkLeeQuestionPlaces(document.content.content);
-  const number = (question: Node, fallback: string) => question.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label) : String(places.get(question.attrs?.id) ?? fallback);
+  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const number = (question: Node, fallback: string) => frames.get(question.attrs?.id)?.name
+    ?? (question.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label) : String(places.get(question.attrs?.id) ?? fallback));
   const visit = (nodes: Node[]) => {
     for (const node of nodes) {
       if (node.type === "box") { visit(node.content ?? []); continue; }

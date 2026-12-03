@@ -47,20 +47,23 @@ function questionBodyTransaction(state: EditorState, questionId: string) {
     context.node.type.name === "questionGroup" ? "questionMaterial" : "questionStem");
 }
 
-export function ChalkLeeQuestionFrameLabel({ editor, questionId, frame }: {
+export function ChalkLeeQuestionFrameLabel({ editor, questionId, frame, count }: {
   editor: Editor;
   questionId: string;
   frame: ChalkLeeQuestionFrame;
+  /** The count a numbering frame prints after the title, as the 1 of 例1. */
+  count?: string;
 }) {
-  return <ChalkLeeFrameLabel editor={editor} frame={frame}
+  return <ChalkLeeFrameLabel editor={editor} frame={frame} count={count}
     labelTransaction={(state, value) => chalkLeeFrameLabelTransaction(state, questionId, value)}
     bodyTransaction={state => questionBodyTransaction(state, questionId)} />;
 }
 
 /** A printed title on a frame, edited where it is printed. Questions and boxes keep the title in their own node. */
-export function ChalkLeeFrameLabel({ editor, frame, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
+export function ChalkLeeFrameLabel({ editor, frame, count, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
   editor: Editor;
   frame: ChalkLeeQuestionFrame;
+  count?: string;
   labelTransaction(state: EditorState, value: string): Transaction | null;
   bodyTransaction(state: EditorState): Transaction | null;
   /** What the editor's selection becomes while the title is edited; the body by default. */
@@ -164,5 +167,6 @@ export function ChalkLeeFrameLabel({ editor, frame, labelTransaction, bodyTransa
       onCompositionEnd={() => { composing.current = false; persist(); }}
       onInput={event => { event.stopPropagation(); persist(); }}
     >{initialLabel.current}</span>
+    {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
   </span>;
 }

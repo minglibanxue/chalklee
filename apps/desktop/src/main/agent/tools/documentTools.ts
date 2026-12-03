@@ -44,19 +44,20 @@ function sourcePart(source: string, offset: number, limit: number) {
 }
 const Color = Type.String({ pattern: "^#[0-9A-Fa-f]{6}$" });
 const Spacing = Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict);
+const Frame = Type.Object({
+  label: Type.String({ maxLength: 120, description: "默认标题，如“注意”；套用版式时按它对应盒子" }),
+  design: Type.Optional(Type.Union(["line", "ribbon", "fold", "dashed", "rail", "double", "band"].map(value => Type.Literal(value)), { description: "造型：line 素线、ribbon 书签、fold 折角、dashed 信笺、band 题头、double 双线" })),
+  labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
+  labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
+  accentColor: Type.Optional(Color)
+}, strict);
 const BoxStyle = Type.Object({
   backgroundColor: Type.Optional(Color),
   border: Type.Optional(Type.Object({ style: Type.Union(["solid", "dashed", "dotted", "none"].map(value => Type.Literal(value))), widthPt: Type.Number({ minimum: 0, maximum: 6 }), color: Color }, strict)),
   borderRadiusPt: Type.Optional(Type.Number({ minimum: 0, maximum: 24 })),
   paddingPt: Type.Optional(Spacing),
   spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
-  frame: Type.Optional(Type.Object({
-    label: Type.String({ maxLength: 120, description: "默认标题，如“注意”；套用版式时按它对应盒子" }),
-    design: Type.Optional(Type.Union(["line", "ribbon", "fold", "dashed", "rail", "double", "band"].map(value => Type.Literal(value)), { description: "造型：line 素线、ribbon 书签、fold 折角、dashed 信笺、band 题头、double 双线" })),
-    labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
-    labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
-    accentColor: Type.Optional(Color)
-  }, strict)),
+  frame: Type.Optional(Frame),
   name: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "老师看到的样式名，如“方格纸”“课堂小提示”" })),
   css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的盒子的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个盒子的装饰层，可用 ::before、::after）或盒子里的内容；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
 }, strict);
@@ -242,7 +243,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             Type.Object({ mode: Type.Literal("continue") }, strict)
           ])),
           styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题框样式名（questionStyles 中带 frame 的样式，如例题框）；null 恢复文档默认的无框样式" })),
-          frameLabel: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()], { description: "这道题题框上的标题，如“例1”“典例精讲”；null 用样式自带的标题，\"\" 隐藏标题" }))
+          frameLabel: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()], { description: "这道题题框上的标题，如“典例精讲”；题框单独编号（frame.numbered）时序号自动接在标题后，不要写成“例1”；null 用样式自带的标题，\"\" 隐藏标题" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
@@ -348,6 +349,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设盒子样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
         Type.Null()]), { description: "按名称新增或替换盒子样式，null 删除未使用的样式；再用 content_update 的 {id:盒子id, style} 给盒子换上" })),
       questionStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([Type.Object({ ...BoxStyle.properties,
+        frame: Type.Optional(Type.Object({ ...Frame.properties,
+          numbered: Type.Optional(Type.Boolean({ description: "true：用这个题框的题按标题单独编号（例1、例2），不占正文题号，标题写“例”即可；false：老师关掉了单独编号" })) }, strict)),
         gapPt: Type.Optional(Type.Number({ minimum: 0 })), breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")])),
         breakBefore: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("page")], { description: "page：用这个样式的每道题另起一页（课件一页一题）" })) }, strict), Type.Null()]),
         { description: "按名称新增或替换题目样式，带 frame 的就是题框（如例题框），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),

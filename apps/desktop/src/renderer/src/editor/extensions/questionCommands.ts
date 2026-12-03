@@ -3,7 +3,7 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { canonicalChalkLeeKind } from "@chalklee/format";
+import { canonicalChalkLeeKind, chalkLeeNumberingFrame } from "@chalklee/format";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, chalkLeeChoiceAllowsMultipleAnswers, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
 import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
@@ -166,7 +166,8 @@ export function renumberFixedQuestionsAfterDeletion(
  * of their own, after other questions, continue the paper's numbering.
  */
 export function makeChalkLeeSequentialNumbersAuto(transaction: Transaction, pasted?: { from: number; to: number }) {
-  const questions = chalkLeePaperQuestions(transaction.doc);
+  // Questions their frame numbers (例1) take no place among the paper's numbers.
+  const questions = chalkLeePaperQuestions(transaction.doc).filter(({ node }) => !chalkLeeNumberingFrame({ type: node.type.name, attrs: node.attrs }));
   const makeAuto = (items: typeof questions) => {
     for (const { node, position } of items) {
       if (node.attrs.number?.mode === "fixed") transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } }, node.marks);

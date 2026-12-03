@@ -1,5 +1,6 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import type { ChalkLeeAppearance, ChalkLeeBoxStyle, ChalkLeeDesign, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeQuestionStyle, ChalkLeeSpacing } from "@chalklee/format";
+import { chalkLeeQuestionStyleCopy } from "./numbering";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
 export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeQuestionStyle = {
@@ -185,7 +186,9 @@ function applyQuestionFrames(document: ChalkLeeDocument, frames: Record<string, 
         const label = typeof node.attrs.frameLabel === "string" ? node.attrs.frameLabel : current.frame?.label ?? "";
         const ref = styleForLabel(added, label) ?? (current.frame ? styleForLabel(added, current.frame.label) : undefined);
         if (ref) {
-          node.attrs.styleRef = ref;
+          // Numbering by the frame (例1, 例2) belongs to the questions as much as to the look, so it stays as it was.
+          const numbered = current.frame?.numbered;
+          node.attrs.styleRef = numbered === undefined || styles[ref].frame?.numbered === numbered ? ref : numberedCopy(styles, ref, numbered);
           if (typeof node.attrs.frameLabel !== "string" && trimmed(styles[ref].frame?.label) !== trimmed(label)) node.attrs.frameLabel = label;
         }
       }
@@ -193,6 +196,14 @@ function applyQuestionFrames(document: ChalkLeeDocument, frames: Record<string, 
     node.content?.forEach(visit);
   };
   document.content.content.forEach(visit);
+}
+
+/** A layout frame that numbers its questions, or does not, beside the document's styles. */
+function numberedCopy(styles: Record<string, ChalkLeeQuestionStyle>, ref: string, numbered: boolean) {
+  const style = { ...styles[ref], frame: { ...styles[ref].frame!, numbered } };
+  const copy = chalkLeeQuestionStyleCopy(styles, ref, style, numbered ? "numbered" : "unnumbered");
+  if (copy.added) styles[copy.ref] = style;
+  return copy.ref;
 }
 
 /** Shipped with the app and named by how they look, so any paper can take any of them. Teachers' own layouts follow. */
