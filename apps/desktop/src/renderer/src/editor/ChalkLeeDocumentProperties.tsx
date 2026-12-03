@@ -8,11 +8,10 @@ import { ChalkLeePaperProperties } from "./ChalkLeePaperProperties";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
-import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, looks, stylesHost, paper, detected, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, paper, detected, onPaperChange }: {
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
   /** The questions and which have answers and analyses, with a way to go to those without. */
@@ -22,9 +21,7 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
-  /** The whole look, chosen from the layouts. */
-  looks?: ChalkLeeDocumentLooks;
-  /** Where the editor puts “样式”, the looks of every heading, question number and answer, before the layouts. */
+  /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
@@ -46,7 +43,6 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
     </section>
     {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
-    {looks ? <ChalkLeeLayoutGallery looks={looks} /> : null}
   </div>;
 }
 

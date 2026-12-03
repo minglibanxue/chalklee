@@ -4,7 +4,6 @@ import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
-import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 
 /**
@@ -34,8 +33,6 @@ export interface ChalkLeeInspectorTarget {
   /** Cover, contents, header and footer, turned on and off in the paper settings. */
   paperElements?: ChalkLeePaperElements;
   changePaperElements?(patch: ChalkLeePaperElementsPatch): void;
-  /** The document's whole look, chosen from the layouts; absent where the document cannot be edited. */
-  looks?: ChalkLeeDocumentLooks;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
@@ -53,7 +50,7 @@ export function activeChalkLeeInspectorTarget(target: ChalkLeeInspectorTarget | 
 
 export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget | null, next: ChalkLeeInspectorTarget) {
   return current?.owner === next.owner && current.filePath === next.filePath
-    && current.questionId === next.questionId && current.questionLabel === next.questionLabel && sameChalkLeeInspectorSubject(current.subject, next.subject) && current.looks === next.looks && current.pointedAt === next.pointedAt
+    && current.questionId === next.questionId && current.questionLabel === next.questionLabel && sameChalkLeeInspectorSubject(current.subject, next.subject) && current.pointedAt === next.pointedAt
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
@@ -72,7 +69,7 @@ export const ChalkLeeInspectorContext = createContext<{
   /** Where the selected thing's properties go, on the selection page. */
   host: HTMLDivElement | null;
   setHost(host: HTMLDivElement | null): void;
-  /** Where the looks of the whole document's headings, question numbers and answers go, on the document page. */
+  /** Where the document's looks go, on the document page: its layout, headings, question numbers and answers. */
   stylesHost?: HTMLDivElement | null;
   setStylesHost?(host: HTMLDivElement | null): void;
   updateTarget(target: ChalkLeeInspectorTarget): void;

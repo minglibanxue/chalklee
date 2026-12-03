@@ -108,6 +108,10 @@
 .chalklee-document-styles-host:empty { display: none; }
 .chalklee-property-card > .chalklee-style-choices { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 10px; border-top: 0; }
 .chalklee-property-link[aria-expanded="true"] > small { color: var(--cm-ui-text); }
+/* Inside a card the choices already sit at the rows' inset: their group captions line up with the thumbnails. */
+.chalklee-style-choices .chalklee-box-style-group > small { padding-inline: 0; }
+/* Pages keep three to a row at the pane's usual width, inside the card's inset. */
+.chalklee-style-choices .chalklee-layout-thumbs { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
 /* The selected question's own settings use the document properties' cards and rows. */
 .chalklee-question-settings.chalklee-selection-properties { gap: 16px; }
 /* Every selection panel sits on the pane itself, as the document properties do. */

@@ -214,7 +214,9 @@
 .chalklee-heading-sheet[data-sheet-numbering="decimal"] .chalklee-look-sheet-content > h3::before { content: counter(sheet-heading-2) "." counter(sheet-heading-3); margin-right: .6em; }
 .chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h2::before { content: counter(sheet-heading-2, simp-chinese-informal) "、"; }
 .chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h3::before { content: "（" counter(sheet-heading-3, simp-chinese-informal) "）"; }
-.chalklee-layout-gallery > .chalklee-box-style-ask { margin-bottom: 2px; }
+/* 版式 opened in the document's “样式”: the line to ask ChalkLee AI, then the layouts. */
+.chalklee-layout-gallery { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.chalklee-layout-gallery > .chalklee-box-style-gallery { margin-top: 0; }
 
 /* The box style panel: one line to ask ChalkLee AI, then the thumbnails. */
 .chalklee-box-style-panel { gap: 2px; }

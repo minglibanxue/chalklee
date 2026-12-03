@@ -863,7 +863,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     : questionId ? { kind: "question", id: questionId, label: null }
     : selectedBoxId ? { kind: "box", id: selectedBoxId } : null;
   const [heldSubject, setHeldSubject] = useState<ChalkLeeInspectorSubject | null>(null);
-  const [openDocumentStyles, setOpenDocumentStyles] = useState<ChalkLeeDocumentStylePart[]>([]);
+  // Which of the document's looks is open, and whether the question's frames are: kept while moving between questions.
+  const [openDocumentStyles, setOpenDocumentStyles] = useState<ChalkLeeDocumentStylePart | null>(null);
+  const [questionFramesOpen, setQuestionFramesOpen] = useState(false);
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
   // Gone from the paper (deleted, undone, turned off), it is no longer shown.
   const subjectQuestion = useMemo(() => heldSubject?.kind !== "question" || !editorDoc ? null
@@ -880,9 +882,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
-      paperElements, changePaperElements, looks: editor.isEditable ? looks : undefined, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper,
+      paperElements, changePaperElements, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper,
       questionStats, revealQuestionWithout });
-  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, looks, paperSettings, paperLead, archive.document.metadata.tags, changePaper, questionStats, revealQuestionWithout, inspector.updateTarget]);
+  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, paperSettings, paperLead, archive.document.metadata.tags, changePaper, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -2683,7 +2685,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           typeCourse={typeCourse}
           frames={editor.isEditable ? <ChalkLeeQuestionFrames gallery={chalkLeeQuestionFrameGallery(archiveRef.current.document, subjectQuestion.node, editor.state.doc)}
             onPick={choice => applyFrameStyleChange(chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, subjectQuestion.id, choice))}
-            numbering={questionFrameNumbering(subjectQuestion)} /> : null}
+            numbering={questionFrameNumbering(subjectQuestion)} open={questionFramesOpen} onOpenChange={setQuestionFramesOpen} /> : null}
         />
       ) : null}
       {active && editor && subjectPaperElement && inspector.host && inspector.propertiesVisible ? inspectorPortal(
@@ -2694,7 +2696,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
       {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(
-        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} hasQuestions={hasQuestions}
+        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} looks={looks} hasQuestions={hasQuestions}
           open={openDocumentStyles} onOpenChange={setOpenDocumentStyles}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}

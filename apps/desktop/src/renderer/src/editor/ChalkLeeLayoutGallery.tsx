@@ -102,7 +102,7 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
 type Tile = { layout: ChalkLeeLayout; saved: boolean };
 
 /**
- * 版式 in document properties: the document's whole look — headings, boxes, framed questions, question numbers,
+ * 版式, the first of the document's looks: its whole look — headings, boxes, framed questions, question numbers,
  * header and footer — chosen from the built-in layouts and the teacher's own. Pointing shows it on the paper;
  * choosing it is one undoable step, the words staying as they are.
  */
@@ -182,8 +182,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   };
   const mine = [...(saved ?? [])].reverse();
   return (
-    <section className="chalklee-property-group chalklee-layout-gallery" aria-label="版式">
-      <header>版式</header>
+    <div className="chalklee-layout-gallery">
       {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套版式：${wish}`)} /> : null}
       <div className="chalklee-box-style-gallery">
         {mine.length || canSave ? <div className="chalklee-box-style-group" role="group" aria-label="我的版式">
@@ -215,6 +214,6 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
         ] : [])
       ]} /> : null}
-    </section>
+    </div>
   );
 }

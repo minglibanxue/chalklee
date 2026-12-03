@@ -106,7 +106,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
           <div className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements} looks={target.looks} stylesHost={questionInspector.setStylesHost}
+                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost}
                 paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}

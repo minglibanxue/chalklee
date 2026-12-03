@@ -59,23 +59,8 @@ function withoutHandNumbers(transaction: Transaction, fromLevel: number): number
   return found.length;
 }
 
-/**
- * The look of every heading in the document, in the document properties' “样式”: the numbering, and the presets,
- * chosen once for all of them. Pointing at a look shows it on the paper; choosing it is one undoable step.
- */
-export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview, onNotice }: {
-  editor: Editor;
-  design: ChalkLeeDesign | undefined;
-  layout: ChalkLeeEditorLayout;
-  body: ChalkLeeTextAppearance;
-  onPreview(css: string | null): void;
-  onNotice(text: string): void;
-}) {
-  const previewRef = useRef(onPreview);
-  previewRef.current = onPreview;
-  useEffect(() => () => previewRef.current(null), []);
-  const hover = useLookHover(onPreview);
-  const current = chalkLeeCurrentHeadingPreset(design?.css);
+/** Turning the headings' automatic numbering on or off, from its own row or with a look that sets the number apart. */
+function headingNumberingActions(editor: Editor, onNotice: (text: string) => void) {
   const apply = (transaction: Transaction | null) => {
     if (!transaction) return;
     editor.view.dispatch(closeHistory(transaction));
@@ -95,6 +80,40 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
     if (stripped) onNotice(`已去掉 ${stripped} 个标题里手写的编号，改用自动编号${extra}，可撤销`);
     else if (extra) onNotice(`已打开标题自动编号${extra}，可撤销`);
   };
+  const numbering = (value: string) => {
+    const transaction = editor.state.tr;
+    const { changed, stripped } = withNumbering(transaction, value === "none" ? null : value as ChalkLeeHeadingNumbering["style"]);
+    if (!changed) return;
+    apply(transaction);
+    stripNotice(stripped);
+  };
+  return { apply, withNumbering, stripNotice, numbering };
+}
+
+/** 标题编号, a row of the document's “样式”: the automatic numbers of the headings from the second level. */
+export function ChalkLeeHeadingNumbering({ editor, layout, onNotice }: { editor: Editor; layout: ChalkLeeEditorLayout; onNotice(text: string): void }) {
+  return <AppSelect className="chalklee-property-select" label="标题编号" menuWidth="fit" menuAlign="end"
+    value={layout.headingNumbering?.style ?? "none"} options={NUMBERING} onChange={headingNumberingActions(editor, onNotice).numbering} />;
+}
+
+/**
+ * The look of every heading in the document, in the document properties' “样式”: the presets, chosen once for all
+ * of them. Pointing at a look shows it on the paper; choosing it is one undoable step.
+ */
+export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview, onNotice }: {
+  editor: Editor;
+  design: ChalkLeeDesign | undefined;
+  layout: ChalkLeeEditorLayout;
+  body: ChalkLeeTextAppearance;
+  onPreview(css: string | null): void;
+  onNotice(text: string): void;
+}) {
+  const previewRef = useRef(onPreview);
+  previewRef.current = onPreview;
+  useEffect(() => () => previewRef.current(null), []);
+  const hover = useLookHover(onPreview);
+  const current = chalkLeeCurrentHeadingPreset(design?.css);
+  const { apply, withNumbering, stripNotice } = headingNumberingActions(editor, onNotice);
   // A look that sets the number apart brings numbering with it when the document has none.
   const pick = (preset: ChalkLeeHeadingPreset) => {
     const transaction = chalkLeeHeadingPresetTransaction(editor.state, preset);
@@ -105,21 +124,8 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
     apply(numbered);
     if (changed) stripNotice(stripped, "，编号放进标题的色块");
   };
-  const numbering = (value: string) => {
-    const transaction = editor.state.tr;
-    const { changed, stripped } = withNumbering(transaction, value === "none" ? null : value as ChalkLeeHeadingNumbering["style"]);
-    if (!changed) return;
-    apply(transaction);
-    stripNotice(stripped);
-  };
   const looks = useMemo(() => CHALKLEE_HEADING_PRESETS.map(preset => ({ preset, css: chalkLeeHeadingLookCss(design, preset) })), [design]);
-  return <>
-    <div className="chalklee-property-row">
-      <span>编号</span>
-      <AppSelect className="chalklee-property-select" label="标题编号" menuWidth="fit" menuAlign="end"
-        value={layout.headingNumbering?.style ?? "none"} options={NUMBERING} onChange={numbering} />
-    </div>
-    <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label="标题样式">
+  return <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label="标题样式">
       {looks.map(({ preset, css }) => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === preset.id} title={preset.name}
           onMouseEnter={() => hover.enter(css)} onMouseLeave={hover.leave}
@@ -129,6 +135,5 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
           <small>{preset.name}</small>
         </button>
       ))}
-    </div>
-  </>;
+    </div>;
 }
