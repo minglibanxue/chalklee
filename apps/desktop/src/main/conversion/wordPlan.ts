@@ -690,8 +690,13 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
     };
     groupSolutions(result);
     // Keep standalone headings at their original boundary even when the model
-    // appends a consumed heading ref after all of its answer entries.
-    return prune(result).sort((a: any, b: any) => Math.min(...referencedPositions(a), Infinity) - Math.min(...referencedPositions(b), Infinity));
+    // appends a consumed heading ref after all of its answer entries. A picture is placed apart from its question as often
+    // as not (a PDF page gathers them at its top or foot), so a block is where its words are; pictures alone, where they are.
+    const pictureOnly = (ref: string) => /^\s*(?:\[图片 [^\]]+\]\s*)+$/.test(source.get(ref) ?? "");
+    const wordsAt = (node: any): number[] => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(wordsAt)
+      : [...(node.ref && positions.has(node.ref) && !pictureOnly(node.ref) ? [positions.get(node.ref)!] : []), ...Object.values(node).flatMap(wordsAt)];
+    const at = (node: any) => Math.min(...(wordsAt(node).length ? wordsAt(node) : referencedPositions(node)), Infinity);
+    return prune(result).sort((a: any, b: any) => at(a) - at(b));
   }
   return result;
 }

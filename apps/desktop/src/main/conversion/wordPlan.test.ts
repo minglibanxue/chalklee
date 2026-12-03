@@ -17,6 +17,20 @@ it("keeps a numbered child introduction and its figure with the child's circled 
   expect(normalizeWordImportPlan(plan, source)).toEqual(plan);
 });
 
+it("keeps questions in their printed order when one's figure is printed above the other, gathered at the top of the page", () => {
+  const text = (id: string, value: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: value }] });
+  const source: any = { id: "page", label: "第2页", images: [], nativeReferences: true, blocks: [
+    { type: "paragraph", attrs: { id: "figure" }, content: [{ type: "imageInline", attrs: { id: "picture", assetId: "fig10" } }] },
+    text("q9", "9.在平面直角坐标系中，求点 P 关于 x 轴的对称点的坐标"), text("q10", "10.如图，直线 AB 与 CD 交于点 O，则下列结论正确的是"), text("h", "二、填空题")
+  ] };
+  const plan = normalizeWordImportPlan([
+    { type: "question", number: "9", kind: "free-response", stem: [{ ref: "q9", stripPrefix: "9." }] },
+    { type: "question", number: "10", kind: "free-response", stem: [{ ref: "q10", stripPrefix: "10." }, { ref: "figure" }] },
+    { ref: "h", as: "heading", level: 2 }
+  ], source);
+  expect(plan.map((block: any) => block.number ?? block.ref)).toEqual(["9", "10", "h"]);
+});
+
 it("takes a circled number off a line only as the number of the question it is in", () => {
   const texts: [string, string][] = [["m", "26. 阅读材料。"], ["p1", "(1)【小试牛刀】"], ["c1", "①表格中的值为____。"], ["c2", "②画出图象。"], ["p2", "(2)①求 k 的值；"], ["c4", "②直接写出结果。"]];
   const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
