@@ -16,6 +16,12 @@ function state(content: unknown[], css = "") {
   return EditorState.create({ schema, doc });
 }
 
+describe("heading presets", () => {
+  it("are all valid document CSS", () => {
+    for (const preset of CHALKLEE_HEADING_PRESETS) expect(() => compileChalkLeeDesign(chalkLeeDesignWithHeadingPreset("", preset), "scope")).not.toThrow();
+  });
+});
+
 describe("one heading's formatting for every heading of its level", () => {
   it("reads only what covers the whole heading", () => {
     const whole = schema.nodeFromJSON(heading("a", 2, [text("一、", [red, { type: "italic" }]), text("函数", [red, { type: "italic" }])], { textAlign: "center" }));

@@ -205,6 +205,14 @@
 .chalklee-look-sheet .chalklee-number-thumb-line { height: auto; align-items: baseline; gap: 4pt; margin: 5pt 0; }
 .chalklee-heading-sheet-frame { aspect-ratio: 210 / 150; }
 .chalklee-heading-sheet { --look-scale: .27; padding-top: 18pt; }
+/* Automatic numbers in the miniature, as heading-numbers.css writes them on the paper from the second level. */
+.chalklee-heading-sheet[data-sheet-numbering] .chalklee-look-sheet-content { counter-reset: sheet-heading-2 sheet-heading-3; }
+.chalklee-heading-sheet[data-sheet-numbering] .chalklee-look-sheet-content > h2 { counter-increment: sheet-heading-2; counter-set: sheet-heading-3; }
+.chalklee-heading-sheet[data-sheet-numbering] .chalklee-look-sheet-content > h3 { counter-increment: sheet-heading-3; }
+.chalklee-heading-sheet[data-sheet-numbering="decimal"] .chalklee-look-sheet-content > h2::before { content: counter(sheet-heading-2); margin-right: .6em; }
+.chalklee-heading-sheet[data-sheet-numbering="decimal"] .chalklee-look-sheet-content > h3::before { content: counter(sheet-heading-2) "." counter(sheet-heading-3); margin-right: .6em; }
+.chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h2::before { content: counter(sheet-heading-2, simp-chinese-informal) "、"; }
+.chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h3::before { content: "（" counter(sheet-heading-3, simp-chinese-informal) "）"; }
 .chalklee-layout-gallery > .chalklee-box-style-ask { margin-bottom: 2px; }
 
 /* The box style panel: one line to ask ChalkLee AI, then the thumbnails. */

@@ -13,6 +13,8 @@ export interface ChalkLeeHeadingPreset {
   css: string;
   /** Drawn with a filled background, which only prints when the paper prints backgrounds. */
   needsBackground?: boolean;
+  /** Sets the automatic number apart, so choosing it turns numbering on when the document has none. */
+  numbered?: boolean;
 }
 
 const PRIMARY = "var(--design-primary, #1d4f91)";
@@ -60,6 +62,30 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     id: "accent", name: "短线",
     css: [title(PRIMARY, 21), `h2 { font-size: 12.5pt; line-height: 1.5; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 18pt 0 9pt; }`,
       `h2::after { content: ""; display: block; width: 2.4em; height: 1.75pt; margin: 3pt auto 0; background: ${SECONDARY}; border-radius: 1pt; }`, part(SECONDARY)].join("\n")
+  },
+  // Looks for chapters and sections that set the number apart, like the coloured title blocks of printed workbooks.
+  // The number is the automatic one in ::before; its content and spacing stay the numbering's.
+  {
+    id: "slant", name: "斜块", needsBackground: true, numbered: true,
+    css: [title(PRIMARY),
+      `h2 { font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 60%, rgba(255, 255, 255, 0)); padding: 2.5pt 10pt 2.5pt 8pt; margin: 16pt 0 8pt; }`,
+      `h2::before { display: inline-block; margin: -2.5pt 0 -2.5pt -8pt; padding: 2.5pt 10pt 2.5pt 8pt; color: #ffffff; background: ${PRIMARY}; font-style: italic; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
+      part(PRIMARY)].join("\n")
+  },
+  {
+    // A table shrinks to a short heading; the clipped end points into the section.
+    id: "arrow", name: "箭头", needsBackground: true, numbered: true,
+    css: [title(PRIMARY),
+      `h2 { display: table; font-size: 11.5pt; line-height: 1.5; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 18pt 2.5pt 9pt; margin: 16pt 0 8pt; clip-path: polygon(0 0, calc(100% - 9pt) 0, 100% 50%, calc(100% - 9pt) 100%, 0 100%); }`,
+      `h2::before { padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .7); }`,
+      `h3 { font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; margin: 10pt 0 4pt; }`].join("\n")
+  },
+  {
+    id: "round", name: "圆号", needsBackground: true, numbered: true,
+    css: [`h1 { display: table; font-size: 18pt; line-height: 1.45; letter-spacing: .06em; color: ${PRIMARY}; padding: 3pt 22pt; border: 1.5pt solid ${PRIMARY}; border-radius: 20pt; margin: 0 auto 12pt; }`,
+      `h2 { font-size: 12.5pt; line-height: 1.5; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: .75pt solid ${SOFT}; margin: 16pt 0 8pt; }`,
+      `h2::before { display: inline-block; min-width: 1.5em; padding: 0 .3em; color: #ffffff; background: ${PRIMARY}; border-radius: .75em; text-align: center; font-size: .9em; line-height: 1.5em; }`,
+      part(SECONDARY)].join("\n")
   }
 ];
 
