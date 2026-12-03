@@ -10,6 +10,7 @@ import type { AgentEditorBridge } from "../agent/editorBridge";
 import { dedupeImportNotices } from "./documentImport";
 import { composeConvertedPart, keepConvertedParts, mergePartRecord, renameFollowUp, separatePartAssets, type ComposedPages } from "./partMerge";
 import { pageRangesText, partlyConverted } from "../../shared/conversion/parts";
+import { chalkLeeFixedNumbersFollowSequence } from "../../shared/document/numbering";
 import { readWorkspaceDocument, writeWorkspaceDocument } from "../workspace/files";
 import { workspaceStorageDirectory } from "../workspace/storage";
 
@@ -139,6 +140,12 @@ function withAddedSolutions(drafted: Node, revised: Node, teacher: Node, bytes: 
  */
 export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { assets: ChalkLeeArchiveAssetInput[] }, ours: ProofreadSide, part?: { extended: ReadonlySet<string> }): ProofreadMerge {
   const drafted = base.document.content.content as Node[], proofread = theirs.document.content.content as Node[], current = ours.document.content.content as Node[];
+  // The editor and every edit save a paper numbered 1, 2, 3… with automatic numbers, which print the same. Where the teacher's
+  // question is numbered automatically, a 1, 2, 3… of the draft or the revision counts as that, not as the teacher's change.
+  const sequential = (blocks: Node[]) => chalkLeeFixedNumbersFollowSequence(blocks.filter(isQuestion).map(node => node.attrs?.number));
+  const [draftNumbered, proofreadNumbered] = [sequential(drafted), sequential(proofread)];
+  const asShown = (node: Node, numbered: boolean, teacher: Node) => numbered && isQuestion(node) && node.attrs?.number?.mode === "fixed" && teacher.attrs?.number?.mode === "auto"
+    ? { ...node, attrs: { ...node.attrs, number: { mode: "auto" } } } : node;
   const draftKeys = drafted.map(node => stable(canonical(node, base.bytes)));
   const proofreadKeys = proofread.map(node => stable(canonical(node, theirs.bytes)));
   // What became of each proofread block: unchanged, a revision of a drafted block, or new.
@@ -171,7 +178,7 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
   };
   // A revised block keeps the ids it had, so selections, links and the question basket still find it.
   const adopt = (revision: Node, original: Node, teacher: Node) => {
-    const next = structuredClone(revision);
+    const next = structuredClone(asShown(revision, proofreadNumbered, teacher));
     const carry = (node: Node, before: Node | undefined) => {
       if (node.attrs?.id) {
         const id = before?.type === node.type && before.attrs?.id ? before.attrs.id : node.attrs.id;
@@ -196,7 +203,7 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     return next;
   };
   const byId = new Map(current.map(node => [node.attrs?.id, node]));
-  const untouched = (original: Node, teacher: Node) => covers(canonical(original, base.bytes), canonical(teacher, ours.bytes));
+  const untouched = (original: Node, teacher: Node) => covers(canonical(asShown(original, draftNumbered, teacher), base.bytes), canonical(teacher, ours.bytes));
   const replaced = new Map<string, Node>(), dropped = new Set<string>(), teacherKept: string[] = [];
   // Questions the part completes, whole, for after the teacher's changed version of their beginning.
   const completed = new Map<string, Node>();
@@ -219,7 +226,7 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     const answered = part && withAddedSolutions(entry.draft, node, teacher, { base: base.bytes, theirs: theirs.bytes });
     if (answered) { replaced.set(teacher.attrs.id, answered); applied++; return; }
     ids.set(node.attrs?.id, teacher.attrs.id);
-    if (!covers(canonical(node, theirs.bytes), canonical(teacher, ours.bytes))) teacherKept.push(teacher.attrs.id);
+    if (!covers(canonical(asShown(node, proofreadNumbered, teacher), theirs.bytes), canonical(teacher, ours.bytes))) teacherKept.push(teacher.attrs.id);
   });
   for (const original of removed) {
     const teacher = byId.get(original.attrs?.id);
@@ -325,7 +332,7 @@ export async function applyProofread(target: ProofreadTarget, proofread: { docum
       file = { ...file, size: saved.size, modifiedAt: saved.modifiedAt };
     }
 
-    const record: ImportRecord = { ...existing, warnings: mergedNotices(merge, proofread.document, proofread.notices, "ChalkLee AI 校对对这里有修改，因为你已经改过，保留了你的版本，请对照原稿核对。"), questionCount: proofread.record.questionCount,
+    const record: ImportRecord = { ...existing, warnings: mergedNotices(merge, proofread.document, proofread.notices, `${target.by}${/\w$/.test(target.by) ? " " : ""}校对对这里有修改，因为你已经改过，保留了你的版本，请对照原稿核对。`), questionCount: proofread.record.questionCount,
       conversion: { ...proofread.record.conversion!, calls: [...existing.conversion?.calls ?? [], ...proofread.record.conversion?.calls ?? []], cachedUnits: existing.conversion?.cachedUnits ?? 0 } };
     const recordFile = path.join(history, "import.json"), temporary = `${recordFile}.${randomUUID()}.next`;
     await writeFile(temporary, JSON.stringify(record, null, 2), { mode: 0o600, flag: "wx" }); await rename(temporary, recordFile);

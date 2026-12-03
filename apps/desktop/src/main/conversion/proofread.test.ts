@@ -61,6 +61,18 @@ describe("merging a proofread into the teacher's draft", () => {
     expect(merge).toMatchObject({ applied: 1, kept: ["q1"] });
   });
 
+  it("does not take the automatic numbers any edit saves a paper numbered 1, 2, 3… with for the teacher's changes", () => {
+    const draft = paper([question("q1", "1", "计算 $a-b$"), question("q2", "2", "第二题"), question("q3", "3", "第三题")]);
+    const teacher = structuredClone(draft);
+    for (const block of blocks(teacher)) block.attrs.number = { mode: "auto" };
+    blocks(teacher)[1].content[0].content[0].content[0].text = "第二题（老师改过）";
+    const proofread = paper([question("t-q1", "1", "计算 $a+b$"), question("t-q2", "2", "第二题。"), question("t-q3", "3", "第三题")]);
+    const merge = mergeProofread(side(draft), side(proofread), side(teacher));
+    expect(blocks(merge.document).map(stemText)).toEqual(["计算 $a+b$", "第二题（老师改过）", "第三题"]);
+    expect(blocks(merge.document).map(block => block.attrs.number)).toEqual([{ mode: "auto" }, { mode: "auto" }, { mode: "auto" }]);
+    expect(merge).toMatchObject({ applied: 1, kept: ["q2"] });
+  });
+
   it("keeps the tags a teacher added when converting again tags the question too", () => {
     const part = (id: string, number: string, stem: string) => question(id, number, stem);
     const group = (id: string, stem: string) => ({ type: "questionGroup", attrs: { id, kind: "composite", number: { mode: "fixed", label: "3" } },
