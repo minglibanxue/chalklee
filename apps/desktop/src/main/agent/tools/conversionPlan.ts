@@ -6,6 +6,7 @@ import { conversionFollowUp, conversionIsActive, conversionIsRunning, proofreadP
 import { pageRangeProblem, pageRangesText } from "../../../shared/conversion/parts";
 import type { ConversionPartRequest } from "../../../shared/conversion/tasks";
 import { relative, requireApp, type ToolConfirmation, type ToolHost } from "./toolKit";
+import { conversionItems, type ConversionItem } from "../../../shared/conversion/answerConversions";
 
 /** One request may start at most this many conversions; a larger folder goes in batches. */
 export const MAX_CONVERSIONS = 100;
@@ -25,6 +26,8 @@ export interface ConversionPlan {
   reconvert: boolean;
   /** The pages of the one PDF asked for. */
   part?: ConversionPartRequest;
+  /** The conversions `start` makes: a paper and its answer file beside it are one, into one ChalkLee. */
+  items?: ConversionItem[];
 }
 
 /** "3-10", "next" or "rest", as the assistant writes it. */
@@ -62,7 +65,8 @@ export async function planConversions(host: ToolHost, request: ConversionRequest
     const file = all.find(item => item.path === info.path);
     if (file) chosen.set(file.path, file);
   }
-  const active = new Set(requireApp(host).conversions().filter(task => task.workspaceRoot === host.root && conversionIsActive(task)).map(task => task.source.path));
+  const active = new Set(requireApp(host).conversions().filter(task => task.workspaceRoot === host.root && conversionIsActive(task))
+    .flatMap(task => [task.source.path, ...(task.joined ?? []).map(entry => entry.source.path)]));
   const reconvert = request.reconvert === true, part = request.pages === undefined ? undefined : conversionPages(request.pages);
   if (part !== undefined && (chosen.size !== 1 || [...chosen.values()].some(file => file.extension !== "pdf"))) throw new Error("pages 只能用于一份 PDF，请用 path 指定这份 PDF。");
   const plan: ConversionPlan = { start: [], converted: [], running: [], notNeeded: [], partly: [], reconvert, ...(part === undefined ? {} : { part }) };
@@ -76,16 +80,21 @@ export async function planConversions(host: ToolHost, request: ConversionRequest
     else plan.start.push(file);
   }
   if (plan.start.length > MAX_CONVERSIONS) throw new Error(`一次最多转换 ${MAX_CONVERSIONS} 份原稿，这次有 ${plan.start.length} 份，请按文件夹分批转换。`);
+  // A paper goes with its answer file beside it, as when the teacher converts them in ChalkLee.
+  if (part === undefined && !reconvert) plan.items = conversionItems(plan.start, all.filter(file => !active.has(file.path)));
   return plan;
 }
 
+const itemsOf = (plan: ConversionPlan): ConversionItem[] => plan.items ?? plan.start.map(file => ({ file }));
+
 /** Several conversions spend the person's model quota, so they are confirmed on one card; a single one starts directly. */
 export function conversionConfirmation(host: ToolHost, plan: ConversionPlan): ToolConfirmation | null {
-  if (plan.start.length < 2) return null;
+  const items = itemsOf(plan);
+  if (items.length < 2) return null;
   const groups = new Map<string, string[]>();
-  for (const file of plan.start) {
+  for (const { file, joined } of items) {
     const folder = relative(host.root, path.dirname(file.path));
-    groups.set(folder, [...(groups.get(folder) ?? []), file.name]);
+    groups.set(folder, [...(groups.get(folder) ?? []), joined ? `${file.name}（和答案《${joined.name}》合成一份）` : file.name]);
   }
   const lines = [...groups].map(([folder, names]) => `${folder === "." ? "根目录" : `${folder}/`}：${names.join("、")}`);
   const skipped = [
@@ -95,10 +104,10 @@ export function conversionConfirmation(host: ToolHost, plan: ConversionPlan): To
     plan.partly.length ? `跳过 ${plan.partly.length} 份已转换一部分的 PDF` : ""
   ].filter(Boolean);
   return {
-    title: `${plan.reconvert ? "重新转换" : "转换"} ${plan.start.length} 份原稿为 ChalkLee`,
+    title: `${plan.reconvert ? "重新转换" : "转换"} ${items.length} 份原稿为 ChalkLee`,
     detail: [...skipped, "在后台排队转换，进度可在右上角转换任务中查看；会使用当前所选模型的额度"].join("；") + "。",
     lines: lines.length > 40 ? [...lines.slice(0, 40), `……另有 ${lines.length - 40} 个文件夹`] : lines,
-    action: `开始转换 ${plan.start.length} 份`, tone: "primary"
+    action: `开始转换 ${items.length} 份`, tone: "primary"
   };
 }
 
@@ -106,8 +115,9 @@ export function conversionConfirmation(host: ToolHost, plan: ConversionPlan): To
 export async function startConversions(host: ToolHost, plan: ConversionPlan) {
   const app = requireApp(host);
   const started: string[] = [], failed: Array<{ source: string; error: string }> = [];
-  const batch = plan.start.length > 1 ? randomUUID() : undefined;
-  for (const file of plan.start) {
+  const items = itemsOf(plan);
+  const batch = items.length > 1 ? randomUUID() : undefined;
+  for (const { file, joined, into: answersInto } of items) {
     try {
       // Converting again updates the paper the original already has, keeping the teacher's edits.
       // A note's earlier ChalkLee stays as it is once the note changed; only the one converted from its present text is updated.
@@ -116,9 +126,9 @@ export async function startConversions(host: ToolHost, plan: ConversionPlan) {
         started.push(relative(host.root, file.path));
         continue;
       }
-      const into = plan.reconvert ? file.convertedTo?.[0] ?? file.earlierConversions?.[0] ?? file.markdownConversions?.find(entry => !entry.edited)?.path : undefined;
-      await app.startConversion(file.path, { force: plan.reconvert, ...(batch ? { batch } : {}), ...(into ? { into } : {}) });
-      started.push(relative(host.root, file.path));
+      const into = answersInto ?? (plan.reconvert ? file.convertedTo?.[0] ?? file.earlierConversions?.[0] ?? file.markdownConversions?.find(entry => !entry.edited)?.path : undefined);
+      await app.startConversion(file.path, { force: plan.reconvert, ...(batch ? { batch } : {}), ...(into ? { into } : {}), ...(joined ? { joined: [joined.path] } : {}), ...(answersInto ? { fromJoined: true } : {}) });
+      started.push(relative(host.root, file.path) + (joined ? `（和答案 ${relative(host.root, joined.path)} 合成一份）` : ""));
     } catch (error) {
       // Nothing can start without a usable model, so the first failure says why instead of a list of the same error.
       if (!started.length) throw error;

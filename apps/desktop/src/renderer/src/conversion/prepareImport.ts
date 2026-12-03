@@ -18,33 +18,58 @@ import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart): Promise<PreparedImport> {
-  if (data.byteLength > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
-  const sourceHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data))).map(byte => byte.toString(16).padStart(2, "0")).join("");
+/** How many pages each PDF has, read from its page tree alone. */
+export async function pdfPageCounts(files: readonly ArrayBuffer[], signal: AbortSignal): Promise<number[]> {
+  const counts: number[] = [];
+  for (const data of files) {
+    signal.throwIfAborted();
+    const task = getDocument({ data: data.slice(0) });
+    try { counts.push((await task.promise).numPages); } finally { await task.destroy(); }
+  }
+  return counts;
+}
+
+const hashOf = async (data: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data))).map(byte => byte.toString(16).padStart(2, "0")).join("");
+
+/** `joined`: originals converted after this one into the same ChalkLee, as its answers printed in a file of their own. */
+export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart,
+  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = []): Promise<PreparedImport> {
+  if ([data, ...joined.map(item => item.data)].reduce((sum, item) => sum + item.byteLength, 0) > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
+  const sourceHash = await hashOf(data);
   const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [] };
   const check = () => signal.throwIfAborted();
   if (/\.pdf$/i.test(sourcePath)) {
-    const task = getDocument({ data: data.slice(0) });
-    const abort = () => { void task.destroy(); };
+    const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0) }));
+    const abort = () => { for (const task of tasks) void task.destroy(); };
     signal.addEventListener("abort", abort, { once: true });
     try {
-      const pdf = await task.promise;
+      const [pdf, ...more] = await Promise.all(tasks.map(task => task.promise));
+      const total = pdf.numPages + more.reduce((sum, item) => sum + item.numPages, 0);
       // The first part is asked for before the number of pages is known.
       const pages = part && { ...part, to: Math.min(part.to, Math.max(part.from, pdf.numPages)) };
       const problem = pages ? pageRangeProblem(pages, pdf.numPages)
-        : pdf.numPages > MAX_PART_PAGES ? `这份 PDF 有 ${pdf.numPages} 页，一次最多转换 ${MAX_PART_PAGES} 页，请先转一部分。` : undefined;
+        : total > MAX_PART_PAGES ? more.length ? `试卷和答案合起来有 ${total} 页，一次最多转换 ${MAX_PART_PAGES} 页，请分开转换。` : `这份 PDF 有 ${pdf.numPages} 页，一次最多转换 ${MAX_PART_PAGES} 页，请先转一部分。` : undefined;
       if (problem) throw new Error(problem);
-      result.pageCount = pdf.numPages;
+      result.pageCount = total;
       if (pages) result.part = { from: pages.from, to: pages.to, context: pages.context.filter(page => page >= 1 && page <= pdf.numPages && (page < pages.from || page > pages.to)) };
       // Pages keep their numbers in the original, so a part is placed and compared with it like a whole conversion.
-      const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1)
-        .filter(page => !result.part || page >= result.part.from && page <= result.part.to || result.part.context.includes(page));
+      // The answers' pages come after, numbered on from the paper's as if printed at its end.
+      const entries = Array.from({ length: pdf.numPages }, (_, index) => ({ pdf, pageNumber: index + 1, numbered: index + 1, name: "" }))
+        .filter(({ pageNumber: page }) => !result.part || page >= result.part.from && page <= result.part.to || result.part.context.includes(page));
+      let offset = pdf.numPages;
+      for (const [index, item] of more.entries()) {
+        result.joined = [...result.joined ?? [], { sourcePath: joined[index].sourcePath, sourceHash: await hashOf(joined[index].data), firstPage: offset + 1, pageCount: item.numPages }];
+        entries.push(...Array.from({ length: item.numPages }, (_, page) => ({ pdf: item, pageNumber: page + 1, numbered: offset + page + 1, name: "答案" })));
+        offset += item.numPages;
+      }
       const pageColumns: (PdfPageColumns | undefined)[] = [];
       let spreadSheet = false;
-      for (const [index, pageNumber] of pageNumbers.entries()) {
+      for (const [index, entry] of entries.entries()) {
         check();
-        progress(`正在准备第 ${index + 1} / ${pageNumbers.length} 页`);
-        const page = await pdf.getPage(pageNumber);
+        progress(`正在准备第 ${index + 1} / ${entries.length} 页`);
+        // Its number among the units names its content; the page itself is read from its own file.
+        const pageNumber = entry.numbered;
+        const page = await entry.pdf.getPage(entry.pageNumber);
         const original = page.getViewport({ scale: 1 });
         const paper = importPdfPageSize(original.width, original.height);
         if (index === 0) result.page = {
@@ -81,7 +106,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           const { split } = spread;
           const halves = spread.halves.map(suffix => ({
             suffix,
-            label: spread.halves.length === 1 ? `第 ${pageNumber} 页` : `第 ${pageNumber} 页（${suffix === "left" ? "左" : "右"}）`,
+            label: spread.halves.length === 1 ? `${entry.name}第 ${entry.pageNumber} 页` : `${entry.name}第 ${entry.pageNumber} 页（${suffix === "left" ? "左" : "右"}）`,
             region: (suffix === "left" ? [0, 0, split, 1] : [split, 0, 1 - split, 1]) as PdfSourceRegion
           }));
           for (const half of halves) {
@@ -142,7 +167,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
             .catch(error => { signal.throwIfAborted(); console.warn("[conversion] 没有取到矢量题图：", error); return []; });
           const pdfText = extractPdfNativeText(text, geometry, pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
           result.units.push({
-            id: `page_${pageNumber}`, label: `第 ${pageNumber} 页`, page: pageNumber, blocks: [],
+            id: `page_${pageNumber}`, label: `${entry.name}第 ${entry.pageNumber} 页`, page: pageNumber, blocks: [],
             text: text.items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "").join(""),
             pdfText,
             ...(scanned ? { scanned: true } : {}),
@@ -160,7 +185,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       if (columnCount > 1) result.page = { ...result.page, columnCount };
     } finally {
       signal.removeEventListener("abort", abort);
-      await task.destroy();
+      await Promise.all(tasks.map(task => task.destroy()));
     }
     return result;
   }
@@ -198,7 +223,9 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
     return prepareStructuredImport(result, parseMarkdownDocument(data, signal), signal, readImage);
   }
   progress("正在提取 Word 的文字、公式、图片和表格");
-  return prepareWordImport(result, data, signal, readImage);
+  // An answer file goes on after the paper: its paragraphs are told apart and put with their questions together with the paper's.
+  if (joined.length) result.joined = await Promise.all(joined.map(async item => ({ sourcePath: item.sourcePath, sourceHash: await hashOf(item.data) })));
+  return prepareWordImport(result, data, signal, readImage, joined.map(item => item.data));
 }
 
 /** First page of a PDF picture as a PNG, at about 300 DPI (at most 2400 px on the long side). */

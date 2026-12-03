@@ -38,7 +38,7 @@ import { proofreadAutonomousDocument } from "./conversion/autonomous/run";
 import { ConversionAnnouncer } from "./conversion/announcer";
 import { ConversionWorkerHost } from "./conversion/workerHost";
 import { setPdfFigureRenderer } from "./conversion/sharpFigures";
-import { conversionPartRequest, snapshotConversionSource } from "./conversion/sources";
+import { conversionPartRequest, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
 import { workspacePathContains } from "../shared/workspace/paths";
 import { conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
@@ -253,8 +253,12 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
-      const source = await snapshotConversionSource(root, { sourcePath, ...(options?.into ? { into: options.into } : {}), ...(options?.part ? { part: options.part } : {}) });
-      return options?.part ? conversionQueue.convertPart(source, options.part) : conversionQueue.enqueue(source, options?.force, false, options?.batch);
+      const [source, ...apart] = await snapshotConversionSources(root, { sourcePath, ...(options?.into ? { into: options.into } : {}), ...(options?.part ? { part: options.part } : {}),
+        ...(options?.joined?.length ? { joined: options.joined } : {}), ...(options?.fromJoined ? { fromJoined: true } : {}) }, files => conversionWorker.pdfPageCounts(files));
+      if (options?.part) return conversionQueue.convertPart(source, options.part);
+      const task = await conversionQueue.enqueue(source, options?.force, false, options?.batch);
+      for (const other of apart) await conversionQueue.enqueue(other, options?.force, false, options?.batch);
+      return task;
     },
     tags: {
       tree: async () => { sameWorkspace(); return questionBank.readTagTree(); },
@@ -900,9 +904,13 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     const root = workspaceRoot;
     await getAiCredentials("conversion");
-    const source = await snapshotConversionSource(root, request);
+    const [source, ...apart] = await snapshotConversionSources(root, request, files => conversionWorker.pdfPageCounts(files));
     if (request.part !== undefined) return conversionQueue.convertPart(source, conversionPartRequest(request.part), request.priority === true);
-    return conversionQueue.enqueue(source, request.force, request.priority === true, typeof request.batch === "string" ? request.batch : undefined);
+    const batch = typeof request.batch === "string" ? request.batch : undefined;
+    const task = await conversionQueue.enqueue(source, request.force, request.priority === true, batch);
+    // Too many pages to go together: the answer file is converted after the paper, by itself.
+    for (const other of apart) await conversionQueue.enqueue(other, request.force, false, batch);
+    return task;
   });
   handleDesktop("conversion:batch", async (_event, batchId: string, action: ConversionBatchAction) => {
     if (!["stop", "resume", "proofread", "skip-proofread"].includes(action)) throw new Error("无效的批量操作。");

@@ -8,8 +8,8 @@ const order = ["question", "stem", "tail", "choiceA", "choiceB", "next"];
 
 describe("the original's place of the block the caret is in", () => {
   it("is the innermost block's own place, before its question's pages", () => {
-    expect(sourcePlaceOf(anchors, ["choiceB", "question"])).toEqual({ nodeId: "choiceB", page: 4, box: [520, 130, 380, 30] });
-    expect(sourcePlaceOf(anchors, ["somethingNew", "question"])).toEqual({ nodeId: "question", page: 3 });
+    expect(sourcePlaceOf(anchors, ["choiceB", "question"])).toEqual({ nodeId: "choiceB", sourceId: "original", page: 4, box: [520, 130, 380, 30] });
+    expect(sourcePlaceOf(anchors, ["somethingNew", "question"])).toEqual({ nodeId: "question", sourceId: "original", page: 3 });
     expect(sourcePlaceOf(anchors, ["somethingNew"])).toBeUndefined();
   });
 });
@@ -24,6 +24,13 @@ describe("the block printed at a point of the original", () => {
     expect(sourceNodeAt(anchors, { page: 4, x: 950, y: 135 }, order)?.nodeId).toBe("choiceB");
     expect(sourceNodeAt(anchors, { page: 4, x: 500, y: 250 }, order)?.nodeId).toBe("next");
     expect(sourceNodeAt(anchors, { page: 4, x: 500, y: 250 }, order.filter(id => id !== "next"))?.nodeId).toBe("choiceA");
+  });
+
+  it("is one printed on the original shown, of the paper and the answer file converted with it", () => {
+    const answer = { nodeId: "answer", sourceId: "joined_1", locator: { kind: "pdf" as const, page: 4, box: [100, 130, 800, 30] as [number, number, number, number] } };
+    expect(sourceNodeAt([...anchors, answer], { page: 4, x: 600, y: 140 }, [...order, "answer"], "joined_1")?.nodeId).toBe("answer");
+    expect(sourceNodeAt([...anchors, answer], { page: 4, x: 600, y: 140 }, [...order, "answer"], "original")?.nodeId).toBe("choiceB");
+    expect(sourcePlaceOf([answer], ["answer"])?.sourceId).toBe("joined_1");
   });
 
   it("is the page's first block in the document where only pages are known", () => {

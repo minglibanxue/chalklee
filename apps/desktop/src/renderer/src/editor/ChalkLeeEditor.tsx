@@ -2329,7 +2329,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const listener = sourcePlaceListenerRef.current;
       if (!listener || editor.isDestroyed || !editorFocusedRef.current) return;
       const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], selectionNodeIds(editor.state.selection));
-      const key = place ? `${place.nodeId}:${place.page}` : "";
+      const key = place ? `${place.nodeId}:${place.sourceId}:${place.page}` : "";
       if (!place || key === lastSourcePlaceRef.current) return;
       lastSourcePlaceRef.current = key;
       listener(place);
@@ -2339,7 +2339,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return () => { editor.off("selectionUpdate", tell); editor.off("focus", tell); };
   }, [editor]);
 
-  const sourcePlace = useCallback((): { page?: number; sourceText?: string; box?: SourceBox } | null => {
+  const sourcePlace = useCallback((): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null => {
     if (!editor || editor.isDestroyed || !editorFocusedRef.current) return null;
     const { selection } = editor.state;
     const candidateIds: string[] = [];
@@ -2358,7 +2358,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!paragraphText && node.type.name === "paragraph") paragraphText = node.textContent;
     }
     const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], candidateIds);
-    const page = place?.page, box = place?.box;
+    const page = place?.page, box = place?.box, sourceId = place?.sourceId;
     let rawSnippet = "";
     if (questionNode) {
       questionNode.descendants(child => {
@@ -2376,7 +2376,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (text.length >= 6) rawSnippet = text;
     }
     const sourceText = rawSnippet ? rawSnippet.slice(0, 32).trim() : undefined;
-    return page !== undefined || sourceText ? { page, sourceText, ...(box ? { box } : {}) } : null;
+    return page !== undefined || sourceText ? { page, sourceText, ...(box ? { box } : {}), ...(sourceId ? { sourceId } : {}) } : null;
   }, [editor]);
 
   const controller = useMemo<PreviewController>(() => ({
@@ -2389,14 +2389,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     applyCapturedImage,
     sourcePlace,
     setSourcePlaceListener: listener => { sourcePlaceListenerRef.current = listener; lastSourcePlaceRef.current = ""; },
-    revealSourcePoint: point => {
+    revealSourcePoint: (point, sourceId) => {
       if (!editor) return undefined;
       const order: string[] = [];
       editor.state.doc.descendants(node => { if (typeof node.attrs?.id === "string") order.push(node.attrs.id); return true; });
-      const place = sourceNodeAt(archiveRef.current.document.provenance?.anchors ?? [], point, order);
+      const place = sourceNodeAt(archiveRef.current.document.provenance?.anchors ?? [], point, order, sourceId);
       if (!place || !controller.revealConversionPlace?.({ nodeId: place.nodeId })) return undefined;
       // Gone to by the original: telling the original about it again would only turn it back to the same place.
-      lastSourcePlaceRef.current = `${place.nodeId}:${place.page}`;
+      lastSourcePlaceRef.current = `${place.nodeId}:${place.sourceId}:${place.page}`;
       return place;
     },
     layoutReport: () => editor && paperRef.current ? chalkLeeLayoutReport(paperRef.current, pageAppearanceRef.current, chalkLeeLayoutLabels(editor.state.doc)) : null,

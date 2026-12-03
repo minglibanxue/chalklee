@@ -290,6 +290,9 @@ button.source-conversion-place:hover { text-decoration: underline; }
 .ai-import-dialog .conversion-batch-picker label { flex-direction: row; align-items: center; gap: 8px; margin: 0; padding: 5px 0; font-size: var(--cm-font-size-small); cursor: pointer; }
 .ai-import-dialog .conversion-batch-picker input { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
 .conversion-batch-picker label span { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.ai-import-dialog .conversion-batch-picker .conversion-batch-pair { align-items: flex-start; }
+.ai-import-dialog .conversion-batch-picker .conversion-batch-pair input { margin-top: 2px; }
+.conversion-batch-picker .conversion-batch-pair small { display: block; overflow: hidden; color: var(--cm-ui-muted); text-overflow: ellipsis; }
 .ai-import-dialog .conversion-batch-picker .conversion-batch-all { position: sticky; top: 0; z-index: 1; padding: 7px 0; border-bottom: 1px solid rgb(var(--cm-theme-shadow-rgb) / .1); background: var(--cm-ui-surface); }
 .conversion-batch-picker .conversion-batch-all small { flex: none; font-size: var(--cm-font-size-small); }
 .conversion-batch-picker h4 { margin: 9px 0 2px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; }

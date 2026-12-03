@@ -13,7 +13,7 @@ import { setOriginalConversionNeeded } from "../../workspace/conversionMarks";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
 
-let root: string, host: ToolHost, started: Array<{ path: string; force?: boolean; into?: string; part?: unknown }>, tasks: ConversionTask[], actions: string[];
+let root: string, host: ToolHost, started: Array<{ path: string; force?: boolean; into?: string; part?: unknown; joined?: string[] }>, tasks: ConversionTask[], actions: string[];
 const tool = CHALKLEE_TOOLS.find(item => item.name === "conversion_start")!;
 const digest = (content: string) => createHash("sha256").update(content).digest("hex");
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
     surface: "assistant", root, documents,
     app: {
       ui: vi.fn() as never, searchQuestions: () => { throw new Error("unused"); }, memory: {} as never, tags: {} as never,
-      startConversion: async (file, options) => { started.push({ path: path.relative(root, file), ...(options?.force ? { force: true } : {}), ...(options?.into ? { into: path.relative(root, options.into) } : {}), ...(options?.part ? { part: options.part } : {}) }); return {} as ConversionTask; },
+      startConversion: async (file, options) => { started.push({ path: path.relative(root, file), ...(options?.force ? { force: true } : {}), ...(options?.into ? { into: path.relative(root, options.into) } : {}), ...(options?.part ? { part: options.part } : {}), ...(options?.joined ? { joined: options.joined.map(item => path.relative(root, item)) } : {}) }); return {} as ConversionTask; },
       conversions: () => tasks,
       conversionAction: async (id, action) => { actions.push(`${action} ${id}`); }
     }
@@ -42,6 +42,15 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("converting several originals from the assistant", () => {
+  it("converts a paper with its answer file beside it into one ChalkLee", async () => {
+    await mkdir(path.join(root, "高二"));
+    for (const name of ["高二/月考英语试卷.pdf", "高二/月考英语答案.pdf", "高二/讲义.pdf"]) await writeFile(path.join(root, name), name);
+    const args = toolArguments(tool, { path: "高二" });
+    expect(await tool.confirm!(args, host)).toMatchObject({ title: "转换 2 份原稿为 ChalkLee", lines: ["高二/：讲义.pdf、月考英语试卷.pdf（和答案《月考英语答案.pdf》合成一份）"] });
+    await tool.execute(args, host);
+    expect(started).toEqual([{ path: "高二/讲义.pdf" }, { path: "高二/月考英语试卷.pdf", joined: ["高二/月考英语答案.pdf"] }]);
+  });
+
   it("expands a folder, skips what is converted or converting, and confirms the batch on one card", async () => {
     tasks = [{ workspaceRoot: root, source: { path: path.join(root, "高一/期中/化学.pdf") }, status: "running" } as ConversionTask];
     const args = toolArguments(tool, { path: "高一" });

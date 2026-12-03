@@ -19,6 +19,8 @@ interface ReviewNode {
 /** Upgrade old records conservatively: their nodeId often points at the first
  * block of an entire page, so it must never be treated as a question owner. */
 export function associateQuestionNotices(notices: ImportNotice[], document: ChalkLeeDocument): ImportNotice[] {
+  // A notice names the original its page is of only when it is not the first, as an answer file converted with its paper.
+  const firstSource = document.provenance?.sources?.[0]?.id;
   const questions: { id: string; path: string[]; nodes: Set<string> }[] = [];
   const markers: ImportNotice[] = [];
   const visit = (node: ReviewNode, parents: string[], owners: typeof questions) => {
@@ -59,7 +61,7 @@ export function associateQuestionNotices(notices: ImportNotice[], document: Chal
         if (candidates.length > 1) {
           const origin = anchors.find(anchor => anchor.nodeId === notice.nodeId)?.locator;
           const scoped = candidates.filter(question => anchors.some(anchor => question.nodes.has(anchor.nodeId)
-            && (notice.page ? anchor.locator.kind === "pdf" && anchor.locator.page === notice.page
+            && (notice.page ? anchor.locator.kind === "pdf" && anchor.locator.page === notice.page && anchor.sourceId === (notice.sourceId ?? firstSource ?? anchor.sourceId)
               : (origin?.kind === "doc" || origin?.kind === "docx" || origin?.kind === "markdown") && anchor.locator.kind === origin.kind && anchor.locator.note === origin.note)));
           if (scoped.length) candidates = scoped;
         }

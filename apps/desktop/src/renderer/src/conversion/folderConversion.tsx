@@ -5,6 +5,11 @@ import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from ".
 import { conversionIsActive, type ConversionTask } from "../../../shared/conversion/tasks";
 import { ImportDialog } from "./SingleImport";
 import { findWorkspaceNode } from "../workspace/breadcrumbs";
+import { conversionItems, type ConversionItem } from "../../../shared/conversion/answerConversions";
+
+/** The files the answers converted in a running conversion are read from count as converting too. */
+export const convertingPaths = (tasks: readonly ConversionTask[]) => new Set(tasks.filter(conversionIsActive).flatMap(task => [task.source.path, ...(task.joined ?? []).map(entry => entry.source.path)]));
+const filesOf = (node: WorkspaceNode): WorkspaceFileNode[] => node.kind === "file" ? [node] : node.children.flatMap(filesOf);
 
 /**
  * What a right-click can convert: originals in the folder (or the file itself) that have no ChalkLee yet and are not converting.
@@ -16,7 +21,7 @@ export function conversionTargets(node: WorkspaceNode, tasks: readonly Conversio
   const originals = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file"
     ? (node.kind === "file" ? isConvertibleKind : isOriginalKind)(item.extension) ? [item] : []
     : item.children.flatMap(originals);
-  const active = new Set(tasks.filter(conversionIsActive).map(task => task.source.path));
+  const active = convertingPaths(tasks);
   const targets: ConversionTargets = { start: [], converted: 0, running: 0, notNeeded: 0 };
   for (const file of originals(node)) {
     if (active.has(file.path)) targets.running++;
@@ -41,17 +46,21 @@ export function importedConversionTargets(root: WorkspaceDirectoryNode, paths: r
 }
 
 /** Several conversions spend the teacher's model quota and time, so they are confirmed once, with the originals to pick. */
-export function BatchConversionDialog({ root, targets, model, onConfirm, onClose }: {
-  root: WorkspaceDirectoryNode; targets: ConversionTargets; model?: string;
-  onConfirm(files: WorkspaceFileNode[]): Promise<void>; onClose(): void;
+export function BatchConversionDialog({ root, targets, converting, model, onConfirm, onClose }: {
+  root: WorkspaceDirectoryNode; targets: ConversionTargets; converting?: ReadonlySet<string>; model?: string;
+  onConfirm(items: ConversionItem[]): Promise<void>; onClose(): void;
 }) {
   const [busy, setBusy] = useState(false);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
-  const chosen = targets.start.filter(file => !skipped.has(file.path));
-  const groups = new Map<string, WorkspaceFileNode[]>();
-  for (const file of targets.start) {
-    const folder = file.path.slice(root.path.length + 1).split(/[\\/]/).slice(0, -1).join("/");
-    groups.set(folder, [...(groups.get(folder) ?? []), file]);
+  // A paper and its answer file are one conversion, into one ChalkLee.
+  const [items] = useState(() => conversionItems(targets.start, filesOf(root), converting));
+  const chosen = items.filter(item => !skipped.has(item.file.path));
+  // Counted by original, as the menu that opened it: a paper with its answers is two.
+  const count = (list: readonly ConversionItem[]) => list.reduce((sum, item) => sum + (item.joined ? 2 : 1), 0);
+  const groups = new Map<string, ConversionItem[]>();
+  for (const item of items) {
+    const folder = item.file.path.slice(root.path.length + 1).split(/[\\/]/).slice(0, -1).join("/");
+    groups.set(folder, [...(groups.get(folder) ?? []), item]);
   }
   const toggle = (paths: string[], on: boolean) => setSkipped(current => {
     const next = new Set(current);
@@ -60,16 +69,19 @@ export function BatchConversionDialog({ root, targets, model, onConfirm, onClose
   });
   const left = [targets.converted ? `${targets.converted} 份已有转换结果` : "", targets.running ? `${targets.running} 份正在转换` : "",
     targets.notNeeded ? `${targets.notNeeded} 份不需要转换` : ""].filter(Boolean);
-  const all = chosen.length === targets.start.length;
+  const all = chosen.length === items.length;
   // Opened from the sidebar, whose layout would clip a fixed overlay; the dialog belongs to the whole window.
-  return createPortal(<ImportDialog title={`转换 ${targets.start.length} 份原稿为 ChalkLee`} onClose={onClose}>
+  return createPortal(<ImportDialog title={`转换 ${count(items)} 份原稿为 ChalkLee`} onClose={onClose}>
     <p>选好要转换的原稿，ChalkLee AI 会在后台逐份转换{left.length ? `；${left.join("、")}，不再列出` : ""}。原稿保持不变。</p>
     <div className="conversion-batch-picker" role="group" aria-label="要转换的原稿">
       <label className="conversion-batch-all"><input type="checkbox" checked={all} ref={input => { if (input) input.indeterminate = !all && chosen.length > 0; }}
-        onChange={event => toggle(targets.start.map(file => file.path), event.currentTarget.checked)} /><span>全选</span><small>已选 {chosen.length} / {targets.start.length} 份</small></label>
-      {[...groups].map(([folder, files]) => <section key={folder}>
+        onChange={event => toggle(items.map(item => item.file.path), event.currentTarget.checked)} /><span>全选</span><small>已选 {count(chosen)} / {count(items)} 份</small></label>
+      {[...groups].map(([folder, entries]) => <section key={folder}>
         {groups.size > 1 || folder ? <h4>{folder ? `${folder}/` : "根目录"}</h4> : null}
-        {files.map(file => <label key={file.path}><input type="checkbox" checked={!skipped.has(file.path)} onChange={event => toggle([file.path], event.currentTarget.checked)} /><span>{file.name}</span></label>)}
+        {entries.map(({ file, joined }) => <label key={file.path} className={joined ? "conversion-batch-pair" : undefined}>
+          <input type="checkbox" checked={!skipped.has(file.path)} onChange={event => toggle([file.path], event.currentTarget.checked)} />
+          <span>{file.name}{joined ? <small>和答案《{joined.name}》合成一份</small> : null}</span>
+        </label>)}
       </section>)}
     </div>
     <ul className="conversion-batch-notes">
@@ -80,7 +92,7 @@ export function BatchConversionDialog({ root, targets, model, onConfirm, onClose
     </ul>
     <footer>
       <button type="button" onClick={onClose}>取消</button>
-      <button type="button" className="primary" disabled={busy || !chosen.length} onClick={() => { setBusy(true); void onConfirm(chosen).finally(() => setBusy(false)); }}>开始转换 {chosen.length} 份</button>
+      <button type="button" className="primary" disabled={busy || !chosen.length} onClick={() => { setBusy(true); void onConfirm(chosen).finally(() => setBusy(false)); }}>开始转换 {count(chosen)} 份</button>
     </footer>
   </ImportDialog>, document.body);
 }

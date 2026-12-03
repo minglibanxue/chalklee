@@ -143,6 +143,10 @@ describe("whole-document answer association", () => {
       h("writtenAgain", "二、非选择题：共 3 题，共 54 分。", 2), p("label24", "【24 题答案】")]);
     reconcileImportAnswers(document, []);
     expect(document.content.content.map(node => node.attrs.id)).toEqual(["title", "note", "choice", "q1", "written", "q24"]);
+    // The answers' own file reprints the title marked as its version.
+    const solved = doc([h("paperTitle", "七年级数学《有理数》单元测试（原卷版）", 1), a("q1", "1", "B"), h("keyTitle", "七年级数学《有理数》单元测试（解析版）", 1)]);
+    reconcileImportAnswers(solved, []);
+    expect(solved.content.content.map(node => node.attrs.id)).toEqual(["paperTitle", "q1"]);
   });
   it("leaves out a solved copy's reprinted stem, options and figure once the answer is in the question", () => {
     const math = (latex: string) => ({ type: "mathInline", attrs: { latex } });

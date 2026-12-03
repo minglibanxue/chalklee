@@ -29,7 +29,9 @@ export interface AppToolHost {
   /** `batch`: shared by the originals one request starts together. */
   /** `into`: the ChalkLee a repeated conversion updates instead of adding another file. */
   /** `part`: only some of a PDF's pages, added to the document in `into` when it has been begun. */
-  startConversion(path: string, options?: { force?: boolean; batch?: string; into?: string; part?: ConversionPartRequest }): Promise<ConversionTask>;
+  /** `joined`: the answer file converted after the paper into the same ChalkLee. */
+  /** `fromJoined`: asked for from the answer file, after its paper was converted. */
+  startConversion(path: string, options?: { force?: boolean; batch?: string; into?: string; part?: ConversionPartRequest; joined?: string[]; fromJoined?: boolean }): Promise<ConversionTask>;
   conversions(): ConversionTask[];
   /** One task's stop, continue, proofread or keep-the-draft, as its buttons in the task list. */
   conversionAction(id: string, action: ConversionBatchAction): Promise<unknown>;

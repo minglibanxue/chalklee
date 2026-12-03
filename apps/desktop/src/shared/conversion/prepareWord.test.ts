@@ -67,6 +67,22 @@ describe("Word conversion through the shared Word reader", () => {
     expect(nodes(result.units).filter(n => n.type === "table")).toHaveLength(1);
   });
 
+  it("reads an answer file after its paper as the answers printed at the paper's end, and numbers its pictures on", async () => {
+    const picture = '<w:p><w:r><w:pict><v:shape style="width:48pt;height:24pt"><v:imagedata r:id="image"/></v:shape></w:pict></w:r></w:p>';
+    const rels = '<Relationships><Relationship Id="image" Target="media/figure.png"/></Relationships>';
+    const paper = await source(p("1. 计算 3 + 4 的结果是（ ）") + p("A. 6 B. 7") + p("2. 看图回答问题。") + picture, { "word/_rels/document.xml.rels": rels, "word/media/figure.png": png });
+    const answers = await source(p("参考答案") + p("1. B") + p("2. 图中有三只鸟。") + picture, { "word/_rels/document.xml.rels": rels, "word/media/figure.png": Uint8Array.from([...png, 9]) });
+    const result = await prepareWordImport({ sourcePath: "/workspace/期中.docx", sourceHash: "paper", page: importAppearance().page, units: [], warnings: [] },
+      paper, new AbortController().signal, image, [answers]);
+    const entries = result.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
+    // The answer's picture goes with it.
+    expect(entries.filter(entry => entry.role === "answer").map(entry => [entry.questionNumber, entry.text])).toEqual([["1", "1. B"], ["2", "2. 图中有三只鸟。"], ["2", "[图片 source_image_2]"]]);
+    expect(entries.filter(entry => entry.role !== "answer" && /^\d\./.test(entry.text)).map(entry => entry.text)).toEqual(["1. 计算 3 + 4 的结果是（ ）", "2. 看图回答问题。"]);
+    // Each file's picture is its own.
+    const pictures = result.units.flatMap(unit => unit.images);
+    expect(new Set(pictures.map(picture => picture.dataUrl)).size).toBe(2);
+  });
+
   it("assigns concentrated subject answers and number-only prefixes to their printed questions", async () => {
     const result = await convert(await source(p("生物学参考答案") + p("一、选择题") + p("1. C 2. D") + p("二、非选择题") + p("3. 【答案】（1）原有答案") + p("（2）第二小问")));
     const entries = result.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));

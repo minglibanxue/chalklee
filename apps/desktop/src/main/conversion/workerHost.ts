@@ -13,6 +13,7 @@ export class ConversionWorkerHost {
   private readyResolve: (() => void) | null = null;
   private pending = new Map<string, { resolve(input: PreparedImport): void; reject(error: Error): void; progress(message: string): void }>();
   private figureRequests = new Map<string, { resolve(figures: (string | null)[]): void; reject(error: Error): void }>();
+  private pageRequests = new Map<string, { resolve(counts: number[]): void; reject(error: Error): void }>();
   constructor() {
     ipcMain.on("conversion-worker:ready", event => { if (event.sender === this.window?.webContents) this.readyResolve?.(); });
     ipcMain.on("conversion-worker:reply", (event, reply: ConversionPreparationReply) => {
@@ -21,6 +22,12 @@ export class ConversionWorkerHost {
       if (figures) {
         if (reply.error) figures.reject(new Error(reply.error));
         else if (reply.figures) figures.resolve(reply.figures);
+        return;
+      }
+      const counted = this.pageRequests.get(reply.requestId);
+      if (counted) {
+        if (reply.error) counted.reject(new Error(reply.error));
+        else if (reply.pageCounts) counted.resolve(reply.pageCounts);
         return;
       }
       const pending = this.pending.get(reply.requestId);
@@ -40,7 +47,7 @@ export class ConversionWorkerHost {
       const fail = (error = new Error("原稿处理服务已中断，可以重新转换。")) => {
         if (this.window !== worker) return;
         clearTimeout(timer); this.loading = null; this.window = null; this.readyResolve = null;
-        reject(error); this.pending.forEach(item => item.reject(error)); this.figureRequests.forEach(item => item.reject(error));
+        reject(error); this.pending.forEach(item => item.reject(error)); this.figureRequests.forEach(item => item.reject(error)); this.pageRequests.forEach(item => item.reject(error));
       };
       worker.on("closed", () => fail());
       worker.webContents.on("render-process-gone", () => { fail(); if (!worker.isDestroyed()) worker.destroy(); });
@@ -51,7 +58,7 @@ export class ConversionWorkerHost {
     });
     return this.loading;
   }
-  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part">>, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
+  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into"> & Partial<Pick<ConversionTask, "part" | "joined">>, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       const aborted = () => { cleanup(); reject(signal.reason); };
@@ -64,6 +71,12 @@ export class ConversionWorkerHost {
     const { path: sourceFile, bytes: source } = await readConversionSource(task.workspaceRoot, task.snapshot.path, task.sourceHash);
     signal.throwIfAborted();
     const companions = /\.tex$/i.test(sourceFile) ? await readLatexCompanions(task.workspaceRoot, sourceFile, new Uint8Array(source.data)) : undefined;
+    // Its answers in a file of their own, read the same way: a changed answer file stops here too.
+    const joined: { sourcePath: string; data: ArrayBuffer }[] = [];
+    for (const entry of task.joined ?? []) {
+      const { path: joinedFile, bytes } = await readConversionSource(task.workspaceRoot, entry.source.path, entry.sourceHash);
+      joined.push({ sourcePath: joinedFile, data: bytes.data });
+    }
     signal.throwIfAborted();
     const requestId = `${task.id}:${task.attempt}:${randomUUID()}`;
     const worker = this.window;
@@ -75,11 +88,16 @@ export class ConversionWorkerHost {
         cleanup(); reject(new Error("已停止转换。"));
       };
       this.pending.set(requestId, {
-        resolve: input => { cleanup(); resolve({ ...input, sourcePath: task.source.path, sourceSnapshotPath: sourceFile, ...(task.retryOf ? { retryOf: task.retryOf } : {}), ...(task.into ? { into: task.into } : {}) }); },
+        resolve: input => {
+          cleanup();
+          // The answer originals as recorded, each at the place its content was read from.
+          const joinedInputs = input.joined?.map((entry, index) => ({ ...entry, sourcePath: task.joined![index].source.path, sourceSnapshotPath: joined[index].sourcePath }));
+          resolve({ ...input, sourcePath: task.source.path, sourceSnapshotPath: sourceFile, ...(task.retryOf ? { retryOf: task.retryOf } : {}), ...(task.into ? { into: task.into } : {}), ...(joinedInputs?.length ? { joined: joinedInputs } : {}) });
+        },
         reject: error => { cleanup(); reject(error); }, progress
       });
       signal.addEventListener("abort", abort, { once: true });
-      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}), ...(task.part ? { part: task.part } : {}) }); }
+      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}), ...(task.part ? { part: task.part } : {}), ...(joined.length ? { joined } : {}) }); }
       catch (error) { cleanup(); reject(error); }
     });
   }
@@ -102,6 +120,18 @@ export class ConversionWorkerHost {
       const bytes = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
       try { worker.webContents.send("conversion-worker:request", { requestId, figures: { data: bytes, regions } }); }
       catch (error) { cleanup(); reject(error); }
+    });
+  }
+  /** How many pages each PDF has. */
+  async pdfPageCounts(files: ArrayBuffer[]): Promise<number[]> {
+    await this.ensureWindow();
+    const worker = this.window;
+    if (!worker || worker.isDestroyed()) throw new Error("原稿处理服务已中断，请重试。");
+    const requestId = `pages:${randomUUID()}`;
+    return new Promise<number[]>((resolve, reject) => {
+      this.pageRequests.set(requestId, { resolve: counts => { this.pageRequests.delete(requestId); resolve(counts); }, reject: error => { this.pageRequests.delete(requestId); reject(error); } });
+      try { worker.webContents.send("conversion-worker:request", { requestId, pages: files }); }
+      catch (error) { this.pageRequests.delete(requestId); reject(error); }
     });
   }
   close() { this.window?.destroy(); }

@@ -13,7 +13,10 @@ import { readWorkspaceConversionSources } from "./workspaceLinks";
 import { sourceFormat } from "../../shared/document/kinds";
 import { appLog } from "../diagnostics/log";
 
-type Source = Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into">;
+type Source = Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into" | "joined">;
+/** A paper converted with its answer file is another conversion than the paper on its own. */
+const sameJoined = (task: Pick<ConversionTask, "joined">, source: Pick<ConversionTask, "joined">) =>
+  (task.joined ?? []).map(entry => entry.sourceHash).join() === (source.joined ?? []).map(entry => entry.sourceHash).join();
 /** Steps an external agent takes through ChalkLee MCP, mirrored so the panel and banner treat both executors alike. */
 const COMPLETED_RECORD_DAYS = 30;
 
@@ -169,12 +172,13 @@ export class ConversionTaskQueue {
     await this.ready;
     if (this.closing) throw new Error("应用正在关闭，请重新打开后继续。");
     const batchId = batch && (this.tasks.find(task => task.workspaceRoot === source.workspaceRoot && task.batchId && conversionIsActive(task))?.batchId ?? batch);
-    const existing = [...this.tasks].reverse().find(task => task.workspaceRoot === source.workspaceRoot && task.sourceHash === source.sourceHash
+    const existing = [...this.tasks].reverse().find(task => task.workspaceRoot === source.workspaceRoot && task.sourceHash === source.sourceHash && sameJoined(task, source)
       && (task.source.path === source.source.path || (source.retryOf && (task.result?.file.path === source.retryOf || task.attempts.some(attempt => attempt.result?.file.path === source.retryOf)))));
     if (existing) {
       // Shown again in the list; the places already checked stay checked until it runs again (requeue clears them).
       existing.dismissed = false;
       if (existing.source.path === source.source.path) existing.source = source.source;
+      if (source.joined) existing.joined = source.joined;
       if (batchId) existing.batchId = batchId;
       // Starting an unfinished original picks it up where it stopped.
       if (!conversionIsActive(existing) && existing.status === "draft" && !force && await this.canReuseResult(existing)) return this.resume(existing.id, source.retryOf, priority);

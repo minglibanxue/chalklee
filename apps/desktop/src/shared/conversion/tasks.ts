@@ -62,21 +62,23 @@ export interface ConversionTask {
   paused?: string;
   /** Keeps this conversion's recognition and progress apart from earlier conversions of the same original (testing). */
   cacheScope?: string;
+  /** Originals converted after `source` into the same ChalkLee: its answers, printed in a file of their own. */
+  joined?: { source: WorkspaceFileNode; sourceHash: string }[];
 }
 /** `priority`: started from the original the person is looking at, so it runs before batch work still waiting. */
 /** Pages of a PDF to convert into one document: these, the next ones, or all that are left, part by part. */
 export type ConversionPartRequest = PageRange | "next" | "rest";
 /** `part`: not the whole original at once. */
-export interface StartConversionRequest { part?: ConversionPartRequest; sourcePath: string; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
+export interface StartConversionRequest { part?: ConversionPartRequest; sourcePath: string; /** Originals converted after this one into the same ChalkLee: its answers, printed in a file of their own. */ joined?: string[]; /** Asked for from the answer file once its paper had a ChalkLee: what is new is the answers. */ fromJoined?: boolean; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
 /** What the batch card does to every task of one batch at once. */
 export type ConversionBatchAction = "stop" | "resume" | "proofread" | "skip-proofread";
 /** A figure's place on a PDF page, in pixels of the page image the conversion cropped it from. */
 export interface PdfFigureRegion { page: number; rect: { x: number; y: number; width: number; height: number }; sourceRegion?: [number, number, number, number] }
 /** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder. `part`: the pages to prepare. */
-export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array>; part?: ImportPart } | { requestId: string; cancel: true }
-  | { requestId: string; figures: { data: ArrayBuffer; regions: PdfFigureRegion[] } };
-/** `figures`: each region rendered again as a PNG data URL, in order; null where it would not be sharper. */
-export type ConversionPreparationReply = { requestId: string; message?: string; input?: PreparedImport; figures?: (string | null)[]; error?: string };
+export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array>; part?: ImportPart; joined?: { sourcePath: string; data: ArrayBuffer }[] } | { requestId: string; cancel: true }
+  | { requestId: string; figures: { data: ArrayBuffer; regions: PdfFigureRegion[] } } | { requestId: string; pages: ArrayBuffer[] };
+/** `figures`: each region rendered again as a PNG data URL, in order; null where it would not be sharper. `pageCounts`: each PDF's pages. */
+export type ConversionPreparationReply = { requestId: string; message?: string; input?: PreparedImport; figures?: (string | null)[]; pageCounts?: number[]; error?: string };
 export const conversionIsActive = (task: Pick<ConversionTask, "status">) => ["queued", "preparing", "running", "saving", "stopping"].includes(task.status);
 export const conversionIsRunning = (task: Pick<ConversionTask, "status">) => ["preparing", "running", "saving", "stopping"].includes(task.status);
 /** Tasks that just ended on their own; a stop the person asked for is not news. */
@@ -219,16 +221,18 @@ export const followUpItemReviewed = (item: ImportFollowUpItem, items: readonly I
   reviewed.includes(followUpItemKey(item))
   || reviewed.includes(followUpNumberKey(item)) && items.filter(other => followUpNumberKey(other) === followUpNumberKey(item)).length === 1;
 const NEARBY_WORDS = 16;
+/** A page of the original, or of the answer file converted with it. */
+const pageText = (item: Pick<ImportFollowUpItem, "page" | "sourceId">) => item.page ? `${item.sourceId ? "答案" : ""}第 ${item.page} 页` : "";
 export function followUpItemText(item: ImportFollowUpItem) {
   // Its paragraph is recorded where the number alone may be several questions; the page tells them apart.
-  if (item.question) return `${item.page && (item.nodeId || item.assetId) ? `第 ${item.page} 页` : ""}第 ${item.question} 题：${item.reason}`;
+  if (item.question) return `${item.nodeId || item.assetId ? pageText(item) : ""}第 ${item.question} 题：${item.reason}`;
   const words = (item.nodeId || item.assetId) && item.sourceText;
   const near = words ? `“${words.length > NEARBY_WORDS ? `${words.slice(0, NEARBY_WORDS)}…` : words}”附近` : "";
-  return `${item.page ? `第 ${item.page} 页` : ""}${near}：${item.reason}`;
+  return `${pageText(item)}${near}：${item.reason}`;
 }
 /** What ChalkLee AI is asked for one place: only that place, in this document, without side files. */
 export const followUpItemRequest = (item: ImportFollowUpItem) => {
-  const place = followUpItemText(item), page = item.page ? `第 ${item.page} 页` : "";
+  const place = followUpItemText(item), page = pageText(item);
   return `对照原稿${place.startsWith(page) ? "" : page}检查${place}。有错直接改在这份文档里，没错告诉我。只处理这一处，不要新建文档。`;
 };
 

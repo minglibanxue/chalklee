@@ -51,7 +51,8 @@ import { externalConnectionOf, SourceConversionBanner } from "../conversion/Sour
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
-import { BatchConversionDialog, conversionTargets, importedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
+import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
+import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
 import { DocumentVersionsControls } from "../workspace/DocumentVersions";
@@ -1163,7 +1164,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function startConversion(request: StartConversionRequest) {
     const settings = await window.chalkLee.getAiSettings();
     if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error)))); return; }
-    await window.chalkLee.startConversion(request);
+    await window.chalkLee.startConversion(withAnswerFile(request));
+  }
+
+  /** A paper started by itself takes its answer file beside it along, and an answer file goes after its paper. */
+  function withAnswerFile(request: StartConversionRequest): StartConversionRequest {
+    const file = workspaceIndex.byPath.get(request.sourcePath);
+    if (!file || request.joined || request.part !== undefined || request.batch || request.retryOf) return request;
+    const item = conversionItemFor(file, workspaceIndex.files, convertingPaths(conversionTasks));
+    if (!item.joined) return request;
+    const moved = item.file.path !== file.path;
+    return { ...request, sourcePath: item.file.path, joined: [item.joined.path], ...(moved ? { expectedModifiedAt: item.file.modifiedAt } : {}),
+      ...(item.into && !request.into ? { into: item.into } : {}), ...(moved && item.into ? { fromJoined: true } : {}) };
   }
 
   /** The original's own tab, which its finished ChalkLee takes over; one with unsaved edits keeps its place. */
@@ -1275,21 +1287,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const reveal = request.reveal;
     if (reveal) requestAnimationFrame(() => viewerControllerRef.current?.revealConversionPlace?.(reveal));
   }, [sourceBeside, besideRuntime]);
-  // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
-  // the block printed where the teacher clicks the original. Only at those moments, never by scrolling: the two are not
-  // laid out alike, and following each other's scrolling would put them out of step.
-  useEffect(() => {
-    const original = besideShown && sourceBeside.tab.file.extension === "pdf" && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
-    const document = viewerController;
-    if (!original?.showSourceRegion || !document?.setSourcePlaceListener) return;
-    document.setSourcePlaceListener(place => original.showSourceRegion!({ page: place.page, box: place.box }));
-    // Picking out a screenshot is no going to a place.
-    if (!sourceCaptureActive) original.setSourcePointListener?.(point => {
-      const place = document.revealSourcePoint?.(point);
-      if (place) original.showSourceRegion!({ page: place.page, box: place.box });
-    });
-    return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); };
-  }, [besideShown, sourceBeside?.tab.file.fileId, besideRuntime, viewerController, sourceCaptureActive]);
   // It belongs to the document it was opened from, and gives the right pane back when that document is left.
   useEffect(() => {
     if (sourceBeside && !besideShown) closeSourceBeside();
@@ -1303,6 +1300,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    * Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both.
    * `reveal` is the place to show in the document too, as the banner's places are; the properties' 原稿 row has none.
    */
+  const openSourceBesideRef = useRef(openSourceBeside);
+  openSourceBesideRef.current = openSourceBeside;
   function openSourceBeside(owner: OpenTab, file: WorkspaceFileNode, place: { page?: number; sourceText?: string; box?: SourceBox }, reveal?: ImportFollowUpItem) {
     const { page, sourceText: text, box } = place, request = { page, text, ...(box ? { box } : {}), seq: ++besideRequestRef.current };
     // Already open beside this document: only turn it to the place.
@@ -1344,6 +1343,38 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!kept || !isOriginalKind(kept.extension)) return null;
     return workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
   }, [activeTab, documentOnly, importHistory, workspaceIndex]);
+  /** The document's originals by their id in it: the paper, and the answer files converted with it. */
+  const activeSourceOriginals = useMemo(() => {
+    const originals = new Map<string, WorkspaceFileNode>();
+    if (!activeSourceOriginal || !activeTab) return originals;
+    originals.set("original", activeSourceOriginal);
+    importHistory?.history?.joined?.forEach((kept, index) => {
+      if (kept && isOriginalKind(kept.extension)) originals.set(`joined_${index + 1}`, workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept);
+    });
+    return originals;
+  }, [activeSourceOriginal, activeTab, importHistory, workspaceIndex]);
+  const originalOf = (sourceId?: string) => (sourceId ? activeSourceOriginals.get(sourceId) : undefined) ?? activeSourceOriginal;
+  // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
+  // the block printed where the teacher clicks the original. Only at those moments, never by scrolling: the two are not
+  // laid out alike, and following each other's scrolling would put them out of step.
+  useEffect(() => {
+    const original = besideShown && sourceBeside.tab.file.extension === "pdf" && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+    const document = viewerController;
+    if (!original?.showSourceRegion || !document?.setSourcePlaceListener) return;
+    // A paper converted with its answer file has two originals: a place on the other one opens that one beside instead.
+    const shownId = [...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside?.tab.file.fileId)?.[0];
+    document.setSourcePlaceListener(place => {
+      const file = activeSourceOriginals.get(place.sourceId);
+      if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
+      else original.showSourceRegion!({ page: place.page, box: place.box });
+    });
+    // Picking out a screenshot is no going to a place.
+    if (!sourceCaptureActive) original.setSourcePointListener?.(point => {
+      const place = document.revealSourcePoint?.(point, shownId);
+      if (place) original.showSourceRegion!({ page: place.page, box: place.box });
+    });
+    return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); };
+  }, [besideShown, sourceBeside?.tab.file.fileId, besideRuntime, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
 
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
   const handleFollowUpPlace = useCallback((place?: ImportFollowUpItem) => {
@@ -1363,13 +1394,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const bannerPlace = followUpPlaceRef.current;
         const onBannerQuestion = Boolean(bannerPlace?.question && inspectorTarget?.questionLabel === `第 ${bannerPlace.question} 题`);
         if (bannerPlace && (!cursorPlace || onBannerQuestion)) {
-          openSourceBeside(activeTab, activeSourceOriginal, bannerPlace, bannerPlace);
+          openSourceBeside(activeTab, originalOf(bannerPlace.sourceId)!, bannerPlace, bannerPlace);
         } else {
-          openSourceBeside(activeTab, activeSourceOriginal, cursorPlace ?? {});
+          openSourceBeside(activeTab, originalOf(cursorPlace?.sourceId)!, cursorPlace ?? {});
         }
       }
     };
-  }, [activeSourceOriginal, activeTab, besideShown, inspectorTarget?.questionLabel, viewerController]);
+  }, [activeSourceOriginal, activeSourceOriginals, activeTab, besideShown, inspectorTarget?.questionLabel, viewerController]);
 
   function closeSourceBeside(restoreRight = true) {
     if (restoreRight && sourceBeside?.restoreRight) showRightPane();
@@ -2157,14 +2188,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     } catch (error) { notify(errorMessage(error)); }
   }
 
-  async function startBatchConversion(files: WorkspaceFileNode[]) {
+  async function startBatchConversion(items: ConversionItem[]) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setBatchConversion(null); setUpModel(() => void startBatchConversion(files).catch(error => notify(errorMessage(error)))); return; }
+    if (!settings.ready) { setBatchConversion(null); setUpModel(() => void startBatchConversion(items).catch(error => notify(errorMessage(error)))); return; }
     const batch = crypto.randomUUID();
     let started = 0;
     const failed: string[] = [];
-    for (const file of files) {
-      try { await window.chalkLee.startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, batch }); started++; }
+    for (const { file, joined, into } of items) {
+      try { await window.chalkLee.startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, batch, ...(joined ? { joined: [joined.path] } : {}), ...(into ? { into, fromJoined: true } : {}) }); started++; }
       catch (error) { failed.push(`${file.name}：${errorMessage(error)}`); }
     }
     setBatchConversion(null);
@@ -2837,7 +2868,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             onCurrentPlace={handleFollowUpPlace}
                             sourceShown={besideShown}
                             onOpenSource={place => {
-                              const kept = unfinishedTask.source;
+                              // A place on the answer file converted with the paper is shown on that file.
+                              const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
+                              const kept = joined ?? unfinishedTask.source;
                               const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
                               openSourceBeside(activeTab, file, place, place);
                             }}
@@ -2983,7 +3016,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
       </section>
       {unsavedCloseDialog}
-      {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
+      {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} converting={convertingPaths(conversionTasks)} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
       {!documentOnly && workspace && activeTab && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={importControlsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
         relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}

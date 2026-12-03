@@ -1,4 +1,4 @@
-import { prepareImport } from "./prepareImport";
+import { pdfPageCounts, prepareImport } from "./prepareImport";
 import { renderPdfFigures } from "./pdfFigures";
 
 export function startConversionWorker() {
@@ -8,13 +8,17 @@ export function startConversionWorker() {
     const controller = new AbortController();
     running.set(request.requestId, controller);
     try {
+      if ("pages" in request) {
+        window.chalkLee.reportConversionPreparation({ requestId: request.requestId, pageCounts: await pdfPageCounts(request.pages, controller.signal) });
+        return;
+      }
       if ("figures" in request) {
         const figures = await renderPdfFigures(request.figures.data, request.figures.regions, controller.signal);
         window.chalkLee.reportConversionPreparation({ requestId: request.requestId, figures });
         return;
       }
       const input = await prepareImport(request.sourcePath, request.data, controller.signal,
-        message => window.chalkLee.reportConversionPreparation({ requestId: request.requestId, message }), request.companions, request.part);
+        message => window.chalkLee.reportConversionPreparation({ requestId: request.requestId, message }), request.companions, request.part, request.joined);
       window.chalkLee.reportConversionPreparation({ requestId: request.requestId, input });
     } catch (error) {
       window.chalkLee.reportConversionPreparation({ requestId: request.requestId, error: error instanceof Error ? error.message : "原稿处理失败。" });

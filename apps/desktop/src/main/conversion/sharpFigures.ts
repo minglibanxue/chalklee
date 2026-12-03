@@ -59,16 +59,30 @@ export function setPdfFigureRenderer(next: PdfFigureRenderer | undefined) { rend
 
 const RENDER_TIMEOUT_MS = 60000;
 
+type PdfSources = Pick<PreparedImport, "sourcePath" | "sourceHash" | "sourceSnapshotPath" | "joined">;
+/**
+ * The file a unit's page was read from and its number there: the file this conversion read, which is where the original
+ * was found even if it has moved since it was queued, or the answer file converted with it, whose pages were numbered
+ * on from the paper's.
+ */
+export function pdfPageSource(input: PdfSources, page: number): { path: string; hash: string; page: number } {
+  for (const entry of input.joined ?? []) {
+    if (entry.firstPage && entry.pageCount && page >= entry.firstPage && page < entry.firstPage + entry.pageCount)
+      return { path: entry.sourceSnapshotPath ?? entry.sourcePath, hash: entry.sourceHash, page: page - entry.firstPage + 1 };
+  }
+  return { path: input.sourceSnapshotPath ?? input.sourcePath, hash: input.sourceHash, page };
+}
+
 /** Read small printed glyphs from the PDF at print resolution, using the same
  * coordinate mapping as figure export. Failed renders retain reviewed pixels. */
-export async function renderPdfTextDetails(input: Pick<PreparedImport, "sourcePath" | "sourceHash" | "sourceSnapshotPath">, unit: ImportUnit, boxes: ImportBox[], signal: AbortSignal) {
+export async function renderPdfTextDetails(input: PdfSources, unit: ImportUnit, boxes: ImportBox[], signal: AbortSignal) {
   const page = unit.images.find(image => image.id === unit.id);
   if (!renderer || !page || !unit.page || !boxes.length) return [];
   try {
-    // The file this conversion read, which is where the original was found even if it has moved since it was queued.
-    const source = await readFile(input.sourceSnapshotPath ?? input.sourcePath);
-    if (sha256(source) !== input.sourceHash) return [];
-    return await renderer(source, boxes.map(box => ({ page: unit.page!, rect: importCropRect(page.dataUrl, box).rect, ...(unit.sourceRegion ? { sourceRegion: unit.sourceRegion } : {}) })), AbortSignal.any([signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)]));
+    const where = pdfPageSource(input, unit.page);
+    const source = await readFile(where.path);
+    if (sha256(source) !== where.hash) return [];
+    return await renderer(source, boxes.map(box => ({ page: where.page, rect: importCropRect(page.dataUrl, box).rect, ...(unit.sourceRegion ? { sourceRegion: unit.sourceRegion } : {}) })), AbortSignal.any([signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)]));
   } catch {
     signal.throwIfAborted();
     return [];
@@ -115,16 +129,27 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
     if (from && page && page.key === from.pageImage) targets.push({ index, region: { page: page.page, rect: from.rect, ...(page.sourceRegion ? { sourceRegion: page.sourceRegion } : {}) }, ...(from.prefix ? { prefix: from.prefix } : {}), ...(from.erase ? { erase: from.erase } : {}) });
   });
   if (!targets.length) return assets;
-  let figures: (string | null)[];
-  try {
-    const source = await readSource();
-    if (sha256(source) !== input.sourceHash) return assets;
-    figures = await render(source, targets.map(target => target.region), AbortSignal.any([signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)]));
-  } catch (error) {
-    signal.throwIfAborted();
-    console.warn("[import] 题图未能按原稿重新渲染，保留原来的图", error instanceof Error ? error.message : error);
-    return assets;
+  // Drawn from each file its pages were read from: the paper, and the answer file converted with it.
+  const figures: (string | null)[] = targets.map(() => null);
+  const files = new Map<string, { hash: string; read: () => Promise<Uint8Array>; orders: number[]; regions: PdfFigureRegion[] }>();
+  targets.forEach((target, order) => {
+    const where = pdfPageSource(input, target.region.page), main = where.path === (input.sourceSnapshotPath ?? input.sourcePath);
+    const file = files.get(where.path) ?? { hash: where.hash, read: main ? readSource : async () => new Uint8Array(await readFile(where.path)), orders: [], regions: [] };
+    files.set(where.path, file);
+    file.orders.push(order); file.regions.push({ ...target.region, page: where.page });
+  });
+  for (const file of files.values()) {
+    try {
+      const source = await file.read();
+      if (sha256(source) !== file.hash) continue;
+      const drawn = await render(source, file.regions, AbortSignal.any([signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)]));
+      file.orders.forEach((order, index) => { figures[order] = drawn[index] ?? null; });
+    } catch (error) {
+      signal.throwIfAborted();
+      console.warn("[import] 题图未能按原稿重新渲染，保留原来的图", error instanceof Error ? error.message : error);
+    }
   }
+  if (!figures.some(figure => typeof figure === "string")) return assets;
   const sharpened = [...assets];
   targets.forEach(({ index, region, prefix, erase }, order) => {
     const figure = figures[order];

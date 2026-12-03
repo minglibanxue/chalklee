@@ -1,3 +1,4 @@
+import { withoutVersionMark } from "../../shared/conversion/answerFiles";
 import { randomUUID } from "node:crypto";
 import { importText } from "../../shared/conversion/importDocument";
 import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeQuestionNode, ChalkLeeQuestionGroupNode } from "@chalklee/format";
@@ -309,7 +310,8 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
   }
   // Remove only now-empty answer headings; preserve instructions and unresolved originals.
   const firstQuestion = blocks.findIndex(block => block.type === "question" || block.type === "questionGroup");
-  const titleKey = (text: string) => text.normalize("NFKC").replace(/\s/g, "").replace(/^(.*?)(\d{4}年)/, "$2$1");
+  // The paper's title is printed again over its answers marked as their version: 某某卷（原卷版） and 某某卷（解析版）.
+  const titleKey = (text: string) => withoutVersionMark(text.normalize("NFKC")).replace(/\s/g, "").replace(/^(.*?)(\d{4}年)/, "$2$1");
   const frontMatter = new Set(blocks.slice(0, Math.max(0, firstQuestion))
     .filter(block => block.type === "heading" || block.type === "paragraph" && block.attrs.textAlign === "center")
     .map(block => titleKey(importText(block))).filter(Boolean));

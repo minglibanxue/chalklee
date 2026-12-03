@@ -52,7 +52,9 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   const convert = async () => {
     if (!history?.source || busy || disabled) return;
     setBusy(true); setError("");
-    try { await onStart({ sourcePath: history.source.path, retryOf: file.path, force: true }); }
+    // Converted with its answer file, it goes on with it.
+    const joined = history.joined?.filter((entry): entry is WorkspaceFileNode => !!entry).map(entry => entry.path);
+    try { await onStart({ sourcePath: history.source.path, retryOf: file.path, force: true, ...(joined?.length ? { joined } : {}) }); }
     catch (cause) { setError(messageOf(cause)); }
     finally { setBusy(false); }
   };
@@ -62,6 +64,8 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   const gone = note ? "Markdown 不在原处" : SOURCE_GONE;
   // Handed over because the model could not be used: there is a document, but the conversion is not done.
   const service = history?.record.conversion?.followUp?.service;
+  // The answer file converted with the paper, by the id its places carry: joined_1 is the first.
+  const answerFile = (sourceId?: string) => sourceId?.startsWith("joined_") ? history?.joined?.[Number(sourceId.slice(7)) - 1] ?? undefined : undefined;
   return <>
     {host ? createPortal(<section className={`chalklee-property-group ai-conversion-properties${displayedError ? " has-error" : ""}`} aria-label="转换">
       <header>转换</header>
@@ -77,6 +81,11 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
           </button> : <div className="chalklee-property-row ai-conversion-status">
             <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{gone}</span>
           </div>}
+          {history.joined?.map((answers, index) => answers ? <button key={answers.path} type="button" className="chalklee-property-row chalklee-property-link" title={answers.name} onClick={() => onOpenSource(answers)}>
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿</span><small>{answers.name}</small><ChevronRight size={14} aria-hidden="true" />
+          </button> : <div key={index} className="chalklee-property-row ai-conversion-status">
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿不在原处</span>
+          </div>)}
           {placesLeft ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onShowPlaces}>
             <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" /><span>待核对</span>
             <small>{placesLeft} 处</small><ChevronRight size={14} aria-hidden="true" />
@@ -89,7 +98,7 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
       </div>
     </section>, host) : null}
     {historyOpen && history ? <ImportDialog title="转换记录" onClose={() => setHistoryOpen(false)}>
-      <p>{history.record.sourceName}</p>
+      <p>{history.record.sourceName}{history.record.joined?.length ? `和答案《${history.record.joined.map(entry => entry.sourceName).join("》《")}》` : ""}</p>
       {history.record.conversion?.status === "draft" ? <><p>{history.record.conversion.strategy === "autonomous-v1" ? "转换还没完成，进度已保留。继续转换的结果会写回这份文档，你改过的内容保留。" : `有 ${history.record.conversion.units?.filter(unit => unit.status === "source-preserved").length ?? 0} 页保留为原稿图像，还没转好。继续转换会复用已完成的部分，结果写回这份文档。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></>
         : service ? <><p>{`${service}，转换没有完成。在设置中改好后继续转换，结果写回这份文档，你改过的内容保留。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></> : null}
       {history.record.conversion ? <p>本次转换请求 {history.record.conversion.calls.length} 次 · 接口报告用量 {history.record.conversion.calls.reduce((sum, call) => sum + call.totalTokens, 0).toLocaleString()} token{history.record.conversion.cachedUnits ? ` · 复用了 ${history.record.conversion.cachedUnits} 个已完成部分` : ""}</p> : null}
@@ -100,7 +109,11 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
         <p>{requirementSummary(history.record.conversion.requirements)}</p>
         {history.record.conversion.requirements.notDone.length ? <ul className="ai-import-notices">{history.record.conversion.requirements.notDone.map((item, index) => <li key={index}><span>{`“${item.requirement}”没有照做：${item.reason}`}</span></li>)}</ul> : null}
       </section> : null}
-      {history.record.warnings.length ? <section><h3>转换提醒</h3><ul className="ai-import-notices">{history.record.warnings.map((notice, index) => <li key={index}><span>{notice.page ? `第 ${notice.page} 页：` : ""}{notice.message}</span>{history.source ? <button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(history.source!, notice.page); }}>查看原处</button> : null}</li>)}</ul></section> : null}
+      {history.record.warnings.length ? <section><h3>转换提醒</h3><ul className="ai-import-notices">{history.record.warnings.map((notice, index) => {
+        // A notice on a page of the answer file opens that file.
+        const shown = notice.sourceId ? answerFile(notice.sourceId) : history.source;
+        return <li key={index}><span>{notice.page ? `${notice.sourceId ? "答案" : ""}第 ${notice.page} 页：` : ""}{notice.message}</span>{shown ? <button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(shown, notice.page); }}>查看原处</button> : null}</li>;
+      })}</ul></section> : null}
       {!history.record.warnings.length ? <p className="ai-import-muted">未报告识别疑点，建议使用前对照原稿检查题目和公式。</p> : null}
       {error ? <div className="ai-import-message error" role="alert">{error}</div> : null}
     </ImportDialog> : null}

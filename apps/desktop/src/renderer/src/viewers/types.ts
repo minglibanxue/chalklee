@@ -152,11 +152,12 @@ export interface PreviewController {
   /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
   applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
-  sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox } | null;
+  sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null;
   /** ChalkLee editors only: told the original's place of each block the caret moves into while comparing; null stops it. */
   setSourcePlaceListener?(listener: ((place: SourcePlace) => void) | null): void;
   /** ChalkLee editors only: go to the block printed at this place of a PDF original and mark it; undefined where none is known. */
-  revealSourcePoint?(point: SourcePoint): SourcePlace | undefined;
+  /** `sourceId`: which of the document's originals the point is on. */
+  revealSourcePoint?(point: SourcePoint, sourceId?: string): SourcePlace | undefined;
   /** PDF originals only: bring this place of a page into view and outline it, or the page where no place is known. */
   showSourceRegion?(place: { page: number; box?: SourceBox }): void;
   /** PDF originals only: told where the teacher clicks a page, in thousandths of the page; null stops it. */

@@ -1,3 +1,4 @@
+import { withoutVersionMark } from "../../shared/conversion/answerFiles";
 import { recordConvertedPart } from "./partMerge";
 import { sourceFormat } from "../../shared/document/kinds";
 import { documentKind } from "../workspace/files";
@@ -631,6 +632,11 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   if (![".doc", ".docx", ".pdf", ".tex", ".md", ".markdown"].includes(extension)) throw new Error("请选择 DOC、DOCX、PDF、LaTeX 或 Markdown 原稿。");
   // The original itself, wherever it now is; earlier conversions kept a copy, which still reads here.
   const { path: sourceFile, bytes: source } = await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash);
+  // An answer file converted with it must still be the one that was read, wherever it now is.
+  if (input.joined?.length) input = { ...input, joined: await Promise.all(input.joined.map(async entry => {
+    const found = await readConversionSource(root, entry.sourceSnapshotPath ?? entry.sourcePath, entry.sourceHash);
+    return { ...entry, sourceSnapshotPath: found.path, relativePath: path.relative(root, found.path).split(path.sep).join("/") };
+  })) };
   if (!input.units?.length || input.units.length > MAX_IMPORT_UNITS || source.size > 100 * 1024 * 1024) throw new Error("文档超过单篇转换的大小或分段限制。");
   if (JSON.stringify(input).length > 180 * 1024 * 1024) throw new Error("页面图像总量过大，请拆分文档后转换。");
   for (const unit of input.units) {
@@ -642,14 +648,18 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   const executionFingerprint = executionValues.some(value => value !== null) ? `\n${JSON.stringify(executionValues)}` : "";
   if (input.cacheScope !== undefined && !/^[a-f0-9-]{36}$/.test(input.cacheScope)) throw new Error("无效的转换缓存范围。");
   const scope = input.cacheScope ? `\n${input.cacheScope}` : "";
-  const cacheDirectory = await openConversionStorage(root, "import-cache", hash(`${input.sourceHash}\n${credentials.baseUrl}\n${credentials.model}\n${cacheVersion}${executionFingerprint}${scope}`));
+  // A paper converted with its answer file is read apart from the paper on its own.
+  const joinedKey = input.joined?.length ? `\njoined:${input.joined.map(entry => entry.sourceHash).join(",")}` : "";
+  const cacheDirectory = await openConversionStorage(root, "import-cache", hash(`${input.sourceHash}\n${credentials.baseUrl}\n${credentials.model}\n${cacheVersion}${executionFingerprint}${scope}${joinedKey}`));
   // The folder name does not say which original a cache belongs to; this does.
   await writeFile(path.join(cacheDirectory, "source.json"), JSON.stringify({ sourceHash: input.sourceHash }), { flag: "wx", mode: 0o600 })
     .catch(error => { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; });
   const retryHistory = await readImportRetryHistory(root, input.retryOf, input.sourceHash);
   if (input.retryOf && !retryHistory) input = { ...input, retryOf: undefined };
   const sourceName = retryHistory?.record.sourceName ?? path.basename(input.sourcePath);
-  const title = path.basename(sourceName, path.extname(sourceName));
+  const named = path.basename(sourceName, path.extname(sourceName));
+  // A paper with its answers in it is no longer the version for students only: 某某卷（原卷版） is 某某卷.
+  const title = input.joined?.length ? withoutVersionMark(named) || named : named;
   return { root, input, credentials, title, sourceName, sourceFile, cacheDirectory, execution, executionFingerprint };
 }
 
@@ -1009,6 +1019,7 @@ export function finalizeImportDocument(
   const { input, credentials, title, sourceName } = session;
   // An unfinished conversion does not stand in for its original yet, so the original stays in the folder.
   if (conversion.status === "draft") document.provenance!.sources[0].coverage = "partial";
+  placeJoinedOriginals(document, notices, conversion, input);
   if (input.part && input.pageCount) recordConvertedPart(document, document, input.part, input.pageCount, false, conversion.status !== "draft");
   // An unfinished whole-paper conversion says so in its banner and task; the paper itself stays clean.
   if (conversion.status === "draft" && conversion.strategy !== "autonomous-v1") {
@@ -1023,11 +1034,41 @@ export function finalizeImportDocument(
   const record: ImportRecord = {
     documentId: document.id, sourceName, sourcePath: document.provenance!.sources[0].relativePath!,
     sourceHash: input.sourceHash, model: credentials.model, createdAt: document.metadata.createdAt,
+    ...(input.joined?.length ? { joined: input.joined.map(entry => ({ sourceName: path.basename(entry.sourcePath), sourcePath: entry.relativePath ?? path.basename(entry.sourcePath), sourceHash: entry.sourceHash })) } : {}),
     warnings: dedupeImportNotices(associateQuestionNotices(notices, document)), questionCount, unitCount: input.units.length,
     ...(input.part && input.pageCount ? { pages: { count: input.pageCount, parts: document.provenance!.sources[0].convertedParts ?? [] } } : {}),
     conversion
   };
   return { document, assets: assetInputs.filter(asset => usedAssets.has(asset.id)), notices, record };
+}
+
+/**
+ * An answer file converted after its paper had its pages numbered on from the paper's. In the saved document each of
+ * them is a page of the answer file itself: it is one of the document's originals, and what was read from its pages,
+ * and what is said about them, points at it. Pages kept as their image keep their number among the units, which a
+ * later run of the same two files numbers alike.
+ */
+export function placeJoinedOriginals(document: ChalkLeeDocument, notices: ImportNotice[], conversion: NonNullable<ImportRecord["conversion"]>, input: Pick<PreparedImport, "joined">): void {
+  const sources = document.provenance!.sources;
+  for (const [index, entry] of (input.joined ?? []).entries()) {
+    const sourceId = `joined_${index + 1}`;
+    // Finished again from a document that has it already, as when proofread, it is named once; what is new is placed.
+    // It stands in for its file as far as the paper does for the paper's.
+    const known = sources.find(source => source.id === sourceId);
+    if (known) { if (sources[0].coverage) known.coverage = sources[0].coverage; else delete known.coverage; }
+    else sources.push({ id: sourceId, type: sourceFormat(entry.sourcePath), fileName: path.basename(entry.sourcePath),
+      relativePath: entry.relativePath ?? path.basename(entry.sourcePath), sha256: entry.sourceHash, ...(sources[0].coverage ? { coverage: sources[0].coverage } : {}) });
+    if (!entry.firstPage || !entry.pageCount) continue;
+    const local = (page: unknown) => typeof page === "number" && page >= entry.firstPage! && page < entry.firstPage! + entry.pageCount! ? page - entry.firstPage! + 1 : undefined;
+    for (const anchor of document.provenance!.anchors ?? []) {
+      const page = anchor.sourceId === "original" && anchor.locator?.kind === "pdf" ? local(anchor.locator.page) : undefined;
+      if (page) { anchor.sourceId = sourceId; anchor.locator = { ...anchor.locator, page }; }
+    }
+    for (const place of [...notices, ...conversion.followUp?.items ?? []]) {
+      const page = place.sourceId ? undefined : local(place.page);
+      if (page) Object.assign(place, { page, sourceId });
+    }
+  }
 }
 
 export const dedupeImportNotices = (notices: ImportNotice[]) => notices.filter((notice, index, all) => all.findIndex(other => other.message === notice.message && other.page === notice.page && JSON.stringify(other.questionIds) === JSON.stringify(notice.questionIds)) === index);
@@ -1155,7 +1196,9 @@ export async function readImportHistory(root: string, documentPath: string): Pro
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
   const source = await importHistorySource(root, documentPath, record);
   const editedSource = source ? undefined : await editedMarkdownSource(root, record);
-  return { record: { ...record, warnings: associateQuestionNotices(record.warnings, archive.document) }, ...(source ? { source } : {}), ...(editedSource ? { editedSource } : {}) };
+  // The answer files converted with it, each where its content now is.
+  const joined = await Promise.all((record.joined ?? []).map(async entry => await importHistorySource(root, documentPath, { ...record, ...entry }).catch(() => undefined) ?? null));
+  return { record: { ...record, warnings: associateQuestionNotices(record.warnings, archive.document) }, ...(source ? { source } : {}), ...(editedSource ? { editedSource } : {}), ...(joined.length ? { joined } : {}) };
 }
 
 /** A note converted from is still the teacher's note after editing; an original changed is a different file. */

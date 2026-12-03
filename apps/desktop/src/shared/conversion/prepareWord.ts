@@ -13,10 +13,34 @@ const answerLabelLine = (content: ChalkLeeInlineNode[]) => {
 export type ImportWordImage = (asset: WordAsset, width?: number, height?: number, role?: ImportImage["role"]) => Promise<Omit<ImportImage, "id"> | null>;
 
 /** Convert the read-only Word model into content references, preserving the original bytes. */
-export async function prepareWordImport(result: PreparedImport, data: ArrayBuffer, signal: AbortSignal, readImage: ImportWordImage): Promise<PreparedImport> {
+export async function prepareWordImport(result: PreparedImport, data: ArrayBuffer, signal: AbortSignal, readImage: ImportWordImage, joined: readonly ArrayBuffer[] = []): Promise<PreparedImport> {
   signal.throwIfAborted();
   const document = await parseWord(new Uint8Array(data), { includeEquations: true });
+  for (const more of joined) {
+    signal.throwIfAborted();
+    joinWordDocument(document, await parseWord(new Uint8Array(more), { includeEquations: true }));
+  }
   return prepareStructuredImport(result, document, signal, readImage);
+}
+
+/**
+ * The answers printed in a Word file of their own go on after the paper, as if printed at its end: read together, they
+ * are told apart and put with their questions as answers at the end of a paper are. Its pictures are numbered on.
+ */
+export function joinWordDocument(document: WordDocument, more: WordDocument): void {
+  const offset = document.assets.length;
+  const renumber = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) { value.forEach(renumber); return; }
+    const node = value as Record<string, unknown>;
+    if ((node.kind === "image") && typeof node.asset === "number") node.asset += offset;
+    if (typeof node.decoration === "number") node.decoration += offset;
+    for (const [key, child] of Object.entries(node)) if (key !== "asset" && key !== "decoration") renumber(child);
+  };
+  renumber(more.sections);
+  document.assets.push(...more.assets);
+  document.sections.push(...more.sections);
+  document.warnings.push(...more.warnings.filter(warning => !document.warnings.includes(warning)));
 }
 
 /** Share native content references between Word, Markdown and LaTeX. */

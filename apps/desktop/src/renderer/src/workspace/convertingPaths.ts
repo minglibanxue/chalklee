@@ -22,6 +22,8 @@ export function convertingTreePaths(root: WorkspaceDirectoryNode | undefined, ta
     const hidden = source?.kind === "file" && isOriginalKind(source.extension) && Boolean(source.convertedTo?.length);
     const target = hidden ? task.into ?? task.result?.file.path ?? task.source.path : task.source.path;
     (paths ??= new Set()).add(target);
+    // The answer file converted with it is being read as well.
+    for (const entry of task.joined ?? []) paths.add(entry.source.path);
   }
   return paths ?? EMPTY_PATHS;
 }

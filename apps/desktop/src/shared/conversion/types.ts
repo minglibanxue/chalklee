@@ -81,6 +81,21 @@ export interface ImportUnit {
 /** The pages of a PDF converted this time, and the converted pages beside them that are read along (`context`). */
 export interface ImportPart extends PageRange { context: number[] }
 
+/**
+ * An original converted after the first into the same ChalkLee: its answers, printed in a file of their own. Its pages
+ * follow the first's in `units`, numbered on from them (`firstPage`); a Word original's paragraphs follow the first's.
+ */
+export interface JoinedOriginal {
+  sourcePath: string;
+  sourceSnapshotPath?: string;
+  sourceHash: string;
+  /** For a PDF: the number its first page has among the units, and how many pages it has. */
+  firstPage?: number;
+  pageCount?: number;
+  /** Where it is in the workspace, as the document's provenance names it. */
+  relativePath?: string;
+}
+
 export interface PreparedImport {
   /** Existing import whose immutable source is being retried; its saved progress is reused. */
   retryOf?: string;
@@ -98,6 +113,8 @@ export interface PreparedImport {
   /** How many pages a PDF has. `units` holds only those of `part` when one was chosen. */
   pageCount?: number;
   part?: ImportPart;
+  /** Originals converted after this one into the same ChalkLee, as its answers printed on their own. */
+  joined?: JoinedOriginal[];
   units: ImportUnit[];
   warnings: string[];
   mathType?: { total: number; native: number };
@@ -117,6 +134,8 @@ export interface ImportProgress {
 export interface ImportNotice {
   message: string;
   page?: number;
+  /** The original `page` is of, when it is not the first: an answer file converted with its paper. */
+  sourceId?: string;
   nodeId?: string;
   /** Verified question owners. nodeId alone can be only a page/part locator. */
   questionIds?: string[];
@@ -162,6 +181,8 @@ export interface ImportRecord {
   unitCount: number;
   /** Of a PDF converted in parts: its number of pages, and the parts done so far. */
   pages?: ConvertedPageCount;
+  /** The originals converted after the first into this ChalkLee, as its answers printed on their own. */
+  joined?: { sourceName: string; sourcePath: string; sourceHash: string }[];
   conversion?: { strategy: "staged-v1" | "autonomous-v1"; status?: "converted" | "draft";
     /** PDF recognition was frozen before the shared reference-based structuring stage. */
     sourceReferences?: boolean;
@@ -184,6 +205,8 @@ export interface ImportFollowUpItem {
   question?: string;
   /** The page of the original it is on, when the original has pages. */
   page?: number;
+  /** The original `page` is of, when it is not the first: an answer file converted with its paper. */
+  sourceId?: string;
   /** Words printed at this place, to find it in an original without fixed pages, or near it when it has no number. */
   sourceText?: string;
   /** The paragraph, or the picture, it is about. Where a number comes again, as in a book, only these tell places apart. */
@@ -280,6 +303,11 @@ export interface ImportHistory {
   record: ImportRecord;
   /** Absent once the original was changed or removed: ChalkLee keeps no copy of it. */
   source?: WorkspaceFileNode;
+  /**
+   * The answer files converted after it into the same document, in the order of `record.joined`, the document's sources
+   * `joined_1`, `joined_2`: each where its content now is, or null once it was changed or removed.
+   */
+  joined?: (WorkspaceFileNode | null)[];
   /** A Markdown note still where it was converted from, edited since; the document does not follow it. */
   editedSource?: WorkspaceFileNode;
 }
