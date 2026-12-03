@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
+import { chalkLeeAlignImageTransaction, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
@@ -137,14 +137,125 @@ describe("image flow and ownership", () => {
 
   it("keeps images reachable by keyboard and refuses moves outside the document", () => {
     let state = stateFor(p("甲"), img(), p("乙", "next"));
-    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", -1));
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "up"));
     expect(state.doc.firstChild!.attrs.id).toBe("img");
-    expect(chalkLeeNudgeImageTransaction(state, "img", -1)).toBeNull();
-    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", 1));
+    expect(chalkLeeNudgeImageTransaction(state, "img", "up")).toBeNull();
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "down"));
     expect(state.doc.child(1).attrs.id).toBe("img");
     expect(chalkLeeMoveImageTransaction(state, "img", -1)).toBeNull();
   });
 
+  it("aligns a picture line with left and right arrows and switches a wrapped picture's side", () => {
+    let state = stateFor(p("甲"), img(), p("乙", "next"));
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "right"));
+    expect(findChalkLeeImage(state.doc, "img")!.node.attrs.textAlign).toBe("right");
+    expect(chalkLeeNudgeImageTransaction(state, "img", "right")).toBeNull();
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "left"));
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "left"));
+    expect(findChalkLeeImage(state.doc, "img")!.node.attrs.textAlign).toBe("left");
+    state = apply(state, chalkLeeImageLayoutTransaction(state, "img", "wrap-right"));
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "left"));
+    expect(findChalkLeeImage(state.doc, "img")!.node.attrs.layout).toBe("wrap-left");
+    expect(chalkLeeNudgeImageTransaction(state, "img", "left")).toBeNull();
+    expect(chalkLeeAlignImageTransaction(state, "img", "center")).toBeNull();
+    // Wrapping put it before the text it wraps; moving it down keeps it wrapped beside the next text.
+    expect(state.doc.child(0).attrs.id).toBe("img");
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "img", "down"));
+    expect([state.doc.child(0).attrs.id, state.doc.child(1).attrs.id, state.doc.child(2).attrs.id]).toEqual(["p", "img", "next"]);
+    expect(findChalkLeeImage(state.doc, "img")!.node.attrs.layout).toBe("wrap-left");
+  });
+});
+
+describe("moving picture lines", () => {
+  const picture = (id: string) => schema.nodes.imageInline.create({ id, assetId: `asset-${id}`, widthPt: 120, heightPt: 60, layout: "block" });
+  const line = (id: string, ...pictures: string[]) => schema.nodes.paragraph.create({ id, textAlign: "center" }, pictures.map(picture));
+  const text = (content: string, id: string) => schema.nodes.paragraph.create({ id }, schema.text(content));
+  const ids = (state: EditorState) => { const out: string[] = []; state.doc.forEach(node => out.push(node.attrs.id ?? node.type.name)); return out; };
+  const undoAll = (state: EditorState) => { let next = state; while (undo(next, tr => { next = next.apply(tr); })); return next; };
+
+  it("tells figure lines, picture rows and pictures in text apart", () => {
+    const state = stateFor(line("fig", "f"), line("row", "r1", "r2"), schema.nodes.paragraph.create({ id: "t" }, [schema.text("甲"), picture("t1")]), img("b"));
+    expect(["f", "r1", "t1", "b"].map(id => chalkLeeImageRole(state.doc, findChalkLeeImage(state.doc, id)!.pos))).toEqual(["figure", "row", "text", "block"]);
+  });
+
+  it("moves a figure line whole, keeping its alignment, and refuses a move to where it already is", () => {
+    let state = stateFor(text("甲", "a"), line("fig", "f"), text("乙", "b"));
+    const original = state.doc;
+    expect(chalkLeeDropImageTransaction(state, "f", { kind: "line", pos: 3 })).toBeNull();
+    expect(chalkLeeDropImageTransaction(state, "f", { kind: "line", pos: 6 })).toBeNull();
+    state = apply(state, chalkLeeDropImageTransaction(state, "f", { kind: "line", pos: state.doc.content.size }));
+    expect(ids(state)).toEqual(["a", "b", "fig"]);
+    expect(state.doc.lastChild!.attrs.textAlign).toBe("center");
+    expect(state.selection.from).toBe(findChalkLeeImage(state.doc, "f")!.pos);
+    expect(undoAll(state).doc.eq(original)).toBe(true);
+  });
+
+  it("wraps a figure line beside text as one step, and leaves a wrapped picture where it is", () => {
+    let state = stateFor(text("甲", "a"), line("fig", "f"), text("乙", "b"));
+    const original = state.doc;
+    state = apply(state, chalkLeeDropImageTransaction(state, "f", { kind: "wrap", pos: 6, side: "right" }));
+    expect(ids(state)).toEqual(["a", "f", "b"]);
+    const wrapped = findChalkLeeImage(state.doc, "f")!;
+    expect(wrapped.node.type.name).toBe("image");
+    expect(wrapped.node.attrs).toMatchObject({ layout: "wrap-right", assetId: "asset-f", widthPt: 120 });
+    expect(chalkLeeDropImageTransaction(state, "f", { kind: "wrap", pos: wrapped.pos + 1, side: "right" })).toBeNull();
+    // Dropped on a line of its own it stops wrapping.
+    state = apply(state, chalkLeeDropImageTransaction(state, "f", { kind: "line", pos: state.doc.content.size }));
+    expect(findChalkLeeImage(state.doc, "f")!.node.attrs.layout).toBe("block");
+    expect(undoAll(state).doc.eq(original)).toBe(true);
+  });
+
+  it("reorders a picture row, takes a picture out of it and lets another picture join it", () => {
+    let state = stateFor(line("row", "r1", "r2"), text("乙", "b"), img("blk"));
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "r1", "right"));
+    expect(state.doc.firstChild!.content.content.map(node => node.attrs.id)).toEqual(["r2", "r1"]);
+    expect(chalkLeeNudgeImageTransaction(state, "r1", "right")).toBeNull();
+    state = apply(state, chalkLeeNudgeImageTransaction(state, "r1", "down"));
+    expect(state.doc.firstChild!.childCount).toBe(1);
+    expect(state.doc.child(1).attrs).toMatchObject({ textAlign: "center" });
+    expect(state.doc.child(1).attrs.id).not.toBe("row");
+    expect(state.doc.child(1).firstChild!.attrs.id).toBe("r1");
+    state = apply(state, chalkLeeDropImageTransaction(state, "blk", { kind: "inline", pos: 1 }));
+    expect(state.doc.firstChild!.content.content.map(node => [node.type.name, node.attrs.id])).toEqual([["imageInline", "blk"], ["imageInline", "r2"]]);
+  });
+
+  it("keeps a paragraph in a stem that loses its only figure", () => {
+    const question = schema.nodes.question.create({ id: "q" }, schema.nodes.questionStem.create({ id: "q-stem" }, line("fig", "f")));
+    let state = stateFor(question, text("正文", "b"));
+    state = apply(state, chalkLeeDropImageTransaction(state, "f", { kind: "line", pos: state.doc.content.size }));
+    const stem = state.doc.firstChild!.firstChild!;
+    expect(stem.childCount).toBe(1);
+    expect(stem.firstChild!.type.name).toBe("paragraph");
+    expect(stem.firstChild!.childCount).toBe(0);
+    expect(ids(state)).toEqual(["q", "b", "fig"]);
+  });
+
+  it("pairs converted figure lines of adjacent questions, keeping each picture in its own question", () => {
+    const question = (id: string) => schema.nodes.question.create({ id }, schema.nodes.questionStem.create({ id: `${id}-stem` }, [p("题干", `${id}-p`), line(`${id}-line`, `${id}-f`)]));
+    let state = stateFor(question("a"), question("b"));
+    state = apply(state, chalkLeePairImagesTransaction(state, "b-f", "a-f"));
+    const pairs = chalkLeeImagePairs(state.doc);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].images.map(image => [image.node.type.name, image.question.attrs.id])).toEqual([["image", "a"], ["image", "b"]]);
+    expect(state.doc.child(0).firstChild!.childCount).toBe(2);
+    expect(state.doc.child(1).firstChild!.lastChild!.attrs.assetId).toBe("asset-b-f");
+  });
+
+  it("aligns a figure line through its paragraph and embeds it into neighbouring text", () => {
+    let state = stateFor(text("甲乙", "a"), line("fig", "f"), text("丙", "b"));
+    state = apply(state, chalkLeeAlignImageTransaction(state, "f", "right"));
+    expect(state.doc.child(1).attrs.textAlign).toBe("right");
+    expect(chalkLeeAlignImageTransaction(state, "f", "right")).toBeNull();
+    state = apply(state, chalkLeeImageLayoutTransaction(state, "f", "inline"));
+    expect(ids(state)).toEqual(["a", "b"]);
+    expect(state.doc.firstChild!.lastChild!.attrs.id).toBe("f");
+    expect(chalkLeeAlignImageTransaction(state, "f", "center")).toBeNull();
+    const alone = stateFor(line("fig", "f"));
+    expect(chalkLeeImageLayoutTransaction(alone, "f", "inline")).toBeNull();
+  });
+});
+
+describe("image persistence", () => {
   it.each(["image", "imageInline"])("preserves %s clipboard metadata without copying row membership", type => {
     const { document } = parseHTML("<html><body></body></html>");
     const node = schema.nodes[type].create({ ...img().attrs, src: "data:image/png;base64,AAAA", imagePairId: "pair-source" });

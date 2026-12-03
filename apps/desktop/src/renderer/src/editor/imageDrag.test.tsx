@@ -31,7 +31,7 @@ afterEach(() => { act(() => root?.unmount()); vi.unstubAllGlobals(); });
 
 function fixture() {
   let state = EditorState.create({ schema, plugins: [history()], doc: schema.nodes.doc.create(null, [
-    schema.nodes.paragraph.create(null, schema.nodes.imageInline.create({ id: "figure", assetId: "diagram" })),
+    schema.nodes.paragraph.create(null, [schema.text("甲"), schema.nodes.imageInline.create({ id: "figure", assetId: "diagram" })]),
     schema.nodes.paragraph.create(null, schema.text("destination"))
   ]) });
   const original = state.doc;
@@ -40,7 +40,7 @@ function fixture() {
   dom.getBoundingClientRect = () => ({ left: 0, right: 500, top: 0, bottom: 500 }) as DOMRect;
   document.elementFromPoint = () => dom;
   const editor = { isEditable: true, isDestroyed: false, get state() { return state; }, view: {
-    dom, dispatch, focus: vi.fn(), posAtCoords: () => ({ pos: 4 }), coordsAtPos: () => ({ left: 80, top: 80, bottom: 100 })
+    dom, dispatch, focus: vi.fn(), posAtCoords: () => ({ pos: 6, inside: 4 }), coordsAtPos: () => ({ left: 80, top: 80, bottom: 100 })
   } } as unknown as Editor;
   let drag: ReturnType<typeof useChalkLeeImageDrag>;
   function Harness() { drag = useChalkLeeImageDrag(editor, "figure"); return null; }
@@ -83,8 +83,10 @@ describe("image pointer dragging", () => {
     f.down();
     f.pointer("pointermove", 1);
     f.pointer("pointerup", 0);
-    expect(f.state.doc.firstChild?.childCount).toBe(0);
-    expect(f.state.doc.lastChild?.firstChild?.attrs.assetId).toBe("diagram");
+    expect(f.state.doc.firstChild?.textContent).toBe("甲");
+    expect(f.state.doc.firstChild?.childCount).toBe(1);
+    expect(f.state.doc.lastChild?.child(1).attrs.assetId).toBe("diagram");
+    expect(document.querySelector(".chalklee-image-drag-ghost")).toBeNull();
     expect(f.undo()).toBe(true);
     expect(f.state.doc.eq(f.original)).toBe(true);
   });
