@@ -1,8 +1,9 @@
 import type { JSONContent } from "@tiptap/core";
-import type { EditorState } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import { applyChalkLeeLayout, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
 import type { ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -60,4 +61,68 @@ export function chalkLeeCurrentLayoutName(document: Pick<ChalkLeeDocument, "appe
   const plain = !appearance.design?.css?.trim() && !Object.keys(appearance.boxStyles ?? {}).length && !appearance.headerFooter
     && !appearance.questionNumbering && !appearance.pageDecorations?.length;
   return plain ? "标准" : null;
+}
+
+const STYLE_KEYS = ["color", "fontFamily", "fontSizePt"] as const;
+
+/** The formatting given to a whole heading by hand: what every piece of its text carries, and its alignment. */
+export function chalkLeeHeadingLevelLookOf(heading: ProseMirrorNode): ChalkLeeHeadingLevelLook | null {
+  const texts: ProseMirrorNode[] = [];
+  heading.descendants(node => { if (node.isText && node.text?.trim()) texts.push(node); });
+  if (!texts.length) return null;
+  const style = (node: ProseMirrorNode): Record<string, unknown> => node.marks.find(mark => mark.type.name === "textStyle")?.attrs ?? {};
+  const marked = (name: string) => texts.every(node => node.marks.some(mark => mark.type.name === name));
+  const look: ChalkLeeHeadingLevelLook = {};
+  for (const key of STYLE_KEYS) {
+    const value = style(texts[0])[key];
+    if (value != null && value !== "" && texts.every(node => style(node)[key] === value)) Object.assign(look, { [key]: value });
+  }
+  if (texts.every(node => style(node).fontWeight === "normal")) look.fontWeight = "normal";
+  else if (marked("bold")) look.fontWeight = "bold";
+  if (marked("italic")) look.italic = true;
+  if (marked("underline")) look.underline = true;
+  if (typeof heading.attrs.textAlign === "string" && heading.attrs.textAlign) look.textAlign = heading.attrs.textAlign;
+  return Object.keys(look).length ? look : null;
+}
+
+/** Takes off a heading the formatting that covers all of it; a word set apart inside it keeps its own. */
+function withoutHeadingHandLook(transaction: Transaction, heading: ProseMirrorNode, position: number) {
+  const look = chalkLeeHeadingLevelLookOf(heading);
+  if (!look) return;
+  const { marks } = transaction.doc.type.schema;
+  const dropped = [...STYLE_KEYS.filter(key => look[key] != null), ...(look.fontWeight === "normal" ? ["fontWeight"] : [])];
+  heading.descendants((node, offset) => {
+    if (!node.isText) return;
+    const from = position + 1 + offset;
+    const to = from + node.nodeSize;
+    if (look.fontWeight === "bold" && marks.bold) transaction.removeMark(from, to, marks.bold);
+    if (look.italic && marks.italic) transaction.removeMark(from, to, marks.italic);
+    if (look.underline && marks.underline) transaction.removeMark(from, to, marks.underline);
+    const textStyle = node.marks.find(mark => mark.type.name === "textStyle");
+    if (!textStyle || !dropped.length) return;
+    const kept = Object.fromEntries(Object.entries(textStyle.attrs).filter(([key, value]) => !dropped.includes(key) && value != null && value !== ""));
+    transaction.removeMark(from, to, textStyle.type);
+    if (Object.keys(kept).length) transaction.addMark(from, to, textStyle.type.create(kept));
+  });
+  if (look.textAlign) transaction.setNodeAttribute(position, "textAlign", null);
+}
+
+/**
+ * One undoable step that makes one heading's hand formatting the look of every heading of its level: the look goes
+ * into the document CSS, so headings added later have it too, and the same formatting comes off those headings.
+ */
+export function chalkLeeHeadingLevelLookTransaction(state: EditorState, level: number, look: ChalkLeeHeadingLevelLook) {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const css = chalkLeeDesignWithHeadingLevelLook(design?.css, level, look);
+  const transaction = state.tr.setDocAttribute("runtimeDesign", { ...(design?.name ? { name: design.name } : {}), css });
+  let headings = 0;
+  state.doc.descendants((node, position) => {
+    if (node.type.name !== "heading") return;
+    if (Number(node.attrs.level) === level) {
+      headings++;
+      withoutHeadingHandLook(transaction, node, position);
+    }
+    return false;
+  });
+  return { transaction, headings };
 }

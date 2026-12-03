@@ -1,0 +1,60 @@
+import { getSchema } from "@tiptap/core";
+import { EditorState } from "@tiptap/pm/state";
+import { describe, expect, it } from "vitest";
+import { compileChalkLeeDesign } from "@chalklee/format";
+import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeExtensions } from "./editorSchema";
+import { chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction } from "./documentLooks";
+
+const schema = getSchema(chalkLeeExtensions);
+const text = (value: string, marks: unknown[] = []) => ({ type: "text", text: value, ...(marks.length ? { marks } : {}) });
+const heading = (id: string, level: number, content: unknown[], attrs: Record<string, unknown> = {}) => ({ type: "heading", attrs: { id, level, ...attrs }, content });
+const red = { type: "textStyle", attrs: { color: "#c00000", fontSizePt: 14 } };
+
+function state(content: unknown[], css = "") {
+  const doc = schema.nodeFromJSON({ type: "doc", attrs: { runtimeDesign: css ? { css } : null }, content });
+  return EditorState.create({ schema, doc });
+}
+
+describe("one heading's formatting for every heading of its level", () => {
+  it("reads only what covers the whole heading", () => {
+    const whole = schema.nodeFromJSON(heading("a", 2, [text("一、", [red, { type: "italic" }]), text("函数", [red, { type: "italic" }])], { textAlign: "center" }));
+    expect(chalkLeeHeadingLevelLookOf(whole)).toEqual({ color: "#c00000", fontSizePt: 14, italic: true, textAlign: "center" });
+    const part = schema.nodeFromJSON(heading("b", 2, [text("函数的"), text("单调性", [red])]));
+    expect(chalkLeeHeadingLevelLookOf(part)).toBeNull();
+  });
+
+  it("moves the look into the CSS and takes the same formatting off the level's headings", () => {
+    const start = state([
+      heading("a", 2, [text("一、函数", [red])]),
+      { type: "paragraph", attrs: { id: "p" }, content: [text("正文", [red])] },
+      heading("b", 2, [text("二、导数的"), text("应用", [{ type: "textStyle", attrs: { color: "#1d4f91" } }])]),
+      heading("c", 3, [text("1. 定义", [red])])
+    ]);
+    const look = chalkLeeHeadingLevelLookOf(start.doc.child(0))!;
+    const { transaction, headings } = chalkLeeHeadingLevelLookTransaction(start, 2, look);
+    const next = start.apply(transaction);
+    expect(headings).toBe(2);
+    const css = (next.doc.attrs.runtimeDesign as { css: string }).css;
+    expect(css).toContain("h2 { color: #c00000; font-size: 14pt; }");
+    expect(() => compileChalkLeeDesign(css, "scope")).not.toThrow();
+    // The heading's own formatting is gone; a word set apart in another heading, the body and level 3 keep theirs.
+    expect(next.doc.child(0).firstChild!.marks).toEqual([]);
+    expect(next.doc.child(2).lastChild!.marks.map(mark => mark.attrs.color)).toEqual(["#1d4f91"]);
+    expect(next.doc.child(1).firstChild!.marks.length).toBe(1);
+    expect(next.doc.child(3).firstChild!.marks.length).toBe(1);
+  });
+
+  it("keeps what an earlier look set and gives way to a heading preset", () => {
+    const start = state([heading("a", 2, [text("一、函数", [{ type: "bold" }])]), heading("b", 2, [text("二、导数")])],
+      "/* chalklee-heading-level: 2 */\nh2 { color: #c00000; }\n/* end chalklee-heading-level */\n");
+    const next = start.apply(chalkLeeHeadingLevelLookTransaction(start, 2, { fontSizePt: 15 }).transaction);
+    const css = (next.doc.attrs.runtimeDesign as { css: string }).css;
+    expect(css.match(/chalklee-heading-level: 2/g)).toHaveLength(1);
+    expect(css).toContain("h2 { color: #c00000; font-size: 15pt; }");
+    expect(chalkLeeCurrentHeadingPreset(css)).toBeNull();
+    const preset = chalkLeeDesignWithHeadingPreset(css, CHALKLEE_HEADING_PRESETS[1]);
+    expect(preset).not.toContain("chalklee-heading-level");
+    expect(chalkLeeCurrentHeadingPreset(preset)?.id).toBe(CHALKLEE_HEADING_PRESETS[1].id);
+  });
+});

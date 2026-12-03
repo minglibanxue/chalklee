@@ -65,12 +65,70 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
 
 /** The heading look a document has from the presets; null when its headings are designed otherwise. */
 export function chalkLeeCurrentHeadingPreset(css: string | undefined): ChalkLeeHeadingPreset | null {
+  if (css?.includes(LEVEL_OPEN)) return null;
   const id = chalkLeeDesignHeadingsId(css);
   if (id) return CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id) ?? null;
   return css?.trim() && /(^|[\s,}])h[1-3]\b/.test(css) ? null : CHALKLEE_HEADING_PRESETS[0];
 }
 
-/** The document CSS with a heading preset in place of the headings' look. */
+/** The document CSS with a heading preset in place of the headings' look, including looks given to one level. */
 export function chalkLeeDesignWithHeadingPreset(css: string | undefined, preset: ChalkLeeHeadingPreset): string {
-  return chalkLeeDesignWithHeadings(css, preset.css ? { id: preset.id, css: preset.css } : null);
+  return chalkLeeDesignWithHeadings(withoutLevelLooks(css), preset.css ? { id: preset.id, css: preset.css } : null);
+}
+
+/**
+ * Formatting a teacher gave one whole heading by hand, to become the look of every heading of its level. Only what
+ * the toolbar sets on a whole heading: text colour, font, size, bold, italic, underline and alignment.
+ */
+export interface ChalkLeeHeadingLevelLook {
+  color?: string;
+  fontFamily?: string;
+  fontSizePt?: number;
+  fontWeight?: "bold" | "normal";
+  italic?: boolean;
+  underline?: boolean;
+  textAlign?: string;
+}
+
+const LEVEL_OPEN = "chalklee-heading-level:";
+const LEVEL_CLOSE = "end chalklee-heading-level";
+const levelBlock = (level: number) => new RegExp(`/\\* ${LEVEL_OPEN} ${level} \\*/\\n?([\\s\\S]*?)/\\* ${LEVEL_CLOSE} \\*/\\n?`, "g");
+const SAFE_VALUE = /^[^{};<>\\]*$/;
+
+function withoutLevelLooks(css: string | undefined): string {
+  return (css ?? "").replace(new RegExp(`/\\* ${LEVEL_OPEN} \\d \\*/[\\s\\S]*?/\\* ${LEVEL_CLOSE} \\*/\\n?`, "g"), "");
+}
+
+function levelDeclarations(look: ChalkLeeHeadingLevelLook): [string, string][] {
+  const declarations: [string, string | undefined][] = [
+    ["color", look.color],
+    ["font-family", look.fontFamily],
+    ["font-size", look.fontSizePt ? `${look.fontSizePt}pt` : undefined],
+    ["font-weight", look.fontWeight === "normal" ? "400" : look.fontWeight === "bold" ? "700" : undefined],
+    ["font-style", look.italic ? "italic" : undefined],
+    ["text-decoration", look.underline ? "underline" : undefined],
+    ["text-align", look.textAlign]
+  ];
+  return declarations.filter((entry): entry is [string, string] => Boolean(entry[1]) && SAFE_VALUE.test(entry[1]!) && !entry[1]!.includes("/*"));
+}
+
+/**
+ * The document CSS with the look given to every heading of one level, as a marked block after the rest so it wins
+ * over the heading look. A level styled this way before keeps what the new look does not change.
+ */
+export function chalkLeeDesignWithHeadingLevelLook(css: string | undefined, level: number, look: ChalkLeeHeadingLevelLook): string {
+  const current = css ?? "";
+  const previous = new Map<string, string>();
+  for (const match of current.matchAll(levelBlock(level))) {
+    const body = /\{([\s\S]*)\}/.exec(match[1])?.[1] ?? "";
+    for (const part of body.split(";")) {
+      const colon = part.indexOf(":");
+      if (colon > 0) previous.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
+    }
+  }
+  for (const [property, value] of levelDeclarations(look)) previous.set(property, value);
+  const rest = current.replace(levelBlock(level), "").trimEnd();
+  if (!previous.size) return rest ? `${rest}\n` : "";
+  const rule = `h${level} { ${[...previous].map(([property, value]) => `${property}: ${value}`).join("; ")}; }`;
+  return `${rest ? `${rest}\n` : ""}/* ${LEVEL_OPEN} ${level} */\n${rule}\n/* ${LEVEL_CLOSE} */\n`;
 }
