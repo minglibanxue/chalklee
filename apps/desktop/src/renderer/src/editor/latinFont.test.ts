@@ -29,6 +29,15 @@ describe("Default document font preferences", () => {
     expect(document.appearance.body.fontFamilies).toEqual(CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies);
   });
 
+  it("sets letters in the formulas' face under 自动 only when the document has formulas", () => {
+    const plain = createEmptyChalkLeeDocument("英语");
+    expect(chalkLeeShownDocument(plain, "auto")).toBe(plain);
+    const math = createEmptyChalkLeeDocument("数学");
+    math.content = { type: "doc", content: [{ type: "paragraph", attrs: { id: "p1" }, content: [{ type: "text", text: "已知 " }, { type: "mathInline", attrs: { latex: "x^2" } }] }] };
+    expect(chalkLeeShownDocument(math, "auto").appearance.body.fontFamilies[0]).toBe("KaTeX_Main");
+    expect(chalkLeeShownDocument(math, "times")).toBe(math);
+  });
+
   it("keeps standard defaults and fonts a document chose itself", () => {
     const document = createEmptyChalkLeeDocument("英语");
     expect(chalkLeeShownDocument(document, "times", "song")).toBe(document);

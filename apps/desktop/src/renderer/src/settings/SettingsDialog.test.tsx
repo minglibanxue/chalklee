@@ -444,7 +444,7 @@ describe("settings window", () => {
       .toEqual(["浅色:true", "深色:false", "跟随系统:false"]);
     expect(container.querySelector('[data-setting-id="general-theme-color"]')?.textContent).toContain("晴空蓝");
     expect(container.querySelector('[data-setting-id="general-chinese-font"] .app-select-trigger')?.textContent).toBe("宋体");
-    expect(container.querySelector('[data-setting-id="general-latin-font"] .app-select-trigger')?.textContent).toBe("Times New Roman");
+    expect(container.querySelector('[data-setting-id="general-latin-font"] .app-select-trigger')?.textContent).toBe("自动");
     await click(Array.from(container.querySelectorAll('[aria-label="外观模式"] [role="radio"]')).find(item => item.textContent === "深色")!);
     expect(theme.onMode).toHaveBeenCalledWith("dark");
     await click(container.querySelector('[aria-label="松针绿"]')!);

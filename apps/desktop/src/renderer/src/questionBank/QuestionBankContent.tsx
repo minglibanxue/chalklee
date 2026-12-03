@@ -1,6 +1,7 @@
 import "mathlive/static.css";
+import type { JSONContent } from "@tiptap/core";
 import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
-import { chalkLeeShownFontFamilies, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
+import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
@@ -251,7 +252,8 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     </>;
   };
 
-  const paperType = snapshot.paper?.fontFamilies.length ? { fontFamily: chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont).join(", ") } : undefined;
+  const paperType = snapshot.paper?.fontFamilies.length ? { fontFamily: chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont,
+    chalkLeeContentHasMath(snapshot.node as JSONContent)).join(", ") } : undefined;
   return <div className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;
 }
 

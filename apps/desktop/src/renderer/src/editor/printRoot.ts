@@ -8,7 +8,7 @@ import { chalkLeeDesignLayoutCss } from "./designLayout";
 import { chalkLeeGroupBody } from "./paginationMeasure";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt } from "@chalklee/format";
 import { CHALKLEE_RUNNING_RULE_PADDING_PT, chalkLeeRunningFontFamilies, chalkLeeRunningGapPt } from "./ChalkLeeRunningLines";
-import { chalkLeeChineseFont, chalkLeeLatinFont, chalkLeeShownFontFamilies } from "./latinFont";
+import { chalkLeeChineseFont, chalkLeeContentHasMath, chalkLeeLatinFont, chalkLeeShownFontFamilies } from "./latinFont";
 
 /** The pages drawn before the body, in order. */
 const CHALKLEE_FRONT_PAGES = ".chalklee-cover, .chalklee-toc-page";
@@ -298,7 +298,8 @@ const cssString = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"
 /** The header and footer as page-margin boxes, so the printer's own page count fills in {page} and {pages}. */
 export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: number): string {
   const headerFooter = chalkLeeHeaderFooter(document.appearance);
-  const fontFamilies = chalkLeeShownFontFamilies(chalkLeeRunningFontFamilies(headerFooter, document.appearance.body), chalkLeeLatinFont(), chalkLeeChineseFont());
+  const fontFamilies = chalkLeeShownFontFamilies(chalkLeeRunningFontFamilies(headerFooter, document.appearance.body), chalkLeeLatinFont(), chalkLeeChineseFont(),
+    chalkLeeContentHasMath(document.content));
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {
