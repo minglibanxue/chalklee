@@ -8,7 +8,11 @@ import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQ
 export const wordAnswerLabel = /^\s*(?:【\s*(?:参\s*考\s*)?答\s*案\s*】|【\s*\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*答\s*案\s*】|(?:参考)?答案\s*[:：]|Answers?\s*:)/i;
 /** A label standing alone: "【答案】", "【解析】", "【24 题答案】", "【1~3题答案】". */
 export const wordBareLabel = /^\s*【\s*(?:(?:参\s*考\s*)?答\s*案|解\s*析|分\s*析|详\s*解|点\s*睛|点\s*评|\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*(?:答\s*案|解\s*析|详\s*解|分\s*析))\s*】\s*$/;
-export const wordAnalysisLabel = /^\s*(?:【\s*(?:导\s*语|解\s*析|简\s*析|详\s*析|评\s*析|分\s*析|详\s*解|解\s*答|点\s*睛|点\s*评|\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*(?:解\s*析|详\s*解|分\s*析))\s*】|(?:解析|简析|详析|评析|分析|详解|解答|点睛|点评|解|证明|[解方]法[一二三四五]?|评价|思路)\s*[:：]|Solutions?\s*:)/i;
+/**
+ * What opens a solution: "【解析】", "【详细解析】", "【思路点拨】", "【易错点睛】", per question "【4题详解】", or a word and its
+ * colon ("解析：", "解：", "解题思路：").
+ */
+export const wordAnalysisLabel = /^\s*(?:【\s*(?:导\s*语|解\s*析|简\s*析|详\s*析|评\s*析|分\s*析|详\s*解|解\s*答|点\s*睛|点\s*评|点\s*拨|详\s*细\s*(?:解\s*析|分\s*析)|(?:试\s*题|参\s*考)\s*解\s*析|思\s*路\s*(?:分\s*析|点\s*拨)|解\s*题\s*(?:思\s*路|过\s*程)|解\s*答\s*过\s*程|规\s*范\s*解\s*答|易\s*错\s*点\s*睛|\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*(?:解\s*析|详\s*解|分\s*析))\s*】|(?:解析|简析|详析|评析|分析|详解|解答|点睛|点评|点拨|参考解析|试题解析|思路分析|思路点拨|思路解析|解题思路|解题过程|规范解答|解|证明|[解方]法[一二三四五]?|评价|思路)\s*[:：]|Solutions?\s*:)/i;
 /**
  * The labels an analysis region shows by itself, which the program may take off its lines. The working that opens a
  * solution ("解：", "证明：", "方法一：", "评价：", "思路：") also marks an analysis, but it is the solution's own words and stays.

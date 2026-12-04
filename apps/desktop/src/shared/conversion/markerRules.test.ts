@@ -43,8 +43,8 @@ describe("marker rules", () => {
     expect(markerRuleFromExample("question", markerFromLine("例3．")!)).toMatchObject({ prefix: "例", number: "arabic", suffix: "．" });
   });
 
-  it("starts with worked examples and practice, and keeps only markers that make sense from a saved list", () => {
-    expect(defaultMarkerRules().rules.map(markerExample)).toEqual(["例1", "例题1", "练习1", "变式1", "第1题"]);
+  it("starts with no markers, and keeps only markers that make sense from a saved list", () => {
+    expect(defaultMarkerRules().rules).toEqual([]);
     expect(normalizeMarkerRules(undefined)).toEqual(defaultMarkerRules());
     expect(normalizeMarkerRules({ rules: [{ kind: "answer", prefix: "答：", number: "none" }, { kind: "question", prefix: "", number: "none" }, { kind: "other", prefix: "x", number: "none" }] }).rules)
       .toEqual([{ id: "marker_1", kind: "answer", prefix: "答：", number: "none", suffix: "" }]);

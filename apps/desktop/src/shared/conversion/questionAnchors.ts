@@ -48,6 +48,33 @@ export function importExampleLabel(text: string): ImportExampleLabel | undefined
   return { kind, number: Number(number), ...(sub ? { sub: Number(sub) } : {}) };
 }
 
+/**
+ * What worked examples and the practice after them are commonly printed with: "例1", "【典例2】", "【变式1-2】",
+ * "跟踪训练3", "【对点训练1】", "练习4", "习题5", "第6题". A bracket closes right after the number; "例1的方法", "例1中",
+ * "例1和例2" and "习题1.2" speak of questions or a set of them.
+ */
+const QUESTION_LABEL = /^[ \t]*([【[［〔]?)[ \t]*(典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|习题|第(?=[ \t]*[0-9０-９]{1,3}[ \t]*题))[ \t]*([0-9０-９]{1,3})(?:[ \t]*[-－–—][ \t]*[0-9０-９]{1,2})?(?![0-9０-９])[ \t]*(题?)[ \t]*/;
+
+/** The label a question is printed with, as printed, and its number, for reading worked examples and practice as questions. */
+export function importQuestionLabel(text: string): { label: string; number: string } | undefined {
+  const found = text.match(QUESTION_LABEL);
+  if (!found) return undefined;
+  const [, bracket, name, number, title] = found;
+  if ((name === "第") !== !!title) return undefined;
+  const rest = text.slice(found[0].length);
+  let label = found[0];
+  if (bracket) {
+    const close = rest.match(/^[】\]］〕][ \t]*/);
+    if (!close) return undefined;
+    label += close[0];
+  } else if (!/\s$/.test(label)) {
+    // Run on into the words: "例1已知…", but "例1的方法", "例1中", "例1、例2" speak of it.
+    if (/^(?:[的中里]|[和与及、][ \t]*(?:例|变式|练|习题|第)|[.．][0-9０-９])/.test(rest)) return undefined;
+    label += rest.match(/^[.．、:：][ \t]*/)?.[0] ?? "";
+  }
+  return { label: label.trim(), number: number.normalize("NFKC") };
+}
+
 /** "41. A. ": the number of a question printed on its first option, as cloze questions are. */
 export const importNumberedFirstOption = (text: string) => text.match(/^\s*\d{1,3}\s*[.．、]\s*A\s*[.．、]\s*/)?.[0];
 

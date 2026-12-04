@@ -7,7 +7,7 @@
  * Sources are limited in count and length and compiled defensively: one that does not compile is left out.
  */
 
-import { importPunctuatedQuestionStart } from "./questionAnchors";
+import { importPunctuatedQuestionStart, importQuestionLabel } from "./questionAnchors";
 
 export interface SplitRules {
   version: 1;
@@ -53,14 +53,17 @@ export const compileOptionalSplitRules = (rules?: SplitRules): CompiledSplitRule
 
 export interface QuestionPrefixMatch { label: string; number?: string }
 
-/** The teacher's question marker opening `text`. */
+/**
+ * The question marker opening `text`: the teacher's, or one worked examples and practice are commonly printed with
+ * ("【例1】", "跟踪训练2", "【变式1-1】"), which a teacher should not have to set.
+ */
 export function matchQuestionPrefix(text: string, compiled: CompiledSplitRules): QuestionPrefixMatch | undefined {
   for (const pattern of compiled.questionPrefixes) {
     const match = pattern.exec(text);
     if (!match || match.index !== 0) continue;
     return { label: match[0].trim(), ...(match[1] ? { number: match[1] } : {}) };
   }
-  return undefined;
+  return importQuestionLabel(text);
 }
 
 /** A line of `text` opens with one of the markers. */

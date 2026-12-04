@@ -143,12 +143,13 @@ describe("converting by rules", () => {
       return prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(rules) },
         parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
     };
-    const lines = ["# 一、选择题", "注意：例题后面还有练习。", "例1．计算 3+5。", "A. 8", "B. 9", "【点拨】先算个位。", "2. 写出 9 的相邻数。", "【答案】相邻数是 8 和 10", "（1）甲题（  ）", "A．甲", "B．乙"];
-    const rules = { version: 1 as const, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!, markerRuleFromExample("ignore", "注意：")!] };
+    // Markers the built-in reading does not know: "例1．" and "【点拨】" it reads by itself.
+    const lines = ["# 一、选择题", "注意：例题后面还有练习。", "辨1．计算 3+5。", "A. 8", "B. 9", "【提示】先算个位。", "2. 写出 9 的相邻数。", "【答案】相邻数是 8 和 10", "（1）甲题（  ）", "A．甲", "B．乙"];
+    const rules = { version: 1 as const, rules: [markerRuleFromExample("question", "辨1．")!, markerRuleFromExample("analysis", "【提示】")!, markerRuleFromExample("ignore", "注意：")!] };
     const preview = previewRuleConversion(await read(lines, rules));
     if (!("lines" in preview)) throw new Error("not read");
     expect(preview.lines.map(line => [line.kind, line.label ?? ""])).toEqual([
-      ["heading", ""], ["ignore", ""], ["question", "例1"], ["option", ""], ["option", ""], ["analysis", ""], ["question", "2"], ["answer", ""], ["question", ""], ["option", ""], ["option", ""]
+      ["heading", ""], ["ignore", ""], ["question", "辨1"], ["option", ""], ["option", ""], ["analysis", ""], ["question", "2"], ["answer", ""], ["question", ""], ["option", ""], ["option", ""]
     ]);
     expect(preview.lines.filter(line => line.doubt).map(line => [line.text, line.doubt])).toEqual([["（1）甲题（  ）", "没有读到题号，单独整理成了一道题，请核对"]]);
     expect(preview.questions).toBe(3);
@@ -158,6 +159,12 @@ describe("converting by rules", () => {
     const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
     expect(document.content.content.filter(block => block.type === "question")).toHaveLength(preview.questions);
     expect(result.record.conversion?.followUp?.items).toHaveLength(1);
+    // Labels lectures commonly print for examples, practice and their solutions are read without markers.
+    const lecture = previewRuleConversion(await read(["# 一、函数", "【例1】计算 1+1。", "【答案】2", "【思路点拨】凑十。", "跟踪训练1．计算 2+2。", "【答案】4", "【详细解析】2+2=4。", "例1的方法也能用在这里。",
+      "【变式1-1】计算 3+3。", "A. 6", "B. 7", "【答案】A"], { version: 1, rules: [] }));
+    if (!("lines" in lecture)) throw new Error("not read");
+    expect(lecture.lines.map(line => [line.kind, line.label ?? ""])).toEqual([["heading", ""], ["question", "【例1】"], ["answer", ""], ["analysis", ""], ["question", "跟踪训练1"], ["answer", ""], ["analysis", ""], ["analysis", ""],
+      ["question", "【变式1-1】"], ["option", ""], ["option", ""], ["answer", ""]]);
     // Without the marker, the worked example is text, and its options are listed for checking.
     const plain = previewRuleConversion(await read(lines, { version: 1, rules: [] }));
     if (!("lines" in plain)) throw new Error("not read");

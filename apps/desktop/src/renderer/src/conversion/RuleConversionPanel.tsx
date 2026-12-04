@@ -162,7 +162,7 @@ export function RuleConversionPanel({ sourcePath, modifiedAt, point, onLocate, o
       <span className="sidebar-pane-actions"><button type="button" className="rule-conversion-close" title="关闭" aria-label="关闭按规则转换" onClick={onClose}><X size={15} /></button></span>
     </header>
     <div className="rule-conversion-markers">
-      <p>照原稿写出标记，数字代表任意题号。常见的题号、选项、【答案】和【解析】不用写。</p>
+      <p>照原稿写出标记，数字代表任意题号。常见的题号、例题和练习、选项、【答案】和【解析】不用写。</p>
       <div ref={rowsRef} className="rule-marker-rows" role="list" aria-label="标记">
         {(rows ?? []).map(row => {
           const invalid = !!row.text.trim() && !markerRuleFromExample(row.kind, row.text);

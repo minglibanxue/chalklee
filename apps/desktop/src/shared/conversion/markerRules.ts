@@ -88,10 +88,12 @@ export function markerRuleFromExample(kind: MarkerKind, example: string, id = fr
   return { id, kind, prefix: text, number: "none", suffix: "" };
 }
 
-/** The markers a workspace starts with: worked examples and practice, which the built-in reading leaves as text. */
+/**
+ * The markers a workspace starts with: none. The labels worked examples and practice are commonly printed with ("例1",
+ * "【变式1-1】", "跟踪训练2") are read without them; a teacher writes only what their originals print otherwise.
+ */
 export function defaultMarkerRules(): MarkerRuleSet {
-  const rules = (["例1", "例题1", "练习1", "变式1", "第1题"] as const).map((example, index) => markerRuleFromExample("question", example, `default_${index + 1}`)!);
-  return { version: 1, rules };
+  return { version: 1, rules: [] };
 }
 
 /** A saved list as it can be trusted: a marker that does not make sense is left out. */
