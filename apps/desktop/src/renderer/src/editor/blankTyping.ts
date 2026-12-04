@@ -2,7 +2,6 @@ import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "@tiptap/pm/view";
-import { canonicalChalkLeeKind } from "@chalklee/format";
 
 /**
  * A fill-in line is edited as the underscores teachers type: three make one, each more lengthens it, and Backspace
@@ -86,32 +85,7 @@ export function chalkLeeBlankTypingTransaction(state: EditorState, from: number,
   const start = from - (typed - text.length);
   const node = blank.create({ id: `node_${crypto.randomUUID()}`, widthPt: Math.min(MAX_WIDTH, typed * CHALKLEE_BLANK_UNDERSCORE_PT) });
   const transaction = state.tr.replaceWith(start, to, node);
-  markFillBlankQuestion(state, transaction, from);
   return transaction.setSelection(TextSelection.create(transaction.doc, start + node.nodeSize));
-}
-
-/**
- * The first fill-in line typed into a 解答题's stem makes it a 填空题, as pasting the same
- * text does. Questions with options, an earlier fill-in line or writing lines keep their type.
- */
-function markFillBlankQuestion(state: EditorState, transaction: Transaction, from: number) {
-  const $from = state.doc.resolve(from);
-  let stemDepth = -1;
-  for (let depth = $from.depth; depth > 1; depth -= 1) {
-    if ($from.node(depth).type.name === "questionStem") { stemDepth = depth; break; }
-  }
-  if (stemDepth < 0) return;
-  const question = $from.node(stemDepth - 1);
-  if (question.type.name !== "question" || canonicalChalkLeeKind(question.attrs.kind, false) !== "free-response") return;
-  let hasBlankOrLines = false;
-  $from.node(stemDepth).descendants(child => { if (child.type.name === "blank") hasBlankOrLines = true; return !hasBlankOrLines; });
-  question.descendants(child => {
-    if (child.type.name === "answerLines" || child.type.name === "optionGroup" && child.childCount > 0) hasBlankOrLines = true;
-    return !hasBlankOrLines;
-  });
-  if (hasBlankOrLines) return;
-  const position = transaction.mapping.map($from.before(stemDepth - 1));
-  transaction.setNodeMarkup(position, undefined, { ...question.attrs, kind: "fill-blank" }, question.marks);
 }
 
 /** Backspace or Delete with the caret in or beside a blank takes one underscore or number character off it. */

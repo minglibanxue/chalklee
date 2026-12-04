@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { chalkLeeFixedNumberRunChanges, chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "./numbering";
 
-const question = (id: string, number: unknown) => ({ type: "question", attrs: { id, kind: "single-choice", number }, content: [] });
+const question = (id: string, number: unknown) => ({ type: "question", attrs: { id, number }, content: [] });
 function paper(...numbers: unknown[]) {
   const document = createEmptyChalkLeeDocument("卷");
   document.content.content = [
@@ -96,7 +96,7 @@ describe("a run of fixed numbers when questions are added or removed", () => {
   });
 
   it("applies to papers edited by ChalkLee AI outside the editor", () => {
-    const question = (id: string, number: unknown, sourceBlankId?: string) => ({ type: "question", attrs: { id, kind: "fill-blank", number, ...(sourceBlankId ? { sourceBlankId } : {}) }, content: [] });
+    const question = (id: string, number: unknown, sourceBlankId?: string) => ({ type: "question", attrs: { id, number, ...(sourceBlankId ? { sourceBlankId } : {}) }, content: [] });
     const passage = { type: "paragraph", attrs: { id: "passage" }, content: [{ type: "blank", attrs: { id: "b6", label: "6" } }] };
     const before = createEmptyChalkLeeDocument("卷");
     before.content.content = [passage, question("q4", fixed("4")), question("q5", fixed("5")), question("q6", fixed("6"), "b6")] as never;

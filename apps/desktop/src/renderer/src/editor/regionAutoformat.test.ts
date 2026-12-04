@@ -103,7 +103,7 @@ describe("ChalkLee answer and analysis region autoformat", () => {
     vi.useFakeTimers();
     for (const marker of ["答案", "解析"]) {
       const doc = schema.nodes.doc.create(null, schema.nodes.question.create(
-        { id: "question", kind: "free-response", number: { mode: "auto" } },
+        { id: "question", number: { mode: "auto" } },
         region("questionStem", "stem", [paragraph("stem_body", "题干正文"), paragraph("stem_tail", marker)])
       ));
       const harness = answerEnterHarness(doc, "stem_tail");
@@ -119,7 +119,7 @@ describe("ChalkLee answer and analysis region autoformat", () => {
 
   it("keeps a second empty-stem Enter inside the stem so blank separation remains available", () => {
     const doc = schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: "question", kind: "free-response", number: { mode: "auto" } },
+      { id: "question", number: { mode: "auto" } },
       region("questionStem", "stem", [
         paragraph("stem_body", "题干正文"),
         paragraph("stem_blank")
@@ -306,7 +306,7 @@ describe("ChalkLee answer and analysis region autoformat", () => {
       schema.nodes.tableCell.create({ id: "cell" }, cellParagraph)
     ));
     const doc = schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: "question", kind: "free-response", number: { mode: "auto" } },
+      { id: "question", number: { mode: "auto" } },
       region("questionStem", "stem", [paragraph("stem_body", "题干"), table])
     ));
     const harness = answerEnterHarness(doc, "cell_paragraph");
@@ -899,7 +899,7 @@ function stemAnswerMarkerDocument(
   if (answer) children.push(answer);
   if (analysis) children.push(analysis);
   const question = schema.nodes.question.create(
-    { id: "question", kind: "free-response", number: { mode: "auto" } },
+    { id: "question", number: { mode: "auto" } },
     children
   );
   return {
@@ -931,7 +931,7 @@ function answerAnalysisMarkerDocument(
   return {
     markerId,
     doc: schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: "question", kind: "free-response", number: { mode: "auto" } },
+      { id: "question", number: { mode: "auto" } },
       children
     ))
   };
@@ -950,7 +950,7 @@ function optionAnswerMarkerDocument(options: {
     return schema.nodes.option.create({ id: `option_${index}`, label: String.fromCharCode(65 + index) }, children);
   });
   const question = schema.nodes.question.create(
-    { id: "question", kind: "single-choice", number: { mode: "auto" } },
+    { id: "question", number: { mode: "auto" } },
     [
       region("questionStem", "stem", [paragraph("stem_body", "选择正确答案。")]),
       schema.nodes.optionGroup.create({ id: "options", layout: "one-column" }, optionNodes),
@@ -966,7 +966,7 @@ function questionDocument(
   number: { mode: "auto" } | { mode: "fixed"; label: string } = { mode: "auto" }
 ) {
   return schema.nodes.doc.create(null, schema.nodes.question.create(
-    { id: "question", kind: "free-response", number },
+    { id: "question", number },
     [
       region("questionStem", "stem", [paragraph("stem_body", "计算函数值。")]),
       ...trailingRegions
@@ -979,7 +979,7 @@ function choiceQuestionDocument(
   trailingRegions: readonly ProseMirrorNode[] = []
 ) {
   return schema.nodes.doc.create(null, schema.nodes.question.create(
-    { id: "question", kind: "single-choice", number: { mode: "auto" } },
+    { id: "question", number: { mode: "auto" } },
     [
       region("questionStem", "stem", [paragraph("stem_body", "选择正确答案。")]),
       schema.nodes.optionGroup.create({ id: "options", layout: "one-column" }, options),

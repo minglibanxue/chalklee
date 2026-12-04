@@ -21,7 +21,7 @@ const schema = getSchema([
 
 const text = (id: string, value: string) => schema.nodes.paragraph.create({ id }, schema.text(value));
 const question = (id: string, number: Record<string, unknown> = { mode: "auto" }) => schema.nodes.question.create(
-  { id, kind: "free-response", number },
+  { id, number },
   schema.nodes.questionStem.create({ id: `${id}_stem` }, text(`${id}_body`, id))
 );
 
@@ -78,7 +78,7 @@ describe("ChalkLee automatic question numbers", () => {
   });
 
   it("number subquestions within their group and keep counting top-level questions after it", () => {
-    const group = schema.nodes.questionGroup.create({ id: "group", kind: "reading", number: { mode: "auto" } }, [
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "auto" } }, [
       schema.nodes.questionMaterial.create({ id: "material" }, text("material_body", "材料")),
       schema.nodes.subQuestionList.create({ id: "children" }, [question("sub1"), question("sub2")])
     ]);
@@ -87,7 +87,7 @@ describe("ChalkLee automatic question numbers", () => {
   });
 
   it("lets a reading passage's subquestions run on from the paper's numbers, the passage taking none", () => {
-    const group = schema.nodes.questionGroup.create({ id: "group", kind: "reading", number: { mode: "continue" } }, [
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "continue" } }, [
       schema.nodes.questionMaterial.create({ id: "material" }, text("material_body", "材料")),
       schema.nodes.subQuestionList.create({ id: "children" }, [question("sub1"), question("sub2")])
     ]);

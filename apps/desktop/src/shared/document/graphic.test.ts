@@ -40,7 +40,7 @@ describe("graphic blocks", () => {
 
   it("is saved in the body, boxes and question regions, and goes to Word as a picture of its print version", async () => {
     const document = createEmptyChalkLeeDocument("动画讲解");
-    const question: ChalkLeeQuestionNode = { type: "question", attrs: { id: "q", kind: "free-response", number: { mode: "auto" } }, content: [
+    const question: ChalkLeeQuestionNode = { type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [
       { type: "questionStem", attrs: { id: "stem" }, content: [paragraph("p", "小球向右运动")] },
       { type: "questionAnalysis", attrs: { id: "analysis" }, content: [graphic("explain", { widthPercent: 50, caption: "运动过程" })] }
     ] };
@@ -75,7 +75,7 @@ describe("graphic blocks", () => {
     expect(() => agentContentBlocks([{ type: "graphic", svg: '<svg viewBox="0 0 1 1"><script/></svg>' }])).toThrow("脚本");
 
     const document = createEmptyChalkLeeDocument("题");
-    document.content.content.push({ type: "question", attrs: { id: "q", kind: "free-response", number: { mode: "auto" } }, content: [
+    document.content.content.push({ type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [
       { type: "questionStem", attrs: { id: "stem" }, content: [paragraph("p", "题干")] }] });
     const next = patchAgentQuestions(document, [{ questionId: "q", patch: { analysis: ["如图", { type: "graphic", svg: animated, printSvg: '<svg viewBox="0 0 1 1"><rect/></svg>' } as any] } }]);
     const analysis = (next.content.content.at(-1) as ChalkLeeQuestionNode).content.find(region => region.type === "questionAnalysis")!;

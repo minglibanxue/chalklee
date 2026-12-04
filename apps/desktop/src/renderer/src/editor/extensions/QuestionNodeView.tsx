@@ -21,7 +21,8 @@ import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolu
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { ChalkLeeQuestionFrameLabel } from "../ChalkLeeQuestionFrameLabel";
 import { AppSelect } from "../../ui/AppSelect";
-import { kindForQuestionType } from "../../../../shared/questionBank/questionTypes";
+import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
+import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
@@ -96,6 +97,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const frame = resolveChalkLeeQuestionFrame(node.attrs.runtimeFrame as ChalkLeeQuestionFrame | null, node.attrs.frameLabel);
   // A question its frame numbers has its number in the frame's title (例1) and none before the stem.
   const frameNumber = chalkLeeFrameNumberOf(decorations);
+  const typeMark = chalkLeeQuestionTypeMarkOf(decorations);
   const numberMode = frameNumber ? "none" : questionNumberMode(node.attrs.number, node.type.name === "questionGroup");
   const questionLabel = frameNumber ? frameNumber.name : formatQuestionLabel(node.attrs.number, isGroup);
   const frameCount = frame && frameNumber?.title ? chalkLeeFrameNumberTitle(frame.label, frameNumber.count).slice(frame.label.trim().length) : "";
@@ -212,7 +214,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
       data-question-style={typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined}
-      data-question-kind={String(node.attrs.kind ?? "general")}
+      data-question-role={typeMark?.role ?? undefined}
+      data-question-type={typeMark?.type ?? undefined}
       data-question-number-mode={numberMode}
       data-question-frame={frame ? (frame.labelPosition ?? "top-left") : undefined}
       data-frame-design={frame?.design}
@@ -396,10 +399,8 @@ export function ChalkLeeQuestionProperties({ editor, context, frames, typeCourse
     isGroup={isGroup}
     questionType={questionType}
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
-    onTypeChange={typeName => withQuestion((position, node) => {
-      const kind = kindForQuestionType(typeName, node.attrs.kind, node.type.name === "questionGroup");
-      editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName, ...kind ? { kind } : {} }));
-    })}
+    onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
+    role={chalkLeeQuestionTypeMark(editor.state, context.id)?.role ?? null}
     onTagsChange={change => {
       if (editor.isDestroyed) return;
       const transaction = chalkLeeQuestionTagsTransaction(editor.state, context.id, change);
@@ -439,6 +440,7 @@ function QuestionSettings({
   onReturnToEditor,
   questionType,
   onTypeChange,
+  role,
   frames
 }: {
   ownerNodeId: string;
@@ -458,13 +460,14 @@ function QuestionSettings({
   /** Shown for a question of the paper, not for a subquestion. */
   questionType?: ChalkLeeQuestionTypeChoice;
   onTypeChange?(typeName: string | null): void;
+  /** What the question's type means for answering, as a 多选题 taking several letters. */
+  role: QuestionTypeRole | null;
   frames?: React.ReactNode;
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
   const number = node.attrs.number && typeof node.attrs.number === "object"
     ? node.attrs.number as { mode: "auto" | "fixed" | "none" | "continue"; label?: string }
     : { mode: "auto" as const };
-  const currentKind = String(node.attrs.kind ?? (isGroup ? "reading" : "single-choice"));
   const optionGroup = node.content.content.find((child) => child.type.name === "optionGroup");
   const optionItems: Array<{ label: string; preview: string }> = [];
   optionGroup?.forEach((option) => optionItems.push({
@@ -585,7 +588,7 @@ function QuestionSettings({
         <div className="chalklee-property-card">
           {optionLabels.length ? (
             <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
-              <span>正确答案{chalkLeeChoiceAnswerIsMultiple(currentKind, selectedAnswers) ? "（可多选）" : ""}</span>
+              <span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
               <span className="chalklee-answer-picker-options">
                 {optionLabels.map((label) => (
                   <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}

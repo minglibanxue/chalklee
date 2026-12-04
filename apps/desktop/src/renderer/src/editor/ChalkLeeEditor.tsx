@@ -48,6 +48,7 @@ import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
+import { setChalkLeeQuestionTypeCourse } from "./questionTypeMarks";
 import { ChalkLeeCoverLayer } from "./ChalkLeeCover";
 import { ChalkLeeTableOfContentsLayer } from "./ChalkLeeTableOfContents";
 import { chalkLeeEditorTocEntries } from "./tableOfContents";
@@ -770,6 +771,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // workspace, so only the file name and its two folders count, as the library reads the path inside the workspace.
   const typeCourse = useMemo(() => questionCourseFrom(paperLead, "", paperSettings.grade ?? undefined, filePath.split(/[\\/]/).slice(-3).join("/"))?.id ?? null,
     [paperLead, paperSettings.grade, filePath]);
+  useEffect(() => { if (editor && !editor.isDestroyed) setChalkLeeQuestionTypeCourse(editor.view, typeCourse); }, [editor, typeCourse]);
   // The box the caret is in, or selected text, shows in ChalkLee AI's message box like a selected question.
   const [pointedAt, setPointedAt] = useState<AssistantPointedAt | null>(null);
   useEffect(() => {

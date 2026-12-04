@@ -101,7 +101,7 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
   const clonedGroups = elementsByNodeId(clone, ".chalklee-question-object.group");
   for (const source of paper.querySelectorAll<HTMLElement>(".chalklee-question-object.group")) {
     const group = clonedGroups.get(source.dataset.nodeId);
-    if (source.dataset.questionKind === "matching" && source.dataset.paginationOverflow === "true") {
+    if (source.dataset.questionRole === "matching" && source.dataset.paginationOverflow === "true") {
       const list = source.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions]");
       const first = list && Array.from(list.children).find(element => element.matches(".node-question, .chalklee-question-object") && !element.querySelector('[data-linked-placeholder="true"]'));
       if (first && !source.querySelector("[data-chalklee-page-break]")) {

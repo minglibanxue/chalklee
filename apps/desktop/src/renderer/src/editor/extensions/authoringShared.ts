@@ -1,8 +1,7 @@
 import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { canonicalChalkLeeKind, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter } from "@chalklee/format";
-import { chalkLeeChoiceAllowsMultipleAnswers } from "../editing";
+import { chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter } from "@chalklee/format";
 
 export interface ChalkLeeOptionAuthoringStorage {
   physicalSpacePending: boolean;
@@ -180,24 +179,6 @@ export function dispatchChalkLeeFreeAuthoringStatus(
   target.dispatchEvent(new CustomEvent<ChalkLeeFreeAuthoringStatusDetail>(CHALKLEE_FREE_AUTHORING_STATUS_EVENT, {
     detail: part ? { state, part } : { state }
   }));
-}
-
-export function chalkLeeInlineOptionQuestionKind(question: ProseMirrorNode) {
-  const currentKind = String(question.attrs.kind ?? "").trim();
-  if (chalkLeeChoiceAllowsMultipleAnswers(currentKind)) return currentKind;
-  const answer = question.content.content.find((child) => child.type.name === "questionAnswer");
-  if (answer && chalkLeeAnswerHasMultipleLabels(answer.textContent)) return "multiple-choice";
-  // A question gaining its first options is a 选择题, like the inserted template, until
-  // its answer shows one letter; an existing single-choice question stays one.
-  return canonicalChalkLeeKind(currentKind, false) === "single-choice" || answer?.textContent.trim()
-    ? "single-choice"
-    : "choice";
-}
-
-function chalkLeeAnswerHasMultipleLabels(source: string) {
-  const normalized = source.normalize("NFKC").toLocaleUpperCase().trim();
-  if (!normalized || normalized.replace(/[A-H\s、,，;；/|和与或及]+/g, "")) return false;
-  return new Set(normalized.match(/[A-H]/g) ?? []).size > 1;
 }
 
 export function normalizeChalkLeeOptionMarkerLabel(label: string) {

@@ -7,7 +7,7 @@ import { agentContentBlocks } from "./content";
 const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
 function paper(): ChalkLeeDocument {
   const document = createEmptyChalkLeeDocument("练习");
-  document.content.content = [{ type: "question", attrs: { id: "q1", kind: "choice", number: { mode: "auto" } }, content: [
+  document.content.content = [{ type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [
     { type: "questionStem", attrs: { id: "q1_stem" }, content: [paragraph("q1_p", "1+1=?")] },
     { type: "questionAnswer", attrs: { id: "q1_answer" }, content: [paragraph("q1_ap", "2")] }
   ] }] as ChalkLeeDocument["content"]["content"];
@@ -36,9 +36,9 @@ describe("answers written by ChalkLee AI and external agents", () => {
 
   it("are marked in new questions unless given, for a whole group too", () => {
     const [written, given, group] = agentContentBlocks([
-      { type: "question", kind: "choice", stem: ["1+1=?"], answer: ["2"], analysis: ["加法"] },
-      { type: "question", kind: "choice", stem: ["2+2=?"], answer: ["4"], given: true },
-      { type: "questionGroup", kind: "reading", material: ["材料"], given: true, questions: [{ stem: ["第一问"], answer: ["A"] }] }
+      { type: "question", stem: ["1+1=?"], answer: ["2"], analysis: ["加法"] },
+      { type: "question", stem: ["2+2=?"], answer: ["4"], given: true },
+      { type: "questionGroup", material: ["材料"], given: true, questions: [{ stem: ["第一问"], answer: ["A"] }] }
     ]);
     expect(solutionOrigins(written)).toEqual(["ai", "ai"]);
     expect(solutionOrigins(given)).toEqual([undefined]);

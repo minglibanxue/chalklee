@@ -9,7 +9,7 @@ import { chalkLeeQuestionFieldSelectAllTransaction, chalkLeeQuestionFieldTabTran
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeInlineMathNode, ...chalkLeeStructuralExtensions]);
 const p = (id: string, text = "") => schema.nodes.paragraph.create({ id }, text ? schema.text(text) : undefined);
-const choice = (id: string, stem: ProseMirrorNode[], options: string[], solutions = true) => schema.nodes.question.create({ id, kind: "single-choice", number: { mode: "auto" } }, [
+const choice = (id: string, stem: ProseMirrorNode[], options: string[], solutions = true) => schema.nodes.question.create({ id, number: { mode: "auto" } }, [
   schema.nodes.questionStem.create({ id: `${id}-stem` }, stem),
   schema.nodes.optionGroup.create({ id: `${id}-options` }, options.map((text, index) => {
     const label = String.fromCharCode(65 + index);
@@ -53,7 +53,7 @@ describe("moving between question fields from the keyboard", () => {
 });
 
 describe("Tab in running text", () => {
-  const group = schema.nodes.questionGroup.create({ id: "g", kind: "reading" }, [
+  const group = schema.nodes.questionGroup.create({ id: "g" }, [
     schema.nodes.questionMaterial.create({ id: "g-material" }, [p("g-m1", "第一段"), p("g-m2", "第二段")]),
     schema.nodes.subQuestionList.create({ id: "g-list" }, [choice("g1", [p("g1-p", "小题")], ["甲"], false)])
   ]);

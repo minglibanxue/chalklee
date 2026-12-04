@@ -138,7 +138,7 @@ export function measureChalkLeeGapHeightAbove(
  * toggle it on every reflow. Existing page spacers also distort grid tracks.
  */
 export function syncChalkLeeMatchingPaginationLayout(content: HTMLElement, scale: number, contentHeight: number) {
-  const groups = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-object.group[data-question-kind='matching']"));
+  const groups = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-object.group[data-question-role='matching']"));
   const safeScale = Math.max(.01, scale);
   groups.forEach(group => group.classList.add("chalklee-matching-measuring"));
   let measurements: { group: HTMLElement; overflow: boolean }[];

@@ -720,7 +720,7 @@ describe("the words sent along with a figure", () => {
   const text = (id: string, value: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: value }] });
   const region = (type: string, id: string, ...content: unknown[]) => ({ type, attrs: { id }, content });
   const option = (id: string, label: string, ...content: unknown[]) => ({ type: "option", attrs: { id, label }, content });
-  const question = (id: string, ...content: unknown[]) => ({ type: "question", attrs: { id, kind: "choice" }, content });
+  const question = (id: string, ...content: unknown[]) => ({ type: "question", attrs: { id }, content });
   const contextFor = (...content: unknown[]) => figureContextText(schema.nodeFromJSON({ type: "doc", content }), "figure");
   const answer = region("questionAnswer", "answer", text("a1", "答案是 B"));
 
@@ -748,7 +748,7 @@ describe("the words sent along with a figure", () => {
 
 describe("the question a figure belongs to", () => {
   const stem = (...content: unknown[]) => ({ type: "questionStem", attrs: { id: "stem" }, content });
-  const question = (...content: unknown[]) => ({ type: "question", attrs: { id: "q", kind: "choice" }, content });
+  const question = (...content: unknown[]) => ({ type: "question", attrs: { id: "q" }, content });
   const words = { type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "如图，" }, { type: "mathInline", attrs: { latex: "\\triangle ABC" } }, { type: "text", text: " 中" }] };
   const textFor = (...content: unknown[]) => figureQuestionText(schema.nodeFromJSON({ type: "doc", content }), "figure");
 

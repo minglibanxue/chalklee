@@ -22,6 +22,7 @@ import { ChalkLeeFindReplaceExtension } from "./findReplace";
 import { ChalkLeeSearchHighlightExtension } from "./searchHighlight";
 import { ChalkLeeReviewMarkerExtension } from "./reviewMarkers";
 import { ChalkLeeAutoNumberExtension } from "./autoNumbers";
+import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 
 const ChalkLeeTextStyle = TextStyle.extend({
@@ -122,6 +123,7 @@ export const chalkLeeExtensions = [
   ChalkLeeSearchHighlightExtension,
   ChalkLeeReviewMarkerExtension,
   ChalkLeeAutoNumberExtension,
+  ChalkLeeQuestionTypeExtension,
   ChalkLeeFixedNumberRunsExtension,
   ChalkLeeTextStyle,
   Superscript,

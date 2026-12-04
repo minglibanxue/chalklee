@@ -47,7 +47,7 @@ function questionWithCopies(duplicates: QuestionBankCopy[], overrides: Partial<Q
     number: "1",
     section: "一、选择题",
     type: "选择题",
-    kind: "choice",
+    writing: false,
     group: false,
     stem: "已知函数",
     options: [],

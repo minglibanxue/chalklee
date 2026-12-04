@@ -43,7 +43,6 @@ describe("similar_questions tool", () => {
           direction: "举一反三",
           question: {
             type: "question",
-            kind: "choice",
             stem: ["已知 $x^2 - 5x + 6 = 0$，求两根之和。"],
             options: [{ label: "A", content: ["5"] }, { label: "B", content: ["6"] }],
             answer: ["A"],
@@ -56,7 +55,6 @@ describe("similar_questions tool", () => {
         {
           direction: "生活情境",
           question: {
-            kind: "solution",
             stem: [
               "如图，在电路中电阻 $R_1 = 2\\,\\Omega$，求等效电阻。",
               { type: "graphic", svg: "<svg viewBox=\"0 0 100 60\"><rect x=\"20\" y=\"20\" width=\"60\" height=\"20\" fill=\"none\" stroke=\"#000\"/></svg>", widthPercent: 45 }
@@ -95,7 +93,6 @@ describe("similar_questions tool", () => {
         direction: "生活情境",
         question: {
           type: "question",
-          kind: "choice",
           stem: ["某新能源车匀速行驶 $120\\text{ km}$ 用时 $2\\text{ h}$，速度为多少？"],
           options: [{ label: "A", content: ["60 km/h"] }, { label: "B", content: ["80 km/h"] }],
           answer: ["A"],
@@ -141,8 +138,8 @@ describe("similar_questions tool", () => {
   it("keeps the card's slot and reminder so a revised question replaces its card", async () => {
     const result = await tool.execute({
       questions: [
-        { direction: "易错专练", slot: 2, note: "  请核对配图  ", question: { type: "question", kind: "solution", stem: ["换成整数解的新题"], answer: ["3"] } },
-        { direction: "生活情境", slot: 0, question: { type: "question", kind: "solution", stem: ["没有合法序号的题"], answer: ["1"] } }
+        { direction: "易错专练", slot: 2, note: "  请核对配图  ", question: { type: "question", stem: ["换成整数解的新题"], answer: ["3"] } },
+        { direction: "生活情境", slot: 0, question: { type: "question", stem: ["没有合法序号的题"], answer: ["1"] } }
       ]
     }, fakeHost());
     const [revised, appended] = result.details!.similarQuestions!.questions;
@@ -157,8 +154,8 @@ describe("similar_questions tool", () => {
     tempDirs.push(dir);
     const result = await tool.execute({
       questions: [
-        { direction: "举一反三", question: { type: "question", kind: "choice", stem: ["第一道相似题 $x+1=2$"], options: [{ label: "A", content: ["1"] }], answer: ["A"] } },
-        { direction: "生活情境", question: { type: "question", kind: "solution", stem: ["第二道情境题：求压强。"], answer: ["$100\\text{ Pa}$"] } }
+        { direction: "举一反三", question: { type: "question", stem: ["第一道相似题 $x+1=2$"], options: [{ label: "A", content: ["1"] }], answer: ["A"] } },
+        { direction: "生活情境", question: { type: "question", stem: ["第二道情境题：求压强。"], answer: ["$100\\text{ Pa}$"] } }
       ]
     }, fakeHost(dir));
     const [first, second] = result.details!.similarQuestions!.questions;
@@ -189,7 +186,7 @@ describe("similar_questions tool", () => {
     const documents = new AgentWorkspaceService({ workspace: async () => dir, editorUrl: () => "", changed: () => undefined });
     const insert = DOCUMENT_TOOLS.find(candidate => candidate.name === "content_insert")!;
     const host = { root: dir, surface: "assistant", documents } as unknown as ToolHost;
-    const question = { type: "question", kind: "solution", stem: ["截图里的题"], answer: ["2"], tags: ["初三", "2024"] };
+    const question = { type: "question", stem: ["截图里的题"], answer: ["2"], tags: ["初三", "2024"] };
     await insert.execute({ collect: true, blocks: [question] }, host);
     await insert.execute({ collect: true, blocks: [{ ...question, stem: ["第二张截图的题"] }] }, host);
     await expect(insert.execute({ collect: true, path: "别处.chalklee", blocks: [question] }, host)).rejects.toThrow("collect");

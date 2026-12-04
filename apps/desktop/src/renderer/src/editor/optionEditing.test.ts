@@ -13,7 +13,7 @@ const schema = getSchema([StarterKit.configure({ document: false, paragraph: fal
 const p = (id: string, text = "") => schema.nodes.paragraph.create({ id }, text ? schema.text(text) : undefined);
 const option = (label: string, children: ProseMirrorNode[]) => schema.nodes.option.create({ id: `option-${label}`, label }, children);
 function fixture(options: ProseMirrorNode[], target: string, offset = 0, answer = "", layout = "auto", following: ProseMirrorNode[] = []) {
-  const question = schema.nodes.question.create({ id: "question", kind: "single-choice", number: { mode: "auto" } }, [
+  const question = schema.nodes.question.create({ id: "question", number: { mode: "auto" } }, [
     schema.nodes.questionStem.create({ id: "stem" }, p("stem-p", "题干")),
     schema.nodes.optionGroup.create({ id: "options", layout, styleRef: "choice.standard", runtimeMarker: "label" }, options),
     schema.nodes.questionAnswer.create({ id: "answer" }, [p("answer-p", answer), p("answer-detail", "保留详细说明")]),
@@ -63,18 +63,16 @@ describe("option buttons", () => {
     const state = fixture([option("A", [p("a", "甲")])], "a", 1);
     const next = state.apply(chalkLeeDeleteOptionTransaction(state, positionOf(state, "option-A"))!);
     expect(group(next)).toBeUndefined();
-    expect(next.doc.firstChild!.attrs.kind).toBe("free-response");
     expect(next.selection.$from.parent.attrs.id).toBe("stem-p");
   });
 
   it("add A–D to a question without options, packed automatically, with the caret in A", () => {
-    const doc = schema.nodes.doc.create(null, schema.nodes.question.create({ id: "question", kind: "free-response" },
+    const doc = schema.nodes.doc.create(null, schema.nodes.question.create({ id: "question" },
       schema.nodes.questionStem.create({ id: "stem" }, p("stem-p", "题干"))));
     const state = EditorState.create({ schema, doc });
     const next = state.apply(chalkLeeAddOptionTransaction(state, "question")!);
     expect(labels(next)).toEqual([["A", ""], ["B", ""], ["C", ""], ["D", ""]]);
     expect(group(next)?.attrs.layout).toBe("auto");
-    expect(next.doc.firstChild!.attrs.kind).toBe("choice");
     expect(caretLabel(next)).toBe("A");
     next.doc.check();
   });

@@ -36,10 +36,11 @@ import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
+import { standaloneQuestion } from "../../shared/questionBank/settleTypes";
 import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-const CACHE_VERSION = 13;
+const CACHE_VERSION = 14;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
@@ -391,7 +392,8 @@ export class QuestionBankIndex {
       const data = await archive.readAsset(asset.id);
       assets.push({ id: asset.id, path: asset.path, mediaType: asset.mediaType, sha256: asset.sha256, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
     }
-    const copy = structuredClone(node) as QuestionSnapshot["node"];
+    // A copy keeps the type its section heading gave it, wherever it is inserted.
+    const copy = (standaloneQuestion(archive.document, location.relativePath, questionId) ?? structuredClone(node)) as QuestionSnapshot["node"];
     const { provenance: _provenance, ...shell } = archive.document;
     return {
       location,

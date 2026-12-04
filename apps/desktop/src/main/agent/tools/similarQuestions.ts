@@ -62,7 +62,7 @@ export const SIMILAR_QUESTION_TOOLS: ChalkLeeTool[] = [
         const entry = extractDraftQuestionEntry({ node: shaped, sourceLabel: direction }, AI_SIMILAR_BASKET_PATH, id);
         const hasSolutions = Boolean(
           entry.answer || entry.analysis || entry.solutionState?.ai
-          || (entry.kind !== "writing" && entry.solutionState && (!entry.solutionState.missingAnswer || !entry.solutionState.missingAnalysis))
+          || (!entry.writing && entry.solutionState && (!entry.solutionState.missingAnswer || !entry.solutionState.missingAnalysis))
         );
         return {
           id,

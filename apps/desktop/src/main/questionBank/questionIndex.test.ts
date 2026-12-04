@@ -15,7 +15,7 @@ const text = (value: string) => ({ type: "text", text: value });
 const paragraph = (id: string, ...content: unknown[]) => ({ type: "paragraph", attrs: { id }, content });
 const question = (id: string, stem: string, image?: string) => ({
   type: "question",
-  attrs: { id, kind: "free-response", number: { mode: "auto" } },
+  attrs: { id, number: { mode: "auto" } },
   content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [
     paragraph(`${id}_p`, text(stem)),
     ...(image ? [{ type: "image", attrs: { id: `${id}_img`, assetId: image, widthPt: 120 } }] : [])
@@ -106,7 +106,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(13);
+    expect(cache.version).toBe(14);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -121,7 +121,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(13);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(14);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -301,7 +301,7 @@ describe("workspace question bank index", () => {
     const image = (id: string, assetId: string) => ({ type: "image", attrs: { id, assetId, widthPt: 120 } });
     const sub = question("sub", "结合材料解答。", "stem");
     await writePaper(paper, [{
-      type: "questionGroup", attrs: { id: "group", kind: "reading", number: { mode: "auto" } }, content: [
+      type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
         { type: "questionMaterial", attrs: { id: "material" }, content: [image("material-figure", "shared")] },
         { type: "subQuestionList", attrs: { id: "sub-list" }, content: [{ ...sub, content: [
           ...sub.content,

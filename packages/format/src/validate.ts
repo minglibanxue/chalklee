@@ -8,7 +8,6 @@ import type {
   ChalkLeeQuestionGroupNode,
   ChalkLeeQuestionNode
 } from "./types";
-import { CHALKLEE_GROUP_KINDS, CHALKLEE_QUESTION_KINDS } from "./kinds";
 import { chalkLeePageDecorationIssues } from "./decorations";
 import { chalkLeeCoverIssues } from "./cover";
 import { chalkLeeGraphicIssues, chalkLeeRedrawIssues } from "./graphic";
@@ -60,9 +59,6 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
 
   function visitQuestion(question: ChalkLeeQuestionNode, path: string) {
     recordId(question.attrs.id, `${path}.attrs.id`);
-    if (!(CHALKLEE_QUESTION_KINDS as readonly string[]).includes(question.attrs.kind)) {
-      issues.push({ code: "question-kind", path: `${path}.attrs.kind`, message: `题目的题型只能是 ${CHALKLEE_QUESTION_KINDS.join("、")}` });
-    }
     checkQuestionStyle(question.attrs.styleRef, `${path}.attrs.styleRef`);
     if (question.attrs.sourceBlankId) {
       blankLinks.push({ blankId: question.attrs.sourceBlankId, path: `${path}.attrs.sourceBlankId` });
@@ -96,9 +92,6 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
 
   function visitQuestionGroup(group: ChalkLeeQuestionGroupNode, path: string) {
     recordId(group.attrs.id, `${path}.attrs.id`);
-    if (!(CHALKLEE_GROUP_KINDS as readonly string[]).includes(group.attrs.kind)) {
-      issues.push({ code: "group-kind", path: `${path}.attrs.kind`, message: `题组的题型只能是 ${CHALKLEE_GROUP_KINDS.join("、")}` });
-    }
     checkQuestionStyle(group.attrs.styleRef, `${path}.attrs.styleRef`);
 
     const expectedOrder = ["questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"];

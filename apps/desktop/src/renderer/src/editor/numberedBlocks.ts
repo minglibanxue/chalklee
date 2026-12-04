@@ -4,8 +4,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { PluginKey, TextSelection, type EditorState, type StateField, type Transaction } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
-import { canonicalChalkLeeKind } from "@chalklee/format";
 import { chalkLeeExpectedTopLevelQuestionNumber } from "./extensions/authoringShared";
+import { chalkLeeIsPlainQuestion } from "./questionTypeMarks";
 
 type NumberAutoformat = { paragraphId: string; marker: string; confirmed: boolean };
 export const chalkLeeNumberAutoformatKey = new PluginKey<NumberAutoformat | null>("chalkLeeOptionAuthoringTrigger");
@@ -124,7 +124,7 @@ function correctableQuestion(state: EditorState) {
   const stem = question.firstChild;
   const source = question.attrs.runtimeAuthoringSource;
   if (question.type.name !== "question" || question.childCount !== 1
-    || canonicalChalkLeeKind(question.attrs.kind, false) !== "free-response" || stem?.type.name !== "questionStem" || stem.childCount !== 1
+    || !chalkLeeIsPlainQuestion(question) || stem?.type.name !== "questionStem" || stem.childCount !== 1
     || stem.attrs.styleRef != null || source?.kind !== "question-number"
     || ["sourceBlankId", "score", "difficulty", "typeName", "tags", "styleRef"].some((key) => question.attrs[key] != null)
     || stem.content.content.some((node) => node.type.name !== "paragraph" || node.attrs.listType != null)) return null;
@@ -212,7 +212,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
       ...node.attrs, listType: null, listStart: null, runtimeAuthoringSource: null
     }, match ? node.content.cut(match[0].length) : node.content, node.marks);
     const question = state.schema.nodes.question.create({
-      id: `node_${crypto.randomUUID()}`, kind: "free-response",
+      id: `node_${crypto.randomUUID()}`,
       number: start == null ? { mode: "auto" } : { mode: "fixed", label: String(start) },
       runtimeAuthoringSource: match ? {
         kind: "question-number", paragraph: paragraph.copy(node.content.cut(0, match[0].length)).toJSON()

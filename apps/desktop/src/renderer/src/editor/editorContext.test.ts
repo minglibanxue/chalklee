@@ -10,6 +10,7 @@ import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes"
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { setQuestionChoiceAnswer } from "./extensions/questionCommands";
+import { chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
 import { chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
 
 const schema = getSchema([
@@ -236,8 +237,10 @@ describe("question property edits preserve selection", () => {
 });
 
 describe("choosing the correct answer in question properties", () => {
-  const pick = (initialAnswer: string, label: string) => {
-    let state = stateFor([question("first")]);
+  const pick = (initialAnswer: string, label: string, typeName?: string) => {
+    const node = question("first");
+    node.attrs = { ...node.attrs, ...(typeName ? { typeName } : {}) };
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content: [node] }), plugins: [history(), chalkLeeQuestionTypePlugin()] });
     const editor = {
       get state() { return state; }, schema,
       view: { dispatch: (tr: Transaction) => { state = state.apply(tr); } }
@@ -248,16 +251,17 @@ describe("choosing the correct answer in question properties", () => {
     state = state.apply(state.tr.insertText(initialAnswer, answerAt + 2));
     setQuestionChoiceAnswer(editor, 0, label);
     const picked = state.doc.firstChild!;
-    return { kind: picked.attrs.kind, answer: picked.content.content.find(child => child.type.name === "questionAnswer")!.textContent };
+    return picked.content.content.find(child => child.type.name === "questionAnswer")!.textContent;
   };
 
-  it("replaces the one answer of a single-choice question", () => {
-    expect(pick("C", "B")).toEqual({ kind: "single-choice", answer: "B" });
+  it("replaces the one answer of a choice question, and adds to a 多选题's", () => {
+    expect(pick("C", "B")).toBe("B");
+    expect(pick("C", "B", "多选题")).toBe("B、C");
   });
 
-  it("keeps several letters the teacher typed and makes the question a multiple-choice one", () => {
-    expect(pick("BD", "C")).toEqual({ kind: "multiple-choice", answer: "B、C、D" });
-    expect(pick("BD", "D")).toEqual({ kind: "single-choice", answer: "B" });
+  it("keeps several letters the teacher typed, down to the last one", () => {
+    expect(pick("BD", "C")).toBe("B、C、D");
+    expect(pick("BD", "D")).toBe("B");
   });
 
   it("adds the answer, before any analysis, when the question has none yet", () => {
@@ -277,8 +281,8 @@ describe("choosing the correct answer in question properties", () => {
   });
 
   it("changes only the letters and keeps what the teacher wrote after them", () => {
-    expect(pick("C．因为 A 项与题意不符", "B").answer).toBe("B．因为 A 项与题意不符");
-    expect(pick("C．因为 A 项与题意不符", "C").answer).toBe("因为 A 项与题意不符");
-    expect(pick("见解析", "B").answer).toBe("B见解析");
+    expect(pick("C．因为 A 项与题意不符", "B")).toBe("B．因为 A 项与题意不符");
+    expect(pick("C．因为 A 项与题意不符", "C")).toBe("因为 A 项与题意不符");
+    expect(pick("见解析", "B")).toBe("B见解析");
   });
 });

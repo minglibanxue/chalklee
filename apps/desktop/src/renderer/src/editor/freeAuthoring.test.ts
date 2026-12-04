@@ -150,7 +150,6 @@ describe("ChalkLee free-flow question authoring", () => {
     expect(harness.dispatchBatches[1]).toHaveLength(2);
 
     const first = topLevelQuestions(harness.state().doc)[0];
-    expect(first.attrs.kind).toBe("free-response");
     expect(first.attrs.number).toEqual({ mode: "auto" });
     expect(first.content.content.map((node) => node.type.name)).toEqual(["questionStem"]);
     expect(first.firstChild?.firstChild?.attrs.id).toBe("first_stem");
@@ -190,7 +189,6 @@ describe("ChalkLee free-flow question authoring", () => {
     expect(topLevelTypes(harness.state().doc)).toEqual(["heading", "question", "paragraph"]);
     const question = topLevelQuestions(harness.state().doc)[0];
     expect(question.attrs).toMatchObject({
-      kind: "free-response",
       number: { mode: "fixed", label: "21" }
     });
     expect(question.content.content.map((node) => node.type.name)).toEqual(["questionStem"]);
@@ -440,7 +438,6 @@ describe("ChalkLee free-flow question authoring", () => {
 
     const questions = topLevelQuestions(harness.state().doc);
     expect(questions).toHaveLength(2);
-    expect(questions[0].attrs.kind).toBe("choice");
     expect(questions[0].content.content.map((node) => node.type.name)).toEqual([
       "questionStem",
       "optionGroup",
@@ -448,14 +445,14 @@ describe("ChalkLee free-flow question authoring", () => {
     ]);
     expect(questions[0].child(1).content.content.map((node) => [node.attrs.label, node.textContent])).toEqual([["A", "1 或 6"], ["B", "2 或 3"], ["C", "-1 或 6"], ["D", "-2 或 -3"]]);
     expect(questions[0].child(2).textContent).toBe("因式分解即可。");
-    expect(questions[1].attrs).toMatchObject({ kind: "free-response", number: { mode: "auto" } });
+    expect(questions[1].attrs).toMatchObject({ number: { mode: "auto" } });
     expect(questions[1].firstChild?.firstChild?.attrs.id).toBe(harness.state().selection.$from.parent.attrs.id);
     expectValidChalkLee(harness.state().doc);
   });
 
   it("keeps Enter inside the analysis, however many times it is pressed", () => {
     const analysisBody = paragraph("leave_analysis_body", "因式分解即可。");
-    const question = schema.nodes.question.create({ id: "leave_question", kind: "free-response", number: { mode: "auto" } }, [
+    const question = schema.nodes.question.create({ id: "leave_question", number: { mode: "auto" } }, [
       schema.nodes.questionStem.create({ id: "leave_stem" }, paragraph("leave_stem_body", "求方程的解。")),
       schema.nodes.questionAnalysis.create({ id: "leave_analysis" }, analysisBody)
     ]);
@@ -474,7 +471,7 @@ describe("ChalkLee free-flow question authoring", () => {
     [1, null], [1, 1.8]
   ] as const)("starts the next question after %i Enter with line height %s and restores every paragraph on undo", (enters, lineHeight) => {
     const analysisBody = paragraph("flow_analysis_body", "因式分解即可。", { lineHeight });
-    const question = schema.nodes.question.create({ id: "flow_question", kind: "free-response", number: { mode: "auto" } }, [
+    const question = schema.nodes.question.create({ id: "flow_question", number: { mode: "auto" } }, [
       schema.nodes.questionStem.create({ id: "flow_stem" }, paragraph("flow_stem_body", "求方程的解。")),
       schema.nodes.questionAnswer.create({ id: "flow_answer" }, paragraph("flow_answer_body", "2 或 3")),
       schema.nodes.questionAnalysis.create({ id: "flow_analysis" }, analysisBody)
@@ -617,7 +614,7 @@ describe("ChalkLee free-flow question authoring", () => {
 
   it("only takes away the indent of a non-first stem paragraph, staying in the stem", () => {
     const question = schema.nodes.question.create(
-      { id: "nonfirst_question", kind: "free-response", number: { mode: "auto" } },
+      { id: "nonfirst_question", number: { mode: "auto" } },
       schema.nodes.questionStem.create({ id: "nonfirst_stem" }, [
         paragraph("nonfirst_stem_first", "第一段"),
         paragraph("nonfirst_stem_second", "第二段")
@@ -954,7 +951,6 @@ describe("ChalkLee free-flow question authoring", () => {
     expect(topLevelTypes(harness.state().doc)).toEqual(["question", "question", "paragraph"]);
     expect(topLevelQuestions(harness.state().doc)).toHaveLength(2);
     const next = topLevelQuestions(harness.state().doc)[1];
-    expect(next.attrs.kind).toBe("free-response");
     expect(next.attrs.number).toEqual({ mode: "auto" });
     expect(next.content.content.map((node) => node.type.name)).toEqual(["questionStem"]);
     expect(next.firstChild?.firstChild?.attrs.id).toBe(markerId);
@@ -994,7 +990,6 @@ describe("ChalkLee free-flow question authoring", () => {
     expect(topLevelTypes(harness.state().doc)).toEqual(["question", "question", "paragraph"]);
     expect(topLevelQuestions(harness.state().doc)[0].textContent).not.toContain("2.");
     expect(topLevelQuestions(harness.state().doc)[1].attrs).toMatchObject({
-      kind: "free-response",
       number: { mode: "auto" }
     });
     expect(harness.state().selection.$from.parent.attrs.id).toBe(fixture.markerId);
@@ -1036,7 +1031,7 @@ describe("ChalkLee free-flow question authoring", () => {
   });
 
   it("counts on from the last question of a passage whose questions continue the paper's numbers", () => {
-    const passage = schema.nodes.questionGroup.create({ id: "passage", kind: "reading", number: { mode: "continue" } }, [
+    const passage = schema.nodes.questionGroup.create({ id: "passage", number: { mode: "continue" } }, [
       schema.nodes.questionMaterial.create({ id: "passage_material" }, paragraph("passage_material_body", "共用材料")),
       schema.nodes.subQuestionList.create({ id: "passage_subquestions" }, [minimalQuestion("passage_1", "passage_1_body", "小题"), minimalQuestion("passage_2", "passage_2_body", "小题")])
     ]);
@@ -1180,7 +1175,7 @@ describe("ChalkLee question numbers versus ordered lists", () => {
   });
 
   it.each([false, true])("continues fixed 21 with fixed 22 from root or tail (tail: %s)", (tail) => {
-    const question = schema.nodes.question.create({ id: "fixed_run", kind: "free-response", number: { mode: "fixed", label: "21" } },
+    const question = schema.nodes.question.create({ id: "fixed_run", number: { mode: "fixed", label: "21" } },
       schema.nodes.questionStem.create({ id: "fixed_run_stem" }, [paragraph("fixed_run_text", "已有题目"), ...(tail ? [paragraph("fixed_run_marker")] : [])]));
     const harness = freeAuthoringHarness(schema.nodes.doc.create(null, [question, ...(!tail ? [paragraph("fixed_run_marker")] : [])]), "fixed_run_marker");
     typeNativeKeyboardText(harness, "22.");
@@ -1609,14 +1604,14 @@ function paragraph(id: string, text = "", attrs: Record<string, unknown> = {}) {
 
 function minimalQuestion(id: string, stemId: string, stemText: string) {
   return schema.nodes.question.create(
-    { id, kind: "free-response", number: { mode: "auto" } },
+    { id, number: { mode: "auto" } },
     schema.nodes.questionStem.create({ id: `${id}_stem` }, paragraph(stemId, stemText))
   );
 }
 
 function fixedQuestion(id: string, label: string) {
   return schema.nodes.question.create(
-    { id, kind: "free-response", number: { mode: "fixed", label } },
+    { id, number: { mode: "fixed", label } },
     schema.nodes.questionStem.create(
       { id: `${id}_stem` },
       paragraph(`${id}_stem_body`, `第 ${label} 题`)
@@ -1651,7 +1646,7 @@ function completeChoiceQuestion(id: string) {
     paragraph(`${id}_analysis_body`, "由定义可得")
   );
   return schema.nodes.question.create(
-    { id, kind: "single-choice", number: { mode: "auto" } },
+    { id, number: { mode: "auto" } },
     [stem, options, answer, analysis]
   );
 }
@@ -1660,7 +1655,6 @@ function linkedFixedQuestion(id: string, label: string, sourceBlankId: string) {
   return schema.nodes.question.create(
     {
       id,
-      kind: "free-response",
       number: { mode: "fixed", label },
       sourceBlankId
     },
@@ -1689,7 +1683,7 @@ function finalChoiceWithTailNumber(markerId: string, markerText: string) {
     [optionA, optionB]
   );
   const question = schema.nodes.question.create(
-    { id: "choice_question", kind: "single-choice", number: { mode: "auto" } },
+    { id: "choice_question", number: { mode: "auto" } },
     [stem, options]
   );
   return schema.nodes.doc.create(null, question);
@@ -1721,7 +1715,7 @@ function finalQuestionWithNumberTail(
     ));
   }
   const question = schema.nodes.question.create(
-    { id: `${markerId}_question`, kind: "free-response", number: { mode: "auto" } },
+    { id: `${markerId}_question`, number: { mode: "auto" } },
     content
   );
   return { doc: schema.nodes.doc.create(null, question), markerId };
@@ -1739,7 +1733,7 @@ function invalidStemTailWithLaterRegion() {
   );
   return {
     doc: schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: "invalid_stem_later_question", kind: "free-response", number: { mode: "auto" } },
+      { id: "invalid_stem_later_question", number: { mode: "auto" } },
       [stem, answer]
     )),
     markerId
@@ -1780,7 +1774,7 @@ function invalidOptionTail({
   }
   return {
     doc: schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: `${markerId}_question`, kind: "single-choice", number: { mode: "auto" } },
+      { id: `${markerId}_question`, number: { mode: "auto" } },
       content
     )),
     markerId
@@ -1803,7 +1797,7 @@ function invalidAnswerTailWithAnalysis() {
   );
   return {
     doc: schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: "invalid_answer_analysis_question", kind: "free-response", number: { mode: "auto" } },
+      { id: "invalid_answer_analysis_question", number: { mode: "auto" } },
       [stem, answer, analysis]
     )),
     markerId
@@ -1818,7 +1812,7 @@ function invalidEmptyStemTail() {
   );
   return {
     doc: schema.nodes.doc.create(null, schema.nodes.question.create(
-      { id: "invalid_empty_stem_question", kind: "free-response", number: { mode: "auto" } },
+      { id: "invalid_empty_stem_question", number: { mode: "auto" } },
       stem
     )),
     markerId
@@ -1829,7 +1823,7 @@ function invalidQuestionGroupTail() {
   const markerId = "invalid_group_material_marker";
   const nested = minimalQuestion("invalid_group_nested", "invalid_group_nested_stem", "小题");
   const group = schema.nodes.questionGroup.create(
-    { id: "invalid_group", kind: "reading", number: { mode: "auto" } },
+    { id: "invalid_group", number: { mode: "auto" } },
     [
       schema.nodes.questionMaterial.create(
         { id: "invalid_group_material" },
@@ -1848,11 +1842,11 @@ function invalidNestedQuestionTail() {
     [paragraph("invalid_nested_stem_body", "小题题干"), paragraph(markerId, "2.")]
   );
   const nested = schema.nodes.question.create(
-    { id: "invalid_nested_question", kind: "free-response", number: { mode: "auto" } },
+    { id: "invalid_nested_question", number: { mode: "auto" } },
     nestedStem
   );
   const group = schema.nodes.questionGroup.create(
-    { id: "invalid_nested_group", kind: "reading", number: { mode: "auto" } },
+    { id: "invalid_nested_group", number: { mode: "auto" } },
     [
       schema.nodes.questionMaterial.create(
         { id: "invalid_nested_material" },
@@ -1867,7 +1861,7 @@ function invalidNestedQuestionTail() {
 function questionGroup(id: string) {
   const nested = minimalQuestion(`${id}_nested`, `${id}_nested_stem_body`, "小题");
   return schema.nodes.questionGroup.create(
-    { id, kind: "reading", number: { mode: "auto" } },
+    { id, number: { mode: "auto" } },
     [
       schema.nodes.questionMaterial.create(
         { id: `${id}_material` },

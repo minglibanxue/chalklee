@@ -1,5 +1,6 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { questionTypeChoices, questionTypeOf } from "../../../shared/questionBank/questionTypes";
+import { chalkLeeQuestionShape } from "./questionTypeMarks";
 
 /** What the type row of a question's properties shows and offers. */
 export interface ChalkLeeQuestionTypeChoice {
@@ -25,15 +26,8 @@ export function chalkLeeHeadingsBefore(doc: ProseMirrorNode, position: number): 
 }
 
 export function chalkLeeQuestionTypeChoice(doc: ProseMirrorNode, position: number, question: ProseMirrorNode, course: string | null): ChalkLeeQuestionTypeChoice {
-  let blanks = false;
-  question.descendants(child => { if (child.type.name === "blank") blanks = true; return !blanks; });
-  const structure = {
-    kind: question.attrs.kind,
-    group: question.type.name === "questionGroup",
-    options: question.content.content.some(child => child.type.name === "optionGroup" && child.childCount > 0),
-    blanks
-  };
-  const auto = questionTypeOf(structure, chalkLeeHeadingsBefore(doc, position), course);
+  // The type it would have without its own.
+  const auto = questionTypeOf(chalkLeeQuestionShape(question), chalkLeeHeadingsBefore(doc, position), course);
   const own = typeof question.attrs.typeName === "string" && question.attrs.typeName.trim() ? question.attrs.typeName.trim() : null;
   const choices = questionTypeChoices(course);
   for (const name of [own, auto]) if (name && !choices.includes(name)) choices.unshift(name);

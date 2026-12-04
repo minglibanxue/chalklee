@@ -115,7 +115,7 @@ it("exports the drawing to Word in the original's place, and the original where 
 });
 
 describe("ChalkLee AI changing a question", () => {
-  const stem = (...content: unknown[]) => ({ type: "question", attrs: { id: "q", kind: "choice", number: { mode: "auto" } }, content: [{ type: "questionStem", attrs: { id: "stem" }, content }] });
+  const stem = (...content: unknown[]) => ({ type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [{ type: "questionStem", attrs: { id: "stem" }, content }] });
   const text = { type: "paragraph", attrs: { id: "text" }, content: [{ type: "text", text: "如图" }] };
   const imagesOf = (document: ChalkLeeDocument) => { const found: any[] = []; const visit = (node: any) => { if (String(node.type).startsWith("image")) found.push(node.attrs); node.content?.forEach(visit); }; visit(document.content); return found; };
 

@@ -16,7 +16,7 @@ const schema = getSchema([StarterKit.configure({ document: false, paragraph: fal
 const p = (id: string, text = "", attrs: Record<string, unknown> = {}) => schema.nodes.paragraph.create({ id, ...attrs }, text ? schema.text(text) : undefined);
 const region = (type: string, id: string, paragraphs: ProseMirrorNode[]) => schema.nodes[type].create({ id }, paragraphs);
 function question(id = "question", overrides: Partial<Record<string, ProseMirrorNode[]>> = {}) {
-  return schema.nodes.question.create({ id, kind: "single-choice", number: { mode: "auto" } }, [
+  return schema.nodes.question.create({ id, number: { mode: "auto" } }, [
     region("questionStem", `${id}-stem`, overrides.stem ?? [p(`${id}-stem-p`, "计算结果")]),
     schema.nodes.optionGroup.create({ id: `${id}-options`, layout: "two-column" }, ["A", "B", "C"].map(label =>
       schema.nodes.option.create({ id: `${id}-${label}`, label }, overrides[label] ?? [p(`${id}-${label}-p`, `选项${label}`)]))),
@@ -128,15 +128,15 @@ describe("Backspace inside a question", () => {
 
   it("lines up a numbered writing task like any question, while an unnumbered prompt runs the full width", () => {
     for (const [number, aligned] of [[{ mode: "fixed", label: "1" }, true], [{ mode: "auto" }, true], [{ mode: "none" }, false]] as const) {
-      const doc = schema.nodes.doc.create(null, [schema.nodes.question.create({ id: "essay", kind: "writing", number }, [region("questionStem", "essay-stem", [p("first", "作文题目"), p("later", "要求")])])]);
+      const doc = schema.nodes.doc.create(null, [schema.nodes.question.create({ id: "essay", typeName: "作文", number }, [region("questionStem", "essay-stem", [p("first", "作文题目"), p("later", "要求")])])]);
       let position = -1;
       doc.descendants((node, at) => { if (node.attrs.id === "later") position = at; });
-      expect(chalkLeeIsAlignedPartLine(doc, position)).toBe(aligned);
+      expect(chalkLeeIsAlignedPartLine(EditorState.create({ doc }), position)).toBe(aligned);
     }
   });
 
   it("takes away an unnumbered writing prompt's first-line indent on Backspace at its start, once", () => {
-    const h = harness([schema.nodes.question.create({ id: "essay", kind: "writing", number: { mode: "none" } }, [region("questionStem", "essay-stem", [p("first", "假定你是李华"), p("later", "要求")])])], "first");
+    const h = harness([schema.nodes.question.create({ id: "essay", typeName: "作文", number: { mode: "none" } }, [region("questionStem", "essay-stem", [p("first", "假定你是李华"), p("later", "要求")])])], "first");
     caretAt(h, "first");
     const indent = () => { let value: unknown; h.state().doc.descendants(node => { if (node.attrs.id === "first") value = node.attrs.firstLineIndentPt; }); return value; };
     expect(indent()).toBeNull();
@@ -152,7 +152,7 @@ describe("Backspace inside a question", () => {
       { content: [question("question", { answer: [p("later", "C")] })], id: "later" },
       { content: [question("question", { analysis: [p("first", "逐步"), p("later", "第一步", { listType: "ordered" })] })], id: "later" },
       { content: [question("question", { stem: [p("first", "第一行"), p("later", "第二行", { indentLeftPt: 24 })] })], id: "later" },
-      { content: [schema.nodes.question.create({ id: "essay", kind: "writing", number: { mode: "none" } }, [region("questionStem", "essay-stem", [p("first", "作文题目"), p("later", "要求")])])], id: "later" }
+      { content: [schema.nodes.question.create({ id: "essay", typeName: "作文", number: { mode: "none" } }, [region("questionStem", "essay-stem", [p("first", "作文题目"), p("later", "要求")])])], id: "later" }
     ];
     for (const { content, id } of cases) {
       const h = harness(content, id);

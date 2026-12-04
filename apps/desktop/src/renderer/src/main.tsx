@@ -4,6 +4,7 @@ import { App } from "./app/App";
 import { WindowControls } from "./app/WindowControls";
 import { installBrowserApi } from "./app/browserApi";
 import { applyTheme, loadThemePreference, resolveAppearance } from "./theme/themes";
+import { installQuestionKindUpgrade } from "../../shared/questionBank/settleTypes";
 // The latest prototype remains the visual source of truth for the product shell.
 import "./styles/base.css";
 import "./styles/app.css";
@@ -16,6 +17,7 @@ const browserDocumentOnly = !window.chalkLee && /^https?:$/.test(location.protoc
   && new URLSearchParams(location.search).has("file")
   && new URLSearchParams(location.search).get("view") !== "workspace";
 installBrowserApi();
+installQuestionKindUpgrade();
 
 window.addEventListener("error", (event) => {
   if (event.error instanceof Error) console.error(`[renderer:uncaught] ${event.error.stack ?? event.error.message}`);

@@ -6,7 +6,7 @@ import { createChalkLeeDocx } from "./docxExport";
 import { patchAgentDesign } from "../agent/design";
 import { chalkLeePaperSizePatch } from "../../renderer/src/editor/pageSettings";
 
-const question = (id: string, text: string, styleRef?: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, kind: "free-response", number: { mode: "auto" }, ...(styleRef ? { styleRef } : {}) }, content: [
+const question = (id: string, text: string, styleRef?: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...(styleRef ? { styleRef } : {}) }, content: [
   { type: "questionStem", attrs: { id: `${id}-stem` }, content: [{ type: "paragraph", attrs: { id: `${id}-p` }, content: [{ type: "text", text }] }] }] });
 
 describe("slides", () => {

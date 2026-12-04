@@ -523,10 +523,10 @@
     "questionAttrs": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "kind", "number"],
+      "required": ["id", "number"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["choice", "single-choice", "multiple-choice", "true-false", "fill-blank", "free-response", "writing", "composite", "reading", "cloze", "grammar-fill", "sentence-restoration", "matching"] },
+        "kind": { "description": "Written by ChalkLee before 0.4. ChalkLee turns it into typeName when reading a file and never writes it.", "type": ["string", "null"] },
         "number": { "$ref": "#/$defs/questionNumber" },
         "sourceBlankId": { "$ref": "#/$defs/id" },
         "score": { "$ref": "#/$defs/nonNegative" },

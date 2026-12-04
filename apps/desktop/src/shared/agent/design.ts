@@ -44,7 +44,7 @@ export const AGENT_DESIGN_GUIDE = {
     "[data-chalklee-question]": "题目（含题组中的小题）的外框、底色、内边距、间距",
     "[data-chalklee-question-group]": "题组",
     '[data-question-style="question.example"]': "使用某个题目样式的题（如例题框）",
-    '[data-question-kind="single-choice"]': "某种题型的题",
+    '[data-question-type="实验探究题"]': "某种题型的题，题型用老师看到的名称（document_outline 的 questionType）",
     '[data-chalklee-region="stem"]': "题干",
     '[data-chalklee-region="material"]': "题组共享材料",
     '[data-chalklee-region="answer"], [data-chalklee-region="analysis"]': "答案与解析",

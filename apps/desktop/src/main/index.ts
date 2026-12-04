@@ -100,6 +100,9 @@ import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/web
 import { chooseOcr, deleteOcrConfig, getOcrSettings, revealOcrKey, saveOcrConfig, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { flushLogs, installLogging, removeOldCrashDumps } from "./diagnostics/log";
+import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
+
+installQuestionKindUpgrade();
 
 // Acquire the lock before starting workers or the local server in a second process.
 if (!app.requestSingleInstanceLock()) app.exit(0);

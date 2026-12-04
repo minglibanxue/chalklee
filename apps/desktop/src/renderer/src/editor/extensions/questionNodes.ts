@@ -13,6 +13,7 @@ import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
 /** Text within an existing nonempty stem is drawn by ProseMirror itself. The
  * React wrapper only needs refreshing when its controls/structure change. */
@@ -30,6 +31,11 @@ export function plainQuestionStemEdit(before: ProseMirrorNode, after: ProseMirro
   return Boolean(left && right && left.node(1).sameMarkup(right.node(1)) && left.parent.sameMarkup(right.parent));
 }
 
+const sameTypeMark = (before: readonly Decoration[], after: readonly Decoration[]) => {
+  const left = chalkLeeQuestionTypeMarkOf(before), right = chalkLeeQuestionTypeMarkOf(after);
+  return left?.type === right?.type && left?.role === right?.role;
+};
+
 const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
   attrs: ({ node }) => chalkLeeFrameWrapperAttrs(node.attrs),
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
@@ -37,7 +43,8 @@ const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
     // number current, including after a content edit resets the outer style.
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
       || chalkLeeAutoNumberValue(oldDecorations) !== chalkLeeAutoNumberValue(newDecorations)
-      || chalkLeeFrameNumberOf(oldDecorations)?.title !== chalkLeeFrameNumberOf(newDecorations)?.title) updateProps();
+      || chalkLeeFrameNumberOf(oldDecorations)?.title !== chalkLeeFrameNumberOf(newDecorations)?.title
+      || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
     return true;
   }
 };
@@ -51,7 +58,6 @@ const Question = Node.create({
   defining: true,
   addAttributes: () => ({
     ...commonIdAttribute,
-    kind: { default: "free-response" },
     number: { default: { mode: "auto" } },
     sourceBlankId: { default: null },
     runtimeAuthoringSource: { default: null, rendered: false },
@@ -77,7 +83,6 @@ const QuestionGroup = Node.create({
   defining: true,
   addAttributes: () => ({
     ...commonIdAttribute,
-    kind: { default: "composite" },
     runtimeFrame: { default: null, rendered: false },
     frameLabel: { default: null, rendered: false },
     number: { default: { mode: "auto" } },

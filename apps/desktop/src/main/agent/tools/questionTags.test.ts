@@ -15,7 +15,7 @@ vi.mock("electron", () => ({ nativeImage: {} }));
 
 const tool = CHALKLEE_TOOLS.find(item => item.name === "question_tags")!;
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
-const question = (id: string, tags: string[]): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, kind: "short", number: { mode: "auto" }, tags }, content: [
+const question = (id: string, tags: string[]): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" }, tags }, content: [
   { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, "题干")] }
 ] });
 let root: string, host: ToolHost, tree: QuestionTagTree, written: number;

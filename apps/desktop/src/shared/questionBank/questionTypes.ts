@@ -1,9 +1,6 @@
-import { canonicalChalkLeeKind } from "@chalklee/format";
-
 /**
  * The question types teachers see, by stage and subject, in the order papers print them.
- * Each entry is the name shown, then other ways papers write the same section. A type
- * names what a question asks for; how it is answered stays in the question's `kind`.
+ * Each entry is the name shown, then other ways papers write the same section.
  */
 const COURSE_TYPES: Record<string, readonly string[]> = {
   "小学语文": [
@@ -223,8 +220,6 @@ const byLength = (names: Iterable<string>) => [...new Set(names)].filter(name =>
 const spellings = byLength([...anyCanonical.keys(), ...GENERAL_TYPES]);
 const courseSpellings = new Map([...courses].map(([id, course]) => [id, byLength(course.canonical.keys())]));
 
-const WRITING_TYPES = new Set(["作文", "书面表达", "习作"]);
-
 export const QUESTION_TYPE_MAX_LENGTH = 20;
 
 /** The types to offer for a paper of this course (a preset course id such as 初中物理). */
@@ -275,49 +270,97 @@ function headingType(core: string, course: string | null): string | null {
   return null;
 }
 
-/** The type told by how a question is answered, for one under no heading that names a type. */
-export function structuralQuestionType(kind: unknown, group: boolean, structure: { options: boolean; blanks: boolean }, course: string | null): string {
-  const canonical = canonicalChalkLeeKind(kind, group, structure);
-  const base: Record<string, string> = {
-    "choice": "选择题", "single-choice": "选择题", "multiple-choice": "多选题", "true-false": "判断题", "fill-blank": "填空题", "free-response": "解答题", "writing": "作文",
-    "composite": "综合题", "reading": "阅读理解", "cloze": "完形填空", "grammar-fill": "语法填空", "sentence-restoration": "句子还原", "matching": "信息匹配"
+/**
+ * What a question shows of how it is answered. A group's `options` are the choices its subquestions
+ * share (七选五, 信息匹配), its `blanks` those in its material, and `subOptions` whether its
+ * subquestions have choices of their own.
+ */
+export interface QuestionShape { group: boolean; options: boolean; blanks: boolean; subOptions?: boolean }
+
+/** A question as these functions read it: its shape and the type set on it, if any. */
+export interface QuestionTypeInput extends QuestionShape { typeName?: unknown }
+
+interface QuestionJson { type?: string; attrs?: Record<string, unknown> | null; content?: unknown[] }
+const partsOf = (node: QuestionJson) => (Array.isArray(node.content) ? node.content : []) as QuestionJson[];
+const holds = (node: QuestionJson, type: string): boolean => node.type === type || partsOf(node).some(part => holds(part, type));
+const hasOptions = (node: QuestionJson) => partsOf(node).some(part => part.type === "optionGroup" && partsOf(part).length > 0);
+
+/** The shape of a saved question or group. */
+export function questionShapeOf(node: QuestionJson): QuestionShape {
+  const group = node.type === "questionGroup";
+  if (!group) return { group, options: hasOptions(node), blanks: holds(node, "blank") };
+  const parts = partsOf(node);
+  return {
+    group, options: hasOptions(node),
+    blanks: parts.some(part => part.type === "questionMaterial" && holds(part, "blank")),
+    subOptions: parts.filter(part => part.type === "subQuestionList").flatMap(partsOf).some(hasOptions)
   };
-  const name = base[canonical] ?? "解答题";
-  return canonicalName(name, course) ?? name;
+}
+
+/** A general type name as a course spells it: 句子还原 is 初中英语's 短文还原 and 高中英语's 七选五. */
+export const courseQuestionTypeName = (name: string, course: string | null) => canonicalName(name, course) ?? name;
+
+/**
+ * The type a question's shape tells, for one under no heading that names a type: options make a 选择题,
+ * blanks a 填空题, else a 解答题. An English passage with blanks and choices for each is a 完形填空, with
+ * choices shared a 七选五, without choices a 语法填空; with shared choices and no blanks a 信息匹配, else a
+ * 阅读理解. Other subjects' groups are 综合题.
+ */
+export function structuralQuestionType(shape: QuestionShape, course: string | null): string {
+  const english = course?.endsWith("英语");
+  const name = !shape.group ? (shape.options ? "选择题" : shape.blanks ? "填空题" : "解答题")
+    : !english ? "综合题"
+    : shape.blanks ? (shape.options ? "句子还原" : shape.subOptions ? "完形填空" : "语法填空")
+    : shape.options ? "信息匹配" : "阅读理解";
+  return courseQuestionTypeName(name, course);
 }
 
 /**
  * A question's type: the one set on it, else the nearest section heading that names one
  * (`headings` from the nearest outward), else how it is answered.
  */
-export function questionTypeOf(question: { typeName?: unknown; kind: unknown; group: boolean; options: boolean; blanks: boolean }, headings: readonly string[], course: string | null): string {
+export function questionTypeOf(question: QuestionTypeInput, headings: readonly string[], course: string | null): string {
   const own = typeof question.typeName === "string" ? question.typeName.trim() : "";
   if (own) return own;
   for (const heading of headings) {
     const found = questionTypeFromHeading(heading, course);
     if (found) return found;
   }
-  return structuralQuestionType(question.kind, question.group, question, course);
+  return structuralQuestionType(question, course);
 }
 
 /** A name some subject shows as a type, which therefore is no knowledge-point tag. */
 export const isQuestionTypeName = (name: string) => shownAnywhere.has(name);
 
-/** Writing tasks (作文, 书面表达) are kept as `kind: "writing"`, which answer filling and the library skip. */
-export function isWritingQuestionType(name: string): boolean {
-  return WRITING_TYPES.has(name) || [...namesOf.get(name) ?? []].some(canonical => WRITING_TYPES.has(canonical));
+/**
+ * What a type means for answering and layout: an essay has no answer key to fill in, a 多选题 takes
+ * several letters where other choice questions take one, and a matching group lays out its answers apart.
+ */
+export type QuestionTypeRole = "writing" | "multiple-answer" | "matching";
+const ROLE_TYPES: ReadonlyArray<[QuestionTypeRole, ReadonlySet<string>]> = [
+  ["writing", new Set(["作文", "书面表达", "习作", "写作"])],
+  ["multiple-answer", new Set(["多选题", "多项选择题", "不定项选择题"])],
+  ["matching", new Set(["信息匹配", "匹配题"])]
+];
+/** A type's role, also for another spelling every subject reads as the same type (读后续写 is 书面表达). */
+export function questionTypeRole(name: string | null | undefined): QuestionTypeRole | null {
+  const value = name?.trim();
+  if (!value) return null;
+  const names = [value, anyCanonical.get(value)];
+  return ROLE_TYPES.find(([, types]) => names.some(item => item && types.has(item)))?.[0] ?? null;
 }
 
-/**
- * The `kind` a question takes when its type is set to `name`: writing types are kept as writing
- * and other types leave it; undefined when the kind stays. Groups keep theirs.
- */
-export function kindForQuestionType(name: string | null, kind: unknown, group: boolean): string | undefined {
-  if (group || name == null) return undefined;
-  const writing = isWritingQuestionType(name);
-  if (writing && kind !== "writing") return "writing";
-  if (!writing && kind === "writing") return "free-response";
-  return undefined;
+/** A question's role: that of its own type, else of the type its heading or shape gives. */
+export const questionRoleOf = (question: QuestionTypeInput, headings: readonly string[], course: string | null) =>
+  questionTypeRole(questionTypeOf(question, headings, course));
+
+/** A subquestion shows no type of its own: its role is that of a type set on it, if any. */
+export const subQuestionRoleOf = (attrs: { typeName?: unknown } | null | undefined) =>
+  questionTypeRole(typeof attrs?.typeName === "string" ? attrs.typeName : null);
+
+/** The name a role takes in a course. */
+export function questionRoleName(role: QuestionTypeRole, course: string | null): string {
+  return courseQuestionTypeName({ "writing": "作文", "multiple-answer": "多选题", "matching": "信息匹配" }[role], course);
 }
 
 /** Types in the order papers print them; names no subject lists come last. */

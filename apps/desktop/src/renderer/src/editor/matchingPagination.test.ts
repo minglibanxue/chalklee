@@ -3,7 +3,7 @@ import { parseHTML } from "linkedom";
 import { alignChalkLeePageGaps, keepChalkLeeFrameOpeningsTogether, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout } from "./pagination";
 
 function matchingLayout(scale = 1) {
-  const { document } = parseHTML(`<main><section class="chalklee-question-object group" data-question-kind="matching">
+  const { document } = parseHTML(`<main><section class="chalklee-question-object group" data-question-role="matching">
     <p>Match each question to an option.</p><span class="chalklee-page-gap"></span>
   </section></main>`);
   const content = document.querySelector("main")! as unknown as HTMLElement;

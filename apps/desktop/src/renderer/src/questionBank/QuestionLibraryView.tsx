@@ -644,7 +644,7 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
       : `calc(1px * (${shown} + ${BODY_INSET}))`;
   const topics = item.tags.filter(tag => !isQuestionContextTag(tag));
   const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
-    || (item.kind !== "writing" && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
+    || (!item.writing && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
   const canConfirmAi = !editing && reviewAi && Boolean(item.solutionState?.ai);
   return (
     <article

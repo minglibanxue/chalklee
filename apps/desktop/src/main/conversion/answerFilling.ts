@@ -2,6 +2,8 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import type { ImportImage, ImportModelCall } from "../../shared/conversion/types";
 import { patchAgentQuestions } from "../../shared/agent/editing";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
+import { questionPaperCourse } from "../../shared/questionBank/search";
+import { questionRoleOf, questionShapeOf, questionTypeOf, subQuestionRoleOf, type QuestionTypeRole } from "../../shared/questionBank/questionTypes";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { usableFormulaLatex } from "./wordFormulas";
 
@@ -12,7 +14,7 @@ import { usableFormulaLatex } from "./wordFormulas";
  */
 
 export const ANSWER_PROMPT = `你是中小学各科老师，为文档里没有答案的题目写参考答案。只输出 JSON：{"answers":[{"id":"q1","answer":"…","analysis":"…"}]}。
-- 选择题写选项字母，多选按顺序连写（如“AC”）；判断题写“正确”或“错误”；填空题按空的顺序写，几个空用“；”隔开；解答题写出关键步骤和结果。
+- type 是老师说的题型。选择题写选项字母，多选按顺序连写（如“AC”）；判断题写“正确”或“错误”；填空题按空的顺序写，几个空用“；”隔开；解答题写出关键步骤和结果。
 - writeAnalysis 为 true 时，analysis 写简明的解题思路和依据，几行即可；为 false 时不写 analysis。只有 needs 中列出的部分才写。
 - 题目带 existingAnswer 时，这是题目已有的答案，写 analysis 时请围绕它解释，不要改写答案。
 - 数学式写成 $LaTeX$。不用 Markdown 标题、列表符号、粗体和代码块；需要分行时用换行。
@@ -24,7 +26,7 @@ export type AnswerFillMode = "answer" | "analysis" | "both";
 const normalizeFillMode = (mode: boolean | AnswerFillMode): AnswerFillMode => typeof mode === "boolean" ? (mode ? "both" : "answer") : mode;
 
 type Node = { type: string; text?: string; attrs?: Record<string, any>; content?: Node[] };
-interface Target { id: string; topId: string; key: string; number: string; kind: string; text: string; existingAnswer?: string; needs: Array<"answer" | "analysis">; images: string[] }
+interface Target { id: string; topId: string; key: string; number: string; type: string; text: string; existingAnswer?: string; needs: Array<"answer" | "analysis">; images: string[] }
 interface Unit { material?: string; images: string[]; targets: Target[] }
 
 const textOf = (node: Node): string => node.type === "text" ? node.text ?? ""
@@ -48,9 +50,9 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
   const wantAnalysis = mode === "analysis" || mode === "both";
   const units: Unit[] = [];
   let count = 0;
-  const target = (question: Node, topId: string, number: string, groupAnswered: { answer: boolean; analysis: boolean; answerText?: string }): Target | null => {
+  const target = (question: Node, topId: string, number: string, groupAnswered: { answer: boolean; analysis: boolean; answerText?: string }, type: string, role: QuestionTypeRole | null): Target | null => {
     // A composition has no answer to write.
-    if (question.attrs?.kind === "writing") return null;
+    if (role === "writing") return null;
     const answerRegion = region(question, "questionAnswer");
     const hasAnswer = groupAnswered.answer || hasContent(answerRegion);
     const needs: Target["needs"] = [];
@@ -64,20 +66,31 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
       ? (textOf(answerRegion ?? { type: "" }).trim() || groupAnswered.answerText || undefined)?.slice(0, 1000)
       : undefined;
     return {
-      id: question.attrs!.id, topId, key: `q${++count}`, number, kind: String(question.attrs?.kind ?? ""),
+      id: question.attrs!.id, topId, key: `q${++count}`, number, type,
       text, ...(existingAnswer ? { existingAnswer } : {}), needs, images: parts.flatMap(part => imagesOf(part))
     };
   };
   const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const number = (question: Node, fallback: string) => frames.get(question.attrs?.id)?.name
     ?? (question.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label) : String(places.get(question.attrs?.id) ?? fallback));
+  // The type teachers see, from the question, its section heading or its shape.
+  const course = questionPaperCourse(document, "")?.id ?? null;
+  const headings: string[] = [];
+  const typed = (node: Node) => ({ ...questionShapeOf(node), typeName: node.attrs?.typeName });
   const visit = (nodes: Node[]) => {
     for (const node of nodes) {
+      if (node.type === "heading") {
+        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
+        headings.length = level;
+        headings[level - 1] = textOf(node).replace(/\s+/g, " ").trim();
+        continue;
+      }
       if (node.type === "box") { visit(node.content ?? []); continue; }
+      const nearest = headings.filter(Boolean).reverse();
       if (node.type === "question") {
         const id = String(node.attrs?.id ?? "");
         if (questionIds && !questionIds.has(id)) continue;
-        const found = target(node, id, number(node, ""), { answer: false, analysis: false });
+        const found = target(node, id, number(node, ""), { answer: false, analysis: false }, questionTypeOf(typed(node), nearest, course), questionRoleOf(typed(node), nearest, course));
         if (found) units.push({ images: [], targets: [found] });
       } else if (node.type === "questionGroup") {
         const groupId = String(node.attrs?.id ?? "");
@@ -90,9 +103,12 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
         };
         const material = region(node, "questionMaterial"), options = region(node, "optionGroup");
         const subs = (node.content ?? []).find(part => part.type === "subQuestionList")?.content ?? [];
+        const groupType = questionTypeOf(typed(node), nearest, course);
         const targets = subs
           .filter(sub => includeWholeGroup || questionIds!.has(String(sub.attrs?.id ?? "")))
-          .map((sub, index) => target(sub, groupId, number(sub, `(${index + 1})`), answered))
+          .map((sub, index) => target(sub, groupId, number(sub, `(${index + 1})`), answered,
+            typeof sub.attrs?.typeName === "string" && sub.attrs.typeName.trim() ? sub.attrs.typeName.trim() : groupType,
+            subQuestionRoleOf(sub.attrs)))
           .filter((item): item is Target => !!item);
         if (targets.length) units.push({
           material: [material ? textOf(material) : "", options ? (options.content ?? []).map(option => `${option.attrs?.label ?? ""}. ${textOf(option)}`).join("\n") : ""].filter(Boolean).join("\n").slice(0, 6000),
@@ -177,7 +193,7 @@ export async function fillAnswers(
       const input = { writeAnalysis, questions: group.map(unit => ({
         ...(unit.material ? { material: unit.material } : {}),
         items: unit.targets.map(item => ({
-          id: item.key, number: item.number, ...(item.kind ? { kind: item.kind } : {}),
+          id: item.key, number: item.number, type: item.type,
           needs: item.needs, text: item.text, ...(item.existingAnswer ? { existingAnswer: item.existingAnswer } : {})
         }))
       })) };

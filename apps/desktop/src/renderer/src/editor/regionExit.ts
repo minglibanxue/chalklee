@@ -2,6 +2,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { chalkLeePreviousVisibleCaret } from "./optionEditing";
+import { chalkLeeQuestionRole } from "./questionTypeMarks";
 
 export const chalkLeeRegionExitKey = new PluginKey("chalkLeeQuestionRegionAuthoring");
 
@@ -33,23 +34,25 @@ export function chalkLeeRegionStartBackspaceTransaction(state: EditorState) {
  * lines. A line with its own left indent keeps that indent. An unnumbered writing task's prompt runs the full
  * width, as papers print it; a numbered one lines up like any question.
  */
-function outdentsLaterLines(region: ProseMirrorNode, owner: ProseMirrorNode) {
-  const unnumberedWriting = owner.attrs.kind === "writing" && (owner.attrs.number as { mode?: string } | null)?.mode === "none";
-  return region.type.name === "questionStem" && owner.type.name === "question" && !unnumberedWriting;
+function outdentsLaterLines(state: EditorState, region: ProseMirrorNode, owner: ProseMirrorNode) {
+  return region.type.name === "questionStem" && owner.type.name === "question" && !unnumberedWriting(state, owner);
 }
 
+const unnumberedWriting = (state: EditorState, owner: ProseMirrorNode) =>
+  (owner.attrs.number as { mode?: string } | null)?.mode === "none" && chalkLeeQuestionRole(state, owner) === "writing";
+
 /** Whether the paragraph at this position opens an unnumbered writing prompt, whose first line is indented by default. */
-export function chalkLeeIsWritingPromptOpening(doc: ProseMirrorNode, position: number) {
-  const $line = doc.resolve(position);
+export function chalkLeeIsWritingPromptOpening(state: EditorState, position: number) {
+  const $line = state.doc.resolve(position);
   if ($line.depth < 2 || $line.index() !== 0 || $line.parent.type.name !== "questionStem") return false;
   const owner = $line.node($line.depth - 1);
-  return owner.type.name === "question" && owner.attrs.kind === "writing" && (owner.attrs.number as { mode?: string } | null)?.mode === "none";
+  return owner.type.name === "question" && unnumberedWriting(state, owner);
 }
 
 /** Whether the paragraph at this position is a later stem line that may start under the number. */
-export function chalkLeeIsAlignedPartLine(doc: ProseMirrorNode, position: number) {
-  const $line = doc.resolve(position);
-  return $line.depth >= 2 && $line.index() > 0 && outdentsLaterLines($line.parent, $line.node($line.depth - 1));
+export function chalkLeeIsAlignedPartLine(state: EditorState, position: number) {
+  const $line = state.doc.resolve(position);
+  return $line.depth >= 2 && $line.index() > 0 && outdentsLaterLines(state, $line.parent, $line.node($line.depth - 1));
 }
 
 /**
@@ -64,12 +67,12 @@ export function chalkLeeRegionIndentBackspaceTransaction(state: EditorState) {
   const line = cursor.parent;
   // As in Word, Backspace at the start of an indented first line takes the indent away before anything else.
   if (line.type.name === "paragraph" && line.attrs.firstLineIndentPt == null && line.attrs.listType == null
-    && cursor.depth >= 2 && chalkLeeIsWritingPromptOpening(state.doc, cursor.before())) {
+    && cursor.depth >= 2 && chalkLeeIsWritingPromptOpening(state, cursor.before())) {
     return state.tr.setNodeMarkup(cursor.before(), undefined, { ...line.attrs, firstLineIndentPt: 0 }, line.marks);
   }
   if (cursor.depth < 3 || line.type.name !== "paragraph"
     || line.attrs.listType != null || line.attrs.indentLeftPt != null) return null;
-  if (cursor.index(cursor.depth - 1) === 0 || !outdentsLaterLines(cursor.node(cursor.depth - 1), cursor.node(cursor.depth - 2))) return null;
+  if (cursor.index(cursor.depth - 1) === 0 || !outdentsLaterLines(state, cursor.node(cursor.depth - 1), cursor.node(cursor.depth - 2))) return null;
   return state.tr.setNodeMarkup(cursor.before(), undefined, { ...line.attrs, indentLeftPt: 0 }, line.marks);
 }
 

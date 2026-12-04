@@ -2,7 +2,8 @@ import { chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, 
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
-import { kindForQuestionType } from "../questionBank/questionTypes";
+import { questionPaperCourse } from "../questionBank/search";
+import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
 
 export type AgentQuestion = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
 export type AgentRegionContent = Array<string | ChalkLeeQuestionContentBlock>;
@@ -21,7 +22,6 @@ export interface AgentQuestionPatch {
    */
   given?: boolean;
   attrs?: {
-    kind?: string;
     score?: number | null;
     difficulty?: ChalkLeeDifficulty | null;
     /** The type teachers see (实验探究题); null goes back to the section heading's. */
@@ -78,8 +78,11 @@ export async function agentDocumentRevision(document: ChalkLeeDocument): Promise
 }
 
 export function agentQuestionInventory(document: ChalkLeeDocument) {
-  const questions: Array<{ id: string; type: AgentQuestion["type"]; number: string; parentId?: string; section: string; text: string; node: AgentQuestion }> = [];
+  // questionType: the type teachers see, as the question bank names it; a subquestion has one only when set on it.
+  const questions: Array<{ id: string; type: AgentQuestion["type"]; number: string; parentId?: string; section: string; questionType?: string; text: string; node: AgentQuestion }> = [];
   let section = "";
+  const headings: string[] = [];
+  const course = questionPaperCourse(document, "")?.id ?? null;
   const text = (node: any): string => node.type === "text" ? node.text ?? ""
     : ["mathInline", "blockMath"].includes(node.type) ? `$${node.attrs?.latex ?? ""}$`
     : (node.content ?? []).map(text).join(node.type === "paragraph" ? "" : " ");
@@ -87,10 +90,17 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
   const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const visit = (nodes: any[], parentId?: string) => {
     for (const node of nodes) {
-      if (node.type === "heading" && !parentId) section = text(node);
+      if (node.type === "heading" && !parentId) {
+        section = text(node);
+        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
+        headings.length = level;
+        headings[level - 1] = section.replace(/\s+/g, " ").trim();
+      }
       if (node.type === "question" || node.type === "questionGroup") {
+        const own = typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : undefined;
+        const questionType = parentId ? own : questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName }, headings.filter(Boolean).reverse(), course);
         questions.push({ id: node.attrs.id, type: node.type, number: frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "")),
-          ...(parentId ? { parentId } : {}), section, text: text(node), node });
+          ...(parentId ? { parentId } : {}), section, ...(questionType ? { questionType } : {}), text: text(node), node });
         for (const region of node.content) if (region.type === "subQuestionList") visit(region.content, node.attrs.id);
       } else if (node.type === "box") visit(node.content, parentId);
     }
@@ -202,10 +212,6 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
       if (value === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(value);
     }
-    // An essay type keeps the question a writing task, which answer filling and the library skip.
-    const writingKind = patch.attrs?.kind === undefined && patch.attrs?.typeName !== undefined
-      ? kindForQuestionType(patch.attrs.typeName ?? null, question.attrs.kind, question.type === "questionGroup") : undefined;
-    if (writingKind) question.attrs.kind = writingKind;
     const regions: any[] = question.content;
     const region = (type: string, content: any[], required = false) => {
       const previous = regions.find(node => node.type === type);

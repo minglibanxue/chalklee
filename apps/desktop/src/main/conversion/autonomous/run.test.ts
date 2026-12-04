@@ -177,7 +177,10 @@ describe("whole-document autonomous import", () => {
     // Fragments follow the paper's order whatever order they were written in.
     const [heading, first, , group] = (await readChalkLeeArchive(await readFile(draft.file.path))).document.content.content as any[];
     expect(heading.type).toBe("heading");
-    expect(first).toMatchObject({ type: "question", attrs: { kind: "choice", number: { label: "1" } } });
+    expect(first).toMatchObject({ type: "question", attrs: { number: { label: "1" } } });
+    // The converter's "choice" tells nothing its options do not, so the paper keeps no kind and no type of its own.
+    expect(first.attrs).not.toHaveProperty("kind");
+    expect(first.attrs).not.toHaveProperty("typeName");
     expect(first.content.map((region: any) => region.type)).toEqual(["questionStem", "optionGroup", "questionAnswer"]);
     // Word's fonts, sizes, colours and paragraph spacing give way to ChalkLee's typography; emphasis and a centred title stay.
     expect(first.content[0].content[0].content.slice(1)).toEqual([{ type: "text", text: "right", marks: [{ type: "bold" }] }, { type: "text", text: "?" }]);

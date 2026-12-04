@@ -1,8 +1,10 @@
 import { parentPort } from "node:worker_threads";
 import { QuestionBankIndex } from "./questionIndex";
+import { installQuestionKindUpgrade } from "../../shared/questionBank/settleTypes";
 import { QUESTION_BANK_METHODS, type QuestionBankWorkerRequest, type QuestionBankWorkerMessage } from "./workerProtocol";
 
 if (!parentPort) throw new Error("题库服务需要在后台线程运行。");
+installQuestionKindUpgrade();
 const port = parentPort;
 const post = (message: QuestionBankWorkerMessage) => port.postMessage(message);
 const index = new QuestionBankIndex({ changed: change => post({ change }) });

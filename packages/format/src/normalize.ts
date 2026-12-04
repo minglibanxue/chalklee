@@ -1,5 +1,4 @@
 import type { ChalkLeeDocument } from "./types";
-import { canonicalChalkLeeKind } from "./kinds";
 
 type TextRun = { type: "text"; text: string; marks?: unknown[] };
 const isText = (node: unknown): node is TextRun => Boolean(node) && typeof node === "object" && (node as { type?: unknown }).type === "text";
@@ -29,18 +28,6 @@ export function mergeChalkLeeTextRuns<T>(value: T): T {
   return Array.isArray(node.content) ? { ...node, content: mergeChalkLeeTextRuns(node.content) } as T : value;
 }
 
-/** Every question and group carries a kind from the one vocabulary, however it was written. */
-export function canonicalChalkLeeKinds<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(canonicalChalkLeeKinds) as T;
-  if (!value || typeof value !== "object") return value;
-  const node = value as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
-  const content = Array.isArray(node.content) ? canonicalChalkLeeKinds(node.content) : node.content;
-  if (node.type !== "question" && node.type !== "questionGroup") return (content === node.content ? node : { ...node, content }) as T;
-  const options = (content ?? []).some(child => (child as { type?: string; content?: unknown[] })?.type === "optionGroup" && Boolean((child as { content?: unknown[] }).content?.length));
-  const blanks = JSON.stringify(content ?? []).includes('"type":"blank"');
-  return { ...node, attrs: { ...node.attrs, kind: canonicalChalkLeeKind(node.attrs?.kind, node.type === "questionGroup", { options, blanks }) }, content } as T;
-}
-
 /** Answer lines are rows that can carry words; files that only counted them read as that many empty rows. */
 export function chalkLeeAnswerLineRows<T>(value: T): T {
   if (Array.isArray(value)) return value.map(chalkLeeAnswerLineRows) as T;
@@ -53,5 +40,5 @@ export function chalkLeeAnswerLineRows<T>(value: T): T {
 }
 
 export function normalizeChalkLeeDocument(document: ChalkLeeDocument): ChalkLeeDocument {
-  return { ...document, content: canonicalChalkLeeKinds(chalkLeeAnswerLineRows(mergeChalkLeeTextRuns(document.content))) };
+  return { ...document, content: chalkLeeAnswerLineRows(mergeChalkLeeTextRuns(document.content)) };
 }

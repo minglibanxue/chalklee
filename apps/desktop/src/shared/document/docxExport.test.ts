@@ -9,7 +9,7 @@ import { createChalkLeeDocx } from "./docxExport";
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
 const reader = vi.fn(async (data: Uint8Array) => ({ data, mediaType: "image/png", width: 100, height: 50 }));
-const question = (id: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, kind: "choice", number: { mode: "auto" } }, content: [
+const question = (id: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" } }, content: [
   { type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, "选择正确的结果")] },
   { type: "optionGroup", attrs: { id: `${id}-options`, layout: "two-column" }, content: ["A", "B"].map(label => ({ type: "option", attrs: { id: `${id}-${label}`, label }, content: [paragraph(`${id}-${label}-p`, label === "A" ? "甲" : "乙")] })) },
   { type: "questionAnswer", attrs: { id: `${id}-answer` }, content: [paragraph(`${id}-answer-p`, "正确答案甲")] },
@@ -144,7 +144,7 @@ describe("editable Word export", () => {
 
   it.each([[false, false], [true, false], [false, true]])("honors answer=%s and analysis=%s throughout a group", async (answers, analysis) => {
     const document = createEmptyChalkLeeDocument("阅读练习");
-    document.content.content.push({ type: "questionGroup", attrs: { id: "group", kind: "reading", number: { mode: "none" } }, content: [
+    document.content.content.push({ type: "questionGroup", attrs: { id: "group", number: { mode: "none" } }, content: [
       { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("passage", "公共阅读材料")] },
       { type: "subQuestionList", attrs: { id: "children" }, content: [question("child1"), question("child2")] }
     ] });
@@ -346,7 +346,7 @@ describe("editable Word export", () => {
       { type: "table", attrs: { id: "calc-grid", borderless: true }, content: [row("r1", ["10-4=", "2+5=", "6-1="])] },
       {
         type: "question",
-        attrs: { id: "q-check", kind: "choice", number: { mode: "fixed", label: "1" } },
+        attrs: { id: "q-check", number: { mode: "fixed", label: "1" } },
         content: [
           { type: "questionStem", attrs: { id: "q-check-stem" }, content: [paragraph("q-check-p", "估一估，大盒最多能装多少个球？")] },
           {

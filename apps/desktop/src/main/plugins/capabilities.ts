@@ -38,10 +38,13 @@ async function runTool(call: Call, name: string, input: Params) {
   return (await tool.execute(toolArguments(tool, input), call.host.tools(call.root, call.plugin))).value as Record<string, unknown>;
 }
 
-/** The fields of a question a plugin relies on; other details of the tool's reply can change between versions. */
+/**
+ * The fields of a question a plugin relies on; other details of the tool's reply can change between versions.
+ * `type` is the type teachers see.
+ */
 const question = (item: Record<string, any>) => ({
   id: item.id, ...(item.parentId ? { parentId: item.parentId } : {}), number: item.number, section: item.section, text: item.text,
-  kind: item.attrs?.kind, score: item.attrs?.score ?? null, difficulty: item.attrs?.difficulty ?? null, tags: item.attrs?.tags ?? []
+  type: item.questionType ?? null, score: item.attrs?.score ?? null, difficulty: item.attrs?.difficulty ?? null, tags: item.attrs?.tags ?? []
 });
 
 /** Text is written as UTF-8; a table also gets the mark Excel needs to read Chinese in it. */

@@ -7,7 +7,10 @@ import type { PluginDataStore } from "./data";
 const plugin = (granted: PluginPermission[]) => ({ manifest: { id: "demo", name: "演示" }, granted }) as unknown as InstalledPlugin;
 const readQuestions = vi.fn(async (path: string, _options?: unknown) => ({
   path, total: 1, truncated: false, revision: "r1", secret: "not for plugins",
-  questions: [{ id: "q1", number: "1", section: "一、选择题", text: "题干", attrs: { id: "q1", kind: "choice", score: 5, difficulty: "easy", tags: ["函数"], styleRef: "x" } }]
+  questions: [
+    { id: "q1", number: "1", section: "一、选择题", questionType: "选择题", text: "题干", attrs: { id: "q1", score: 5, difficulty: "easy", tags: ["函数"], styleRef: "x" } },
+    { id: "q2", number: "2", section: "四、书面表达", questionType: "书面表达", text: "写一篇短文", attrs: { id: "q2" } }
+  ]
 }));
 const ui = vi.fn(async () => undefined);
 const saveFile = vi.fn(async (_plugin: InstalledPlugin, _name: string, _data: Uint8Array) => true);
@@ -54,7 +57,10 @@ describe("plugin capabilities", () => {
   it("returns only the stable fields of a question, from the current document alone", async () => {
     const read = await call(["document.read"], "document.questions", { path: "/work/别的卷子.chalklee" }) as Record<string, unknown>;
     expect(readQuestions).toHaveBeenCalledWith("/work/期中.chalklee", expect.anything());
-    expect(read).toEqual({ total: 1, truncated: false, questions: [{ id: "q1", number: "1", section: "一、选择题", text: "题干", kind: "choice", score: 5, difficulty: "easy", tags: ["函数"] }] });
+    expect(read).toEqual({ total: 1, truncated: false, questions: [
+      { id: "q1", number: "1", section: "一、选择题", text: "题干", type: "选择题", score: 5, difficulty: "easy", tags: ["函数"] },
+      { id: "q2", number: "2", section: "四、书面表达", text: "写一篇短文", type: "书面表达", score: null, difficulty: null, tags: [] }
+    ] });
   });
 
   it("needs an open document to read one", async () => {

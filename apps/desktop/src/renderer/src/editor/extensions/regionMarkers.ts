@@ -114,7 +114,6 @@ export function applyChalkLeeRootAnswerPromotion(
   const answer = state.schema.nodes.questionAnswer.create({ id: nextId(), runtimeLabel: "答案" }, answerParagraph);
   const question = state.schema.nodes.question.create({
     id: nextId(),
-    kind: "free-response",
     number: actual.questionNumber
   }, [stem, answer]);
   const from = actual.sourceParagraphPosition;

@@ -25,7 +25,7 @@ async function workspace(stem: string) {
 }
 async function paper(root: string, stem: string) {
   const document = createEmptyChalkLeeDocument("试卷");
-  document.content.content = [{ type: "question", attrs: { id: "q1", kind: "free-response", number: { mode: "auto" } }, content: [
+  document.content.content = [{ type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [
     { type: "questionStem", attrs: { id: "stem" }, content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: stem }] }] }
   ] }];
   await writeFile(path.join(root, "试卷.chalklee"), await createChalkLeeArchive(document));
@@ -62,7 +62,7 @@ describe("question bank background service", () => {
     await index.update(path.join(root, "试卷.chalklee"));
     await index.dispose();
     const cache = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "index-changes.json"), "utf8"));
-    expect(cache).toMatchObject({ version: 13, documents: [{ entries: [{ questionId: "q1", stem: "等差数列的新内容" }] }] });
+    expect(cache).toMatchObject({ version: 14, documents: [{ entries: [{ questionId: "q1", stem: "等差数列的新内容" }] }] });
     services.splice(services.indexOf(index), 1);
     const reopened = service();
     await reopened.open(root, (await scanWorkspace(root)).root);

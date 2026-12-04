@@ -40,12 +40,12 @@ describe("conversion requirements tool", () => {
   it("lets an agent fill answers the paper lacks, marked as written by AI", async () => {
     saved.requirements = "补上答案";
     const document = createEmptyChalkLeeDocument("练习");
-    document.content.content = [{ type: "question", attrs: { id: "q1", kind: "choice", number: { mode: "auto" } }, content: [
+    document.content.content = [{ type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [
       { type: "questionStem", attrs: { id: "q1_stem" }, content: [{ type: "paragraph", attrs: { id: "q1_p" }, content: [{ type: "text", text: "1+1=?" }] }] }
     ] }];
     await writeFile(path.join(root, "练习.chalklee"), await createChalkLeeArchive(document));
     const guide = await run({ path: "练习.chalklee" });
-    expect(guide.unanswered).toEqual([{ items: [{ id: "q1", number: "1", needs: ["answer", "analysis"], text: "1+1=?" }] }]);
+    expect(guide.unanswered).toEqual([{ items: [{ id: "q1", number: "1", type: "解答题", needs: ["answer", "analysis"], text: "1+1=?" }] }]);
     const result = await run({ path: "练习.chalklee", expectedRevision: guide.revision, plan: { fillAnswers: { analysis: false } }, answers: [{ id: "q1", answer: "2" }] });
     expect(result).toMatchObject({ changed: 0, answered: 1 });
     const question = ((await readChalkLeeArchive(await readFile(path.join(root, "练习.chalklee")))).document.content.content as any[])[0];

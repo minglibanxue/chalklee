@@ -3,7 +3,6 @@ import type { MarkType } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument } from "@chalklee/format";
-import { chalkLeeKindAllowsMultipleAnswers, chalkLeeKindLabel } from "@chalklee/format";
 
 export type ChalkLeeQuestionTemplate = "choice" | "single-choice" | "multiple-choice" | "true-false" | "fill-blank" | "free-response";
 
@@ -93,14 +92,6 @@ export type ChalkLeeTextStyleAttribute = "fontSizePt" | "fontFamily" | "color" |
 export type ChalkLeeImageWidthPreset = "auto" | "small" | "medium" | "large" | "custom";
 
 const CHALKLEE_TABLE_MIN_COLUMN_WIDTH_PT = 36;
-
-export function chalkLeeQuestionKindLabel(kind: unknown, isGroup = false): string {
-  return chalkLeeKindLabel(kind, isGroup);
-}
-
-export function chalkLeeChoiceAllowsMultipleAnswers(kind: unknown): boolean {
-  return chalkLeeKindAllowsMultipleAnswers(kind);
-}
 
 export function chalkLeeImageWidthPreset(widthPt: unknown): ChalkLeeImageWidthPreset {
   if (widthPt === null || widthPt === undefined) return "auto";
@@ -365,14 +356,15 @@ export function createQuestionTemplate(
   const optionLabels = template === "true-false" ? ["A", "B"]
     : template === "choice" || template === "single-choice" || template === "multiple-choice" ? ["A", "B", "C", "D"]
       : [];
-  const kind = ["choice", "single-choice", "multiple-choice", "true-false", "fill-blank"].includes(template) ? template : "free-response";
+  // Its shape tells a choice or fill-in question; a 多选题 or 判断题 says so.
+  const typeName = template === "multiple-choice" ? "多选题" : template === "true-false" ? "判断题" : null;
   const stem = template === "fill-blank"
     ? paragraph("请在这里输入题干", [{ type: "text", text: " " }, { type: "blank", attrs: { id: createId(), widthPt: 72 } }])
     : paragraph("请在这里输入题干");
 
   return {
     type: "question",
-    attrs: { id: createId(), kind, number: { mode: "auto" } },
+    attrs: { id: createId(), number: { mode: "auto" }, ...(typeName ? { typeName } : {}) },
     content: [
       { type: "questionStem", attrs: { id: createId() }, content: [stem] },
       {
@@ -618,23 +610,16 @@ function parseQuestionTextInternal(
   const selectedChoiceLabels = hasOptions
     ? readChoiceAnswerLabels(answerLines.join(" "), options.map((option) => option.label))
     : [];
-  const kind = hasOptions
-    ? isTrueFalseChoice(options)
-      ? "true-false"
-      : selectedChoiceLabels.length > 1
-        ? "multiple-choice"
-        : "single-choice"
-    : parsedStem.blankCount > 0
-      ? "fill-blank"
-      : isTrueFalseAnswer(answerLines)
-        ? "true-false"
-        : "free-response";
+  // Options and blanks tell a choice or fill-in question; a 判断题 or 多选题 is named, as its answer shows.
+  const typeName = hasOptions
+    ? isTrueFalseChoice(options) ? "判断题" : selectedChoiceLabels.length > 1 ? "多选题" : null
+    : !parsedStem.blankCount && isTrueFalseAnswer(answerLines) ? "判断题" : null;
   const node: JSONContent = {
     type: "question",
     attrs: {
       id: createId(),
-      kind,
-      number: numberMatch ? { mode: "fixed", label: numberMatch.label } : { mode: "auto" }
+      number: numberMatch ? { mode: "fixed", label: numberMatch.label } : { mode: "auto" },
+      ...(typeName ? { typeName } : {})
     },
     content: [
       { type: "questionStem", attrs: { id: createId() }, content: parsedStem.paragraphs },
@@ -1020,7 +1005,7 @@ export function createQuestionGroupTemplate(
   });
   return {
     type: "questionGroup",
-    attrs: { id: createId(), kind: "reading", number: { mode: "auto" } },
+    attrs: { id: createId(), number: { mode: "auto" } },
     content: [
       { type: "questionMaterial", attrs: { id: createId() }, content: [paragraph("请在这里输入共用材料或阅读文本")] },
       {

@@ -3,13 +3,14 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { canonicalChalkLeeKind, chalkLeeNumberingFrame } from "@chalklee/format";
-import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, chalkLeeChoiceAllowsMultipleAnswers, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
+import { chalkLeeNumberingFrame } from "@chalklee/format";
+import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
 import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberShowsPosition } from "../../../../shared/document/numbering";
-import { chalkLeeInlineOptionQuestionKind } from "./authoringShared";
+import { chalkLeeQuestionTypeMark } from "../questionTypeMarks";
+import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 
 export function chalkLeeQuestionReorderTransaction(state: EditorState, id: string, targetId: string, after: boolean) {
   const source = findChalkLeeQuestionContext(state.doc, id);
@@ -353,7 +354,7 @@ export function chalkLeeAddOptionTransaction(state: EditorState, questionId: str
     children.splice(groupIndex, 0, schema.nodes.optionGroup.create({ id: createId(), layout: "auto" }));
   }
   children[groupIndex] = children[groupIndex].copy(Fragment.fromArray([...existing, ...added]));
-  const next = question.type.create({ ...question.attrs, kind: chalkLeeInlineOptionQuestionKind(question) }, children, question.marks);
+  const next = question.type.create(question.attrs, children, question.marks);
   const transaction = closeHistory(state.tr.replaceWith(context.position, context.position + question.nodeSize, next));
   const optionStart = context.position + 1 + children.slice(0, groupIndex).reduce((size, child) => size + child.nodeSize, 0) + 1
     + existing.reduce((size, option) => size + option.nodeSize, 0);
@@ -403,7 +404,8 @@ export function setQuestionChoiceAnswer(editor: Editor, questionPosition: number
   const answer = (answerNode?.toJSON() ?? { type: "questionAnswer", attrs: { id: createId() }, content: [] }) as JSONContent;
   const current = chalkLeeChoiceAnswerLabels(answer, optionLabels);
   // Several letters the teacher already gave (e.g. a typed "BD") are toggled, never collapsed to one.
-  const next = toggleChoiceAnswer(current, label, chalkLeeChoiceAnswerIsMultiple(question.attrs.kind, current), optionLabels);
+  const role = chalkLeeQuestionTypeMark(editor.state, String(question.attrs.id))?.role ?? null;
+  const next = toggleChoiceAnswer(current, label, chalkLeeChoiceAnswerIsMultiple(role, current), optionLabels);
   if (!answerNode && !next.length) return;
   // Only the letters change; an explanation written after them stays.
   writeChoiceAnswer(answer, next, optionLabels, createId);
@@ -416,15 +418,12 @@ export function setQuestionChoiceAnswer(editor: Editor, questionPosition: number
   const transaction = answerNode
     ? editor.state.tr.replaceWith(answerPosition + 1, answerPosition + answerNode.nodeSize - 1, Fragment.fromJSON(editor.schema, answer.content))
     : editor.state.tr.insert(answerPosition, editor.schema.nodeFromJSON(answer));
-  if (next.length > 1 && canonicalChalkLeeKind(question.attrs.kind, false) === "single-choice") {
-    transaction.setNodeMarkup(transaction.mapping.map(questionPosition), undefined, { ...question.attrs, kind: "multiple-choice" }, question.marks);
-  }
   editor.view.dispatch(preserveChalkLeeQuestionSelection(editor.state, transaction, String(question.attrs.id)));
 }
 
-/** A choice answer takes several letters when its type allows them or it already has several. */
-export function chalkLeeChoiceAnswerIsMultiple(kind: unknown, selected: readonly string[]) {
-  return chalkLeeChoiceAllowsMultipleAnswers(kind) || selected.length > 1;
+/** A choice answer takes one letter, several for a 多选题 or one that already has several. */
+export function chalkLeeChoiceAnswerIsMultiple(role: QuestionTypeRole | null, selected: readonly string[]) {
+  return role === "multiple-answer" || selected.length > 1;
 }
 
 /** The paper's own questions in order: those on the page and those in its boxes, not subquestions. */

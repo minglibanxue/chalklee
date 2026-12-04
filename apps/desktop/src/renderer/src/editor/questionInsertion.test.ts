@@ -18,7 +18,7 @@ function snapshot(relativePath: string, questionId: string, node: QuestionSnapsh
 
 const choice = (id: string, styleRef?: string, assetId?: string): QuestionSnapshot["node"] => ({
   type: "question",
-  attrs: { id, kind: "choice", number: { mode: "fixed", label: "7" }, score: 3, tags: ["函数"], ...(styleRef ? { styleRef } : {}) },
+  attrs: { id, number: { mode: "fixed", label: "7" }, score: 3, tags: ["函数"], ...(styleRef ? { styleRef } : {}) },
   content: [
     { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, "题干"), ...(assetId ? [{ type: "image", attrs: { id: `${id}_img`, assetId, imagePairId: "pair" } }] : [])] },
     { type: "optionGroup", attrs: { id: `${id}_options`, styleRef: "source-only-options" }, content: [{ type: "option", attrs: { id: `${id}_a`, label: "A" }, content: [paragraph(`${id}_ap`, "甲")] }] },
@@ -28,12 +28,12 @@ const choice = (id: string, styleRef?: string, assetId?: string): QuestionSnapsh
 
 const group: QuestionSnapshot["node"] = {
   type: "questionGroup",
-  attrs: { id: "g", kind: "cloze", number: { mode: "auto" } },
+  attrs: { id: "g", number: { mode: "auto" } },
   content: [
     { type: "questionMaterial", attrs: { id: "g_m" }, content: [{ type: "paragraph", attrs: { id: "g_mp" }, content: [{ type: "text", text: "材料" }, { type: "blank", attrs: { id: "blank1", label: "1" } }] }] },
     { type: "subQuestionList", attrs: { id: "g_list" }, content: [
-      { type: "question", attrs: { id: "s1", kind: "choice", number: { mode: "fixed", label: "1" }, sourceBlankId: "blank1" }, content: [{ type: "questionStem", attrs: { id: "s1_stem" }, content: [paragraph("s1_p", "第一空")] }] },
-      { type: "question", attrs: { id: "s2", kind: "choice", number: { mode: "auto" }, sourceBlankId: "elsewhere" }, content: [{ type: "questionStem", attrs: { id: "s2_stem" }, content: [paragraph("s2_p", "外部空")] }] }
+      { type: "question", attrs: { id: "s1", number: { mode: "fixed", label: "1" }, sourceBlankId: "blank1" }, content: [{ type: "questionStem", attrs: { id: "s1_stem" }, content: [paragraph("s1_p", "第一空")] }] },
+      { type: "question", attrs: { id: "s2", number: { mode: "auto" }, sourceBlankId: "elsewhere" }, content: [{ type: "questionStem", attrs: { id: "s2_stem" }, content: [paragraph("s2_p", "外部空")] }] }
     ] }
   ]
 };
@@ -41,7 +41,7 @@ const group: QuestionSnapshot["node"] = {
 function target(): { document: ChalkLeeDocument; manifest: ChalkLeeManifest } {
   const document = createEmptyChalkLeeDocument("新卷");
   const styleRef = Object.keys(document.appearance.questionStyles)[0];
-  document.content.content = [{ type: "question", attrs: { id: "existing", kind: "choice", number: { mode: "auto" }, styleRef }, content: [{ type: "questionStem", attrs: { id: "existing_stem" }, content: [paragraph("existing_p", "已有题")] }] }] as ChalkLeeDocument["content"]["content"];
+  document.content.content = [{ type: "question", attrs: { id: "existing", number: { mode: "auto" }, styleRef }, content: [{ type: "questionStem", attrs: { id: "existing_stem" }, content: [paragraph("existing_p", "已有题")] }] }] as ChalkLeeDocument["content"]["content"];
   document.provenance = { method: "manual", sources: [{ id: "bank-a", type: "chalklee", fileName: "甲.chalklee", relativePath: "甲.chalklee" }], anchors: [] };
   return { document, manifest: { format: "chalklee", formatVersion: "0.1", mediaType: "application/vnd.chalklee+zip", documentPath: "document.json", documentId: document.id, createdAt: "", updatedAt: "", assets: [{ id: "target-img", path: "assets/target-img.png", mediaType: "image/png", byteLength: 3, sha256: sha("a") }] } as ChalkLeeManifest };
 }

@@ -222,8 +222,20 @@ async function readArchiveMetadata(zip: JSZip): Promise<Pick<ChalkLeeArchive, "m
   return metadata;
 }
 
+let documentUpgrade: ((document: ChalkLeeDocument) => ChalkLeeDocument) | null = null;
+
+/**
+ * How the application brings what older documents wrote into its current form as each file is read: documents
+ * written before ChalkLee 0.4 say how a question is answered in `attrs.kind`, which the application turns into
+ * question types. Without one, a document is read as it was written.
+ */
+export function setChalkLeeDocumentUpgrade(upgrade: ((document: ChalkLeeDocument) => ChalkLeeDocument) | null) {
+  documentUpgrade = upgrade;
+}
+
 function parseArchiveMetadata(manifest: ChalkLeeManifest, documentJson: string) {
-  const document = normalizeChalkLeeDocument(openedDocument(parseJson<StoredDocument>(documentJson, DOCUMENT_PATH)));
+  const normalized = normalizeChalkLeeDocument(openedDocument(parseJson<StoredDocument>(documentJson, DOCUMENT_PATH)));
+  const document = documentUpgrade ? documentUpgrade(normalized) : normalized;
   assertManifestHeader(manifest, document);
   if (document.appearance.design) validateChalkLeeDesign(document.appearance.design.css);
   validateBoxStyles(document);

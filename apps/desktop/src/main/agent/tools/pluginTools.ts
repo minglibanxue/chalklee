@@ -6,7 +6,7 @@ const permissionNames = Object.entries(PLUGIN_PERMISSIONS).map(([name, label]) =
 
 const GUIDE = `插件页面可用 window.chalklee（只在安装后存在，所以先写好未安装时的退路，如把数据先放在内存里）：
 - chalklee.storage.get/set/remove/keys：保存插件自己的数据，随工作区隔离，不需要权限。
-- chalklee.document.current()、document.questions({query,limit,offset})、document.show(questionId)、document.open(path,questionId)：读取当前文档的题目（id、number、section、text、kind、score、difficulty、tags），打开并定位，需要 document.read。
+- chalklee.document.current()、document.questions({query,limit,offset})、document.show(questionId)、document.open(path,questionId)：读取当前文档的题目（id、number、section、text、type、score、difficulty、tags；type 是老师看到的题型），打开并定位，需要 document.read。
 - chalklee.document.create({name,blocks})：新建 ChalkLee，需要 document.create。
 - chalklee.bank.search({query,year,grade,type,difficulty,tags,limit})：搜索题库，需要 question-bank.read。
 - chalklee.basket.add([{path,questionId}])：加入选题篮，需要 basket.write。

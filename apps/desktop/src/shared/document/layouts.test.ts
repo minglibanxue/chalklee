@@ -84,7 +84,7 @@ describe("ChalkLee layouts", () => {
   it("gives framed questions the layout's frame with the same title, and leaves plain questions alone", () => {
     const document = handout();
     document.appearance.questionStyles["mine.example"] = { border: { style: "solid", widthPt: 1, color: "#000000" }, frame: { label: "例题" } };
-    const question = (id: string, attrs: Record<string, unknown> = {}) => ({ type: "question" as const, attrs: { id, kind: "free-response", number: { mode: "auto" as const }, ...attrs },
+    const question = (id: string, attrs: Record<string, unknown> = {}) => ({ type: "question" as const, attrs: { id, number: { mode: "auto" as const }, ...attrs },
       content: [{ type: "questionStem" as const, attrs: { id: `${id}_stem` }, content: [text(`${id}_p`, "解方程")] }] }) as ChalkLeeQuestionNode;
     document.content.content.push(question("framed", { styleRef: "mine.example", frameLabel: "例1" }), question("plain"));
     const after = applyChalkLeeLayout(document, handoutLayout);

@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
-import { compareQuestionTypes, questionTypeOf, QUESTION_TYPE_MAX_LENGTH } from "./questionTypes";
+import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -96,7 +96,8 @@ export interface QuestionBankEntry {
   number: string;
   section: string;
   type: QuestionBankType;
-  kind: string;
+  /** An essay or other writing task, which has no answer key to fill in. */
+  writing: boolean;
   group: boolean;
   stem: string;
   options: QuestionBankOption[];
@@ -453,34 +454,37 @@ const hasAiSolutionOrigin = (node: JsonNode | undefined): boolean => Boolean(nod
   || (node!.content ?? []).some(hasAiSolutionOrigin)
 );
 
-/** Answer/analysis completeness and unchecked AI status for one saved question or question group. */
-export function questionNodeSolutionState(node: JsonNode): QuestionSolutionState {
+/**
+ * Answer/analysis completeness and unchecked AI status for one saved question or question group, whose role
+ * its type gives (`questionRoleOf`); an essay has no answer key to miss.
+ */
+export function questionNodeSolutionState(node: JsonNode, role: QuestionTypeRole | null): QuestionSolutionState {
   const ai = hasAiSolutionOrigin(node);
   if (node.type === "questionGroup") {
     const groupAnswer = hasSolutionContent(region(node, "questionAnswer"));
     const groupAnalysis = hasSolutionContent(region(node, "questionAnalysis"));
     const subs = (region(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup");
     if (!subs.length) {
-      if (node.attrs?.kind === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
+      if (role === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
       const missingAnswer = !groupAnswer, missingAnalysis = !groupAnalysis;
       return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai };
     }
-    const gradable = subs.filter(sub => sub.attrs?.kind !== "writing");
+    const gradable = subs.filter(sub => subQuestionRoleOf(sub.attrs) !== "writing");
     if (!gradable.length) return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
     const missingAnswer = !groupAnswer && gradable.some(sub => !hasSolutionContent(region(sub, "questionAnswer")));
     const missingAnalysis = !groupAnalysis && gradable.some(sub => !hasSolutionContent(region(sub, "questionAnalysis")));
     return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai };
   }
-  if (node.attrs?.kind === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
+  if (role === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai };
   const missingAnswer = !hasSolutionContent(region(node, "questionAnswer"));
   const missingAnalysis = !hasSolutionContent(region(node, "questionAnalysis"));
   return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai };
 }
 
 /** Fallback for entries built without `solutionState` (e.g. legacy fixtures). */
-export function questionSolutionStateOf(entry: Partial<Pick<QuestionBankEntry, "kind" | "answer" | "analysis" | "solutionState">>): QuestionSolutionState {
+export function questionSolutionStateOf(entry: Partial<Pick<QuestionBankEntry, "writing" | "answer" | "analysis" | "solutionState">>): QuestionSolutionState {
   if (entry.solutionState) return entry.solutionState;
-  if (entry.kind === "writing") return { missingAnswer: false, missingAnalysis: false, complete: false, ai: false };
+  if (entry.writing) return { missingAnswer: false, missingAnalysis: false, complete: false, ai: false };
   const missingAnswer = !(entry.answer ?? "").trim(), missingAnalysis = !(entry.analysis ?? "").trim();
   return { missingAnswer, missingAnalysis, complete: !missingAnswer && !missingAnalysis, ai: false };
 }
@@ -506,7 +510,7 @@ function optionsOf(node: JsonNode): QuestionBankOption[] {
 // What a teacher would call a different question. Layout and typography (alignment,
 // spacing, fonts, colors, image size) are left out: the editor normalizes them on
 // the first save of a converted paper, which must not flag untouched questions.
-const FINGERPRINT_ATTRS = new Set(["latex", "assetId", "label", "kind", "number", "score", "difficulty", "typeName", "tags", "colspan", "rowspan"]);
+const FINGERPRINT_ATTRS = new Set(["latex", "assetId", "label", "number", "score", "difficulty", "typeName", "tags", "colspan", "rowspan"]);
 const FINGERPRINT_MARKS = new Set(["bold", "italic", "underline", "strike", "superscript", "subscript"]);
 
 function questionFingerprint(node: unknown): unknown {
@@ -763,6 +767,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         return text ? `${/^[(（].*[)）]$/.test(number) ? number : `${number})`} ${text}` : "";
       })].filter(Boolean).join("\n"));
       const attrs = node.attrs ?? {};
+      const typed = { ...questionShapeOf(node), typeName: attrs.typeName }, nearest = headings.filter(Boolean).reverse();
+      const role = questionRoleOf(typed, nearest, course);
       const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
       const tags: string[] = Array.isArray(attrs.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
       const tagged = tags.map(questionTagContext);
@@ -775,9 +781,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         questionId: String(attrs.id ?? ""),
         number,
         section,
-        type: questionTypeOf({ typeName: attrs.typeName, kind: attrs.kind, group, options: Boolean(region(node, "optionGroup")), blanks: countNodes(node, ["blank"]) > 0 },
-          headings.filter(Boolean).reverse(), course),
-        kind: String(attrs.kind ?? ""),
+        type: questionTypeOf(typed, nearest, course),
+        writing: role === "writing",
         group,
         stem,
         options: optionsOf(node),
@@ -785,7 +790,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         subQuestionCount: subQuestions.length,
         answer: solutions("questionAnswer"),
         analysis: solutions("questionAnalysis"),
-        solutionState: questionNodeSolutionState(node),
+        solutionState: questionNodeSolutionState(node, role),
         imageCount: countNodes(node, ["image", "imageInline"]),
         score: typeof attrs.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
         difficulty,
@@ -1171,7 +1176,7 @@ interface QuestionGroup {
 }
 
 const solutionCount = (question: IndexedQuestion) => {
-  if (question.kind === "writing") return (question.answer ? 1 : 0) + (question.analysis ? 1 : 0);
+  if (question.writing) return (question.answer ? 1 : 0) + (question.analysis ? 1 : 0);
   const state = questionSolutionStateOf(question);
   return (state.missingAnswer ? 0 : 1) + (state.missingAnalysis ? 0 : 1);
 };

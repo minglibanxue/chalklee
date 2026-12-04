@@ -1,19 +1,11 @@
 /**
- * One vocabulary of question types for every ChalkLee document, whatever made it:
- * the editor's templates, a conversion, ChalkLee AI or an external agent. Names
- * describe how a question is answered, not the subject; the subject belongs to the paper.
+ * How a question is answered, as documents before ChalkLee 0.4 and converters on their way to a
+ * paper say it. Documents now name a question's type as teachers do (`typeName`) and write no kind.
  */
 export const CHALKLEE_QUESTION_KINDS = ["choice", "single-choice", "multiple-choice", "true-false", "fill-blank", "free-response", "writing"] as const;
 export const CHALKLEE_GROUP_KINDS = ["composite", "reading", "cloze", "grammar-fill", "sentence-restoration", "matching"] as const;
 export type ChalkLeeQuestionKind = typeof CHALKLEE_QUESTION_KINDS[number];
 export type ChalkLeeGroupKind = typeof CHALKLEE_GROUP_KINDS[number];
-
-export const CHALKLEE_KIND_LABELS: Record<ChalkLeeQuestionKind | ChalkLeeGroupKind, string> = {
-  "choice": "选择题", "single-choice": "单选题", "multiple-choice": "多选题", "true-false": "判断题",
-  "fill-blank": "填空题", "free-response": "解答题", "writing": "书面表达",
-  "composite": "综合题", "reading": "阅读理解", "cloze": "完形填空", "grammar-fill": "语法填空",
-  "sentence-restoration": "句子还原", "matching": "信息匹配"
-};
 
 const GROUP_ALIASES: Record<string, ChalkLeeGroupKind> = {
   "reading": "reading", "reading-choice": "reading",
@@ -48,8 +40,21 @@ export function canonicalChalkLeeKind(kind: unknown, group: boolean, structure: 
   return QUESTION_ALIASES[value] ?? (structure.options ? "choice" : structure.blanks ? "fill-blank" : "free-response");
 }
 
-export const chalkLeeKindLabel = (kind: unknown, group: boolean) => CHALKLEE_KIND_LABELS[canonicalChalkLeeKind(kind, group)];
-export const chalkLeeKindAllowsMultipleAnswers = (kind: unknown) => ["choice", "multiple-choice"].includes(canonicalChalkLeeKind(kind, false));
+
+/**
+ * Converters' blocks in the one vocabulary, however the model spelled a kind: every question and group gets one,
+ * told by its structure where none was written. The document a conversion makes keeps none (see `typeName`).
+ */
+export function canonicalChalkLeeKinds<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(item => canonicalChalkLeeKinds(item)) as T;
+  if (!value || typeof value !== "object") return value;
+  const node = value as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
+  const content = Array.isArray(node.content) ? canonicalChalkLeeKinds(node.content) : node.content;
+  if (node.type !== "question" && node.type !== "questionGroup") return (content === node.content ? node : { ...node, content }) as T;
+  const options = (content ?? []).some(child => (child as { type?: string; content?: unknown[] })?.type === "optionGroup" && Boolean((child as { content?: unknown[] }).content?.length));
+  const blanks = JSON.stringify(content ?? []).includes('"type":"blank"');
+  return { ...node, attrs: { ...node.attrs, kind: canonicalChalkLeeKind(node.attrs?.kind, node.type === "questionGroup", { options, blanks }) }, content } as T;
+}
 
 /**
  * A question's difficulty, easiest first. The values keep what older documents meant by

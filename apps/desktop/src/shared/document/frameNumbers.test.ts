@@ -13,7 +13,7 @@ const example: ChalkLeeQuestionStyle = {
 const numbered: ChalkLeeQuestionStyle = { ...example, frame: { label: "例", design: "line", accentColor: "#1d4e89", numbered: true } };
 const text = (value: string) => [{ type: "paragraph", attrs: { id: `p_${value}` }, content: [{ type: "text", text: value }] }];
 const question = (id: string, number: unknown, extra: Record<string, unknown> = {}) => ({
-  type: "question", attrs: { id, kind: "free-response", number, ...extra },
+  type: "question", attrs: { id, number, ...extra },
   content: [
     { type: "questionStem", attrs: { id: `${id}_stem` }, content: text(`题干 ${id}`) },
     { type: "questionAnswer", attrs: { id: `${id}_answer` }, content: text(`答案 ${id}`) }

@@ -10,7 +10,7 @@ import type { QuestionContentNode } from "../../shared/questionBank/contentEdit"
 
 const paragraph = (id: string, text: string, attrs: Record<string, unknown> = {}) => ({ type: "paragraph" as const, attrs: { id, ...attrs }, content: [{ type: "text" as const, text }] });
 function question(id: string, { stem = "原题干", answer = "原答案", score = 2, align }: { stem?: string; answer?: string; score?: number; align?: string } = {}): ChalkLeeQuestionNode {
-  return { type: "question", attrs: { id, kind: "choice", number: { mode: "fixed", label: id }, score, tags: [`${id}标签`] }, content: [
+  return { type: "question", attrs: { id, number: { mode: "fixed", label: id }, score, tags: [`${id}标签`] }, content: [
     { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, stem, align ? { textAlign: align } : {})] },
     { type: "optionGroup", attrs: { id: `${id}_options`, layout: "two-column" }, content: [
       { type: "option", attrs: { id: `${id}_a`, label: "A" }, content: [paragraph(`${id}_ap`, "选项")] }
@@ -109,9 +109,9 @@ describe("editing a question's content from the library", () => {
   });
 
   it("keeps a group's numbers and the links from its blanks to its subquestions in every copy", async () => {
-    const group = (id: string, material: string) => ({ type: "questionGroup", attrs: { id, kind: "cloze", number: { mode: "continue" } }, content: [
+    const group = (id: string, material: string) => ({ type: "questionGroup", attrs: { id, number: { mode: "continue" } }, content: [
       { type: "questionMaterial", attrs: { id: `${id}_m` }, content: [{ type: "paragraph", attrs: { id: `${id}_mp` }, content: [{ type: "text", text: material }, { type: "blank", attrs: { id: `${id}_blank`, label: "1", widthPt: 72 } }] }] },
-      { type: "subQuestionList", attrs: { id: `${id}_list` }, content: [{ type: "question", attrs: { id: `${id}_s`, kind: "choice", number: { mode: "auto" }, sourceBlankId: `${id}_blank` }, content: [
+      { type: "subQuestionList", attrs: { id: `${id}_list` }, content: [{ type: "question", attrs: { id: `${id}_s`, number: { mode: "auto" }, sourceBlankId: `${id}_blank` }, content: [
         { type: "questionStem", attrs: { id: `${id}_ss` }, content: [paragraph(`${id}_sp`, "小题")] }
       ] }] }
     ] }) as unknown as ChalkLeeQuestionNode;
@@ -160,7 +160,7 @@ describe("editing a question's content from the library", () => {
 
   it("confirms AI-written solutions across matching copies and restores the AI mark on undo", async () => {
     const aiQuestion = (id: string, answerText: string, origin?: string): ChalkLeeQuestionNode => ({
-      type: "question", attrs: { id, kind: "choice", number: { mode: "fixed", label: id } },
+      type: "question", attrs: { id, number: { mode: "fixed", label: id } },
       content: [
         { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, "原题干")] },
         { type: "questionAnswer", attrs: { id: `${id}_answer`, ...(origin ? { origin } : {}) }, content: [paragraph(`${id}_ap`, answerText)] },

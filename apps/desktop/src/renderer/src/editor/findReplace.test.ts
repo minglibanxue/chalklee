@@ -14,7 +14,7 @@ function state() {
   const bold = schema.marks.bold.create();
   const doc = schema.nodes.doc.create(null, [
     schema.nodes.paragraph.create({ id: "title" }, [schema.text("2025 学年"), schema.text("期中", [bold])]),
-    schema.nodes.question.create({ id: "q", kind: "free-response", number: { mode: "auto" } }, [
+    schema.nodes.question.create({ id: "q", number: { mode: "auto" } }, [
       schema.nodes.questionStem.create({ id: "stem" }, schema.nodes.paragraph.create({ id: "p" }, [
         schema.text("２０２５年 "), schema.nodes.mathInline.create({ latex: "x" }), schema.text("2025")
       ]))

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { JSONContent } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeRootNode } from "@chalklee/format";
@@ -8,7 +9,6 @@ import {
   chalkLeeImageExtension,
   chalkLeeImageWidthPreset,
   chalkLeePageBackgroundSize,
-  chalkLeeQuestionKindLabel,
   chalkLeeQuestionMoveSourceBlankIds,
   applyChalkLeeTextStyleAttributeToRange,
   chalkLeeTitleFromContent,
@@ -34,9 +34,9 @@ import {
   sanitizeChalkLeeEditorJson,
   resizeChalkLeeTableColumnBoundary,
   resizeChalkLeeTableRowHeight,
-  chalkLeeChoiceAllowsMultipleAnswers,
   toggleChoiceAnswer
 } from "./editing";
+import { questionShapeOf, questionTypeOf, questionTypeRole } from "../../../shared/questionBank/questionTypes";
 
 function deterministicIds() {
   let value = 0;
@@ -147,6 +147,9 @@ function allIds(value: unknown): string[] {
   ];
 }
 
+
+/** The type a pasted question shows under no heading. */
+const typeOf = (node: JSONContent) => questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs?.typeName }, [], null);
 describe("ChalkLee editing templates", () => {
   it("creates a valid blank document ready for immediate editing", () => {
     const document = createEmptyChalkLeeDocument("  新讲义  ", deterministicIds(), "2026-08-29T00:00:00.000Z");
@@ -194,12 +197,12 @@ describe("ChalkLee editing templates", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("keeps a unified choice question and multiple correct answers after saving and reopening", async () => {
+  it("keeps a 多选题 and its several correct answers after saving and reopening, writing no kind", async () => {
     const createId = deterministicIds();
-    const document = createEmptyChalkLeeDocument("选择题", createId);
-    const question = createQuestionTemplate("choice", createId);
+    const document = createEmptyChalkLeeDocument("多选题", createId);
+    const question = createQuestionTemplate("multiple-choice", createId);
     const optionLabels = question.content![1].content!.map(option => String(option.attrs!.label));
-    const allowsMultiple = chalkLeeChoiceAllowsMultipleAnswers(question.attrs!.kind);
+    const allowsMultiple = questionTypeRole(String(question.attrs!.typeName)) === "multiple-answer";
     const first = toggleChoiceAnswer([], "A", allowsMultiple, optionLabels);
     const both = toggleChoiceAnswer(first, "C", allowsMultiple, optionLabels);
     expect(first).toEqual(["A"]);
@@ -211,7 +214,8 @@ describe("ChalkLee editing templates", () => {
     const reopened = await readChalkLeeArchive(await createChalkLeeArchive(document));
     expect(validateChalkLeeSemantics(reopened.document)).toEqual([]);
     expect(reopened.document.content).toEqual(document.content);
-    expect(reopened.document.content.content[0]).toMatchObject({ type: "question", attrs: { kind: "choice" } });
+    expect(reopened.document.content.content[0]).toMatchObject({ type: "question", attrs: { typeName: "多选题" } });
+    expect(reopened.document.content.content[0].attrs).not.toHaveProperty("kind");
   });
 
   it("creates fill-in and free-response questions without fake options", () => {
@@ -263,7 +267,6 @@ describe("ChalkLee editing templates", () => {
         type: "question",
         attrs: {
           id: "question_1",
-          kind: "free-response",
           number: { mode: "auto" },
           runtimeAuthoringSource: {
             kind: "question-number",
@@ -284,7 +287,6 @@ describe("ChalkLee editing templates", () => {
 
     expect(sanitized.content?.[0]?.attrs).toEqual({
       id: "question_1",
-      kind: "free-response",
       number: { mode: "auto" }
     });
   });
@@ -301,7 +303,7 @@ describe("ChalkLee editing templates", () => {
     const document = createEmptyChalkLeeDocument("共享选项题组", deterministicIds(), "2026-08-29T00:00:00.000Z");
     document.content.content = [{
       type: "questionGroup",
-      attrs: { id: "group", kind: "sentence-restoration", number: { mode: "none" } },
+      attrs: { id: "group", number: { mode: "none" } },
       content: [
         {
           type: "questionMaterial",
@@ -327,7 +329,6 @@ describe("ChalkLee editing templates", () => {
             type: "question",
             attrs: {
               id: "question_1",
-              kind: "single-choice",
               number: { mode: "fixed", label: "1" },
               sourceBlankId: "blank_1"
             },
@@ -565,19 +566,19 @@ B. 丁
     const drafts = [...choice.drafts, ...fill.drafts, ...solution.drafts];
 
     expect(drafts).toHaveLength(20);
-    expect(choice.drafts.map((draft) => draft.node.attrs?.kind)).toEqual(
-      Array.from({ length: 8 }, () => "single-choice")
+    expect(choice.drafts.map((draft) => typeOf(draft.node))).toEqual(
+      Array.from({ length: 8 }, () => "选择题")
     );
-    expect(fill.drafts.map((draft) => draft.node.attrs?.kind)).toEqual(
-      Array.from({ length: 5 }, () => "fill-blank")
+    expect(fill.drafts.map((draft) => typeOf(draft.node))).toEqual(
+      Array.from({ length: 5 }, () => "填空题")
     );
     expect(fill.drafts.map((draft) => draft.blankCount)).toEqual([1, 1, 1, 1, 1]);
     expect(fill.drafts.every((draft) => allIds(draft.node).some((id) => id.startsWith("node_")))).toBe(true);
     expect(fill.drafts.every((draft) => draft.node.content?.[0]?.content?.some((paragraph) =>
       paragraph.content?.some((inline) => inline.type === "blank")
     ))).toBe(true);
-    expect(solution.drafts.map((draft) => draft.node.attrs?.kind)).toEqual(
-      Array.from({ length: 7 }, () => "free-response")
+    expect(solution.drafts.map((draft) => typeOf(draft.node))).toEqual(
+      Array.from({ length: 7 }, () => "解答题")
     );
     expect(solution.drafts.map((draft) => draft.node.attrs?.number)).toEqual(
       Array.from({ length: 7 }, (_, index) => ({ mode: "fixed", label: String(index + 14) }))
@@ -704,7 +705,7 @@ D. 丁`, deterministicIds());
       lineRange: { start: 1, end: 1 }
     });
     expect(explicit.drafts).toHaveLength(1);
-    expect(explicit.drafts[0]?.node.attrs?.kind).toBe("free-response");
+    expect(typeOf(explicit.drafts[0]!.node)).toBe("解答题");
   });
 
   it("allows an explicit section heading to restart numbering without swallowing the heading", () => {
@@ -731,7 +732,7 @@ B. 乙
     });
   });
 
-  it("infers multiple-choice, true-false, fill-blank, and free-response kinds", () => {
+  it("tells 多选题, 判断题, 填空题 and 解答题 apart, naming the types their shape does not tell", () => {
     const result = parseQuestionTextBatchDetailed(`1. 选择所有正确结论
 A. 甲
 B. 乙
@@ -753,12 +754,12 @@ B. 错误
 5. 请计算 x+1。
 答案：2`, deterministicIds());
 
-    expect(result.drafts.map((draft) => draft.node.attrs?.kind)).toEqual([
-      "multiple-choice",
-      "multiple-choice",
-      "true-false",
-      "true-false",
-      "free-response"
+    expect(result.drafts.map((draft) => typeOf(draft.node))).toEqual([
+      "多选题",
+      "多选题",
+      "判断题",
+      "判断题",
+      "解答题"
     ]);
   });
 
@@ -770,7 +771,7 @@ C. 丙
 答案：A、C；解析：逐项验证可知。`, deterministicIds());
 
     expect(parsed).toMatchObject({ optionCount: 3, hasAnswer: true, hasAnalysis: true });
-    expect(parsed?.node.attrs?.kind).toBe("multiple-choice");
+    expect(typeOf(parsed!.node)).toBe("多选题");
     expect(parsed?.node.content?.[2]?.content?.[0]?.content?.[0]?.text).toBe("A、C");
     expect(parsed?.node.content?.[3]?.content?.[0]?.content?.[0]?.text).toBe("逐项验证可知。");
   });
@@ -780,7 +781,7 @@ C. 丙
 答案：(2,5)，1/3，成立
 解析：依次填写。`, deterministicIds());
 
-    expect(parsed?.node.attrs?.kind).toBe("fill-blank");
+    expect(typeOf(parsed!.node)).toBe("填空题");
     expect(parsed?.blankCount).toBe(4);
     const stemContent = parsed?.node.content?.[0]?.content?.[0]?.content ?? [];
     expect(stemContent.filter((inline) => inline.type === "blank")).toHaveLength(4);
@@ -794,7 +795,7 @@ A. 甲
 B. 乙
 答案：A`, deterministicIds());
     expect(choice?.blankCount).toBe(0);
-    expect(choice?.node.attrs?.kind).toBe("single-choice");
+    expect(typeOf(choice!.node)).toBe("选择题");
   });
 
   it("treats standard blank syntax as sufficient evidence in strict batches without answers or analysis", () => {
@@ -804,10 +805,10 @@ B. 乙
 
     expect(result.unrecognizedSegments).toEqual([]);
     expect(result.drafts).toHaveLength(3);
-    expect(result.drafts.map((draft) => draft.node.attrs?.kind)).toEqual([
-      "fill-blank",
-      "fill-blank",
-      "fill-blank"
+    expect(result.drafts.map((draft) => typeOf(draft.node))).toEqual([
+      "填空题",
+      "填空题",
+      "填空题"
     ]);
     expect(result.drafts.map((draft) => draft.blankCount)).toEqual([1, 1, 1]);
     expect(result.drafts.every((draft) => !draft.hasAnswer && !draft.hasAnalysis)).toBe(true);
@@ -899,21 +900,6 @@ describe("ChalkLee editor helpers", () => {
       content: [{ type: "questionStem", content: [{ type: "paragraph", content: [{ type: "blank", attrs: { id: "blank_1" } }] }] }]
     };
     expect(chalkLeeExternalSourceBlankId(ownsBlank)).toBeNull();
-  });
-
-  it("labels every kind by how it is answered, mapping earlier names onto the one vocabulary", () => {
-    expect(chalkLeeQuestionKindLabel("choice")).toBe("选择题");
-    expect(chalkLeeQuestionKindLabel("single-choice")).toBe("单选题");
-    expect(chalkLeeQuestionKindLabel("reading", true)).toBe("阅读理解");
-    expect(chalkLeeQuestionKindLabel("english.cloze-choice", true)).toBe("完形填空");
-    expect(chalkLeeQuestionKindLabel("grammarFill", true)).toBe("语法填空");
-    expect(chalkLeeQuestionKindLabel("custom.lab")).toBe("解答题");
-    expect(chalkLeeQuestionKindLabel("free-response")).toBe("解答题");
-    expect(chalkLeeChoiceAllowsMultipleAnswers("multiple-choice")).toBe(true);
-    expect(chalkLeeChoiceAllowsMultipleAnswers("general.multiple-choice")).toBe(true);
-    expect(chalkLeeChoiceAllowsMultipleAnswers("single-choice")).toBe(false);
-    expect(chalkLeeChoiceAllowsMultipleAnswers("choice")).toBe(true);
-    expect(chalkLeeChoiceAllowsMultipleAnswers("true-false")).toBe(false);
   });
 
   it("changes one text-style attribute without flattening the other run formatting", () => {
@@ -1086,7 +1072,7 @@ describe("pasting a whole paper", () => {
       "4. 化简 (a+b)²-(a-b)²。"
     ].join("\n"), deterministicIds());
     expect(result.drafts.map((draft) => draft.node.attrs?.number?.label)).toEqual(["1", "2", "3", "4"]);
-    expect(result.drafts.map((draft) => draft.node.attrs?.kind)).toEqual(["single-choice", "single-choice", "free-response", "free-response"]);
+    expect(result.drafts.map((draft) => typeOf(draft.node))).toEqual(["选择题", "选择题", "解答题", "解答题"]);
     expect(result.unrecognizedSegments.map((segment) => segment.source)).toEqual(["2026 学年第一学期期中测试\n一、选择题", "二、解答题"]);
   });
 
@@ -1121,7 +1107,7 @@ describe("pasting a whole paper", () => {
       "所以 x=2。"
     ].join("\n"), deterministicIds());
     expect(result.drafts.map((draft) => regionText(draft, "questionAnswer"))).toEqual([["D"], ["B"], ["AC"], ["-3"], ["x=2"]]);
-    expect(result.drafts.map((draft) => draft.node.attrs?.kind)).toEqual(["single-choice", "single-choice", "multiple-choice", "fill-blank", "free-response"]);
+    expect(result.drafts.map((draft) => typeOf(draft.node))).toEqual(["选择题", "选择题", "多选题", "填空题", "解答题"]);
     expect(regionText(result.drafts[4], "questionAnalysis")).toEqual(["移项得 2x=4，", "所以 x=2。"]);
     expect(result.unrecognizedSegments).toEqual([]);
     expect(questionBatchReplacementContent(result, deterministicIds()).map((node) => node.type)).toEqual(Array(5).fill("question"));

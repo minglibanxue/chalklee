@@ -405,7 +405,7 @@ describe("ChalkLee question/outside-text boundary", () => {
 
 describe("ChalkLee pasted question numbers", () => {
   const numberedPaper = (...numbers: Array<Record<string, unknown>>) => questionSchema.nodes.doc.create(null, numbers.map((number, index) =>
-    questionSchema.nodes.question.create({ id: `q${index}`, kind: "free-response", number }, questionSchema.nodes.questionStem.create(
+    questionSchema.nodes.question.create({ id: `q${index}`, number }, questionSchema.nodes.questionStem.create(
       { id: `stem${index}` },
       questionSchema.nodes.paragraph.create({ id: `body${index}` }, questionSchema.text(`第 ${index + 1} 题`))
     ))
@@ -487,7 +487,7 @@ describe("ChalkLee pasted question numbers", () => {
       state.doc.forEach((node, at, childIndex) => { if (childIndex === index) position = at + node.nodeSize; });
       return position;
     };
-    const fresh = questionSchema.nodes.question.create({ id: "new", kind: "free-response", number: { mode: "auto" } }, questionSchema.nodes.questionStem.create(
+    const fresh = questionSchema.nodes.question.create({ id: "new", number: { mode: "auto" } }, questionSchema.nodes.questionStem.create(
       { id: "new-stem" }, questionSchema.nodes.paragraph.create({ id: "new-body" }, questionSchema.text("新题"))
     ));
 

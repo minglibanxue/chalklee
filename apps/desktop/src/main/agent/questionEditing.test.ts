@@ -14,7 +14,7 @@ import type { ToolHost } from "./tools/toolKit";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 function question(id: string, label = "1"): ChalkLeeQuestionNode {
-  return { type: "question", attrs: { id, kind: "choice", number: { mode: "fixed", label }, score: 2, difficulty: "easy", tags: ["原标签"] }, content: [
+  return { type: "question", attrs: { id, number: { mode: "fixed", label }, score: 2, difficulty: "easy", tags: ["原标签"] }, content: [
     { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, "原题干")] },
     { type: "optionGroup", attrs: { id: `${id}_options`, layout: "two-column" }, content: [
       { type: "option", attrs: { id: `${id}_a`, label: "A" }, content: [paragraph(`${id}_ap`, "原选项")] }
@@ -129,7 +129,7 @@ describe("existing ChalkLee question editing", () => {
     expect(versions.versions).toHaveLength(1);
   });
   it("edits group material and subquestion answers independently and clears optional properties/regions", async () => {
-    document.content.content = [{ type: "questionGroup", attrs: { id: "group", kind: "reading", number: { mode: "auto" } }, content: [
+    document.content.content = [{ type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
       { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("material_p", "原材料")] },
       { type: "subQuestionList", attrs: { id: "children" }, content: [question("child")] }
     ] }];
@@ -166,7 +166,7 @@ describe("existing ChalkLee question editing", () => {
     (q1.content[1] as any).content.push({ type: "option", attrs: { id: "q1_b", label: "B" }, content: [inline("q1_b_picture", "option"), inline("q1_b_again", "figure")] });
     const child = question("child");
     child.content[0].content.push(inline("child_picture", "drawing"));
-    document.content.content.push({ type: "questionGroup", attrs: { id: "group", kind: "reading", number: { mode: "auto" } }, content: [
+    document.content.content.push({ type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
       { type: "questionMaterial", attrs: { id: "material" }, content: [{ type: "image", attrs: { id: "material_picture", assetId: "map" } }] },
       { type: "subQuestionList", attrs: { id: "children" }, content: [child] }
     ] });

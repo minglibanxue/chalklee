@@ -16,7 +16,7 @@ const paragraph = (id: string, text: string) => schema.nodes.paragraph.create({ 
 const doc = schema.nodes.doc.create({}, [
   schema.nodes.heading.create({ id: "h", level: 2 }, schema.text("二、配方法")),
   schema.nodes.box.create({ id: "box", label: "注意" }, [paragraph("note", "a ≠ 0 是必要条件")]),
-  schema.nodes.question.create({ id: "q", kind: "free-response" }, schema.nodes.questionStem.create({ id: "stem" }, paragraph("stem_p", "解方程")))
+  schema.nodes.question.create({ id: "q" }, schema.nodes.questionStem.create({ id: "stem" }, paragraph("stem_p", "解方程")))
 ]);
 const at = (from: number, to = from) => EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
 const position = (text: string) => { let found = -1; doc.descendants((node, pos) => { if (found < 0 && node.isText && node.text!.includes(text)) found = pos + node.text!.indexOf(text); }); return found; };

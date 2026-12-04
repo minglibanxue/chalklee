@@ -16,7 +16,7 @@ const { FILL_ANSWER_TOOLS, fillAnswersConfirmation, planFillAnswers } = await im
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const question = (id: string, stem: string, extra: unknown[] = []): ChalkLeeQuestionNode => ({
   type: "question",
-  attrs: { id, kind: "choice", number: { mode: "auto" } },
+  attrs: { id, number: { mode: "auto" } },
   content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, stem)] }, ...extra]
 }) as ChalkLeeQuestionNode;
 const answerNode = (id: string, text: string) => ({ type: "questionAnswer", attrs: { id: `${id}_ans` }, content: [paragraph(`${id}_ap`, text)] });

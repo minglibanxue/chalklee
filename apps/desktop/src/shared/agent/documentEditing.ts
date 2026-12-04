@@ -2,7 +2,7 @@ import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDoc
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperCourse } from "../questionBank/search";
-import { questionTypeOf } from "../questionBank/questionTypes";
+import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
 export type AgentContentPosition = { after: string } | { before: string } | { at: "start" | "end" };
@@ -54,7 +54,6 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   // The type teachers see, as the question bank names it; subquestions take their group's.
   const course = questionPaperCourse(document, "")?.id ?? null;
   const headings: string[] = [];
-  const hasBlank = (node: any): boolean => node.type === "blank" || (node.content ?? []).some(hasBlank);
   const visit = (nodes: any[], depth: number, inGroup = false) => {
     for (const node of nodes) {
       const isQuestion = node.type === "question" || node.type === "questionGroup";
@@ -75,11 +74,8 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if (isQuestion) {
         entry.number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
         if (chalkLeeGroupContinuesNumbers(node)) entry.subquestionsContinueNumbers = true;
-        entry.kind = node.attrs.kind;
-        if (!inGroup) entry.questionType = questionTypeOf({
-          typeName: node.attrs.typeName, kind: node.attrs.kind, group: node.type === "questionGroup",
-          options: node.content.some((region: any) => region.type === "optionGroup" && region.content?.length), blanks: hasBlank(node)
-        }, headings.filter(Boolean).reverse(), course);
+        if (!inGroup) entry.questionType = questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName }, headings.filter(Boolean).reverse(), course);
+        else if (typeof node.attrs.typeName === "string" && node.attrs.typeName) entry.questionType = node.attrs.typeName;
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
         if (node.attrs.difficulty) entry.difficulty = node.attrs.difficulty;
         if (node.attrs.tags?.length) entry.tags = node.attrs.tags;

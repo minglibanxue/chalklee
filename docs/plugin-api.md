@@ -73,7 +73,7 @@ await chalklee.storage.keys();
 | `document.open(path, questionId)` | `document.read` | 打开工作区里的文档，`questionId` 可省略 |
 | `document.create({ name, blocks })` | `document.create` | 新建 ChalkLee，重名不覆盖 |
 
-`questions` 返回 `{ total, truncated, questions }`，每道题含 `id`、`parentId`、`number`、`section`、`text`、`kind`、`score`、`difficulty` 和 `tags`。`difficulty` 由易到难为 `easy`、`fairly-easy`、`medium`、`hard`、`very-hard`，未设置时为 `null`。公式在 `text` 中写作 `$LaTeX$`。
+`questions` 返回 `{ total, truncated, questions }`，每道题含 `id`、`parentId`、`number`、`section`、`text`、`type`、`score`、`difficulty` 和 `tags`。`type` 是老师看到的题型名称，与题库“题型”筛选一致，小题只在单独设置了题型时才有，否则为 `null`。`difficulty` 由易到难为 `easy`、`fairly-easy`、`medium`、`hard`、`very-hard`，未设置时为 `null`。公式在 `text` 中写作 `$LaTeX$`。
 
 ### 题库与选题篮
 

@@ -141,7 +141,7 @@ export function chalkLeeBlockIndentTransaction(state: EditorState, deltaPt: numb
     // An unnumbered writing prompt's first line is indented by default: decreasing takes that away, increasing
     // from there brings it back, before any left indent of the paragraph's own.
     if (item.node.type.name === "paragraph" && item.node.attrs.listType == null && item.node.attrs.indentLeftPt == null
-      && chalkLeeIsWritingPromptOpening(state.doc, item.position)) {
+      && chalkLeeIsWritingPromptOpening(state, item.position)) {
       const first = item.node.attrs.firstLineIndentPt;
       const opening = first == null ? (deltaPt < 0 ? 0 : undefined) : first === 0 && deltaPt > 0 ? null : undefined;
       if (opening !== undefined) {
@@ -149,7 +149,7 @@ export function chalkLeeBlockIndentTransaction(state: EditorState, deltaPt: numb
         continue;
       }
     }
-    if (item.node.type.name === "paragraph" && item.node.attrs.listType == null && chalkLeeIsAlignedPartLine(state.doc, item.position)) {
+    if (item.node.type.name === "paragraph" && item.node.attrs.listType == null && chalkLeeIsAlignedPartLine(state, item.position)) {
       const indent = item.node.attrs.indentLeftPt;
       const aligned = indent == null ? (deltaPt < 0 ? 0 : undefined) : indent === 0 && deltaPt > 0 ? null : undefined;
       if (aligned !== undefined) {

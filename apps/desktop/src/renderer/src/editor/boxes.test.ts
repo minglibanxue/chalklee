@@ -51,7 +51,7 @@ describe("boxes in the editor", () => {
   });
 
   it("adds a box after a question instead of inside it", () => {
-    const question = schema.nodes.question.create({ id: "q", kind: "free-response" }, schema.nodes.questionStem.create({ id: "stem" }, paragraph("p", "题干")));
+    const question = schema.nodes.question.create({ id: "q" }, schema.nodes.questionStem.create({ id: "stem" }, paragraph("p", "题干")));
     const before = state([question as any, paragraph("tail")], 4);
     const after = before.apply(chalkLeeInsertBoxTransaction(before)!);
     expect(texts(after.doc).map(item => item.split(":")[0])).toEqual(["question", "box", "paragraph"]);

@@ -46,7 +46,7 @@ describe("ChalkLee answer lines", () => {
     const { assertImportDocument } = await import("../conversion/importDocument");
     const lines = (count: number) => ({ type: "answerLines", attrs: { id: `lines_${count}`, count } });
     const document = (block: unknown): ChalkLeeDocument => ({ schemaVersion: "chalklee/0.3", id: "doc", metadata: { title: "t", createdAt: "2026-10-24T00:00:00.000Z", updatedAt: "2026-10-24T00:00:00.000Z" },
-      appearance: importAppearance(), content: { type: "doc", content: [lines(2), { type: "question", attrs: { id: "q", kind: "writing", number: { mode: "auto" } }, content: [
+      appearance: importAppearance(), content: { type: "doc", content: [lines(2), { type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [
         { type: "questionStem", attrs: { id: "s" }, content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "Dear John," }] }, block] }] }] } } as unknown as ChalkLeeDocument);
     expect(() => assertImportDocument(document(lines(10)))).not.toThrow();
     expect(() => assertImportDocument(document(lines(0)))).toThrow();

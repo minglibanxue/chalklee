@@ -11,10 +11,10 @@ const page: ChalkLeePageAppearance = {
   background: { type: "solid", color: "#ffffff" }, printBackground: false
 };
 
-function paperFixture(questions: string, kind = "grammar-fill") {
+function paperFixture(questions: string, role = "") {
   const { document } = parseHTML(`<main class="chalklee-paper" data-zoom="1" data-column-count="1">
     <div class="chalklee-editor-content"><div class="node-questionGroup">
-      <section class="chalklee-question-object group" data-node-id="group" data-question-kind="${kind}">
+      <section class="chalklee-question-object group" data-node-id="group" data-question-role="${role}">
         <div class="chalklee-question-object-content"><div data-node-view-content-react>
           <div data-chalklee-region="material"><p>Read the passage and fill the blanks.</p></div>
           <div data-chalklee-subquestions>${questions}</div>
@@ -106,7 +106,7 @@ describe("question pagination in print", () => {
   });
 
   it("keeps a compact passage and its visible subquestion together", () => {
-    const { paper, group } = paperFixture('<section class="chalklee-question-object"><p>Choose an answer.</p></section>', "reading");
+    const { paper, group } = paperFixture('<section class="chalklee-question-object"><p>Choose an answer.</p></section>');
     expect(chalkLeeGroupBody(group)?.hasVisibleSubquestions).toBe(true);
     const root = createChalkLeePrintRoot(paper, page);
     expect(chalkLeeGroupBody(root.querySelector<HTMLElement>(".group")!)?.container.style.breakInside).toBe("avoid");

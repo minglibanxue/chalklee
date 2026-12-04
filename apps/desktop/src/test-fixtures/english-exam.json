@@ -13,7 +13,6 @@
         "type": "question",
         "attrs": {
           "id": "question_1",
-          "kind": "single-choice",
           "number": {
             "mode": "fixed",
             "label": "1"
@@ -135,7 +134,6 @@
         "type": "question",
         "attrs": {
           "id": "question_26",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "26"
@@ -164,7 +162,6 @@
         "type": "question",
         "attrs": {
           "id": "question_31",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "31"

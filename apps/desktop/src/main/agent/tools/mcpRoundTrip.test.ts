@@ -56,7 +56,7 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
   it("reads a ChalkLee skill through in words as well as pictures of its pages", async () => {
     await mkdir(path.join(root, "技能"));
     await call("document_create", { directory: "技能", name: "按进度出题", blocks: [{ type: "paragraph", text: "按教学进度出巩固练习" },
-      { type: "question", kind: "choice", stem: ["示例：$1+1=$（　）"], options: [{ label: "A", content: ["2"] }, { label: "B", content: ["3"] }] }] });
+      { type: "question", stem: ["示例：$1+1=$（　）"], options: [{ label: "A", content: ["2"] }, { label: "B", content: ["3"] }] }] });
     await call("document_create", { name: "期中", blocks: [{ type: "paragraph", text: "不是技能" }] });
     expect(((await call("workspace_list", { directory: "技能" })).entries as Array<{ path: string; skill?: string }>)
       .find(entry => entry.path === "技能/按进度出题.chalklee")?.skill).toBe("按教学进度出巩固练习");
@@ -70,7 +70,7 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
   });
 
   it("creates, lists, reads, edits and restyles a paper with workspace-relative paths", async () => {
-    const created = await call("document_create", { name: "期中", blocks: [{ type: "question", number: "1", kind: "choice", stem: ["$1+1=$（　）"], options: [{ label: "A", content: ["2"] }, { label: "B", content: ["3"] }] }] });
+    const created = await call("document_create", { name: "期中", blocks: [{ type: "question", number: "1", stem: ["$1+1=$（　）"], options: [{ label: "A", content: ["2"] }, { label: "B", content: ["3"] }] }] });
     expect(created).toMatchObject({ created: "期中.chalklee", previewUrl: expect.stringContaining("期中.chalklee") });
     expect(await call("workspace_create_folder", { name: "讲义" })).toEqual({ created: "讲义" });
     const listing = await call("workspace_list");

@@ -12,7 +12,7 @@ const schema = getSchema([
   ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ...chalkLeeStructuralExtensions
 ]);
 const paragraph = (id: string, text = "") => schema.nodes.paragraph.create({ id }, text ? schema.text(text) : undefined);
-const freshQuestion = (attrs = {}) => schema.nodes.question.create({ id: "question", kind: "free-response", ...attrs },
+const freshQuestion = (attrs = {}) => schema.nodes.question.create({ id: "question", ...attrs },
   schema.nodes.questionStem.create({ id: "stem" }, paragraph("line")));
 function stateAt(doc: ReturnType<typeof paragraph>, position: number) {
   return EditorState.create({ doc, selection: TextSelection.create(doc, position), plugins: [history()] });

@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
+import { subQuestionRoleOf } from "./questionTypes";
 
 /** A question or a part of one, as saved in a document. */
 export interface QuestionContentNode {
@@ -271,7 +272,7 @@ export function reuseExistingSolutions(
     source: QuestionContentNode,
     inherited: { answer: boolean; analysis: boolean }
   ): { node: QuestionContentNode; changed: boolean } => {
-    if (own.attrs?.kind === "writing") return { node: own, changed: false };
+    if (subQuestionRoleOf(own.attrs) === "writing") return { node: own, changed: false };
     const additions = new Map<string, QuestionContentNode>();
     if (wantAnswer && !inherited.answer && !hasContent(regionOf(own, "questionAnswer"))) {
       const copied = cloneSolutionRegion(regionOf(source, "questionAnswer"));
@@ -296,7 +297,7 @@ export function reuseExistingSolutions(
 
   let groupHasAnswer = hasContent(regionOf(target, "questionAnswer"));
   let groupHasAnalysis = hasContent(regionOf(target, "questionAnalysis"));
-  const gradable = targetSubs.filter(sub => sub.attrs?.kind !== "writing");
+  const gradable = targetSubs.filter(sub => subQuestionRoleOf(sub.attrs) !== "writing");
   const groupAdditions = new Map<string, QuestionContentNode>();
   let reusedItems = 0;
 

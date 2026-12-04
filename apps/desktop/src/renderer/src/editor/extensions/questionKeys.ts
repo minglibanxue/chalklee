@@ -6,10 +6,10 @@ import { NodeSelection, TextSelection, type EditorState, type Transaction } from
 import type { EditorView } from "@tiptap/pm/view";
 import { chalkLeeListKeyTransaction, chalkLeeLiteralNumberSource, undoChalkLeeNumberAutoformat } from "../numberedBlocks";
 import { chalkLeeAfterQuestionBackspaceTransaction, chalkLeeRegionIndentBackspaceTransaction, chalkLeeRegionStartBackspaceTransaction } from "../regionExit";
-import { canonicalChalkLeeKind } from "@chalklee/format";
 import { matchChalkLeeQuestionNumberMarkerInput, chalkLeeIsPlainEmptySeparatorParagraph, chalkLeeExpectedTopLevelQuestionNumber, chalkLeeNodeIdOccursOnce, dispatchChalkLeeFreeAuthoringStatus, chalkLeeQuestionVisibleInteger, chalkLeeNodeById, chalkLeeQuestionIsFinalTopLevelBlock, chalkLeeStableNodeId } from "./authoringShared";
 import { externalSourceBlankId, findBlankById, chalkLeeFixedNumericQuestionNumber, renumberFixedQuestionsAfterDeletion } from "./questionCommands";
 import type { ChalkLeeQuestionRegionNavigationSeparatorEvidence } from "./regionMarkers";
+import { chalkLeeIsPlainQuestion } from "../questionTypeMarks";
 
 export type ChalkLeeQuestionBackspaceEligibility = {
   questionId: string;
@@ -44,7 +44,7 @@ export function chalkLeeQuestionBackspaceEligibility(state: EditorState): ChalkL
     || question.type.name !== "question"
     || question.childCount !== 1
     || question.firstChild !== stem
-    || canonicalChalkLeeKind(question.attrs.kind, false) !== "free-response"
+    || !chalkLeeIsPlainQuestion(question)
     || !chalkLeePristineQuestionAttrsForBackspace(question, source != null)
     || stem.attrs.styleRef != null) return null;
   const questionId = chalkLeeStableNodeId(question);

@@ -5,6 +5,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { chalkLeeQuestionShape } from "./questionTypeMarks";
 import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction } from "./blankTyping";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode]);
@@ -113,9 +114,9 @@ describe("typing a fill-in line into a question", () => {
     StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode,
     ...chalkLeeStructuralExtensions
   ]);
-  const stemDoc = (kind: string, stem: unknown[], rest: unknown[] = []) => questionSchema.nodeFromJSON({ type: "doc", content: [{
-    type: "question", attrs: { id: "q", kind, number: { mode: "auto" } },
-    content: [{ type: "questionStem", attrs: { id: "stem" }, content: [{ type: "paragraph", attrs: { id: "body" }, content: stem }] }, ...rest]
+  const stemDoc = (stem: unknown[]) => questionSchema.nodeFromJSON({ type: "doc", content: [{
+    type: "question", attrs: { id: "q", number: { mode: "auto" } },
+    content: [{ type: "questionStem", attrs: { id: "stem" }, content: [{ type: "paragraph", attrs: { id: "body" }, content: stem }] }]
   }] });
   const typeUnderscores = (doc: ProseMirrorNode) => {
     let state = EditorState.create({ doc, selection: TextSelection.create(doc, 3 + doc.firstChild!.firstChild!.firstChild!.content.size) });
@@ -123,17 +124,10 @@ describe("typing a fill-in line into a question", () => {
       const transaction = chalkLeeBlankTypingTransaction(state, state.selection.from, state.selection.from, "_");
       state = state.apply(transaction ?? state.tr.insertText("_"));
     }
-    return state.doc.firstChild!.attrs.kind;
+    return state.doc.firstChild!;
   };
 
-  it("makes a 解答题 a 填空题, like pasting the same text", () => {
-    expect(typeUnderscores(stemDoc("free-response", [text("最小值是")]))).toBe("fill-blank");
-  });
-
-  it("keeps the type of a question with options or an earlier fill-in line, and of other question types", () => {
-    const options = [{ type: "optionGroup", attrs: { id: "options" }, content: [{ type: "option", attrs: { id: "a", label: "A" }, content: [{ type: "paragraph", attrs: { id: "a_body" }, content: [text("1")] }] }] }];
-    expect(typeUnderscores(stemDoc("free-response", [text("取值是")], options))).toBe("free-response");
-    expect(typeUnderscores(stemDoc("free-response", [text("甲"), blank(24), text("乙")]))).toBe("free-response");
-    expect(typeUnderscores(stemDoc("single-choice", [text("值是")]))).toBe("single-choice");
+  it("makes a 解答题 a 填空题 by its shape, like pasting the same text", () => {
+    expect(chalkLeeQuestionShape(typeUnderscores(stemDoc([text("最小值是")])))).toMatchObject({ blanks: true });
   });
 });

@@ -8,8 +8,8 @@ vi.mock("./model", () => ({ runImportAgent }));
 const { applyAnswers, fillAnswers, unansweredQuestions } = await import("./answerFilling");
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
-const question = (id: string, stem: string, extra: unknown[] = [], kind = "choice") => ({
-  type: "question", attrs: { id, kind, number: { mode: "auto" } },
+const question = (id: string, stem: string, extra: unknown[] = [], typeName?: string) => ({
+  type: "question", attrs: { id, ...(typeName ? { typeName } : {}), number: { mode: "auto" } },
   content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, stem)] }, ...extra]
 });
 const answer = (id: string, text: string) => ({ type: "questionAnswer", attrs: { id: `${id}_answer` }, content: [paragraph(`${id}_a`, text)] });
@@ -21,10 +21,10 @@ function paper(): ChalkLeeDocument {
       { type: "option", attrs: { id: "q1_b", label: "B" }, content: [paragraph("q1_bp", "2")] }
     ] }]),
     question("q2", "原卷有答案的题", [answer("q2", "C")]),
-    question("q3", "写一篇作文", [], "writing"),
-    { type: "questionGroup", attrs: { id: "g1", kind: "composite", number: { mode: "auto" } }, content: [
+    question("q3", "写一篇作文", [], "作文"),
+    { type: "questionGroup", attrs: { id: "g1", number: { mode: "auto" } }, content: [
       { type: "questionMaterial", attrs: { id: "g1_material" }, content: [paragraph("g1_p", "已知函数 f(x)=x^2")] },
-      { type: "subQuestionList", attrs: { id: "g1_subs" }, content: [question("s1", "求 f(2)", [], "free-response"), question("s2", "求 f(3)", [], "free-response")] }
+      { type: "subQuestionList", attrs: { id: "g1_subs" }, content: [question("s1", "求 f(2)"), question("s2", "求 f(3)")] }
     ] }
   ] as ChalkLeeDocument["content"]["content"];
   return document;

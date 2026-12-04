@@ -72,7 +72,9 @@ questionGroup                   题组
 
 题目和题组可以带 `attrs.difficulty`，由易到难为 `easy`（易）、`fairly-easy`（较易）、`medium`（中档）、`hard`（较难）、`very-hard`（难），省略表示未设置难度。
 
-`kind` 记录题目怎样作答，界面上显示的题型是 `attrs.typeName`，即老师说的名称，如“实验探究题”“单词拼写”，最多 20 个字。省略时取所在大题标题中的题型（如“三、实验探究题（共 20 分）”），标题中没有题型时按 `kind` 命名。
+题型是 `attrs.typeName`，即老师说的名称，如“实验探究题”“单词拼写”“多选题”，最多 20 个字。省略时取所在大题标题中的题型（如“三、实验探究题（共 20 分）”），标题中没有题型时按题目结构确定：有选项为选择题，有填空为填空题，其余为解答题；英语的题组按材料中的空和选项分为完形填空、七选五、语法填空、信息匹配和阅读理解，其他学科的题组为综合题。结构看不出的题型（多选题、判断题、作文等）写在 `typeName` 中。作文、书面表达等不计入缺答案，多选题的答案可以选几个字母。
+
+ChalkLee 0.4 以前的文档还带 `attrs.kind`，记录题目怎样作答。ChalkLee 读取这样的文件时把它换成题型：只有它比标题和题目结构多说了什么（如“选择题”标题下的多选题、没有标题的作文）才写进 `typeName`，然后去掉 `kind`，保存后文件里就没有了。
 
 答案和解析可以带 `attrs.origin: "ai"`，表示这段内容由 ChalkLee AI 或外部 AI 应用写的，老师还没有核对；界面、打印和导出的标签写作“答案（AI）”“解析（AI）”。老师核对后去掉这个属性。
 
@@ -159,7 +161,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
   "appearance": {},
   "content": { "type": "doc", "content": [
     { "type": "heading", "attrs": { "id": "h1", "level": 2 }, "content": [{ "type": "text", "text": "一、选择题" }] },
-    { "type": "question", "attrs": { "id": "q1", "kind": "choice", "number": { "mode": "fixed", "label": "1" }, "score": 3 }, "content": [
+    { "type": "question", "attrs": { "id": "q1", "number": { "mode": "fixed", "label": "1" }, "score": 3 }, "content": [
       { "type": "questionStem", "attrs": { "id": "q1_stem" }, "content": [
         { "type": "paragraph", "attrs": { "id": "q1_p" }, "content": [
           { "type": "text", "text": "如图，" }, { "type": "mathInline", "attrs": { "latex": "\\angle 1" } }, { "type": "text", "text": " 等于（　　）." }] },
@@ -223,7 +225,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 | `[data-node-id="…"]` | 按稳定 ID 选择任意块或区域 |
 | `[data-role="…"]` | 按用途选择段落和标题 |
 | `[data-chalklee-question]`、`[data-chalklee-question-group]` | 题目（包括小题）和题组 |
-| `[data-question-style="…"]`、`[data-question-kind="…"]` | 按样式名和题型选择题目 |
+| `[data-question-style="…"]`、`[data-question-type="…"]` | 按样式名和题型选择题目，题型用老师看到的名称，如 `[data-question-type="实验探究题"]` |
 | `[data-chalklee-region="stem" \| "material" \| "answer" \| "analysis"]` | 题目的各个区域 |
 | `[data-chalklee-subquestions]`、`[data-chalklee-solution]` | 题组的小题列表；汇总在文末的答案和解析 |
 | `[data-chalklee-options]`、`[data-chalklee-option]`、`[data-chalklee-option-label]` | 选项组、单个选项、选项标号 |

@@ -14,7 +14,7 @@ import { agentQuestionInventory, patchAgentQuestions } from "../../shared/agent/
 import { patchAgentDesign } from "../../shared/agent/design";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
-const question = (id: string, label: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, kind: "choice", number: { mode: "fixed", label } }, content: [
+const question = (id: string, label: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "fixed", label } }, content: [
   { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, `第${label}题题干`)] }
 ] });
 function sample(): ChalkLeeDocument {
@@ -23,7 +23,7 @@ function sample(): ChalkLeeDocument {
     document.content.content[0],
     { type: "heading", attrs: { id: "h1", level: 2 }, content: [{ type: "text", text: "一、选择题" }] },
     question("q1", "1"), question("q2", "2"),
-    { type: "questionGroup", attrs: { id: "g1", kind: "reading", number: { mode: "fixed", label: "3" } }, content: [
+    { type: "questionGroup", attrs: { id: "g1", number: { mode: "fixed", label: "3" } }, content: [
       { type: "questionMaterial", attrs: { id: "g1_m" }, content: [paragraph("g1_mp", "阅读材料")] },
       { type: "subQuestionList", attrs: { id: "g1_list" }, content: [question("s1", "(1)"), question("s2", "(2)")] }
     ] },
@@ -76,7 +76,7 @@ describe("agent document structure editing", () => {
   });
 
   it("inserts at the end before the editor's trailing empty row, and next to nested sub-questions", () => {
-    const [node] = agentContentBlocks([{ type: "question", kind: "choice", stem: ["新题 $x^2$"] }]);
+    const [node] = agentContentBlocks([{ type: "question", stem: ["新题 $x^2$"] }]);
     const appended = insertAgentBlocks(sample(), [node], { at: "end" });
     expect(appended.content.content.at(-1)?.attrs.id).toBe("tail");
     expect(appended.content.content.at(-2)?.attrs.id).toBe(node.attrs.id);
@@ -138,7 +138,7 @@ describe("agent document structure editing", () => {
       { type: "text", text: ".", marks: [{ type: "italic" }] }
     ]);
     // A writing task leaves lines to write on, whether it is new or rewritten.
-    const [task] = agentContentBlocks([{ type: "question", kind: "solution", stem: ["Write about the number you like.", { type: "answerLines", count: 6 }] }]) as any[];
+    const [task] = agentContentBlocks([{ type: "question", stem: ["Write about the number you like.", { type: "answerLines", count: 6 }] }]) as any[];
     expect(task.content[0].content.at(-1)).toMatchObject({ type: "answerLines", content: Array(6).fill(expect.objectContaining({ type: "answerLine" })) });
     const lined = patchAgentQuestions(sample(), [{ questionId: "q2", patch: { stem: ["Write about it.", { type: "answerLines", count: 3 } as any] } }]);
     const stem = (lined.content.content[3] as any).content[0];
@@ -167,7 +167,9 @@ describe("agent document structure editing", () => {
       { type: "questionGroup", material: ["材料"], questions: [{ stem: ["小题一"] }, { stem: ["小题二"], difficulty: "very-hard" }] }
     ]);
     const question = nodes[1] as ChalkLeeQuestionNode;
-    expect(question.attrs).toMatchObject({ kind: "choice", number: { mode: "auto" }, score: 5, difficulty: "easy", tags: ["函数"] });
+    expect(question.attrs).toMatchObject({ number: { mode: "auto" }, score: 5, difficulty: "easy", tags: ["函数"] });
+    // A kind from an older habit is not kept: the type is the question's typeName, else its heading or shape.
+    expect(question.attrs).not.toHaveProperty("kind");
     expect(JSON.stringify(question)).toContain('"type":"mathInline"');
     expect((nodes[2] as ChalkLeeQuestionNode).attrs.number).toEqual({ mode: "none" });
     const group = nodes[3] as any;

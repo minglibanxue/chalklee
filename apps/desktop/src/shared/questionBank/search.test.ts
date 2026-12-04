@@ -28,7 +28,7 @@ const math = (latex: string) => ({ type: "mathInline", attrs: { latex } });
 const paragraph = (id: string, ...content: unknown[]) => ({ type: "paragraph", attrs: { id }, content });
 const choice = (id: string, stem: unknown[], options: string[], extra: Record<string, unknown> = {}) => ({
   type: "question",
-  attrs: { id, kind: "single-choice", number: { mode: "auto" }, ...extra },
+  attrs: { id, number: { mode: "auto" }, ...extra },
   content: [
     { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, ...stem)] },
     { type: "optionGroup", attrs: { id: `${id}_options` }, content: options.map((option, index) => ({
@@ -55,11 +55,11 @@ describe("question bank extraction", () => {
       { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("一、选择题")] },
       choice("q1", [text("反比例函数 "), math("y=\\dfrac{k}{x}"), text(" 的图象")], ["第一象限", "第二象限"], { tags: ["反比例函数"], score: 3, difficulty: "medium" }),
       { type: "heading", attrs: { id: "h2", level: 2 }, content: [text("二、阅读理解")] },
-      { type: "questionGroup", attrs: { id: "g1", kind: "reading", number: { mode: "fixed", label: "21" } }, content: [
+      { type: "questionGroup", attrs: { id: "g1", number: { mode: "fixed", label: "21" } }, content: [
         { type: "questionMaterial", attrs: { id: "g1_m" }, content: [paragraph("g1_mp", text("Kunqu Opera comes back to life.")), { type: "image", attrs: { id: "g1_img", assetId: "a1" } }] },
         { type: "subQuestionList", attrs: { id: "g1_list" }, content: [
           choice("s1", [text("What is the passage about?")], ["Music", "Opera"]),
-          { ...choice("s2", [text("Why?")], ["Because"]), attrs: { id: "s2", kind: "single-choice", number: { mode: "fixed", label: "(2)" } } }
+          { ...choice("s2", [text("Why?")], ["Because"]), attrs: { id: "s2", number: { mode: "fixed", label: "(2)" } } }
         ] }
       ] },
       { type: "heading", attrs: { id: "h3", level: 2 }, content: [text("三、实验探究题（共 2 小题，共 12 分）")] },
@@ -95,7 +95,7 @@ describe("question bank extraction", () => {
 
   it("searches the whole cloze group, including its last questions and the end of a long passage", () => {
     const document = documentWith([{
-      type: "questionGroup", attrs: { id: "cloze", kind: "cloze", number: { mode: "none" } }, content: [
+      type: "questionGroup", attrs: { id: "cloze", typeName: "完形填空", number: { mode: "none" } }, content: [
         { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("passage", text(`${"A long passage. ".repeat(100)}终段关键词`))] },
         { type: "subQuestionList", attrs: { id: "subs" }, content: Array.from({ length: 10 }, (_, index) =>
           choice(`sub${index + 1}`, [text(`第${index + 1}空`)], [`第${index + 1}空选项`])) }
@@ -116,7 +116,7 @@ describe("question bank extraction", () => {
       paragraph("lead", text("This introduction is long enough to resemble a shared passage, but these questions are independent.")),
       choice("q1", [text("第一题")], ["甲"]), choice("q2", [text("第二题")], ["乙"]),
       { type: "heading", attrs: { id: "cloze_title", level: 2 }, content: [text("二、完形填空")] },
-      { type: "questionGroup", attrs: { id: "cloze", kind: "cloze", number: { mode: "none" } }, content: [
+      { type: "questionGroup", attrs: { id: "cloze", number: { mode: "none" } }, content: [
         { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("passage", text("完整材料"))] },
         { type: "subQuestionList", attrs: { id: "subs" }, content: [choice("sub1", [], ["甲"]), choice("sub2", [], ["乙"])] }
       ] }
@@ -124,21 +124,15 @@ describe("question bank extraction", () => {
     expect(index(document, "试卷.chalklee").map(question => question.questionId)).toEqual(["q1", "q2", "cloze"]);
   });
 
-  it("names a question under no type heading by how it is answered", () => {
-    const cases: Array<[string, boolean, string]> = [
-      ["choice", false, "选择题"], ["single-choice", false, "选择题"], ["multiple-choice", false, "多选题"], ["true-false", false, "判断题"],
-      ["blank", false, "填空题"], ["fill-blank", false, "填空题"], ["solution", false, "解答题"], ["free-response", false, "解答题"],
-      ["cloze", true, "完形填空"], ["reading", true, "阅读理解"], ["grammarFill", true, "语法填空"], ["informationMatching", true, "信息匹配"],
-      ["writing", false, "作文"], ["group", true, "综合题"]
-    ];
-    const structure = { options: false, blanks: false };
-    for (const [kind, group, type] of cases) expect([kind, structuralQuestionType(kind, group, structure, null)]).toEqual([kind, type]);
-    expect(structuralQuestionType("general", false, { options: true, blanks: false }, null)).toBe("选择题");
-    expect(structuralQuestionType("general", false, { options: false, blanks: true }, null)).toBe("填空题");
-    // Each subject's own name: English calls the essay 书面表达, 初中 the seven-in-five 短文还原.
-    expect(structuralQuestionType("writing", false, structure, "初中英语")).toBe("书面表达");
-    expect(structuralQuestionType("sentence-restoration", true, structure, "初中英语")).toBe("短文还原");
-    expect(structuralQuestionType("sentence-restoration", true, structure, "高中英语")).toBe("七选五");
+  it("names a question under no type heading by its shape, in each subject's own words", () => {
+    const shape = (group: boolean, options = false, blanks = false) => ({ group, options, blanks });
+    expect(structuralQuestionType(shape(false, true), null)).toBe("选择题");
+    expect(structuralQuestionType(shape(false, false, true), null)).toBe("填空题");
+    expect(structuralQuestionType(shape(false), null)).toBe("解答题");
+    expect(structuralQuestionType(shape(true, true, true), null)).toBe("综合题");
+    // 初中英语 calls the seven-in-five 短文还原.
+    expect(structuralQuestionType(shape(true, true, true), "初中英语")).toBe("短文还原");
+    expect(structuralQuestionType(shape(true, true, true), "高中英语")).toBe("七选五");
   });
 });
 
@@ -175,7 +169,8 @@ describe("question bank search", () => {
   ]);
   const paperB = documentWith([
     choice("b1", [text("某速冻元宵的储藏温度是 "), math("-18 \\pm 2^\\circ\\text{C}"), text("，不适合储藏的是")], ["-17", "-18", "-19", "-21"]),
-    { ...choice("b2", [text("函数 "), math("y=x^2")], ["1"]), content: [
+    // A choice question whose options are in its picture is a 选择题 only by its type.
+    { ...choice("b2", [text("函数 "), math("y=x^2")], ["1"], { typeName: "选择题" }), content: [
       { type: "questionStem", attrs: { id: "b2_stem" }, content: [paragraph("b2_p", text("函数 "), math("y=x^2"), { type: "imageInline", attrs: { id: "b2_i", assetId: "img" } })] },
       { type: "questionAnalysis", attrs: { id: "b2_an" }, content: [paragraph("b2_ap", text("利用反比例的性质"))] }
     ] }
@@ -224,7 +219,7 @@ describe("question bank search", () => {
 
   const formulaChoice = (id: string, stem: unknown[], options: unknown[][], extra: Record<string, unknown> = {}) => ({
     type: "question",
-    attrs: { id, kind: "single-choice", number: { mode: "auto" }, ...extra },
+    attrs: { id, number: { mode: "auto" }, ...extra },
     content: [
       { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, ...stem)] },
       { type: "optionGroup", attrs: { id: `${id}_options` }, content: options.map((option, index) => ({
@@ -650,8 +645,8 @@ describe("solution completeness and AI review filter", () => {
   const analysisRegion = (id: string, body: unknown, origin?: string) => ({
     type: "questionAnalysis", attrs: { id: `${id}_ana`, ...(origin ? { origin } : {}) }, content: [paragraph(`${id}_anp`, body)]
   });
-  const plainQuestion = (id: string, stem: string, extra: unknown[] = [], kind = "choice") => ({
-    type: "question", attrs: { id, kind, number: { mode: "auto" } },
+  const plainQuestion = (id: string, stem: string, extra: unknown[] = [], typeName?: string) => ({
+    type: "question", attrs: { id, ...(typeName ? { typeName } : {}), number: { mode: "auto" } },
     content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text(stem))] }, ...extra]
   });
 
@@ -671,10 +666,10 @@ describe("solution completeness and AI review filter", () => {
         analysisRegion("q_img", { type: "imageInline", attrs: { id: "q_img_an", assetId: "a2" } })
       ]),
       // Writing: neither missing nor complete
-      plainQuestion("q_writing", "写一篇记叙文", [], "writing"),
+      plainQuestion("q_writing", "写一篇记叙文", [], "作文"),
       // Group with one sub missing answer
       {
-        type: "questionGroup", attrs: { id: "g_miss", kind: "reading", number: { mode: "auto" } },
+        type: "questionGroup", attrs: { id: "g_miss", number: { mode: "auto" } },
         content: [
           { type: "questionMaterial", attrs: { id: "gm1" }, content: [paragraph("gmp1", text("阅读材料一"))] },
           { type: "subQuestionList", attrs: { id: "gs1" }, content: [
@@ -685,7 +680,7 @@ describe("solution completeness and AI review filter", () => {
       },
       // Group with summary answer & analysis counts as complete for all subquestions
       {
-        type: "questionGroup", attrs: { id: "g_sum", kind: "reading", number: { mode: "auto" } },
+        type: "questionGroup", attrs: { id: "g_sum", number: { mode: "auto" } },
         content: [
           { type: "questionMaterial", attrs: { id: "gm2" }, content: [paragraph("gmp2", text("阅读材料二"))] },
           { type: "subQuestionList", attrs: { id: "gs2" }, content: [plainQuestion("g_sum_s1", "小题1"), plainQuestion("g_sum_s2", "小题2")] },

@@ -13,7 +13,6 @@
         "type": "question",
         "attrs": {
           "id": "question_1",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "1"
@@ -47,7 +46,6 @@
         "type": "question",
         "attrs": {
           "id": "question_2",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "2"

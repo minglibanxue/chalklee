@@ -9,7 +9,7 @@ import { agentQuestionInventory } from "../agent/editing";
 import { agentDocumentOutline } from "../agent/documentEditing";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
-const question = (id: string, text: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, kind: "free-response", number: { mode: "auto" } }, content: [
+const question = (id: string, text: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" } }, content: [
   { type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, text)] },
   { type: "questionAnswer", attrs: { id: `${id}-answer` }, content: [paragraph(`${id}-a`, `${text}的答案`)] }
 ] });

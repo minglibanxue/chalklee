@@ -9,7 +9,7 @@ import { agentQuestionInventory } from "../agent/editing";
 import { agentDocumentOutline } from "../agent/documentEditing";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
-const question = (id: string, text: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, kind: "free-response", number: { mode: "auto" } }, content: [
+const question = (id: string, text: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" } }, content: [
   { type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, text)] },
   { type: "questionAnswer", attrs: { id: `${id}-answer` }, content: [paragraph(`${id}-a`, `${text}的答案`)] }
 ] });
@@ -18,7 +18,7 @@ const question = (id: string, text: string): ChalkLeeQuestionNode => ({ type: "q
 function paper(): ChalkLeeDocument {
   const document = createEmptyChalkLeeDocument("Unit 3");
   document.content.content.push(question("q1", "第一题"), question("q2", "第二题"),
-    { type: "questionGroup", attrs: { id: "reading", kind: "reading", number: { mode: "continue" } }, content: [
+    { type: "questionGroup", attrs: { id: "reading", number: { mode: "continue" } }, content: [
       { type: "questionMaterial", attrs: { id: "passage" }, content: [paragraph("passage-p", "阅读短文")] },
       { type: "subQuestionList", attrs: { id: "children" }, content: [question("s1", "小题甲"), question("s2", "小题乙")] }
     ] },

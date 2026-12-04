@@ -3,7 +3,7 @@
 [data-chalklee-image][data-image-layout="wrap-left"] { float: left; margin: 0 12pt 6pt 0 !important; clear: both; }
 [data-chalklee-image][data-image-layout="wrap-right"] { float: right; margin: 0 0 6pt 12pt !important; clear: both; }
 /* In a numbered stem, pictures are placed within the stem text, as its paragraphs are, and leave the number its column. */
-.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > :is(.node-image, .chalklee-auto-image-row) { box-sizing: border-box; padding-left: var(--chalklee-number-slot, 18pt); }
+.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > :is(.node-image, .chalklee-auto-image-row) { box-sizing: border-box; padding-left: var(--chalklee-number-slot, 18pt); }
 .chalklee-editor-content [data-chalklee-region]:has([data-image-layout^="wrap-"]),
 .chalklee-editor-content [data-chalklee-option]:has([data-image-layout^="wrap-"]) { display: flow-root; }
 .chalklee-editor-content > .node-question,

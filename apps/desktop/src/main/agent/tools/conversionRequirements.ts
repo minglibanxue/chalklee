@@ -64,7 +64,7 @@ export const REQUIREMENT_TOOLS: ChalkLeeTool[] = [
           let size = 0, count = 0;
           while (count < paragraphs.length && (count === 0 || size + paragraphs[count].text.length <= PARAGRAPH_CHARS)) size += paragraphs[count++].text.length;
           const unanswered = unansweredQuestions(current.document, true).map(unit => ({ ...(unit.material ? { material: unit.material.slice(0, 2000) } : {}),
-            items: unit.targets.map(item => ({ id: item.key, number: item.number, needs: item.needs, text: item.text.slice(0, 1500) })) }));
+            items: unit.targets.map(item => ({ id: item.key, number: item.number, type: item.type, needs: item.needs, text: item.text.slice(0, 1500) })) }));
           return output({
             path: relative(host.root, current.path), revision: current.revision, requirements,
             guide: `${REQUIREMENT_PLAN_PROMPT}\n\n给出 plan 后，若有 instructions，再对 paragraphs 逐段给出 edits：\n${REQUIREMENT_EDIT_PROMPT}\n\n若 plan 有 fillAnswers，再给 unanswered 中的题写 answers：\n${ANSWER_PROMPT}\n题目中的 [图 id] 可用 document_preview 查看。\n\n然后带 path、expectedRevision、plan、edits 和 answers 再调用一次本工具。`,

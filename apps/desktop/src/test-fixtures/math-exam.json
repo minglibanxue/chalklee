@@ -13,7 +13,6 @@
         "type": "question",
         "attrs": {
           "id": "question_1",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "1"
@@ -47,7 +46,6 @@
         "type": "question",
         "attrs": {
           "id": "question_2",
-          "kind": "single-choice",
           "number": {
             "mode": "fixed",
             "label": "2"
@@ -174,7 +172,6 @@
         "type": "question",
         "attrs": {
           "id": "question_3",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "3"
@@ -208,7 +205,6 @@
         "type": "question",
         "attrs": {
           "id": "question_4",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "4"
@@ -242,7 +238,6 @@
         "type": "question",
         "attrs": {
           "id": "question_5",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "5"
@@ -276,7 +271,6 @@
         "type": "question",
         "attrs": {
           "id": "question_6",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "6"
@@ -310,7 +304,6 @@
         "type": "question",
         "attrs": {
           "id": "question_7",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "7"
@@ -344,7 +337,6 @@
         "type": "question",
         "attrs": {
           "id": "question_8",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "8"
@@ -378,7 +370,6 @@
         "type": "question",
         "attrs": {
           "id": "question_9",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "9"
@@ -412,7 +403,6 @@
         "type": "question",
         "attrs": {
           "id": "question_10",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "10"
@@ -446,7 +436,6 @@
         "type": "question",
         "attrs": {
           "id": "question_11",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "11"
@@ -480,7 +469,6 @@
         "type": "question",
         "attrs": {
           "id": "question_12",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "12"
@@ -514,7 +502,6 @@
         "type": "question",
         "attrs": {
           "id": "question_13",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "13"
@@ -548,7 +535,6 @@
         "type": "question",
         "attrs": {
           "id": "question_14",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "14"
@@ -582,7 +568,6 @@
         "type": "question",
         "attrs": {
           "id": "question_15",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "15"
@@ -616,7 +601,6 @@
         "type": "question",
         "attrs": {
           "id": "question_16",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "16"
@@ -650,7 +634,6 @@
         "type": "question",
         "attrs": {
           "id": "question_17",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "17"
@@ -684,7 +667,6 @@
         "type": "question",
         "attrs": {
           "id": "question_18",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "18"
@@ -718,7 +700,6 @@
         "type": "question",
         "attrs": {
           "id": "question_19",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "19"
@@ -752,7 +733,6 @@
         "type": "question",
         "attrs": {
           "id": "question_20",
-          "kind": "free-response",
           "number": {
             "mode": "fixed",
             "label": "20"

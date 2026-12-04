@@ -321,12 +321,13 @@ export type ChalkLeeQuestionGroupNode = {
 
 export type ChalkLeeQuestionAttrs = {
   id: ChalkLeeId;
-  kind: string;
+  /** How a question is answered, as converters and documents before ChalkLee 0.4 say it. ChalkLee turns it into `typeName` as it reads a file and never writes it. */
+  kind?: string;
   number: ChalkLeeQuestionNumber;
   sourceBlankId?: ChalkLeeId;
   score?: number;
   difficulty?: ChalkLeeDifficulty;
-  /** The type teachers call it, as 实验探究题; omitted, it follows the section heading, then `kind`. */
+  /** The type teachers call it, as 实验探究题; omitted, it follows the section heading, then the question's shape. */
   typeName?: string;
   tags?: string[];
   styleRef?: string;

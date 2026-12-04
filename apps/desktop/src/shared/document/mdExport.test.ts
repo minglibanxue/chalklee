@@ -6,7 +6,7 @@ import { createChalkLeeMarkdown } from "./mdExport";
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
 
-const question = (): ChalkLeeQuestionNode => ({ type: "question", attrs: { id: "q1", kind: "choice", number: { mode: "fixed", label: "例1" } }, content: [
+const question = (): ChalkLeeQuestionNode => ({ type: "question", attrs: { id: "q1", number: { mode: "fixed", label: "例1" } }, content: [
   { type: "questionStem", attrs: { id: "q1-stem" }, content: [paragraph("q1-p", "选择正确的结果")] },
   { type: "optionGroup", attrs: { id: "q1-options" }, content: ["A", "B"].map(label => ({ type: "option", attrs: { id: `q1-${label}`, label }, content: [paragraph(`q1-${label}-p`, label === "A" ? "甲" : "乙")] })) },
   { type: "questionAnswer", attrs: { id: "q1-answer" }, content: [paragraph("q1-answer-p", "正确答案甲")] },

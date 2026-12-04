@@ -16,7 +16,7 @@ const PAGINATION_TEXT_EXCLUSIONS = [
   "[contenteditable='false']",
   "[data-linked-placeholder='true']",
   "[data-pagination-keep-together='true']",
-  ".chalklee-question-object.group[data-question-kind='matching']:not([data-pagination-overflow='true'])",
+  ".chalklee-question-object.group[data-question-role='matching']:not([data-pagination-overflow='true'])",
   "[data-chalklee-table]",
   "[data-chalklee-answer-lines]",
   "[data-chalklee-image]",
@@ -25,7 +25,7 @@ const PAGINATION_TEXT_EXCLUSIONS = [
 
 const PAGINATION_ATOMS = [
   "[data-pagination-keep-together='true']",
-  ".chalklee-question-object.group[data-question-kind='matching']:not([data-pagination-overflow='true'])",
+  ".chalklee-question-object.group[data-question-role='matching']:not([data-pagination-overflow='true'])",
   "[data-chalklee-table]",
   "[data-chalklee-image]",
   "[data-chalklee-graphic]",
@@ -344,7 +344,7 @@ export function chalkLeeLongTables(content: HTMLElement, scale: number, contentH
     const drawn = Array.from(table.querySelectorAll<HTMLElement>(":scope > tbody > tr:is(.chalklee-page-gap, .chalklee-page-repeat-header)"))
       .reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
     const height = (table.getBoundingClientRect().height - drawn) / scale;
-    const kept = table.closest("[data-pagination-keep-together='true'], .chalklee-question-object.group[data-question-kind='matching']:not([data-pagination-overflow='true'])");
+    const kept = table.closest("[data-pagination-keep-together='true'], .chalklee-question-object.group[data-question-role='matching']:not([data-pagination-overflow='true'])");
     const breaks = height > contentHeight + .5 || (!kept && height > contentHeight / 2 + .5);
     if (breaks) long.add(table);
     if (breaks && table.dataset.paginationWhole) delete table.dataset.paginationWhole;
@@ -523,7 +523,7 @@ function measureChalkLeeAtom(
   const keepTogetherQuestion = element.closest<HTMLElement>("[data-pagination-keep-together='true']");
   if (keepTogetherQuestion && keepTogetherQuestion !== element) return;
   const inline = element.matches("[data-chalklee-inline-math]");
-  if (inline && element.closest("[data-chalklee-table], .chalklee-question-object.group[data-question-kind='matching']:not([data-pagination-overflow='true'])")) return;
+  if (inline && element.closest("[data-chalklee-table], .chalklee-question-object.group[data-question-role='matching']:not([data-pagination-overflow='true'])")) return;
   const table = element.matches("[data-chalklee-table]");
   if (table && longTables.has(element)) return;
   // A framed question or box moves with the room kept above it for its title.
@@ -737,7 +737,7 @@ function chalkLeeFlowItems(
   items = keepChalkLeeShortGroupsTogether(items, groups, contentHeight);
 
   const frameOpenings: { pos: number; top: number; bottom: number }[] = [];
-  for (const group of content.querySelectorAll<HTMLElement>('.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]')) {
+  for (const group of content.querySelectorAll<HTMLElement>('.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]')) {
     if (group.querySelector("[data-chalklee-page-break]")) continue;
     const container = group.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react]");
     for (const frame of container?.querySelectorAll<HTMLElement>(":scope > :is([data-chalklee-subquestions], [data-chalklee-options])") ?? []) {
@@ -953,7 +953,7 @@ export function chalkLeeQuestionSolutions(question: HTMLElement): HTMLElement[] 
 }
 
 export function chalkLeeGroupBody(group: HTMLElement) {
-  if (group.dataset.questionKind === "matching") return null;
+  if (group.dataset.questionRole === "matching") return null;
   const container = group.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react]");
   const last = container?.querySelector<HTMLElement>(":scope > [data-chalklee-subquestions]");
   if (container?.querySelector("[data-chalklee-page-break]")) return null;

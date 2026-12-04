@@ -1,5 +1,6 @@
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import type { ChalkLeeAppearance, ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
+import { settleQuestionKinds } from "../questionBank/settleTypes";
 
 export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppearance {
   return {
@@ -58,7 +59,9 @@ export function assertImportDocument(document: ChalkLeeDocument, fragment = fals
   if (issues.length) throw new Error(`${subject}未通过结构校验：${issues.slice(0, 4).map(issue => issue.message).join("；")}`);
 }
 
-export async function validatedImportArchive(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<Uint8Array> {
+/** The paper a conversion or agent made, as it is saved: converters' kinds have become types where they tell one. */
+export async function validatedImportArchive(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<Uint8Array> {
+  const document = settleQuestionKinds(made);
   assertImportDocument(document);
   const bytes = await createChalkLeeArchive(document, assets);
   const archive = await readChalkLeeArchive(bytes);

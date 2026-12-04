@@ -15,7 +15,7 @@ const schema = getSchema([
   ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
 ]);
 const p = (id: string, text = "") => schema.nodes.paragraph.create({ id }, text ? schema.text(text) : undefined);
-const question = (id: string) => schema.nodes.question.create({ id, kind: "free-response", number: { mode: "auto" } }, schema.nodes.questionStem.create({ id: `${id}-stem` }, p(`${id}-p`, `题${id}`)));
+const question = (id: string) => schema.nodes.question.create({ id, number: { mode: "auto" } }, schema.nodes.questionStem.create({ id: `${id}-stem` }, p(`${id}-p`, `题${id}`)));
 const box = (id: string, content: any[]) => schema.nodes.box.create({ id, label: "随堂练习" }, content);
 const state = (content: any[], from = 1, to = from) => {
   const doc = schema.nodes.doc.create({}, content);

@@ -49,7 +49,7 @@ function ordinaryEmptyChoice() {
   });
   return schema.nodeFromJSON({
     type: "question",
-    attrs: { id: "ordinary", kind: "single-choice", number: { mode: "auto" } },
+    attrs: { id: "ordinary", number: { mode: "auto" } },
     content: [
       {
         type: "questionStem",

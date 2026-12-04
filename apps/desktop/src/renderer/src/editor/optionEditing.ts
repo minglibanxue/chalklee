@@ -1,7 +1,6 @@
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
-import { canonicalChalkLeeKind } from "@chalklee/format";
 
 /*
  * Options are added and removed with buttons, never by typing: Enter and Backspace stay inside the
@@ -87,10 +86,7 @@ function questionWithOptions(question: ProseMirrorNode, groupIndex: number, opti
   const children = [...question.content.content];
   if (options.length) children[groupIndex] = group.copy(Fragment.fromArray([...options]));
   else children.splice(groupIndex, 1);
-  const attrs = !options.length && ["choice", "single-choice", "multiple-choice", "true-false"].includes(canonicalChalkLeeKind(question.attrs.kind, false))
-    ? { ...question.attrs, kind: "free-response" }
-    : question.attrs;
-  return question.type.create(attrs, answer ? children.map(child => child.type.name === "questionAnswer" ? answer(child) : child) : children, question.marks);
+  return question.type.create(question.attrs, answer ? children.map(child => child.type.name === "questionAnswer" ? answer(child) : child) : children, question.marks);
 }
 
 /** The question after removing one option; later options and the answer letters move up. */

@@ -1,0 +1,123 @@
+import { Extension } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { questionRoleOf, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
+
+/** What a question's type means on the page: the type teachers see (null for a subquestion without its own, which shows its group's) and its role. */
+export interface ChalkLeeQuestionTypeMark { type: string | null; role: QuestionTypeRole | null }
+
+interface QuestionTypeState { course: string | null; marks: Map<string, ChalkLeeQuestionTypeMark>; decorations: DecorationSet }
+
+const QUESTION_NODES = new Set(["question", "questionGroup"]);
+const questionTypesKey = new PluginKey<QuestionTypeState>("chalkLeeQuestionTypes");
+const shapes = new WeakMap<ProseMirrorNode, QuestionShape>();
+const hasOptions = (part: ProseMirrorNode) => part.type.name === "optionGroup" && part.childCount > 0;
+
+/** A question's shape, as the question bank reads it from the saved document. Unchanged questions keep theirs. */
+export function chalkLeeQuestionShape(node: ProseMirrorNode): QuestionShape {
+  const cached = shapes.get(node);
+  if (cached) return cached;
+  const group = node.type.name === "questionGroup";
+  let options = false, blanks = false, subOptions = false;
+  node.forEach(part => {
+    if (hasOptions(part)) options = true;
+    if (group && part.type.name === "subQuestionList") part.forEach(sub => sub.forEach(region => { if (hasOptions(region)) subOptions = true; }));
+    // A group's blanks are those in its passage, as in a cloze.
+    if (!blanks && (!group || part.type.name === "questionMaterial")) part.descendants(child => { if (child.type.name === "blank") blanks = true; return !blanks; });
+  });
+  const shape = group ? { group, options, blanks, subOptions } : { group, options, blanks };
+  shapes.set(node, shape);
+  return shape;
+}
+
+/** A question that is still just a numbered line, without options or blanks. Typing shortcuts that turn it back into text leave alone anything more. */
+export function chalkLeeIsPlainQuestion(question: ProseMirrorNode) {
+  const shape = chalkLeeQuestionShape(question);
+  return !shape.options && !shape.blanks;
+}
+
+const ownType = (node: ProseMirrorNode) => typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : null;
+const typed = (node: ProseMirrorNode): QuestionTypeInput => ({ ...chalkLeeQuestionShape(node), typeName: node.attrs.typeName });
+
+function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
+  const marks = new Map<string, ChalkLeeQuestionTypeMark>();
+  const decorations: Decoration[] = [];
+  const mark = (node: ProseMirrorNode, position: number, value: ChalkLeeQuestionTypeMark) => {
+    marks.set(String(node.attrs.id), value);
+    // Plain values, so a decoration compares equal while the question's type stays the same.
+    decorations.push(Decoration.node(position, position + node.nodeSize, {}, { questionType: value.type ?? "", questionRole: value.role ?? "" }));
+  };
+  const subQuestions = (group: ProseMirrorNode, position: number) => group.forEach((part, offset) => {
+    if (part.type.name !== "subQuestionList") return;
+    part.forEach((sub, subOffset) => {
+      if (!QUESTION_NODES.has(sub.type.name)) return;
+      const at = position + 1 + offset + 1 + subOffset;
+      mark(sub, at, { type: ownType(sub), role: subQuestionRoleOf(sub.attrs) });
+      if (sub.type.name === "questionGroup") subQuestions(sub, at);
+    });
+  });
+  const headings: string[] = [];
+  const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((child, offset) => {
+    const at = start + offset;
+    if (child.type.name === "heading") {
+      const level = Math.max(1, Math.min(6, Number(child.attrs.level) || 1));
+      headings.length = level;
+      headings[level - 1] = child.textContent.replace(/\s+/g, " ").trim();
+    } else if (child.type.name === "box") visit(child, at + 1);
+    else if (QUESTION_NODES.has(child.type.name)) {
+      const input = typed(child), nearest = headings.filter(Boolean).reverse();
+      mark(child, at, { type: questionTypeOf(input, nearest, course), role: questionRoleOf(input, nearest, course) });
+      if (child.type.name === "questionGroup") subQuestions(child, at);
+    }
+  });
+  visit(doc, 0);
+  return { marks, decorations: DecorationSet.create(doc, decorations) };
+}
+
+/**
+ * Each question's type, from its own, its section heading or its shape, kept current as the paper changes.
+ * The paper's stage and subject name the types; the editor sets them with `setChalkLeeQuestionTypeCourse`.
+ */
+export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
+  key: questionTypesKey,
+  state: {
+    init: (_config, state) => ({ course: null, ...questionTypeMarks(state.doc, null) }),
+    apply: (transaction, value) => {
+      const course = transaction.getMeta(questionTypesKey) as string | null | undefined;
+      if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
+      return transaction.docChanged ? { course: value.course, ...questionTypeMarks(transaction.doc, value.course) } : value;
+    }
+  },
+  props: {
+    decorations(state) {
+      return this.getState(state)?.decorations;
+    }
+  }
+});
+
+export const ChalkLeeQuestionTypeExtension = Extension.create({
+  name: "chalkLeeQuestionTypes",
+  addProseMirrorPlugins: () => [chalkLeeQuestionTypePlugin()]
+});
+
+export function setChalkLeeQuestionTypeCourse(view: EditorView, course: string | null) {
+  const current = questionTypesKey.getState(view.state);
+  if (!current || current.course === course) return;
+  view.dispatch(view.state.tr.setMeta(questionTypesKey, course).setMeta("addToHistory", false));
+}
+
+export const chalkLeeQuestionTypeMark = (state: EditorState, questionId: string) => questionTypesKey.getState(state)?.marks.get(questionId) ?? null;
+
+/** A question's role; in an editor without the type marks, that of a type set on it. */
+export function chalkLeeQuestionRole(state: EditorState, question: ProseMirrorNode): QuestionTypeRole | null {
+  const marks = questionTypesKey.getState(state)?.marks;
+  return marks ? marks.get(String(question.attrs.id))?.role ?? null : subQuestionRoleOf(question.attrs);
+}
+
+/** The type mark among a question view's decorations. */
+export function chalkLeeQuestionTypeMarkOf(decorations: readonly Decoration[]): ChalkLeeQuestionTypeMark | null {
+  const spec = decorations.find(decoration => typeof decoration.spec.questionRole === "string")?.spec;
+  return spec ? { type: spec.questionType || null, role: (spec.questionRole || null) as QuestionTypeRole | null } : null;
+}

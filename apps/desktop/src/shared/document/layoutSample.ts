@@ -18,8 +18,8 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const heading = (level: number, value: string): ChalkLeeBlockNode => ({ type: "heading", attrs: { id: createId(), level }, content: [text(value)] } as ChalkLeeBlockNode);
   const box = (label: string, ...content: ChalkLeeQuestionContentBlock[]): ChalkLeeBlockNode => ({ type: "box", attrs: { id: createId(), label }, content });
   const region = (type: "questionAnswer" | "questionAnalysis", ...content: Array<string | ChalkLeeInlineNode>) => ({ type, attrs: { id: createId() }, content: [paragraph(...content)] });
-  const question = (kind: string, stem: ChalkLeeQuestionContentBlock[], ...rest: unknown[]): ChalkLeeQuestionNode => ({
-    type: "question", attrs: { id: createId(), kind, number: { mode: "auto" } },
+  const question = (stem: ChalkLeeQuestionContentBlock[], ...rest: unknown[]): ChalkLeeQuestionNode => ({
+    type: "question", attrs: { id: createId(), number: { mode: "auto" } },
     content: [{ type: "questionStem", attrs: { id: createId() }, content: stem }, ...rest]
   } as ChalkLeeQuestionNode);
   const options = (...labels: Array<[string, string]>) => ({
@@ -29,10 +29,10 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const cell = (...content: Array<string | ChalkLeeInlineNode>) => ({ type: "tableCell", attrs: { id: createId(), colspan: 1, rowspan: 1 }, content: [paragraph(...content)] });
   const row = (cells: ReturnType<typeof cell>[], header = false) => ({ type: "tableRow", attrs: { id: createId(), ...(header ? { repeatAsHeader: true } : {}) }, content: cells });
 
-  const example = question("free-response", [paragraph("计算：", math("\\sqrt{12}+\\sqrt{27}-\\sqrt{3}"), "．")],
+  const example = question([paragraph("计算：", math("\\sqrt{12}+\\sqrt{27}-\\sqrt{3}"), "．")],
     region("questionAnswer", math("4\\sqrt{3}")),
     region("questionAnalysis", "原式", math("=2\\sqrt{3}+3\\sqrt{3}-\\sqrt{3}=4\\sqrt{3}"), "．"));
-  const variant = question("free-response", [paragraph("计算：", math("\\sqrt{18}-\\sqrt{8}+\\sqrt{2}"), "．")],
+  const variant = question([paragraph("计算：", math("\\sqrt{18}-\\sqrt{8}+\\sqrt{2}"), "．")],
     region("questionAnswer", math("2\\sqrt{2}")));
   const content: ChalkLeeBlockNode[] = [
     base.content.content[0],
@@ -49,23 +49,23 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     variant,
     box("方法总结", paragraph("一化：化成最简二次根式；二找：找出同类二次根式；三合并：合并同类二次根式．")),
     heading(2, "三、随堂练习"),
-    question("single-choice", [paragraph("下列二次根式中，与 ", math("\\sqrt{2}"), " 是同类二次根式的是（　　）")],
+    question([paragraph("下列二次根式中，与 ", math("\\sqrt{2}"), " 是同类二次根式的是（　　）")],
       options(["A", "\\sqrt{4}"], ["B", "\\sqrt{8}"], ["C", "\\sqrt{12}"], ["D", "\\sqrt{20}"]),
       region("questionAnswer", "B"),
       region("questionAnalysis", math("\\sqrt{8}=2\\sqrt{2}"), "，被开方数是 2，与 ", math("\\sqrt{2}"), " 是同类二次根式．")),
-    question("fill-blank", [paragraph("计算：", math("\\sqrt{50}-\\sqrt{32}="), { type: "blank", attrs: { id: createId(), widthPt: 60 } } as ChalkLeeInlineNode, "．")],
+    question([paragraph("计算：", math("\\sqrt{50}-\\sqrt{32}="), { type: "blank", attrs: { id: createId(), widthPt: 60 } } as ChalkLeeInlineNode, "．")],
       region("questionAnswer", math("\\sqrt{2}"))),
-    question("free-response", [paragraph("已知 ", math("a=\\sqrt{3}+1"), "，求 ", math("a^2-2a"), " 的值．"),
+    question([paragraph("已知 ", math("a=\\sqrt{3}+1"), "，求 ", math("a^2-2a"), " 的值．"),
       { type: "answerLines", attrs: { id: createId() }, content: [{ type: "answerLine", attrs: { id: createId() } }, { type: "answerLine", attrs: { id: createId() } }] }],
       region("questionAnswer", math("2")),
       region("questionAnalysis", math("a^2-2a=(a-1)^2-1=(\\sqrt{3})^2-1=2"), "．")),
     {
-      type: "questionGroup", attrs: { id: createId(), kind: "composite", number: { mode: "auto" } },
+      type: "questionGroup", attrs: { id: createId(), number: { mode: "auto" } },
       content: [
         { type: "questionMaterial", attrs: { id: createId() }, content: [paragraph("一个长方形的长为 ", math("\\sqrt{12}"), " cm，宽为 ", math("\\sqrt{3}"), " cm．")] },
         { type: "subQuestionList", attrs: { id: createId() }, content: [
-          question("fill-blank", [paragraph("它的周长是________cm；")], region("questionAnswer", math("6\\sqrt{3}"))),
-          question("fill-blank", [paragraph("它的面积是________", math("\\text{cm}^2"), "．")], region("questionAnswer", "6"))
+          question([paragraph("它的周长是________cm；")], region("questionAnswer", math("6\\sqrt{3}"))),
+          question([paragraph("它的面积是________", math("\\text{cm}^2"), "．")], region("questionAnswer", "6"))
         ] }
       ]
     } as ChalkLeeBlockNode,

@@ -47,7 +47,6 @@ describe("typed markers", () => {
 
     const question = firstQuestion(harness.state().doc);
     expect(question.attrs).toMatchObject({
-      kind: "free-response",
       number: { mode: "fixed", label: "21" }
     });
     expect(question.content.content.map((node) => node.type.name)).toEqual(["questionStem"]);
@@ -242,7 +241,6 @@ function questionWithStemMarker(marker: string) {
   ]);
   const question = schema.nodes.question.create({
     id: "question",
-    kind: "free-response",
     number: { mode: "auto" }
   }, stem);
   return { doc: schema.nodes.doc.create(null, question), markerId };
@@ -266,7 +264,6 @@ function questionWithOptionsAndMarker(labels: string[], marker: string, layout =
   const optionGroup = schema.nodes.optionGroup.create({ id: "options", layout }, options);
   const question = schema.nodes.question.create({
     id: "question",
-    kind: "single-choice",
     number: { mode: "auto" }
   }, [stem, optionGroup]);
   return { doc: schema.nodes.doc.create(null, question), markerId };
@@ -285,7 +282,6 @@ function questionWithSingleOptionText(text: string, layout = "one-column") {
   const optionGroup = schema.nodes.optionGroup.create({ id: "options", layout }, option);
   const question = schema.nodes.question.create({
     id: "question",
-    kind: "single-choice",
     number: { mode: "auto" }
   }, [stem, optionGroup]);
   return { doc: schema.nodes.doc.create(null, question), paragraphId };

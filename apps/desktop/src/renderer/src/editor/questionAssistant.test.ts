@@ -14,7 +14,7 @@ const image = (id: string) => schema.nodes.image.create({ id, src: "data:image/p
 const doc = schema.nodes.doc.create({}, [
   image("body"),
   schema.nodes.box.create({ id: "box", label: "例题" }, [image("boxed")]),
-  schema.nodes.question.create({ id: "q", kind: "free-response" }, schema.nodes.questionStem.create({ id: "stem" }, [
+  schema.nodes.question.create({ id: "q" }, schema.nodes.questionStem.create({ id: "stem" }, [
     schema.nodes.paragraph.create({ id: "stem_p" }, schema.text("如图")), image("figure")
   ]))
 ]);

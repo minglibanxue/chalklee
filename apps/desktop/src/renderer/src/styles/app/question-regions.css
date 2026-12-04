@@ -186,7 +186,7 @@
 }
 
 /* Later stem paragraphs line up with the stem text, like its wrapped lines. */
-.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:not(:first-of-type) {
+.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:not(:first-of-type) {
   box-sizing: border-box;
   padding-left: var(--chalklee-number-slot, 18pt);
 }
@@ -198,7 +198,7 @@
 /* Tables (in the editor's node-table wrapper) line up with the stem text as well: one that opens a stem would
    otherwise run under the question number.
    A numbered group's material that opens with a table keeps the group's number clear the same way. */
-.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > .node-table,
+.chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > .node-table,
 .chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > .node-table:first-child {
   margin-inline-start: var(--chalklee-number-slot, 18pt);
 }
@@ -219,11 +219,11 @@
 
 /* An unnumbered writing task (书面表达) starts its prompt with a first-line indent, as papers print it. A numbered
    one lines up its number and text with every other question. */
-.chalklee-question-object[data-question-kind="writing"][data-question-number-mode="none"] > .chalklee-question-object-head > span { left: 31pt; }
+.chalklee-question-object[data-question-role="writing"][data-question-number-mode="none"] > .chalklee-question-object-head > span { left: 31pt; }
 
 /* Only the first line, with no number slot: the prompt wraps back to the margin. Not forced, so the paragraph's
    own indent, which the indent buttons and Backspace set, wins. */
-.chalklee-question-object[data-question-kind="writing"][data-question-number-mode="none"] [data-chalklee-region="stem"] > p:first-of-type {
+.chalklee-question-object[data-question-role="writing"][data-question-number-mode="none"] [data-chalklee-region="stem"] > p:first-of-type {
   padding-left: 0;
   text-indent: 31pt;
 }
@@ -327,7 +327,7 @@
 }
 
 /* 题干从页边起排的题目（行内题号、不编号的书面表达），框也从页边起。 */
-.chalklee-question-object:not([data-question-frame]):is([data-inline-number="true"], [data-question-kind="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
+.chalklee-question-object:not([data-question-frame]):is([data-inline-number="true"], [data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   margin-left: 0;
 }
 
@@ -430,23 +430,23 @@
 /* 题组小题的答案都很短时横排成列，不再一题一行：字母答案每行五个，单词答案每行三个（列数见题组的
    data-answer-columns）。各格画出自己所在的框边：行首画左边、行尾画右边、首行画上边、末行画下边，
    最后一格伸到行尾；换页的占位总在行首，占满一行。解析仍一题一行。 */
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] {
   flex-flow: row wrap;
   column-gap: 0;
 }
 
-#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > .chalklee-print-group-solutions {
+#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > .chalklee-print-group-solutions {
   display: flex;
   flex-flow: row wrap;
   gap: 0;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > :not(.chalklee-page-gap) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > :not(.chalklee-page-gap) {
   flex: 0 0 100%;
   min-width: 0;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] {
   --chalklee-answer-columns: 1;
   --chalklee-answer-lead: calc(8px + var(--chalklee-group-solution-indent));
   --chalklee-solution-inset-left: 0px;
@@ -460,99 +460,99 @@
   margin-bottom: 0;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-last-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-last-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-edge-right: .5px;
   flex-grow: 1;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] { --chalklee-answer-columns: 5; }
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] { --chalklee-answer-columns: 5; }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-inset-left: var(--chalklee-answer-lead);
   --chalklee-solution-edge-left: .5px;
   flex-basis: calc((100% - var(--chalklee-answer-lead)) / 5 + var(--chalklee-answer-lead));
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-edge-right: .5px;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-pad: 6px;
   --chalklee-solution-edge-top: .5px;
   margin-top: 6px;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
   --chalklee-solution-edge-top: 0px;
   margin-top: calc(-1 * var(--chalklee-question-gap, 0px));
 }
 
-:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
-:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) ~ .chalklee-group-solution[data-solution-region="questionAnswer"] {
+:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
+:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) ~ .chalklee-group-solution[data-solution-region="questionAnswer"] {
   --chalklee-solution-pad-bottom: 6px;
   --chalklee-solution-edge-bottom: .5px;
   margin-bottom: 4px;
 }
 
-#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   margin-top: calc(6px + var(--chalklee-question-gap, 0px));
 }
 
-#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
+#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
   margin-top: 0;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] { --chalklee-answer-columns: 3; }
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] { --chalklee-answer-columns: 3; }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-inset-left: var(--chalklee-answer-lead);
   --chalklee-solution-edge-left: .5px;
   flex-basis: calc((100% - var(--chalklee-answer-lead)) / 3 + var(--chalklee-answer-lead));
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-edge-right: .5px;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-pad: 6px;
   --chalklee-solution-edge-top: .5px;
   margin-top: 6px;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
   --chalklee-solution-edge-top: 0px;
   margin-top: calc(-1 * var(--chalklee-question-gap, 0px));
 }
 
-:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
-:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) ~ .chalklee-group-solution[data-solution-region="questionAnswer"] {
+:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
+:is(.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) ~ .chalklee-group-solution[data-solution-region="questionAnswer"] {
   --chalklee-solution-pad-bottom: 6px;
   --chalklee-solution-edge-bottom: .5px;
   margin-bottom: 4px;
 }
 
-#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   margin-top: calc(6px + var(--chalklee-question-gap, 0px));
 }
 
-#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
+#chalklee-print-root .chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
   margin-top: 0;
 }
 
 /* 横排的答案之间换页：占位在本页末尾收口、下一页开头开框，画满整个框宽。 */
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap + .chalklee-group-solution[data-solution-region="questionAnswer"] {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap + .chalklee-group-solution[data-solution-region="questionAnswer"] {
   --chalklee-solution-edge-top: 0px;
   margin-top: calc(-1 * var(--chalklee-question-gap, 0px));
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"]:has(+ .chalklee-page-gap) {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"]:has(+ .chalklee-page-gap) {
   --chalklee-solution-edge-bottom: 0px;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap::before,
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap:has(+ .chalklee-group-solution[data-solution-region="questionAnswer"])::after {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap::before,
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap:has(+ .chalklee-group-solution[data-solution-region="questionAnswer"])::after {
   content: "";
   position: absolute;
   left: var(--chalklee-gap-ml, 0px);
@@ -562,12 +562,12 @@
   border: .5px solid var(--chalklee-solution-rule);
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap::before {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap::before {
   top: 0;
   border-top: 0;
 }
 
-.chalklee-question-object.group:not([data-question-frame]):not([data-question-kind="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap:has(+ .chalklee-group-solution[data-solution-region="questionAnswer"])::after {
+.chalklee-question-object.group:not([data-question-frame]):not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap:has(+ .chalklee-group-solution[data-solution-region="questionAnswer"])::after {
   bottom: 0;
   border-bottom: 0;
 }
@@ -1042,11 +1042,11 @@
 }
 .chalklee-group-solution[data-solution-place]:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before { margin-left: -2.2em; }
 
-.chalklee-question-object.group[data-question-kind="matching"] > .chalklee-question-object-content {
+.chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content {
   display: block;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"] > .chalklee-question-object-content > [data-node-view-content-react] {
+.chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content > [data-node-view-content-react] {
   width: min(100%, 415.5pt);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1054,11 +1054,11 @@
   gap: 0;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] {
+.chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] {
   grid-column: 1 / -1;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-options] {
+.chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-options] {
   grid-column: 2;
   grid-row: 2;
   margin: 0;
@@ -1067,22 +1067,22 @@
   border-left: 0;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions] {
+.chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions] {
   grid-column: 1;
   grid-row: 2;
   padding: 3.75pt 6pt;
   border: .5pt solid #000;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"] [data-chalklee-option] {
+.chalklee-question-object.group[data-question-role="matching"] [data-chalklee-option] {
   grid-template-columns: max-content minmax(0, 1fr);
 }
 
-.chalklee-question-object.group[data-question-kind="matching"] .chalklee-option-marker { font-weight: 700; }
+.chalklee-question-object.group[data-question-role="matching"] .chalklee-option-marker { font-weight: 700; }
 
 /* Blanks already printed inside the material keep only hidden linked items.
    Their empty matching column must not leave a second frame under the table. */
-.chalklee-question-object.group[data-question-kind="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions]:not(:has(.chalklee-question-object:not([data-linked-placeholder="true"]))) {
+.chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions]:not(:has(.chalklee-question-object:not([data-linked-placeholder="true"]))) {
   display: none;
 }
 
@@ -1093,17 +1093,17 @@
 /* Long matching grids cannot be fragmented safely as two independent columns.
    Use a linear reading order above half a page, on screen and in print, so
    the remaining space can hold the opening questions and options. */
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] {
   width: 100%;
   display: flex;
   flex-direction: column;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] {
   order: 0;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions] {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions] {
   order: 1;
   padding: 3.75pt 6pt;
   border: .5pt solid #000;
@@ -1111,15 +1111,15 @@
 
 /* Boundary widgets must travel with the block they precede when flex order
    differs from document order, or a solution's page gap precedes the prompt. */
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap:has(+ [data-chalklee-subquestions]) {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap:has(+ [data-chalklee-subquestions]) {
   order: 1;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap:has(+ [data-chalklee-options]) {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap:has(+ [data-chalklee-options]) {
   order: 2;
 }
 
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-options] {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-options] {
   order: 2;
   break-inside: auto;
   margin: 0;
@@ -1129,8 +1129,8 @@
 }
 
 /* Solutions follow the prompt and options in the linear fallback too. */
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution,
-.chalklee-question-object.group[data-question-kind="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap:has(+ .chalklee-group-solution) {
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution,
+.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]:not(.chalklee-matching-measuring) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap:has(+ .chalklee-group-solution) {
   order: 3;
 }
 
