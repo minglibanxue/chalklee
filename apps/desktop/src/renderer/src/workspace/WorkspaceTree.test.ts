@@ -51,6 +51,22 @@ describe("workspace converted originals", () => {
     expect(names("")).toEqual(["期中.chalklee"]);
   });
 
+  it("finds a document by its note, every word in its name or its note, and its converted original stays behind it", () => {
+    const nodes: WorkspaceNode[] = [
+      { ...file("期中.pdf"), convertedTo: ["/workspace/期中.chalklee"] },
+      { ...file("期中.chalklee"), extension: "chalklee" },
+      { ...file("月考.chalklee"), extension: "chalklee" }
+    ];
+    const notes = new Map([["/workspace/期中.chalklee", "实验中学 2024 秋季，均分 78"], ["/workspace/月考.chalklee", "育才中学"]]);
+    const names = (query: string) => filterNodes(nodes, query, undefined, notes).map(node => node.name);
+    expect(names("实验中学")).toEqual(["期中.chalklee"]);
+    expect(names("期中 实验")).toEqual(["期中.chalklee"]);
+    expect(names("中学")).toEqual(["期中.chalklee", "月考.chalklee"]);
+    expect(names("育才 期中")).toEqual([]);
+    expect(names("pdf")).toEqual(["期中.pdf"]);
+    expect(filterNodes(nodes, "实验中学").map(node => node.name)).toEqual([]);
+  });
+
   it("keeps empty folders and unrelated same-name originals visible", () => {
     const original = file("同名.pdf");
     const nodes: WorkspaceNode[] = [original, { ...file("同名.chalklee"), extension: "chalklee" }, {
@@ -103,8 +119,8 @@ describe("workspace tree sorting", () => {
 
 describe("workspace tree filter highlight", () => {
   const root = (children: WorkspaceNode[]): WorkspaceDirectoryNode => ({ kind: "directory", id: "root", name: "workspace", path: "/workspace", children });
-  const render = (tree: WorkspaceDirectoryNode, query: string) => renderToStaticMarkup(createElement(WorkspaceTree, {
-    root: tree, expanded: new Set<string>(), activePath: null, query, sort: { field: "name", direction: "ascending" },
+  const render = (tree: WorkspaceDirectoryNode, query: string, notes?: ReadonlyMap<string, string>) => renderToStaticMarkup(createElement(WorkspaceTree, {
+    root: tree, expanded: new Set<string>(), activePath: null, query, notes, sort: { field: "name", direction: "ascending" },
     revealRequest: null, onToggle: () => undefined, onOpen: () => undefined
   }));
 
@@ -116,7 +132,19 @@ describe("workspace tree filter highlight", () => {
     expect(html).toContain("<strong data-overflow-tooltip=\"数学\"><mark>数学</mark></strong>");
     expect(html).toContain("高三<mark>数学</mark> · <mark>数学</mark>周测.PDF");
     expect(html).toContain("<strong data-overflow-tooltip=\"英语\">英语</strong>");
-    expect(render(root([file("Unit (1).pdf")]), "unit (1)")).toContain("<mark>Unit (1)</mark>.pdf");
+    expect(render(root([file("Unit (1).pdf")]), "unit (1)")).toContain("<mark>Unit</mark> <mark>(1)</mark>.pdf");
+  });
+
+  it("shows the part of the note that found a document under its name", () => {
+    const paper = { ...file("2024 期中数学.chalklee"), extension: "chalklee" as const };
+    const notes = new Map([[paper.path, "区统考，选择题偏难，第 21 题超纲。\n实验中学 初三（2）班均分 78"]]);
+    const html = render(root([paper, file("实验中学课表.pdf")]), "实验中学 期中", notes);
+    expect(html).toContain("<mark>期中</mark>数学.chalklee");
+    const note = html.match(/<small class="tree-file-note"[^>]*>([\s\S]*?)<\/small>/)?.[1] ?? "";
+    expect(note).toBe("…难，第 21 题超纲。 <mark>实验中学</mark> 初三（2）班均分 78");
+    expect(html).not.toContain("课表");
+    expect(render(root([paper]), "期中", notes)).not.toContain("tree-file-note");
+    expect(render(root([paper]), "实验中学")).not.toContain("期中数学");
   });
 
   it("shows plain names without a filter", () => {

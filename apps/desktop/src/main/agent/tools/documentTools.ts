@@ -3,6 +3,7 @@ import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/d
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
+import { CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import { AGENT_DESIGN_GUIDE, agentDesignInternalSelectors, type AgentDesignPatch } from "../../../shared/agent/design";
@@ -153,7 +154,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "workspace_search", label: "查找文件", surfaces: BOTH, kind: "read",
-    description: "按文件或文件夹名称搜索工作区，可按文档类型筛选。",
+    description: "按文件或文件夹名称、ChalkLee 文档的备注搜索工作区，空格隔开的几个词须全部找到，可按文档类型筛选；按备注找到时返回 note。",
     notes: { assistant: "查找题目内容用 question_search。", mcp: "不会建立转换会话。" },
     parameters: Type.Object({
       query: Type.String({ minLength: 1, maxLength: 300 }), directory: Type.Optional(Type.String()),
@@ -164,7 +165,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       const found = await host.documents.search(query, directory ?? ".", kind, limit ?? 60);
       return output({ total: found.total, truncated: found.truncated, matches: found.matches.map(match => ({
         path: relative(host.root, match.path), kind: match.kind, ...(match.size !== undefined ? { kb: Math.max(1, Math.round(match.size / 1024)) } : {}),
-        ...(match.modifiedAt ? { modified: new Date(match.modifiedAt).toLocaleString("zh-CN") } : {})
+        ...(match.modifiedAt ? { modified: new Date(match.modifiedAt).toLocaleString("zh-CN") } : {}),
+        ...(match.note ? { note: match.note } : {})
       })) });
     }
   }),
@@ -325,7 +327,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子与题框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子与题框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
@@ -346,7 +348,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       }, strict)),
       metadata: Type.Optional(Type.Object({
         year: Type.Optional(Type.Union([Type.Integer({ minimum: 1990, maximum: 2100 }), Type.Null()])),
-        grade: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 12 }), Type.Null()]))
+        grade: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 12 }), Type.Null()])),
+        note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()]))
       }, strict)),
       boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
         Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设盒子样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),

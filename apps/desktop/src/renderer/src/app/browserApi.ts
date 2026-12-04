@@ -105,7 +105,7 @@ export function installBrowserApi() {
     copyWhiteboardPng: png => invoke("whiteboard:copy-png", png),
     copyImagePng: png => invoke("clipboard:write-png", png),
     onWorkspaceChange: listener => on("workspace:changed", listener),
-    searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readQuestionSnapshot: (file, questionId, includeSolutionAssets) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
+    searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readDocumentNotes: () => invoke("question-bank:document-notes"), readQuestionSnapshot: (file, questionId, includeSolutionAssets) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
     readQuestionBasket: () => invoke("question-basket:read"), writeQuestionBasket: items => invoke("question-basket:write", items),
     collectQuestion: node => invoke("question-bank:collect", node),
     locateQuestions: questionIds => invoke("question-bank:locate", questionIds),

@@ -3,6 +3,7 @@ import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chalkLeeGraphicSvgFile, openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument, type ChalkLeeImageAttrs } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../shared/contracts";
+import { documentNote } from "../../shared/document/note";
 import {
   assignDuplicateGroups,
   extractDraftQuestionEntry,
@@ -62,6 +63,8 @@ interface IndexedDocument {
   fingerprint?: string;
   createdAt?: number | Promise<number>;
   failed: boolean;
+  /** The teacher's note on the document, which the file tree and AI tools search too. */
+  note?: string;
   questions: IndexedQuestion[];
   surroundings?: ReturnType<typeof questionSurroundings>;
 }
@@ -76,7 +79,8 @@ interface IndexCache {
   /** Height over width of pictures whose documents do not say, by sha256; null when the file could not be read. */
   aspects?: Record<string, number | null>;
 }
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; entries: CachedEntry[] };
+/** Entries leave out the document's note, kept once per document. */
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries: CachedEntry[] };
 type IndexOverlay = {
   version: number; baseId: string;
   documents: CachedDocument[]; removed: string[];
@@ -178,8 +182,10 @@ export class QuestionBankIndex {
       const relativePath = this.relative(file.path);
       const cached = cache.get(relativePath);
       if (cached && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt) {
+        const note = documentNote(cached.note) ?? undefined;
         this.setIndexedDocument(file.path, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
-          questions: cached.entries.map(entry => indexQuestionBankEntry({ ...entry, path: file.path, relativePath })) }, false);
+          ...(note ? { note } : {}),
+          questions: cached.entries.map(entry => indexQuestionBankEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })) }, false);
       } else {
         pending.push(file);
         state.dirtyDocuments.add(relativePath);
@@ -463,6 +469,11 @@ export class QuestionBankIndex {
   }
 
   /** Documents with questions carrying any of these tags, as last indexed, and how many such questions each has. */
+  /** Saved ChalkLee documents with a note, for finding a document by what the teacher wrote about it. */
+  documentNotes(): Array<{ path: string; note: string }> {
+    return [...this.documents].flatMap(([filePath, document]) => document.note ? [{ path: filePath, note: document.note }] : []);
+  }
+
   documentsWithTags(tags: readonly string[]): Array<{ path: string; questions: number }> {
     const wanted = new Set(tags);
     return [...this.documents].flatMap(([filePath, document]) => {
@@ -597,7 +608,9 @@ export class QuestionBankIndex {
       }
       const entries = extractQuestionBankEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes, assetAspects });
       if (!current()) return false;
-      this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false, questions: entries.map(indexQuestionBankEntry) });
+      const note = documentNote(document.metadata.note) ?? undefined;
+      this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
+        ...(note ? { note } : {}), questions: entries.map(indexQuestionBankEntry) });
     } catch (error) {
       if (!current()) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !this.documents.has(filePath)) return false;
@@ -847,8 +860,9 @@ export class QuestionBankIndex {
   private cachedDocument(document: IndexedDocument): CachedDocument {
     return {
       relativePath: document.relativePath, size: document.size, modifiedAt: document.modifiedAt, failed: document.failed,
+      ...(document.note ? { note: document.note } : {}),
       entries: document.questions.map(question => {
-        const { path: _path, ...entry } = publicQuestionBankEntry(question);
+        const { path: _path, documentNote: _note, ...entry } = publicQuestionBankEntry(question);
         return entry;
       })
     };

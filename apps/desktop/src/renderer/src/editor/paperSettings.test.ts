@@ -20,33 +20,45 @@ const setup = (paper: ChalkLeePaperSettings) => EditorState.create({ schema, plu
 
 describe("paper year and grade in document properties", () => {
   it("is one undoable step that refuses impossible values", () => {
-    let state = setup({ year: null, grade: null });
+    let state = setup({ year: null, grade: null, note: null });
     state = state.apply(closeHistory(chalkLeePaperSettingsTransaction(state, { year: 2024 })!));
-    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: 2024, grade: null });
+    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: 2024, grade: null, note: null });
     expect(chalkLeePaperSettingsTransaction(state, { year: 2024 })).toBeNull();
     expect(chalkLeePaperSettingsTransaction(state, { grade: 13 })).toBeNull();
     expect(chalkLeePaperSettingsTransaction(state, { year: 1800 })).toBeNull();
     expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
-    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: null, grade: null });
+    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: null, grade: null, note: null });
+  });
+
+  it("keeps a note as one undoable step, without surrounding blank space, and an empty note as none", () => {
+    let state = setup({ year: 2024, grade: null, note: null });
+    state = state.apply(closeHistory(chalkLeePaperSettingsTransaction(state, { note: "  实验中学期中\n均分 78  \n" })!));
+    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: 2024, grade: null, note: "实验中学期中\n均分 78" });
+    expect(chalkLeePaperSettingsTransaction(state, { note: "实验中学期中\n均分 78 " })).toBeNull();
+    state = state.apply(closeHistory(chalkLeePaperSettingsTransaction(state, { note: "   " })!));
+    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: 2024, grade: null, note: null });
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.attrs.runtimeMetadata).toEqual({ year: 2024, grade: null, note: "实验中学期中\n均分 78" });
   });
 
   it("saves into metadata, survives reopening and drops the setting when set back to automatic", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.metadata = { ...document.metadata, subject: "数学", tags: ["原有文档标签"] };
-    const state = setup({ year: 2024, grade: 9 });
+    const state = setup({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
     document.content = sanitizeChalkLeeEditorJson(state.doc.toJSON()) as ChalkLeeRootNode;
     expect(document.content).not.toHaveProperty("attrs");
     document.metadata = withChalkLeePaperSettings(document.metadata, state.doc.attrs.runtimeMetadata);
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, []));
-    expect(archive.document.metadata).toMatchObject({ subject: "数学", tags: ["原有文档标签"], year: 2024, grade: 9 });
-    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9 });
+    expect(archive.document.metadata).toMatchObject({ subject: "数学", tags: ["原有文档标签"], year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
+    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
     expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);
     const validate = ajv.compile(JSON.parse(readFileSync(new URL("../../../../../../packages/format/schema/document.schema.json", import.meta.url), "utf8")));
     expect(validate(archive.document), JSON.stringify(validate.errors)).toBe(true);
-    const automatic = withChalkLeePaperSettings(archive.document.metadata, { year: null, grade: 9 });
+    const automatic = withChalkLeePaperSettings(archive.document.metadata, { year: null, grade: 9, note: null });
     expect(automatic).not.toHaveProperty("year");
+    expect(automatic).not.toHaveProperty("note");
     expect(automatic).toMatchObject({ subject: "数学", grade: 9 });
   });
 });

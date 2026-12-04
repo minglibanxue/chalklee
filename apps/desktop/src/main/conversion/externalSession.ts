@@ -70,6 +70,7 @@ export interface ExternalImportOptions {
   changed(path: string, kind?: "added" | "changed"): void;
   editors?: AgentEditorBridge;
   layouts?: AgentWorkspaceOptions["layouts"];
+  notes?: AgentWorkspaceOptions["notes"];
   renderPage?: AgentWorkspaceOptions["renderPage"];
   /** Mirrors sessions into the desktop task list; rejecting "open" keeps an agent off a source ChalkLee is converting. */
   track?(event: ExternalConversionEvent): Promise<void>;

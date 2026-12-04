@@ -23,8 +23,9 @@ const question = (id: string, stem: string, image?: string) => ({
 });
 const png = (byte: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, byte]);
 
-async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = []) {
+async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = [], note?: string) {
   const document: ChalkLeeDocument = createEmptyChalkLeeDocument(path.basename(file));
+  if (note) document.metadata.note = note;
   document.content.content = questions as ChalkLeeDocument["content"]["content"];
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, await createChalkLeeArchive(document, assets.map(asset => ({ id: asset.id, path: `assets/${asset.id}.png`, mediaType: "image/png", data: asset.data }))));
@@ -54,6 +55,26 @@ async function openIndex(options: ConstructorParameters<typeof QuestionBankIndex
 }
 
 describe("workspace question bank index", () => {
+  it("finds a document's questions by its note, lists the note for file searches and keeps it in the cache once", async () => {
+    const paper = path.join(root, "初三", "期中.chalklee");
+    await writePaper(paper, [question("q4", "一次函数的图象"), question("q5", "勾股定理")], [], "实验中学 2024 秋季期中，均分 78");
+    const fixedTime = new Date(Date.UTC(2026, 0, 1));
+    await utimes(paper, fixedTime, fixedTime);
+    const first = await openIndex();
+    expect(first.search({ query: "实验中学" }).items.map(item => item.questionId).sort()).toEqual(["q4", "q5"]);
+    expect(first.search({ query: "实验中学 勾股" }).items.map(item => item.questionId)).toEqual(["q5"]);
+    expect(first.documentNotes()).toEqual([{ path: paper, note: "实验中学 2024 秋季期中，均分 78" }]);
+    await first.flush();
+    first.close();
+    const cache = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "index.json"), "utf8"));
+    const cached = cache.documents.find((document: { relativePath: string }) => document.relativePath === "初三/期中.chalklee");
+    expect(cached.note).toBe("实验中学 2024 秋季期中，均分 78");
+    expect(JSON.stringify(cached.entries)).not.toContain("实验中学");
+    const reopened = await openIndex();
+    expect(reopened.search({ query: "实验中学" }).total).toBe(2);
+    expect(reopened.documentNotes()).toEqual([{ path: paper, note: "实验中学 2024 秋季期中，均分 78" }]);
+  });
+
   it.each([true, false])("opens a copied workspace with existing cache=%s and returns paths in the copy", async keepCache => {
     const fixedTime = new Date(Date.UTC(2026, 0, 1));
     for (const file of ["初三/函数卷.chalklee", "高三/数列卷.chalklee"]) await utimes(path.join(root, file), fixedTime, fixedTime);

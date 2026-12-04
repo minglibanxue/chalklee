@@ -1640,6 +1640,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [documentOnly]);
   useEffect(() => { refreshRecentWorkspaces(); }, [refreshRecentWorkspaces, workspaceRootPath]);
 
+  // Searching the file tree also finds documents by the teacher's note, read from the question bank's index.
+  const searchingTree = query.trim() !== "";
+  const [documentNotes, setDocumentNotes] = useState<ReadonlyMap<string, string> | undefined>(undefined);
+  useEffect(() => {
+    setDocumentNotes(undefined);
+    const readNotes = window.chalkLee.readDocumentNotes;
+    if (!searchingTree || !workspaceRootPath || !readNotes) return;
+    let cancelled = false;
+    const load = () => readNotes()
+      .then(notes => { if (!cancelled) setDocumentNotes(notes.length ? new Map(notes.map(item => [item.path, item.note])) : undefined); })
+      .catch(() => undefined);
+    load();
+    const unsubscribe = window.chalkLee.onQuestionBankChange(change => { if (change.status.state === "ready") load(); });
+    return () => { cancelled = true; unsubscribe(); };
+  }, [searchingTree, workspaceRootPath]);
+
   useEffect(() => {
     questionBasketVersionRef.current++;
     setQuestionBasket([]);
@@ -3166,7 +3182,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               {treeFilterShown && workspace ? <div className="document-sidebar-toolbar sidebar-pane-header is-filtering" role="search">
                 <label className="workspace-tree-filter">
                   <Search size={15} aria-hidden="true" />
-                  <input ref={treeFilterInputRef} type="search" value={query} placeholder="筛选文件名" aria-label="筛选文件名"
+                  <input ref={treeFilterInputRef} type="search" value={query} placeholder="搜索文件名和备注" aria-label="搜索文件名和备注"
                     autoComplete="off" spellCheck={false} onChange={event => setQuery(event.target.value)}
                     onFocus={() => setTreeFilterOpen(true)} onBlur={() => { if (document.hasFocus()) setTreeFilterOpen(false); }}
                     onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); closeTreeFilter(); } }} />
@@ -3187,7 +3203,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   >
                     {anyTreeDirectoryExpanded ? <ListChevronsDownUp size={15} /> : <ListChevronsUpDown size={15} />}
                   </button>
-                  <button ref={treeFilterToggleRef} type="button" title="筛选文件名（⌘K）" aria-label="筛选文件名" aria-keyshortcuts="Meta+K" disabled={!workspace} onClick={openTreeFilter}><Search size={15} /></button>
+                  <button ref={treeFilterToggleRef} type="button" title="搜索文件名和备注（⌘K）" aria-label="搜索文件名和备注" aria-keyshortcuts="Meta+K" disabled={!workspace} onClick={openTreeFilter}><Search size={15} /></button>
                 </div>
               </div>}
               {workspace ? (
@@ -3195,7 +3211,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   {organizeNotice ? <OrganizeNotice key={organizeNotice.id} record={organizeNotice} onUndo={() => undoOrganizeNotice(organizeNotice)} onDismiss={() => setOrganizeNotice(null)} /> : null}
                   {importedTargets ? <ImportedOriginalsNotice count={importedTargets.start.length} onDismiss={() => setImportedEntries(null)}
                     onConvert={() => { setImportedEntries(null); convertTargets(importedTargets); }} /> : null}
-                  <WorkspaceTree root={workspace.root} expanded={expanded} activePath={replacingTab?.path ?? activeTab?.file.path ?? null} query={query} sort={treeSort} revealRequest={treeRevealRequest}
+                  <WorkspaceTree root={workspace.root} expanded={expanded} activePath={replacingTab?.path ?? activeTab?.file.path ?? null} query={query} notes={documentNotes} sort={treeSort} revealRequest={treeRevealRequest}
                     creationControls={treeCreation ? { creation: treeCreation, onCreate: createTreeEntry, onCancel: () => setTreeCreation(null) } : undefined}
                     renameControls={treeRename ? { ...treeRename, onRename: async name => { await mutateTreeEntry(treeRename.node.path, false, () => window.chalkLee.renameWorkspaceEntry(treeRename.node.path, name)); }, onCancel: () => setTreeRename(null) } : undefined}
                     fileActions={workspaceContextActions.fileActions}

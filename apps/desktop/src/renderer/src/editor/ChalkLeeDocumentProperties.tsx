@@ -1,12 +1,13 @@
 import { Book, ChevronRight, CircleCheck, ListOrdered, MessageSquareText, PanelBottom, PanelTop, TableOfContents, type LucideIcon } from "lucide-react";
-import type { ChalkLeePageAppearance } from "@chalklee/format";
+import { useEffect, useRef, useState } from "react";
+import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { QUESTION_GRADES, questionGradeLabel } from "../../../shared/questionBank/search";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeePaperProperties } from "./ChalkLeePaperProperties";
 import type { ChalkLeePagePatch } from "./pageSettings";
-import type { ChalkLeePaperSettings } from "./paperSettings";
+import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 
 const AUTO = "auto";
@@ -36,6 +37,7 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
       </div>
     </section> : null}
     {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
+    {paper ? <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} /> : null}
     {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
     <section className="chalklee-property-group" aria-label="纸张设置">
       <header>纸张</header>
@@ -89,6 +91,58 @@ function ChalkLeePaperElementSwitches({ elements, onChange }: {
       {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
       {row("页眉", PanelTop, elements.header, header => ({ header }))}
       {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
+    </div>
+  </section>;
+}
+
+/** How long typing pauses before the note is kept, so a window closed right after typing still saves it. */
+const NOTE_PAUSE_MS = 800;
+
+/**
+ * The teacher's own note on the document, such as which school set the paper, when and how the class did;
+ * searching the file tree or the question bank finds the document by it. Each kept note is one undoable step
+ * of the document; ⌘Z while typing undoes the typing.
+ */
+function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChange?(note: string | null): void }) {
+  const [draft, setDraft] = useState(note ?? "");
+  const draftRef = useRef(draft);
+  const keptRef = useRef(note);
+  const typingRef = useRef(false);
+  const composingRef = useRef(false);
+  const pauseRef = useRef<number>();
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const keep = () => {
+    window.clearTimeout(pauseRef.current);
+    const next = chalkLeeDocumentNote(draftRef.current);
+    if (next === keptRef.current) return;
+    keptRef.current = next;
+    changeRef.current?.(next);
+  };
+  const edit = (value: string) => { draftRef.current = value; setDraft(value); };
+  // Undo, another window or ChalkLee AI changing the note shows here unless the teacher is typing in it.
+  useEffect(() => {
+    keptRef.current = note;
+    if (!typingRef.current) edit(note ?? "");
+  }, [note]);
+  useEffect(() => () => {
+    // The document may already be closed; its last typing was kept when the box lost focus.
+    try { keep(); } catch { /* nothing left to keep it in */ }
+  }, []);
+  return <section className="chalklee-property-group" aria-label="备注">
+    <header>备注</header>
+    <div className="chalklee-property-card chalklee-document-note">
+      <textarea aria-label="备注" placeholder="添加备注" rows={1} maxLength={CHALKLEE_NOTE_MAX_LENGTH} value={draft} disabled={!onChange}
+        data-chalklee-note="" spellCheck={false}
+        onFocus={() => { typingRef.current = true; }}
+        onBlur={() => { typingRef.current = false; keep(); edit(keptRef.current ?? ""); }}
+        onCompositionStart={() => { composingRef.current = true; window.clearTimeout(pauseRef.current); }}
+        onCompositionEnd={() => { composingRef.current = false; pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS); }}
+        onChange={event => {
+          edit(event.target.value);
+          window.clearTimeout(pauseRef.current);
+          if (!composingRef.current) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS);
+        }} />
     </div>
   </section>;
 }

@@ -12,6 +12,7 @@ import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
+import { documentNote, documentSearchWords, matchDocumentSearch } from "../../shared/document/note";
 import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName } from "../../shared/questionBank/search";
 import { applyChalkLeeLayout, chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { workspaceEntryName } from "../../shared/workspace/names";
@@ -59,6 +60,8 @@ export interface AgentWorkspaceOptions {
   layouts?: { list(): Promise<Array<ChalkLeeLayout & { builtIn: boolean }>>; find(name: string): Promise<ChalkLeeLayout | null>; save(layout: ChalkLeeLayout): Promise<unknown>; defaultLayout?(): Promise<ChalkLeeLayout | null> };
   /** The conversion record of a converted ChalkLee, for its questions still to be checked. */
   history?(file: string): Promise<ImportHistory | null>;
+  /** Saved ChalkLee documents with a note, so a file search finds a document by what the teacher wrote about it. */
+  notes?(): Promise<ReadonlyArray<{ path: string; note: string }>>;
   /** Who edits through this service, for the version kept before each edit (e.g. "ChalkLee AI", "外部 Agent"). */
   agentName?(): string;
   /** How the version kept before each edit is labelled; the teacher's own edits elsewhere in the app count as editing. */
@@ -207,14 +210,20 @@ export class AgentWorkspaceService {
   /** The workspace this service currently works in. */
   async root() { return realpath(await this.options.workspace()); }
   async list(directory = ".") { const entry = await this.entry(directory, true); return scanWorkspace(entry.path, { workspaceRoot: entry.root }); }
+  /** Files and folders whose name, or a document's note, holds every word of the query. */
   async search(query: string, directory = ".", kind?: DocumentKind, limit = 100) {
     const snapshot = await this.list(directory);
-    const matches: { name: string; path: string; kind: string; size?: number; modifiedAt?: number }[] = [];
+    const words = documentSearchWords(query);
+    const notes = new Map((await this.options.notes?.().catch(() => []) ?? []).map(item => [item.path, item.note]));
+    const matches: { name: string; path: string; kind: string; size?: number; modifiedAt?: number; note?: string }[] = [];
     let total = 0;
     const visit = (node: typeof snapshot.root.children[number]) => {
-      if ((!kind || node.kind === "file" && documentKindFamily(node.extension) === documentKindFamily(kind)) && node.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) {
+      const note = node.kind === "file" ? notes.get(node.path) : undefined;
+      const found = matchDocumentSearch(words, node.name, note);
+      if ((!kind || node.kind === "file" && documentKindFamily(node.extension) === documentKindFamily(kind)) && found.matched) {
         total++;
-        if (matches.length < limit) matches.push({ name: node.name, path: node.path, kind: node.kind === "file" ? node.extension : "directory", modifiedAt: node.modifiedAt, ...(node.kind === "file" ? { size: node.size } : {}) });
+        if (matches.length < limit) matches.push({ name: node.name, path: node.path, kind: node.kind === "file" ? node.extension : "directory", modifiedAt: node.modifiedAt,
+          ...(node.kind === "file" ? { size: node.size } : {}), ...(found.note && note ? { note } : {}) });
       }
       if (node.kind === "directory") node.children.forEach(visit);
     };
@@ -757,7 +766,7 @@ export class AgentWorkspaceService {
           return [place, { widthPt: Math.round(area.width * 10) / 10, heightPt: Math.round(area.height * 10) / 10 }];
         })),
         layouts: layouts.map(layout => ({ name: layout.name, builtIn: layout.builtIn })),
-        metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null },
+        metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, note: documentNote(current.document.metadata.note) },
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
     });
   }

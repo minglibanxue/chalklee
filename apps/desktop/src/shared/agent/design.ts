@@ -1,6 +1,7 @@
 import { CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
 import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
+import { documentNote } from "../document/note";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 
@@ -11,8 +12,8 @@ export type AgentDesignPatch = {
   /** Rules added after the current CSS, so they win over earlier ones. */
   appendCss?: string;
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
-  /** Year and grade as in document properties; null returns to what the paper names itself. */
-  metadata?: { year?: number | null; grade?: number | null };
+  /** Year, grade and note as in document properties; a null year or grade returns to what the paper names itself, a null note removes it. */
+  metadata?: { year?: number | null; grade?: number | null; note?: string | null };
   /** Box styles by name; text names a preset; null removes one no box uses. */
   boxStyles?: Record<string, ChalkLeeBoxStyle | string | null>;
   /** Question styles by name, such as a framed 例题; null removes one no question uses. */
@@ -136,6 +137,11 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     for (const key of ["year", "grade"] as const) {
       if (patch.metadata[key] === null) delete next.metadata[key];
       else if (patch.metadata[key] !== undefined) next.metadata[key] = patch.metadata[key]!;
+    }
+    if (patch.metadata.note !== undefined) {
+      const note = documentNote(patch.metadata.note);
+      if (note) next.metadata.note = note;
+      else delete next.metadata.note;
     }
   }
   return next;

@@ -4,7 +4,7 @@ import { activeChalkLeeInspectorTarget, updateChalkLeeInspectorTarget, type Chal
 const target: ChalkLeeInspectorTarget = {
   owner: {} as HTMLElement, filePath: "/lesson.chalklee", questionId: "q1", questionLabel: "第 1 题",
   page: { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 36, bottom: 36, left: 36 }, background: { type: "solid", color: "#ffffff" }, printBackground: false },
-  paper: { year: null, grade: null }, paperLead: "七年级期中考试"
+  paper: { year: null, grade: null, note: null }, paperLead: "七年级期中考试"
 };
 
 describe("contextual inspector state", () => {
@@ -18,7 +18,7 @@ describe("contextual inspector state", () => {
 
   it("does not republish an unchanged question on every keystroke", () => {
     expect(updateChalkLeeInspectorTarget(target, { ...target })).toBe(target);
-    for (const patch of [{ owner: {} as HTMLElement }, { filePath: "/another.chalklee" }, { questionId: "q2" }, { questionLabel: "第 21 题" }, { page: { ...target.page, printBackground: true } }, { paper: { year: 2024, grade: null } }, { paperLead: "八年级期中考试" }]) {
+    for (const patch of [{ owner: {} as HTMLElement }, { filePath: "/another.chalklee" }, { questionId: "q2" }, { questionLabel: "第 21 题" }, { page: { ...target.page, printBackground: true } }, { paper: { year: 2024, grade: null, note: null } }, { paperLead: "八年级期中考试" }]) {
       const next = { ...target, ...patch };
       expect(updateChalkLeeInspectorTarget(target, next)).toBe(next);
     }

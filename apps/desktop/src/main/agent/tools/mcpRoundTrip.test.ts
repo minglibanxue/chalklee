@@ -11,6 +11,8 @@ import { connectionNotes, createChalkLeeMcp } from "../mcp";
 vi.mock("electron", () => ({ nativeImage: {} }));
 
 let root: string, client: Client, service: ExternalImportService;
+/** What the question bank's index would report as the documents' notes. */
+let indexedNotes: Array<{ path: string; note: string }> = [];
 const call = async (name: string, args: Record<string, unknown> = {}) => {
   const reply = await client.callTool({ name, arguments: args }) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
   if (reply.isError) throw new Error(reply.content[0]?.text);
@@ -19,7 +21,8 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-mcp-catalog-")));
-  service = new ExternalImportService({ workspace: async () => root, worker: { prepare: vi.fn() }, editorUrl: file => `http://localhost/?file=${file ?? ""}`, changed: vi.fn() });
+  indexedNotes = [];
+  service = new ExternalImportService({ workspace: async () => root, worker: { prepare: vi.fn() }, editorUrl: file => `http://localhost/?file=${file ?? ""}`, changed: vi.fn(), notes: async () => indexedNotes });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: "catalog-test", version: "1" });
   await Promise.all([createChalkLeeMcp(service).connect(serverSide), client.connect(clientSide)]);
@@ -92,6 +95,20 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     const landscape = await call("document_style_read", { path: "期中.chalklee" });
     expect(await call("document_style_update", { path: "期中.chalklee", expectedRevision: landscape.revision, page: { top: 40, marginsPt: { left: 50 } } })).toMatchObject({ saved: true });
     expect((await call("document_style_read", { path: "期中.chalklee" })).page.marginsPt).toMatchObject({ top: 40, left: 50 });
+  });
+
+  it("writes a document's note and finds the document by it", async () => {
+    await call("document_create", { name: "期中", blocks: [{ type: "question", stem: ["第一题"] }] });
+    const style = await call("document_style_read", { path: "期中.chalklee" });
+    expect(style.metadata).toEqual({ year: null, grade: null, note: null });
+    expect(await call("document_style_update", { path: "期中.chalklee", expectedRevision: style.revision, metadata: { note: "  实验中学 2024 秋季\n均分 78 " } })).toMatchObject({ saved: true });
+    const noted = await call("document_style_read", { path: "期中.chalklee" });
+    expect(noted.metadata.note).toBe("实验中学 2024 秋季\n均分 78");
+    indexedNotes = [{ path: path.join(root, "期中.chalklee"), note: noted.metadata.note }];
+    expect((await call("workspace_search", { query: "实验中学 期中" })).matches).toEqual([expect.objectContaining({ path: "期中.chalklee", note: "实验中学 2024 秋季\n均分 78" })]);
+    expect((await call("workspace_search", { query: "期中" })).matches[0]).not.toHaveProperty("note");
+    expect(await call("document_style_update", { path: "期中.chalklee", expectedRevision: noted.revision, metadata: { note: null } })).toMatchObject({ saved: true });
+    expect((await call("document_style_read", { path: "期中.chalklee" })).metadata.note).toBeNull();
   });
 
   it("lets external agents restructure an existing paper and read a Word original", async () => {

@@ -313,6 +313,7 @@ const windowToolContext = (root: string, agent = "ChalkLee AI") => ({
     renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, assistantPreviews.signal, signal),
     renderPage: renderHtmlPage,
     history: file => readImportHistory(root, file),
+    notes: () => questionBank.documentNotes(),
     layouts: layoutLibrary,
     agentName: () => agent,
     // A context serves one run: everything the run changes in an open paper undoes in one step.
@@ -1169,6 +1170,7 @@ function registerIpc(): void {
   handleDesktop("question-bank:search", (_event, request: unknown) => questionBank.search(request));
   handleDesktop("question-bank:search-if-changed", (_event, request: unknown, version: string) => questionBank.searchIfChanged(request, version));
   handleDesktop("question-bank:overview", () => questionBank.overview());
+  handleDesktop("question-bank:document-notes", () => questionBank.documentNotes());
   handleDesktop("question-bank:snapshot", (_event, filePath: string, questionId: string, includeSolutionAssets?: boolean) =>
     questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false));
   const figureRedraws = new Map<string, AbortController>();
@@ -1674,7 +1676,7 @@ async function startLocalAgentServer() {
     return workspaceRoot!;
   };
   externalImports = new ExternalImportService({
-    workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage,
+    workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage, notes: () => questionBank.documentNotes(),
     editorUrl: file => localAgentServer!.editorUrl(file),
     track: event => conversionQueue.trackExternal(event),
     changed: (filePath, kind = "added") => {

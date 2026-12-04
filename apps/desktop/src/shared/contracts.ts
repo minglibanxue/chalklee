@@ -439,6 +439,8 @@ export interface ChalkLeeDesktopApi {
   /** Revalidate a result for the same request. Null means the index and its tag groups are unchanged. */
   searchQuestionBankIfChanged?(request: QuestionBankSearchRequest, version: string): Promise<QuestionBankSearchResponse | null>;
   readQuestionBankOverview(): Promise<QuestionBankOverview>;
+  /** Saved ChalkLee documents with a note, so the file tree can find a document by it. */
+  readDocumentNotes?(): Promise<Array<{ path: string; note: string }>>;
   readQuestionSnapshot(path: string, questionId: string, includeSolutionAssets?: boolean): Promise<QuestionSnapshot>;
   /** The question's first figure (stem first), for compact basket rows; null when it has none. */
   readQuestionThumbnail(path: string, questionId: string): Promise<QuestionThumbnail | null>;

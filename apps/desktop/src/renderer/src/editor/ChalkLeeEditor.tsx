@@ -906,6 +906,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
       if (!(event.target instanceof Element) || !inspectorHostRef.current?.closest(".workspace-inspector")?.contains(event.target)) return;
       if (event.target instanceof HTMLInputElement && event.target.matches("[data-chalklee-tags-draft]") && event.target.value) return;
+      // The note box undoes its own typing; once kept, the note is a step of the paper's history.
+      if (event.target instanceof HTMLTextAreaElement && event.target.matches("[data-chalklee-note]")) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.shiftKey) editor.commands.redo();

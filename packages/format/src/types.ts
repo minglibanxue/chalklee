@@ -19,6 +19,9 @@ export type ChalkLeeDocument = {
   provenance?: ChalkLeeProvenance;
 };
 
+/** Longest note a document keeps, in characters. */
+export const CHALKLEE_NOTE_MAX_LENGTH = 2000;
+
 export type ChalkLeeMetadata = {
   title: string;
   subject?: string;
@@ -28,6 +31,8 @@ export type ChalkLeeMetadata = {
   year?: number;
   /** School grade 1–12 set by the teacher, read the same way when absent. */
   grade?: number;
+  /** The teacher's own note on the document, such as which school set the paper, when and how the class did. */
+  note?: string;
   createdAt: string;
   updatedAt: string;
 };

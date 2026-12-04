@@ -16,6 +16,7 @@ import { canPasteWorkspaceEntry } from "./mutations";
 import { workspaceContextMenuItems, workspaceSelectionMenuItems, type WorkspaceTreeConversion, type WorkspaceTreeFileActions } from "./contextMenuItems";
 import { sameWorkspaceDirectory, workspacePathContains } from "../../../shared/workspace/paths";
 import { createTextHighlighter } from "../ui/highlightText";
+import { documentNoteExcerpt, documentSearchWords, matchDocumentSearch } from "../../../shared/document/note";
 import { TrashDialog } from "./TrashDialog";
 import { ChalkLeeSplitDialog, MergeDialog, PdfSplitDialog } from "./CombineDialogs";
 import { readChalkLeeArchiveMetadata } from "@chalklee/format";
@@ -36,6 +37,8 @@ interface WorkspaceTreeProps {
   expanded: Set<string>;
   activePath: string | null;
   query: string;
+  /** Notes of saved ChalkLee documents by path: a search finds a document by its note too. */
+  notes?: ReadonlyMap<string, string>;
   sort: WorkspaceTreeSort;
   revealRequest: WorkspaceTreeRevealRequest | null;
   creationControls?: WorkspaceTreeCreationControls;
@@ -56,7 +59,7 @@ interface WorkspaceTreeProps {
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
 }
 
-export function WorkspaceTree({ root, expanded, activePath, query, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, convertingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
+export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, convertingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
   const treeRef = useRef<HTMLElement>(null);
   const contextOriginRef = useRef<HTMLElement | null>(null);
@@ -78,15 +81,16 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
   const visibleQuery = creationControls || renameControls || !requestedQuery ? "" : deferredQuery;
   const renamingPath = renameControls?.node.path;
   const forceExpanded = Boolean(visibleQuery);
-  const matchedChildren = useMemo(() => visibleQuery ? filterNodes(root.children, visibleQuery.toLocaleLowerCase(), renamingPath) : root.children,
-    [root.children, visibleQuery, renamingPath]);
+  const searchWords = useMemo(() => documentSearchWords(visibleQuery), [visibleQuery]);
+  const matchedChildren = useMemo(() => visibleQuery ? filterNodes(root.children, visibleQuery, renamingPath, notes) : root.children,
+    [root.children, visibleQuery, renamingPath, notes]);
   const listChildren = useMemo(() => {
     const lists = new WeakMap<WorkspaceNode[], WorkspaceNode[]>();
     return (nodes: WorkspaceNode[]) => {
       let ordered = lists.get(nodes);
       if (!ordered) {
         // A search has already filtered the whole tree. Otherwise only a level on screen needs filtering.
-        const visible = forceExpanded ? nodes : nodes.filter(node => node.kind === "directory" || matchesTreeFile(node, "", renamingPath));
+        const visible = forceExpanded ? nodes : nodes.filter(node => node.kind === "directory" || matchesTreeFile(node, [], renamingPath));
         ordered = sortWorkspaceSiblings(visible.length === nodes.length ? nodes : visible, sort);
         lists.set(nodes, ordered);
       }
@@ -94,7 +98,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
     };
   }, [sort, forceExpanded, renamingPath]);
   const visibleChildren = listChildren(matchedChildren);
-  const highlightName = useMemo(() => createTextHighlighter(visibleQuery ? [visibleQuery] : []), [visibleQuery]);
+  const highlightName = useMemo(() => createTextHighlighter(searchWords), [searchWords]);
   const creationPath = creationControls?.creation.directoryPath;
   const visibleExpanded = useMemo(() => creationPath
     ? new Set([...expanded, ...(findWorkspaceDirectoryTrail(root, creationPath) ?? [])])
@@ -229,7 +233,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
     expanded: visibleExpanded, activePath: selection.length ? null : activePath, selectedPaths,
     contextPath: contextMenu && !contextMenu.nodes ? contextMenu.node.path : undefined,
     dropPath: dropDirectory, cutPath: fileActions?.clipboard?.operation === "cut" ? fileActions.clipboard.path : undefined,
-    convertingPaths, renameControls, creationControls, forceExpanded, listChildren, highlightName, nearbyFiles, fileIcon
+    convertingPaths, renameControls, creationControls, forceExpanded, listChildren, highlightName, searchWords, notes, nearbyFiles, fileIcon
   };
   // Hovering a closed folder while moving opens it, so deeper folders can be reached.
   useEffect(() => {
@@ -368,6 +372,8 @@ interface TreeRowState {
   forceExpanded: boolean;
   listChildren(children: WorkspaceNode[]): WorkspaceNode[];
   highlightName: ReturnType<typeof createTextHighlighter>;
+  searchWords: readonly string[];
+  notes?: ReadonlyMap<string, string>;
   nearbyFiles?: ReadonlySet<string>;
   fileIcon(kind: DocumentKind): ReturnType<typeof documentFileIconReference>;
 }
@@ -375,7 +381,7 @@ interface TreeRowState {
 const FILES_PER_GROUP = 64;
 
 const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes: WorkspaceNode[]; depth?: number } & TreeRowState) {
-  const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, renameControls, highlightName, nearbyFiles, forceExpanded, fileIcon } = state;
+  const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, renameControls, highlightName, searchWords, notes, nearbyFiles, forceExpanded, fileIcon } = state;
   const showAllIcons = nearbyFiles === undefined;
   // Keep stable elements and keys for ordinary files while selection or a folder's drop target changes.
   const plainFiles = useMemo(() => nodes.map(node => node.kind === "file"
@@ -392,12 +398,15 @@ const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes:
     const converting = Boolean(convertingPaths?.has(path));
     const near = !nearbyFiles || nearbyFiles.has(path);
     const mark = forceExpanded && near ? highlightName : undefined;
-    if (!active && !selected && !contextTarget && !cut && !converting && !mark) return row;
+    // A document found by its note shows the part of the note that matched.
+    const noteText = forceExpanded ? notes?.get(path) : undefined;
+    const note = noteText && matchDocumentSearch(searchWords, node.name, noteText).note ? documentNoteExcerpt(noteText, searchWords) : undefined;
+    if (!active && !selected && !contextTarget && !cut && !converting && !mark && !note) return row;
     return cloneElement(row, {
-      active, selected, contextTarget, cut, converting, highlightName: mark,
+      active, selected, contextTarget, cut, converting, highlightName: mark, note,
       icon: near ? fileIcon(node.extension) : undefined
     });
-  }), [nodes, plainFiles, activePath, selectedPaths, contextPath, cutPath, convertingPaths, renameControls, forceExpanded, highlightName, nearbyFiles, fileIcon, depth]);
+  }), [nodes, plainFiles, activePath, selectedPaths, contextPath, cutPath, convertingPaths, renameControls, forceExpanded, highlightName, searchWords, notes, nearbyFiles, fileIcon, depth]);
 
   // Siblings are sorted with folders first. Wide lists keep their native buttons
   // and tab order while the browser lays out only nearby groups of file rows.
@@ -448,35 +457,41 @@ function TreeFolder({ node, depth, state }: { node: WorkspaceDirectoryNode; dept
   );
 }
 
-const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, selected, contextTarget, cut, converting, highlightName, icon }: {
-  path: string; name: string; extension: DocumentKind;
+const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, selected, contextTarget, cut, converting, highlightName, note, icon }: {
+  path: string; name: string; extension: DocumentKind; note?: string;
   active?: boolean; selected?: boolean; contextTarget?: boolean; cut?: boolean; converting?: boolean;
   highlightName?: TreeRowState["highlightName"]; icon?: ReturnType<typeof documentFileIconReference>;
 }) {
-  return <button type="button" className={`tree-file source${active ? " active" : ""}${selected ? " selected" : ""}${contextTarget ? " context-target" : ""}${cut ? " tree-cut" : ""}${converting ? " converting" : ""}`}
-    aria-label={converting ? `${name}，转换中` : name} data-workspace-path={path} data-document-kind={extension} draggable>
+  return <button type="button" className={`tree-file source${note ? " has-note" : ""}${active ? " active" : ""}${selected ? " selected" : ""}${contextTarget ? " context-target" : ""}${cut ? " tree-cut" : ""}${converting ? " converting" : ""}`}
+    aria-label={converting ? `${name}，转换中` : name} aria-description={note ? `备注：${note}` : undefined} data-workspace-path={path} data-document-kind={extension} draggable>
     {converting ? <LoaderCircle size={16} className="tree-file-converting ai-import-spinner" aria-hidden="true" /> : icon}
     <span data-overflow-tooltip={name}>{highlightName ? highlightName(name) : name}</span>
+    {note ? <small className="tree-file-note" data-overflow-tooltip={note}>{highlightName ? highlightName(note) : note}</small> : null}
   </button>;
 });
 
-function matchesTreeFile(node: WorkspaceFileNode, query: string, renamingPath?: string) {
-  if (query && !node.name.toLocaleLowerCase().includes(query)) return false;
-  // A converted original stays behind its ChalkLee, unless a search finds it by its own name and not the ChalkLee's.
+function matchesTreeFile(node: WorkspaceFileNode, words: readonly string[], renamingPath?: string, notes?: ReadonlyMap<string, string>) {
+  if (words.length && !matchDocumentSearch(words, node.name, notes?.get(node.path)).matched) return false;
+  // A converted original stays behind its ChalkLee, unless a search finds it by its own name and not the ChalkLee's name or note.
   return node.path === renamingPath || !node.convertedTo?.length || !isOriginalKind(node.extension)
-    || Boolean(query && !node.convertedTo.some(result => (result.split(/[\\/]/).pop() ?? "").toLocaleLowerCase().includes(query)));
+    || Boolean(words.length && !node.convertedTo.some(result => matchDocumentSearch(words, result.split(/[\\/]/).pop() ?? "", notes?.get(result)).matched));
 }
 
-export function filterNodes(nodes: WorkspaceNode[], query: string, renamingPath?: string): WorkspaceNode[] {
+/** Files whose name and note hold every word of the search, in the folders that lead to them. */
+export function filterNodes(nodes: WorkspaceNode[], query: string, renamingPath?: string, notes?: ReadonlyMap<string, string>): WorkspaceNode[] {
+  return filterWords(nodes, documentSearchWords(query), renamingPath, notes);
+}
+
+function filterWords(nodes: WorkspaceNode[], words: readonly string[], renamingPath?: string, notes?: ReadonlyMap<string, string>): WorkspaceNode[] {
   const filtered: WorkspaceNode[] = [];
   let changedChildren = false;
   for (const node of nodes) {
     if (node.kind === "file") {
-      if (matchesTreeFile(node, query, renamingPath)) filtered.push(node);
+      if (matchesTreeFile(node, words, renamingPath, notes)) filtered.push(node);
       continue;
     }
-    const children = filterNodes(node.children, query, renamingPath);
-    if (!query || children.length > 0 || node.name.toLocaleLowerCase().includes(query)) {
+    const children = filterWords(node.children, words, renamingPath, notes);
+    if (!words.length || children.length > 0 || matchDocumentSearch(words, node.name).matched) {
       if (children === node.children) filtered.push(node);
       else {
         changedChildren = true;

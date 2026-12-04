@@ -29,7 +29,7 @@ describe("stepping through questions", () => {
 describe("contextual properties presentation", () => {
   const file = { path: "/lesson.chalklee", extension: "chalklee", status: "editable", size: 2048, modifiedAt: 0 } as WorkspaceFileNode;
   const page: ChalkLeePageAppearance = { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 42, bottom: 48, left: 54 }, background: { type: "solid", color: "#ffffff" }, printBackground: false };
-  function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null }, relativePath = "lesson.chalklee",
+  function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null, note: null as string | null }, relativePath = "lesson.chalklee",
     options: { page?: ChalkLeeInspectorPage; subject?: ChalkLeeInspectorSubject | null } = {}) {
     const subject = options.subject !== undefined ? options.subject : questionId ? { kind: "question" as const, id: questionId, label: "第 2 题" } : null;
     return renderToStaticMarkup(createElement(Inspector, {
@@ -88,11 +88,19 @@ describe("contextual properties presentation", () => {
 
   it("shows the paper's year and grade as read from its folders until the teacher picks one", () => {
     expect(render(null)).toContain("<span>未识别</span>");
-    const detected = render(null, file, page, { year: null, grade: null }, "2024 初三/期中.chalklee");
+    const detected = render(null, file, page, { year: null, grade: null, note: null }, "2024 初三/期中.chalklee");
     for (const value of ["<span>2024（自动）</span>", "<span>九年级（自动）</span>"]) expect(detected).toContain(value);
-    const chosen = render(null, file, page, { year: 2023, grade: 8 }, "2024 初三/期中.chalklee");
+    const chosen = render(null, file, page, { year: 2023, grade: 8, note: null }, "2024 初三/期中.chalklee");
     for (const value of ["<span>2023</span>", "<span>八年级</span>"]) expect(chosen).toContain(value);
     expect(chosen).not.toContain("（自动）");
+  });
+
+  it("shows the teacher's note on the document in its own group", () => {
+    const empty = render(null);
+    expect(empty).toContain('aria-label="备注"');
+    expect(empty).toContain('placeholder="添加备注"');
+    const noted = render(null, file, page, { year: null, grade: null, note: "实验中学 2024 期中，均分 78" });
+    expect(noted).toContain(">实验中学 2024 期中，均分 78</textarea>");
   });
 
   it("keeps saved landscape dimensions and background appearance without background controls", () => {

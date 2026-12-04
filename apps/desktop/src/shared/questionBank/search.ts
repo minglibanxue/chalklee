@@ -5,6 +5,7 @@ import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFrom
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
+import { documentNote } from "../document/note";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
 
 /**
@@ -101,6 +102,8 @@ export interface QuestionBankEntry {
   path: string;
   relativePath: string;
   documentTitle: string;
+  /** The teacher's note on the document, searched like its name; absent when it has none. */
+  documentNote?: string;
   questionId: string;
   number: string;
   section: string;
@@ -733,6 +736,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
     if (relativePath && anchor.locator.kind === "chalklee" && anchor.locator.nodeId) copies.set(anchor.nodeId, { relativePath, questionId: anchor.locator.nodeId });
   }
   const paper = questionPaperContext(document, file.relativePath);
+  const note = documentNote(document.metadata?.note);
   const figuresIn = (node: JsonNode | undefined, figures: string[] = []): string[] => {
     if (!node) return figures;
     if (node.type === "image" || node.type === "imageInline") {
@@ -791,6 +795,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         path: file.path,
         relativePath: file.relativePath,
         documentTitle: file.documentTitle,
+        ...(note ? { documentNote: note } : {}),
         questionId: String(attrs.id ?? ""),
         number,
         section,
@@ -857,7 +862,7 @@ export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestio
       subQuestions: normalizeQuestionText(entry.subQuestions.map(sub => sub.text).join(" ")),
       solution: normalizeQuestionText(`${entry.answer} ${entry.analysis}`),
       meta: normalizeQuestionText([
-        entry.section, entry.documentTitle, entry.relativePath, entry.tags.join(" "), entry.years.join(" "),
+        entry.section, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.tags.join(" "), entry.years.join(" "),
         ...entry.grades.flatMap(grade => { const info = QUESTION_GRADES.find(item => item.value === grade); return info ? [info.label, ...info.aliases] : []; })
       ].join(" "))
     }

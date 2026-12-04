@@ -183,6 +183,8 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 `appearance` 为空时使用标准样式。题号写成 `fixed` 时按原稿印的号；从 1 起连续的固定题号在编辑后存为 `auto`。
 
+`metadata` 中的 `year` 和 `grade` 是老师在文档属性中设的年份和年级，省略时从标题、文件名和文件夹识别；`note` 是老师写的备注（最多 2000 个字符），例如哪所学校、什么时候考的、考得怎样，可以按它搜到这份文档。三者都可选，没有设置时省略，不写空值。
+
 ## 标准样式
 
 `appearance` 只保存文档改过的部分。`appearance.page`、`appearance.body`、`appearance.defaults` 中的每一项，以及 `questionStyles`、`optionStyles`、`answerStyles`、`analysisStyles` 中的每个命名样式，要么省略，要么整项属于文档自己：页边距、字体列表和一个命名样式各算一项。标准选项样式包含 `option.exam`（字母标号）、`option.checkbox`（选项后方框 `marker: "square-after"`，用于小学画“√”选择题）与 `option.plain`（无标号 `marker: "none"`）。

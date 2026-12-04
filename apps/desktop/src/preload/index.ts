@@ -200,6 +200,7 @@ const api: ChalkLeeDesktopApi = {
   searchQuestionBank: request => ipcRenderer.invoke("question-bank:search", request),
   searchQuestionBankIfChanged: (request, version) => ipcRenderer.invoke("question-bank:search-if-changed", request, version),
   readQuestionBankOverview: () => ipcRenderer.invoke("question-bank:overview"),
+  readDocumentNotes: () => ipcRenderer.invoke("question-bank:document-notes"),
   readQuestionSnapshot: (path, questionId, includeSolutionAssets) => ipcRenderer.invoke("question-bank:snapshot", path, questionId, includeSolutionAssets),
   readQuestionThumbnail: (path, questionId) => ipcRenderer.invoke("question-bank:thumbnail", path, questionId),
   readQuestionBankEntry: (path, questionId) => ipcRenderer.invoke("question-bank:entry", path, questionId),

@@ -59,6 +59,7 @@ export class QuestionBankService {
   copies(...args: QuestionBankArguments<"copies">) { return this.call("copies", ...args); }
   readBasket() { return this.call("readBasket"); }
   writeBasket(...args: QuestionBankArguments<"writeBasket">) { return this.call("writeBasket", ...args); }
+  documentNotes() { return this.call("documentNotes"); }
   documentsWithTags(...args: QuestionBankArguments<"documentsWithTags">) { return this.call("documentsWithTags", ...args); }
   readTagTree() { return this.call("readTagTree"); }
   writeTagTree(...args: QuestionBankArguments<"writeTagTree">) { return this.call("writeTagTree", ...args); }
