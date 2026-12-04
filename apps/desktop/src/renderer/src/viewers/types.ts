@@ -49,6 +49,8 @@ export interface PreviewState {
   scanned?: boolean;
   showAnswers?: boolean;
   showAnalysis?: boolean;
+  /** Room left to write in: blank rows and the empty rows of ruled lines. */
+  showAnswerSpace?: boolean;
 }
 
 export function displayZoomPercent(zoom: number): number {
@@ -138,6 +140,7 @@ export interface PreviewController {
   fitWidth(): void;
   setAnswersVisible?(visible: boolean): void;
   setAnalysisVisible?(visible: boolean): void;
+  setAnswerSpaceVisible?(visible: boolean): void;
   goToPage(page: number): void;
   /** Word and Markdown originals: go to these printed words and mark them, the `occurrence`-th time they are printed
    * counting from 0 (the first time when printed fewer times); false when they are not in the document. */

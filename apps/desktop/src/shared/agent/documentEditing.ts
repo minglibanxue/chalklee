@@ -147,7 +147,7 @@ export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_T
         case "graphic": return [picture("图形", node.attrs)];
         case "answerLines": {
           const written = (node.content ?? []).map((line: any) => inline(line.content).trim()).filter(Boolean);
-          return written.length ? written : ["（答题线）"];
+          return written.length ? written : [node.attrs?.style === "blank" ? "（空白作答区）" : "（答题线）"];
         }
         case "divider": return ["---"];
         case "pageBreak": return [];

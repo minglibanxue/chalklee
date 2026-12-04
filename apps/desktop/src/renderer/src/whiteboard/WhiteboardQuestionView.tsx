@@ -239,7 +239,7 @@ export function WhiteboardQuestionView({
           "--wb-paper-border": surface.questionPaperBorder,
           "--wb-paper-text": surface.questionTextColor
         } as CSSProperties}
-        className={`chalklee-paper wb-question-paper${showAnswer ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}`}
+        className={`chalklee-paper wb-question-paper hide-answer-space${showAnswer ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}`}
       >
         <ChalkLeeImagePictureEditingContext.Provider value={false}>
           <ChalkLeeImageDisplayContext.Provider value={displayUrls}>

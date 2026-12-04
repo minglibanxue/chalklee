@@ -174,7 +174,7 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
       // Answer lines in the concise format give only how many lines to leave.
       if (item.type === "answerLines" && !Array.isArray((item as any).content)) {
         const count = Math.max(1, Math.min(40, Math.round(Number((item as any).count)) || 3));
-        return [{ type: "answerLines", attrs: { id: createId() }, content: Array.from({ length: count }, () => ({ type: "answerLine", attrs: { id: createId() } })) } as unknown as ChalkLeeQuestionContentBlock];
+        return [{ type: "answerLines", attrs: { id: createId(), ...((item as any).style === "blank" ? { style: "blank" } : {}) }, content: Array.from({ length: count }, () => ({ type: "answerLine", attrs: { id: createId() } })) } as unknown as ChalkLeeQuestionContentBlock];
       }
       const assignIds = (node: any): any => {
         if (!node || typeof node !== "object" || Array.isArray(node)) throw new Error("内容节点格式无效。");

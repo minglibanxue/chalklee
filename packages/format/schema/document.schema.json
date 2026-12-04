@@ -251,7 +251,8 @@
           "properties": {
             "id": { "$ref": "#/$defs/id" },
             "count": { "type": "integer", "minimum": 1, "maximum": 40 },
-            "spacingPt": { "type": "number", "minimum": 16, "maximum": 40 }
+            "spacingPt": { "type": "number", "minimum": 16, "maximum": 40 },
+            "style": { "description": "blank: unruled rows, the space for a worked answer. Ruled when absent.", "enum": ["blank"] }
           }
         },
         "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/answerLine" } }

@@ -227,7 +227,7 @@
   }
 }
 
-.chalklee-answer-lines-controls button:not(:disabled):hover { background: var(--cm-theme-hover-bg); }
+.chalklee-answer-lines-controls button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--cm-theme-hover-bg); }
 
 /* Question controls float over the paper's margin: the shared translucent hover fill sits on an opaque
    raised surface, so a page drawing beneath (a name column in the margin) never shows through. */

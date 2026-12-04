@@ -195,7 +195,7 @@
   gap: 2px;
 }
 
-/* The zoom divider matches the one after 解析. */
+/* The zoom divider matches the one after the visibility switches. */
 .app-global-zoom-divider {
   width: .5px;
   height: 12px;

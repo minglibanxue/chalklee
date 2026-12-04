@@ -73,7 +73,7 @@ export function expandPdfImportBlocks(blocks: unknown[], images: ImportImage[], 
         content: body.length ? body : [{ type: "paragraph", content: [] }] };
     }
     if (value.type === "answerLines" && !value.attrs) {
-      return { type: "answerLines", attrs: {}, content: Array.from({ length: Math.max(1, Math.min(40, Math.round(Number(value.count)) || 3)) }, () => ({ type: "answerLine" })) };
+      return { type: "answerLines", attrs: value.style === "blank" ? { style: "blank" } : {}, content: Array.from({ length: Math.max(1, Math.min(40, Math.round(Number(value.count)) || 3)) }, () => ({ type: "answerLine" })) };
     }
     if ((value.type === "question" || value.type === "questionGroup") && !value.attrs) {
       const regions: unknown[] = [];

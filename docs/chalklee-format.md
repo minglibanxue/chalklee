@@ -235,7 +235,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 | `[data-chalklee-frame-decoration]` | 盒子的装饰层，覆盖整个盒子 |
 | `[data-chalklee-table]`、`[data-chalklee-image]`、`[data-chalklee-image-caption]` | 表格、图片和图注 |
 | `[data-chalklee-inline-math]`、`[data-chalklee-block-math]` | 行内公式和独立公式 |
-| `[data-chalklee-answer-lines]`、`[data-chalklee-answer-line]` | 答题线和其中的一条线 |
+| `[data-chalklee-answer-lines]`、`[data-chalklee-answer-line]` | 作答区和其中的一行；不画线的空白作答区带 `[data-style="blank"]` |
 
 [外部 AI 应用连接](external-agent-mcp.md)提供读取、修改和预览这些样式数据的工具。
 

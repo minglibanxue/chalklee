@@ -677,7 +677,7 @@ describe("single-document import", () => {
     expect(complete).toHaveBeenCalledTimes(2);
     expect(result.record.questionCount).toBe(1);
     expect(archive.document.content.content).toHaveLength(1);
-    expect(importText(archive.document.content)).toBe("原文上半段 原文下半段 阅读题的真实题干");
+    expect(importText(archive.document.content).replace(/\s+/g, " ").trim()).toBe("原文上半段 原文下半段 阅读题的真实题干");
   });
 
   it("rejects an incomplete final reading group", async () => {
@@ -749,7 +749,7 @@ describe("single-document import", () => {
     const archive = await readChalkLeeArchive(await readFile(result.file.path));
     expect(result.record.questionCount).toBe(3);
     expect(archive.document.content.content).toHaveLength(2);
-    expect(importText(archive.document.content)).toContain("共享材料 第一个小题 第二个小题 本页的新题");
+    expect(importText(archive.document.content).replace(/\s+/g, " ")).toContain("共享材料 第一个小题 第二个小题 本页的新题");
     expect(JSON.parse(complete.mock.calls[1][1]).continuationTarget).toMatchObject({ type: "questionGroup", attrs: { number: { label: "2" } } });
   });
 
@@ -890,7 +890,7 @@ describe("single-document import", () => {
     complete.mockResolvedValueOnce(reply([paragraph("1/3")])).mockResolvedValueOnce(reply([{ type: "question", attrs: { kind: "solution", number: { mode: "fixed", label: "1" } }, content: [{ type: "questionStem", content: [{ ref: "source_1" }] }] }]));
     const result = await importSingleDocument(root, input, new AbortController().signal, () => undefined);
     const archive = await readChalkLeeArchive(await readFile(result.file.path));
-    expect(importText(archive.document.content)).toBe("\\frac{1}{2}");
+    expect(importText(archive.document.content).trim()).toBe("\\frac{1}{2}");
     expect(complete.mock.calls[1][1]).toContain("原生公式被改写");
   });
   it("hydrates a compact Word plan with exact native math and short choices", async () => {

@@ -8,6 +8,8 @@ export interface DormantPaperView {
   scrollLeft: number;
   showAnswers: boolean;
   showAnalysis: boolean;
+  /** Absent from a view captured before the paper had the switch. */
+  showAnswerSpace?: boolean;
   selection: unknown;
   caretPlaced: boolean;
   editorFocused: boolean;

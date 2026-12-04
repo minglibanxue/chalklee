@@ -5,15 +5,18 @@ import { isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
 
-function SolutionVisibilityToggles({ answer, analysis, disabled, onAnswer, onAnalysis }: {
+function SolutionVisibilityToggles({ answer, analysis, space, disabled, onAnswer, onAnalysis, onSpace }: {
   answer: boolean;
   analysis: boolean;
+  /** Absent where the paper has no such switch. */
+  space?: boolean;
   disabled: boolean;
   onAnswer(visible: boolean): void;
   onAnalysis(visible: boolean): void;
+  onSpace(visible: boolean): void;
 }) {
   return (
-    <span className="chalklee-global-visibility-controls" aria-label="答案与解析显示">
+    <span className="chalklee-global-visibility-controls" aria-label="答案、解析与作答区显示">
       <label title={answer ? "隐藏答案" : "显示答案"}>
         <input type="checkbox" checked={answer} disabled={disabled} aria-label="显示答案" onChange={(event) => onAnswer(event.currentTarget.checked)} />
         <span>答案</span>
@@ -22,6 +25,10 @@ function SolutionVisibilityToggles({ answer, analysis, disabled, onAnswer, onAna
         <input type="checkbox" checked={analysis} disabled={disabled} aria-label="显示解析" onChange={(event) => onAnalysis(event.currentTarget.checked)} />
         <span>解析</span>
       </label>
+      {typeof space === "boolean" ? <label title={space ? "隐藏作答区" : "显示作答区"}>
+        <input type="checkbox" checked={space} disabled={disabled} aria-label="显示作答区" onChange={(event) => onSpace(event.currentTarget.checked)} />
+        <span>作答区</span>
+      </label> : null}
     </span>
   );
 }
@@ -54,7 +61,7 @@ export function GlobalStatusBar({ logoSource, onOpenInApp, file, fileMissing, st
   );
 }
 
-/** Page, solutions and zoom for the open paper; floats over the bottom of the middle in the workspace. */
+/** Page, solutions, room to write and zoom for the open paper; floats over the bottom of the middle in the workspace. */
 export function DocumentViewControls({ file, state, controller, pages = true }: {
   file: WorkspaceFileNode | null;
   state: PreviewState;
@@ -109,8 +116,9 @@ export function DocumentViewControls({ file, state, controller, pages = true }: 
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
       {file?.extension === "chalklee" && typeof state.showAnswers === "boolean" && typeof state.showAnalysis === "boolean" ? (
-        <SolutionVisibilityToggles answer={state.showAnswers} analysis={state.showAnalysis} disabled={!controller}
-          onAnswer={visible => controller?.setAnswersVisible?.(visible)} onAnalysis={visible => controller?.setAnalysisVisible?.(visible)} />
+        <SolutionVisibilityToggles answer={state.showAnswers} analysis={state.showAnalysis} space={state.showAnswerSpace} disabled={!controller}
+          onAnswer={visible => controller?.setAnswersVisible?.(visible)} onAnalysis={visible => controller?.setAnalysisVisible?.(visible)}
+          onSpace={visible => controller?.setAnswerSpaceVisible?.(visible)} />
       ) : null}
       <span className="app-global-zoom-controls">
         <button type="button" title="缩小" disabled={!controller} onClick={() => controller?.zoomOut()}><ZoomOut size={14} /></button>

@@ -14,7 +14,8 @@ export function createChalkLeePaginatedPrintRoot(
 ): HTMLElement | null {
   if (options.solutionPlacement === "end"
     || options.answers !== undefined && options.answers === paper.classList.contains("hide-answers")
-    || options.analysis !== undefined && options.analysis === paper.classList.contains("hide-analysis")) return null;
+    || options.analysis !== undefined && options.analysis === paper.classList.contains("hide-analysis")
+    || options.answerSpace !== undefined && options.answerSpace === paper.classList.contains("hide-answer-space")) return null;
   const sheets = Array.from(paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheets > .chalklee-paper-sheet"));
   if (!sheets.length) return null;
 

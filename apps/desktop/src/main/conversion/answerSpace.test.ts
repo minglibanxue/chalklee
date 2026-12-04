@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
+import { importAppearance } from "../../shared/conversion/importDocument";
+import { reserveImportAnswerSpace } from "./answerSpace";
+
+let next = 0;
+const paragraph = (text: string, id = `p${next++}`) => ({ type: "paragraph", attrs: { id }, content: text ? [{ type: "text", text }] : [] });
+const heading = (text: string) => ({ type: "heading", attrs: { id: `h${next++}`, level: 2 }, content: [{ type: "text", text }] });
+const question = (label: string, stem: unknown[], more: unknown[] = []) => ({ type: "question", attrs: { id: `q${label}`, number: { mode: "fixed", label } },
+  content: [{ type: "questionStem", attrs: { id: `stem${label}` }, content: stem }, ...more] });
+const answer = (...lines: string[]) => ({ type: "questionAnswer", attrs: { id: `a${next++}` }, content: lines.map(line => paragraph(line)) });
+const analysis = (...lines: string[]) => ({ type: "questionAnalysis", attrs: { id: `n${next++}` }, content: lines.map(line => paragraph(line)) });
+const options = { type: "optionGroup", attrs: { id: "options" }, content: ["A", "B"].map(label => ({ type: "option", attrs: { id: `o${label}`, label }, content: [paragraph("x")] })) };
+const blank = { type: "blank", attrs: { id: "blank" } };
+
+const paper = (blocks: unknown[], anchors: ChalkLeeSourceAnchor[] = []): ChalkLeeDocument => ({
+  schemaVersion: CHALKLEE_SCHEMA_VERSION, id: "doc", metadata: { title: "卷", createdAt: "", updatedAt: "" },
+  content: { type: "doc", content: structuredClone(blocks) as ChalkLeeDocument["content"]["content"] }, appearance: importAppearance(),
+  provenance: { sources: [{ id: "original", type: "pdf" }], anchors }
+} as unknown as ChalkLeeDocument);
+/** The room under a question's stem: its style and rows, or null when there is none. */
+const room = (document: ChalkLeeDocument, at: number) => {
+  const block = document.content.content[at] as any;
+  const last = block.content[0].content.at(-1);
+  return last?.type === "answerLines" ? { style: last.attrs.style, rows: last.content.length } : null;
+};
+const at = (nodeId: string, page: number, top: number, height = 20, left = 60, width = 880): ChalkLeeSourceAnchor =>
+  ({ nodeId, sourceId: "original", locator: { kind: "pdf", page, box: [left, top, width, height] } });
+
+describe("room to write a worked answer in", () => {
+  it("is left under questions answered by writing, not under choices, blanks, brackets or essays", () => {
+    const document = paper([
+      heading("一、选择题"), question("1", [paragraph("下列说法正确的是")], [options]), question("2", [paragraph("下列说法正确的是（　　）")]),
+      heading("二、填空题"), question("3", [{ type: "paragraph", attrs: { id: "p3" }, content: [{ type: "text", text: "计算 " }, blank] }]),
+      heading("三、解答题"), question("4", [paragraph("已知函数 f(x)=x²，求 f(2) 的值。")]), question("5", [paragraph("判断下列说法是否正确（ ）")]),
+      heading("四、书面表达"), question("6", [paragraph("以 My Hometown 为题写一篇短文。")])
+    ]);
+    expect(reserveImportAnswerSpace(document)).toBe(1);
+    expect([1, 2, 4, 6, 7, 9].map(index => room(document, index))).toEqual([null, null, null, { style: "blank", rows: 6 }, null, null]);
+  });
+
+  it("takes as many rows as the answer takes to write out, or the parts the stem asks for", () => {
+    const worked = "解：由题意得 2x+3=7，移项得 2x=4，所以 x=2，经检验 x=2 是原方程的解，答：x 的值为 2。";
+    const document = paper([
+      question("1", [paragraph("解方程 2x+3=7。")], [answer(worked, worked, worked)]),
+      // Only the result in the answer: the analysis says how long the working is.
+      question("2", [paragraph("求 x。")], [answer("x=2"), analysis(...Array(10).fill(worked))]),
+      question("3", [paragraph("已知抛物线 y=x²+bx+c。"), paragraph("(1) 求 b、c 的值；"), paragraph("(2) 求顶点坐标；"), paragraph("(3) 求面积。")]),
+      question("4", [paragraph("化简。")], [answer("1")])
+    ]);
+    reserveImportAnswerSpace(document);
+    expect(room(document, 0)?.rows).toBe(7);
+    expect(room(document, 1)?.rows).toBe(14);
+    expect(room(document, 2)?.rows).toBe(14);
+    expect(room(document, 3)?.rows).toBe(6);
+  });
+
+  it("keeps the room the original printed below a question, and estimates when the space is only the gap to the next", () => {
+    const document = paper([
+      question("17", [paragraph("如图，求证：AB=CD。", "s17")]), question("18", [paragraph("计算：(-2)²+|−3|。", "s18")]),
+      question("19", [paragraph("先化简，再求值。", "s19")], [answer("原式=1", "")]), question("20", [paragraph("解不等式组。", "s20")])
+    ], [at("s17", 1, 100), at("s18", 1, 400), at("s19", 1, 440), at("s20", 2, 80)]);
+    reserveImportAnswerSpace(document);
+    // 280 thousandths of an A4 page below question 17: 235pt, nine rows.
+    expect(room(document, 0)?.rows).toBe(9);
+    // Question 18 runs straight into 19, and 19 is the last on its page: neither says how much room the original gave.
+    expect(room(document, 1)?.rows).toBe(6);
+    expect(room(document, 2)?.rows).toBe(6);
+  });
+
+  it("measures past the question's answer printed on the answer pages, but not past one printed under it", () => {
+    const document = paper([
+      question("1", [paragraph("求证：∠A=∠B。", "s1")], [{ type: "questionAnswer", attrs: { id: "a1" }, content: [paragraph("证明：略", "a1p")] }]),
+      question("2", [paragraph("求面积。", "s2")], [{ type: "questionAnswer", attrs: { id: "a2" }, content: [paragraph("S=6", "a2p")] }]),
+      question("3", [paragraph("求周长。", "s3")])
+    ], [at("s1", 1, 100), at("a1p", 4, 100), at("s2", 1, 500), at("a2p", 1, 530), at("s3", 1, 900)]);
+    reserveImportAnswerSpace(document);
+    expect(room(document, 0)?.rows).toBe(12);
+    expect(room(document, 1)?.rows).toBe(6);
+  });
+
+  it("gives a group's written subquestions room of their own, and none to a passage's blanks", () => {
+    const sub = (label: string, stem: unknown[], extra: Record<string, unknown> = {}) => ({ ...question(label, stem), attrs: { id: `q${label}`, number: { mode: "fixed", label }, ...extra } });
+    const document = paper([
+      heading("二、现代文阅读"),
+      { type: "questionGroup", attrs: { id: "g1", number: { mode: "fixed", label: "21" } }, content: [
+        { type: "questionMaterial", attrs: { id: "m1" }, content: [paragraph("阅读下面的材料，回答问题。")] },
+        { type: "subQuestionList", attrs: { id: "l1" }, content: [sub("(1)", [paragraph("概括材料的主要内容。")]), sub("(2)", [paragraph("作者的观点是")], { sourceBlankId: "b1" }),
+          { ...sub("(3)", [paragraph("选出正确的一项")]), content: [{ type: "questionStem", attrs: { id: "s3" }, content: [paragraph("选出正确的一项")] }, options] }] }
+      ] },
+      { type: "questionGroup", attrs: { id: "g2", number: { mode: "none" }, typeName: "完形填空" }, content: [
+        { type: "questionMaterial", attrs: { id: "m2" }, content: [paragraph("He was ...")] },
+        { type: "subQuestionList", attrs: { id: "l2" }, content: [sub("1", [paragraph("")])] }] },
+      // A worked problem's parts each need working; one marked on its figure is answered there.
+      heading("三、解答题"),
+      { type: "questionGroup", attrs: { id: "g3", number: { mode: "fixed", label: "22" } }, content: [
+        { type: "questionMaterial", attrs: { id: "m3" }, content: [paragraph("如图，在网格中，△ABC 的顶点都在格点上。"), { type: "image", attrs: { id: "i3", assetId: "figure" } }] },
+        { type: "subQuestionList", attrs: { id: "l3" }, content: [sub("(1)", [paragraph("画出 △ABC 关于直线 l 的对称图形；")]), sub("(2)", [paragraph("求 △ABC 的面积。")])] }] }
+    ]);
+    expect(reserveImportAnswerSpace(document)).toBe(2);
+    const rows = (group: number, child: number) => {
+      const last = (document.content.content[group] as any).content[1].content[child].content[0].content.at(-1);
+      return last.type === "answerLines" && last.attrs.style === "blank" ? last.content.length : 0;
+    };
+    expect([rows(1, 0), rows(1, 1), rows(1, 2), rows(4, 0), rows(4, 1)]).toEqual([3, 0, 0, 0, 5]);
+  });
+
+  it("leaves questions answered in brackets or lines written in the words, and on their figure, alone", () => {
+    const figure = { type: "paragraph", attrs: { id: "fig" }, content: [{ type: "imageInline", attrs: { id: "img", assetId: "figure" } }] };
+    const document = paper([
+      question("1", [paragraph("介绍我自己。我叫（　　），我今年（　　）岁。")]), question("2", [paragraph("写出 3 个比 5 大的数：＿＿＿＿＿＿")]),
+      question("3", [paragraph("把能在水里游的小动物圈出来。"), figure]), question("4", [paragraph("如图，求阴影部分的面积。"), figure]),
+      question("5", [paragraph("直接写出得数。1+4=5−2=5−5=")]), question("6", [paragraph("已知 a=1，b=2，c=3，求 a+b+c 的值。")]),
+      question("7", [paragraph("在□里填上合适的数。")]), question("8", [figure]),
+      heading("二、快乐大转盘（在正确答案下面画“√”）"), question("9", [paragraph("哪个物体的形状近似正方体？"), figure]),
+      // Its answer is a choice's letter: its options were not kept.
+      heading("三、其他"), question("10", [paragraph("第一题")], [answer("B")]), question("11", [paragraph("说法正确吗")], [answer("×")])
+    ]);
+    expect(reserveImportAnswerSpace(document)).toBe(2);
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 12].map(index => room(document, index)?.rows ?? 0)).toEqual([0, 0, 0, 6, 0, 6, 0, 0, 0, 0, 0]);
+  });
+
+  it("leaves questions that already have lines or room alone, so finishing a conversion again adds nothing", () => {
+    const lines = { type: "answerLines", attrs: { id: "lines" }, content: [{ type: "answerLine" }, { type: "answerLine" }] };
+    const document = paper([question("1", [paragraph("写出理由。"), lines]), question("2", [paragraph("求解。")])]);
+    expect(reserveImportAnswerSpace(document)).toBe(1);
+    const once = JSON.stringify(document);
+    expect(reserveImportAnswerSpace(document)).toBe(0);
+    expect(JSON.stringify(document)).toBe(once);
+  });
+});

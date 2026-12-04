@@ -69,7 +69,12 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
       case "image": return [picture(node.attrs.assetId, node.attrs.alt || node.attrs.caption || "图片")];
       case "graphic": return [`![${escapeText(node.attrs.alt || "图形")}](${escapeLink(keep(`${node.attrs.id.replace(/[^\w-]/g, "_")}.svg`, new TextEncoder().encode(node.attrs.svg)))})`];
       case "divider": return ["---"];
-      case "answerLines": return [(node.content ?? []).map(() => "____").join("  \n")];
+      case "answerLines": {
+        // Blank rows are only room to write in: words printed on them stay, the room does not.
+        if (node.attrs.style !== "blank") return [(node.content ?? []).map(() => "____").join("  \n")];
+        const words = (node.content ?? []).map(row => inline(row.content)).filter(text => text.trim());
+        return words.length ? [words.join("  \n")] : [];
+      }
       case "table": {
         const rows = node.content.map(row => `| ${row.content.map(cell => blocks(cell.content as ChalkLeeBlockNode[], depth).join(" ").replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")).join(" | ")} |`);
         if (!rows.length) return [];

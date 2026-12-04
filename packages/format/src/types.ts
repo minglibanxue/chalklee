@@ -235,16 +235,17 @@ export type ChalkLeeDividerNode = {
 };
 
 /**
- * Ruled lines a student writes on, such as for a composition or a worked answer. Each line may carry printed words,
- * such as a letter's greeting and closing, written on the line.
+ * Room a student writes in: ruled lines, as for a composition, or blank rows, as for a worked answer. Each line may
+ * carry printed words, such as a letter's greeting and closing, written on the line.
  */
 export type ChalkLeeAnswerLinesNode = {
   type: "answerLines";
   /**
-   * `spacingPt`: distance between lines; the paper's 24pt when absent. `count`: how files before 2026-10-24 gave the
-   * lines, read as that many empty lines and no longer written.
+   * `spacingPt`: distance between lines; the paper's 24pt when absent. `style`: `blank` leaves the rows unruled, the
+   * space under a question for working it out; ruled when absent, which is also how ChalkLee before 0.4 shows it.
+   * `count`: how files before 2026-10-24 gave the lines, read as that many empty lines and no longer written.
    */
-  attrs: { id: ChalkLeeId; spacingPt?: number; count?: number };
+  attrs: { id: ChalkLeeId; spacingPt?: number; style?: "blank"; count?: number };
   content?: ChalkLeeAnswerLineNode[];
 };
 

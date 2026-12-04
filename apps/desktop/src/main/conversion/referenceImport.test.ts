@@ -319,7 +319,8 @@ describe("shared reference conversion", () => {
     expect(result.record.conversion?.status, JSON.stringify(result.record.warnings)).toBe("converted");
     const document = (await readChalkLeeArchive(await readFile(result.file.path))).document;
     const rows: any[] = [];
-    const visit = (node: any) => { if (node.type === "answerLine") rows.push(node); node.content?.forEach(visit); };
+    // The source's ruled rows; blank rows of room to write in are left under other questions.
+    const visit = (node: any) => { if (node.type === "answerLines" && node.attrs.style === "blank") return; if (node.type === "answerLine") rows.push(node); node.content?.forEach(visit); };
     visit(document.content);
     expect(rows).toHaveLength(2);
     expect(rows.every(row => document.provenance!.anchors!.some(anchor => anchor.nodeId === row.attrs.id))).toBe(true);

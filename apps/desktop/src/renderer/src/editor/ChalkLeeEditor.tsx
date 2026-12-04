@@ -120,7 +120,7 @@ interface ChalkLeeEditorProps {
   modifiedAt: number | null;
   active: boolean;
   showToolbar?: boolean;
-  initialSolutionVisibility?: Pick<DocumentOutputOptions, "answers" | "analysis">;
+  initialSolutionVisibility?: Pick<DocumentOutputOptions, "answers" | "analysis" | "answerSpace">;
   initialDormantView?: DormantPaperView;
   agentConnection?: PaperAgentConnection;
   banner?: ReactNode;
@@ -290,6 +290,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [showAnswers, setShowAnswers] = useState(initialDormantView?.showAnswers ?? initialSolutionVisibility?.answers !== false);
   const [showAnalysis, setShowAnalysis] = useState(initialDormantView?.showAnalysis ?? initialSolutionVisibility?.analysis !== false);
+  const [showAnswerSpace, setShowAnswerSpace] = useState(initialDormantView?.showAnswerSpace ?? initialSolutionVisibility?.answerSpace !== false);
   const [zoom, setZoom] = useState(initialDormantView?.zoom ?? 100);
   const zoomScheduler = useMemo(() => createChalkLeeFrameTaskScheduler(
     window.requestAnimationFrame.bind(window),
@@ -2153,7 +2154,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     paginationSchedulerRef.current?.schedule();
-  }, [showAnalysis, showAnswers, reflowPagination]);
+  }, [showAnalysis, showAnswers, showAnswerSpace, reflowPagination]);
 
   // An inherited variable on the paper invalidates every formula/text descendant
   // on every zoom frame. Only floating menus need inverse scaling;
@@ -2365,7 +2366,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       || recognitionSuggestion || findRequest || selectedPaperElement || paperStylePreview || boxStylePreview
       || chalkLeeSearchHighlightKey.getState(editor.state)?.find().length) return null;
     return { zoom: zoomRef.current, zoomMode, scrollTop: lastViewportScroll.current.top, scrollLeft: lastViewportScroll.current.left,
-      showAnswers, showAnalysis, selection: editor.state.selection.toJSON(), caretPlaced, editorFocused: editorFocusedRef.current };
+      showAnswers, showAnalysis, showAnswerSpace, selection: editor.state.selection.toJSON(), caretPlaced, editorFocused: editorFocusedRef.current };
   };
   const imageCaptureTarget = useCallback((): ImageCaptureTarget => {
     if (!editor || editor.isDestroyed) return { mode: "copy", label: "复制" };
@@ -2541,6 +2542,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     setAnswersVisible: setShowAnswers,
     setAnalysisVisible: setShowAnalysis,
+    setAnswerSpaceVisible: setShowAnswerSpace,
     goToPage: (requestedPage) => {
       const scroller = scrollerRef.current;
       const paper = paperRef.current;
@@ -2627,8 +2629,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [controller, editor, onController]);
 
   useLayoutEffect(() => {
-    if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0, showAnswers, showAnalysis });
-  }, [active, onState, pageMetrics, paginationReady, showAnalysis, showAnswers, zoom, zoomMode]);
+    if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0, showAnswers, showAnalysis, showAnswerSpace });
+  }, [active, onState, pageMetrics, paginationReady, showAnalysis, showAnswers, showAnswerSpace, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -2699,7 +2701,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   return (
     <section className="chalklee-editor-pane">
       {outputAction ? <DocumentOutputDialog action={outputAction}
-        initialOptions={outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, solutionPlacement: "after-question" }}
+        initialOptions={outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, answerSpace: showAnswerSpace, solutionPlacement: "after-question" }}
         note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 只保留内容和基础样式，完整外观请导出 PDF。" : null}
         onClose={() => setOutputAction(null)} onConfirm={options => {
           outputOptionsRef.current = options;
@@ -3271,7 +3273,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             <article
               ref={paperRef}
               data-chalklee-design={designScope}
-              className={`chalklee-paper${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}`}
+              className={`chalklee-paper${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}`}
               style={{
                 ...page,
                 ...questionNumberPaper.style,

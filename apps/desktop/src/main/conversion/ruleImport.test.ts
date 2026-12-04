@@ -120,7 +120,7 @@ describe("converting by rules", () => {
       expect(result.record.conversion?.followUp).toBeUndefined();
       const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
       return document.content.content.map((block: any) => block.type !== "question" ? block.type
-        : [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map(importText)]);
+        : [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map((part: any) => importText(part).trim())]);
     };
     // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example keeps its
     // label in its stem and is not numbered again.

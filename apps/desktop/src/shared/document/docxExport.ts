@@ -163,9 +163,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "blockMath": parts.push(paragraph(docxMath(node.attrs.latex, true), { textAlign: node.attrs.textAlign ?? "center" })); break;
         case "pageBreak": parts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); break;
         case "divider": parts.push(paragraph("", {}, '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/></w:pBdr>')); break;
-        case "answerLines":
-          for (const row of chalkLeeAnswerLineRows(node).content ?? []) parts.push(paragraph(await inline(row.content), {}, `<w:pBdr><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:between w:val="single" w:sz="4" w:color="000000"/></w:pBdr><w:spacing w:line="${twips(node.attrs.spacingPt ?? 24)}" w:lineRule="exact"/>`));
+        case "answerLines": {
+          // Blank rows are the space for a worked answer; without room to write in, only rows with printed words stay.
+          const rules = node.attrs.style === "blank" ? "" : '<w:pBdr><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:between w:val="single" w:sz="4" w:color="000000"/></w:pBdr>';
+          for (const row of chalkLeeAnswerLineRows(node).content ?? []) {
+            if (options.answerSpace === false && !outputSolutionHasContent(row)) continue;
+            parts.push(paragraph(await inline(row.content), {}, `${rules}<w:spacing w:line="${twips(node.attrs.spacingPt ?? 24)}" w:lineRule="exact"/>`));
+          }
           break;
+        }
         case "table": parts.push(await table(node, width)); break;
         case "box": parts.push(await box(node, width)); break;
         case "question": case "questionGroup": {

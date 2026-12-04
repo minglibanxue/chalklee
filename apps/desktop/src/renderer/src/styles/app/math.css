@@ -174,6 +174,15 @@
   text-indent: 0;
   border-bottom: 0.75pt solid currentColor;
 }
+/* Blank rows: the space under a question for working it out. On screen its edge shows under the pointer; paper shows nothing. */
+[data-chalklee-answer-lines][data-style="blank"] .chalklee-answer-line { border-bottom-color: transparent; }
+@media screen {
+  [data-chalklee-answer-lines][data-style="blank"]:hover { outline: 0.5px dashed var(--cm-ui-border-strong); outline-offset: 0; }
+}
+/* With 作答区 off, rows nobody wrote on take no room, and a room without words is gone; words printed on a line stay. */
+.chalklee-paper.hide-answer-space .chalklee-answer-line:empty,
+.chalklee-paper.hide-answer-space .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child) { display: none; }
+.chalklee-paper.hide-answer-space [data-chalklee-answer-lines] { padding-block: 0; }
 .chalklee-answer-lines-controls {
   position: absolute; z-index: 8; top: -14px; right: 0; display: none; align-items: center; gap: 2px; padding: 2px;
   color: var(--cm-ui-text); font-family: var(--cm-ui-font); font-size: var(--cm-font-size-small);
@@ -183,6 +192,10 @@
 .chalklee-answer-lines-controls > span { padding: 0 4px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chalklee-answer-lines-controls button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: inherit; background: transparent; cursor: pointer; }
 .chalklee-answer-lines-controls button:disabled { color: var(--cm-ui-muted); cursor: default; }
+.chalklee-answer-lines-styles { display: inline-flex; gap: 2px; }
+.chalklee-answer-lines-styles > button { width: auto; padding: 0 6px; white-space: nowrap; }
+.chalklee-answer-lines-styles > button[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-answer-lines-controls > i { align-self: stretch; width: 0.5px; margin: 4px 2px; background: var(--cm-ui-border); }
 [data-chalklee-answer-lines]:hover > .chalklee-answer-lines-controls { display: flex; }
 @media print { .chalklee-answer-lines-controls { display: none !important; } }
 

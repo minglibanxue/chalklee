@@ -262,7 +262,13 @@ export const ChalkLeeAnswerLineNode = Node.create({
   renderHTML: () => ["p", { "data-chalklee-answer-line": "", class: "chalklee-answer-line" }, 0]
 });
 
-/** Ruled lines to write on, edited as lines of text: Enter adds one and Backspace on an empty one removes it. */
+/** `blank` rows are left unruled, the space under a question for working it out; other values are ruled lines. */
+const answerLinesBlank = (value: unknown) => value === "blank";
+
+/**
+ * Room to write in, edited as lines of text: Enter adds one and Backspace on an empty one removes it. Ruled lines, or
+ * blank rows for a worked answer.
+ */
 export const ChalkLeeAnswerLinesNode = Node.create({
   name: "answerLines",
   group: "block questionBlock",
@@ -270,7 +276,8 @@ export const ChalkLeeAnswerLinesNode = Node.create({
   isolating: true,
   addAttributes: () => ({
     ...commonIdAttribute,
-    spacingPt: { default: null, parseHTML: (element: HTMLElement) => element.hasAttribute("data-spacing") ? answerLineSpacing(element.getAttribute("data-spacing")) : null }
+    spacingPt: { default: null, parseHTML: (element: HTMLElement) => element.hasAttribute("data-spacing") ? answerLineSpacing(element.getAttribute("data-spacing")) : null },
+    style: { default: null, parseHTML: (element: HTMLElement) => answerLinesBlank(element.getAttribute("data-style")) ? "blank" : null }
   }),
   parseHTML: () => [
     { tag: "div[data-chalklee-answer-lines]", getAttrs: (element: HTMLElement) => element.querySelector("[data-chalklee-answer-line]") ? null : false },
@@ -279,20 +286,28 @@ export const ChalkLeeAnswerLinesNode = Node.create({
       { length: answerLineCount((element as HTMLElement).getAttribute("data-count")) }, () => schema.nodes.answerLine.create())) }
   ],
   renderHTML: ({ node }) => ["div", { "data-chalklee-answer-lines": "", "data-node-id": node.attrs.id,
+    ...(answerLinesBlank(node.attrs.style) ? { "data-style": "blank" } : {}),
     ...(node.attrs.spacingPt == null ? {} : { "data-spacing": answerLineSpacing(node.attrs.spacingPt), style: `--cm-answer-line-height:${answerLineSpacing(node.attrs.spacingPt)}pt` }) }, 0],
   addNodeView: () => ReactNodeViewRenderer(AnswerLinesNodeView)
 });
 
 function AnswerLinesNodeView({ editor, node, getPos, updateAttributes }: NodeViewProps) {
   const spacing = answerLineSpacing(node.attrs.spacingPt);
+  const blank = answerLinesBlank(node.attrs.style);
   const space = (delta: number) => { const next = answerLineSpacing(spacing + delta); updateAttributes({ spacingPt: next === ANSWER_LINE_SPACING ? null : next }); };
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
     <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
-      style={answerLineStyle(spacing)} aria-label={`作答横线，${node.childCount} 行，行距 ${spacing} 磅`}>
+      data-style={blank ? "blank" : undefined} style={answerLineStyle(spacing)}
+      aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${node.childCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
       {editor.isEditable ? (
         <span className="chalklee-answer-lines-controls" contentEditable={false}>
+          <span className="chalklee-answer-lines-styles" role="group" aria-label="作答区样式">
+            <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => updateAttributes({ style: null })}>横线</button>
+            <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => updateAttributes({ style: "blank" })}>空白</button>
+          </span>
+          <i aria-hidden="true" />
           <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} /></button>
           <span>行距 {spacing} 磅</span>
           <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} /></button>

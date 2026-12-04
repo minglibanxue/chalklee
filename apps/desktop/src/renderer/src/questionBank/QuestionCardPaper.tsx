@@ -337,7 +337,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
         <div className="question-card-window" data-fold={fade} style={folded ? { height: QUESTION_CARD_FOLD_HEIGHT } : undefined}>
           <article ref={paperRef} {...numbering.attributes} data-chalklee-design={look.scope} data-zoom={look.scale}
             style={{ ...look.style, ...numbering.style, ...(windowTop ? { marginTop: -windowTop } : null) } as CSSProperties}
-            className={`chalklee-paper question-card-paper${editing || showSolutions ? "" : " hide-answers hide-analysis"}`}>
+            className={`chalklee-paper question-card-paper${editing ? "" : " hide-answer-space"}${editing || showSolutions ? "" : " hide-answers hide-analysis"}`}>
             {look.labelCss ? <style data-chalklee-design-layout="">{look.labelCss}</style> : null}
             <ChalkLeeImagePictureEditingContext.Provider value={false}>
               <ChalkLeeImageDisplayContext.Provider value={displayUrls}>
