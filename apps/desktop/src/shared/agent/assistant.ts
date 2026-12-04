@@ -39,7 +39,16 @@ export interface AssistantUiContext {
   questionLibrary?: AssistantLibraryContext | null;
   /** Workspace files the teacher dragged onto the conversation for this message. */
   attachedFiles?: AssistantDocumentRef[];
+  /** Questions the teacher ticked in papers or the library, in the order picked: “这些题” for them. */
+  pickedQuestions?: AssistantPickedQuestion[];
+  /** How many are ticked when there are more than one message names. */
+  pickedTotal?: number;
 }
+
+/** A question the teacher ticked: its document, its id there and its number as shown (“3” or “第 3 题”). */
+export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string }
+/** As many as one message names; more are still counted. */
+export const ASSISTANT_PICKED_LIMIT = 100;
 
 /** A picture pasted or dropped onto the message box, sent to the model with the message only. */
 export interface AssistantImage { data: string; mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" }
@@ -47,6 +56,8 @@ export const ASSISTANT_IMAGE_LIMIT = 4;
 
 /** The selected question as the teacher reads it: editors give "第 3 题" or "题组", others a bare number. */
 export const assistantQuestionLabel = (label: string) => /^第|题/.test(label) ? label : `第 ${label} 题`;
+/** A ticked question as the teacher reads it: a bare printed number becomes “第 7 题”; “例1”“题组” stay as they are. */
+export const assistantPickedLabel = (label: string | null) => !label ? "无题号" : /^\d+$/.test(label) ? `第 ${label} 题` : label;
 
 export interface AssistantLibraryContext {
   /** e.g. ["关键词“函数”", "年级：初三", "标签：二次函数 或 一次函数"]; empty while every question is listed. */
@@ -76,7 +87,7 @@ export type AssistantContentPart =
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 
 export type AssistantChatMessage =
-  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; files?: string[]; images?: number }; timestamp: number }
+  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; picked?: number; files?: string[]; images?: number }; timestamp: number }
   | {
     role: "assistant"; id: string; content: AssistantContentPart[]; stopReason?: string; errorMessage?: string; timestamp: number;
     /** When the message ended, and for the first reply after a retry, when the retry asked again. */
@@ -244,6 +255,12 @@ const library = (value: unknown): AssistantLibraryContext | null => {
   };
 };
 
+const pickedQuestion = (value: unknown): AssistantPickedQuestion | null => {
+  const item = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  const file = text(item?.path, 4096), questionId = text(item?.questionId, 200), document = text(item?.document, 400);
+  return file && questionId && document !== null ? { path: file, questionId, label: text(item?.label, 80), document } : null;
+};
+
 const BLOCK_KINDS = new Set<AssistantBlockKind>(["paragraph", "heading", "image", "graphic", "formula", "table", "answerLines"]);
 const selection = (input: unknown): AssistantSelection | null => {
   if (!input || typeof input !== "object") return null;
@@ -291,7 +308,9 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
       attachedFiles: Array.isArray(context.attachedFiles) ? context.attachedFiles.slice(0, 20).flatMap(item => documentRef(item) ?? []) : [],
       basketCount: Number.isInteger(context.basketCount) && (context.basketCount as number) >= 0 ? context.basketCount as number : 0,
       place: context.place === "library" ? "library" : "documents",
-      questionLibrary: library(context.questionLibrary)
+      questionLibrary: library(context.questionLibrary),
+      pickedQuestions: Array.isArray(context.pickedQuestions) ? context.pickedQuestions.slice(0, ASSISTANT_PICKED_LIMIT).flatMap(item => pickedQuestion(item) ?? []) : [],
+      ...(Number.isInteger(context.pickedTotal) && (context.pickedTotal as number) > 0 && (context.pickedTotal as number) < 100_000 ? { pickedTotal: context.pickedTotal as number } : {})
     }
   };
 }

@@ -5,7 +5,9 @@ import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedCh
 export function trackChalkLeeQuestionSelection(
   editor: Editor,
   inspectorHost: () => HTMLElement | null,
-  onChange: (id: string | null) => void
+  onChange: (id: string | null) => void,
+  /** Presses that act on a question without pointing at it, such as ticking it for 多选. */
+  ignorePress?: (event: PointerEvent) => boolean
 ) {
   const content = editor.view.dom;
   const document = content.ownerDocument;
@@ -44,7 +46,7 @@ export function trackChalkLeeQuestionSelection(
   };
   const onPointerDown = (event: Event) => {
     const element = elementFor(event.target);
-    if (!element) return;
+    if (!element || ignorePress?.(event as PointerEvent)) return;
     const questionId = questionFor(element);
     const outlineQuestionId = element.closest<HTMLElement>(".outline-entry.question-entry")?.dataset.outlineId;
     if (questionId && !element.closest(".chalklee-question-outside-gap-target, .chalklee-page-gap")) {

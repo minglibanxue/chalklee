@@ -5,12 +5,13 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, GripVertical, PanelTop, PenLine, Presentation, SquareArrowOutUpRight, Plus, Settings2, ShoppingBasket, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, GripVertical, PanelTop, PenLine, Presentation, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
+import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
@@ -67,6 +68,7 @@ function isNestedQuestion(editor: Editor, position: number) {
 export function QuestionNodeView({ editor, node: publishedNode, getPos, selected, decorations }: NodeViewProps) {
   const inspector = useChalkLeePropertiesToggle();
   const basket = useChalkLeeQuestionBasket();
+  const picks = useChalkLeeQuestionPicks();
   const askAssistant = useChalkLeeQuestionAssistant();
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -87,6 +89,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const basketAvailable = Boolean(basket) && position !== false && !isNestedQuestion(editor, position);
   const inBasket = basketAvailable && basket!.has(String(node.attrs.id));
   const [basketBusy, setBasketBusy] = useState(false);
+  // Whole questions and groups can be ticked, like basket entries; once anything is ticked every one shows its box.
+  const pickable = Boolean(picks) && position !== false && !isNestedQuestion(editor, position);
+  const picked = pickable && picks!.has(String(node.attrs.id));
+  const picking = pickable && picks!.picking;
   const toggleBasket = () => {
     if (!basket || basketBusy) return;
     setBasketBusy(true);
@@ -209,7 +215,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   return (
     <NodeViewWrapper
       as="section"
-      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}`}
+      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}`}
       data-node-id={node.attrs.id}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
@@ -229,6 +235,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
     >
       {frame?.design ? <span className="chalklee-frame-decoration" aria-hidden="true" contentEditable={false} /> : null}
+      {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
       {frame ? <ChalkLeeQuestionFrameLabel editor={editor} questionId={String(node.attrs.id)} frame={frame} count={frameCount} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -263,11 +270,15 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onDragStart={(event) => event.preventDefault()}
           aria-label={`${questionLabel}操作，可拖动排序`}
           aria-expanded={actionsOpen}
-          title="拖动排序，点击打开操作"
+          title={pickable ? `拖动排序，点击打开操作，${pickModifierLabel()} 点击多选` : "拖动排序，点击打开操作"}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
             if (questionDrag.suppressClick.current) return;
+            if (pickable && (isPickModifier(event) || picking && event.shiftKey)) {
+              picks!.toggle(String(node.attrs.id), event.shiftKey);
+              return;
+            }
             if (selectedChalkLeeQuestionContext(editor.state)?.id !== node.attrs.id) {
               const transaction = chalkLeeQuestionRegionTransaction(editor.state, String(node.attrs.id), isGroup ? "questionMaterial" : "questionStem");
               if (transaction) editor.view.dispatch(transaction);
@@ -276,7 +287,17 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             setConfirmDelete(false);
           }}
         ><GripVertical size={15} /></button>
-        {basketAvailable ? <button
+        {picking ? <button
+          type="button"
+          className={`chalklee-question-pick${picked ? " selected" : ""}`}
+          role="checkbox"
+          aria-checked={picked}
+          aria-label={picked ? `取消选择${questionLabel}` : `选择${questionLabel}`}
+          title={picked ? "取消选择，Shift 点击连选" : "选择，Shift 点击连选"}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
+        >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
+        {basketAvailable && !picking ? <button
           type="button"
           className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
           title={inBasket ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
@@ -302,6 +323,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             })}><Check size={13} strokeWidth={2.2} /><span>核对无误</span></button> : null}
         </div> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}>
+          {pickable && !picking ? (
+            <button type="button" title={`${pickModifierLabel()} 点击题目也可多选`} aria-label="多选"
+              onClick={run(() => picks!.toggle(String(node.attrs.id)), true, false)}>
+              <SquareCheck size={14} /><span>多选</span>
+            </button>
+          ) : null}
           {openWhiteboard && position !== false && !isNestedQuestion(editor, position) ? (
             <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
               <Presentation size={14} /><span>讲解白板</span>

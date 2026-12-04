@@ -1,0 +1,155 @@
+/* 多选：ticked questions on the paper and in the library, and the bar that acts on them. */
+
+/* On the paper the box takes the handle's place while anything is ticked; the handle shows under it on hover and
+   the basket gives way to the bar's own button. The 24px button keeps the margin column; the box inside is 16px. */
+.chalklee-question-pick {
+  position: absolute;
+  z-index: 10;
+  top: 0;
+  left: -40px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--cm-theme-on-accent);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* The box sits on the white page in either appearance, so it takes the paper's colors, not the window's. */
+.chalklee-question-pick::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--cm-document-paper-rule);
+  border-radius: 4.5px;
+  background: var(--cm-document-paper-bg);
+}
+.chalklee-question-pick > svg { grid-area: 1 / 1; position: relative; }
+.chalklee-question-pick:hover::before { border-color: var(--cm-theme-accent); }
+.chalklee-question-pick.selected::before { border-color: transparent; background: var(--cm-theme-accent-strong); }
+[data-question-frame] > .chalklee-question-object-head > .chalklee-question-pick { left: calc(-40px - var(--chalklee-question-padding-left)); }
+.chalklee-question-object.is-picking > .chalklee-question-object-head > .chalklee-question-grip { top: 28px; }
+
+/* A ticked question reads as selected on the page, like selected text: a pale theme wash over its whole area. */
+.chalklee-question-pick-tint {
+  position: absolute;
+  z-index: 1;
+  inset: calc(var(--chalklee-question-spacing, 6pt) / -2) -10px;
+  border-radius: 10px;
+  background: rgb(var(--cm-theme-accent-rgb) / .08);
+  box-shadow: inset 0 0 0 .5px rgb(var(--cm-theme-accent-rgb) / .3);
+  pointer-events: none;
+}
+#chalklee-print-root :is(.chalklee-question-pick, .chalklee-question-pick-tint) { display: none !important; }
+@media print { :is(.chalklee-question-pick, .chalklee-question-pick-tint) { display: none !important; } }
+
+/* In the library every card carries its box at the head, as the tag tree's rows do. */
+.question-card-pick {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  margin-right: -2px;
+  padding: 0;
+  box-sizing: border-box;
+  color: var(--cm-theme-on-accent);
+  border: 1px solid var(--cm-ui-border);
+  border-radius: 4.5px;
+  background: var(--cm-ui-surface);
+  cursor: pointer;
+  transition: border-color .12s ease;
+}
+.question-card:is(:hover, :focus-within) .question-card-pick { border-color: var(--cm-ui-border-strong); }
+.question-card .question-card-pick:hover { border-color: var(--cm-theme-accent); }
+.question-card .question-card-pick.selected { border-color: transparent; background: var(--cm-theme-accent-strong); }
+.question-card.picked:not(.selected) {
+  box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .5), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .05);
+}
+.question-card.picked:not(.selected):hover {
+  box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .6), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .07), 0 8px 20px rgb(var(--cm-theme-shadow-rgb) / .05);
+}
+
+/* The bar floats over the bottom middle of the list or paper, above the paper's own page and zoom controls.
+   Concentric: 999px pill around 999px buttons, 4px apart. */
+.question-pick-bar {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  bottom: 16px;
+  max-width: calc(100% - 32px);
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  box-sizing: border-box;
+  color: var(--cm-ui-text);
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 999px;
+  background: var(--cm-ui-surface-glass);
+  box-shadow: 0 8px 28px rgb(var(--cm-theme-shadow-rgb) / .14), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: var(--cm-font-size-body);
+  line-height: 1;
+  transform: translateX(-50%);
+  animation: question-pick-bar-in .25s ease-out;
+}
+.unified-document-content > .question-pick-bar { bottom: 58px; }
+/* The last card scrolls clear of the bar. */
+.question-library-frame:has(> .question-pick-bar) .question-library-list-content { padding-bottom: 72px; }
+@keyframes question-pick-bar-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+@media (prefers-reduced-motion: reduce) { .question-pick-bar { animation: none; } }
+.question-pick-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.question-pick-count > svg { flex: none; color: var(--cm-theme-accent-ink); }
+.question-pick-count small { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 400; }
+.question-pick-divider { flex: none; width: .5px; height: 16px; margin: 0 4px; background: var(--cm-ui-divider); }
+.question-pick-bar button {
+  flex: none;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  box-sizing: border-box;
+  color: var(--cm-ui-text);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.question-pick-bar button > svg { flex: none; color: var(--cm-ui-muted); }
+.question-pick-bar button:disabled { color: var(--cm-ui-subtle); cursor: default; }
+.question-pick-bar button:disabled > svg { color: inherit; }
+.question-pick-bar button.question-pick-text { padding: 0 8px; color: var(--cm-theme-accent-ink); }
+.question-pick-bar button.question-pick-primary { margin-left: 2px; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); font-weight: 500; }
+.question-pick-bar button.question-pick-primary > svg { color: inherit; }
+.question-pick-bar button.question-pick-primary:disabled { color: var(--cm-ui-subtle); background: var(--cm-ui-fill); }
+.question-pick-bar button.question-pick-primary em { display: inline-block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-style: normal; }
+.question-pick-bar button.question-pick-close { width: 32px; padding: 0; justify-content: center; }
+.question-pick-bar button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -2px; }
+/* A narrow middle keeps every action: the others as icons named in their tooltips, the main one with its words. */
+.question-pick-bar.compact .question-pick-count small { display: none; }
+.question-pick-bar.compact button:not(.question-pick-text, .question-pick-close, .question-pick-primary) { padding: 0 9px; }
+.question-pick-bar.compact button:not(.question-pick-text, .question-pick-close, .question-pick-primary) > span { display: none; }
+.question-pick-bar.compact button.question-pick-primary em { max-width: 6em; }
+@media print { .question-pick-bar { display: none !important; } }

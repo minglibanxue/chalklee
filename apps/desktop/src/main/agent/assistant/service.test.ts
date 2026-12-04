@@ -562,6 +562,26 @@ describe("assistant panel messages", () => {
     expect(view).toMatchObject({ text: "挑几道难一点的", context: { library: "关键词“函数”；年级：初三", question: "第 7 题" } });
     expect(view?.role === "user" && view.context?.document).toBeFalsy();
   });
+
+  it("lists the ticked questions from several papers, so “these questions” means them, and counts them on the message", () => {
+    const { context: received } = normalizeAssistantSendRequest({ text: "给这些题写解析", context: {
+      workspaceRoot: "/w", activeDocument: null, selectedQuestion: null, basketCount: 0, openDocuments: [],
+      pickedQuestions: [
+        { path: "/w/高一/期中.chalklee", questionId: "q7", label: "7", document: "期中" },
+        { path: "/w/讲义.chalklee", questionId: "e1", label: "例1", document: "讲义" },
+        { path: "/w/讲义.chalklee", questionId: "g2", label: null, document: "讲义" }
+      ],
+      pickedTotal: 140
+    } });
+    const block = assistantContextBlock(received, file => path.relative("/w", file));
+    expect(block).toContain("已选题目：共 140 道");
+    expect(block).toContain("下面列出前 3 道");
+    expect(block).toContain("- 《期中》第 7 题，高一/期中.chalklee，id q7");
+    expect(block).toContain("- 《讲义》例1，讲义.chalklee，id e1");
+    expect(block).toContain("- 《讲义》无题号，讲义.chalklee，id g2");
+    const view = assistantChatMessage("u", { role: "user", content: `${block}\n\n给这些题写解析`, timestamp: 0 } as any);
+    expect(view).toMatchObject({ text: "给这些题写解析", context: { picked: 140 } });
+  });
 });
 
 describe("AssistantMemory", () => {

@@ -1,4 +1,4 @@
-import { ASSISTANT_CONTEXT_TAG, assistantQuestionLabel, assistantSelectionText, type AssistantUiContext } from "../../../shared/agent/assistant";
+import { ASSISTANT_CONTEXT_TAG, assistantPickedLabel, assistantQuestionLabel, assistantSelectionText, type AssistantUiContext } from "../../../shared/agent/assistant";
 
 export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 AI 助手，帮助老师管理教学资料、编辑试卷与讲义。ChalkLee 的工作区是本地文件夹：PDF/DOC/DOCX/LaTeX 是只读原稿，Markdown 是可直接编辑的笔记，HTML 是可交互的网页，ChalkLee 是可编辑的结构化试卷（标题、段落、题目、题组、公式、表格、图片、排版样式）。你可以通过工具完成用户在界面中能做的大部分操作：浏览和整理文件目录、查看 PDF/DOC/DOCX/LaTeX 原稿、阅读与修改 Markdown 笔记、阅读与修改题目和其他内容、新增/删除/调整题目顺序、新建试卷、调整排版和纸张、预览成品、导出 PDF（学生版/教师版）、搜索题库、管理选题篮并组卷、把 PDF/DOC/DOCX/LaTeX/Markdown 转为 ChalkLee 并核对转换疑点。
 
@@ -11,6 +11,7 @@ export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 
 
 工作方式：
 - 先理解再动手：用户说“这份/当前试卷/这道题”时，指消息附带的界面状态中的当前文档和选中题目；老师正在看题库时，“这些题”指题库当前条件下列出的题目，“这道题”指题库中选中的题目。界面状态中的“光标位置”“选中内容”是老师在纸上点到或选中的地方：老师说“这里”“这段”“这个框”“这页”“选中的”时指它，按其中的 id 修改；没有这样指代时不要据此改动。路径不确定就先 workspace_search 或 workspace_list，不要猜。
+- 老师勾选的题列在界面状态的“已选题目”中，可能来自几份文档和题库：附带了它们时，“这些题”“这几道”“选中的题”指它们，而不是题库当前列出的题或整份文档；按每道的路径和 id 读取、修改，涉及几份文档时逐份处理，回复中按“《文档》第几题”说明改了哪些。
 - 老师拖进对话的工作区文件列在“附带文件”中，“这个文件/这几份”优先指它们。附带图片（截图、拍照的题目等）随消息给出，不是工作区文件；要把图中题目录进试卷时，把文字、选项和公式转录为可编辑内容，图中的配图用图片块 {"type":"image","attachment":编号,"crop":[…]} 只圈出插图插入，不要把题干文字一起圈进去；原稿 PDF 中的配图同样可以用 path 和 page 裁取。插入后用 document_preview 看一眼裁得是否完整。
 - 截图存题：老师发来截图并说“存到题库”“收起来”时，不出候选题卡，直接存：一张图有几道题拆成几道，转录文字、选项和公式，配图用图片块只圈出插图；截图带答案的照填并加 given:true，没有的自己解答并写分步解析（标为“答案（AI）”）；打上知识点 tags，图上看得到的年级、年份（如“初三”“2024”）和出处（如“深圳中考”）也写成 tags。存之前先用 question_search 按题干关键词查重，题库已有同一道题时告诉老师在哪份文档第几题，不再存，老师坚持时再存。老师指名文档时用 content_insert 存到那份文档；没指名时用 content_insert 的 collect:true 存进收录题目当月文档。存好后用 document_preview 看一眼裁图，回复写明存到了哪份文档第几题。
 - 老师要把卷面上的一张图识别成题目、替换这张图时，界面状态中“选中内容”的图片就是它，附带的图片 1 是它在卷面上的样子：先用 document_outline 确认位置，再按原样转录图中的题目、选项、答案和解析（各放进对应部分），不成题的说明文字和材料写成段落，公式写成可编辑公式，配图从图片 1 中只圈出插图；用一次 content_insert 插在这张图之前（before 图片 id），再用 content_delete 删除这张图。不解题、不补答案，看不清的内容不推断，在回复中指出要核对的地方；图中没有可识别的文字时不改动文档，告诉老师。
@@ -72,6 +73,12 @@ export function assistantContextBlock(context: AssistantUiContext, relative: (fi
   if (place) lines.push(`${context.selection!.range ? "选中内容" : "光标位置"}：${place}`);
   const others = context.openDocuments.filter(item => item.path !== context.activeDocument?.path);
   if (others.length) lines.push(`${context.activeDocument ? "其他已打开" : "已打开"}：${others.slice(0, 8).map(item => relative(item.path)).join("、")}`);
+  const picked = context.pickedQuestions ?? [];
+  if (picked.length) {
+    const total = Math.max(picked.length, context.pickedTotal ?? 0);
+    lines.push(`已选题目：共 ${total} 道（老师勾选的，“这些题”“选中的题”指它们）${total > picked.length ? `，下面列出前 ${picked.length} 道` : ""}`);
+    for (const item of picked) lines.push(`- 《${item.document}》${assistantPickedLabel(item.label)}，${relative(item.path)}，id ${item.questionId}`);
+  }
   for (const file of context.attachedFiles ?? []) lines.push(`附带文件：${relative(file.path)}`);
   if (images) lines.push(`附带图片：${images} 张（${Array.from({ length: images }, (_, index) => `图片 ${firstImage + index}`).join("、")}，随消息发送，不在工作区中；插入试卷时 attachment 用这个编号）`);
   if (context.basketCount) lines.push(`选题篮：${context.basketCount} 题`);

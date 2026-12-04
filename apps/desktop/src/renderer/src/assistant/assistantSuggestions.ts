@@ -16,11 +16,22 @@ export interface AssistantSuggestionHints {
 
 const LIMIT = 4;
 
-/** Requests for the empty conversation: what the teacher is pointing at first, then the paper, the basket and the workspace. */
+/** Requests for the empty conversation: what the teacher ticked or points at first, then the paper, the basket and the workspace. */
 export function assistantSuggestions(context: AssistantUiContext, hints: AssistantSuggestionHints = {}): AssistantSuggestion[] {
   const list: AssistantSuggestion[] = [];
   const add = (icon: LucideIcon, text: string) => { if (list.length < LIMIT) list.push({ icon, text }); };
   const basket = context.basketCount;
+
+  // Ticked questions are what the teacher pointed at most deliberately, wherever they came from.
+  const picked = Math.max(context.pickedQuestions?.length ?? 0, context.pickedTotal ?? 0);
+  if (picked) {
+    const these = picked === 1 ? "这道题" : `这 ${picked} 道题`;
+    add(ListChecks, `给${these}写答案与解析，已有的先核对`);
+    add(Tags, `给${these}标上难度和知识点标签`);
+    add(Lightbulb, picked === 1 ? "讲讲这道题的解题思路和易错点" : `比较${these}的考点和难度，说说怎么搭配`);
+    // “这 N 道题” about the listed or the paper's questions would read as the ticked ones.
+    return list;
+  }
 
   if (context.place === "library") {
     const library = context.questionLibrary;

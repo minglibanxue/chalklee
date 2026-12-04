@@ -8,7 +8,7 @@ import "mathlive/static.css";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
-import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -60,6 +60,8 @@ import { ChalkLeeLineInsertMenu } from "./ChalkLeeLineInsertMenu";
 import { resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "./lineInsert";
 import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/editorSessions";
 import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding } from "./questionBasket";
+import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, type ChalkLeeQuestionPickBinding, type PickedQuestion } from "../questionBank/questionPicks";
+import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figurePictures, FigureRedraws } from "./figureRedraws";
@@ -150,6 +152,8 @@ function selectionNodeIds(selection: EditorState["selection"]): string[] {
   }
   return ids;
 }
+
+const QUESTION_PICK_ESCAPE_KEY = new PluginKey("chalkLeeQuestionPickEscape");
 
 export const ChalkLeeEditorPane = memo(function ChalkLeeEditorPane({ data, onError, ...props }: ChalkLeeEditorProps & { data: ArrayBuffer }) {
   const [editableArchive, setEditableArchive] = useState<EditableChalkLeeArchive | null>(null);
@@ -627,7 +631,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useLayoutEffect(() => {
     setSelectedQuestionId(null);
     if (!editor || !active) return;
-    return trackChalkLeeQuestionSelection(editor, () => inspectorHostRef.current, setSelectedQuestionId);
+    return trackChalkLeeQuestionSelection(editor, () => inspectorHostRef.current, setSelectedQuestionId, event => {
+      const binding = pickBindingRef.current;
+      return Boolean(binding) && !editor.isDestroyed && chalkLeeIsPickPress(event, editor.view.dom, editor.state.doc, binding!.picking);
+    });
   }, [active, editor]);
 
   useLayoutEffect(() => {
@@ -1103,6 +1110,76 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }
   } : null, [basketControls, filePath, save]);
   const basketDropLine = useChalkLeeBasketDrop(editor, scrollerRef, basketControls, filePath);
+
+  // Ticking questions: the margin boxes, ⌘-click and Shift for a run, all through one binding per paper.
+  const pickContext = useContext(QuestionPickContext);
+  const pickControls = layoutSample ? null : pickContext;
+  const pickAnchorRef = useRef<string | null>(null);
+  const pickBinding = useMemo<ChalkLeeQuestionPickBinding | null>(() => pickControls && editor ? {
+    picking: pickControls.picking,
+    has: questionId => pickControls.has(filePath, questionId),
+    toggle: (questionId, range = false) => {
+      if (editor.isDestroyed) return;
+      const documentName = filePath.split(/[\\/]/).pop()?.replace(/\.chalklee$/i, "") ?? filePath;
+      const questions = chalkLeePickableQuestions(editor.state.doc);
+      const picked = (question: { id: string; label: string }): PickedQuestion => ({ path: filePath, questionId: question.id, label: question.label, document: documentName });
+      const target = questions.find(question => question.id === questionId);
+      if (!target) return;
+      const run = range ? pickRange(questions, question => question.id, pickAnchorRef.current, questionId) : null;
+      pickAnchorRef.current = questionId;
+      pickControls.toggle(picked(target), run?.map(picked) ?? null);
+    }
+  } : null, [pickControls, editor, filePath]);
+  const pickBindingRef = useRef(pickBinding);
+  pickBindingRef.current = pickBinding;
+  // ⌘-click (Ctrl-click) anywhere on a question ticks it, as in Finder; the paper's own node selection gives way.
+  useEffect(() => {
+    const scroller = scrollerRef.current, content = editor?.view.dom;
+    if (!scroller || !content || !pickControls) return;
+    const onMouseDown = (event: MouseEvent) => {
+      const binding = pickBindingRef.current;
+      const id = binding && !editor!.isDestroyed ? chalkLeePickClickQuestion(event, content, editor!.state.doc) : null;
+      if (!binding || !id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      binding.toggle(id, event.shiftKey);
+    };
+    scroller.addEventListener("mousedown", onMouseDown, true);
+    return () => scroller.removeEventListener("mousedown", onMouseDown, true);
+  }, [editor, pickControls]);
+  // Esc on the paper clears the ticks, as the bar says, wherever they were made. ProseMirror takes every Esc for
+  // itself, so this is the last key handler of the paper: whatever else Esc closes there (search marks) goes first.
+  const pickControlsRef = useRef(pickControls);
+  pickControlsRef.current = pickControls;
+  useEffect(() => {
+    if (!editor || layoutSample) return;
+    editor.registerPlugin(new Plugin({
+      key: QUESTION_PICK_ESCAPE_KEY,
+      props: {
+        handleKeyDown: (_view, event) => {
+          const picks = pickControlsRef.current;
+          if (event.key !== "Escape" || event.isComposing || !picks?.picking) return false;
+          picks.clear();
+          return true;
+        }
+      }
+    }));
+    return () => { if (!editor.isDestroyed) editor.unregisterPlugin(QUESTION_PICK_ESCAPE_KEY); };
+  }, [editor, layoutSample]);
+  // A ticked question deleted from the paper leaves the picks; one only moved keeps its tick. Only an edit that
+  // takes a question away counts, so a paper still loading or reloading never drops ticks it does not show yet.
+  const pickedHere = pickControls?.idsIn(filePath);
+  useEffect(() => {
+    if (!editor || !pickControls || !pickedHere?.size) return;
+    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged) return;
+      const before = chalkLeePickableQuestionIds(transaction.before), after = chalkLeePickableQuestionIds(transaction.doc);
+      const gone = [...pickedHere].filter(id => before.has(id) && !after.has(id));
+      if (gone.length) pickControls.forget(filePath, gone);
+    };
+    editor.on("transaction", onTransaction);
+    return () => { editor.off("transaction", onTransaction); };
+  }, [editor, pickControls, pickedHere, filePath]);
 
   const assistantContext = useContext(QuestionAssistantContext);
   const askAssistant = layoutSample ? null : assistantContext;
@@ -2459,6 +2536,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
+    pickableQuestions: () => editor && !editor.isDestroyed ? chalkLeePickableQuestions(editor.state.doc) : [],
     ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
     waitForPrintLayout,
@@ -3314,6 +3392,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 <ChalkLeePageDecorationLayer layout={shownLayout} page={layoutDocument.appearance.page} title={archiveRef.current.document.metadata.title}
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>
+              <ChalkLeeQuestionPickBindingContext.Provider value={pickBinding}>
               <ChalkLeeQuestionBasketBindingContext.Provider value={basketBinding}>
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
@@ -3330,6 +3409,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 </ChalkLeeQuestionAssistantBindingContext.Provider>
                 </ChalkLeeQuestionWhiteboardBindingContext.Provider>
               </ChalkLeeQuestionBasketBindingContext.Provider>
+              </ChalkLeeQuestionPickBindingContext.Provider>
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={layoutDocument.appearance.body}
                 selected={selectedPaperElement} onSelect={setPaperElement} onAdd={editor?.isEditable ? addPaperElement : undefined}
                 title={archiveRef.current.document.metadata.title} pageCount={pageMetrics.pageCount} front={frontPages}

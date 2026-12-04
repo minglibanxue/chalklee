@@ -26,6 +26,7 @@ import { LibraryFilterRow } from "./LibraryFilterRow";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, type QuestionSnapshotLoader } from "./questionSnapshotCache";
+import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
 import {
   LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
   type QuestionLibrary, type QuestionLibraryFilterKey, type QuestionLibraryFilters
@@ -50,6 +51,13 @@ export interface QuestionLibraryViewProps {
   onAskSimilar?(item: QuestionBankResult): void;
   /** Opens the full-window teaching whiteboard for the question's currently displayed document. */
   onOpenWhiteboard?(item: QuestionBankResult): void;
+  /** Questions ticked here or on papers, by pickKey; a card is ticked when any of its copies is. */
+  pickedKeys?: ReadonlySet<string>;
+  /** Ticks or unticks a card; `range` (Shift) ticks every card from the last one ticked here instead. */
+  onTogglePick?(item: QuestionBankResult, range: readonly QuestionBankResult[] | null): void;
+  /** ⌘A: ticks every listed card. */
+  onPickMany?(items: readonly QuestionBankResult[]): void;
+  onClearPicks?(): void;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -64,7 +72,7 @@ const CARD_FOOT = 28;
 const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -248,10 +256,23 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   };
   const choose = (item: QuestionBankResult, focus = false) => { select(item); if (focus) focusCard(questionKey(item)); };
   const copiesOf = (item: QuestionBankResult) => [questionLocationOf(item), ...item.duplicates];
+  const isPicked = (item: QuestionBankResult) => Boolean(pickedKeys?.size) && copiesOf(item).some(copy => pickedKeys!.has(pickKey(copy.path, copy.questionId)));
+  const picking = Boolean(pickedKeys?.size);
+  // Shift ticks the run from the card ticked last in this list, as in Finder.
+  const pickAnchor = useRef<string | null>(null);
+  const togglePick = (item: QuestionBankResult, range: boolean) => {
+    if (!onTogglePick) return;
+    const key = questionKey(item);
+    const run = range && !isPicked(item) ? pickRange(items, questionKey, pickAnchor.current, key) : null;
+    pickAnchor.current = key;
+    onTogglePick(item, run);
+  };
   const clearQuery = () => { setInput(""); setQuery(""); inputRef.current?.focus(); };
   const clearAll = () => { setInput(""); setQuery(""); library.clearConditions(); };
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, item: QuestionBankResult) => {
-    if (event.target !== event.currentTarget) return;
+    // Esc and ⌘A also work from the card's tick box, which keeps the focus after a click.
+    const fromPick = event.target instanceof Element && event.target.matches(".question-card-pick") && (event.key === "Escape" || event.key.toLowerCase() === "a");
+    if (event.target !== event.currentTarget && !fromPick) return;
     const index = items.findIndex(candidate => questionKey(candidate) === questionKey(item));
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -266,7 +287,11 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
       onToggleBasket(questionLocationOf(item), copiesOf(item));
     } else if (event.key === "Escape") {
       event.preventDefault();
-      inputRef.current?.focus();
+      if (picking && onClearPicks) onClearPicks();
+      else inputRef.current?.focus();
+    } else if (event.key.toLowerCase() === "a" && isPickModifier(event) && !event.shiftKey && !event.altKey && onPickMany) {
+      event.preventDefault();
+      onPickMany(items);
     }
   };
 
@@ -451,6 +476,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       selected={selectedKey === key}
                       highlight={highlight}
                       inBasket={inQuestionBasket(basket, copiesOf(item))}
+                      picked={isPicked(item)}
+                      picking={picking}
+                      onPick={onTogglePick ? range => togglePick(item, range) : undefined}
                       snapshots={snapshots}
                       papers={papers}
                       initiallyNear={key === restoringCard}
@@ -521,7 +549,7 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
@@ -540,6 +568,11 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
   selected: boolean;
   highlight: QuestionBankHighlight;
   inBasket: boolean;
+  picked: boolean;
+  /** Something is ticked, here or on a paper: Shift-click ticks a run. */
+  picking: boolean;
+  /** Absent outside a workspace; `range` is Shift. */
+  onPick?(range: boolean): void;
   snapshots: QuestionSnapshotLoader;
   papers: QuestionPaperQueue;
   initiallyNear: boolean;
@@ -649,7 +682,7 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
   return (
     <article
       ref={ref}
-      className={`question-card${selected ? " selected" : ""}${editing ? " editing" : ""}${shellLive ? "" : " question-card-placeholder"}`}
+      className={`question-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${shellLive ? "" : " question-card-placeholder"}`}
       role="option"
       aria-selected={selected}
       aria-label={`${item.type}，${item.documentTitle}${item.number ? ` 第 ${item.number} 题` : ""}`}
@@ -659,7 +692,19 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
         ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}
       data-card-placeholder={shellLive ? undefined : "true"}
-      onClick={event => { if (!(event.target as HTMLElement).closest("button")) onSelect(); }}
+      onMouseDown={event => {
+        // Shift-ticking a run should not also stretch a text selection across the cards.
+        if (onPick && !editing && event.shiftKey && (isPickModifier(event) || picking)) event.preventDefault();
+      }}
+      onClick={event => {
+        if ((event.target as HTMLElement).closest("button")) return;
+        // ⌘-click ticks a card, as in Finder; with something ticked, Shift-click ticks the run up to it.
+        if (onPick && !editing && (isPickModifier(event) || event.shiftKey && picking)) {
+          onPick(event.shiftKey);
+          return;
+        }
+        onSelect();
+      }}
       onFocus={event => {
         setFocused(true);
         setWanted(true);
@@ -675,6 +720,14 @@ function QuestionCard({ item, selected, highlight, inBasket, snapshots, papers, 
     >
       {shellLive ? <>
       <header className="question-card-head">
+        {onPick ? (
+          <button type="button" className={`question-card-pick${picked ? " selected" : ""}`} role="checkbox" aria-checked={picked}
+            aria-label={picked ? "取消选择这道题" : "选择这道题"} title={picked ? "取消选择，Shift 点击连选" : `选择这道题，Shift 点击连选；也可以 ${pickModifierLabel()} 点击卡片`}
+            onMouseDown={event => { if (event.shiftKey) event.preventDefault(); }}
+            onClick={event => onPick(event.shiftKey)}>
+            {picked ? <Check size={11} strokeWidth={3.2} aria-hidden="true" /> : null}
+          </button>
+        ) : null}
         {item.number ? <span className="question-card-number">{item.number}</span> : null}
         <QuestionTypeTag type={item.type} />
         {item.difficulty ? <span className="question-card-meta">{QUESTION_DIFFICULTY_LABELS[item.difficulty]}</span> : null}

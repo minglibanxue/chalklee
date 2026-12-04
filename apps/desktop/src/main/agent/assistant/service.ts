@@ -163,9 +163,10 @@ export function assistantChatMessage(id: string, message: AgentMessage): Assista
     const library = context?.includes("老师正在看题库") ? context.match(/^题库条件：(.+?)(?:，共 \d+ 题)?$/m)?.[1] ?? "" : null;
     const documentLine = library === null ? context?.match(/^当前文档：(.+?)（/m)?.[1] : undefined;
     const question = context?.match(library === null ? /^选中题目：(第 .+? 题)/m : /^题库中选中：(第 .+? 题)/m)?.[1];
+    const picked = Number(context?.match(/^已选题目：共 (\d+) 道/m)?.[1] ?? 0);
     const files = [...context?.matchAll(/^附带文件：(.+)$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, ""));
     const images = typeof message.content === "string" ? 0 : message.content.filter(part => part.type === "image").length;
-    const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}),
+    const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked } : {}),
       ...(files.length ? { files } : {}), ...(images ? { images } : {}) };
     return { role: "user", id, text, timestamp: message.timestamp, ...(Object.keys(shown).length ? { context: shown } : {}) };
   }

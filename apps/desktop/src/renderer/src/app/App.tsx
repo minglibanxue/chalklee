@@ -11,14 +11,16 @@ import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
-import { basketItemKey, questionBankHighlight, type QuestionBankHighlight } from "../questionBank/questionPresentation";
+import { basketItemKey, questionBankHighlight, questionLocationOf, type QuestionBankHighlight } from "../questionBank/questionPresentation";
+import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
+import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
 import type { AssistantPanelRequest } from "../assistant/AssistantPanel";
 import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "../assistant/SimilarQuestions";
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference } from "../../../shared/questionBank/search";
+import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
@@ -103,6 +105,9 @@ const QuestionLibraryView = lazy(() => import("../questionBank/QuestionLibraryVi
 const QuestionBasketPanel = lazy(() => import("../questionBank/QuestionBasketPanel").then(module => ({ default: module.QuestionBasketPanel })));
 const AssistantPanel = lazy(() => import("../assistant/AssistantPanel").then(module => ({ default: module.AssistantPanel })));
 const WhiteboardOverlay = lazy(() => import("../whiteboard/WhiteboardOverlay").then(module => ({ default: module.WhiteboardOverlay })));
+const NO_PICKED_IDS: ReadonlySet<string> = new Set();
+/** The first of the ticked questions one message names; more are counted. */
+const ASSISTANT_PICKS_SENT = 100;
 
 const INSPECTOR_COLLAPSE_MEDIA = "(max-width: 1060px)";
 const SIDEBAR_RESIZE_TARGETS = {
@@ -500,6 +505,41 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const questionBasketControls = useMemo(() => basketWorkspaceRoot
     ? createQuestionBasketControls(basketWorkspaceRoot, questionBasket, toggleDocumentQuestionRef, basketDropAcceptsRef, insertBasketQuestionsRef)
     : null, [basketWorkspaceRoot, questionBasket]);
+  // 多选: questions ticked on papers and in the library, kept for this workspace and session only.
+  const [questionPicks, setQuestionPicks] = useState<PickedQuestion[]>([]);
+  const [pickBusy, setPickBusy] = useState(false);
+  useEffect(() => { setQuestionPicks([]); }, [basketWorkspaceRoot]);
+  const pickedKeys = useMemo(() => new Set(questionPicks.map(item => pickKey(item.path, item.questionId))), [questionPicks]);
+  // Esc with nothing in particular focused (after the bar's own button went away, say) clears the ticks too; the
+  // paper, the cards and the bar handle Esc where they hold the focus.
+  const hasPicks = questionPicks.length > 0;
+  useEffect(() => {
+    if (!hasPicks) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      setQuestionPicks([]);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [hasPicks]);
+  const pickedIdsByPath = useMemo(() => {
+    const byPath = new Map<string, Set<string>>();
+    for (const item of questionPicks) {
+      const ids = byPath.get(item.path) ?? new Set<string>();
+      ids.add(item.questionId);
+      byPath.set(item.path, ids);
+    }
+    return byPath;
+  }, [questionPicks]);
+  const questionPickControls = useMemo<QuestionPickControls | null>(() => basketWorkspaceRoot ? {
+    picking: pickedKeys.size > 0,
+    has: (path, questionId) => pickedKeys.has(pickKey(path, questionId)),
+    toggle: (question, range) => setQuestionPicks(current => range?.length ? addPicked(current, range) : togglePicked(current, question)),
+    forget: (path, questionIds) => setQuestionPicks(current => removePicked(current, new Set(questionIds.map(id => pickKey(path, id))))),
+    clear: () => setQuestionPicks([]),
+    idsIn: path => pickedIdsByPath.get(path) ?? NO_PICKED_IDS
+  } : null, [basketWorkspaceRoot, pickedKeys, pickedIdsByPath]);
   const workspaceIndex = workspaceEntries(workspace?.root);
   const skillFolders = useMemo(() => workspace ? skillFoldersOf(workspaceIndex.files
     .filter(file => /[/\\]skill\.md$/i.test(file.path))
@@ -2123,6 +2163,119 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
+  /** A library card ticks the copy it shows; any ticked copy counts for the card, so unticking takes them all. */
+  const libraryPick = (item: QuestionBankResult): PickedQuestion => ({ path: item.path, questionId: item.questionId, label: item.number || null, document: item.documentTitle });
+  const libraryCopyKeys = (item: QuestionBankResult) => [questionLocationOf(item), ...item.duplicates].map(copy => pickKey(copy.path, copy.questionId));
+  function toggleLibraryPick(item: QuestionBankResult, range: readonly QuestionBankResult[] | null) {
+    setQuestionPicks(current => {
+      const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
+      const unticked = (candidate: QuestionBankResult) => !libraryCopyKeys(candidate).some(key => ticked.has(key));
+      if (range?.length) return addPicked(current, range.filter(unticked).map(libraryPick));
+      return unticked(item) ? [...current, libraryPick(item)] : removePicked(current, new Set(libraryCopyKeys(item)));
+    });
+  }
+  function pickLibraryQuestions(items: readonly QuestionBankResult[]) {
+    setQuestionPicks(current => {
+      const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
+      return addPicked(current, items.filter(item => !libraryCopyKeys(item).some(key => ticked.has(key))).map(libraryPick));
+    });
+  }
+
+  /** The ticked questions as saved: open papers with edits save first, so what goes on is what is on screen. */
+  async function readPickedSnapshots(picks: readonly PickedQuestion[]) {
+    const releases: Array<() => void> = [];
+    try {
+      for (const path of new Set(picks.map(item => item.path))) {
+        if (workspaceEditorDirty(path, false)) releases.push(await prepareWorkspaceEditors(path, true));
+      }
+      const results = await Promise.allSettled(picks.map(item => window.chalkLee.readQuestionSnapshot(item.path, item.questionId)));
+      return results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    } finally {
+      releases.reverse().forEach(release => release());
+    }
+  }
+  const unreadable = (count: number) => count ? `，${count} 道已删除或无法读取，已跳过` : "";
+
+  async function composePickedPaper() {
+    const picks = questionPicks;
+    if (!picks.length || pickBusy || insertingQuestions || creatingEntryRef.current) return;
+    setPickBusy(true);
+    try {
+      const snapshots = await readPickedSnapshots(picks);
+      if (!snapshots.length) { notify("选择的题目都已删除或无法读取"); return; }
+      const created = await createComposedPaper(snapshots);
+      if (!created) return;
+      setQuestionPicks([]);
+      notify(`已新建《${created.name}》，放入 ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
+    } catch (error) {
+      notify(`未能组卷：${errorMessage(error)}`);
+    } finally {
+      setPickBusy(false);
+    }
+  }
+
+  async function insertPickedQuestions() {
+    const picks = questionPicks, tab = activeTab, controller = viewerController;
+    if (!picks.length || !tab || !controller?.insertQuestions || pickBusy || insertingQuestions) return;
+    setPickBusy(true);
+    try {
+      const snapshots = await readPickedSnapshots(picks);
+      if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，未插入题目"); return; }
+      if (!snapshots.length) { notify("选择的题目都已删除或无法读取"); return; }
+      controller.insertQuestions(snapshots);
+      showPlaceRef.current("documents");
+      setQuestionPicks([]);
+      // The paper reports the insertion itself; only questions left out need a word here.
+      if (snapshots.length < picks.length) notify(`已插入 ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
+    } catch (error) {
+      notify(`未能插入：${errorMessage(error)}`);
+    } finally {
+      setPickBusy(false);
+    }
+  }
+
+  async function basketPickedQuestions() {
+    const picks = questionPicks, root = workspace?.root.path;
+    if (!picks.length || !root || pickBusy) return;
+    setPickBusy(true);
+    try {
+      const releases: Array<() => void> = [];
+      let entries: Awaited<ReturnType<typeof window.chalkLee.readQuestionBankEntry>>[] = [];
+      const already = new Set(questionBasketRef.current.map(item => pickKey(basketItemPath(root, item), item.questionId)));
+      const fresh = picks.filter(item => !already.has(pickKey(item.path, item.questionId)));
+      try {
+        for (const path of new Set(fresh.map(item => item.path))) {
+          if (workspaceEditorDirty(path, false)) releases.push(await prepareWorkspaceEditors(path, true));
+        }
+        entries = (await Promise.allSettled(fresh.map(item => window.chalkLee.readQuestionBankEntry(item.path, item.questionId))))
+          .map(result => result.status === "fulfilled" ? result.value : null);
+      } finally {
+        releases.reverse().forEach(release => release());
+      }
+      if (workspaceRootRef.current !== root) return;
+      const current = questionBasketRef.current;
+      const additions: QuestionBasketItem[] = entries.flatMap((entry, index) => entry && !current.some(item => item.relativePath === entry.relativePath && item.questionId === fresh[index].questionId)
+        ? [{ relativePath: entry.relativePath, questionId: fresh[index].questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready" as const, entry }] : []);
+      if (additions.length) persistQuestionBasket([...current, ...additions]);
+      setQuestionPicks([]);
+      const kept = picks.length - fresh.length, missing = fresh.length - additions.length;
+      notify(additions.length ? `已加入选题篮 ${additions.length} 道题${kept ? `，${kept} 道原本就在篮中` : ""}${unreadable(missing)}`
+        : kept ? "这些题都已在选题篮中" : "选择的题目都已删除或无法读取");
+    } catch (error) {
+      notify(`未能加入选题篮：${errorMessage(error)}`);
+    } finally {
+      setPickBusy(false);
+    }
+  }
+
+  /** Puts the ticked questions on the message to ChalkLee AI and waits there for the teacher's words. */
+  function askAboutPicked() {
+    setRightPanel("assistant");
+    setInspectorOpen(true);
+    setInspectorExplicitOpen(true);
+    setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, text: "", attachPicks: true }));
+  }
+
   async function insertBasketQuestions(keys?: readonly string[], placement?: QuestionInsertionPlacement) {
     const tab = activeTab, controller = viewerController, root = workspace?.root.path;
     if (!tab || !root || !controller?.insertQuestions || insertingQuestions) return;
@@ -2163,6 +2316,34 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
+  /**
+   * A new saved paper holding these questions in order, beside the current one (named 组卷 M月D日, never over an
+   * existing file), opened in 文档. Null once the workspace changed or while another entry is being created.
+   */
+  async function createComposedPaper(snapshots: readonly QuestionSnapshot[]) {
+    const snapshot = workspace, rootPath = workspace?.root.path;
+    if (!snapshot || !rootPath || creatingEntryRef.current) return null;
+    creatingEntryRef.current = true;
+    try {
+      const directory = workspaceCreationDirectory(snapshot.root, treeSelectedPath ?? activeTab?.file.path ?? null);
+      const today = new Date();
+      const fileName = defaultWorkspaceEntryName(directory, "chalklee", `组卷 ${today.getMonth() + 1}月${today.getDate()}日`);
+      const paper = createQuestionPaper(withoutDocumentExtension(fileName), [...snapshots]);
+      paper.document = await withDefaultLayout(paper.document);
+      const bytes = await createChalkLeeArchive(paper.document, paper.assets.map(({ id, path, mediaType, data }) => ({ id, path, mediaType, data })));
+      const entry = await window.chalkLee.createChalkLee(directory.path, fileName, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      if (workspaceRootRef.current !== rootPath) return null;
+      setWorkspace(current => current?.root.path === rootPath ? addWorkspaceEntry(current, directory.path, entry) : current);
+      setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(snapshot.root, directory.path) ?? [])]));
+      setTreeRevealRequest(current => ({ id: (current?.id ?? 0) + 1, path: entry.path }));
+      showPlaceRef.current("documents");
+      if (entry.kind === "file") openFile(entry);
+      return { name: withoutDocumentExtension(fileName), entry };
+    } finally {
+      creatingEntryRef.current = false;
+    }
+  }
+
   /** 组卷: the basket's questions, in order, as a new saved paper beside the current one; the basket keeps them. */
   async function composeBasketPaper() {
     const snapshot = workspace, rootPath = workspace?.root.path;
@@ -2171,7 +2352,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const usable = basket.filter(item => item.status !== "missing" && item.entry);
     if (!usable.length) return;
     setInsertingQuestions(true);
-    creatingEntryRef.current = true;
     try {
       const results = await Promise.allSettled(usable.map(item => item.draft
         ? Promise.resolve(draftQuestionSnapshot(item.draft, item.questionId, item.relativePath))
@@ -2181,29 +2361,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         notify("选题篮中的题目都已无法读取，请重新搜索");
         return;
       }
-      const directory = workspaceCreationDirectory(snapshot.root, treeSelectedPath ?? activeTab?.file.path ?? null);
-      const today = new Date();
-      const name = defaultWorkspaceEntryName(directory, "chalklee", `组卷 ${today.getMonth() + 1}月${today.getDate()}日`);
-      const paper = createQuestionPaper(withoutDocumentExtension(name), snapshots);
-      paper.document = await withDefaultLayout(paper.document);
-      const bytes = await createChalkLeeArchive(paper.document, paper.assets.map(({ id, path, mediaType, data }) => ({ id, path, mediaType, data })));
-      const entry = await window.chalkLee.createChalkLee(directory.path, name, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-      if (workspaceRootRef.current !== rootPath) return;
-      setWorkspace(current => current?.root.path === rootPath ? addWorkspaceEntry(current, directory.path, entry) : current);
-      setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(snapshot.root, directory.path) ?? [])]));
-      setTreeRevealRequest(current => ({ id: (current?.id ?? 0) + 1, path: entry.path }));
-      showPlaceRef.current("documents");
-      if (entry.kind === "file") openFile(entry);
+      const created = await createComposedPaper(snapshots);
+      if (!created || workspaceRootRef.current !== rootPath) return;
+      const { name, entry } = created;
       const target = workspaceRelativePath(rootPath, entry.path);
       const composed = new Set(snapshots.map(item => `${item.location.relativePath}\u0000${item.location.questionId}`));
       persistQuestionBasket(questionBasketRef.current.map(item => composed.has(`${item.entry?.relativePath ?? item.relativePath}\u0000${item.questionId}`)
         ? { ...item, insertedInto: [...item.insertedInto.filter(path => path !== target), target] } : item));
       const skipped = basket.length - snapshots.length;
-      notify(`已新建《${withoutDocumentExtension(name)}》，放入 ${snapshots.length} 道题${skipped ? `，${skipped} 道已失效或无法读取，已跳过` : ""}`);
+      notify(`已新建《${name}》，放入 ${snapshots.length} 道题${skipped ? `，${skipped} 道已失效或无法读取，已跳过` : ""}`);
     } catch (error) {
       notify(`未能组卷：${errorMessage(error)}`);
     } finally {
-      creatingEntryRef.current = false;
       setInsertingQuestions(false);
     }
   }
@@ -2430,9 +2599,50 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     questionLibrary: libraryConditions ? {
       conditions: libraryConditions, total: libraryTotal, solution: library.filters.solution,
       selected: librarySelected ? { path: librarySelected.path, questionId: librarySelected.questionId, number: librarySelected.number, document: librarySelected.documentTitle } : null
-    } : null
+    } : null,
+    pickedQuestions: questionPicks.slice(0, ASSISTANT_PICKS_SENT),
+    pickedTotal: questionPicks.length > ASSISTANT_PICKS_SENT ? questionPicks.length : undefined
   }), [workspace?.root.path, activeTab, inspectorTarget?.questionId, inspectorTarget?.questionLabel, inspectorTarget?.pointedAt, previewState.pageCount, tabs, questionBasket.length,
-    libraryConditions?.join("\u0000"), libraryTotal, library.filters.solution, librarySelected, paperInView]);
+    libraryConditions?.join("\u0000"), libraryTotal, library.filters.solution, librarySelected, paperInView, questionPicks]);
+  // The bar over the middle: what is ticked, “全选” for what is listed or on the paper, and where it can all go.
+  const picksShown = questionPicks.length > 0 && !documentOnly;
+  const libraryItems = library.response?.items;
+  const paperPickable = useMemo(() => picksShown && documentsSection && activeTab?.file.extension === "chalklee" && viewerOwnerId === activeTab.file.fileId
+    ? viewerController?.pickableQuestions?.() ?? [] : [],
+  // The outline changes whenever questions are added, removed or renumbered.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [picksShown, documentsSection, activeTab?.file.fileId, viewerOwnerId, viewerController, outline]);
+  const pickAll = !picksShown ? null : libraryPlace
+    ? (() => {
+      const rest = (libraryItems ?? []).filter(item => !libraryCopyKeys(item).some(key => pickedKeys.has(key)));
+      return rest.length ? { count: rest.length, title: `选择列出的全部 ${libraryItems!.length} 题` } : null;
+    })()
+    : (() => {
+      const rest = paperPickable.filter(question => !pickedKeys.has(pickKey(activeTab!.file.path, question.id)));
+      return rest.length ? { count: rest.length, title: `选择本文档的全部 ${paperPickable.length} 题` } : null;
+    })();
+  const pickInsertInto = questionInsertTarget.title && activeTab && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
+  const pickBar = picksShown ? (
+    <QuestionPickBar
+      count={questionPicks.length}
+      documents={pickedIdsByPath.size}
+      pickAll={pickAll}
+      insertInto={pickInsertInto}
+      busy={pickBusy || insertingQuestions}
+      onPickAll={() => {
+        if (libraryPlace) pickLibraryQuestions(libraryItems ?? []);
+        else if (activeTab) {
+          const path = activeTab.file.path, document = withoutDocumentExtension(activeTab.file.name);
+          setQuestionPicks(current => addPicked(current, paperPickable.map(question => ({ path, questionId: question.id, label: question.label, document }))));
+        }
+      }}
+      onAsk={askAboutPicked}
+      onBasket={() => void basketPickedQuestions()}
+      onInsert={() => void insertPickedQuestions()}
+      onCompose={() => void composePickedPaper()}
+      onClear={() => setQuestionPicks([])}
+    />
+  ) : null;
   const sourceConversionStatus = currentSourceConversion?.status;
   const sourceFile = activeTab ? workspaceIndex.byPath.get(activeTab.file.path) : undefined;
   const sourceNotNeeded = Boolean(sourceFile?.noConversion);
@@ -2636,6 +2846,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   return (
     <QuestionBasketContext.Provider value={questionBasketControls}>
+    <QuestionPickContext.Provider value={questionPickControls}>
     <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
     <LayoutSampleContext.Provider value={documentOnly ? null : layoutSamples}>
@@ -3000,8 +3211,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 tagSidebarVisible={sidebarVisible}
                 onToggleTagSidebar={() => { if (sidebarVisible) setSidebarOpen(false); else { setSidebarOpen(true); if (inspectorNarrow) setInspectorOpen(false); } }}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
+                pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
+            {libraryPlace ? pickBar : null}
           </section>
         ) : null}
         {pluginsPlace || pluginCenterVisited ? (
@@ -3087,6 +3300,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 : startPage
             )}
             {!documentOnly && activeTab ? <DocumentViewControls file={activeTab.file} state={previewState} controller={viewerController} /> : null}
+            {documentsSection ? pickBar : null}
             {!documentOnly && (activeTab?.file.extension === "chalklee" || isMarkdownKind(activeTab?.file.extension ?? "")) ? <QuestionRail scroller={viewerController?.scrollElement?.() ?? null} outline={outline}
               basketQuestionIds={basketQuestionIds} currentQuestionId={inspectorTarget?.questionId ?? null}
               onOutline={item => viewerController?.goToOutline(item.target)} /> : null}
@@ -3276,6 +3490,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </LayoutSampleContext.Provider>
     </QuestionAssistantContext.Provider>
     </QuestionWhiteboardContext.Provider>
+    </QuestionPickContext.Provider>
     </QuestionBasketContext.Provider>
   );
 }
