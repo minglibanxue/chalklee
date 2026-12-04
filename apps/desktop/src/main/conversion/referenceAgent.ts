@@ -22,7 +22,8 @@ import { answerKeyEntries, attachGroupSolutions } from "./wordPlan";
 import { restoreAnswerNumbers, type LostAnswers } from "./bookAnswers";
 import { bookOutline, bookRemarks, plainBrokenFormulas, unshownFormulas, type BookOutline } from "./bookStructure";
 import { RECOGNITION_DOUBT } from "./referenceFallback";
-import { planReferenceFragments, repairReferenceFragments, REFERENCE_PLAN_OUTPUT, type PlannedFragment, type PlanReply, type ReferencePlan } from "./referencePlan";
+import { planReferenceFragments, repairReferenceFragments, reviewRuleDraft, reviseRuleReview, REFERENCE_PLAN_OUTPUT, REFERENCE_REVIEW_OUTPUT, type PlannedFragment, type PlanReply, type ReferencePlan } from "./referencePlan";
+import { BARE_GROUP_REASON, expandReview, gatherBareGroups, ruleLabels } from "./ruleReview";
 
 /**
  * Organizes extracted source content with a light agent. The whole extracted paper is in
@@ -87,12 +88,15 @@ export const REFERENCE_AGENT_PROMPT = `${REFERENCE_INTRO}${REFERENCE_PRINCIPLES}
 - 全部 ref 都已写入、问题处理完后调用 \`finish\`。仅输出完成说明不能结束转换。
 - 方括号里的题号、“答案”“解析”“标题”是程序的判断，可能有误，以原稿实际内容为准。\`finish\` 返回带 id 的问题时逐条处理：能改的改好；核对原稿后确属原稿如此的，再次调用时在 \`keep\` 中写这一条的 \`id\` 和 \`reason\`，reason 写清原稿哪里是这样印的。`;
 
-/** The first pass organizes the whole paper without tools; local corrections are left to the agent. */
-export const REFERENCE_PLAN_PROMPT = `${REFERENCE_INTRO}${REFERENCE_PRINCIPLES
+const PLAN_BASE = `${REFERENCE_INTRO}${REFERENCE_PRINCIPLES
   .replace(/^- 清单已提供每段的完整文字.*\n/m, "")
   .replace("；必要的局部修订用 sourceEdits 单独登记", "")
   .replace("明确的提取错误、普通中文错别字和图片公式可按局部修订规则处理。", "")
-  .replace("引用完整、结构和渲染校验通过后即可 finish，不再追加文句校对。", "")}${REFERENCE_STRUCTURE}${REFERENCE_PLAN_OUTPUT}`;
+  .replace("引用完整、结构和渲染校验通过后即可 finish，不再追加文句校对。", "")}${REFERENCE_STRUCTURE}`;
+/** The first pass organizes the whole paper without tools; local corrections are left to the agent. */
+export const REFERENCE_PLAN_PROMPT = `${PLAN_BASE}${REFERENCE_PLAN_OUTPUT}`;
+/** Rules first: the first pass checks the program's organization and writes only what is wrong. */
+export const REFERENCE_REVIEW_PROMPT = `${PLAN_BASE}${REFERENCE_REVIEW_OUTPUT}`;
 
 const MAX_ROUNDS = 60;
 /** The whole paper is in the first message, so this many turns without saving anything means the agent is going round. */
@@ -114,14 +118,14 @@ function draftContentKey(draft: AutonomousDraft): string {
   return JSON.stringify(canonical({ fragments: [...draft.fragments].sort((a, b) => a.order - b.order || a.key.localeCompare(b.key)), sourceRevisions: draft.sourceRevisions ?? [] }));
 }
 
-/** The paper as the agent reads it: one line per paragraph, tagged with its ref and recognized label. */
-export function referenceAgentSource(input: PreparedImport): string {
+/** The paper as the agent reads it: one line per paragraph, tagged with its ref and recognized label, and `also` what more is to be said of a paragraph. */
+export function referenceAgentSource(input: PreparedImport, also?: ReadonlyMap<string, string>): string {
   const blocks = new Map(input.units.flatMap(unit => unit.blocks).map(block => [block.attrs.id, block]));
   return sourceEntries(input).map(entry => {
     const text = entry.text.trim().replace(/\s*\n\s*/g, "↵");
     const block = blocks.get(entry.ref);
     const page = input.units.find(unit => unit.id === entry.unitId)?.page;
-    const labels = [page ? `第${page}页` : "", entry.questionNumber ? `第${entry.questionNumber}题` : "", ROLE_LABELS[entry.role], ...sourceLayoutLabels(block, entry.text)].filter(Boolean);
+    const labels = [page ? `第${page}页` : "", entry.questionNumber ? `第${entry.questionNumber}题` : "", ROLE_LABELS[entry.role], ...sourceLayoutLabels(block, entry.text), also?.get(entry.ref) ?? ""].filter(Boolean);
     return `[${[entry.ref, ...labels].join(" ")}] ${text}`;
   }).join("\n");
 }
@@ -476,29 +480,34 @@ export async function draftWithReferences(options: {
     await options.persist(draft);
     return true;
   };
-  /** The questions the rules made, with the text of their lines, of their stem and of their solution. */
+  /** The questions the rules made, with the text of their lines. */
   const ruleQuestions = (made: AutonomousDraft) => {
     const text = new Map(sourceEntries(working()).map(entry => [entry.ref, entry.text]));
     return made.fragments.filter(fragment => fragment.key.startsWith("program_") && (fragment.blocks[0] as any)?.type === "question").map(fragment => {
       const question = fragment.blocks[0] as any;
-      const lines = (list: unknown) => collectRefs(Array.isArray(list) ? list : []).map(ref => text.get(ref) ?? "");
-      return { number: String(question.number), refs: collectRefs(fragment.blocks).map(ref => ({ ref, text: text.get(ref) ?? "" })), stem: lines(question.stem), analysis: lines(question.analysis), options: !!question.options?.length };
+      return { number: String(question.number), refs: collectRefs(fragment.blocks).map(ref => ({ ref, text: text.get(ref) ?? "" })) };
     });
   };
   /**
-   * The rules keep a question whole: parts printed "(1)" "(2)", or options printed on one line, stay in its stem. All its
-   * words are there, so the teacher is shown the question, and asks ChalkLee AI to divide it there if it should be.
-   * Parts in its solution, with none in its stem, may be the question's own, after a worked example read as a solution:
-   * a paper printed without answers would leave them out, so the teacher is shown that too.
+   * A question the rules made that the paper shows whole: parts printed "(1)" "(2)" the compiler did not divide, or options
+   * printed on one line, stay in its stem. All its words are there, so the teacher is shown the question, and asks
+   * ChalkLee AI to divide it there if it should be. Parts in its solution, with none in its stem, may be the question's
+   * own, after a worked example read as a solution: a paper printed without answers would leave them out. Read from the
+   * document as compiled, where parts in a stem are usually divided already.
    */
-  const wholeQuestions = (made: AutonomousDraft): RuleDoubt[] => ruleQuestions(made).flatMap(question => {
+  const wholeQuestions = (made: AutonomousDraft, document: ChalkLeeDocument): RuleDoubt[] => ruleQuestions(made).flatMap(question => {
+    const shown = (document.content.content as any[]).filter(node => ["question", "questionGroup"].includes(node?.type) && String(node.attrs?.number?.label ?? "") === question.number);
+    if (shown.length !== 1 || shown[0].type !== "question" || !question.refs.length) return [];
+    const lines = (region: string): string[] => (shown[0].content ?? []).filter((child: any) => child?.type === region).flatMap((child: any) => (child.content ?? []).map((paragraph: any) => importText(paragraph)));
     const part = (line: string) => /^\s*(?:[（(]\s*\d{1,2}\s*[）)]|[⑴-⒇])/.test(line);
-    const parts = question.stem.filter(part).length;
-    const options = !question.options && question.stem.some(line => /(?:^|[\s（(])A\s*[.．、:：)）][\s\S]*?[\s（(]B\s*[.．、:：)）]/.test(line));
+    const stem = lines("questionStem"), parts = stem.filter(part).length;
+    const options = !(shown[0].content ?? []).some((child: any) => child?.type === "optionGroup") && stem.some(line => /(?:^|[\s（(])A\s*[.．、:：)）][\s\S]*?[\s（(]B\s*[.．、:：)）]/.test(line));
     const reason = parts >= 2 ? "小问没有分开，整道题写在了一起，请核对" : options ? "选项写在了题干里，没有分开，请核对"
-      : !parts && question.analysis.filter(part).length >= 2 ? "解析里有小问编号，请核对小问是否写进了解析" : undefined;
-    return reason && question.refs.length ? [{ number: question.number, ref: question.refs[0].ref, reason }] : [];
+      : !parts && lines("questionAnalysis").filter(part).length >= 2 ? "解析里有小问编号，请核对小问是否写进了解析" : undefined;
+    return reason ? [{ number: question.number, ref: question.refs[0].ref, reason }] : [];
   });
+  /** What kept the rules' organization from being delivered, the last time it was tried. */
+  let settleBlocking: string[] = [];
   /**
    * What the first pass and its repair leave, the program organizes as converting by rules does: by the printed numbers
    * and labels and the teacher's markers, in a moment and without a model. Going over the rest round by round took most
@@ -506,7 +515,7 @@ export async function draftWithReferences(options: {
    * to the teacher instead. Where the rules are not sure how the paper divides (a matching section, say), content lost,
    * a paper that does not show, or a service that failed, the agent goes on as before.
    */
-  const settleByRules = async (): Promise<boolean> => {
+  const settleByRules = async (reviewed = false): Promise<boolean> => {
     // The service itself failing would fail the agent too: that is said, not covered over by the program.
     if (plan?.failures.some(failure => conversionServiceProblem(failure.error) || isRateLimitFailure(failure.error) || isTransientImportFailure(failure.error))) return false;
     const before = draft, refusedBefore = refused.splice(0);
@@ -548,20 +557,116 @@ export async function draftWithReferences(options: {
       // What has to be put right before delivery, and printed questions or passages neither the model nor the rules
       // could organize, are not handed to the teacher as they are.
       ...structure.filter(issue => !issue.startsWith(STRUCTURE_DOUBT)), ...state.issues.filter(issue => /留在了题外|不在任何题目中/.test(issue)),
-      ...fill.doubts.map(doubt => `第${doubt.number ?? ""}题附近：${doubt.reason}`),
+      // Where the model has checked the rules' reading, it was shown these too; what it left is for the teacher to check.
+      ...reviewed ? [] : fill.doubts.map(doubt => `第${doubt.number ?? ""}题附近：${doubt.reason}`),
       // A question of nothing but its number is a line of another one, misread.
       ...ruleQuestions(fill.draft).filter(question => question.refs.every(line => /^\s*\d{1,3}\s*[.．、]?\s*$/.test(line.text))).map(question => `第${question.number}题只有题号，没有内容`)];
     if (!blocking.length && options.preview) blocking.push(...(await options.preview(state.compiled)).issues);
+    settleBlocking = blocking;
     actions.push({ tool: "rules", args: { questions: fill.organized, left: fill.left, ...(dropped.length ? { dropped } : {}) }, ok: !blocking.length, ...(blocking.length ? { error: blocking.join("；").slice(0, 2000) } : {}) });
     // The agent goes on from what the model wrote, with what was refused and why.
     if (blocking.length) { draft = before; refused.splice(0, refused.length, ...refusedBefore); return false; }
     concerns = [...new Set([...structure, ...keptConcerns(state.issues)])];
-    doubts = wholeQuestions(fill.draft);
+    const whole = wholeQuestions(fill.draft, state.compiled.document);
+    doubts = [...whole, ...reviewed ? fill.doubts.filter(doubt => !whole.some(item => item.ref === doubt.ref)) : []];
     // Kept for the record of this conversion: what the first pass wrote that the checks refused.
     refused.splice(0, refused.length, ...refusedBefore);
     writtenStates.add(draftContentKey(draft));
     await options.persist(draft);
     return true;
+  };
+  /**
+   * Rules first, for an original whose words are read exactly (Word, Markdown, LaTeX): the rules organize the whole
+   * paper, the model checks that and writes only corrections, and the rules organize again whatever a correction leaves.
+   * Writing out every question was most of the wait, though the rules had most of them right. Where a correction cannot
+   * be taken or the paper is not one to give the teacher, nothing of this is kept and the paper is organized by the
+   * model as before, so it is never the worse for it.
+   */
+  const reviewByRules = async (scoped: AbortSignal): Promise<boolean> => {
+    let read: ReturnType<typeof organizeRemainingReferences>;
+    try { read = organizeRemainingReferences({ ...input, splitRules: options.rules ?? compileMarkerRules(normalizeMarkerRules(undefined)) }, template, { ...draft, fragments: [] }); }
+    catch { return false; }
+    const ruleDraft = settleLeftLines(input, template, read.draft), items = [...ruleDraft.fragments].sort((a, b) => a.order - b.order);
+    // A question the rules kept whole is pointed out with the rest of what they were not sure of.
+    let whole: RuleDoubt[] = [];
+    try { whole = wholeQuestions(ruleDraft, compileAutonomousDraft(input, template, withOriginalParagraphs(input, ruleDraft), true).document); } catch { /* Nothing more to point out. */ }
+    const planEntries = entries.map(({ ref, text, role, questionNumber }) => ({ ref, text, role, questionNumber }));
+    const observe = (call: ImportModelCall) => calls.push(call);
+    const labeled = referenceAgentSource(working(), ruleLabels(items, [...read.doubts, ...whole])), order = entries.map(entry => entry.ref), roles = new Map(entries.map(entry => [entry.ref, entry.role]));
+    const texts = new Map(entries.map(entry => [entry.ref, entry.text]));
+    const reviewed = await reviewRuleDraft({ entries: planEntries, source: labeled, sourceName: options.sourceName, systemPrompt: REFERENCE_REVIEW_PROMPT, credentials, signal: scoped, observe });
+    planOutputs.push(...reviewed.outputs);
+    // A correction goes back as the model wrote it, shorthand and all, not as it was written out.
+    const written = new Map<string, PlannedFragment>();
+    const take = (fragments: (PlannedFragment & { part?: number })[], range?: (part: number) => { from: number; to: number }) => {
+      fragments.forEach(fragment => written.set(fragment.key, { key: fragment.key, blocks: fragment.blocks }));
+      const expanded = expandReview(fragments, items, order, roles);
+      refused.push(...expanded.refused);
+      accept(expanded.fragments, range);
+      // A group of parts whose own line and material were set out before it as text, perhaps in other corrections.
+      draft = { ...draft, fragments: gatherBareGroups(draft.fragments, order, texts).fragments };
+      syncCoverage();
+    };
+    // One still without them goes back before the rules organize the rest: its parts would be questions of their own.
+    // While other corrections are going back, it waits: the material it is missing may be among them.
+    const sendBack = () => {
+      const { bare } = gatherBareGroups(draft.fragments, order, texts);
+      if (!bare.length) return;
+      refused.push(...draft.fragments.filter(fragment => bare.includes(fragment.key)).map(fragment => ({ fragment, error: BARE_GROUP_REASON })));
+      draft = { ...draft, fragments: draft.fragments.filter(fragment => !bare.includes(fragment.key)) };
+      syncCoverage();
+    };
+    const revise = async (issues: string[], doubted: string[] = []) => {
+      const sent = refused.splice(0).map(item => ({ fragment: written.get(item.fragment.key) ?? item.fragment, error: item.error }));
+      take(await reviseRuleReview({ entries: planEntries, source: labeled, sourceName: options.sourceName, systemPrompt: REFERENCE_REVIEW_PROMPT, credentials, signal: scoped, observe,
+        outputs: planOutputs, accepted: draft.fragments.map(fragment => fragment.key), refused: sent, issues: issues.map(issue => issue.replace(/[；，]?\s*确属[^；]*?再次 finish。?/g, "")), doubts: doubted }));
+    };
+    const left: string[] = [];
+    let revisions = 0, settled = false;
+    // A part that did not come back was never checked; the paper is organized as before.
+    if (!reviewed.failures.length) {
+      take(reviewed.fragments, part => reviewed.ranges[part]);
+      // What is refused goes back once with the reason; what is still refused is organized by the rules with the rest,
+      // as after the first pass. What the checks then find goes back once more, and only that.
+      for (;;) {
+        if (!refused.length || revisions) sendBack();
+        if (refused.length && !revisions) { await revise([]); revisions++; continue; }
+        left.push(...refused.splice(0).map(item => `${item.fragment.key}：${item.error}`));
+        const corrected = draft;
+        if (await settleByRules(true)) {
+          settled = true;
+          // What the rules were not sure of and the model left as it was is put to it once more, place by place: left
+          // to itself it sometimes passes over most of them. Should its answer keep the paper from being delivered, the
+          // paper is delivered as it was.
+          if (doubts.length && revisions < 2) {
+            const delivered = draft, asked = doubts.map(doubt => `第${doubt.number ?? ""}题附近：${doubt.reason}`), before = { concerns, doubts };
+            // Questions inside groups count one by one: making a passage and its questions a group leaves as many.
+            const questions = () => {
+              let count = 0;
+              const visit = (node: any) => { if (node.type === "question") count++; node.content?.forEach(visit); };
+              visit(compileAutonomousDraft(input, template, draft).document.content);
+              return count;
+            }, count = questions();
+            draft = corrected; syncCoverage();
+            await revise([], asked); revisions++; sendBack();
+            left.push(...refused.splice(0).map(item => `${item.fragment.key}：${item.error}`));
+            // Asked about a few places, an answer that leaves fewer questions has broken something.
+            if (!await settleByRules(true) || questions() < count) { draft = delivered; ({ concerns, doubts } = before); syncCoverage(); await options.persist(draft); }
+          }
+          break;
+        }
+        if (revisions >= 2) break;
+        await revise(settleBlocking); revisions++;
+      }
+    }
+    const unfixed = [...reviewed.failures.map(failure => `第${failure.part + 1}部分：${failure.error}`), ...left];
+    actions.push({ tool: "review", args: { parts: reviewed.ranges.length, rules: items.length, revisions, fragments: [...written.keys()] }, ok: settled,
+      ...(unfixed.length ? { error: unfixed.join("；").slice(0, 2000) } : {}) });
+    if (settled) return true;
+    draft = { ...draft, fragments: [], revision: draft.revision + 1 };
+    refused.splice(0);
+    syncCoverage();
+    return false;
   };
   /** The agent's first message after a first pass: the paper, what was saved and only what is left to do. */
   const planIntroduction = (problem: string | undefined) => {
@@ -759,6 +864,12 @@ export async function draftWithReferences(options: {
       finished = await applyOutline(outline);
       if (!finished) { readRefs.clear(); if (!paged) entries.forEach(entry => readRefs.add(entry.ref)); }
     }
+    // Rules first where every word of the original is read exactly; a PDF's pages are organized as they are recognized.
+    if (!finished && !paged && !outline && !options.earlyPlan && !draft.fragments.length && !input.units.some(unit => unit.page)) {
+      options.progress("正在识别题目", 0);
+      finished = await reviewByRules(scoped);
+      scoped.throwIfAborted();
+    }
     if (!finished && !paged && !draft.fragments.length) {
       options.progress("正在识别题目", 0);
       await applyPlan(scoped);
@@ -802,7 +913,8 @@ export async function draftWithReferences(options: {
   } finally {
     clearTimeout(deadline); scoped.removeEventListener("abort", abort); options.earlyPlan?.cancel(); await options.persist(draft);
     await options.transcript?.({ systemPrompt: agent.state.systemPrompt, tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })), messages: agent.state.messages,
-      ...(plan ? { plan: { ranges: plan.ranges, outputs: planOutputs, failures: plan.failures, refused: refused.map(({ fragment, error }) => ({ key: fragment.key, error })) } } : {}) });
+      // The model's replies to a check of the rules' reading are kept as a first pass's are.
+      ...(plan || planOutputs.length ? { plan: { ranges: plan?.ranges ?? [], outputs: planOutputs, failures: plan?.failures ?? [], refused: refused.map(({ fragment, error }) => ({ key: fragment.key, error })) } } : {}) });
   }
   return { draft, failure: failure.slice(0, 600), rounds, calls, concerns, kept, doubts };
 }

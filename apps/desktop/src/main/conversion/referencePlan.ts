@@ -80,6 +80,30 @@ export const REFERENCE_PLAN_OUTPUT = `## 输出
 - 逐段检查排版断行：上一段在句子中间断开、没有句末标点，下一段接着说的（如“…（共5小题，每小题2”和“分）”，“…选出最佳”和“选项，并在答题卡上…”），后一段加 join:true 接回。大题说明、材料、题干和选项都要检查，标为“首行缩进”的新段落不接。
 - 不输出解释、Markdown 或代码块。`;
 
+/** Rules first: the model checks the program's organization and writes only what is wrong (see ruleReview.ts). */
+export const REFERENCE_REVIEW_OUTPUT = `## 输出
+
+本次不使用工具，直接返回一个 JSON 对象：{"fragments":[{"key":"q1","blocks":[...]}]}
+
+程序已按原稿印的题号、选项、【答案】【解析】和老师设的标记把原稿整理了一遍。方括号里的“R5题干”“R5选项A”“R5答案”“R5解析”表示这一段被整理进程序的第 R5 项（一道题），“R3标题”是程序整理出的标题；没有 R 编号的段落，程序留作了题外的正文。“规则存疑”是程序自己拿不准的地方。
+
+你逐段核对程序的整理，只输出需要改的地方，程序整理对的不要输出：
+
+- 每个片段是一道完整题、一个完整题组，或相邻的几个标题、段落，写法见上面的“结构”和“段落的版式设置”；key 只用字母、数字、下划线和连字符，在本次回复中不重复。片段替换程序对其中各段的整理；程序的某一项只被用到一部分时，其余段落由程序重新整理。
+- 片段里可以用简写，省去逐段书写：
+  - {"rules":"R21~R25"}：依次原样使用程序的第 R21 到 R25 项，只用一项写 {"rules":"R7"}。可以放在 blocks 或题组的 questions 里。
+  - {"refs":"source_40~source_46"}：依次引用从 source_40 到 source_46 的每一段，两头写清单中完整的 ref，不带任何设置，可以放在任何写 ref 的地方。要设置版式、去前缀或 join 的段落单独写。
+  - {"blanks":"41~50"}：在题组的 questions 里依次生成第 41 到 50 题，题干为 []，用于短文中的编号填空。
+  例如把短文和 R21～R25 做成阅读题组：{"key":"reading_a","blocks":[{"type":"questionGroup","number":"","kind":"reading","material":[{"refs":"source_40~source_46"}],"questions":[{"rules":"R21~R25"}]}]}
+- 常见要改的：
+  - 试卷名、卷首信息、大题和小节标题、阅读理解篇号的版式。
+  - 短文或材料与后面的小题做成题组：短文放 material，大题的答题说明留在题组外；七选五、信息匹配等的共用选项放题组的 options。
+  - 程序没认出的题（如程序不认识的标记开头的例题、练习），以及题号、选项、答案、解析放错的段落。题干里按 (1)(2) 印的小问程序会自动拆开，不用改，拆不开的标着“规则存疑”；小问被放进解析等别处时要改。
+  - 被拆断的句子用 join 接回，页码、页眉页脚用 omit。
+- 分值由程序按“每题3分”“（12分）”等原文填写，不用写 score。
+- 只改结构和版式，内容一律按原样引用，不做局部修订。只核对指定范围内的段落：范围开头接着上一部分的题目由上一部分负责；范围内开始的题目或题组延续到范围之后时，由你完整写出。
+- 程序全部整理对了就返回 {"fragments":[]}。不输出解释、Markdown 或代码块。`;
+
 const sourcePrompt = (sourceName: string, count: number, source: string) => `原稿《${sourceName}》共 ${count} 段：\n\n<source>\n${source}\n</source>`;
 
 /** Fragments from a reply; anything not shaped like one is left out rather than failing the reply. */
@@ -190,6 +214,59 @@ export async function planReferenceFragments(options: {
     }
   });
   return plan;
+}
+
+/**
+ * Rules first: each part checks the program's organization of its paragraphs and returns only corrections, the parts
+ * side by side. A reply listing few fragments is the usual case, not one that stopped early.
+ */
+export async function reviewRuleDraft(options: {
+  entries: PlanEntry[]; source: string; sourceName: string; systemPrompt: string;
+  credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver;
+}): Promise<ReferencePlan> {
+  const { entries } = options;
+  const plan: ReferencePlan = { fragments: [], failures: [], ranges: referencePlanRanges(entries), outputs: [] };
+  const whole = plan.ranges.length === 1;
+  const results = await Promise.all(plan.ranges.map((range, part) => {
+    const scope = whole ? `核对全部 ${entries.length} 段。`
+      : `全卷分成几部分同时核对，你负责从 [${entries[range.from].ref}] 到 [${entries[range.to - 1].ref}] 的 ${range.to - range.from} 段。其余部分由别人核对，只用来理解上下文。`;
+    return reply({ ...options, prompt: `${sourcePrompt(options.sourceName, entries.length, options.source)}\n\n${scope}`, stage: "reference-review", paragraphs: range.to - range.from }, plan.outputs, part);
+  }));
+  const keys = new Set<string>();
+  results.forEach((result, part) => {
+    const range = plan.ranges[part];
+    if (!("fragments" in result)) { plan.failures.push({ part, from: entries[range.from].ref, to: entries[range.to - 1].ref, error: result.error }); return; }
+    for (const fragment of result.fragments) {
+      let key = fragment.key;
+      for (let suffix = 2; keys.has(key); suffix++) key = `${fragment.key}-${suffix}`;
+      keys.add(key);
+      plan.fragments.push({ ...fragment, key, part });
+    }
+  });
+  return plan;
+}
+
+/**
+ * One more reply after a check of the rules' reading: the corrections the program refused, as the model wrote them and
+ * with each reason, and what the checks still find once the rest is organized by the rules. It returns corrections for
+ * those only, and may name the rules' items and runs of paragraphs as the first reply did.
+ */
+export async function reviseRuleReview(options: {
+  entries: PlanEntry[]; source: string; sourceName: string; systemPrompt: string; accepted: string[];
+  refused: { fragment: PlannedFragment; error: string }[]; issues: string[]; doubts?: string[];
+  credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver; outputs: PlanReply[];
+}): Promise<PlannedFragment[]> {
+  const { refused, issues, doubts = [] } = options;
+  const task = [
+    ...(options.accepted.length ? [`已采用的更正（不要重复输出，其中的 ref 已经使用）：${options.accepted.join("、")}。`] : []),
+    ...(refused.length ? [`下面的更正没有通过程序校验，按原因修正后重新输出，key 不变，仍可用简写：\n${refused.map(({ fragment, error }) => `原因：${error}\n${JSON.stringify({ key: fragment.key, blocks: fragment.blocks })}`).join("\n\n")}`] : []),
+    ...(issues.length ? [`其余部分按程序的整理，检查后还有下面的问题。输出解决这些问题的更正，只写有问题的地方，仍可用简写：\n${issues.map(issue => `- ${issue}`).join("\n")}`] : []),
+    ...(doubts.length ? [`下面是程序拿不准、你还没有改的地方。逐处对照原稿，需要改的输出更正（如把小问分开），确实没问题的不用输出：\n${doubts.map(doubt => `- ${doubt}`).join("\n")}`] : []),
+    "只输出这些更正。"
+  ].join("\n\n");
+  const paragraphs = Math.max(30, refused.reduce((sum, { fragment }) => sum + JSON.stringify(fragment.blocks).split('"ref').length - 1, 0) + (issues.length + doubts.length) * 20);
+  const result = await reply({ ...options, prompt: `${sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n${task}`, stage: "reference-review-repair", paragraphs }, options.outputs, -1);
+  return "fragments" in result ? result.fragments : [];
 }
 
 /**

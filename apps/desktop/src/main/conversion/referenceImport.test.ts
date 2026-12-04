@@ -715,6 +715,135 @@ describe("shared reference conversion", () => {
     expect(result.record.conversion?.agent?.actions[1]).toMatchObject({ tool: "rules", ok: false });
   });
 
+  describe("rules first, for an original read exactly", () => {
+    const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
+    const texts: Record<string, string> = { title: "七年级英语期中", passage: "Tom lives in a small town. Every morning he walks to school with his sister, and they talk about the books they read.", q1: "1. Where does Tom live?",
+      q1a: "A. In a town.", q1b: "B. In a city.", q2: "2. How does Tom go to school?", q2a: "A. On foot.", q2b: "B. By bus." };
+    // Made in each test: `input` is set before each one.
+    const paper = () => ({ ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: Object.entries(texts).map(([id, text]) => paragraph(id, text)),
+      sourceRoles: Object.fromEntries(Object.keys(texts).map(id => [id, "body" as const])), sourceQuestionNumbers: { q1: "1", q1a: "1", q1b: "1", q2: "2", q2a: "2", q2b: "2" } }] });
+    const run = (words: ReturnType<typeof paper>, actions: any[] = [], preview?: () => Promise<{ content: any[]; issues: string[] }>) => draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions, resumed: false,
+      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {}, preview });
+    const stages = () => vi.mocked(runImportAgent).mock.calls.map(call => call[6]);
+    // The paper organized whole, as the old way does.
+    const whole = { fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] }, { key: "passage", blocks: [{ ref: "passage" }] },
+      ...[["q1", "q1a", "q1b"], ["q2", "q2a", "q2b"]].map(([stem, a, b], index) => ({ key: `q${index + 1}`, blocks: [{ type: "question", number: String(index + 1), kind: "choice", stem: [{ ref: stem, stripPrefix: `${index + 1}.` }],
+        options: [{ label: "A", content: [{ ref: a, stripPrefix: "A." }] }, { label: "B", content: [{ ref: b, stripPrefix: "B." }] }] }] }))] };
+    const questionsIn = (group: any): any[] => group.content.flatMap((region: any) => region.type === "subQuestionList" ? region.content : []);
+
+    it("has the model check the rules' reading and write only what is wrong", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      let shown = "";
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+        if (args[6] !== "reference-review") return recognize(...args);
+        shown = args[1];
+        return JSON.stringify({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+          { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R1~R2" }] }] }] });
+      });
+      const words = paper(), result = await run(words);
+      expect(shown).toContain("[q1 第1题 R1题干] 1. Where does Tom live?");
+      expect(shown).toContain("[q2b 第2题 R2选项B] B. By bus.");
+      expect(result.failure).toBe("");
+      expect(result.rounds).toBe(0);
+      expect(stages()).not.toContain("reference-plan");
+      const compiled = compileAutonomousDraft(words, makeDocument("试卷", words, "paper.docx"), result.draft).document.content.content as any[];
+      expect(compiled.map(block => block.type)).toEqual(["heading", "questionGroup"]);
+      expect(questionsIn(compiled[1]).map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+    });
+
+    it("sends a refused correction back once in shorthand, then leaves its lines to the rules", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      const prompts: string[] = [];
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+        if (args[6] === "reference-review") return JSON.stringify({ fragments: [{ key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R9" }] }] }] });
+        if (args[6] === "reference-review-repair") { prompts.push(args[1]); return JSON.stringify({ fragments: [] }); }
+        return recognize(...args);
+      });
+      const actions: any[] = [], result = await run(paper(), actions);
+      expect(prompts[0]).toContain("原因：没有程序整理的 R9");
+      expect(prompts[0]).toContain('{"key":"reading","blocks":[{"type":"questionGroup","number":"","kind":"reading","material":[{"refs":"passage~passage"}],"questions":[{"rules":"R9"}]}]}');
+      expect(result.failure).toBe("");
+      expect(stages()).not.toContain("reference-plan");
+      expect(actions.find(action => action.tool === "review")).toMatchObject({ ok: true, args: { revisions: 1 } });
+      const compiled = compileAutonomousDraft(paper(), makeDocument("试卷", paper(), "paper.docx"), result.draft).document.content.content as any[];
+      expect(compiled.filter(block => block.type === "question").map(block => block.attrs.number.label)).toEqual(["1", "2"]);
+    });
+
+    it("asks once more about what the rules were not sure of and the model left, and delivers as it was if the answer breaks the paper", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      const inline = paper();
+      // Options printed on the question's line stay in its stem by the rules, and are pointed out.
+      inline.units[0].blocks = inline.units[0].blocks.filter((block: any) => !["q1a", "q1b"].includes(block.attrs.id)).map((block: any) => block.attrs.id === "q1"
+        ? paragraph("q1", "1. Where does Tom live? A. In a town. B. In a city.") : block);
+      const asked: string[] = [];
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+        if (args[6] === "reference-review") return JSON.stringify({ fragments: [] });
+        // An answer that leaves question 2 outside every question.
+        if (args[6] === "reference-review-repair") { asked.push(args[1]); return JSON.stringify({ fragments: [{ key: "loose", blocks: [{ ref: "q2" }, { ref: "q2a" }, { ref: "q2b" }] }] }); }
+        return recognize(...args);
+      });
+      const actions: any[] = [], result = await run(inline, actions);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain("第1题附近：选项写在了题干里，没有分开，请核对");
+      expect(result.failure).toBe("");
+      expect(stages()).not.toContain("reference-plan");
+      expect(actions.find(action => action.tool === "review")).toMatchObject({ ok: true, args: { revisions: 1 } });
+      const compiled = compileAutonomousDraft(inline, makeDocument("试卷", inline, "paper.docx"), result.draft).document.content.content as any[];
+      expect(compiled.filter(block => block.type === "question").map(block => block.attrs.number.label)).toEqual(["1", "2"]);
+      expect(result.doubts.map(doubt => doubt.number)).toEqual(["1"]);
+    });
+
+    it("keeps the answer about what the rules were not sure of when it makes the questions a group", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      const inline = paper();
+      inline.units[0].blocks = inline.units[0].blocks.filter((block: any) => !["q1a", "q1b"].includes(block.attrs.id)).map((block: any) => block.attrs.id === "q1"
+        ? paragraph("q1", "1. Where does Tom live? A. In a town. B. In a city.") : block);
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+        if (args[6] === "reference-review") return JSON.stringify({ fragments: [] });
+        if (args[6] === "reference-review-repair") return JSON.stringify({ fragments: [{ key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ ref: "passage" }], questions: [{ rules: "R1~R2" }] }] }] });
+        return recognize(...args);
+      });
+      const result = await run(inline);
+      expect(result.failure).toBe("");
+      const compiled = compileAutonomousDraft(inline, makeDocument("试卷", inline, "paper.docx"), result.draft).document.content.content as any[];
+      expect(compiled.map(block => block.type)).toEqual(["paragraph", "questionGroup"]);
+      expect(questionsIn(compiled[1]).map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+    });
+
+    it("stops after two revisions when the paper still cannot be delivered, and organizes it as before", async () => {
+      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      // Nothing the rules or the model write can be delivered until the agent has the paper.
+      let issues = ["实际编辑器中的公式内容或数量与 ChalkLee 不一致。"];
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-review" || args[6] === "reference-review-repair" ? JSON.stringify({ fragments: [] })
+        : args[6] === "reference-plan" ? JSON.stringify(whole) : recognize(...args));
+      exercise = async options => {
+        issues = [];
+        expect(content(await call(options, "finish", { summary: "已按原稿整理" })).completed).toBe(true);
+      };
+      const actions: any[] = [], result = await run(paper(), actions, async () => ({ content: [], issues }));
+      expect(stages().filter(stage => String(stage).startsWith("reference-"))).toEqual(["reference-review", "reference-review-repair", "reference-review-repair", "reference-plan"]);
+      expect(actions.find(action => action.tool === "review")).toMatchObject({ ok: false, args: { revisions: 2 } });
+      expect(result.failure).toBe("");
+    });
+
+    it("organizes the paper as before when part of the check does not come back, keeping nothing of the rules'", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+        if (args[6] === "reference-review") throw new Error("连接中断");
+        return args[6] === "reference-plan" ? JSON.stringify(whole) : recognize(...args);
+      });
+      const actions: any[] = [], result = await run(paper(), actions);
+      expect(result.failure).toBe("");
+      expect(actions.map(action => [action.tool, action.ok])).toEqual([["review", false], ["plan", true]]);
+      expect(result.draft.fragments.map(fragment => fragment.key).sort()).toEqual(["passage", "q1", "q2", "title"]);
+    });
+  });
+
   it("points the teacher to a question the rules kept whole, its parts not divided", async () => {
     const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
     const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [],
