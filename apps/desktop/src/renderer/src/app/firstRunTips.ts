@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 /**
  * Floating tips that walk a teacher new to ChalkLee through it by doing it: open the folder, open an original,
- * convert it (setting up AI on the way), then edit, export and ask ChalkLee AI. Each tip points at the real control;
+ * convert it (setting up ChalkLee AI or an outside AI app on the way), then edit, export, pick questions from the
+ * library and ask ChalkLee AI. Each tip points at the real control;
  * most move on when the teacher does what they say, the rest with a button. Progress is kept until the last tip or
  * 跳过引导, across restarts and whatever folder is opened.
  */
@@ -32,8 +33,8 @@ export interface TipVariant {
 
 export interface TipStep { number: number; variants: TipVariant[] }
 
-/** Steps counted in the tips' "n/6"; setting up AI happens inside converting. */
-export const TIP_COUNT = 6;
+/** Steps counted in the tips' "n/7"; setting up AI happens inside converting. */
+export const TIP_COUNT = 7;
 
 export interface TipsState {
   /** The window is still restoring its folder. */
@@ -44,6 +45,8 @@ export interface TipsState {
   settingsOpen: boolean;
   /** The document in front: "original" while its conversion banner shows, "chalklee" for a ChalkLee. */
   active: "original" | "chalklee" | null;
+  /** 本地搜题 is open in place of the documents. */
+  inLibrary: boolean;
 }
 
 const FOLDER: TipStep = { number: 1, variants: [
@@ -56,9 +59,22 @@ const openStep = (hasOriginals: boolean): TipStep => ({ number: 2, variants: [{
   body: hasOriginals ? "在左侧目录点一份 PDF 或 Word 原稿，打开后就能转换。" : "把 PDF、Word 原稿拖进左侧目录，再点开它。"
 }] });
 
+const EXTERNAL_APPS = "WorkBuddy 等外部 AI 应用";
+/** What the split button offers first is the way last chosen: ChalkLee AI, an outside app, or the rules. */
+function convertBody(anchor: Element) {
+  const offered = anchor.querySelector(".primary")?.textContent ?? "";
+  if (offered.includes("外部 AI")) return `点这里复制一句转换指令，到 ${EXTERNAL_APPS}中粘贴发送，它用自己的模型转换。`;
+  if (offered.includes("规则")) return "点这里按原稿上的题号和标记整理，不用 AI。也可以在右边的菜单里改用 AI 转换。";
+  return `点这里，把原稿转换成能直接修改的文档，还没接上 AI 会先带你接上。用 ${EXTERNAL_APPS}的，在右边的菜单里选“交给外部 AI 应用”。`;
+}
+
 const CONVERT: TipStep = { number: 3, variants: [
-  { id: "convert", selector: ".source-conversion-split", side: "bottom", title: "转换成 ChalkLee",
-    body: "点这里，把原稿转换成能直接修改的文档。还没接上 AI 的话，会先带你接上。" },
+  // After the instruction is copied: first how to add ChalkLee to the app when none has connected yet, then where to paste.
+  { id: "handoff-setup", selector: ".source-conversion-banner.is-handed-off .source-conversion-link", side: "bottom", title: "接入外部 AI 应用", next: "知道了", seenOnClick: true,
+    body: "还没在外部 AI 应用里添加 ChalkLee 的，点这里照着步骤添加。" },
+  { id: "handoff", selector: ".source-conversion-banner.is-handed-off .source-conversion-copy", side: "bottom", title: "粘贴发送", next: "知道了",
+    body: "到外部 AI 应用里粘贴刚才复制的指令并发送，它开始转换后，进度会显示在这里。" },
+  { id: "convert", selector: ".source-conversion-banner:not(.is-handed-off) .source-conversion-split", side: "bottom", title: "转换成 ChalkLee", body: convertBody },
   { id: "converting", selector: ".source-conversion-banner.is-running", side: "bottom", title: "正在转换", next: "知道了",
     body: "要几分钟，转好后会在这里打开。可以先看看别的文档。" },
   { id: "converted", selector: ".source-conversion-banner.is-done .source-conversion-actions .primary", side: "bottom", title: "打开转好的文档",
@@ -82,7 +98,26 @@ const SETUP: TipStep = { number: 3, variants: [
   { id: "setup-test", selector: `${NEW_FORM} .settings-form-status > .settings-secondary`, side: "top", title: "测试连接",
     body: "点这里，确认这个 API Key 能用。", doneWhen: anchor => Boolean(anchor.parentElement?.querySelector(".settings-status.ok")) },
   { id: "setup-save", selector: `${NEW_FORM} .settings-form-actions .settings-primary`, side: "top", title: "保存", seenOnClick: true,
-    body: "连接成功了，点“保存”就能用 ChalkLee AI 转换和对话。" }
+    body: "连接成功了，点“保存”就能用 ChalkLee AI 转换和对话。" },
+  // 外部连接, for teachers who use an AI app with its own model.
+  // Shown whenever the connection is off, which it is only when turned off.
+  { id: "setup-mcp-on", selector: '[data-setting-id="mcp-enabled"] [role="switch"][aria-checked="false"]', side: "left", title: "允许连接",
+    body: `打开后，${EXTERNAL_APPS}才能连接 ChalkLee。` },
+  { id: "setup-mcp-app", selector: '.settings-tabs[aria-label="外部 AI 应用"]', side: "bottom", title: "添加到你的 AI 应用", next: "知道了",
+    body: "选你在用的应用，照下面的步骤把 ChalkLee 添加进去。之后在它里面就能让它转换原稿、修改文档。" }
+] };
+
+/** Questions from every ChalkLee gather in 本地搜题; picking some for a new one goes through the basket. */
+const LIBRARY_OPEN: TipStep = { number: 6, variants: [
+  { id: "library-open", selector: '.titlebar-places button[aria-label="本地搜题"]', side: "bottom", title: "本地搜题",
+    body: "转换好的题目都收在题库里，点这里按知识点、题型和难度找题。" }
+] };
+const LIBRARY: TipStep = { number: 6, variants: [
+  { id: "library", selector: ".question-card-basket:not(.selected)", side: "left", title: "放进选题篮", next: "下一步", seenOnClick: true,
+    body: "点篮子把题放进选题篮。挑好后打开右上角的选题篮，把这些题组成新的一份。" },
+  // No question yet: the search is where finding them starts.
+  { id: "library", selector: ".question-library-search", side: "bottom", title: "本地搜题", next: "下一步",
+    body: "转换好的题目都会收在这里，可以按知识点、题型和难度找题，挑中的放进选题篮组成新的一份。" }
 ] };
 
 const AFTER: TipStep[] = [
@@ -92,8 +127,8 @@ const AFTER: TipStep[] = [
     body: "像在 Word 里一样改字、插入图片和表格。" }] },
   { number: 5, variants: [{ id: "export", selector: ".chalklee-export-select", side: "bottom", title: "导出和打印", next: "下一步",
     body: "改好后导出 PDF 或 Word，就能打印或发给学生。" }] },
-  { number: 6, variants: [{ id: "ai", selector: ".activity-rail-assistant", side: "bottom", title: "问 ChalkLee AI", next: "完成",
-    body: "出相似题、补答案、校对和调整排版，都可以跟 ChalkLee AI 说。" }] }
+  { number: 7, variants: [{ id: "ai", selector: ".activity-rail-assistant", side: "bottom", title: "问 ChalkLee AI", next: "完成",
+    body: "出相似题、补答案、校对和调整排版，都可以跟 ChalkLee AI 说；用外部 AI 应用的，在它里面说也一样。" }] }
 ];
 
 const unseen = (step: TipStep, seen: ReadonlySet<string>): TipStep | null => {
@@ -112,11 +147,10 @@ export function currentTip(state: TipsState, seen: ReadonlySet<string>): TipStep
   if (!seen.has("edit") && state.active !== "chalklee") return state.active === "original" ? unseen(CONVERT, seen) : openStep(state.hasOriginals);
   // A document without questions is still edited the same way: the second "edit" points at its page.
   if (!seen.has("edit")) return { number: 4, variants: [...AFTER[0].variants, ...AFTER[1].variants] };
-  for (const step of AFTER.slice(2)) {
-    const left = unseen(step, seen);
-    if (left) return left;
-  }
-  return "done";
+  const [exportStep, aiStep] = AFTER.slice(2);
+  if (!seen.has("export")) return exportStep;
+  if (!seen.has("library")) return state.inLibrary ? LIBRARY : LIBRARY_OPEN;
+  return unseen(aiStep, seen) ?? "done";
 }
 
 export function loadTipsProgress(): TipsProgress | null {

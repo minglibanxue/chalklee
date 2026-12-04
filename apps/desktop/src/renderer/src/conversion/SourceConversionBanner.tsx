@@ -216,7 +216,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const nextStep = task && unfinished ? conversionNextStep(task, unfinished, conversionModelId) : "continue";
   // The steps fill the line, so leaving the page is said on hover; they change every minute, so screen readers are not told each one.
   const hint = activity ? `${description}\n可切换文档，${proofreading ? "校对" : "转换"}在后台继续` : description;
-  return <div className={`source-conversion-banner${active || submitting ? " is-running" : ""}${error || unfinished || stopped || task?.status === "failed" ? " has-error" : ""}${done ? " is-done" : ""}${activity?.stalled ? " is-stalled" : ""}`} aria-label="文档转换">
+  return <div className={`source-conversion-banner${active || submitting ? " is-running" : ""}${error || unfinished || stopped || task?.status === "failed" ? " has-error" : ""}${done ? " is-done" : ""}${activity?.stalled ? " is-stalled" : ""}${handedOff && !active && !error ? " is-handed-off" : ""}`} aria-label="文档转换">
     <span className="source-conversion-symbol" aria-hidden="true">{active || submitting ? task?.status === "queued" ? <Clock3 size={18} /> : activity?.stalled ? <AlertCircle size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" /> : error || unfinished || stopped || task?.status === "failed" ? <AlertCircle size={18} /> : done ? <Check size={18} /> : <DocumentFileIcon kind={file.extension} size={20} />}</span>
     <div className="source-conversion-copy" role="status">
       <strong title={status}>{status}</strong>

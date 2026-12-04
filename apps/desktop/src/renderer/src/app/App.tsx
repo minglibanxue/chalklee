@@ -2399,9 +2399,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const tipFront = place !== "documents" || !activeTab ? null
     : activeTab.file.extension === "chalklee" ? "chalklee" as const
       : isOriginalKind(activeTab.file.extension) || activeMarkdownOffer ? "original" as const : null;
-  const tipsSeen = tips.seen, tipsHaveWorkspace = Boolean(workspace), tipsHaveOriginals = workspaceConvertible > 0, tipsInSettings = settingsPage !== null;
-  const tip = useMemo(() => tips.on ? currentTip({ loading: workspaceLoading, workspace: tipsHaveWorkspace, hasOriginals: tipsHaveOriginals, settingsOpen: tipsInSettings, active: tipFront }, new Set(tipsSeen))
-    : null, [tips.on, tipsSeen, workspaceLoading, tipsHaveWorkspace, tipsHaveOriginals, tipsInSettings, tipFront]);
+  const tipsSeen = tips.seen, tipsHaveWorkspace = Boolean(workspace), tipsHaveOriginals = workspaceConvertible > 0, tipsInSettings = settingsPage !== null, tipsInLibrary = place === "library";
+  const tip = useMemo(() => tips.on ? currentTip({ loading: workspaceLoading, workspace: tipsHaveWorkspace, hasOriginals: tipsHaveOriginals, settingsOpen: tipsInSettings, active: tipFront, inLibrary: tipsInLibrary }, new Set(tipsSeen))
+    : null, [tips.on, tipsSeen, workspaceLoading, tipsHaveWorkspace, tipsHaveOriginals, tipsInSettings, tipFront, tipsInLibrary]);
   const stopTips = tips.stop;
   useEffect(() => { if (tip === "done") stopTips(); }, [tip, stopTips]);
   const viewerControllerRef = useRef(viewerController);
