@@ -14,4 +14,18 @@ it("leaves what pages print over and over: answer lines, rows of a table, a shor
   expect(runawayRepeat("| 1 | 2 |\n".repeat(100))).toBeUndefined();
   expect(runawayRepeat("引物F" + "…".repeat(300) + "引物R")).toBeUndefined();
   expect(runawayRepeat("■·".repeat(300))).toBeUndefined();
+  // Rows of a table with a letter or two, and questions with the same words but their own numbers.
+  expect(runawayRepeat("| A | □ | □ |\n".repeat(80))).toBeUndefined();
+  expect(runawayRepeat(Array.from({ length: 40 }, (_, index) => `${index + 1}. Read the passage and choose the best answer.\n`).join(""))).toBeUndefined();
+});
+
+it("finds a paragraph or a question written over and over", () => {
+  const question = "5. Which of the following is true according to the passage?\nA. Tom likes music.\nB. Tom likes art.\n";
+  expect(runawayRepeat("1. 正文\n" + question.repeat(3))).toBeUndefined();
+  expect(runawayRepeat("1. 正文\n" + question.repeat(9))).toBe(question);
+  const paragraph = "在一定条件下，植物细胞通过光合作用把二氧化碳和水转化为有机物，并释放氧气。";
+  expect(runawayRepeat("前文\n" + (paragraph + "\n").repeat(30))).toBe(paragraph + "\n");
+  const error = new RunawayReplyError(question, "1. 正文\n" + question.repeat(9));
+  expect(error.message).toContain("反复写了多遍");
+  expect(error.written).toBe("1. 正文\n");
 });
