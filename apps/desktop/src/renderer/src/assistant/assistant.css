@@ -7,8 +7,11 @@
 
 /* Header and conversation tabs */
 .assistant-header { position: relative; gap: 4px; }
+/* The strip scrolls, which clips anything past its edge: a few pixels of inline padding, given back by the
+   margin, leave room for the end tabs' selected shadow without moving them. */
 .assistant-tabs {
   flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 3px;
+  margin-inline: -4px; padding-inline: 4px; scroll-padding-inline: 4px;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
 }
 .assistant-tabs::-webkit-scrollbar { display: none; }
