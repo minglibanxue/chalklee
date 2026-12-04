@@ -31,9 +31,15 @@ const regionOf = (question: Node, type: string) => question.content?.find(region
 
 /**
  * Brackets, a line or a box left in the words to write the answer in, as "我今年（　　）岁", a 判断题's "（ ）" or
- * "□+□=5"; a box or circle a question only names ("在□里填数") is answered there too.
+ * "□+□=5", also when written as a formula ("$\\square$", "($\\quad$)"); a box or circle a question only names
+ * ("在□里填数") is answered there too.
  */
-const WRITTEN_IN_WORDS = /[（(][\s\u3000_]*[)）]|[_＿]{3,}|[□○]/;
+const WRITTEN_IN_WORDS = /[（(][\s\u3000_~$]*(?:\\q?quad[\s~$]*)*[)）]|[_＿]{3,}|[□○]|\\(?:square|Box|bigcirc)(?![a-zA-Z])|\\underline\{(?:\s|~|\\q?quad)*\}/;
+/**
+ * Words that say the answer goes in the passage's lines or brackets, or in the boxes of a figure: "在横线处补写",
+ * "在括号里写上名字", "填入文中", "涂黑". An underlined sentence ("画横线的句子") is the passage's, not a place to write.
+ */
+const WRITTEN_WHERE = /(?<![画划])(?:横线|括号|方框|圆圈|空格|空白)(?:处|上|里|内|中)[^，。；？！]{0,6}?[写填补]|补写|填入|填写|填上|填一填|涂黑/;
 /** An answer that is only choice letters or a true-or-false mark: a choice or 判断题 whose options or brackets were not kept. */
 const CHOSEN = /^[（(]?\s*(?:[A-H]{1,4}|[√×✓✗✔✘]|对|错|正确|错误)\s*[)）]?[。.]?$/;
 /** What a student does on the figure itself: circle, shade, join, draw or mark on it. */
@@ -52,7 +58,7 @@ function answeredInPlace(question: Node, stem: Node, material: Node | undefined,
   const words = textOf(stem);
   // Only a picture: what it asks is drawn in it.
   if (!words.trim()) return true;
-  if (WRITTEN_IN_WORDS.test(words)) return true;
+  if (WRITTEN_IN_WORDS.test(words) || WRITTEN_WHERE.test(words)) return true;
   // A row of sums to finish, as "1+4=5−2=5−5=": one sum straight after another's equals sign, not "a=1，b=2".
   if ((words.match(/(?=[=＝]\s*\d+\s*[+\-−×÷]\s*\d+\s*[=＝])/g)?.length ?? 0) >= 2) return true;
   // Marked on its figure, as the question or its section says ("在正确答案下面画“√”").

@@ -120,6 +120,22 @@ describe("room to write a worked answer in", () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 12].map(index => room(document, index)?.rows ?? 0)).toEqual([0, 0, 0, 6, 0, 6, 0, 0, 0, 0, 0]);
   });
 
+  it("leaves questions whose words say to write in the passage's lines or brackets, or show boxes as formulas, alone", () => {
+    const math = (latex: string) => ({ type: "paragraph", attrs: { id: `m${next++}` }, content: [{ type: "mathInline", attrs: { latex } }] });
+    const document = paper([
+      question("1", [paragraph("根据原文内容，在下面文段的横线处补写出恰当的语句，每处不超过10个字。"), paragraph("其种植地最好选择在干燥向阳、 ① 的地方。")],
+        [answer("①地势比平地稍高")]),
+      question("2", [paragraph("请你帮小朋友们找到他们的家，并在括号里写上名字。")]),
+      question("3", [paragraph("材料中画波浪线的部分有三处需要断句，请将答题卡上相应位置的答案标号涂黑。")]),
+      question("4", [paragraph("想一想，接下来摆什么？"), math("\\square \\bigcirc \\square")]),
+      // The passage's underlined sentence is what the question is about; translating it is written out.
+      question("5", [paragraph("把材料中画横线的句子翻译成现代汉语。")]),
+      question("6", [paragraph("文中画横线处的句子有什么作用？请简要分析。")])
+    ]);
+    expect(reserveImportAnswerSpace(document)).toBe(2);
+    expect([0, 1, 2, 3, 4, 5].map(index => room(document, index)?.rows ?? 0)).toEqual([0, 0, 0, 0, 6, 6]);
+  });
+
   it("leaves questions that already have lines or room alone, so finishing a conversion again adds nothing", () => {
     const lines = { type: "answerLines", attrs: { id: "lines" }, content: [{ type: "answerLine" }, { type: "answerLine" }] };
     const document = paper([question("1", [paragraph("写出理由。"), lines]), question("2", [paragraph("求解。")])]);
