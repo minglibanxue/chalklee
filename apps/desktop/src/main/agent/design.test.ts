@@ -108,6 +108,7 @@ li::marker, p::marker { content: "▸ "; }
   it("saves/reopens an independent style and page patch, preserves content and assets, and clears styles", async () => {
     const old = await readChalkLeeArchive(await readFile(file));
     const asset = { id: "image", path: "assets/image.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) };
+    old.document.content.content = [{ type: "image", attrs: { id: "figure", assetId: "image" } }, ...old.document.content.content ?? []];
     await writeFile(file, await createChalkLeeArchive(old.document, [asset]));
     const api = service(), initial = await api.readStyle(file);
     const design = { name: "蓝色讲义", css: 'h1 { color: #123456; } .chalklee-question-object { border-radius: 8pt; }' };

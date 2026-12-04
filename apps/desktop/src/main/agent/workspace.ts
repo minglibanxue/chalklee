@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:f
 import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
-import { chalkLeeOwnAppearanceItems, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
+import { chalkLeeOwnAppearanceItems, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
@@ -914,7 +914,8 @@ export class AgentWorkspaceService {
         // The written document, with every kind in the one vocabulary, is what must be valid.
         const assetIssues = validateChalkLeeSemantics(normalizeChalkLeeDocument(document), manifest);
         if (assetIssues.length) throw new Error(`文档结构校验失败：${assetIssues[0].message}`);
-        const bytes = await createChalkLeeArchive(document, [...archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] })), ...added]);
+        // As when the teacher saves, pictures nothing refers to any more are left out. Undoing the edit brings its own.
+        const bytes = await createChalkLeeArchive(document, chalkLeeUsedAssets(document, [...archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] })), ...added]));
         if (await realpath(await this.options.workspace()) !== entry.root) throw new Error("工作区已切换，请重新读取文档。");
         prepared?.assertLease();
         // The paper as it was before the agent's edit stays available as a version.

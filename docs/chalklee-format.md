@@ -19,7 +19,7 @@ example.chalklee
 - `manifest.json` 标识文档，并列出打包的资源及其相对路径、字节长度和 SHA-256 摘要；读取方必须理解的新能力列在可选的 `requires` 中。
 - `document.json` 保存可编辑的内容树、文档样式和可选的来源记录。
 - 文档带有资源时才有 `assets/`。资源路径必须位于 `assets/` 之下，不能包含 `..` 段或反斜杠。
-- 图片通过 `assetId` 引用打包的资源；内容节点中不保存文件系统的绝对路径或 Base64 data URL。
+- 图片通过 `assetId` 引用打包的资源；内容节点中不保存文件系统的绝对路径或 Base64 data URL。ChalkLee 保存时去掉没有被引用的资源，资源不能用来存放文档之外的数据。
 
 读取时检查声明的版本、文档标识、资源路径、长度和摘要，版本不受支持、`requires` 中有不认识的能力或归档损坏时报错。语义校验还检查节点 ID 是否唯一，以及对资源、样式和来源锚点的引用是否有效。实现见[归档读写](../packages/format/src/archive.ts)和[语义校验](../packages/format/src/validate.ts)。
 

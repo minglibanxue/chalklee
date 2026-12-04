@@ -133,24 +133,6 @@ function regionStyleCss(style: ChalkLeeRegionStyle | undefined): string | null {
   return rules.join(";") || null;
 }
 
-/**
- * The assets a document refers to, which a save keeps. Every reference to an asset is a field named `assetId`, so
- * those anywhere in the document count, including fields a later version added that this one does not know.
- */
-export function referencedAssetIds(document: ChalkLeeDocument) {
-  const ids = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) { value.forEach(visit); return; }
-    if (!value || typeof value !== "object") return;
-    for (const [key, item] of Object.entries(value)) {
-      if (key === "assetId" && typeof item === "string" && item) ids.add(item);
-      else visit(item);
-    }
-  };
-  visit(document);
-  return ids;
-}
-
 export function spacingCss(spacing: { top: number; right: number; bottom: number; left: number }) {
   return `${spacing.top}pt ${spacing.right}pt ${spacing.bottom}pt ${spacing.left}pt`;
 }

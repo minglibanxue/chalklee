@@ -5,9 +5,7 @@ import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
 import {
   chalkLeeRedrawAtWidth, chalkLeeRedrawIssues, chalkLeeRedrawSvg, chalkLeeSchemaErrors, createChalkLeeArchive, openChalkLeeArchiveForEditing, readChalkLeeArchive,
-  validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeImageRedraw
-} from "@chalklee/format";
-import { referencedAssetIds } from "../../renderer/src/editor/editorContent";
+  validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeImageRedraw, chalkLeeReferencedAssetIds } from "@chalklee/format";
 import { sanitizeChalkLeeEditorJson } from "../../renderer/src/editor/editing";
 import { chalkLeeExtensions } from "../../renderer/src/editor/editorSchema";
 import { agentReadableContent, patchAgentQuestions } from "../agent/editing";
@@ -57,7 +55,7 @@ describe("saving", () => {
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     const editing = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(document, [asset]));
     // Saving drops the pictures nothing refers to any more; the original must not be one of them.
-    const used = referencedAssetIds(editing.archive.document);
+    const used = chalkLeeReferencedAssetIds(editing.archive.document);
     expect([...used]).toEqual(["original"]);
     const { data } = await editing.prepareSave(editing.archive.document, [asset].filter(({ id }) => used.has(id)));
     const reopened = await readChalkLeeArchive(data);

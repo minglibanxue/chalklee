@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
+import { chalkLeeUsedAssets, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import type { ConvertedPageCount, ImportNotice, ImportPart, ImportRecord, ImportResult } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
@@ -315,7 +315,8 @@ export async function applyProofread(target: ProofreadTarget, proofread: { docum
       { document: proofread.document, bytes: id => proofreadBytes.get(id), assets: proofread.assets },
       { document: archive.document, bytes: id => archive.assets[id] });
     merge.document.metadata = { ...merge.document.metadata, updatedAt: new Date().toISOString() };
-    const assets = [...archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] })), ...merge.assets];
+    // Pictures the merge replaced are left out; the version kept before writing still has them.
+    const assets = chalkLeeUsedAssets(merge.document, [...archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] })), ...merge.assets]);
 
     let file = { ...target.file, size: fresh.size, modifiedAt: fresh.modifiedAt };
     if (merge.applied) {
@@ -419,7 +420,7 @@ export async function applyConversion(root: string, targetPath: string, director
       { document: to, bytes: id => toBytes.get(id), assets: toAssets },
       { document: ours.document, bytes: id => ours.assets[id] }, composed && { extended: composed.extended });
     const document = composed ? partPaper(merge, ours.document, to) : convertedPaper(merge, ours.document, to);
-    const bytes = await createChalkLeeArchive(document, [...ours.manifest.assets.map(asset => ({ ...asset, data: ours.assets[asset.id] })), ...merge.assets]);
+    const bytes = await createChalkLeeArchive(document, chalkLeeUsedAssets(document, [...ours.manifest.assets.map(asset => ({ ...asset, data: ours.assets[asset.id] })), ...merge.assets]));
     const written = await readChalkLeeArchive(bytes);
     const issues = validateChalkLeeSemantics(written.document, written.manifest);
     if (issues.length) throw new Error(`转换结果结构校验失败：${issues[0].message}`);

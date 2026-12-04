@@ -3,6 +3,7 @@ export { validateChalkLeeSemantics, type ChalkLeeValidationIssue } from "./valid
 export { pruneChalkLeeProvenance } from "./provenance";
 export { mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
 export { chalkLeeAnswerLineRows } from "./legacy";
+export { chalkLeeReferencedAssetIds, chalkLeeUsedAssets } from "./assets";
 export { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
 export { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_GROUP_KINDS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, canonicalChalkLeeKinds, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
 export * from "./types";

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readChalkLeeArchive } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
+import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { AgentWorkspaceService } from "./workspace";
 
 let root: string, service: AgentWorkspaceService;
@@ -110,6 +111,26 @@ describe("general agent document workspace", () => {
     await service.insertContent(first.path, [{ type: "paragraph", text: "撤销后老师加的" }], { at: "end" });
     expect(await run.redoRunEdits()).toEqual({ restored: [], skipped: [{ path: "讲义.chalklee", reason: "之后又有修改，没有恢复" }] });
     expect(await text(first.path)).toContain("撤销后老师加的");
+  });
+  it("leaves out pictures nothing refers to after an edit, and putting the run back brings them back", async () => {
+    const document = createEmptyChalkLeeDocument("讲义", () => "title");
+    const image = (id: string, assetId: string) => ({ type: "image" as const, attrs: { id, assetId, widthPt: 120, heightPt: 60 } });
+    document.content.content = [document.content.content[0], image("i1", "kept"), image("i2", "removed"), { type: "paragraph", attrs: { id: "tail" } }];
+    const picture = (id: string, byte: number) => ({ id, path: `assets/${id}.png`, mediaType: "image/png", data: new Uint8Array(64).fill(byte) });
+    // "stale" is a picture an earlier edit stopped using.
+    const file = path.join(root, "讲义.chalklee");
+    await writeFile(file, await createChalkLeeArchive(document, [picture("kept", 1), picture("removed", 2), picture("stale", 3)]));
+    const pictures = async () => {
+      const archive = await readChalkLeeArchive(await readFile(file));
+      return Object.fromEntries(archive.manifest.assets.map(asset => [asset.id, archive.assets[asset.id][0]]));
+    };
+
+    const run = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, editGroup: "run" });
+    await run.removeContent(file, ["i2"]);
+    expect(await pictures()).toEqual({ kept: 1 });
+    expect(await run.undoRunEdits()).toEqual({ restored: ["讲义.chalklee"], skipped: [] });
+    expect((await readChalkLeeArchive(await readFile(file))).document.content.content?.map(node => node.attrs?.id)).toContain("i2");
+    expect(await pictures()).toEqual({ kept: 1, removed: 2 });
   });
   it("creates and reads native ChalkLee documents without a conversion session and refuses collisions", async () => {
     const folder = await service.createFolder(".", "讲义");

@@ -12,7 +12,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeFrontPageCount, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
+import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
 import { questionCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
@@ -97,7 +97,7 @@ import { ChalkLeePageDecorationLayer, ChalkLeeRunningLines } from "./ChalkLeeRun
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
-import { prepareEditorContent, prepareInsertedEditorContent, referencedAssetIds } from "./editorContent";
+import { prepareEditorContent, prepareInsertedEditorContent } from "./editorContent";
 import { base64, ChalkLeeImageDisplayContext, chalkLeeImageClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
@@ -1055,8 +1055,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         onDirtyChange(hasNewerChanges);
         return;
       }
-      const referencedAssets = referencedAssetIds(nextDocument);
-      const { data, canonical } = await editableArchive.prepareSave(nextDocument, savingArchive.manifest.assets.filter((asset) => referencedAssets.has(asset.id)).map((asset) => ({
+      const { data, canonical } = await editableArchive.prepareSave(nextDocument, chalkLeeUsedAssets(nextDocument, savingArchive.manifest.assets).map((asset) => ({
         id: asset.id,
         path: asset.path,
         mediaType: asset.mediaType,
@@ -3464,8 +3463,7 @@ async function chalkLeeOutputArchive(editor: Editor, archive: ChalkLeeArchive, f
   const content = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
   const title = chalkLeeTitleFromContent(content, archive.document.metadata.title || fileNameWithoutExtension(filePath));
   const document = { ...archive.document, content, metadata: { ...archive.document.metadata, title } };
-  const assets = referencedAssetIds(document);
-  const bytes = await createChalkLeeArchive(document, archive.manifest.assets.filter(asset => assets.has(asset.id))
+  const bytes = await createChalkLeeArchive(document, chalkLeeUsedAssets(document, archive.manifest.assets)
     .map(asset => ({ ...asset, data: archive.assets[asset.id] })), { storeCompressedImages: true });
   return { title, data: chalkLeeOutputBuffer(bytes) };
 }

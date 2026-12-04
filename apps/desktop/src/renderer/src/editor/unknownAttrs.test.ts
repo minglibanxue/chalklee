@@ -1,8 +1,8 @@
 import { getSchema, type JSONContent } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
-import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeReferencedAssetIds, type ChalkLeeDocument } from "@chalklee/format";
 import { sanitizeChalkLeeEditorJson } from "./editing";
-import { prepareEditorContent, referencedAssetIds } from "./editorContent";
+import { prepareEditorContent } from "./editorContent";
 import { chalkLeeExtensions } from "./editorSchema";
 import { UNKNOWN_ATTRS } from "./unknownAttrs";
 
@@ -64,5 +64,5 @@ it("keeps the assets that fields from a later version refer to", () => {
   ]);
   paper.appearance.page = { ...paper.appearance.page, background: { type: "image", assetId: "paper", fit: "cover", opacity: 1, fallbackColor: "#FFFFFF" } };
   (paper.appearance as unknown as Record<string, unknown>).futureWatermark = { assetId: "watermark" };
-  expect([...referencedAssetIds(paper)].sort()).toEqual(["backdrop", "figure", "inline", "paper", "watermark"]);
+  expect([...chalkLeeReferencedAssetIds(paper)].sort()).toEqual(["backdrop", "figure", "inline", "paper", "watermark"]);
 });

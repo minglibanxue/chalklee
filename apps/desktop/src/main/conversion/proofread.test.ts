@@ -9,6 +9,7 @@ import type { ImportRecord } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 vi.mock("electron", () => ({ nativeImage: {} }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn() }));
+import { listDocumentVersions, readDocumentVersion } from "../workspace/versions";
 import { applyProofread, mergeProofread } from "./proofread";
 
 const text = (value: string, marks?: unknown[]) => ({ type: "text", text: value, ...(marks ? { marks } : {}) });
@@ -163,5 +164,26 @@ describe("writing a proofread into the converted document", () => {
     ]));
     const versions = JSON.parse(await readFile(path.join(history, "versions.json"), "utf8"));
     expect(JSON.stringify(versions)).toContain("ChalkLee AI 校对前");
+  });
+
+  it("leaves the figure it re-cropped out of the file, and the version before keeps it", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "cm-proofread-"));
+    const draft = paper([question("q1", "1", "如图", "fig")]);
+    const figure = (data: number) => ({ id: "fig", path: "assets/fig.png", mediaType: "image/png", data: new Uint8Array([data]) });
+    const history = path.join(root, ".chalklee", "history", draft.id);
+    await mkdir(history, { recursive: true });
+    await writeFile(path.join(history, "initial.chalklee"), await createChalkLeeArchive(draft, [figure(1)]));
+    const record = { documentId: draft.id, sourceName: "试卷.pdf", sourcePath: ".chalklee/sources/a.pdf", sourceHash: "a".repeat(64), model: "test", createdAt: draft.metadata.createdAt,
+      warnings: [], questionCount: 1, unitCount: 1, conversion: { strategy: "autonomous-v1", status: "converted", proofread: "done", structureModel: "test", cachedUnits: 0, calls: [] } } satisfies ImportRecord;
+    await writeFile(path.join(history, "import.json"), JSON.stringify(record));
+    const filePath = path.join(root, "试卷.chalklee");
+    await writeFile(filePath, await createChalkLeeArchive(draft, [figure(1)]));
+    const file: WorkspaceFileNode = { kind: "file", id: filePath, fileId: filePath, path: filePath, name: "试卷.chalklee", extension: "chalklee", size: 1, modifiedAt: 1, status: "unparsed" };
+    await applyProofread({ root, file, by: "ChalkLee AI", changed: vi.fn() }, { document: paper([question("t-q1", "1", "如图", "fig")]), assets: [figure(2)], notices: [], record });
+
+    const saved = await readChalkLeeArchive(await readFile(filePath));
+    expect(saved.manifest.assets.map(asset => [asset.id.replace(/_[0-9a-f]{8}$/, "_…"), [...saved.assets[asset.id]]])).toEqual([["fig_…", [2]]]);
+    const [before] = (await listDocumentVersions(root, filePath, await readFile(filePath))).versions;
+    expect((await readChalkLeeArchive(await readDocumentVersion(root, draft.id, before.id))).assets.fig).toEqual(new Uint8Array([1]));
   });
 });
