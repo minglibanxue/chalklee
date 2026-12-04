@@ -214,8 +214,8 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" error={chooseError.ocr || errors.ocr}
         none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由转换模型直接识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => add(newOcrProvider(ocr))} />
-      <SettingsRow id="ai-conversion-tags" label="自动打知识点标签" error={chooseError.tags || undefined}>
-        <SettingsSwitch checked={services.conversionTags} label="自动打知识点标签"
+      <SettingsRow id="ai-conversion-tags" label="自动标注题型、难度和知识点" error={chooseError.tags || undefined}>
+        <SettingsSwitch checked={services.conversionTags} label="自动标注题型、难度和知识点"
           onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
       </SettingsRow>
       <RequirementsRow saved={services.conversionRequirements} onServices={onServices} />

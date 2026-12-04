@@ -17,7 +17,7 @@
 - 写出一份完整的 `.chalklee`（ZIP 容器：mimetype、manifest.json、document.json、assets/），放在工作区外，例如临时目录。文件格式用 `conversion_guide({part:"document"})` 读取（“最小示例”一节可以照着写），document.json 的字段定义用 `conversion_guide({part:"schema"})` 读取。题号、题组、材料、选项、答案和集中答案的组织方式，以及版式要求，同下文“段落的版式设置”和“结构”，只是写成 .chalklee 的节点。
 - 先 `conversion_open({path, own:true})` 建立会话，老师会在转换任务中看到正在转换，也可以停止；own:true 让你写代码的间隙（15 分钟内）不被当作中断。返回 convertsInto 时，原稿旁已有它的 ChalkLee，交付的结果写回那一份，老师改过的内容保留。这条路不必用 write_fragments；ChalkLee 已准备的材料可以按需取用：PDF 的 `read_source` 返回整页图像、文字层各行和程序找到的题图候选（pdf_candidate_，pageBounds 为整页千分之一的 [x,y,宽,高]，可按它从自己渲染的页面裁图）。
 - 生成或修改文件后，用 `preview_document({sessionId,document:"文件的绝对路径",pages:[1,2,3]})` 看它在 ChalkLee 里的真实页面：截图、总页数、audit、全部页面的分页报告 layout（各页用量、跨页的题目、落在页底的标题、超宽的图表），以及原稿中在文档里找不到的文字 missing，格式或结构有误时同样报出原因。和原稿对照着改到满意，再调用 `finish({sessionId,agentName,document:"文件的绝对路径"})`。
-- 程序检查格式、结构、图片引用和真实排版，并按原稿的文字层（DOC/DOCX/LaTeX/Markdown 按原文段落）核对文字是否都在文档中，有问题时返回具体原因，改好文件再交。找不到的文字带 chk_ id：漏掉的补进文档；确实不该收的（页眉页脚、水印、印在图里的字等）在 keep 中写 id 和 reason，这些地方会列给老师核对。通过后，有题目时返回 tagging：按其中说明用题目自己的 id 选知识点，再带 `tags:{tags:{"题目id":["知识点"]},groups:{…}}` 交一次，不打标签时传 `tags:{tags:{}}`。结果保存在原稿所在文件夹：原稿已有 ChalkLee 时写回那一份，否则新建，重名不覆盖；完整结果在目录中代替原稿。没做完时传 `draft:true`，原稿照常显示；之后在同一会话交完整的文档，写进同一份文档。
+- 程序检查格式、结构、图片引用和真实排版，并按原稿的文字层（DOC/DOCX/LaTeX/Markdown 按原文段落）核对文字是否都在文档中，有问题时返回具体原因，改好文件再交。找不到的文字带 chk_ id：漏掉的补进文档；确实不该收的（页眉页脚、水印、印在图里的字等）在 keep 中写 id 和 reason，这些地方会列给老师核对。通过后，有题目时返回 tagging：按其中说明用题目自己的 id 标注题型、难度和知识点，再带 `tags:{types:{"题目id":"题型"},difficulty:{"题目id":"medium"},tags:{"题目id":["知识点"]},groups:{…}}` 交一次，都不标时传 `tags:{tags:{}}`。结果保存在原稿所在文件夹：原稿已有 ChalkLee 时写回那一份，否则新建，重名不覆盖；完整结果在目录中代替原稿。没做完时传 `draft:true`，原稿照常显示；之后在同一会话交完整的文档，写进同一份文档。
 - 要求不变：忠实于原稿；文字、公式和表格保持可编辑，不整块截图；题图可以从原稿裁取，也可以重画成 SVG 图形（`type:"graphic"`），重画的图要与原图一致。老师要求补答案时，补的答案和解析写 `attrs.origin:"ai"`。
 - 扫描件没有文字层，公式和数字是否正确也不在程序核对之列，仍由你对照原稿核对，可以写代码对照原稿的文字层。自己没把握的地方写进 `checks`（`nodeId`、`question` 或 `page` 加 `reason`），老师会在文档顶部逐处核对；交付后 document_questions 的 toCheck 也带着这些说明。
 - 交付后它就是工作区里的普通 ChalkLee：可以用 document_preview 查看，用 question_update、content_update 等修改，用 figure_redraw 重画模糊的题图；再交一份整份文档时，按校对更新同一份文档，老师改过的题保留。
@@ -91,7 +91,7 @@ fragments[].blocks 是以下元素的数组：
 
 1. 用 read_draft 处理 issues：引用齐备且恰好一次、跨页题组、答案关联和图片归属。不把编译通过当作与原稿完全一致的保证。准备原稿期间不检查尚未开始的组题覆盖率。
 2. `preview_document` 可按需抽查真实排版，每次最多三页。需要时查看公式、表格、图片或分页；不要求 Agent 逐页查看全部成品。改动后自动重新渲染。
-3. 引用齐备后 read_draft.tagging 提供当前题目 ID、已有标签树、学科知识点目录及分类要求。依据原题给每题选择 1–3 个具体知识点，读不出考点则省略；按照返回目录选择分组路径。随 `finish` 提交 `tags:{revision:当前revision,tags:{"题目id":["知识点"]},groups:{"新知识点":["学科","知识点","分类"]}}`，程序复用同一套标签清理和分级归组。不要为打标签调用外部文件写入或另建一级标签。
+3. 引用齐备后 read_draft.tagging 提供当前题目 ID、学科题型名单、已有标签树、学科知识点目录及标注要求。原稿没定题型的题从名单中选题型，每题按得分率口径标难度，再选 1–3 个具体知识点，读不出考点则省略；按照返回目录选择分组路径。随 `finish` 提交 `tags:{revision:当前revision,types:{"题目id":"题型"},difficulty:{"题目id":"medium"},tags:{"题目id":["知识点"]},groups:{"新知识点":["学科","知识点","分类"]}}`，程序复用同一套检查、标签清理和分级归组。不要为打标签调用外部文件写入或另建一级标签。
 4. `finish` 自动渲染当前版本并检查实际输出，无需预先调用 preview_document。漏写原稿片段、内容或公式在组装后丢失或改变、提示“未通过”的校验和答案归属冲突必须修正。其余问题带 id 返回，逐条处理：能改的改好；核对原稿后确属原稿如此的，再调用 `finish` 时在 `keep` 中写这一条的 `id` 和 `reason`，reason 写清原稿哪里是这样印的，不能笼统地说原稿本来如此。保留的结构疑点会在文档顶部逐处提示老师核对，理由记入转换记录。原稿保持不变，结果在原稿当前目录另存，重名不覆盖。
 5. 老师设置了转换要求时，`finish` 的结果会提示先用 `conversion_requirements` 传入结果的 path 按要求整理。然后用 document_show(path) 在 ChalkLee 中打开结果，老师在那里核对；ChalkLee 窗口没开时再打开返回的 previewUrl，或用 document_open(path) 获取编辑器链接。保留链接中的本机访问凭据，不写入公开文件、日志或报告。简短报告结果位置和已知待核对项，然后结束；不主动询问或追加独立原稿校对。
 

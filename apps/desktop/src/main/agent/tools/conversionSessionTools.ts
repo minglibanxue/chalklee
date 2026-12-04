@@ -8,6 +8,7 @@ import { ExternalPdfSourcePageSchema } from "../../conversion/externalPdfSources
 import type { PixelBox } from "../../conversion/crop";
 import { TRANSCRIBE_PROMPT } from "../../conversion/transcript";
 import { ASSEMBLY_LAYOUT_RULES, ASSEMBLY_STRUCTURE_RULES } from "../../conversion/assemblyRules";
+import { AGENT_DIFFICULTY } from "../content";
 import { MCP, defineTool, output, requireExternal, strict, type ChalkLeeTool } from "./toolKit";
 
 // The same recognition and assembly rules ChalkLee AI follows.
@@ -83,7 +84,7 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "read_draft", label: "读取转换草稿", surfaces: MCP, kind: "read",
-    description: "读取已保存的转换内容、revision、原稿目录、内容准备进度及剩余问题，供当前或另一个外部 AI 接手续转；先读 conversion_guide，沿用同一 sessionId，不另建会话。齐备时返回 tagging，使用同一知识点目录给题目分类，随 finish 提交。keys 可指定片段。",
+    description: "读取已保存的转换内容、revision、原稿目录、内容准备进度及剩余问题，供当前或另一个外部 AI 接手续转；先读 conversion_guide，沿用同一 sessionId，不另建会话。齐备时返回 tagging，按其中的题型名单、难度口径和知识点目录给题目标注题型、难度和知识点，随 finish 提交。keys 可指定片段。",
     parameters: Type.Object({ sessionId: SessionId, keys: Type.Optional(Type.Array(Identifier)) }, strict),
     execute: async ({ sessionId, keys }, host) => output(await requireExternal(host).service.readDraft(sessionId, keys))
   }),
@@ -100,18 +101,20 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "finish", label: "完成转换", surfaces: MCP, kind: "write",
-    description: "来源引用齐备后，自动渲染当前版本并检查排版，保存 ChalkLee 和转换记录，返回编辑 URL；无需逐页调用 preview_document。原稿旁已有这份原稿的 ChalkLee 时（conversion_open 返回 convertsInto），结果写回那一份，老师改过的内容保留。返回带 id 的问题时逐条处理，核对原稿后确属原稿如此的，在 keep 中写这一条的 id 和 reason。也可以用自己的工具和代码做好整份文档，把 .chalklee 的本机绝对路径传给 document：程序检查格式、真实排版，以及原稿的文字是否都在文档中（找不到的列出 id，补上或在 keep 中写原因），通过后同样保存到原稿旁边；checks 写自己没把握、要老师核对的地方，首次交付时 ChalkLee 返回 tagging，选好知识点后带 tags 再交。直接交付，不追加独立校对。用户另行明确要求校对时可再次完成旧会话，保留用户改过的题。draft:true 保存未完成的结果，原稿不隐藏。",
+    description: "来源引用齐备后，自动渲染当前版本并检查排版，保存 ChalkLee 和转换记录，返回编辑 URL；无需逐页调用 preview_document。原稿旁已有这份原稿的 ChalkLee 时（conversion_open 返回 convertsInto），结果写回那一份，老师改过的内容保留。返回带 id 的问题时逐条处理，核对原稿后确属原稿如此的，在 keep 中写这一条的 id 和 reason。也可以用自己的工具和代码做好整份文档，把 .chalklee 的本机绝对路径传给 document：程序检查格式、真实排版，以及原稿的文字是否都在文档中（找不到的列出 id，补上或在 keep 中写原因），通过后同样保存到原稿旁边；checks 写自己没把握、要老师核对的地方，首次交付时 ChalkLee 返回 tagging，标好题型、难度和知识点后带 tags 再交。直接交付，不追加独立校对。用户另行明确要求校对时可再次完成旧会话，保留用户改过的题。draft:true 保存未完成的结果，原稿不隐藏。",
     parameters: Type.Object({ sessionId: SessionId, agentName: Type.String({ minLength: 1, maxLength: 100 }), draft: Type.Optional(Type.Boolean({ default: false })),
       document: Type.Optional(Type.String({ minLength: 1, description: "自己生成的 .chalklee 文件的本机绝对路径，放在工作区外；格式见 conversion_guide({part:\"document\"})。" })),
       checks: Type.Optional(Type.Array(Type.Object({ nodeId: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })), question: Type.Optional(Type.String({ minLength: 1, maxLength: 20 })),
         page: Type.Optional(Type.Integer({ minimum: 1 })), reason: Type.String({ minLength: 4, maxLength: 300 }) }, strict), { maxItems: 200 })),
       keep: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^chk_[0-9a-f]{8}$" }), reason: Type.String({ minLength: 6, maxLength: 300 }) }, strict), { maxItems: 200 })),
       tags: Type.Optional(Type.Object({ revision: Type.Optional(Type.Integer({ minimum: 0 })), tags: Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 3 })),
-        groups: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 12 }))) }, strict)) }, strict),
+        groups: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 12 }))),
+        types: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 20 }))), difficulty: Type.Optional(Type.Record(Type.String(), AGENT_DIFFICULTY)) }, strict)) }, strict),
     execute: async ({ sessionId, agentName, draft, tags, keep, document, checks }, host) => {
       const { service } = requireExternal(host);
       if (!document && checks?.length) throw new Error("checks 只用于随 document 交付的整份文档；按步骤转换时，待核对的地方由程序检查后列出。");
-      return output(document ? await service.finishOwn(sessionId, agentName, { document, ...(checks ? { checks } : {}) }, draft ?? false, tags && { tags: tags.tags, ...(tags.groups ? { groups: tags.groups } : {}) }, keep)
+      const labels = tags && (({ revision: _revision, ...rest }) => rest)(tags);
+      return output(document ? await service.finishOwn(sessionId, agentName, { document, ...(checks ? { checks } : {}) }, draft ?? false, labels, keep)
         : await service.finish(sessionId, agentName, draft ?? false, tags, keep));
     }
   })

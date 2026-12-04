@@ -1090,12 +1090,12 @@ export async function saveImportDocument(
   const saving = Date.now();
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在校验并保存可编辑文档" });
   const finalized = finalizeImportDocument(session, document, assetInputs, notices, conversion);
-  // Knowledge-point tags go on the delivered copy only. The initial version stays untagged, so a later
-  // proofread sees them as added after the draft and keeps them, as it keeps the teacher's.
-  // Tags read only the text, so they are chosen while the figures are rendered again.
+  // Types, difficulty and knowledge-point tags go on the delivered copy only. The initial version stays without
+  // them, so a later proofread sees them as added after the draft and keeps them, as it keeps the teacher's.
+  // They read only the text, so they are chosen while the figures are rendered again.
   const tagged = structuredClone(finalized.document);
   const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey && credentials.tagQuestions !== false) ? (async () => {
-    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在给题目打知识点标签" });
+    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在标注题型、难度和知识点" });
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
     return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal) };
   })().catch(error => ({ error })) : Promise.resolve({ value: null });
@@ -1123,8 +1123,8 @@ export async function saveImportDocument(
   let delivered = bytes, tagging: ConversionTagging | null = null, beforeTidy: Uint8Array | undefined;
   if ("error" in taggingResult) {
     if (externalTags) throw taggingResult.error; // A stale external reply must not silently lose the supplied tags.
-    // Tags are a convenience: the paper is delivered without them.
-    console.warn("[import] 打知识点标签失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
+    // They are a convenience: the paper is delivered without them.
+    console.warn("[import] 标注题型、难度和知识点失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
   } else if (taggingResult.value) {
     tagging = taggingResult.value;
     finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...tagging.calls], tags: { course: tagging.course, questions: tagging.tagged } };
@@ -1147,7 +1147,7 @@ export async function saveImportDocument(
       }
     } else finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
   }
-  if (tagging?.tagged && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
+  if (tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);

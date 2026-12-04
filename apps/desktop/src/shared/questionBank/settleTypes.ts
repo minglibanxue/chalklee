@@ -1,8 +1,8 @@
 import { canonicalChalkLeeKind, setChalkLeeDocumentUpgrade, type ChalkLeeDocument } from "@chalklee/format";
 import { questionPaperCourse } from "./search";
 import {
-  courseQuestionTypeName, questionRoleName, questionShapeOf, questionTypeFromHeading, questionTypeOf, questionTypeRole,
-  structuralQuestionType, type QuestionShape, type QuestionTypeRole
+  courseQuestionTypeName, isQuestionTypeName, questionRoleName, questionShapeOf, questionTypeChoices, questionTypeFromHeading, questionTypeOf,
+  questionTypeRole, structuralQuestionType, type QuestionShape, type QuestionTypeRole
 } from "./questionTypes";
 
 interface JsonNode { type?: string; text?: string; attrs?: Record<string, unknown>; content?: JsonNode[] }
@@ -91,6 +91,44 @@ function settleSubQuestions(group: JsonNode, course: string | null) {
 /** Every document read from a file has its kinds turned into types, so nothing else in the application meets one. */
 export function installQuestionKindUpgrade() {
   setChalkLeeDocumentUpgrade(document => settleQuestionKinds(document));
+}
+
+/** The type a question has without being inferred: the one set on it, else the one its nearest section heading names. */
+function toldType(node: JsonNode, headings: readonly string[], course: string | null): string | null {
+  if (node.attrs && ownType(node.attrs)) return String(node.attrs.typeName).trim();
+  return headings.map(each => questionTypeFromHeading(each, course)).find(Boolean) ?? null;
+}
+
+/** By question id, the paper questions whose type the paper already tells, set on them or named by a heading. */
+export function toldQuestionTypes(document: ChalkLeeDocument, relativePath: string): Map<string, string> {
+  const course = questionPaperCourse(document, relativePath)?.id ?? null;
+  const told = new Map<string, string>();
+  eachPaperQuestion(document, (node, headings) => {
+    const type = typeof node.attrs?.id === "string" ? toldType(node, headings, course) : null;
+    if (type) told.set(node.attrs!.id as string, type);
+  });
+  return told;
+}
+
+/**
+ * Writes the types ChalkLee AI chose, by question id, on questions whose type the paper does not tell: a type set
+ * on a question or named by its heading stays. A choice must be a type the paper's subject shows, and one its
+ * shape alone tells stays unwritten, as `standaloneQuestion` leaves it. Returns how many were written.
+ */
+export function applyQuestionTypes(document: ChalkLeeDocument, relativePath: string, types: ReadonlyMap<string, string>): number {
+  if (!types.size) return 0;
+  const course = questionPaperCourse(document, relativePath)?.id ?? null;
+  const choices = new Set(questionTypeChoices(course));
+  let written = 0;
+  eachPaperQuestion(document, (node, headings) => {
+    const attrs = node.attrs, chosen = typeof attrs?.id === "string" ? types.get(attrs.id)?.trim() : undefined;
+    if (!attrs || !chosen || toldType(node, headings, course)) return;
+    const name = courseQuestionTypeName(chosen, course);
+    if (course ? !choices.has(name) : !isQuestionTypeName(name)) return;
+    const shape = questionShapeOf(node);
+    if ([course, null].some(each => structuralQuestionType(shape, each) !== name)) { attrs.typeName = name; written++; }
+  });
+  return written;
 }
 
 /**

@@ -92,6 +92,19 @@ describe("merging a proofread into the teacher's draft", () => {
     expect(blocks(merge.document)[1].content[1].content[0].attrs.tags).toEqual(["函数", "压轴"]);
   });
 
+  it("keeps the type and difficulty the paper holds when converting again labels the question differently", () => {
+    const delivered = paper([question("q1", "1", "计算 $a-b$"), question("q2", "2", "第二题")]);
+    const teacher = structuredClone(delivered);
+    Object.assign(blocks(teacher)[0].attrs, { typeName: "计算题", difficulty: "hard" });
+    const again = paper([question("t-q1", "1", "计算 $a+b$"), question("t-q2", "2", "第二题")]);
+    Object.assign(blocks(again)[0].attrs, { typeName: "解答题", difficulty: "easy" });
+    Object.assign(blocks(again)[1].attrs, { difficulty: "medium" });
+    const merge = mergeProofread(side(delivered), side(again), side(teacher));
+    expect(stemText(blocks(merge.document)[0])).toBe("计算 $a+b$");
+    expect(blocks(merge.document)[0].attrs).toMatchObject({ typeName: "计算题", difficulty: "hard" });
+    expect(blocks(merge.document)[1].attrs).toMatchObject({ difficulty: "medium" });
+  });
+
   it("does not report a correction the teacher already made", () => {
     const draft = paper([question("q1", "1", "计算 $a-b$")]);
     const teacher = paper([question("q1", "1", "计算 $a+b$")]);

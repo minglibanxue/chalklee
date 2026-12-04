@@ -550,7 +550,7 @@ export class ExternalImportService {
       const proofreading = !!session.result;
       if (session.result && (draft || !proofreadable(session) || session.deliveredRevision === autonomousRevision(session.draft))) return { ...session.result, previewUrl: this.options.editorUrl(session.result.file.path) };
       if (tags && tags.revision !== session.draft.revision) throw new Error("标签对应的转换进度已变化，请 read_draft 后重新确认分类。");
-      if (tags && (draft || proofreading)) throw new Error("知识点标签随首次完整转换交付，已交付文档请使用正常题目编辑。");
+      if (tags && (draft || proofreading)) throw new Error("题型、难度和知识点随首次完整转换交付，已交付文档请使用正常题目编辑。");
       if (!draft && session.pdfSources && !session.pdfSources.ready) throw new Error("请先固定全部 PDF sourcePages，再读取引用并完成组题。");
       if (draft && session.pdfSources && !session.pdfSources.ready) {
         session = cloneSession(session);
@@ -632,7 +632,7 @@ export class ExternalImportService {
       // The same file delivered the same way again is that delivery; the draft's file delivered whole is not.
       const again = session.deliveredRevision === mine.revision && (session.result?.record.conversion?.status === "draft") === draft;
       if (session.result && (again || proofreading && draft)) return { ...session.result, previewUrl: this.options.editorUrl(session.result.file.path) };
-      if (tags && (draft || proofreading)) throw new Error("知识点标签随首次完整转换交付，已交付文档请使用正常题目编辑。");
+      if (tags && (draft || proofreading)) throw new Error("题型、难度和知识点随首次完整转换交付，已交付文档请使用正常题目编辑。");
       const checks = ownChecks(mine.document, own.checks ?? []);
       // The program cannot read the paper for the agent, but it can tell what of the original's text is not in the document.
       // Each place is put in or kept with a reason, and those kept are shown to the teacher.
@@ -648,7 +648,7 @@ export class ExternalImportService {
       const pageCount = await this.renderOwn(mine.bytes);
       if (!draft && !proofreading && !tags) {
         const tagging = await conversionTaggingRequest(session.root, mine.document, path.relative(session.root, session.input.sourcePath), true);
-        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题选知识点，再调用 finish，document 不变，传 tags:{tags:{\"题目id\":[\"知识点\"]},groups:{…}}；不打标签传 tags:{tags:{}}。" };
+        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题标注题型、难度和知识点，再调用 finish，document 不变，传 tags:{types:{\"题目id\":\"题型\"},difficulty:{\"题目id\":\"medium\"},tags:{\"题目id\":[\"知识点\"]},groups:{…}}；都不标传 tags:{tags:{}}。" };
       }
       const places = [...checks.followUp?.items ?? [], ...keptPlaces];
       const followUp: ImportFollowUp | undefined = !draft && !proofreading && places.length ? { questions: checks.followUp?.questions ?? [], pages: [], items: places } : undefined;

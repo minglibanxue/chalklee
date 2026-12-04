@@ -81,6 +81,37 @@ describe("tagging reply", () => {
   });
 });
 
+describe("types and difficulty", () => {
+  it("keeps a type and a known difficulty for questions of this paper", () => {
+    const reply = parseTaggingReply('{"types":{"q1":" 单词拼写 ","q2":"","q9":"翻译"},"difficulty":{"q1":"hard","q2":"很难","q9":"easy"},"tags":{}}', new Set(["q1", "q2"]));
+    expect([...reply.types]).toEqual([["q1", "单词拼写"]]);
+    expect([...reply.difficulty]).toEqual([["q1", "hard"]]);
+  });
+
+  it("asks for types only where the paper tells none, and writes those its subject shows", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const heading = { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("一、单项选择")] };
+    const document = paper("七年级英语练习", [
+      question("q1", "根据首字母写单词：b____"), question("q2", "Write a sentence"), question("q3", "翻译句子"), question("q4", "写出反义词"),
+      heading, question("q5", "What ____ you do?"), { ...question("q6", "He ____ a book."), attrs: { ...question("q6", "").attrs, difficulty: "easy" } }
+    ]);
+    runImportAgent.mockResolvedValue(JSON.stringify({
+      types: { q1: "单词拼写", q2: "实验题", q3: "翻译", q4: "填空题", q5: "完成句子" },
+      difficulty: { q1: "fairly-easy", q5: "medium", q6: "hard" }, tags: {}
+    }));
+    const result = await tagConvertedQuestions("/w", document, "english/练习.doc", credentials, new AbortController().signal);
+    const request = JSON.parse(runImportAgent.mock.calls[0][1]);
+    expect(request.questionTypes).toContain("单词拼写");
+    expect(request.questions.map((q: any) => q.type ?? null)).toEqual([null, null, null, null, "单项选择", "单项选择"]);
+    expect(request.questions[5].difficulty).toBe("easy");
+    const attrs = (id: string) => (document.content.content as any[]).find(node => node.attrs?.id === id).attrs;
+    // 实验题 and 填空题 are no types of 初中英语; q5 is under a heading that names one.
+    expect(["q1", "q2", "q3", "q4", "q5"].map(id => attrs(id).typeName ?? null)).toEqual(["单词拼写", null, "翻译", null, null]);
+    expect(["q1", "q5", "q6"].map(id => attrs(id).difficulty)).toEqual(["fairly-easy", "medium", "easy"]);
+    expect(result).toMatchObject({ typed: 2, rated: 2, tagged: 0 });
+  });
+});
+
 describe("tagging converted questions", () => {
   it("tags independent batches concurrently while preserving every question and deterministic group choices", async () => {
     memoryStore({ groups: [], tags: [] });
@@ -294,7 +325,7 @@ describe("saving a converted paper", () => {
     const root = await realRoot();
     try {
       memoryStore({ groups: [], tags: [] });
-      runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["平方根"] } }));
+      runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["平方根"] }, difficulty: { q1: "easy" } }));
       const sourcePath = path.join(root, "九年级数学期中.pdf");
       await writeFile(sourcePath, "%PDF-1.4");
       const input = { sourcePath, sourceHash: "a".repeat(64), page: createEmptyChalkLeeDocument("").appearance.page, units: [], warnings: [] } as any;
@@ -303,9 +334,10 @@ describe("saving a converted paper", () => {
       const conversion = { strategy: "autonomous-v1" as const, status: "converted" as const, structureModel: "m", calls: [], cachedUnits: 0 };
       const result = await saveImportDocument({ root, input, credentials, title: "九年级数学期中", sourceName: "九年级数学期中.pdf" }, document, [], [], conversion, new AbortController().signal, () => {});
 
-      const tagsOf = async (bytes: Uint8Array) => ((await readChalkLeeArchive(bytes)).document.content.content as any[]).find(node => node.type === "question").attrs.tags;
-      expect(await tagsOf(new Uint8Array(await readFile(result.file.path)))).toEqual(["平方根"]);
-      expect(await tagsOf(new Uint8Array(await readFile(path.join(root, ".chalklee", "history", document.id, "initial.chalklee"))))).toBeUndefined();
+      const attrsOf = async (bytes: Uint8Array) => ((await readChalkLeeArchive(bytes)).document.content.content as any[]).find(node => node.type === "question").attrs;
+      expect(await attrsOf(new Uint8Array(await readFile(result.file.path)))).toMatchObject({ tags: ["平方根"], difficulty: "easy" });
+      const initial = await attrsOf(new Uint8Array(await readFile(path.join(root, ".chalklee", "history", document.id, "initial.chalklee"))));
+      expect([initial.tags, initial.difficulty]).toEqual([undefined, undefined]);
       expect(result.record.conversion).toMatchObject({ tags: { course: "初中数学", questions: 1 } });
     } finally { await rm(root, { recursive: true, force: true }); }
   });
@@ -358,5 +390,8 @@ describe("external conversion tagging", () => {
     expect(state.tree.groups.map(names)).toEqual([["初中数学", [["知识点", [["数与式", [["实数", ["平方根"]]]]]]]]]);
     expect(runImportAgent).not.toHaveBeenCalled();
     await expect(applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: { missing: ["平方根"] } })).rejects.toThrow("已变化");
+    await expect(applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: {}, difficulty: { missing: "easy" } })).rejects.toThrow("已变化");
+    await applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: {}, types: { question_1: "判断题" }, difficulty: { question_1: "medium" } });
+    expect(document.content.content[0]).toMatchObject({ attrs: { typeName: "判断题", difficulty: "medium" } });
   });
 });

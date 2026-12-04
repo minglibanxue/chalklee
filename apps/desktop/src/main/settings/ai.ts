@@ -17,7 +17,7 @@ import { addCompanionSearch } from "./search";
 type StoredService = AiServiceConfig & { encryptedApiKey?: string };
 /**
  * `activeId`/`activeModel` are the AI panel's model; `conversionId`/`conversionModel` the one chosen for converting originals.
- * `conversionTags: false` turns off knowledge-point tags while converting; absent, they are on.
+ * `conversionTags: false` turns off types, difficulty and knowledge-point tags while converting; absent, they are on.
  * `conversionRequirements` is the teacher's 转换要求, by which each converted paper is tidied; absent, nothing is.
  * `reasoning` is the thinking level chosen in the AI panel, kept while a model that lacks it uses the nearest one;
  * absent, the service decides as it does by default.
