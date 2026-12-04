@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { encodeJpeg } from "../../test-fixtures/jpeg";
 import { crossedBox, crossedBoxMirrored, encodePng, renderDrawing, ring, triangle, type TestDrawing } from "../../test-fixtures/png";
-import { figurePrintCandidateKeys, pictureFigurePrint, pngLightness, sameFigurePrint } from "./figurePrints";
+import { figurePrintCandidateKeys, jpegLightness, pictureFigurePrint, pngLightness, sameFigurePrint } from "./figurePrints";
 
 const print = (drawing: TestDrawing, width: number, height: number, margin: number, form: Parameters<typeof encodePng>[1] = "rgba") =>
   pictureFigurePrint("image/png", encodePng(renderDrawing(drawing, width, height, margin), form))!;
@@ -25,9 +26,30 @@ describe("question figure prints", () => {
     expect(sameFigurePrint(print(ring, 160, 120, 10), print(ring, 160, 60, 10))).toBe(false);
   });
 
-  it("reads only PNG and treats an empty crop as blank", () => {
+  it("reads baseline JPEG in grey and colour, with the colour at half size and restart markers", () => {
+    const image = renderDrawing(ring, 61, 45, 7);
+    for (const options of [{}, { colour: true }, { colour: true, halfChroma: true, restartInterval: 2 }]) {
+      const read = jpegLightness(encodeJpeg(image, options))!;
+      expect([read.width, read.height]).toEqual([image.width, image.height]);
+      expect(read.light.reduce((sum, value, index) => sum + Math.abs(value - image.grey[index]), 0) / read.light.length).toBeLessThan(1);
+    }
+    const progressive = encodeJpeg(image), frame = progressive.findIndex((byte, index) => byte === 0xff && progressive[index + 1] === 0xc0);
+    expect(frame).toBeGreaterThan(0);
+    progressive[frame + 1] = 0xc2;
+    expect(jpegLightness(progressive)).toBeNull();
+    expect(jpegLightness(encodeJpeg(image).subarray(0, 60))).toBeNull();
+  });
+
+  it("knows a figure kept as JPEG as the same figure as its PNG", () => {
+    const jpeg = (drawing: TestDrawing) => pictureFigurePrint("image/jpeg", encodeJpeg(renderDrawing(drawing, 120, 90, 6), { colour: true, halfChroma: true }))!;
+    for (const drawing of [ring, triangle, crossedBox]) expect(sameFigurePrint(print(drawing, 120, 90, 6), jpeg(drawing))).toBe(true);
+    expect(sameFigurePrint(print(crossedBox, 120, 90, 6), jpeg(crossedBoxMirrored))).toBe(false);
+  });
+
+  it("reads PNG and JPEG only and treats an empty crop as blank", () => {
     const png = encodePng(renderDrawing(ring, 40, 30, 5));
     expect(pictureFigurePrint("image/jpeg", png)).toBeNull();
+    expect(pictureFigurePrint("image/webp", png)).toBeNull();
     expect(pictureFigurePrint("image/png", undefined)).toBeNull();
     const blank = print(() => false, 40, 30, 5);
     expect(blank).toBe("blank");
