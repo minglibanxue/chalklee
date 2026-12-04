@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
-import { CellSelection, deleteRow, mergeCells, selectedRect, splitCell } from "@tiptap/pm/tables";
+import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
 import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,7 +9,7 @@ import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
 import { chalkLeeElementScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
-import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
+import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
 
 export function TableNodeView({ editor, node, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -438,7 +438,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   };
   const hasTableSelection = Boolean(activeCell && cellSelection);
   const canMergeSelection = Boolean(cellSelection?.multiple && mergeCells(editor.state));
-  const canSplitSelection = Boolean(hasTableSelection && splitCell(editor.state));
+  const canSplitSelection = Boolean(hasTableSelection && splitChalkLeeCells(editor.state));
   // Read out for screen readers only; the highlighted cells already show it on the paper.
   const selectionStatus = !activeCell
     ? ""
@@ -456,7 +456,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const rowsWord = selectedRowCount > 1 ? ` ${selectedRowCount} 行` : "行";
   const columnsWord = selectedColumnCount > 1 ? ` ${selectedColumnCount} 列` : "列";
   const mergeSelection = () => runTableCommand(editor, mergeChalkLeeCells);
-  const splitSelection = () => runTableCommand(editor, splitCell);
+  const splitSelection = () => runTableCommand(editor, splitChalkLeeCells);
   const insertRows = (side: "before" | "after") => insertChalkLeeTableRows(editor, side);
   const insertColumns = (side: "before" | "after") => {
     if (position !== false) runTableColumnCommand(editor, position, side === "before" ? "add-before" : "add-after");
@@ -500,7 +500,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     const columns = size.columns > 1 ? ` ${size.columns} 列` : "列";
     const canMerge = editor.state.selection instanceof CellSelection
       && editor.state.selection.$anchorCell.pos !== editor.state.selection.$headCell.pos && mergeCells(editor.state);
-    const canSplit = splitCell(editor.state);
+    const canSplit = splitChalkLeeCells(editor.state);
     return [
       ...(canMerge ? [{ value: "merge", label: "合并单元格", icon: <Merge size={14} />, onSelect: mergeSelection }] : []),
       ...(canSplit ? [{ value: "split", label: "拆分单元格", icon: <Split size={14} />, onSelect: splitSelection }] : []),
@@ -514,7 +514,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   };
   return (
     <NodeViewWrapper as="figure" className={`chalklee-table-node${selected ? " selected" : ""}`} data-node-id={node.attrs.id}>
-      <div ref={tableToolsAnchorRef} className="chalklee-table-tools-anchor" contentEditable={false} style={toolsOffsetPx ? { top: toolsOffsetPx } : undefined}>
+      <div ref={tableToolsAnchorRef} className="chalklee-table-tools-anchor" contentEditable={false} data-chalklee-table-controls="" style={toolsOffsetPx ? { top: toolsOffsetPx } : undefined}>
         <div ref={tableToolsRef} className="chalklee-table-tools" role="toolbar" aria-label="表格操作" contentEditable={false}>
         <span className="chalklee-table-tools-status" role="status" aria-live="polite">{selectionStatus}</span>
         <div className="chalklee-table-tool-group row-menu">
@@ -688,10 +688,11 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           aria-pressed={Boolean(cellSelection?.rowSelection && cellSelection.columnSelection)}
           title="选择整张表格"
           contentEditable={false}
+          data-chalklee-table-controls=""
           onMouseDown={(event) => event.preventDefault()}
           onClick={selectAllCells}
         ><Grip size={10} /></button>
-        <div className="chalklee-table-column-selector-layer" aria-label="选择表格列" contentEditable={false}>
+        <div className="chalklee-table-column-selector-layer" data-chalklee-table-controls="" aria-label="选择表格列" contentEditable={false}>
           {columnPercentages.map((width, columnIndex) => {
             const left = columnPercentages.slice(0, columnIndex).reduce((sum, value) => sum + value, 0);
             const active = Boolean(cellSelection?.columnSelection && cellSelection.left <= columnIndex && cellSelection.right > columnIndex);
@@ -708,7 +709,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             />;
           })}
         </div>
-        <div className="chalklee-table-row-selector-layer" aria-label="选择表格行" contentEditable={false}>
+        <div className="chalklee-table-row-selector-layer" data-chalklee-table-controls="" aria-label="选择表格行" contentEditable={false}>
           {rowMetrics.map((metric, rowIndex) => {
             const active = Boolean(cellSelection?.rowSelection && cellSelection.top <= rowIndex && cellSelection.bottom > rowIndex);
             return <button
@@ -724,7 +725,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             />;
           })}
         </div>
-        <div className="chalklee-table-row-resize-layer" aria-label="表格行高调整" contentEditable={false}>
+        <div className="chalklee-table-row-resize-layer" data-chalklee-table-controls="" aria-label="表格行高调整" contentEditable={false}>
           {rowMetrics.flatMap((metric, rowIndex) => chalkLeeTableLineRuns(node, "row", rowIndex).map(([start, end], run) => (
             <button
               key={`${rowIndex}-${start}`}
@@ -753,7 +754,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           )))}
         </div>
         {columnCount > 1 ? (
-          <div className="chalklee-table-column-resize-layer" aria-label="表格列宽调整" contentEditable={false}>
+          <div className="chalklee-table-column-resize-layer" data-chalklee-table-controls="" aria-label="表格列宽调整" contentEditable={false}>
             {columnPercentages.slice(0, -1).flatMap((_, boundaryIndex) => {
               const cumulativePercentage = columnPercentages.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
               const cumulativeWidth = renderedColumnWidths.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);

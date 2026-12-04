@@ -1,5 +1,6 @@
 import { Node } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
+import type { NodeView } from "@tiptap/pm/view";
 import { readChalkLeeTableColumnWidths } from "../editing";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { commonIdAttribute } from "./nodes";
@@ -36,8 +37,26 @@ export const ChalkLeeTableNode = Node.create({
       style: tableStyle(node.attrs)
     }, ...(widths ? [["colgroup", {}, ...tableColumnPercentages(widths).map((width) => ["col", { style: `width:${width}%` }])]] : []), ["tbody", 0]];
   },
-  addNodeView: () => ReactNodeViewRenderer(TableNodeView, { contentDOMElementTag: "tbody" })
+  addNodeView: () => {
+    const render = ReactNodeViewRenderer(TableNodeView, { contentDOMElementTag: "tbody" });
+    return (props) => {
+      const view = render(props) as NodeView;
+      const stopEvent = view.stopEvent?.bind(view);
+      if (stopEvent) view.stopEvent = (event) => chalkLeeTableControlsEvent(event) ?? stopEvent(event);
+      return view;
+    };
+  }
 });
+
+/**
+ * The toolbar, its menus and the bars and handles along the table act on the selection as it stands. A press on a
+ * button's icon or label must not reach the editor as a click on the page, or the selected cells give way to a caret
+ * before 合并 or 拆分 can act on them. Null for events anywhere else, which the node view handles as usual.
+ */
+function chalkLeeTableControlsEvent(event: Event) {
+  if (!(event.target instanceof Element) || !event.target.closest("[data-chalklee-table-controls]")) return null;
+  return !event.type.startsWith("drag") && event.type !== "drop";
+}
 
 export const ChalkLeeTableRowNode = Node.create({
   name: "tableRow",

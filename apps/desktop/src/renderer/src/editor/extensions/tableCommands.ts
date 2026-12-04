@@ -2,7 +2,7 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, goToNextCell, mergeCells, selectedRect, tableEditing } from "@tiptap/pm/tables";
+import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, goToNextCell, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { insertChalkLeeTableColumnWidth, removeChalkLeeTableColumnWidth, resizeChalkLeeTableRowHeight } from "../editing";
 
@@ -168,6 +168,12 @@ export const ChalkLeeTableKeyboardExtension = Extension.create({
   addProseMirrorPlugins() {
     return [tableEditing(), new Plugin({
       key: new PluginKey("chalkLeeActiveTableCell"),
+      appendTransaction(transactions, _previous, state) {
+        if (!transactions.some((transaction) => transaction.selectionSet)) return null;
+        if (transactions.some((transaction) => transaction.getMeta(CHALKLEE_TABLE_EXACT_SELECTION))) return null;
+        const whole = wholeChalkLeeCellSelection(state.selection);
+        return whole ? state.tr.setSelection(whole) : null;
+      },
       props: {
         handlePaste(view, event) {
           return handleChalkLeeTablePaste(view, event);
@@ -231,6 +237,98 @@ export function clearChalkLeeSelectedCells(state: EditorState, dispatch?: (trans
   return true;
 }
 
+/**
+ * Marks a transaction whose cell selection is meant exactly as made: whole rows or columns picked on the bars along
+ * the table, kept for inserting or deleting just those, and a selection a table command puts back as it was.
+ */
+const CHALKLEE_TABLE_EXACT_SELECTION = "chalkLeeTableExactSelection";
+
+/** The grid rectangle a cell selection covers, grown until no merged cell sticks out of it. */
+function wholeChalkLeeCellRect(map: TableMap, rect: Rect): Rect {
+  let current = rect;
+  for (;;) {
+    let { left, top, right, bottom } = current;
+    for (let row = current.top; row < current.bottom; row += 1) {
+      for (let column = current.left; column < current.right; column += 1) {
+        const cell = map.findCell(map.map[row * map.width + column]);
+        left = Math.min(left, cell.left);
+        top = Math.min(top, cell.top);
+        right = Math.max(right, cell.right);
+        bottom = Math.max(bottom, cell.bottom);
+      }
+    }
+    if (left === current.left && top === current.top && right === current.right && bottom === current.bottom) return current;
+    current = { left, top, right, bottom };
+  }
+}
+
+/** A cell selection over the grid rectangle, from the corner on the side of `anchor` to the opposite one. */
+function chalkLeeCellSelectionOver(
+  doc: ProseMirrorNode,
+  tableStart: number,
+  map: TableMap,
+  rect: Rect,
+  anchor: Rect = { left: rect.left, top: rect.top, right: rect.left + 1, bottom: rect.top + 1 },
+  head: Rect = { left: rect.right - 1, top: rect.bottom - 1, right: rect.right, bottom: rect.bottom }
+) {
+  const anchorRow = anchor.top <= head.top ? rect.top : rect.bottom - 1;
+  const anchorColumn = anchor.left <= head.left ? rect.left : rect.right - 1;
+  const headRow = anchorRow === rect.top ? rect.bottom - 1 : rect.top;
+  const headColumn = anchorColumn === rect.left ? rect.right - 1 : rect.left;
+  return new CellSelection(
+    doc.resolve(tableStart + map.map[anchorRow * map.width + anchorColumn]),
+    doc.resolve(tableStart + map.map[headRow * map.width + headColumn])
+  );
+}
+
+/**
+ * Cells dragged over or Shift-selected that cut through a merged cell take in the whole of it, as Word and WPS do,
+ * so the selection stays a rectangle that can be merged. Null when nothing needs to grow.
+ */
+export function wholeChalkLeeCellSelection(selection: Selection): CellSelection | null {
+  if (!(selection instanceof CellSelection)) return null;
+  const { $anchorCell, $headCell } = selection;
+  const map = TableMap.get($anchorCell.node(-1));
+  const tableStart = $anchorCell.start(-1);
+  const anchor = map.findCell($anchorCell.pos - tableStart);
+  const head = map.findCell($headCell.pos - tableStart);
+  const rect = map.rectBetween($anchorCell.pos - tableStart, $headCell.pos - tableStart);
+  const whole = wholeChalkLeeCellRect(map, rect);
+  if (whole.left === rect.left && whole.top === rect.top && whole.right === rect.right && whole.bottom === rect.bottom) return null;
+  return chalkLeeCellSelectionOver($anchorCell.node(0), tableStart, map, whole, anchor, head);
+}
+
+/**
+ * Splits every merged cell in the selection back into single cells, or the merged cell holding the caret. Several
+ * cells split in one change, and the same stretch of the table stays selected.
+ */
+export function splitChalkLeeCells(state: EditorState, dispatch?: (transaction: Transaction) => void) {
+  const { selection } = state;
+  if (!(selection instanceof CellSelection) || selection.$anchorCell.pos === selection.$headCell.pos) return splitCell(state, dispatch);
+  const merged: number[] = [];
+  selection.forEachCell((cell, position) => {
+    if (Number(cell.attrs.colspan ?? 1) > 1 || Number(cell.attrs.rowspan ?? 1) > 1) merged.push(position);
+  });
+  if (!merged.length) return false;
+  if (!dispatch) return true;
+  const tableStart = selection.$anchorCell.start(-1);
+  const rect = selectedRect(state);
+  const transaction = state.tr;
+  let current = state;
+  // From the last cell back: splitting a cell only adds cells after it, so the positions before it stay put.
+  for (const position of merged.sort((a, b) => b - a)) {
+    const single = current.apply(current.tr.setSelection(new CellSelection(current.doc.resolve(position))));
+    splitCell(single, (split) => {
+      split.steps.forEach((step) => transaction.step(step));
+      current = single.apply(split);
+    });
+  }
+  const table = transaction.doc.nodeAt(tableStart - 1);
+  if (table) transaction.setSelection(chalkLeeCellSelectionOver(transaction.doc, tableStart, TableMap.get(table), rect));
+  dispatch(transaction.setMeta(CHALKLEE_TABLE_EXACT_SELECTION, true));
+  return true;
+}
+
 /** Merges the selected cells and leaves the caret at the end of what they held, ready to type on. */
 export function mergeChalkLeeCells(state: EditorState, dispatch?: (transaction: Transaction) => void) {
   if (!dispatch) return mergeCells(state);
@@ -270,7 +368,7 @@ function repeatTableCommand(state: EditorState, command: Command, times: number)
   }
   if (!transaction.docChanged) return null;
   transaction.setSelection(Selection.fromJSON(transaction.doc, current.selection.toJSON()));
-  return transaction;
+  return transaction.setMeta(CHALKLEE_TABLE_EXACT_SELECTION, true);
 }
 
 /** Inserts as many rows as are selected, above or below them, the way Word inserts "2 rows above". */
@@ -312,7 +410,7 @@ export function selectTableAxis(editor: Editor, tablePosition: number, axis: "ro
   const selection = axis === "row"
     ? CellSelection.rowSelection(anchor, target)
     : CellSelection.colSelection(anchor, target);
-  editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
+  editor.view.dispatch(editor.state.tr.setSelection(selection).setMeta(CHALKLEE_TABLE_EXACT_SELECTION, true).scrollIntoView());
   return true;
 }
 
@@ -321,8 +419,9 @@ export function selectWholeTable(editor: Editor, tablePosition: number) {
   if (!table || table.type.name !== "table") return false;
   const map = TableMap.get(table);
   const tableStart = tablePosition + 1;
-  const first = editor.state.doc.resolve(tableStart + map.positionAt(0, 0, table));
-  const last = editor.state.doc.resolve(tableStart + map.positionAt(map.height - 1, map.width - 1, table));
+  // The cells covering the corners: the bottom right one may reach down from a row above.
+  const first = editor.state.doc.resolve(tableStart + map.map[0]);
+  const last = editor.state.doc.resolve(tableStart + map.map[map.map.length - 1]);
   editor.view.dispatch(editor.state.tr.setSelection(CellSelection.rowSelection(first, last)).scrollIntoView());
   return true;
 }

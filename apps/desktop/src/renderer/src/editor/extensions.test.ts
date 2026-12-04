@@ -11,7 +11,7 @@ import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "
 import { chalkLeeStructuralExtensions, insertChalkLeeParagraphAtGap } from "./extensions/questionNodes";
 import { chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction, chalkLeeMathEditorShouldStopKeyPropagation, readChalkLeeMathFieldValue, requestSelectedChalkLeeMathEdit, setChalkLeeMathFieldValue } from "./mathEditing";
 import { chalkLeeOptionHasRenderableContent, chalkLeeOptionPreview } from "./extensions/authoringShared";
-import { distributeChalkLeeTablePaste, handleChalkLeeTablePaste, normalizeChalkLeeTableRepeatHeaders, parseChalkLeeTablePaste } from "./extensions/tableCommands";
+import { distributeChalkLeeTablePaste, handleChalkLeeTablePaste, normalizeChalkLeeTableRepeatHeaders, parseChalkLeeTablePaste, splitChalkLeeCells, wholeChalkLeeCellSelection } from "./extensions/tableCommands";
 import { duplicateQuestion, isChalkLeeGapCursorValid, makeChalkLeeSequentialNumbersAuto, moveQuestion } from "./extensions/questionCommands";
 
 const schema = getSchema([
@@ -139,6 +139,72 @@ describe("ChalkLee table selection model", () => {
     expect(state.doc.firstChild?.firstChild?.firstChild?.attrs).toMatchObject({ colspan: 1, rowspan: 1 });
     expect(TableMap.get(state.doc.firstChild!).height).toBe(4);
     expect(TableMap.get(state.doc.firstChild!).width).toBe(4);
+  });
+
+  function mergedState(...rectangles: Array<[number, number, number, number]>) {
+    let state = EditorState.create({ schema, doc: tableDocument() });
+    for (const [top, left, bottom, right] of rectangles) {
+      const table = state.doc.firstChild!;
+      const map = TableMap.get(table);
+      state = state.apply(state.tr.setSelection(CellSelection.create(
+        state.doc,
+        1 + map.positionAt(top, left, table),
+        1 + map.positionAt(bottom, right, table)
+      )));
+      expect(mergeCells(state, (transaction) => { state = state.apply(transaction); })).toBe(true);
+    }
+    return state;
+  }
+
+  function cellSelection(state: EditorState, [anchorRow, anchorColumn]: [number, number], [headRow, headColumn]: [number, number]) {
+    const table = state.doc.firstChild!;
+    const map = TableMap.get(table);
+    return CellSelection.create(state.doc, 1 + map.map[anchorRow * map.width + anchorColumn], 1 + map.map[headRow * map.width + headColumn]);
+  }
+
+  function selectionRect(state: EditorState) {
+    const selection = state.selection as CellSelection;
+    const table = state.doc.firstChild!;
+    const map = TableMap.get(table);
+    return map.rectBetween(selection.$anchorCell.pos - 1, selection.$headCell.pos - 1);
+  }
+
+  it("takes in the whole of a merged cell that a dragged selection cuts through, so it can be merged", () => {
+    let state = mergedState([0, 0, 1, 1]);
+    const cut = cellSelection(state, [1, 2], [2, 1]);
+    expect(mergeCells(state.apply(state.tr.setSelection(cut)))).toBe(false);
+
+    const whole = wholeChalkLeeCellSelection(cut)!;
+    state = state.apply(state.tr.setSelection(whole));
+    expect(selectionRect(state)).toEqual({ left: 0, top: 0, right: 3, bottom: 3 });
+    // Still dragged from the top right towards the bottom left.
+    const map = TableMap.get(state.doc.firstChild!);
+    expect(whole.$anchorCell.pos - 1).toBe(map.map[2]);
+    expect(whole.$headCell.pos - 1).toBe(map.map[2 * map.width]);
+    expect(mergeCells(state)).toBe(true);
+
+    expect(wholeChalkLeeCellSelection(cellSelection(state, [2, 1], [2, 2]))).toBeNull();
+    expect(wholeChalkLeeCellSelection(TextSelection.create(state.doc, 3))).toBeNull();
+  });
+
+  it("splits every merged cell in the selection in one change and keeps the same cells selected", () => {
+    let state = mergedState([0, 0, 0, 1], [1, 2, 2, 2]);
+    expect(splitCell(state.apply(state.tr.setSelection(cellSelection(state, [0, 0], [2, 2]))))).toBe(false);
+    state = state.apply(state.tr.setSelection(cellSelection(state, [0, 0], [2, 2])));
+    const dispatched: Transaction[] = [];
+    expect(splitChalkLeeCells(state)).toBe(true);
+    expect(splitChalkLeeCells(state, (transaction) => { dispatched.push(transaction); state = state.apply(transaction); })).toBe(true);
+
+    expect(dispatched).toHaveLength(1);
+    const table = state.doc.firstChild!;
+    table.forEach((row) => row.forEach((cell) => expect(cell.attrs).toMatchObject({ colspan: 1, rowspan: 1 })));
+    expect(TableMap.get(table).map).toHaveLength(9);
+    expect(new Set(TableMap.get(table).map).size).toBe(9);
+    expect(table.child(0).child(0).textContent).toBe("甲");
+    expect(state.selection).toBeInstanceOf(CellSelection);
+    expect(selectionRect(state)).toEqual({ left: 0, top: 0, right: 3, bottom: 3 });
+
+    expect(splitChalkLeeCells(state)).toBe(false);
   });
 });
 
