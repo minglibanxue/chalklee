@@ -7,6 +7,7 @@ import type { TikzPart } from "@chalklee/tikz";
 import { FIGURE_SAID_MAX_LENGTH, missingFigurePoints, type FigureArea } from "../../../shared/redraw/figureRedraw";
 import type { FigureAlignment } from "../../../shared/redraw/figureDifference";
 import { figureQuestionText, findFigure, type FigureMark, type FigureRedraws } from "./figureRedraws";
+import { RailSectionIcon } from "../ui/RailSectionIcon";
 
 /** How long the change stays shown on the drawing. */
 const CHANGE_SHOWN_MS = 10_000;
@@ -197,9 +198,11 @@ function Panel({ imageId, editor, redraws, original }: { imageId: string; editor
       {state.problem ? <p className="figure-redraw-note problem" role="alert">{state.problem}</p>
         : change && !busy ? <p className="figure-redraw-note" role="status"><span>{change.text}</span></p> : null}
       <div className="figure-redraw-ask">
+        {/* The same gradient star as ChalkLee AI's button in the title bar: what is said here goes to ChalkLee AI. */}
+        <RailSectionIcon section="ai" size={15} />
         {/* Read-only rather than disabled while busy, so the caret stays for what to say next. */}
-        <textarea rows={1} value={said} maxLength={FIGURE_SAID_MAX_LENGTH} readOnly={busy} aria-label="要修改的地方"
-          placeholder="说出要改的地方，可以先在图上拖动圈出位置" onChange={event => setSaid(event.target.value)}
+        <textarea rows={1} value={said} maxLength={FIGURE_SAID_MAX_LENGTH} readOnly={busy} aria-label="告诉 ChalkLee AI 要修改的地方"
+          placeholder="告诉 ChalkLee AI 哪里要改，可以先在图上拖动圈出位置" onChange={event => setSaid(event.target.value)}
           onKeyDown={event => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
@@ -207,8 +210,8 @@ function Panel({ imageId, editor, redraws, original }: { imageId: string; editor
             if (text) void send(); else if (waits && !event.repeat) settle(true);
           }} autoFocus={waits} />
         {busy
-          ? <button type="button" className="figure-redraw-send" title="停止" aria-label="停止" onClick={() => redraws.stop(imageId)}><Square size={12} fill="currentColor" /></button>
-          : <button type="button" className="figure-redraw-send" title="修改（Enter）" aria-label="修改" disabled={!text} onClick={() => void send()}><ArrowUp size={15} /></button>}
+          ? <button type="button" className="figure-redraw-send stop" title="停止" aria-label="停止" onClick={() => redraws.stop(imageId)}><Square size={11} fill="currentColor" /></button>
+          : <button type="button" className="figure-redraw-send" title="交给 ChalkLee AI 修改（Enter）" aria-label="交给 ChalkLee AI 修改" disabled={!text} onClick={() => void send()}><ArrowUp size={15} /></button>}
       </div>
       {busy ? <p className="figure-redraw-note" role="status"><LoaderCircle size={14} className="figure-redraw-spinner" />{state.running === "redraw" ? "正在重新画" : state.running === "check" ? "正在对照原图检查" : "正在修改"}</p> : null}
       {waits ? <footer>

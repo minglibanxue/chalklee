@@ -80,20 +80,33 @@
 .figure-redraw-note.warning { color: var(--cm-ui-warning); }
 .figure-redraw-note.problem { color: var(--cm-ui-danger); }
 
+/* Telling ChalkLee AI what to change looks as it does in the style panels: the gradient star, a gradient rim on the
+   theme's light tint and a round send button. */
 .figure-redraw-ask {
-  display: flex; align-items: flex-end; gap: 6px; padding: 4px;
-  background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border-strong); border-radius: 9px;
+  display: flex; align-items: flex-end; gap: 7px; padding: 3px 3px 3px 10px;
+  border: 0.5px solid transparent; border-radius: 17px;
+  background:
+    linear-gradient(135deg, var(--cm-ui-surface-raised), var(--cm-theme-step-2)) padding-box,
+    linear-gradient(135deg, var(--cm-theme-spark), var(--cm-theme-accent) 55%, var(--cm-theme-step-7)) border-box;
+  box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06);
 }
-.figure-redraw-ask:focus-within { border-color: var(--cm-theme-accent); }
+.figure-redraw-ask:focus-within { box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .12); }
+/* Beside the first line, also once what is said runs over several. */
+.figure-redraw-ask > svg { flex: none; align-self: flex-start; margin: 6.5px 0; }
 .figure-redraw-ask > textarea {
-  flex: 1; min-width: 0; max-height: 96px; box-sizing: border-box; padding: 3px 6px; resize: none; field-sizing: content;
-  color: var(--cm-ui-text); background: transparent; border: 0; outline: 0; box-shadow: none; font: inherit;
+  flex: 1; min-width: 0; max-height: 96px; box-sizing: border-box; padding: 4px 0; resize: none; field-sizing: content;
+  color: var(--cm-ui-text); background: transparent; border: 0; outline: 0; box-shadow: none;
+  font: inherit; font-size: var(--cm-font-size-body); line-height: 20px;
 }
 .figure-redraw-ask > textarea::placeholder { color: var(--cm-ui-muted); }
+/* Concentric with the field: 17px field = 14px button + 3px inset. */
 .figure-redraw-ask > .figure-redraw-send {
-  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; padding: 0;
-  color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); border: 0; border-radius: 5px; cursor: pointer;
+  display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  color: var(--cm-theme-on-accent); background: linear-gradient(135deg, var(--cm-theme-accent), var(--cm-theme-accent-strong));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 1px 2px rgb(var(--cm-theme-accent-rgb) / .3); cursor: pointer;
 }
+.figure-redraw-ask > .figure-redraw-send:disabled { opacity: .35; box-shadow: none; cursor: default; }
+.figure-redraw-ask > .figure-redraw-send.stop { color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); box-shadow: inset 0 0 0 0.5px var(--cm-ui-border-strong); }
 .figure-batch-status > svg { flex: none; color: var(--cm-theme-accent); }
 
 .figure-batch {
