@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { AssistantUiAction } from "../../../shared/agent/assistant";
 
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
 /** Runs the assistant's interface requests with the window's latest state and replies to the main process. */
 export function useAssistantUiActions(handler: (action: AssistantUiAction) => Promise<unknown>, enabled: boolean) {
