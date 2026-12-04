@@ -25,6 +25,9 @@
 }
 
 .first-run-tip.is-measuring { top: 0; left: 0; visibility: hidden; animation: none; }
+/* Left where the skipped tip was for a moment, then faded out; it takes no clicks. */
+.first-run-tip.is-farewell { width: max-content; max-width: 360px; padding: 12px 14px; pointer-events: none; animation: first-run-tip-out 250ms ease-out 2750ms forwards; }
+.first-run-tip.is-farewell > p { margin: 0; }
 
 .first-run-tip > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .first-run-tip > header > strong { min-width: 0; color: var(--cm-ui-heading); font-weight: 600; }
@@ -46,7 +49,7 @@
 .first-run-tip > footer > button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48); outline-offset: 2px; }
 
 /* The arrow: a square turned on its corner, half of it showing past the edge toward the control. */
-.first-run-tip:not(.is-measuring)::before {
+.first-run-tip:not(.is-measuring, .is-farewell)::before {
   content: "";
   position: absolute;
   width: 10px;
@@ -61,3 +64,4 @@
 .first-run-tip.is-left::before { right: -5.5px; top: calc(var(--first-run-tip-arrow) - 5px); border-bottom: 0; border-left: 0; }
 
 @keyframes first-run-tip-in { from { opacity: 0; } }
+@keyframes first-run-tip-out { to { opacity: 0; } }

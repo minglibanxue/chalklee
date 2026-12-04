@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { TIP_COUNT, type TipSide, type TipStep, type TipVariant } from "./firstRunTips";
 
 const GAP = 10;
+/** Said where the tip was, once skipped, so the teacher knows where to find the tips again. */
+const FAREWELL = "引导已关闭，可以在 设置 → 关于 中继续。";
+const FAREWELL_MS = 3000;
 const MARGIN = 8;
 const RING = 4;
 
@@ -86,6 +89,14 @@ export function FirstRunTip({ step, onSeen, onSkip }: { step: TipStep | null; on
   shownRef.current = shown;
   const onSeenRef = useRef(onSeen);
   onSeenRef.current = onSeen;
+  const [farewell, setFarewell] = useState<{ top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!farewell) return;
+    const timer = window.setTimeout(() => setFarewell(null), FAREWELL_MS);
+    return () => window.clearTimeout(timer);
+  }, [farewell]);
+  // Tips started again replace the note at once.
+  useEffect(() => { if (step) setFarewell(null); }, [step]);
 
   useEffect(() => {
     if (!step) { setShown(null); return; }
@@ -130,8 +141,15 @@ export function FirstRunTip({ step, onSeen, onSkip }: { step: TipStep | null; on
     return () => anchor.removeEventListener("click", seen);
   }, [variant, anchor, onSeen]);
 
+  if (!step && farewell) return createPortal(<aside className="first-run-tip is-farewell" role="status" style={{ top: farewell.top, left: farewell.left }}>
+    <p>{FAREWELL}</p>
+  </aside>, document.body);
   if (!step || !shown) return null;
   const { at } = shown;
+  const skip = () => {
+    if (at) setFarewell({ top: at.top, left: at.left });
+    onSkip();
+  };
   return createPortal(<>
     {at ? <div key={`ring-${shown.variant.id}`} className="first-run-tip-ring" aria-hidden="true"
       style={{ top: shown.ring.top, left: shown.ring.left, width: shown.ring.width, height: shown.ring.height }} /> : null}
@@ -143,7 +161,7 @@ export function FirstRunTip({ step, onSeen, onSkip }: { step: TipStep | null; on
       </header>
       <p>{shown.body}</p>
       <footer>
-        <button type="button" className="first-run-tip-skip" onClick={onSkip}>跳过引导</button>
+        <button type="button" className="first-run-tip-skip" onClick={skip}>跳过引导</button>
         {shown.variant.next ? <button type="button" className="first-run-tip-next" onClick={() => onSeen(shown.variant.id)}>{shown.variant.next}</button> : null}
       </footer>
     </aside>

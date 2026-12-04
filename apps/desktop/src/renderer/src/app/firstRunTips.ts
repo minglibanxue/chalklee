@@ -9,8 +9,8 @@ import { useCallback, useEffect, useState } from "react";
  */
 export const FIRST_RUN_TIPS_KEY = "chalklee.first-run-tips";
 
-/** `on` until the tips are done or skipped; `seen` holds the tips moved past with their button. */
-export interface TipsProgress { on: boolean; seen: string[] }
+/** `on` until the tips are done or skipped; `seen` holds the tips moved past with their button; `finished` once the last was seen. */
+export interface TipsProgress { on: boolean; seen: string[]; finished?: boolean }
 
 export type TipSide = "top" | "right" | "bottom" | "left";
 
@@ -157,10 +157,20 @@ export function loadTipsProgress(): TipsProgress | null {
   try {
     const parsed = JSON.parse(localStorage.getItem(FIRST_RUN_TIPS_KEY) ?? "null") as Partial<TipsProgress> | null;
     if (!parsed || typeof parsed.on !== "boolean") return null;
-    return { on: parsed.on, seen: Array.isArray(parsed.seen) ? parsed.seen.filter((item): item is string => typeof item === "string") : [] };
+    return { on: parsed.on, seen: Array.isArray(parsed.seen) ? parsed.seen.filter((item): item is string => typeof item === "string") : [], ...(parsed.finished === true ? { finished: true } : {}) };
   } catch {
     return null;
   }
+}
+
+/** What 设置 → 关于 offers: going on from where the tips were skipped, or from the start once finished or never begun. */
+export function tipsAgainLabel(progress: TipsProgress | null): "开始" | "继续" | "重新开始" {
+  if (progress?.on || progress?.finished) return "重新开始";
+  return progress?.seen.length ? "继续" : "开始";
+}
+
+export function resumeTips(progress: TipsProgress | null): TipsProgress {
+  return tipsAgainLabel(progress) === "继续" ? { on: true, seen: progress!.seen } : { on: true, seen: [] };
 }
 
 /**
@@ -178,7 +188,9 @@ export function useFirstRunTips({ enabled, settled, hasChalkLee }: { enabled: bo
     catch { /* The tips still run this session when storage is unavailable. */ }
   }, [progress]);
   const see = useCallback((id: string) => setProgress(current => current && !current.seen.includes(id) ? { ...current, seen: [...current.seen, id] } : current), []);
-  const stop = useCallback(() => setProgress(current => ({ on: false, seen: current?.seen ?? [] })), []);
-  const restart = useCallback(() => setProgress({ on: true, seen: [] }), []);
-  return { on: enabled && Boolean(progress?.on), seen: progress?.seen, see, stop, restart };
+  // Skipped, the tips keep what was seen, to go on from there.
+  const stop = useCallback(() => setProgress(current => ({ on: false, seen: current?.seen ?? [], ...(current?.finished ? { finished: true as const } : {}) })), []);
+  const finish = useCallback(() => setProgress(current => ({ on: false, seen: current?.seen ?? [], finished: true })), []);
+  const resume = useCallback(() => setProgress(resumeTips), []);
+  return { on: enabled && Boolean(progress?.on), seen: progress?.seen, again: tipsAgainLabel(progress), see, stop, finish, resume };
 }

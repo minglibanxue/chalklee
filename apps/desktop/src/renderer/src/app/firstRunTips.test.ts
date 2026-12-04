@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentTip, type TipsState } from "./firstRunTips";
+import { currentTip, resumeTips, tipsAgainLabel, type TipsState } from "./firstRunTips";
 
 const state = (patch: Partial<TipsState> = {}): TipsState => ({ loading: false, workspace: true, hasOriginals: true, settingsOpen: false, active: null, inLibrary: false, ...patch });
 const tip = (patch: Partial<TipsState> = {}, seen: string[] = []) => {
@@ -29,5 +29,17 @@ describe("first-run tips", () => {
     expect(tip({ inLibrary: true }, ["edit", "export"])).toEqual({ number: 6, ids: ["library", "library"] });
     expect(tip({ active: "chalklee" }, ["edit", "export", "library"])).toEqual({ number: 7, ids: ["ai"] });
     expect(tip({ active: "chalklee" }, ["edit", "export", "library", "ai"])).toBe("done");
+  });
+
+  it("goes on from where the tips were skipped, and from the start once finished or never begun", () => {
+    const skipped = { on: false, seen: ["edit", "export"] };
+    expect(tipsAgainLabel(skipped)).toBe("继续");
+    expect(resumeTips(skipped)).toEqual({ on: true, seen: ["edit", "export"] });
+    const finished = { on: false, seen: ["edit", "export", "library", "ai"], finished: true };
+    expect(tipsAgainLabel(finished)).toBe("重新开始");
+    expect(resumeTips(finished)).toEqual({ on: true, seen: [] });
+    // A teacher who had ChalkLee documents before never got the tips.
+    expect(tipsAgainLabel({ on: false, seen: [] })).toBe("开始");
+    expect(tipsAgainLabel({ on: true, seen: ["edit"] })).toBe("重新开始");
   });
 });

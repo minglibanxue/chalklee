@@ -2402,8 +2402,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const tipsSeen = tips.seen, tipsHaveWorkspace = Boolean(workspace), tipsHaveOriginals = workspaceConvertible > 0, tipsInSettings = settingsPage !== null, tipsInLibrary = place === "library";
   const tip = useMemo(() => tips.on ? currentTip({ loading: workspaceLoading, workspace: tipsHaveWorkspace, hasOriginals: tipsHaveOriginals, settingsOpen: tipsInSettings, active: tipFront, inLibrary: tipsInLibrary }, new Set(tipsSeen))
     : null, [tips.on, tipsSeen, workspaceLoading, tipsHaveWorkspace, tipsHaveOriginals, tipsInSettings, tipFront, tipsInLibrary]);
-  const stopTips = tips.stop;
-  useEffect(() => { if (tip === "done") stopTips(); }, [tip, stopTips]);
+  const finishTips = tips.finish;
+  useEffect(() => { if (tip === "done") finishTips(); }, [tip, finishTips]);
   const viewerControllerRef = useRef(viewerController);
   viewerControllerRef.current = viewerController;
   const describeAssistantSelection = useCallback(() => viewerControllerRef.current?.describeSelection?.() ?? null, []);
@@ -3199,7 +3199,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
         onReady={settingsAfterSetup ? displayName => { closeSettings(); settingsAfterSetup.run(displayName); } : undefined}
-        onRestartTips={documentOnly ? undefined : () => { closeSettings(); tips.restart(); }}
+        tips={documentOnly ? undefined : { label: tips.again, onStart: () => { closeSettings(); tips.resume(); } }}
         onClose={closeSettings} /> : null}
       <FirstRunTip step={tip && tip !== "done" ? tip : null} onSeen={tips.see} onSkip={tips.stop} />
       {whiteboardEntry ? (

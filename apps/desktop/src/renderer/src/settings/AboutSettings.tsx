@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
+import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, Play, RefreshCw, RotateCcw } from "lucide-react";
 import type { AboutInfo, AppUpdateState } from "../../../shared/settings/app";
 import { SettingsGroup, SettingsRow, settingsErrorMessage, useCopy } from "./settingsControls";
 
@@ -32,8 +32,9 @@ function formatReleaseNotes(notes: string): string {
     .trim();
 }
 
-export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onRestartTips }: {
-  onRestartTips?(): void;
+export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips }: {
+  /** The first-run tips: on from where they were skipped, or from the start. */
+  tips?: { label: "开始" | "继续" | "重新开始"; onStart(): void };
   info: AboutInfo | null;
   loadError?: string;
   logoSrc: string;
@@ -131,8 +132,10 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onRe
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup>
-        {onRestartTips ? <SettingsRow id="about-tips" label="新手引导" description="跟着提示再走一遍转换、改题和导出。">
-          <button type="button" className="settings-secondary" onClick={onRestartTips}><RotateCcw size={13} aria-hidden="true" />重新开始</button>
+        {tips ? <SettingsRow id="about-tips" label="新手引导" description={tips.label === "继续" ? "从上次跳过的地方接着走。" : "跟着提示走一遍转换、改题、导出和选题。"}>
+          <button type="button" className="settings-secondary" onClick={tips.onStart}>
+            {tips.label === "重新开始" ? <RotateCcw size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}{tips.label}
+          </button>
         </SettingsRow> : null}
         <SettingsRow id="about-copy" label="复制版本信息" description="反馈问题时附上，方便定位原因。">
           <button type="button" className="settings-secondary" onClick={() => { setError(""); copy("about", aboutSummary(info)).catch(cause => setError(settingsErrorMessage(cause))); }}>
