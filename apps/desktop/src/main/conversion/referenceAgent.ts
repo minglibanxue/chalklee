@@ -207,6 +207,11 @@ export async function draftWithReferences(options: {
   preview?: (compiled: ReturnType<typeof compileAutonomousDraft>, pages?: number[]) => Promise<{ content: any[]; issues: string[] }>;
   transcript?: (value: { systemPrompt: string; tools: { name: string; description: string; parameters: TSchema }[]; messages: unknown[]; plan?: unknown }) => Promise<void>;
   earlyPlan?: EarlyReferencePlan;
+  /**
+   * Told once of questions the paper will mostly keep, while what is left of organizing it goes on: the rules' reading
+   * the model then checks, or the first pass before its repair. Their tags can be chosen meanwhile.
+   */
+  questionsReady?: (draft: AutonomousDraft) => void;
   /** The teacher's markers, for organizing by rules what the first pass leaves. */
   rules?: SplitRules;
 }): Promise<ReferenceAgentRun> {
@@ -396,6 +401,8 @@ export async function draftWithReferences(options: {
     if (accepted.length) { draft.fragments = [...draft.fragments, ...accepted.map(item => item.value)]; draft.revision++; syncCoverage(); }
     return accepted.length;
   };
+  let told = false;
+  const ready = (questions: AutonomousDraft) => { if (!told && options.questionsReady) { told = true; options.questionsReady(questions); } };
   const applyPlan = async (scoped: AbortSignal) => {
     const planEntries = entries.map(({ ref, text, role, questionNumber }) => ({ ref, text, role, questionNumber }));
     const common = { entries: planEntries, source, sourceName: options.sourceName, systemPrompt: REFERENCE_PLAN_PROMPT, credentials, signal: scoped, observe: (call: ImportModelCall) => calls.push(call) };
@@ -421,6 +428,7 @@ export async function draftWithReferences(options: {
     planOutputs.push(...plan.outputs);
     const missing = missingRefs();
     if (refused.length || missing.length) {
+      ready(draft);
       const toRepair = refused.splice(0);
       options.progress("正在整理题目与原有答案", status().placedUnits);
       const repaired = await repairReferenceFragments({ ...common, accepted: draft.fragments.map(fragment => fragment.key), refused: toRepair, missing: missing.map(entry => entry.ref), outputs: planOutputs });
@@ -587,6 +595,7 @@ export async function draftWithReferences(options: {
     try { read = organizeRemainingReferences({ ...input, splitRules: options.rules ?? compileMarkerRules(normalizeMarkerRules(undefined)) }, template, { ...draft, fragments: [] }); }
     catch { return false; }
     const ruleDraft = settleLeftLines(input, template, read.draft), items = [...ruleDraft.fragments].sort((a, b) => a.order - b.order);
+    ready(ruleDraft);
     // A question the rules kept whole is pointed out with the rest of what they were not sure of.
     let whole: RuleDoubt[] = [];
     try { whole = wholeQuestions(ruleDraft, compileAutonomousDraft(input, template, withOriginalParagraphs(input, ruleDraft), true).document); } catch { /* Nothing more to point out. */ }

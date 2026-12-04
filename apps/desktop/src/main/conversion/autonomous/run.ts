@@ -17,6 +17,7 @@ import { AUTO_CONTINUE_LIMIT } from "../../../shared/conversion/tasks";
 import { importVisionImage } from "../visionImage";
 import { cropContextBitmap, cutCropEdges, importCropRect, pixelCropBox, type PixelBox } from "../crop";
 import { ImportPreviewHost, type AutonomousPreview } from "../previewHost";
+import { startEarlyTagging, type EarlyTagging } from "../tagging";
 import { AUTONOMOUS_IMPORT_VERSION, assessAutonomousDraft, autonomousRevision, autonomousFigureImage, compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFragment } from "./state";
 import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure } from "../../../shared/conversion/failure";
 import { draftParagraph, preserveImportPage, takeInvalidApart } from "../draft";
@@ -421,6 +422,9 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   }
   if (draftOnly && isReferenceImport(input)) {
     const host = new ImportPreviewHost();
+    const relativePath = path.relative(session.root, input.sourcePath).split(path.sep).join("/");
+    const tagsEarly = !!session.credentials.apiKey && session.credentials.tagQuestions !== false;
+    let earlyTags: EarlyTagging | undefined;
     let preview: (AutonomousPreview & { revision: number }) | undefined;
     const assembling = Date.now();
     const placedBefore = collectSourceRefs(draft.fragments).length;
@@ -428,6 +432,11 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       // Reference assembly already has the complete source. Keep the chosen
       // reasoning setting instead of the visual-agent loop safeguard above.
       input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal, earlyPlan,
+      // Types, difficulty and knowledge points are chosen for these while the rest is organized and checked.
+      questionsReady: tagsEarly ? ready => {
+        try { earlyTags = startEarlyTagging(session.root, compileAutonomousDraft(input, template, ready).document, relativePath, session.credentials, signal); }
+        catch { /* Tagged once the paper is done, as usual. */ }
+      } : undefined,
       // What the first pass leaves is organized by the markers the teacher set for converting by rules.
       rules: compileMarkerRules(await readMarkerRules(session.root)),
       progress: (message, completed) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message }),
@@ -488,7 +497,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
         const unfinished = run.failure && !delivering ? true : !!pdfReferences?.failedUnits.includes(unit.id);
         return { id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), ...pdfReferences?.units.find(report => report.id === unit.id), status: unfinished ? "source-preserved" as const : "converted" as const, ...(unfinished ? { stage: "agent" as const, reason: failure } : {}) };
       })
-    }, signal, progress);
+    }, signal, progress, undefined, earlyTags);
   }
   const cachedUnits = resumed ? draft.sourceChecks.length : 0;
   const budget = new AbortController(), scoped = AbortSignal.any([signal, budget.signal]);

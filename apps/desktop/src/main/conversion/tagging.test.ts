@@ -19,7 +19,7 @@ vi.mock("../../shared/questionBank/tagPresets/tagPresets", () => ({
   loadPresetCourse: async () => ({ knowledge: [["数与式", [["实数", ["平方根", "立方根"]], "代数式"]], ["函数", ["一次函数", "反比例函数"]]], textbooks: [] })
 }));
 
-const { applyExternalConversionTags, conversionTaggingRequest, parseTaggingReply, placeConversionTags, setConversionTagStore, tagCleaner, tagConvertedQuestions } = await import("./tagging");
+const { applyExternalConversionTags, conversionTaggingRequest, parseTaggingReply, placeConversionTags, setConversionTagStore, startEarlyTagging, tagCleaner, tagConvertedQuestions } = await import("./tagging");
 const { makeDocument, saveImportDocument } = await import("./documentImport");
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -100,10 +100,10 @@ describe("types and difficulty", () => {
       difficulty: { q1: "fairly-easy", q5: "medium", q6: "hard" }, tags: {}
     }));
     const result = await tagConvertedQuestions("/w", document, "english/练习.doc", credentials, new AbortController().signal);
-    const request = JSON.parse(runImportAgent.mock.calls[0][1]);
+    const request = JSON.parse(runImportAgent.mock.calls[0][1]), asked = runImportAgent.mock.calls.flatMap(call => JSON.parse(call[1]).questions);
     expect(request.questionTypes).toContain("单词拼写");
-    expect(request.questions.map((q: any) => q.type ?? null)).toEqual([null, null, null, null, "单项选择", "单项选择"]);
-    expect(request.questions[5].difficulty).toBe("easy");
+    expect(asked.map((q: any) => q.type ?? null)).toEqual([null, null, null, null, "单项选择", "单项选择"]);
+    expect(asked[5].difficulty).toBe("easy");
     const attrs = (id: string) => (document.content.content as any[]).find(node => node.attrs?.id === id).attrs;
     // 实验题 and 填空题 are no types of 初中英语; q5 is under a heading that names one.
     expect(["q1", "q2", "q3", "q4", "q5"].map(id => attrs(id).typeName ?? null)).toEqual(["单词拼写", null, "翻译", null, null]);
@@ -125,10 +125,10 @@ describe("tagging converted questions", () => {
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])), groups: { 平方根: [batch[0].id] } });
     });
     const result = await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
-    expect(maximum).toBe(3);
+    expect(maximum).toBe(6);
     expect(result?.tagged).toBe(121);
     expect(document.content.content.every(node => (node.type === "question" || node.type === "questionGroup") && JSON.stringify(node.attrs?.tags) === JSON.stringify(["老师标签", "平方根"]))).toBe(true);
-    expect(result?.teacherGroups).toEqual([["平方根", ["q120"]]]);
+    expect(result?.teacherGroups).toEqual([["平方根", ["q105"]]]);
   });
   it("asks DeepSeek for eight batches at a time, each started as one ends, with the same tags and groups", async () => {
     memoryStore({ groups: [], tags: [] });
@@ -159,11 +159,11 @@ describe("tagging converted questions", () => {
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
     });
     expect((await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal))?.tagged).toBe(47);
-    expect(sizes.sort((a, b) => b - a)).toEqual([16, 16, 15]);
+    expect(sizes.sort((a, b) => b - a)).toEqual([8, 8, 8, 8, 8, 7]);
     // A short paper is not split into requests that are mostly overhead.
     sizes.length = 0;
     await tagConvertedQuestions("/w", paper("练习", Array.from({ length: 12 }, (_, i) => question(`p${i}`, "求平方根"))), "练习.doc", credentials, new AbortController().signal);
-    expect(sizes.sort((a, b) => b - a)).toEqual([10, 2]);
+    expect(sizes.sort((a, b) => b - a)).toEqual([5, 5, 2]);
   });
 
   it("leaves the document untouched when a concurrent tag batch fails", async () => {
@@ -179,7 +179,7 @@ describe("tagging converted questions", () => {
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
     });
     await expect(tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal)).rejects.toThrow("service unavailable");
-    expect(settled).toBe(2);
+    expect(settled).toBe(5);
     expect(document).toEqual(before);
   });
   it("asks again for a batch that takes far longer than the paper's others, however slow the model is", async () => {
@@ -190,7 +190,7 @@ describe("tagging converted questions", () => {
     runImportAgent.mockImplementation(async (used, input) => {
       const batch = JSON.parse(input).questions;
       // The second batch stalls the first time it is asked. Nothing has come back yet to say how long a request takes.
-      if (batch[0].id === "q40" && !stalled++) {
+      if (batch[0].id === "q21" && !stalled++) {
         late.push(used.isLate(600_000));
         await new Promise(resolve => setTimeout(resolve, 40));
         // The others took some milliseconds: late only after half a minute.
@@ -210,16 +210,16 @@ describe("tagging converted questions", () => {
     let clock = 0, begun = 0;
     const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
     try {
-      const document = paper("九年级数学练习", Array.from({ length: 121 }, (_, i) => question(`q${i}`, "求平方根")));
+      const document = paper("九年级数学练习", Array.from({ length: 241 }, (_, i) => question(`q${i}`, "求平方根")));
       const late: boolean[] = [];
       let allBegun = () => {};
       const together = new Promise<void>(resolve => { allBegun = resolve; });
       runImportAgent.mockImplementation(async (used, input) => {
         const batch = JSON.parse(input).questions;
-        // The first three are asked together, and each takes 40 seconds.
-        if (batch[0].id === "q120") late.push(used.isLate(190_000), used.isLate(210_000));
+        // The first six are asked together, and each takes 40 seconds.
+        if (batch[0].id === "q240") late.push(used.isLate(190_000), used.isLate(210_000));
         else {
-          if (++begun === 3) { clock = 40_000; allBegun(); }
+          if (++begun === 6) { clock = 40_000; allBegun(); }
           await together;
         }
         return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
@@ -228,6 +228,30 @@ describe("tagging converted questions", () => {
       expect(late).toEqual([false, true]);
     } finally { now.mockRestore(); }
   });
+  it("keeps the tags chosen while the paper was organized for questions it kept, and asks only about the rest", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const asked: string[][] = [];
+    runImportAgent.mockImplementation(async (_credentials, input) => {
+      const batch = JSON.parse(input).questions;
+      asked.push(batch.map((q: any) => q.text));
+      return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, [q.text.includes("立方根") ? "立方根" : "平方根"]])),
+        difficulty: Object.fromEntries(batch.map((q: any) => [q.id, "medium"])) });
+    });
+    const texts = Array.from({ length: 6 }, (_, i) => `求 ${i + 1} 的平方根`);
+    const early = startEarlyTagging("/w", paper("九年级数学练习", texts.map((text, i) => question(`early_${i}`, text))), "练习.doc", credentials, new AbortController().signal);
+    // The finished paper has new node IDs, one question rewritten and one more; its section is now a heading, and an
+    // answer from the key is in the first question.
+    const kept = [...texts.slice(0, 5), "求 8 的立方根", "求 9 的平方根"].map((text, i) => question(`final_${i}`, text)) as any[];
+    kept[0].content.push({ type: "questionAnswer", attrs: { id: "final_0_answer" }, content: [{ type: "paragraph", attrs: { id: "final_0_a" }, content: [text("±1")] }] });
+    const final = paper("九年级数学练习", [{ type: "heading", attrs: { id: "section", level: 2 }, content: [text("一、填空题")] }, ...kept]);
+    await early.replies;
+    asked.length = 0;
+    const result = await tagConvertedQuestions("/w", final, "练习.doc", credentials, new AbortController().signal, early);
+    expect(asked.flat().sort()).toEqual(["求 8 的立方根", "求 9 的平方根"]);
+    expect(result).toMatchObject({ tagged: 7, rated: 7, early: 5 });
+    expect((final.content.content as any[]).slice(1).map(node => node.attrs.tags)).toEqual([...Array(5).fill(["平方根"]), ["立方根"], ["平方根"]]);
+  });
+
   it("asks a batch once more when its reply cannot be read", async () => {
     memoryStore({ groups: [], tags: [] });
     const document = paper("九年级数学练习", Array.from({ length: 3 }, (_, i) => question(`q${i}`, "求平方根")));

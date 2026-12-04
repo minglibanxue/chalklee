@@ -37,7 +37,7 @@ import { checkPdfNativeText, PDF_NATIVE_PLAN_PROMPT, pdfNativePlanInput, type Pd
 import { ImportPageFailure, pageFailure, draftParagraph, preserveImportFragment, preserveImportPage } from "./draft";
 import { representedImportImageIdsFromBlocks } from "./structuredContent";
 import { applyImportScores } from "./scores";
-import { applyExternalConversionTags, type ExternalConversionTags, placeConversionTags, tagConvertedQuestions, type ConversionTagging } from "./tagging";
+import { applyExternalConversionTags, type EarlyTagging, type ExternalConversionTags, placeConversionTags, tagConvertedQuestions, type ConversionTagging } from "./tagging";
 import { tidyByRequirements } from "./requirements";
 import { recordDocumentVersion } from "../workspace/versions";
 
@@ -1088,7 +1088,7 @@ async function importOutputDirectory(root: string, input: PreparedImport): Promi
 export async function saveImportDocument(
   session: Pick<Awaited<ReturnType<typeof prepareImportSession>>, "root" | "input" | "credentials" | "title" | "sourceName">,
   document: ChalkLeeDocument, assetInputs: ChalkLeeArchiveAssetInput[], notices: ImportNotice[], conversion: NonNullable<ImportRecord["conversion"]>,
-  signal: AbortSignal, progress: (event: ImportProgress) => void, externalTags?: ExternalConversionTags
+  signal: AbortSignal, progress: (event: ImportProgress) => void, externalTags?: ExternalConversionTags, earlyTags?: EarlyTagging
 ): Promise<ImportResult> {
   const { root, input, title, credentials } = session;
   const saving = Date.now();
@@ -1101,8 +1101,8 @@ export async function saveImportDocument(
   const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey && credentials.tagQuestions !== false) ? (async () => {
     progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在标注题型、难度和知识点" });
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
-    return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal) };
-  })().catch(error => ({ error })) : Promise.resolve({ value: null });
+    return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal, earlyTags) };
+  })().catch(error => ({ error })) : (earlyTags?.cancel(), Promise.resolve({ value: null }));
   // The teacher's 转换要求 tidy the same copy once it has its tags. Only the form changes, and the copy as it was
   // before stays a version, so the teacher can go back to it.
   const requirements = conversion.status !== "draft" && !conversion.followUp?.service && credentials.apiKey ? credentials.requirements?.trim() : undefined;
@@ -1134,7 +1134,7 @@ export async function saveImportDocument(
     console.warn("[import] 标注题型、难度和知识点失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
   } else if (taggingResult.value) {
     tagging = taggingResult.value;
-    finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...tagging.calls], tags: { course: tagging.course, questions: tagging.tagged } };
+    finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...tagging.calls], tags: { course: tagging.course, questions: tagging.tagged, ...(tagging.early !== undefined ? { early: tagging.early } : {}) } };
   }
   if ("error" in tidyResult) {
     // The paper is delivered as converted; the teacher can still ask ChalkLee AI to tidy it.

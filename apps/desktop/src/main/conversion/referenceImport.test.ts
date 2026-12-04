@@ -723,8 +723,8 @@ describe("shared reference conversion", () => {
     // Made in each test: `input` is set before each one.
     const paper = () => ({ ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: Object.entries(texts).map(([id, text]) => paragraph(id, text)),
       sourceRoles: Object.fromEntries(Object.keys(texts).map(id => [id, "body" as const])), sourceQuestionNumbers: { q1: "1", q1a: "1", q1b: "1", q2: "2", q2a: "2", q2b: "2" } }] });
-    const run = (words: ReturnType<typeof paper>, actions: any[] = [], preview?: () => Promise<{ content: any[]; issues: string[] }>) => draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions, resumed: false,
-      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {}, preview });
+    const run = (words: ReturnType<typeof paper>, actions: any[] = [], preview?: () => Promise<{ content: any[]; issues: string[] }>, questionsReady?: (draft: any) => void) => draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions, resumed: false,
+      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {}, preview, questionsReady });
     const stages = () => vi.mocked(runImportAgent).mock.calls.map(call => call[6]);
     // The paper organized whole, as the old way does.
     const whole = { fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] }, { key: "passage", blocks: [{ ref: "passage" }] },
@@ -736,13 +736,17 @@ describe("shared reference conversion", () => {
       exercise = async () => { throw new Error("不应启动 Agent"); };
       const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
       let shown = "";
+      const ready: string[][] = [];
       vi.mocked(runImportAgent).mockImplementation(async (...args) => {
         if (args[6] !== "reference-review") return recognize(...args);
+        expect(ready).toHaveLength(1);
         shown = args[1];
         return JSON.stringify({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
           { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R1~R2" }] }] }] });
       });
-      const words = paper(), result = await run(words);
+      // The rules' questions are told before the model checks them, so their tags can be chosen meanwhile.
+      const words = paper(), result = await run(words, [], undefined, draft => ready.push(draft.fragments.filter((fragment: any) => fragment.blocks[0]?.type === "question").map((fragment: any) => fragment.blocks[0].number)));
+      expect(ready).toEqual([["1", "2"]]);
       expect(shown).toContain("[q1 第1题 R1题干] 1. Where does Tom live?");
       expect(shown).toContain("[q2b 第2题 R2选项B] B. By bus.");
       expect(result.failure).toBe("");

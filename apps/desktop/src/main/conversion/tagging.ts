@@ -32,7 +32,7 @@ export function setConversionTagStore(next: ConversionTagStore | null) { store =
 
 const MAX_TAGS_PER_QUESTION = 3;
 const MAX_TAG_LENGTH = 20;
-const BATCH = 40, MIN_BATCH = 10;
+const BATCH = 40, MIN_BATCH = 5;
 /** A request is stuck, not slow, once it is this old and this many times as old as the paper's others usually were. */
 const STUCK_MS = 30_000, STUCK_TIMES = 5;
 
@@ -194,6 +194,8 @@ export function applyQuestionDifficulty(document: ChalkLeeDocument, difficulty: 
 
 export interface ConversionTagging {
   course: string | null; tagged: number; calls: ImportModelCall[];
+  /** Questions whose tags were chosen while the paper was still being organized, and kept as they were. */
+  early?: number;
   /** Questions given a type, and a difficulty. */
   typed: number; rated: number;
   /** Preset tags used, to file under the subject unless an existing group holds them. */
@@ -263,13 +265,17 @@ export async function applyExternalConversionTags(root: string, document: ChalkL
   return finishTagging(document, context, parsed, []);
 }
 
-/** Types, rates and tags the questions of a converted paper in place. Returns null when it has no questions. */
-export async function tagConvertedQuestions(root: string, document: ChalkLeeDocument, relativePath: string, credentials: ImportCredentials, signal: AbortSignal): Promise<ConversionTagging | null> {
-  const context = await taggingContext(root, document, relativePath);
-  if (!context) return null;
-  const { entries, course, knowledge, clean, own, vocabulary, told, questionTypes } = context;
-  const calls: ImportModelCall[] = [];
-  const merged: TaggingReply = { tags: new Map(), groups: new Map(), types: new Map(), difficulty: new Map() };
+type TaggingContext = NonNullable<Awaited<ReturnType<typeof taggingContext>>>;
+type BatchReply = { batch: TaggingContext["entries"]; reply: PromiseSettledResult<TaggingReply> };
+
+/**
+ * Asks for the tags of these questions in batches, each started as another ends. A batch whose reply cannot be read is
+ * asked once more.
+ */
+async function askInBatches(document: ChalkLeeDocument, context: TaggingContext, entries: TaggingContext["entries"], credentials: ImportCredentials,
+  signal: AbortSignal, calls: ImportModelCall[]): Promise<BatchReply[]> {
+  if (!entries.length) return [];
+  const { course, knowledge, clean, own, vocabulary, told, questionTypes } = context;
   // Whatever the model, the paper's other requests show how long one takes. One that stalls would hold up the finished
   // paper for minutes; with none to compare it with, it may be a slow model.
   const replied: number[] = [];
@@ -279,7 +285,6 @@ export async function tagConvertedQuestions(root: string, document: ChalkLeeDocu
   };
   // Independent questions share one vocabulary. Read concurrently, then
   // merge in document order; no document or tag-tree writes happen midway.
-  // A batch whose reply cannot be read is asked once more before the paper goes untagged.
   const ask = async (batch: typeof entries) => {
     const started = Date.now();
     const raw = await runImportAgent({ ...credentials, isLate }, JSON.stringify({
@@ -288,30 +293,100 @@ export async function tagConvertedQuestions(root: string, document: ChalkLeeDocu
     replied.push(Date.now() - started);
     return parseTaggingReply(raw, new Set(batch.map(entry => entry.questionId)), clean);
   };
-  // Each batch starts as another ends. DeepSeek does not limit requests at once: three in waves took a book's tags about
-  // 30 of its 290 seconds. Other services keep three, for their limits.
-  const atOnce = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl) ? 8 : 3;
-  // A reply takes as long as the tags it writes: a paper is shared among the requests sent at once, so 47 questions are
-  // not one reply of 40 and another of 7 (31 seconds of a 90-second conversion). Below ten, a request is mostly its own
-  // overhead.
+  // A reply takes as long as the tags it writes, about seven seconds a thousand tokens and a question a hundred, and
+  // the conversion waits for the longest: a paper is shared among the requests sent at once, in batches of five or
+  // more, below which a request is mostly its own overhead. DeepSeek does not limit requests at once; other services
+  // take six, where a paper's pages are read ten at a time.
+  const atOnce = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl) ? 8 : 6;
   const size = Math.min(BATCH, Math.max(MIN_BATCH, Math.ceil(entries.length / atOnce)));
   const batches: (typeof entries)[] = [];
   for (let start = 0; start < entries.length; start += size) batches.push(entries.slice(start, start + size));
-  const replies: PromiseSettledResult<Awaited<ReturnType<typeof ask>>>[] = [];
+  const replies: BatchReply[] = [];
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(atOnce, batches.length) }, async () => {
     while (next < batches.length) {
       const at = next++;
-      replies[at] = await ask(batches[at]).catch(() => { signal.throwIfAborted(); return ask(batches[at]); })
-        .then(value => ({ status: "fulfilled" as const, value }), (reason: unknown) => ({ status: "rejected" as const, reason }));
+      replies[at] = { batch: batches[at], reply: await ask(batches[at]).catch(() => { signal.throwIfAborted(); return ask(batches[at]); })
+        .then(value => ({ status: "fulfilled" as const, value }), (reason: unknown) => ({ status: "rejected" as const, reason })) };
     }
   }));
   signal.throwIfAborted();
-  for (const reply of replies) {
+  return replies;
+}
+
+/** What the model is shown of a question, without its node ID: the same question for tagging wherever it was compiled. */
+/**
+ * A question by its number and words. Its section and solution are left out: the model checking a Word paper often
+ * makes "一、选择题" a heading, and a key's answers go to their questions only once the paper is done.
+ */
+const shownKey = (entry: QuestionBankEntry, told: ReadonlyMap<string, string>) => {
+  const { number, text } = questionDigest(entry, told);
+  return JSON.stringify({ number, text });
+};
+
+type QuestionTags = { tags?: string[]; type?: string; difficulty?: ChalkLeeDifficulty };
+/**
+ * Tags asked for while the paper is still being organized, by what the model was shown of each question. The questions
+ * the paper keeps as they were then take them as they are; only the rest are asked about once it is done.
+ */
+export interface EarlyTagging {
+  shown: Promise<Set<string>>;
+  replies: Promise<{ found: Map<string, QuestionTags>; groups: Map<string, string[]>; calls: ImportModelCall[] }>;
+  cancel: () => void;
+}
+
+export function startEarlyTagging(root: string, document: ChalkLeeDocument, relativePath: string, credentials: ImportCredentials, signal: AbortSignal): EarlyTagging {
+  const stop = new AbortController(), scoped = AbortSignal.any([signal, stop.signal]);
+  const ready = taggingContext(root, document, relativePath);
+  const shown = ready.then(context => new Set(context ? context.entries.map(entry => shownKey(entry, context.told)) : []));
+  const replies = ready.then(async context => {
+    const found = new Map<string, QuestionTags>(), groups = new Map<string, string[]>(), calls: ImportModelCall[] = [];
+    if (!context) return { found, groups, calls };
+    for (const { batch, reply } of await askInBatches(document, context, context.entries, credentials, scoped, calls)) {
+      if (reply.status !== "fulfilled") continue;
+      for (const entry of batch) {
+        const id = entry.questionId, tags = reply.value.tags.get(id), type = reply.value.types.get(id), difficulty = reply.value.difficulty.get(id);
+        found.set(shownKey(entry, context.told), { ...(tags ? { tags } : {}), ...(type ? { type } : {}), ...(difficulty ? { difficulty } : {}) });
+      }
+      for (const [tag, path] of reply.value.groups) groups.set(tag, path);
+    }
+    return { found, groups, calls };
+  });
+  // Awaited only when used; one that is not may end by being stopped.
+  shown.catch(() => undefined); replies.catch(() => undefined);
+  return { shown, replies, cancel: () => stop.abort() };
+}
+
+/** Types, rates and tags the questions of a converted paper in place. Returns null when it has no questions. */
+export async function tagConvertedQuestions(root: string, document: ChalkLeeDocument, relativePath: string, credentials: ImportCredentials, signal: AbortSignal, early?: EarlyTagging): Promise<ConversionTagging | null> {
+  const context = await taggingContext(root, document, relativePath);
+  if (!context) { early?.cancel(); return null; }
+  const { entries, told } = context;
+  const calls: ImportModelCall[] = [];
+  const merged: TaggingReply = { tags: new Map(), groups: new Map(), types: new Map(), difficulty: new Map() };
+  const keys = new Map(entries.map(entry => [entry.questionId, shownKey(entry, told)]));
+  const shown = early ? await early.shown.catch(() => new Set<string>()) : new Set<string>();
+  // Questions written since are asked about at once, while the early tags of the rest come in.
+  const fresh = entries.filter(entry => !shown.has(keys.get(entry.questionId)!));
+  const asking = askInBatches(document, context, fresh, credentials, signal, calls);
+  if (early && fresh.length === entries.length) early.cancel();
+  const before = early && fresh.length < entries.length ? await early.replies.catch(() => undefined) : undefined;
+  const kept = entries.filter(entry => !fresh.includes(entry) && before?.found.has(keys.get(entry.questionId)!));
+  const left = entries.filter(entry => !fresh.includes(entry) && !kept.includes(entry));
+  const replies = [...await asking, ...await askInBatches(document, context, left, credentials, signal, calls)];
+  signal.throwIfAborted();
+  for (const { reply } of replies) {
     if (reply.status === "rejected") throw reply.reason;
     for (const key of ["tags", "groups", "types", "difficulty"] as const) for (const [id, value] of reply.value[key]) (merged[key] as Map<string, unknown>).set(id, value);
   }
-  return finishTagging(document, context, merged, calls);
+  for (const entry of kept) {
+    const id = entry.questionId, found = before!.found.get(keys.get(id)!)!;
+    if (found.tags) merged.tags.set(id, found.tags);
+    if (found.type) merged.types.set(id, found.type);
+    if (found.difficulty) merged.difficulty.set(id, found.difficulty);
+  }
+  for (const [tag, path] of before?.groups ?? []) if (!merged.groups.has(tag)) merged.groups.set(tag, path);
+  return { ...finishTagging(document, context, merged, [...before?.calls ?? [], ...calls]), ...(early ? { early: kept.length } : {}) };
 }
 
 /**
