@@ -1,8 +1,8 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, FolderRoot, Palette, PanelLeft, PanelRight, Scissors, Search, Settings, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, Palette, PanelLeft, PanelRight, Scissors, Search, Settings, SlidersHorizontal, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
-import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WriteDocumentResult, DesktopDocumentOpenRequest } from "../../../shared/contracts";
+import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
@@ -30,6 +30,7 @@ import { useConvertingTreePaths } from "../workspace/convertingPaths";
 import { useWorkspaceOverview, WorkspaceOverview } from "../workspace/WorkspaceOverview";
 import type { WorkspaceContextMenuActions } from "../workspace/contextMenuItems";
 import { WorkspaceSortMenu } from "../workspace/WorkspaceSortMenu";
+import { WorkspaceSwitcher } from "../workspace/WorkspaceSwitcher";
 import { loadWorkspaceSort, WORKSPACE_SORT_KEY } from "../workspace/sorting";
 import type { WorkspaceTreeCreation } from "../workspace/WorkspaceTreeCreateRow";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
@@ -138,6 +139,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [recentWorkspaces, setRecentWorkspaces] = useState<RecentWorkspace[]>([]);
+  /** The tree's context menu opens the header's workspace menu. */
+  const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState<number | null>(null);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -511,7 +515,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [workspaceIndex, tabs, recentDocuments]);
   const startPage = <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
     loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry}
-    onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspace()} />;
+    onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspaceFolder()} />;
   const treeDirectoryPaths = workspaceIndex.directoryPaths;
   const anyTreeDirectoryExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
   const effectiveAppearance = resolveAppearance(themePreference.mode, systemPrefersDark);
@@ -607,7 +611,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else setWorkspaceError("未找到指定文档，请确认文件仍在当前工作区中，或重新获取文档链接。");
       return;
     }
-    const saved = loadSession();
+    const saved = loadSession(snapshot.root.path);
     const restoredFiles = saved.paths
       .map(savedPath => byPath.get(savedPath))
       .filter((file): file is WorkspaceFileNode => Boolean(file));
@@ -648,11 +652,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => { disposed = true; if (prewarm !== undefined) window.cancelAnimationFrame(prewarm); };
   }, [restoreTabs]);
 
+  const sessionRoot = workspace?.root.path ?? null;
   useEffect(() => {
     if (documentOnly || !initializedRef.current) return;
     const activePath = tabs.find((tab) => tab.file.fileId === activeTabId)?.file.path ?? null;
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ paths: tabs.filter(tab => !tab.layoutSample).map((tab) => tab.file.path), activePath }));
-  }, [documentOnly, activeTabId, tabs]);
+    const session = { paths: tabs.filter(tab => !tab.layoutSample).map((tab) => tab.file.path), activePath };
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ root: sessionRoot ?? undefined, ...session }));
+    if (sessionRoot) localStorage.setItem(`${SESSION_KEY}:${sessionRoot}`, JSON.stringify(session));
+    // Also once the first restore finishes, so the workspace has its own record before the teacher switches away.
+  }, [documentOnly, activeTabId, tabs, sessionRoot, workspaceLoading]);
 
   useEffect(() => {
     if (!documentOnly) return;
@@ -940,25 +948,67 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setOutline((current) => outlinesEqual(current, runtime.outline) ? current : runtime.outline);
   }, []);
 
-  async function chooseWorkspace() {
-    if (fileMutationRef.current) { notify("请等待当前文件操作完成后再切换工作区"); return; }
-    setWorkspaceError(null);
+  /** Asks for a folder first, so cancelling leaves the open documents as they are, saved or not. */
+  async function chooseWorkspaceFolder() {
+    if (fileMutationRef.current || creatingEntryRef.current) { notify("请等待当前文件操作完成后再切换工作区"); return; }
     try {
-      const result = await window.chalkLee.chooseWorkspace();
-      if (result.canceled || !result.snapshot) return;
+      const folder = await window.chalkLee.chooseWorkspaceFolder();
+      if (folder) await openWorkspaceFolder(folder);
+    } catch (error) {
+      notify(errorMessage(error));
+    }
+  }
+
+  /**
+   * Every open document is saved before the workspace changes; one that cannot be saved keeps the current workspace
+   * and its tabs. The workspace opened brings back the tabs it had last time.
+   */
+  async function openWorkspaceFolder(folder: string) {
+    if (folder === workspaceRootRef.current) return;
+    if (fileMutationRef.current || creatingEntryRef.current) { notify("请等待当前文件操作完成后再切换工作区"); return; }
+    let release: (() => void) | undefined;
+    fileMutationRef.current = true;
+    setFileMutationBusy(true);
+    try {
+      const root = workspaceRootRef.current;
+      if (root) release = await prepareWorkspaceEditors(root, true);
+      if (workspaceRootRef.current !== root) return;
+      const snapshot = await window.chalkLee.openWorkspaceFolder(folder);
       invalidateWorkspaceRefreshRef.current();
-      setWorkspace(result.snapshot);
-      setExpanded(new Set([result.snapshot.root.path]));
-      setTabs([]);
-      setActiveTabId(null);
+      setWorkspace(snapshot);
+      setWorkspaceError(null);
+      if (snapshot.root.path === root) return;
+      workspaceRootRef.current = snapshot.root.path;
+      tabsRef.current = [];
+      setExpanded(loadExpanded(snapshot.root.path));
+      setTreeSelectedPath(null);
       setBlankTabOpen(false);
       setOutline([]);
       setPreviewState(DEFAULT_PREVIEW_STATE);
       setViewerController(null);
       setTabMenuOpen(false);
+      restoreTabs(snapshot);
     } catch (error) {
-      setWorkspaceError(errorMessage(error));
+      notify(errorMessage(error));
+    } finally {
+      release?.();
+      fileMutationRef.current = false;
+      setFileMutationBusy(false);
     }
+  }
+
+  /** The file tree and the tag tree share the header title; only the file tree's opens from its context menu. */
+  function renderWorkspaceSwitcher(fileTree: boolean) {
+    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces}
+      openRequest={fileTree ? workspaceMenuRequest : null} onOpenRequestHandled={() => setWorkspaceMenuRequest(null)}
+      onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }} />;
+  }
+
+  function openWorkspaceMenu() {
+    // The filter takes the header's place; closing it here leaves focus with the menu.
+    setQuery("");
+    setTreeFilterOpen(false);
+    setWorkspaceMenuRequest(Date.now());
   }
 
   /** Keeps an original for reading, out of conversion counts and batches, or brings it back. */
@@ -1490,6 +1540,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [questionRevealRequest, activeTabId, viewerOwnerId, viewerController, outline, previewState.pageCount]);
 
   const workspaceRootPath = workspace?.root.path ?? null;
+  const refreshRecentWorkspaces = useCallback(() => {
+    if (documentOnly) return;
+    window.chalkLee.listRecentWorkspaces().then(setRecentWorkspaces).catch(() => undefined);
+  }, [documentOnly]);
+  useEffect(() => { refreshRecentWorkspaces(); }, [refreshRecentWorkspaces, workspaceRootPath]);
+
   useEffect(() => {
     questionBasketVersionRef.current++;
     setQuestionBasket([]);
@@ -2258,7 +2314,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onCreate: startTreeCreation,
     onRefresh: () => { void refreshWorkspace({ announce: true }); },
-    onSwitchWorkspace: () => { void chooseWorkspace(); },
+    onSwitchWorkspace: openWorkspaceMenu,
     onReveal: path => { void window.chalkLee.revealWorkspaceEntry(path).catch(error => notify(errorMessage(error))); },
     onCopyPath: (path, relative) => { void window.chalkLee.copyWorkspacePath(path, relative).then(() => notify(relative ? "相对路径已复制" : "路径已复制")).catch(error => notify(errorMessage(error))); },
     conversion: {
@@ -2837,10 +2893,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   <button type="button" className="question-bank-icon-button" title="清除筛选" aria-label="清除筛选" onClick={closeTreeFilter}><X size={13} /></button>
                 </label>
               </div> : <div className="document-sidebar-toolbar sidebar-pane-header" aria-label="目录操作">
-                <button type="button" className="sidebar-pane-workspace" title={workspace ? "切换本地工作区" : "打开本地文件夹"} onClick={() => void chooseWorkspace()}>
-                  <FolderRoot size={15} aria-hidden="true" />
-                  <strong>{workspace?.root.name ?? "打开文件夹"}</strong>
-                </button>
+                {renderWorkspaceSwitcher(true)}
                 <div className="sidebar-pane-actions">
                   <button type="button" title="新建 ChalkLee（⌘N）" aria-label="新建 ChalkLee" disabled={!workspace || creatingEntry} onMouseDown={event => event.preventDefault()} onClick={() => startTreeCreation("chalklee")}><FilePlus2 size={15} /></button>
                   <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={!workspace || creatingEntry} onMouseDown={event => event.preventDefault()} onClick={() => startTreeCreation("directory")}><FolderPlus size={15} /></button>
@@ -2872,14 +2925,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }} />
                 </>
               ) : (
-                <div className="app-sidebar-empty"><FolderOpen size={28} /><span>打开一个本地文件夹开始</span><button type="button" onClick={() => void chooseWorkspace()}>打开文件夹</button></div>
+                <div className="app-sidebar-empty"><FolderOpen size={28} /><span>打开一个本地文件夹开始</span><button type="button" onClick={() => void chooseWorkspaceFolder()}>打开文件夹</button></div>
               )}
             </aside>
           ) : null}
           {libraryMounted ? (
             <aside className="complete-sidebar question-library-sidebar" style={{ display: libraryPlace && (sidebarOpen || resizingSidebar === "left") ? undefined : "none" }}>
               <Suspense fallback={<LoadingState label="正在打开标签…" />}>
-                <QuestionTagTreePanel library={library} notify={notify} workspaceName={workspace?.root.name ?? null} onSwitchWorkspace={() => void chooseWorkspace()}
+                <QuestionTagTreePanel library={library} notify={notify} workspaceSwitcher={renderWorkspaceSwitcher(false)}
                   onAskAssistant={documentOnly ? undefined : askAssistant} />
               </Suspense>
             </aside>

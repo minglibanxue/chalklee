@@ -129,6 +129,7 @@
   /* Selected or open toolbar controls keep both their pale theme tint and theme text under the pointer. */
   :root[data-appearance] body :is(
     .settings-add-menu > .app-select > .app-select-trigger[aria-expanded="true"],
+    .sidebar-pane-workspace-select > .app-select-trigger[aria-expanded="true"],
     .question-library-filter-toggle[aria-expanded="true"],
     .question-library-sort-select.is-sorted > .app-select-trigger,
     .question-library-sort-select > .app-select-trigger[aria-expanded="true"],

@@ -8,16 +8,27 @@ export const RECENT_DOCUMENTS_KEY = "chalklee.recent-documents";
 export const SIDEBAR_WIDTHS_KEY = "chalklee.sidebar-widths";
 export const MAX_RECENT_DOCUMENTS = 8;
 
-export function loadSession(): { paths: string[]; activePath: string | null } {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}") as { paths?: unknown; activePath?: unknown };
-    return {
-      paths: Array.isArray(parsed.paths) ? parsed.paths.filter((item): item is string => typeof item === "string") : [],
-      activePath: typeof parsed.activePath === "string" ? parsed.activePath : null
-    };
-  } catch {
-    return { paths: [], activePath: null };
-  }
+/**
+ * The tabs a workspace had open. The last session is also kept on its own, for warming up the viewer before the
+ * workspace is known; a workspace without its own record yet takes it only if it was that workspace's or is from
+ * before records were kept per workspace.
+ */
+export function loadSession(root?: string): { paths: string[]; activePath: string | null } {
+  const read = (key: string) => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) ?? "null") as { root?: unknown; paths?: unknown; activePath?: unknown } | null;
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const last = read(SESSION_KEY);
+  const parsed = (root ? read(`${SESSION_KEY}:${root}`) : null)
+    ?? (!root || last?.root === undefined || last.root === root ? last : null) ?? {};
+  return {
+    paths: Array.isArray(parsed.paths) ? parsed.paths.filter((item): item is string => typeof item === "string") : [],
+    activePath: typeof parsed.activePath === "string" ? parsed.activePath : null
+  };
 }
 
 export function loadRecentDocuments(): RecentDocument[] {

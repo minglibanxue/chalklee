@@ -203,23 +203,46 @@
   min-height: 0;
 }
 
-/* The pane header's title is the current workspace; both the file tree and the tag tree belong to it. */
-.app-shell .sidebar-pane-workspace {
+/* The pane header's title is the current workspace; both the file tree and the tag tree belong to it. It opens a
+   menu of recent workspaces, or the folder dialog while there are none. */
+.app-shell .sidebar-pane-workspace-select {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.app-shell :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select > .app-select-trigger) {
   flex: 1 1 auto;
   min-width: 0;
   height: 28px;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
   padding: 0 4px 0 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
+  color: var(--cm-ui-heading);
   text-align: left;
   cursor: pointer;
 }
 
-.app-shell .sidebar-pane-workspace > svg:first-child {
+.app-shell .sidebar-pane-workspace-select > .app-select-trigger > svg:last-child {
+  margin-left: -2px;
+}
+
+.app-shell .sidebar-pane-workspace-select > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+
+.app-shell .sidebar-pane-workspace-select > .app-select-trigger[aria-expanded="true"] > :is(strong, svg) {
+  color: inherit;
+}
+
+.app-shell :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select > .app-select-trigger) > svg:first-child {
   flex: none;
   width: 15px;
   height: 15px;
@@ -228,7 +251,7 @@
   color: var(--cm-theme-accent-ink);
 }
 
-.app-shell .sidebar-pane-workspace > strong {
+.app-shell :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select > .app-select-trigger) > strong {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -325,7 +348,7 @@
   pointer-events: none;
 }
 
-.app-shell :is(.sidebar-pane-workspace, .workspace-brand, .workspace-footer-button):focus-visible {
+.app-shell :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select > .app-select-trigger, .workspace-brand, .workspace-footer-button):focus-visible {
   outline: 2px solid var(--cm-theme-accent-deep);
   outline-offset: -2px;
 }

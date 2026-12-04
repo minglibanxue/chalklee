@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleDashed, FolderMinus, FolderPlus, FolderRoot, LibraryBig, Minus, Pencil, Search, Sparkles, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, CircleDashed, FolderMinus, FolderPlus, LibraryBig, Minus, Pencil, Search, Sparkles, Trash2, X } from "lucide-react";
 import { ListChevronsDownUp, ListChevronsUpDown, TagPlus } from "../ui/lucideBackports";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -65,7 +65,7 @@ function likelyStage(grades: ReadonlyArray<{ value: number; count: number }>): P
 }
 
 /** The library's left pane: the teacher's tag groups, tags outside every group, then untagged questions. */
-export function QuestionTagTreePanel({ library, notify, workspaceName, onSwitchWorkspace, onAskAssistant }: { library: QuestionLibrary; notify(message: string): void; workspaceName: string | null; onSwitchWorkspace(): void; onAskAssistant?(text: string): void }) {
+export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant }: { library: QuestionLibrary; notify(message: string): void; workspaceSwitcher: ReactNode; onAskAssistant?(text: string): void }) {
   const { tree, tagTree, selection, setSelection, collapsed, toggleCollapsed, setCollapsed, editTagTree, response } = library;
   const counts = response?.facets.tagTree;
   const usedTags = useMemo(() => new Set(counts?.used ?? []), [counts]);
@@ -343,10 +343,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceName, onSwitchW
         </header>
       ) : (
         <header className="sidebar-pane-header question-tag-tree-header">
-          <button type="button" className="sidebar-pane-workspace" title={workspaceName ? "切换本地工作区" : "打开本地文件夹"} onClick={onSwitchWorkspace}>
-            <FolderRoot size={15} aria-hidden="true" />
-            <strong>{workspaceName ?? "打开文件夹"}</strong>
-          </button>
+          {workspaceSwitcher}
           <div className="sidebar-pane-actions">
             <button type="button" title="新建标签" aria-label="新建标签" disabled={!library.workspaceRoot}
               onMouseDown={event => event.preventDefault()} onClick={() => startNaming({ kind: "tag", groupId: newEntryParent() })}><TagPlus size={15} /></button>

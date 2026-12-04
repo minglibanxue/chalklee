@@ -20,6 +20,7 @@ import { isHtmlKind, isMarkdownKind } from "../shared/document/kinds";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
+import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
@@ -533,7 +534,8 @@ async function openWorkspace(directoryPath: string): Promise<WorkspaceSnapshot> 
   if (workspaceRoot && workspaceRoot !== snapshot.root.path) activeImport?.controller.abort();
   if (workspaceRoot !== snapshot.root.path) await workspaceFileOperations.clearClipboard();
   workspaceRoot = snapshot.root.path;
-  if (!process.env.CHALKLEE_DEV_WORKSPACE) await persistWorkspaceRoot(workspaceRoot);
+  recentWorkspaces = rememberRecentWorkspace(await recentWorkspaceList(), workspaceRoot);
+  if (!process.env.CHALKLEE_DEV_WORKSPACE) await persistWorkspaceState(workspaceRoot, recentWorkspaces);
   await startWatcher(workspaceRoot);
   void questionBank.open(snapshot.root.path, snapshot.root, workspaceArchiveValidationDirectory())
     .catch(error => { if (!quitting) console.error("[question-bank] 索引失败", error); });
@@ -1065,7 +1067,9 @@ function registerIpc(): void {
     localAgentServer?.publish("workspace:changed", { kind: "changed", path: documentPath, at: Date.now() } satisfies WorkspaceChange);
     return result;
   });
-  handleDesktop("workspace:choose", async () => {
+  // Choosing only names the folder: the window saves its open documents before it is opened.
+  let chosenWorkspace: string | null = null;
+  handleDesktop("workspace:choose-folder", async () => {
     const options: Electron.OpenDialogOptions = {
       properties: ["openDirectory", "createDirectory"],
       title: "打开教学资料文件夹",
@@ -1075,8 +1079,19 @@ function registerIpc(): void {
     const result = mainWindow
       ? await dialog.showOpenDialog(mainWindow, options)
       : await dialog.showOpenDialog(options);
-    if (result.canceled || !result.filePaths[0]) return { canceled: true };
-    return { canceled: false, snapshot: await openWorkspace(result.filePaths[0]) };
+    chosenWorkspace = result.canceled ? null : result.filePaths[0] ?? null;
+    return chosenWorkspace;
+  });
+
+  handleDesktop("workspace:recent", async () => availableRecentWorkspaces(await recentWorkspaceList()));
+
+  handleDesktop("workspace:open-folder", async (_event, candidate: unknown) => {
+    const root = typeof candidate === "string" ? candidate : "";
+    if (root !== chosenWorkspace && !(await recentWorkspaceList()).includes(root)) throw new Error("请用“打开文件夹”选择要打开的文件夹。");
+    if (!(await availableRecentWorkspaces([root])).length) throw new Error(`找不到文件夹“${path.basename(root)}”，它可能已被移动或删除。`);
+    const snapshot = await openWorkspace(root);
+    if (root === chosenWorkspace) chosenWorkspace = null;
+    return snapshot;
   });
 
   handleDesktop("workspace:restore", async () => {
@@ -1588,22 +1603,36 @@ async function writeFileAtomically(destination: string, data: Uint8Array): Promi
   }
 }
 
-async function loadWorkspaceRoot(): Promise<string | null> {
-  if (process.env.CHALKLEE_DEV_WORKSPACE) return process.env.CHALKLEE_DEV_WORKSPACE;
+async function readWorkspaceState(): Promise<{ workspaceRoot?: unknown; recentWorkspaces?: unknown }> {
   try {
-    const raw = await readFile(settingsPath(), "utf8");
-    const parsed = JSON.parse(raw) as { workspaceRoot?: unknown };
-    return typeof parsed.workspaceRoot === "string" ? parsed.workspaceRoot : null;
+    const parsed = JSON.parse(await readFile(settingsPath(), "utf8")) as unknown;
+    return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-async function persistWorkspaceRoot(rootPath: string): Promise<void> {
+async function loadWorkspaceRoot(): Promise<string | null> {
+  if (process.env.CHALKLEE_DEV_WORKSPACE) return process.env.CHALKLEE_DEV_WORKSPACE;
+  const { workspaceRoot: saved } = await readWorkspaceState();
+  return typeof saved === "string" ? saved : null;
+}
+
+/** Read once; afterwards this process keeps it, and saves it unless a development workspace is pinned. */
+let recentWorkspaces: string[] | undefined;
+async function recentWorkspaceList(): Promise<string[]> {
+  if (!recentWorkspaces) {
+    const saved = parseRecentWorkspaces(await readWorkspaceState());
+    recentWorkspaces ??= saved;
+  }
+  return recentWorkspaces;
+}
+
+async function persistWorkspaceState(rootPath: string, recent: readonly string[]): Promise<void> {
   const target = settingsPath();
   const temporary = `${target}.${process.pid}.${randomUUID()}.next`;
   await mkdir(path.dirname(target), { recursive: true });
-  await writeFile(temporary, JSON.stringify({ workspaceRoot: rootPath }, null, 2), "utf8");
+  await writeFile(temporary, JSON.stringify({ workspaceRoot: rootPath, recentWorkspaces: recent }, null, 2), "utf8");
   await rename(temporary, target);
 }
 

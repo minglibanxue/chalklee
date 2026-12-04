@@ -7,7 +7,7 @@ const OPEN_EVENT = APP_MENU_OPEN_EVENT;
 const MAX_FIT_WIDTH = 360;
 const useMenuLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", onOpen, onChange }: {
+export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", openRequest, onOpenRequestHandled, onOpen, onChange }: {
   value: string;
   /** Independent option groups can each show their current selection. */
   selectedValues?: readonly string[];
@@ -32,6 +32,9 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   menuWidth?: number | "fit";
   /** Which edge of the trigger a wider menu lines up with. */
   menuAlign?: "start" | "end";
+  /** Opens the menu from elsewhere, e.g. a context menu; it is opened once and then handed back. */
+  openRequest?: number | null;
+  onOpenRequestHandled?(): void;
   onOpen?(): void;
   onChange(value: string): void;
 }) {
@@ -83,6 +86,15 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });
     if (option.action || !isSelected(option)) onChange(option.value);
   };
+
+  useEffect(() => {
+    if (openRequest == null) return;
+    onOpenRequestHandled?.();
+    (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });
+    show();
+    // Only a new request opens the menu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest]);
 
   useMenuLayoutEffect(() => {
     if (!open) return;

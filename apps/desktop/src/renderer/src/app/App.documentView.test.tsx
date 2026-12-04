@@ -48,6 +48,10 @@ const goToPage = vi.fn();
 const openDocumentInApp = vi.fn(async () => {});
 const reportDocumentOpened = vi.fn();
 const activateDocumentWorkspace = vi.fn<() => Promise<WorkspaceSnapshot>>();
+const recentWorkspaces = [{ path: "/workspace", name: "workspace" }, { path: "/other", name: "其他资料" }];
+const listRecentWorkspaces = vi.fn(async () => recentWorkspaces);
+const openWorkspaceFolder = vi.fn<(path: string) => Promise<WorkspaceSnapshot>>();
+const chooseWorkspaceFolder = vi.fn<() => Promise<string | null>>(async () => null);
 const sessionKey = "chalklee.session";
 const file = (name: string): WorkspaceFileNode => ({ kind: "file", id: name, fileId: `/workspace/${name}`, path: `/workspace/${name}`, name, extension: name.endsWith("pdf") ? "pdf" : "chalklee", size: 10, modifiedAt: 1, status: "editable" });
 const target = file("目标 文档.chalklee"), other = file("另一个.chalklee");
@@ -65,6 +69,7 @@ beforeEach(() => {
   vi.stubGlobal("document", document);
   vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   Object.assign(window, {
     location: { search: `?file=${encodeURIComponent(target.path)}&view=document`, reload: vi.fn() },
@@ -75,11 +80,17 @@ beforeEach(() => {
       readQuestionBasket: async () => [], onQuestionBankChange: () => () => {}, onConversionReveal: () => () => {},
       readQuestionTagTree: async () => ({ groups: [], tags: [] }), searchQuestionBank: async () => ({ total: 0, items: [], facets: {}, status: { state: "ready" } }),
       readQuestionBankOverview: async () => ({ documents: 0, questions: 0, tags: 0, recentDocuments: 0, recentQuestions: 0 }),
-      openDocumentInApp, reportDocumentOpened, activateDocumentWorkspace, reportUnsavedChanges: () => {}, onCloseRequest: () => () => {},
+      openDocumentInApp, reportDocumentOpened, activateDocumentWorkspace, listRecentWorkspaces, openWorkspaceFolder, chooseWorkspaceFolder, reportUnsavedChanges: () => {}, onCloseRequest: () => () => {},
       onDocumentOpenRequest: (listener: (request: DesktopDocumentOpenRequest) => void) => { desktopOpenListener = listener; return () => { desktopOpenListener = undefined; }; }
     }
   });
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  // AppSelect menus open in the top layer.
+  window.HTMLElement.prototype.showPopover = function () { this.setAttribute("data-popover-open", ""); };
+  window.HTMLElement.prototype.hidePopover = function () { this.removeAttribute("data-popover-open"); };
+  const matches = window.HTMLElement.prototype.matches;
+  window.HTMLElement.prototype.matches = function (selector: string) { return selector === ":popover-open" ? this.hasAttribute("data-popover-open") : matches.call(this, selector); };
+  window.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, right: 200, top: 0, bottom: 28, width: 200, height: 28, x: 0, y: 0, toJSON() {} });
   Object.defineProperty(window.HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1280 });
   root = createRoot(document.getElementById("root")!);
 });
@@ -210,7 +221,7 @@ describe("independent browser document view", () => {
     expect(document.querySelector('[data-testid=tree]')).not.toBeNull();
     expect(document.querySelector('[data-testid=inspector]')).not.toBeNull();
     // The workspace heads the left pane; its foot carries the ChalkLee brand instead.
-    expect(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace")?.textContent).toBe("workspace");
+    expect(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace-select")?.textContent).toBe("workspace");
     expect(document.querySelector(".workspace-left-footer .workspace-brand img")).not.toBeNull();
     expect(document.querySelector('[aria-label="ChalkLee 编辑工具栏"]')).not.toBeNull();
     expect(document.querySelector('.app-global-statusbar')).toBeNull();
@@ -446,7 +457,8 @@ describe("independent browser document view", () => {
     pointer(window, "pointerup", 30);
     act(() => tabs[1].querySelector(".unified-tab-target")!.dispatchEvent(new window.Event("click", { bubbles: true })));
     expect(Array.from(document.querySelectorAll(".unified-document-tab"))).toEqual([tabs[1], tabs[0]]);
-    expect(JSON.parse(storage.get(sessionKey)!)).toEqual({ paths: [target.path, other.path], activePath: target.path });
+    expect(JSON.parse(storage.get(sessionKey)!)).toEqual({ root: "/workspace", paths: [target.path, other.path], activePath: target.path });
+    expect(JSON.parse(storage.get(`${sessionKey}:/workspace`)!)).toEqual({ paths: [target.path, other.path], activePath: target.path });
     expect(document.querySelector('[data-editor-path]')).toBe(editor);
     expect(Array.from(document.querySelectorAll(".cached-document-viewer"))).toEqual([viewers[1], viewers[0]]);
     expect(tabs[1].classList.contains("dirty")).toBe(true);
@@ -648,6 +660,66 @@ describe("independent browser document view", () => {
       expect(document.querySelectorAll(".cached-document-viewer")).toHaveLength(2);
       expect(document.querySelector('.unified-document-tab.active')?.textContent).toContain("未保存");
       expect(reportDocumentOpened).toHaveBeenCalledWith("system-open", "保存失败");
+    } finally { remove(); }
+  });
+
+  const click = (element: Element) => act(() => { element.dispatchEvent(new window.Event("click", { bubbles: true })); });
+  async function pickWorkspace(label: string) {
+    click(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace-select .app-select-trigger")!);
+    const option = Array.from(document.querySelectorAll(".app-select-menu .app-select-option")).find(item => item.textContent === label)!;
+    await act(async () => { option.dispatchEvent(new window.Event("click", { bubbles: true })); });
+  }
+  const tabNames = () => Array.from(document.querySelectorAll(".app-titlebar .unified-document-tab"), item => item.getAttribute("title") ?? item.textContent);
+
+  it("saves open documents before switching to a recent workspace, and each workspace brings back its own tabs", async () => {
+    const handout = { ...target, path: "/other/讲义.chalklee", fileId: "/other/讲义.chalklee", name: "讲义.chalklee" };
+    const destination = { ...snapshot, root: { ...snapshot.root, name: "其他资料", path: "/other", children: [handout] } };
+    storage.set(`${sessionKey}:/other`, JSON.stringify({ paths: [handout.path], activePath: handout.path }));
+    await mount(false);
+    expect(document.querySelectorAll(".app-select-menu .app-select-option")).toHaveLength(0);
+    const release = vi.fn(), saved: boolean[] = [];
+    const remove = registerWorkspaceEditor(other.path, async saveChanges => { saved.push(saveChanges); return release; });
+    openWorkspaceFolder.mockImplementation(async folder => {
+      expect(saved).toEqual([true]);
+      return folder === "/other" ? destination : snapshot;
+    });
+    try {
+      await pickWorkspace("其他资料");
+      expect(openWorkspaceFolder).toHaveBeenCalledWith("/other");
+      expect(release).toHaveBeenCalledOnce();
+      expect(tabNames()).toHaveLength(1);
+      expect(document.querySelector('[data-editor-path]')?.getAttribute("data-editor-path")).toBe(handout.path);
+      expect(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace-select")?.textContent).toBe("其他资料");
+    } finally { remove(); }
+    await pickWorkspace("workspace");
+    expect(openWorkspaceFolder).toHaveBeenLastCalledWith("/workspace");
+    expect(tabNames()).toHaveLength(2);
+    expect(tabNames().join()).toContain("另一个");
+    expect(tabNames().join()).toContain("目标 文档");
+  });
+
+  it("keeps the workspace and its unsaved tabs when saving before a switch fails", async () => {
+    await mount(false);
+    click(document.querySelector('[data-editor-path] button')!);
+    const remove = registerWorkspaceEditor(target.path, async () => { throw new Error("保存失败"); });
+    try {
+      await pickWorkspace("其他资料");
+      expect(openWorkspaceFolder).not.toHaveBeenCalled();
+      expect(document.querySelectorAll(".cached-document-viewer")).toHaveLength(2);
+      expect(document.querySelector('.unified-document-tab.active')?.textContent).toContain("未保存");
+      expect(document.body.textContent).toContain("保存失败");
+    } finally { remove(); }
+  });
+
+  it("saves nothing when the folder dialog is cancelled", async () => {
+    await mount(false);
+    const saved: boolean[] = [];
+    const remove = registerWorkspaceEditor(other.path, async saveChanges => { saved.push(saveChanges); return () => {}; });
+    try {
+      await pickWorkspace("打开文件夹…");
+      expect(chooseWorkspaceFolder).toHaveBeenCalledOnce();
+      expect(saved).toEqual([]);
+      expect(openWorkspaceFolder).not.toHaveBeenCalled();
     } finally { remove(); }
   });
 

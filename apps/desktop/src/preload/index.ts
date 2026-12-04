@@ -140,7 +140,9 @@ const api: ChalkLeeDesktopApi = {
     ipcRenderer.on("ai:import-progress", handler);
     return () => ipcRenderer.removeListener("ai:import-progress", handler);
   },
-  chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
+  chooseWorkspaceFolder: () => ipcRenderer.invoke("workspace:choose-folder"),
+  listRecentWorkspaces: () => ipcRenderer.invoke("workspace:recent"),
+  openWorkspaceFolder: workspacePath => ipcRenderer.invoke("workspace:open-folder", workspacePath),
   restoreWorkspace: () => ipcRenderer.invoke("workspace:restore"),
   refreshWorkspace: () => ipcRenderer.invoke("workspace:refresh"),
   revealWorkspaceEntry: path => ipcRenderer.invoke("workspace:reveal-entry", path),

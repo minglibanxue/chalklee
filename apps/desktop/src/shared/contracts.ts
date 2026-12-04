@@ -114,9 +114,10 @@ export interface WorkspaceChange {
   at: number;
 }
 
-export interface OpenWorkspaceResult {
-  canceled: boolean;
-  snapshot?: WorkspaceSnapshot;
+/** A folder opened before, most recent first; the current workspace is among them. */
+export interface RecentWorkspace {
+  path: string;
+  name: string;
 }
 
 export interface DocumentBytes {
@@ -351,7 +352,12 @@ export interface ChalkLeeDesktopApi {
   copyDocumentVersion(documentPath: string, versionId: string): Promise<WorkspaceFileNode>;
   /** Puts a version back in place; the current content is kept as a version first. */
   restoreDocumentVersion(documentPath: string, versionId: string, expectedModifiedAt: number | null): Promise<WriteDocumentResult>;
-  chooseWorkspace(): Promise<OpenWorkspaceResult>;
+  /** Asks for a folder and returns it, or null when the teacher cancels; nothing is opened yet. */
+  chooseWorkspaceFolder(): Promise<string | null>;
+  /** Folders opened before that are there now, most recent first. */
+  listRecentWorkspaces(): Promise<RecentWorkspace[]>;
+  /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
+  openWorkspaceFolder(path: string): Promise<WorkspaceSnapshot>;
   restoreWorkspace(): Promise<WorkspaceSnapshot | null>;
   refreshWorkspace(): Promise<WorkspaceSnapshot>;
   revealWorkspaceEntry(path: string): Promise<void>;
