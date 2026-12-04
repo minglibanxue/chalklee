@@ -68,7 +68,7 @@ export function installBrowserApi() {
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
     getAboutInfo: desktopOnly, getAppUpdateState: desktopOnly, checkAppUpdate: desktopOnly, dismissAppUpdate: desktopOnly, openAppUpdateDownload: desktopOnly, onAppUpdateState: () => () => {},
-    revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, copyText: text => navigator.clipboard.writeText(text), readText: () => navigator.clipboard.readText(),
+    revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, openProjectHome: desktopOnly, copyText: text => navigator.clipboard.writeText(text), readText: () => navigator.clipboard.readText(),
     listBoxStyles: () => invoke("box-styles:list"), saveBoxStyle: style => invoke("box-styles:save", style),
     renameBoxStyle: (id, name) => invoke("box-styles:rename", id, name), deleteBoxStyle: id => invoke("box-styles:delete", id),
     listLayouts: () => invoke("layouts:list"), saveLayout: layout => invoke("layouts:save", layout),
