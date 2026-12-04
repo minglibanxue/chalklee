@@ -2,7 +2,7 @@ import type { FigureAgentRequest } from "../redraw/figureAgent";
 import type { PluginReview } from "../plugins/manifest";
 import { DOCUMENT_KINDS, type DocumentKind } from "../document/kinds";
 /** Built-in assistant: conversation view models shared by the main process and the panel. */
-import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficulty, type QuestionSolutionFilter } from "../questionBank/search";
+import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficulty, type QuestionDifficultyFilter, type QuestionSolutionFilter } from "../questionBank/search";
 import type { WebSearchSource } from "../settings/webSearch";
 
 export interface AssistantDocumentRef { path: string; name: string; kind: DocumentKind }
@@ -62,7 +62,7 @@ export interface AssistantQuestionSearch {
   year?: number;
   grade?: number;
   type?: QuestionBankType;
-  difficulty?: QuestionDifficulty;
+  difficulty?: QuestionDifficultyFilter;
   solution?: QuestionSolutionFilter;
   untagged?: boolean;
   /** Every one of them, as in question_search. */

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
-  QUESTION_DIFFICULTY_LABELS, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
+  QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import {
@@ -28,6 +28,7 @@ export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: 
 ];
 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
+  if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
   if (key === "year") return String(value);
   if (key === "grade") return questionGradeLabel(Number(value));
   if (key === "type") return String(value);
@@ -309,7 +310,8 @@ export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filter
   if (selection.scope === "tags") parts.push(...selection.nodes.map(ref => tagNodeName(tree, ref)));
   for (const row of LIBRARY_FILTER_ROWS) {
     const value = search.filters[row.key];
-    if (value != null) parts.push(libraryFilterLabel(row.key, value));
+    // 未标 alone does not say what is missing.
+    if (value != null) parts.push(value === QUESTION_FILTER_UNSET ? `${QUESTION_FILTER_UNSET_LABEL}${row.label}` : libraryFilterLabel(row.key, value));
   }
   return parts.filter(Boolean).join(" ") || "全部题目";
 }

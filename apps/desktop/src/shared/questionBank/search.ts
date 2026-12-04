@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
-import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
+import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -12,6 +12,12 @@ import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
  * on the question, else its section heading, else how it is answered.
  */
 export type QuestionBankType = string;
+/**
+ * Chosen in the 题型 or 难度 filter: questions nobody has given one. A question's type is given when it is set on
+ * the question or named by its section heading; otherwise its shape only suggests one.
+ */
+export const QUESTION_FILTER_UNSET = "unset";
+export const QUESTION_FILTER_UNSET_LABEL = "未标";
 
 /** Older searches and agents filtered by these broad groups. */
 const LEGACY_TYPE_NAMES: Record<string, string> = {
@@ -25,6 +31,9 @@ export const questionBankTypeFilter = (value: unknown): QuestionBankType | null 
 };
 
 export type QuestionDifficulty = ChalkLeeDifficulty;
+/** A difficulty to filter by, or questions without one. */
+export type QuestionDifficultyFilter = QuestionDifficulty | typeof QUESTION_FILTER_UNSET;
+export const isQuestionDifficultyFilter = (value: unknown): value is QuestionDifficultyFilter => value === QUESTION_FILTER_UNSET || isChalkLeeDifficulty(value);
 export const QUESTION_DIFFICULTY_LABELS = CHALKLEE_DIFFICULTY_LABELS;
 /** How ChalkLee AI places a question on the five levels, so that it and teachers judge alike. */
 export const QUESTION_DIFFICULTY_GUIDE = "难度按全班大约多少人能做对来定：easy=易（几乎人人能做对，直接用一个概念或公式，得分率约 0.8 以上）、fairly-easy=较易（多数学生能做对，一两步就能完成，约 0.6–0.8）、medium=中档（一半左右能做对，要几步推理或一次转化，约 0.4–0.6）、hard=较难（少数能做对，要综合几个知识点或用到方法技巧，约 0.2–0.4）、very-hard=难（极少数能做对，全卷最难的那类，约 0.2 以下）";
@@ -96,6 +105,8 @@ export interface QuestionBankEntry {
   number: string;
   section: string;
   type: QuestionBankType;
+  /** Whether the type is set on the question or named by its section heading, rather than read from its shape. */
+  typeGiven: boolean;
   /** An essay or other writing task, which has no answer key to fill in. */
   writing: boolean;
   group: boolean;
@@ -134,8 +145,9 @@ export interface QuestionBankEntry {
 export interface QuestionBankFilters {
   year?: number | null;
   grade?: number | null;
+  /** A type, or `QUESTION_FILTER_UNSET` for questions whose type nobody has given. */
   type?: QuestionBankType | null;
-  difficulty?: QuestionDifficulty | null;
+  difficulty?: QuestionDifficultyFilter | null;
   solution?: QuestionSolutionFilter | null;
   /** Questions must carry every one of these tags. */
   tags?: string[] | null;
@@ -183,9 +195,10 @@ export interface QuestionBankCount<T extends string | number = string> { value: 
 export interface QuestionBankFacets {
   years: QuestionBankCount<number>[];
   grades: QuestionBankCount<number>[];
+  /** First `QUESTION_FILTER_UNSET` when some questions have a type given and some do not. */
   types: QuestionBankCount<QuestionBankType>[];
-  /** Always every level, so the dimension stays visible before any question is rated. */
-  difficulties: QuestionBankCount<QuestionDifficulty>[];
+  /** Always every level, so the dimension stays visible before any question is rated; first `QUESTION_FILTER_UNSET` once some are. */
+  difficulties: QuestionBankCount<QuestionDifficultyFilter>[];
   /** Whether any question in the workspace has a difficulty yet. */
   rated: boolean;
   /** Answer/analysis completeness and unchecked AI-written answers. */
@@ -353,7 +366,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     year: Number.isInteger(value.year) && (value.year as number) >= 1990 && (value.year as number) <= 2100 ? value.year as number : null,
     grade: Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? value.grade as number : null,
     type: questionBankTypeFilter(value.type),
-    difficulty: isChalkLeeDifficulty(value.difficulty) ? value.difficulty : null,
+    difficulty: isQuestionDifficultyFilter(value.difficulty) ? value.difficulty : null,
     solution: QUESTION_SOLUTION_FILTERS.some(item => item.value === value.solution) ? value.solution as QuestionSolutionFilter : null,
     tags: tags.length ? tags : null,
     tagUnits: tagUnits.length ? tagUnits : null,
@@ -782,6 +795,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         number,
         section,
         type: questionTypeOf(typed, nearest, course),
+        typeGiven: typeof attrs.typeName === "string" && attrs.typeName.trim() !== "" || nearest.some(heading => questionTypeFromHeading(heading, course) !== null),
         writing: role === "writing",
         group,
         stem,
@@ -1330,7 +1344,11 @@ export async function saveQuestionCopies(
 }
 
 // Facet values depend only on the indexed questions, which change only when the index is rebuilt.
-const universeCache = new WeakMap<readonly IndexedQuestion[], { years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; rated: boolean; showSolutions: boolean }>();
+const universeCache = new WeakMap<readonly IndexedQuestion[], {
+  years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; rated: boolean; showSolutions: boolean;
+  /** Whether some question has no difficulty, some a type given and some none. */
+  unrated: boolean; typed: boolean; untyped: boolean;
+}>();
 /** Questions count once per duplicate group; a group is recent only when every copy sits in a recent document. */
 export function summarizeQuestionBank(questions: readonly IndexedQuestion[], recentPaths: ReadonlySet<string>) {
   const groups = new Map<string, boolean>();
@@ -1342,9 +1360,11 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
   let universe = universeCache.get(questions);
   if (!universe) {
     const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>();
-    let rated = false, showSolutions = false;
+    let rated = false, unrated = false, typed = false, untyped = false, showSolutions = false;
     for (const question of questions) {
       rated ||= question.difficulty != null;
+      unrated ||= question.difficulty == null;
+      if (question.typeGiven) typed = true; else untyped = true;
       const state = questionSolutionStateOf(question);
       showSolutions ||= state.missingAnswer || state.missingAnalysis || state.ai;
       question.years.forEach(year => years.add(year));
@@ -1353,7 +1373,7 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
       for (const tag of question.topics) tags.set(tag, (tags.get(tag) ?? 0) + 1);
     }
     universe = {
-      years: [...years], grades, types, rated, showSolutions,
+      years: [...years], grades, types, rated, unrated, typed, untyped, showSolutions,
       // Most used tags first; the filter panel shows the top ones and finds the rest by name.
       tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag)
     };
@@ -1449,8 +1469,8 @@ export function prepareQuestionBankSearch(
     const solutionState = questionSolutionStateOf(copyToShow);
     const yearMatches = !request.year || group.years.includes(request.year);
     const gradeMatches = !request.grade || group.grades.includes(request.grade);
-    const typeMatches = !request.type || type === request.type;
-    const difficultyMatches = !request.difficulty || difficulty === request.difficulty;
+    const typeMatches = !request.type || (request.type === QUESTION_FILTER_UNSET ? !activeCopy.typeGiven : type === request.type);
+    const difficultyMatches = !request.difficulty || (request.difficulty === QUESTION_FILTER_UNSET ? difficulty == null : difficulty === request.difficulty);
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
     const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches);
@@ -1463,7 +1483,7 @@ export function prepareQuestionBankSearch(
     if (!matchesTags(group, request)) continue;
     if (!misses || !yearMatches) countEach(yearCounts, group.years);
     if (!misses || !gradeMatches) countEach(gradeCounts, group.grades);
-    if (!misses || !typeMatches) count(typeCounts, type);
+    if (!misses || !typeMatches) { count(typeCounts, type); if (!activeCopy.typeGiven) count(typeCounts, QUESTION_FILTER_UNSET); }
     if (!misses || !difficultyMatches) count(difficultyCounts, difficulty);
     if (!misses || !solutionMatches) {
       if (solutionState.complete) count(solutionCounts, "complete");
@@ -1489,9 +1509,14 @@ export function prepareQuestionBankSearch(
     .map(value => ({ value, count: yearCounts.get(value) ?? 0 }));
   const grades = QUESTION_GRADES.filter(grade => universe.grades.has(grade.value) || grade.value === request.grade)
     .map(grade => ({ value: grade.value, count: gradeCounts.get(grade.value) ?? 0 }));
-  const types = [...new Set([...universe.types, ...(request.type ? [request.type] : [])])].sort(compareQuestionTypes)
-    .map(value => ({ value, count: typeCounts.get(value) ?? 0 }));
-  const difficulties = CHALKLEE_DIFFICULTIES.map(value => ({ value, count: difficultyCounts.get(value) ?? 0 }));
+  // 未标 stays out where it would list what 全部 does, or nothing.
+  const unset = (shown: boolean) => shown ? [QUESTION_FILTER_UNSET] as const : [];
+  const types = [
+    ...unset(universe.typed && universe.untyped || request.type === QUESTION_FILTER_UNSET),
+    ...[...new Set([...universe.types, ...(request.type && request.type !== QUESTION_FILTER_UNSET ? [request.type] : [])])].sort(compareQuestionTypes)
+  ].map(value => ({ value, count: typeCounts.get(value) ?? 0 }));
+  const difficulties = [...unset(universe.rated && universe.unrated || request.difficulty === QUESTION_FILTER_UNSET), ...CHALKLEE_DIFFICULTIES]
+    .map(value => ({ value, count: difficultyCounts.get(value === QUESTION_FILTER_UNSET ? null : value) ?? 0 }));
   const solutions = QUESTION_SOLUTION_FILTERS.map(({ value }) => ({ value, count: solutionCounts.get(value) ?? 0 }));
   const tags = [...new Set([...universe.tags, ...(request.tags ?? [])])]
     .map(value => ({ value, count: tagCounts.get(value) ?? 0 }));

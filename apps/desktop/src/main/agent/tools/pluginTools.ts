@@ -8,7 +8,7 @@ const GUIDE = `插件页面可用 window.chalklee（只在安装后存在，所�
 - chalklee.storage.get/set/remove/keys：保存插件自己的数据，随工作区隔离，不需要权限。
 - chalklee.document.current()、document.questions({query,limit,offset})、document.show(questionId)、document.open(path,questionId)：读取当前文档的题目（id、number、section、text、type、score、difficulty、tags；type 是老师看到的题型），打开并定位，需要 document.read。
 - chalklee.document.create({name,blocks})：新建 ChalkLee，需要 document.create。
-- chalklee.bank.search({query,year,grade,type,difficulty,tags,limit})：搜索题库，需要 question-bank.read。
+- chalklee.bank.search({query,year,grade,type,difficulty,tags,limit})：搜索题库，type、difficulty 传 "unset" 找没标题型、没标难度的题，需要 question-bank.read。
 - chalklee.basket.add([{path,questionId}])：加入选题篮，需要 basket.write。
 - chalklee.assistant.draft(text)：把一段话填进 ChalkLee AI 输入框由老师发送，需要 assistant.draft。
 - chalklee.files.save(name, data)：弹出保存窗口，由老师选位置，把文字或字节（Blob、Uint8Array）存成文件，返回是否保存；只能在老师点击按钮后调用，不需要权限。文件名带扩展名，可用 ${PLUGIN_SAVE_EXTENSIONS.join("、")}。

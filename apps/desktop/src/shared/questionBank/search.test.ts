@@ -6,6 +6,7 @@ import {
   extractQuestionBankEntries,
   indexQuestionBankEntry,
   normalizeQuestionBankRequest,
+  QUESTION_FILTER_UNSET,
   normalizeQuestionLatex,
   normalizeQuestionQuery,
   normalizeQuestionText,
@@ -352,6 +353,27 @@ describe("question bank search", () => {
     expect(original.facets.tagTree?.tags.map(tag => tag.value)).toEqual(["二次函数", "自测", "讲评"]);
   });
 
+  it("finds questions whose type nobody gave or that have no difficulty, and offers 未标 only beside both kinds", () => {
+    const heading = { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("一、选择题")] };
+    const plain = (id: string, attrs: Record<string, unknown> = {}) => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...attrs },
+      content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text(`第 ${id} 题`))] }] });
+    const questions = index(documentWith([
+      plain("guessed"), plain("set", { typeName: "计算题", difficulty: "hard" }), heading, choice("headed", [text("下列说法正确的是")], ["甲", "乙"], { difficulty: "easy" })
+    ]), "练习.chalklee");
+    expect(questions.map(question => question.typeGiven)).toEqual([false, true, true]);
+    const facets = search(questions, { query: "" }).facets;
+    expect(facets.types[0]).toEqual({ value: QUESTION_FILTER_UNSET, count: 1 });
+    expect(facets.difficulties[0]).toEqual({ value: QUESTION_FILTER_UNSET, count: 1 });
+    expect(search(questions, { query: "", type: QUESTION_FILTER_UNSET }).items.map(item => item.questionId)).toEqual(["guessed"]);
+    expect(search(questions, { query: "", difficulty: QUESTION_FILTER_UNSET }).items.map(item => item.questionId)).toEqual(["guessed"]);
+    // Each row counts under the other's choice.
+    expect(search(questions, { query: "", type: QUESTION_FILTER_UNSET }).facets.difficulties[0]).toEqual({ value: QUESTION_FILTER_UNSET, count: 1 });
+    // Where every question is alike, 未标 would list what 全部 does or nothing.
+    const alike = search(index(documentWith([plain("a"), plain("b")]), "全是猜的.chalklee"), { query: "" }).facets;
+    expect([alike.types.some(entry => entry.value === QUESTION_FILTER_UNSET), alike.difficulties.some(entry => entry.value === QUESTION_FILTER_UNSET)]).toEqual([false, false]);
+    expect(normalizeQuestionBankRequest({ type: "unset", difficulty: "unset" })).toMatchObject({ type: QUESTION_FILTER_UNSET, difficulty: QUESTION_FILTER_UNSET });
+  });
+
   it("returns the first ranked results in stable order while counting every match", () => {
     const paper = (name: string, questions: Array<ReturnType<typeof choice>>) => index(documentWith(questions), name);
     const review = (id: string, option = "B") => choice(id, [text("复习函数")], [option], { tags: ["复习"] });
@@ -460,11 +482,12 @@ describe("question bank search", () => {
   it("counts facets against the other active filters and always lists every difficulty", () => {
     const all = search(questions, { query: "" });
     expect(all.total).toBe(4);
-    expect(all.facets.types).toEqual([{ value: "选择题", count: 4 }]);
-    expect(all.facets.difficulties).toEqual([{ value: "easy", count: 1 }, { value: "fairly-easy", count: 0 }, { value: "medium", count: 0 }, { value: "hard", count: 0 }, { value: "very-hard", count: 0 }]);
+    // b2 has its type set; the others' is read from their options. Only one has a difficulty.
+    expect(all.facets.types).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "选择题", count: 4 }]);
+    expect(all.facets.difficulties).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "easy", count: 1 }, { value: "fairly-easy", count: 0 }, { value: "medium", count: 0 }, { value: "hard", count: 0 }, { value: "very-hard", count: 0 }]);
     expect(all.facets.tags).toEqual([{ value: "反比例函数", count: 1 }]);
     expect(search(questions, { query: "", difficulty: "easy" }).items.map(item => item.questionId)).toEqual(["a2"]);
-    expect(search(questions, { query: "", type: "填空题" }).facets.types).toEqual([{ value: "选择题", count: 4 }, { value: "填空题", count: 0 }]);
+    expect(search(questions, { query: "", type: "填空题" }).facets.types).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "选择题", count: 4 }, { value: "填空题", count: 0 }]);
     // Values stay listed with a zero count when the search leaves nothing for them.
     expect(search(questions, { query: "元宵" }).facets.tags).toEqual([{ value: "反比例函数", count: 0 }]);
   });

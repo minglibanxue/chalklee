@@ -112,8 +112,9 @@ export function toldQuestionTypes(document: ChalkLeeDocument, relativePath: stri
 
 /**
  * Writes the types ChalkLee AI chose, by question id, on questions whose type the paper does not tell: a type set
- * on a question or named by its heading stays. A choice must be a type the paper's subject shows, and one its
- * shape alone tells stays unwritten, as `standaloneQuestion` leaves it. Returns how many were written.
+ * on a question or named by its heading stays. A choice must be a type the paper's subject shows. It is written
+ * even where the shape suggests the same, so the question counts as typed rather than guessed. Returns how many
+ * were written.
  */
 export function applyQuestionTypes(document: ChalkLeeDocument, relativePath: string, types: ReadonlyMap<string, string>): number {
   if (!types.size) return 0;
@@ -125,8 +126,8 @@ export function applyQuestionTypes(document: ChalkLeeDocument, relativePath: str
     if (!attrs || !chosen || toldType(node, headings, course)) return;
     const name = courseQuestionTypeName(chosen, course);
     if (course ? !choices.has(name) : !isQuestionTypeName(name)) return;
-    const shape = questionShapeOf(node);
-    if ([course, null].some(each => structuralQuestionType(shape, each) !== name)) { attrs.typeName = name; written++; }
+    attrs.typeName = name;
+    written++;
   });
   return written;
 }

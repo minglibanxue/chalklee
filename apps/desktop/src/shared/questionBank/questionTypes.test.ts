@@ -3,7 +3,7 @@ import { createChalkLeeArchive, readChalkLeeArchive, setChalkLeeDocumentUpgrade,
 import {
   compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeChoices, questionTypeFromHeading, questionTypeOf, questionTypeRole
 } from "./questionTypes";
-import { installQuestionKindUpgrade, settleQuestionKinds, standaloneQuestion } from "./settleTypes";
+import { applyQuestionTypes, installQuestionKindUpgrade, settleQuestionKinds, standaloneQuestion } from "./settleTypes";
 
 describe("question types", () => {
   it("reads the type a section heading names, without its numbering and notes", () => {
@@ -97,6 +97,18 @@ const stem = (text = "题干") => ({ type: "questionStem", attrs: { id: "s" }, c
 const options = { type: "optionGroup", attrs: { id: "o" }, content: ["A", "B"].map(label => ({ type: "option", attrs: { id: `o-${label}`, label }, content: [] })) };
 const question = (id: string, attrs: Record<string, unknown>, content: unknown[] = [stem()]) => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...attrs }, content });
 const attrsOf = (document: ChalkLeeDocument, index: number) => (document.content.content[index] as { attrs: Record<string, unknown> }).attrs;
+
+describe("types ChalkLee AI chose while converting", () => {
+  it("writes a type the subject shows where the paper tells none, even one the shape suggests", () => {
+    const document = paper("2024 年中考数学试卷", [
+      question("plain", {}), question("odd", {}), question("own", { typeName: "作图题" }),
+      heading("二、填空题"), question("headed", {})
+    ]);
+    const written = applyQuestionTypes(document, "", new Map([["plain", "解答题"], ["odd", "实验题"], ["own", "解答题"], ["headed", "解答题"]]));
+    expect(written).toBe(1);
+    expect(["plain", "odd", "own", "headed"].map((_, index) => attrsOf(document, index < 3 ? index : 4).typeName ?? null)).toEqual(["解答题", null, "作图题", null]);
+  });
+});
 
 describe("question kinds from converters and older documents", () => {
   it("keeps what a converter's kind tells beyond the heading and shape as the type, and drops the kind", () => {
