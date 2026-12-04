@@ -215,6 +215,8 @@ export interface ImportFollowUpItem {
   /** The paragraph, or the picture, it is about. Where a number comes again, as in a book, only these tell places apart. */
   nodeId?: string;
   assetId?: string;
+  /** About the whole question `nodeId` is in, as when its options were left in its stem: that question is shown. */
+  whole?: boolean;
   reason: string;
 }
 

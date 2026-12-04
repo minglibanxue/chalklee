@@ -540,4 +540,11 @@ describe("organizing what the agent left", () => {
     expect(referenceFollowUp(input, [], ["版式有问题"], [])).toBeUndefined();
     expect(referenceFollowUp(input, [], ["版式有问题"], [], undefined, true)).toEqual({ questions: [], pages: [], items: [], rerun: true });
   });
+
+  it("shows the whole question for a doubt about the question, and the line for one about the line", () => {
+    const input = prepared(paper);
+    const items = (whole?: boolean) => referenceFollowUp(input, [], [], [], undefined, false, [{ number: "1", ref: "source_1", reason: "选项写在了题干里，没有分开，请核对", ...(whole ? { whole } : {}) }])!.items;
+    expect(items(true)).toEqual([expect.objectContaining({ question: "1", nodeId: "source_1", whole: true })]);
+    expect(items()![0]).not.toHaveProperty("whole");
+  });
 });

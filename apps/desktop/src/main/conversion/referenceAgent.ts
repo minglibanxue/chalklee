@@ -504,7 +504,7 @@ export async function draftWithReferences(options: {
     const options = !(shown[0].content ?? []).some((child: any) => child?.type === "optionGroup") && stem.some(line => /(?:^|[\s（(])A\s*[.．、:：)）][\s\S]*?[\s（(]B\s*[.．、:：)）]/.test(line));
     const reason = parts >= 2 ? "小问没有分开，整道题写在了一起，请核对" : options ? "选项写在了题干里，没有分开，请核对"
       : !parts && lines("questionAnalysis").filter(part).length >= 2 ? "解析里有小问编号，请核对小问是否写进了解析" : undefined;
-    return reason ? [{ number: question.number, ref: question.refs[0].ref, reason }] : [];
+    return reason ? [{ number: question.number, ref: question.refs[0].ref, reason, whole: true }] : [];
   });
   /** What kept the rules' organization from being delivered, the last time it was tried. */
   let settleBlocking: string[] = [];

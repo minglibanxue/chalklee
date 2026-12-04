@@ -861,14 +861,14 @@ describe("shared reference conversion", () => {
         plan: Promise.resolve({ fragments: [{ key: "title", blocks: [{ ref: "title" }], part: 0 }], failures: [], ranges: [{ from: 0, to: 5 }], outputs: [] }) } });
     expect(run.failure).toBe("");
     expect(run.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "program_1_1", "program_2_4"]);
-    expect(run.doubts).toEqual([{ number: "1", ref: "q1", reason: "小问没有分开，整道题写在了一起，请核对" }]);
+    expect(run.doubts).toEqual([{ number: "1", ref: "q1", reason: "小问没有分开，整道题写在了一起，请核对", whole: true }]);
     // A worked example's "解：" read the parts after it as the solution: the teacher is shown them as well.
     const solved = { ...words, units: [{ ...words.units[0], sourceRoles: { ...words.units[0].sourceRoles, p1: "analysis" as const, p2: "analysis" as const } }] };
     const again = await draftWithReferences({ input: solved, template: makeDocument("试卷", solved, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
       credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {},
       earlyPlan: { source: referenceAgentSource(solved), entries: Object.entries(texts).map(([ref, text]) => ({ ref, text })), calls: [], cancel: () => {},
         plan: Promise.resolve({ fragments: [{ key: "title", blocks: [{ ref: "title" }], part: 0 }], failures: [], ranges: [{ from: 0, to: 5 }], outputs: [] }) } });
-    expect(again.doubts).toEqual([{ number: "1", ref: "q1", reason: "解析里有小问编号，请核对小问是否写进了解析" }]);
+    expect(again.doubts).toEqual([{ number: "1", ref: "q1", reason: "解析里有小问编号，请核对小问是否写进了解析", whole: true }]);
   });
 
   it("reuses a first pass started before figures were final, except fragments whose paragraphs changed since", async () => {

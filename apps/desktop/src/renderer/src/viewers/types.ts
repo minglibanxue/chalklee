@@ -176,7 +176,7 @@ export interface PreviewController {
   /** ChalkLee editors only: select a question, mark the search terms in it and bring the first match into view. */
   revealQuestion?(questionId: string, terms?: { words: readonly string[]; tokens: readonly string[] }): void;
   /** ChalkLee editors only: go to a place a conversion left to check, a numbered question or a page kept as an image; false when it is gone. */
-  revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string }): boolean;
+  revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   /** ChalkLee editors only: the whole questions and groups a teacher can tick, in paper order, named as read (第 3 题). */
   pickableQuestions?(): Array<{ id: string; label: string }>;
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */

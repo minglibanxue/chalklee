@@ -361,7 +361,8 @@ export interface ReferenceFill {
 export type RulePart = { part: "question"; label: string } | { part: "stem" | "option" | "answer" | "analysis" | "section" };
 
 /** One place a conversion by rules may have divided wrong: the question's printed number, its first paragraph, and why. */
-export interface RuleDoubt { number?: string; ref: string; reason: string }
+/** `whole`: about the question `ref` opens, such as its options left in its stem, not that one line. */
+export interface RuleDoubt { number?: string; ref: string; reason: string; whole?: boolean }
 
 const OPTION_A = /^\s*A\s*[.．、]/, OPTION_B = /^\s*B\s*[.．、]/;
 
@@ -636,9 +637,10 @@ export function referenceFollowUp(input: PreparedImport, numbers: readonly (stri
   const printed = printedQuestions(entries);
   /**
    * `found`: what recognition doubts there, and in how many pictures or lines. `exact`: found by its paragraph, as a
-   * question the program left as text is not in the document as one.
+   * question the program left as text is not in the document as one. `whole`: the doubt is about the question the
+   * paragraph opens.
    */
-  interface Place { question?: string; line?: Entry; reason?: string; found: Map<string, number>; picture?: string; exact?: boolean }
+  interface Place { question?: string; line?: Entry; reason?: string; found: Map<string, number>; picture?: string; exact?: boolean; whole?: boolean }
   const places = new Map<string, Place>();
   const placeOf = (number: string | undefined, line?: Entry) => {
     // Without its paragraph, a number says which question it is only where it is printed once.
@@ -706,7 +708,7 @@ export function referenceFollowUp(input: PreparedImport, numbers: readonly (stri
     if (number) doubted.add(number);
     let place = number && !again ? placeOf(number, line) : places.get(key);
     if (!place) places.set(key, place = { ...(number ? { question: number } : {}), found: new Map() });
-    if (!place.reason) { place.reason = doubt.reason; place.line = line; }
+    if (!place.reason) { place.reason = doubt.reason; place.line = line; place.whole = doubt.whole; }
     place.exact = true;
   }
   // A structure doubt that names no question gives the teacher nothing to look at, so it raises no notice by itself.
@@ -740,7 +742,7 @@ export function referenceFollowUp(input: PreparedImport, numbers: readonly (stri
       const found = [...place.found].map(([reason, count]) => count > 1 && reason.startsWith("题图") ? `${count} 张${reason}` : reason);
       const at = locate(place);
       return { ...(place.question ? { question: place.question } : {}), ...at, ...("nodeId" in at && place.picture && !place.reason ? { assetId: place.picture } : {}),
-        reason: joinFollowUpReasons([...(place.reason ? [place.reason] : []), ...found]) };
+        ...("nodeId" in at && place.whole ? { whole: true } : {}), reason: joinFollowUpReasons([...(place.reason ? [place.reason] : []), ...found]) };
     }),
     ...pages.map(page => ({ page, reason: "保留为原图" }))
   ];

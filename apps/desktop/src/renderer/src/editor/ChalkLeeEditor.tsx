@@ -2633,10 +2633,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       scroller.scrollTo({ top: Math.max(0, pageTopInScroll - 14), behavior: "smooth" });
     },
     revealQuestion,
-    revealConversionPlace: ({ question, page, nodeId, assetId }) => {
+    revealConversionPlace: ({ question, page, nodeId, assetId, whole }) => {
       if (!editor) return false;
       // The picture or paragraph itself, while the teacher has it; else its question.
       const exact = findChalkLeeConversionPlace(editor.state.doc, { nodeId, assetId });
+      // A note about a whole question, as its options left in its stem, selects the question the paragraph is in.
+      const owner = exact !== null && whole ? (() => {
+        const at = editor.state.doc.resolve(exact);
+        for (let depth = at.depth; depth > 0; depth -= 1) {
+          const node = at.node(depth);
+          if (["question", "questionGroup"].includes(node.type.name) && typeof node.attrs.id === "string") return node.attrs.id as string;
+        }
+        return undefined;
+      })() : undefined;
+      if (owner) {
+        editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, null));
+        controller.goToOutline(owner);
+        return true;
+      }
       if (exact !== null) {
         // Marked before scrolling: an update after it would stop the smooth scroll where it started.
         editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, exact));
