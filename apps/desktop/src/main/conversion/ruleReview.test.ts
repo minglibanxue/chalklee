@@ -52,6 +52,14 @@ describe("rules first, corrections after", () => {
     expect(refused.map(item => item.error)).toEqual(["第19题的小问写成了 (1)(3)，原稿的小问是连续的，漏掉的小问要写成小问，不能放进材料或别的小问"]);
   });
 
+  it("sends back a correction that skips lines between its own, but not one whose answer comes from a key further on", () => {
+    // The key's heading, then the later half of the key as plain lines: the half skipped would come after all of it.
+    const { fragments, refused } = expandReview([{ key: "answers", blocks: [{ ref: "s1", as: "heading", level: 1 }, { ref: "s6" }, { ref: "s7" }, { ref: "s8" }] },
+      { key: "q1", blocks: [{ type: "question", number: "1", kind: "choice", stem: [{ ref: "s2" }], options: [{ label: "A", content: [{ ref: "s3" }] }], answer: [{ ref: "s8" }] }] }], items, order);
+    expect(refused.map(item => [item.fragment.key, item.error])).toEqual([["answers", expect.stringContaining("中间跳过了 s2~s5")]]);
+    expect(fragments.map(fragment => fragment.key)).toEqual(["q1"]);
+  });
+
   it("gathers into a group of parts with neither number nor material its own line and material set out before it", () => {
     const part = (number: string, ref: string) => ({ type: "question", number, kind: "free-response", stem: [{ ref }] });
     const group = { type: "questionGroup", number: "", kind: "composite", material: [], questions: [part("(1)", "s5"), part("(2)", "s6")] };

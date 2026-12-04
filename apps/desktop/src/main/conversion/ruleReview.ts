@@ -113,10 +113,41 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
   };
   const written: F[] = [], refused: { fragment: F; error: string }[] = [];
   for (const fragment of fragments) {
-    try { written.push({ ...fragment, blocks: expand(fragment.blocks) as unknown[] }); }
-    catch (error) { refused.push({ fragment, error: error instanceof Error ? error.message : String(error) }); }
+    try {
+      const blocks = expand(fragment.blocks) as unknown[], skipped = skippedLines(blocks, order, position);
+      if (skipped.length) throw new Error(`这一段从原稿前面写到后面，中间跳过了 ${skipped.map(run => run.length > 1 ? `${run[0]}~${run[run.length - 1]}` : run[0]).join("、")}：成品按片段第一段的位置排列，跳过的段落会排到整个片段之后，打乱原稿顺序。把它们按原稿顺序写进这一段，或从跳过处分成前后两段`);
+      written.push({ ...fragment, blocks });
+    } catch (error) { refused.push({ fragment, error: error instanceof Error ? error.message : String(error) }); }
   }
   return { fragments: written, refused };
+}
+
+/**
+ * Runs of lines a correction passes over between the first and last of its own ("source_235", then "source_285" on). It
+ * is laid out where it begins, so the lines it skips, organized by the rules, would all come after it. Answers and
+ * analyses are left out, as they may come from a key at the end.
+ */
+function skippedLines(blocks: unknown, order: readonly string[], position: ReadonlyMap<string, number>): string[][] {
+  const own = new Set<string>(), printed: number[] = [];
+  const visit = (value: any, solution: boolean) => {
+    if (Array.isArray(value)) { value.forEach(item => visit(item, solution)); return; }
+    if (!value || typeof value !== "object") return;
+    if (typeof value.ref === "string") {
+      own.add(value.ref);
+      if (!solution && position.has(value.ref)) printed.push(position.get(value.ref)!);
+    }
+    for (const [key, child] of Object.entries(value)) if (key !== "ref") visit(child, solution || value.type === "answerEntry" || key === "answer" || key === "analysis");
+  };
+  visit(blocks, false);
+  const runs: string[][] = [];
+  if (!printed.length) return runs;
+  let run: string[] = [];
+  for (let at = Math.min(...printed); at <= Math.max(...printed); at++) {
+    if (!own.has(order[at])) { run.push(order[at]); continue; }
+    if (run.length) runs.push(run);
+    run = [];
+  }
+  return runs;
 }
 
 const printedParts = (block: any): string[] => (Array.isArray(block?.questions) ? block.questions : [])
