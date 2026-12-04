@@ -106,6 +106,25 @@ describe("organizing what the agent left", () => {
       expect(importText(second.content.find((region: any) => region.type === "questionAnalysis"))).toContain("凑十");
     });
 
+    it("opens a question at the teacher's marker even where the lines after a solution were read as that solution", () => {
+      const input = { ...prepared(["例1．用不等式表示 x 大于 3。", "【解答】x>3。", "例2．用不等式表示 y 不大于 5。", "【解答】y≤5。"]), splitRules: rules }, base = template(input);
+      // Read without the markers, as a Markdown handout is: "例2．" carries on the solution above it.
+      expect(input.units[0].sourceRoles!.source_3).toBe("analysis");
+      const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
+      expect(filled.organized).toEqual(["例1", "例2"]);
+      const [, second] = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document);
+      expect(importText(second.content.find((region: any) => region.type === "questionStem"))).toBe("例2．用不等式表示 y 不大于 5。");
+    });
+
+    it("takes a question 1 with nothing but its stem when the model wrote question 2 and no question 1", () => {
+      const input = prepared(["1.一次函数综合", "1.（期中）求直线的方程。", "2.（期末）如图，求面积。", "（1）求方程；", "（2）求面积。"], { version: 1, questionPrefixes: [], answerMarkers: [], analysisMarkers: [], nonQuestionPatterns: [] }), base = template(input);
+      const written = { ...newAutonomousDraft(), fragments: [
+        { key: "title", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [{ ref: "source_1", as: "heading", level: 1 }] },
+        { key: "q2", order: 2, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [{ type: "questionGroup", number: "2", kind: "composite", material: [{ ref: "source_3", stripPrefix: "2." }],
+          questions: [{ type: "question", number: "(1)", stem: [{ ref: "source_4" }] }, { type: "question", number: "(2)", stem: [{ ref: "source_5" }] }] }] }] };
+      expect(organizeRemainingReferences(input, base, written).organized).toEqual(["1"]);
+    });
+
     it("takes a run numbered from 1 as questions even without options or answers", () => {
       const input = prepared(["1. 写出 5 的相邻数。", "2. 写出 9 的相邻数。"], { version: 1, questionPrefixes: [], answerMarkers: [], analysisMarkers: [], nonQuestionPatterns: [] }), base = template(input);
       expect(organizeRemainingReferences(input, base, newAutonomousDraft()).organized).toEqual(["1", "2"]);

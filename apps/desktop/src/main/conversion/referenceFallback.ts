@@ -35,7 +35,10 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
   let open: Candidate | undefined;
   entries.forEach((entry, at) => {
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; return; }
-    const printed = entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text);
+    // A teacher's marker opens a question even where the lines after a solution were all read as that solution
+    // ("【解答】…", then "例2 …"), unless the line itself opens with an answer label.
+    const marked = compiled && entry.role !== "body" && !wordAnswerLabel.test(entry.text) && matchQuestionPrefix(entry.text, compiled) ? questionStartAt(entry.text, compiled) : undefined;
+    const printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
     if (printed) {
       // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
       // is taken off as printed.
@@ -436,7 +439,8 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     // marker is a question by their word; so is the first of a run they number from 1, and, converting by rules, one
     // with its options printed on a line.
     const custom = !!compiled && !!matchQuestionPrefix(candidate.entries[0].text, compiled);
-    const opensRun = !!compiled && candidate.number === "1" && numbers.has("2");
+    // The first of the run may also come before a question 2 the model wrote, once the paper has no question 1.
+    const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
     const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked || candidate.unclear || candidate.options.length === 1) continue;
     known.add(candidate.number);
