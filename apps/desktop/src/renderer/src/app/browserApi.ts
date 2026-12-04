@@ -87,6 +87,8 @@ export function installBrowserApi() {
     trashWorkspaceEntry: file => invoke("workspace:trash-entry", file), readDocument: file => invoke("document:read", file), htmlPageUrl: file => invoke("document:html-page-url", file).then(url => String(url).replace(/^chalklee-page:\/\//, `${location.origin}/pages/`)),
     transferWorkspaceEntry: (file, directory, operation, withOriginals) => invoke("workspace:transfer-entry", file, directory, operation, withOriginals),
     importWorkspaceEntries: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中导入文件。")), pathForFile: () => "",
+    mergeWorkspaceEntries: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中合并文件。")),
+    splitWorkspaceEntry: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中拆分文件。")),
     openDocumentInApp: request => invoke("document:open-in-app", request),
     activateDocumentWorkspace: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开文件。")),
     onDocumentOpenRequest: () => () => {}, reportDocumentOpened: () => {},

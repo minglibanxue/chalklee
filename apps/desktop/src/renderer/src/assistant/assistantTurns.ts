@@ -86,6 +86,8 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
     }
     case "file_organize": return args.undo ? "撤销目录整理" : `整理目录（${count(args.moves)} 项）`;
     case "file_copy": return `复制“${fileName(args.path)}”`;
+    case "file_merge": return `合并 ${count(args.paths)} 份文件${args.name ? `为“${args.name}”` : ""}`;
+    case "file_split": return `将“${fileName(args.path)}”拆成 ${count(args.parts)} 份`;
     case "file_trash": return `将“${fileName(args.path)}”移到${trash()}`;
     case "web_search": return args.url ? "阅读网页中的题目与资料" : `联网搜索“${String(args.query ?? "").slice(0, 60)}”`;
     case "question_search": {

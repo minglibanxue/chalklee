@@ -92,6 +92,7 @@ npm run mcp:config
 | 搜题、选题篮与组卷 | `question_search`、`question_basket`、`question_insert` |
 | 题库标签整理 | `question_tags` |
 | 移动、改名、复制、移到废纸篓，整理目录与撤销整理 | `file_move`、`file_copy`、`file_trash`、`file_organize` |
+| 合并几份 PDF 或 ChalkLee，把一份拆成几份 | `file_merge`、`file_split` |
 | 版本历史 | `document_versions` |
 | 转换任务与“不需要转换”标记 | `conversion_tasks` |
 | 转换要求：读取、保存，按要求整理文档 | `conversion_requirements` |

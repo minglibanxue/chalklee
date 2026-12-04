@@ -106,6 +106,18 @@ export interface WorkspaceImportResult extends WorkspaceFileMutation {
   skipped: string[];
 }
 
+/**
+ * A part of a split: pages of a PDF (from 1, in order), or the top-level blocks of a ChalkLee from `firstId` to
+ * `lastId`; without `lastId`, up to where the next part starts, or to the end.
+ */
+export type WorkspaceSplitPart = { name: string; pages: number[] } | { name: string; firstId: string; lastId?: string };
+
+/** New files a merge or split made beside its source, in order; `targetPath` is the first. */
+export interface WorkspaceCombineResult extends WorkspaceFileMutation {
+  kind: "copy";
+  created: string[];
+}
+
 export type WorkspaceChangeKind = "added" | "changed" | "removed" | "directory-added" | "directory-removed";
 
 export interface WorkspaceChange {
@@ -378,6 +390,10 @@ export interface ChalkLeeDesktopApi {
   transferWorkspaceEntry(path: string, directoryPath: string, operation: "copy" | "cut", withOriginals?: boolean): Promise<WorkspaceFileMutation>;
   /** Copies files dropped from outside the app into a workspace folder. */
   importWorkspaceEntries(paths: string[], directoryPath: string): Promise<WorkspaceImportResult>;
+  /** Several PDFs, or several ChalkLee, as one new file beside the first; the files themselves stay. */
+  mergeWorkspaceEntries(paths: string[], name: string): Promise<WorkspaceCombineResult>;
+  /** A PDF or ChalkLee as several new files beside it; the file itself stays. */
+  splitWorkspaceEntry(path: string, parts: WorkspaceSplitPart[]): Promise<WorkspaceCombineResult>;
   /** The disk path of a dropped file; empty for content that is not a file on disk. */
   pathForFile(file: File): string;
   readDocument(path: string): Promise<DocumentBytes>;

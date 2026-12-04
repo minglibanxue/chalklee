@@ -43,7 +43,8 @@
     .assistant-history-item,
     .assistant-tab-target,
     .conversion-task-file,
-    .rule-line-text
+    .rule-line-text,
+    .combine-every > button
   )) {
     /* Current, pressed and open controls keep their own fill and theme text under the pointer.
        :where() leaves the specificity unchanged. */
@@ -78,6 +79,7 @@
   :root[data-appearance] .chalklee-save-control:not(.active):hover,
   :root[data-appearance] .chalklee-toolbar-color-control:not(.active):hover,
   :root[data-appearance] .chalklee-toolbar-split-control:not(.active):hover,
+  :root[data-appearance] .combine-every:not(.is-active):not(:has(> input:focus)):hover,
   :root[data-appearance] .chalklee-toolbar-combo:not(.active):not(:has(> input:focus)):not(:has(> input:disabled)):hover,
   :root[data-appearance] .unified-tab-menu-row:not(.active):hover,
   :root[data-appearance] .chalklee-global-visibility-controls > label:not(:has(input:checked)):hover,

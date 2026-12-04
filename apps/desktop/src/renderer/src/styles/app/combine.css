@@ -1,0 +1,66 @@
+/* Merging and splitting files from the tree. Rows sit in a 0.5px frame of radius 9px; inner rows are 6px, 3px in. */
+.ai-import-dialog.combine-dialog { width: min(520px, calc(100vw - 40px)); display: flex; flex-direction: column; overflow: hidden; border-width: .5px; }
+.ai-import-dialog.combine-split { width: min(600px, calc(100vw - 40px)); }
+.ai-import-dialog.combine-dialog > p { margin: 6px 0 0; }
+.combine-loading { padding: 24px 0; text-align: center; }
+.ai-import-dialog p.combine-error { margin: 12px 0 0; color: var(--cm-ui-danger); }
+
+.combine-order { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow-y: auto; margin: 14px 0 0; padding: 3px; border: .5px solid var(--cm-ui-border-strong); border-radius: 9px; list-style: none; overscroll-behavior: contain; }
+.combine-order li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 9px 0 4px; border-radius: 6px; color: var(--cm-ui-text); font-size: var(--cm-font-size-small); cursor: grab; user-select: none; touch-action: none; }
+.combine-order li:focus-visible { outline: 2px solid var(--cm-theme-accent); outline-offset: -2px; }
+.combine-order li.is-dragging { cursor: grabbing; background: var(--cm-ui-surface-raised); box-shadow: var(--cm-current-card-shadow); }
+.combine-order .combine-grip { flex: none; color: var(--cm-ui-subtle); }
+.combine-order .combine-index { flex: none; min-width: 14px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; text-align: right; }
+.combine-order svg[class] { flex: none; }
+.combine-order .combine-file-name { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.ai-import-dialog .combine-order small { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ai-import-dialog label.combine-name-label { gap: 7px; margin: 16px 0 0; color: var(--cm-ui-text); }
+.ai-import-dialog .combine-name-label small { color: var(--cm-ui-muted); }
+.combine-name { position: relative; display: flex; align-items: center; min-width: 0; }
+.ai-import-dialog .combine-name input { padding-right: 76px; }
+.ai-import-dialog .combine-name small { position: absolute; right: 12px; color: var(--cm-ui-subtle); pointer-events: none; }
+
+.combine-footer { align-items: center; }
+.ai-import-dialog footer.combine-footer { margin-top: 18px; }
+.combine-footer > span { flex: 1; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+
+.combine-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; }
+.ai-import-dialog .combine-presets button { height: 26px; padding: 0 10px; border: .5px solid var(--cm-ui-border-strong); border-radius: 6px; color: var(--cm-ui-text); background: var(--cm-ui-surface); }
+.ai-import-dialog .combine-presets button[aria-pressed="true"] { border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+/* 每 [n] 页一份 is one choice: the words toggle it, the number sets it. */
+.combine-every { display: inline-flex; align-items: center; height: 26px; border: .5px solid var(--cm-ui-border-strong); border-radius: 6px; color: var(--cm-ui-text); background: var(--cm-ui-surface); font-size: var(--cm-font-size-small); }
+.combine-every.is-active { border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.ai-import-dialog .combine-presets .combine-every > button { height: 100%; padding: 0 3px 0 10px; border: 0; color: inherit; background: transparent; box-shadow: none; }
+.ai-import-dialog .combine-presets .combine-every > button + input + button { padding: 0 10px 0 3px; }
+.ai-import-dialog .combine-every input { width: 34px; height: 20px; padding: 0 2px; border: .5px solid var(--cm-ui-border-strong); border-radius: 3px; color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); font-size: var(--cm-font-size-small); text-align: center; font-variant-numeric: tabular-nums; }
+.combine-every input::-webkit-inner-spin-button { display: none; }
+
+.combine-parts { flex: 1 1 auto; min-height: 120px; max-height: min(52vh, 460px); overflow-y: auto; margin: 10px 0 0; padding: 3px; border: .5px solid var(--cm-ui-border-strong); border-radius: 9px; overscroll-behavior: contain; }
+.combine-part + .combine-part { margin-top: 3px; padding-top: 3px; border-top: .5px dashed var(--cm-ui-border-strong); }
+.combine-part-header { position: sticky; top: -3px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; border-radius: 6px; background: var(--cm-ui-surface-soft); }
+.ai-import-dialog .combine-part-header input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
+.combine-part-header .combine-name { flex: 1; }
+.ai-import-dialog .combine-part-header .combine-name input { height: 28px; padding: 0 64px 0 8px; border-width: .5px; border-radius: 5px; font-size: var(--cm-font-size-small); }
+.ai-import-dialog .combine-part-header .combine-name small { right: 8px; }
+.ai-import-dialog .combine-part-header > small { flex: none; min-width: 72px; color: var(--cm-ui-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.ai-import-dialog .combine-part-header .combine-join { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: var(--cm-ui-muted); background: transparent; }
+.combine-part-header.is-skipped .combine-name, .combine-part-header.is-skipped + * { opacity: .45; }
+
+.combine-part ul { margin: 2px 0 0; padding: 0; list-style: none; }
+/* Rows indent with the headings they sit under; the first column lines up with the part's name. */
+.combine-block, .combine-run { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px 0 calc(32px + min(var(--combine-depth, 0), 4) * 16px); border-radius: 6px; color: var(--cm-ui-text); font-size: var(--cm-font-size-small); }
+.combine-block-text { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.combine-block.is-heading { font-weight: 600; color: var(--cm-ui-heading); }
+.combine-block.is-divider, .combine-block.is-pageBreak, .combine-block.is-content { color: var(--cm-ui-muted); }
+.ai-import-dialog .combine-run button { display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: -23px; padding: 0 6px 0 4px; border: 0; border-radius: 5px; color: var(--cm-ui-muted); background: transparent; }
+.ai-import-dialog .combine-cut { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 0; border-radius: 5px; color: var(--cm-theme-accent-ink); background: transparent; opacity: 0; }
+.combine-block:hover .combine-cut, .combine-cut:focus-visible { opacity: 1; }
+
+.combine-pages { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 0; padding: 8px 4px 6px 8px; }
+.combine-pages figure { display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 0; }
+.combine-thumb { display: block; width: 76px; min-height: 60px; height: auto; border: .5px solid var(--cm-ui-border-strong); border-radius: 2px; background: #ffffff; }
+.combine-pages figcaption { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
+.ai-import-dialog .combine-gap { position: relative; align-self: stretch; display: grid; place-items: center; width: 14px; height: auto; margin-bottom: 18px; padding: 0; border: 0; border-radius: 4px; color: var(--cm-theme-accent-ink); background: transparent; }
+.ai-import-dialog .combine-gap svg { opacity: 0; transform: rotate(90deg); }
+.ai-import-dialog .combine-gap:hover svg, .ai-import-dialog .combine-gap:focus-visible svg { opacity: 1; }

@@ -2,7 +2,7 @@ import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, Folde
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
-import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
+import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
@@ -1189,6 +1189,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
     }
     notify(summary());
+  }
+
+  /**
+   * A merge or split writes new files beside its source and changes nothing else; every open document is saved
+   * first so the files read are what the teacher sees. The first new file is opened.
+   */
+  async function combineTreeEntries(kind: "merge" | "split", operation: () => Promise<WorkspaceCombineResult>) {
+    const rootPath = workspaceSnapshotRef.current?.root.path;
+    if (!rootPath) throw new Error("请先打开工作区。");
+    const name = (file: string) => `《${file.split(/[\\/]/).pop()}》`;
+    const result = await mutateTreeEntry(rootPath, true, operation, done => kind === "merge" ? `已合并为${name(done.created[0])}，原文件保留`
+      : done.created.length === 1 ? `已另存为${name(done.created[0])}，原文件保留` : `已拆成 ${done.created.length} 份，原文件保留`);
+    const first = result?.created[0];
+    const file = first && result.snapshot ? workspaceEntries(result.snapshot.root).byPath.get(first) : undefined;
+    if (file) openFile(file);
+    return result;
   }
 
   async function copyTreeEntry(node: WorkspaceNode, operation: "copy" | "cut") {
@@ -2478,7 +2494,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const trash = (path: string) => window.chalkLee.trashWorkspaceEntry(path);
         void (nodes.length === 1 ? mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path)) : mutateTreeEntries(nodes, "trash", trash)).catch(error => notify(errorMessage(error)));
       },
-      onCancelCut: () => { void window.chalkLee.clearWorkspaceFileClipboard().then(() => setFileClipboard(null)).catch(error => notify(errorMessage(error))); }
+      onCancelCut: () => { void window.chalkLee.clearWorkspaceFileClipboard().then(() => setFileClipboard(null)).catch(error => notify(errorMessage(error))); },
+      merge: async (paths, name) => { await combineTreeEntries("merge", () => window.chalkLee.mergeWorkspaceEntries(paths, name)); },
+      split: async (path, parts) => { await combineTreeEntries("split", () => window.chalkLee.splitWorkspaceEntry(path, parts)); },
+      readForSplit: async path => {
+        // What is split is what is saved, so the open editor's changes are saved first.
+        const release = await prepareWorkspaceEditors(path, true);
+        release();
+        return (await window.chalkLee.readDocument(path)).data;
+      }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onCreate: startTreeCreation,
@@ -2724,6 +2748,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else if (action.operation === "copy") await mutateTreeEntry(action.path, true, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "copy")));
       else await mutateTreeEntry(action.path, true, track(() => window.chalkLee.trashWorkspaceEntry(action.path)));
       return { kind: mutation?.kind, targetPath: mutation?.targetPath };
+    }
+    if (action.action === "combine") {
+      const result = action.operation === "merge"
+        ? await combineTreeEntries("merge", () => window.chalkLee.mergeWorkspaceEntries(action.paths, action.name))
+        : await combineTreeEntries("split", () => window.chalkLee.splitWorkspaceEntry(action.path, action.parts));
+      if (!result) throw new Error("工作区已切换。");
+      return { created: result.created };
     }
     if (action.action === "assistant-draft") {
       askAssistant(action.text, { draft: true });

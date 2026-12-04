@@ -1,5 +1,6 @@
 import type { FigureAgentRequest } from "../redraw/figureAgent";
 import type { PluginReview } from "../plugins/manifest";
+import type { WorkspaceSplitPart } from "../contracts";
 import { DOCUMENT_KINDS, type DocumentKind } from "../document/kinds";
 /** Built-in assistant: conversation view models shared by the main process and the panel. */
 import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficulty, type QuestionDifficultyFilter, type QuestionSolutionFilter } from "../questionBank/search";
@@ -213,6 +214,8 @@ export interface AssistantStatus {
 export type AssistantUiAction =
   | { action: "open"; path: string; questionId?: string; page?: number }
   | { action: "file"; operation: "rename" | "move" | "copy" | "trash"; path: string; name?: string; directory?: string }
+  | { action: "combine"; operation: "merge"; paths: string[]; name: string }
+  | { action: "combine"; operation: "split"; path: string; parts: WorkspaceSplitPart[] }
   | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }> }
   | { action: "conversion-mark"; path: string; needed: boolean }
   | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; afterQuestionId?: string }

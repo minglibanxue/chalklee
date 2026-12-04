@@ -9,6 +9,10 @@ import { organizeConfirmation, organizePreview, planOrganize, runOrganize, undoO
 import { planTagEdit, runTagEdit, tagEditConfirmation, tagTreeListing, undoTagEdit } from "./questionTags";
 import { conversionActionConfirmation, conversionConfirmation, markOriginals, MAX_CONVERSIONS, planConversionAction, planConversions, runConversionAction, startConversions } from "./conversionPlan";
 import { conversionFollowUp, conversionFollowUpText, conversionUnfinished, type ConversionTask } from "../../../shared/conversion/tasks";
+import type { ChalkLeeDocument } from "@chalklee/format";
+import type { WorkspaceSplitPart } from "../../../shared/contracts";
+import { mergedName } from "../../../shared/document/combine";
+import { splitBlocks, splitParts } from "../../../shared/document/splitPlan";
 
 const conversionDetail = (task: ConversionTask) => {
   const followUp = conversionFollowUp(task);
@@ -16,6 +20,32 @@ const conversionDetail = (task: ConversionTask) => {
 };
 
 const QuestionRef = Type.Object({ path: PathParam, questionId: Type.String({ minLength: 1 }) }, strict);
+
+/** Pages written as a teacher would: "1-4", "5,7-9", "3–6". */
+function pageList(text: string): number[] {
+  const pages: number[] = [];
+  for (const piece of text.split(/[,，、\s]+/).filter(Boolean)) {
+    const range = piece.match(/^(\d+)(?:[-–—~～至到](\d+))?$/);
+    if (!range) throw new Error(`看不懂页码“${piece}”，请写成“1-4”或“5,7-9”。`);
+    const from = Number(range[1]), to = Number(range[2] ?? range[1]);
+    if (!from || to < from) throw new Error(`页码“${piece}”不对。`);
+    for (let page = from; page <= to; page++) pages.push(page);
+  }
+  return pages;
+}
+
+/** Every node's top-level block, so a question inside a box splits at the box. */
+function topLevelIds(document: ChalkLeeDocument): Map<string, string> {
+  const ids = new Map<string, string>();
+  const visit = (node: { attrs?: Record<string, unknown>; content?: unknown[] }, top: string) => {
+    if (typeof node.attrs?.id === "string") ids.set(node.attrs.id, top);
+    for (const child of node.content ?? []) visit(child as typeof node, top);
+  };
+  for (const block of document.content.content as Array<{ attrs?: Record<string, unknown>; content?: unknown[] }>) {
+    if (typeof block.attrs?.id === "string") visit(block, block.attrs.id);
+  }
+  return ids;
+}
 const trashName = () => process.platform === "darwin" ? "废纸篓" : "回收站";
 const absolute = async (host: ToolHost, candidate: string) => (await host.documents.info(candidate)).path;
 const versionTime = (time: number) => new Date(time).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -46,6 +76,58 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       const source = await absolute(host, candidate);
       const copied = await requireApp(host).ui<{ targetPath?: string }>({ action: "file", operation: "copy", path: source, directory: directory ? await absolute(host, directory) : path.dirname(source) });
       return output({ copy: copied.targetPath ? relative(host.root, copied.targetPath) : undefined });
+    }
+  }),
+  defineTool({
+    name: "file_merge", label: "合并文件", surfaces: BOTH, kind: "write",
+    description: "把几份 PDF，或几份 ChalkLee，按给出的先后合并为一份新文件，存在第一份所在的文件夹，原文件不变，与目录中多选后“合并为一份”相同。PDF 逐页原样合并，每份在新 PDF 中有一个书签；ChalkLee 沿用第一份的排版，后面的每份从新的一页开始，题号保持各自原来的样子。不能把 PDF 和 ChalkLee 混在一起合并，Word 原稿请先转换。试卷和答案分成两个原稿时，直接转换会把答案归到各题（conversion_start），比合并文件更好。",
+    parameters: Type.Object({
+      paths: Type.Array(PathParam, { minItems: 2, maxItems: 100, description: "要合并的文件，按合并后的先后排列" }),
+      name: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "新文件名称，扩展名自动加上；省略时自动取名（试卷和答案取“某某（含答案）”）" }))
+    }, strict),
+    execute: async ({ paths, name }, host) => {
+      const files = await Promise.all(paths.map(candidate => absolute(host, candidate)));
+      const merged = await requireApp(host).ui<{ created: string[] }>({ action: "combine", operation: "merge", paths: files, name: name ?? mergedName(files.map(file => path.basename(file))) });
+      return output({ created: relative(host.root, merged.created[0]) }, { documents: [documentRef(merged.created[0])] });
+    }
+  }),
+  defineTool({
+    name: "file_split", label: "拆分文件", surfaces: BOTH, kind: "write",
+    description: "把一份 PDF 或 ChalkLee 拆成几份新文件，存在原文件旁边，原文件不变，与目录右键“拆分”相同。PDF 用 pages 写每份的页码（如 \"1-4\"、\"5,7-9\"，从 1 起）；ChalkLee 用 from 写每份从哪一块开始（document_outline 返回的标题、分割线或题目的 id），每份到下一份开始前为止，第一份不从开头开始时，前面的内容不要。只写想要的那几份。ChalkLee 拆出的每份沿用原排版，题号保持原来的样子。",
+    parameters: Type.Object({
+      path: PathParam,
+      parts: Type.Array(Type.Object({
+        name: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "这一份的名称；省略时用它开头的标题，PDF 用“原名 第几页”" })),
+        pages: Type.Optional(Type.String({ minLength: 1, description: "PDF：这一份的页码" })),
+        from: Type.Optional(Type.String({ minLength: 1, description: "ChalkLee：这一份开头那一块的 id" }))
+      }, strict), { minItems: 1, maxItems: 200 })
+    }, strict),
+    execute: async ({ path: candidate, parts }, host) => {
+      const info = await host.documents.info(candidate);
+      const stem = path.basename(info.path).replace(/\.[^.]+$/, "");
+      let split: WorkspaceSplitPart[];
+      if (info.kind === "pdf") {
+        split = parts.map(part => {
+          if (!part.pages) throw new Error("PDF 的每一份都要写 pages。");
+          const pages = pageList(part.pages);
+          return { name: part.name ?? `${stem} 第${part.pages.replace(/\s+/g, "").replace(/[-—~～至到]/g, "–").replace(/,/g, "、")}页`, pages };
+        });
+      } else if (info.kind === "chalklee") {
+        const { document } = await host.documents.readDocument(info.path);
+        const blocks = splitBlocks(document);
+        const top = topLevelIds(document);
+        const starts = parts.map(part => {
+          if (!part.from) throw new Error("ChalkLee 的每一份都要写 from。");
+          const id = top.get(part.from);
+          if (!id) throw new Error(`文档中没有 id 为 ${part.from} 的内容，请先用 document_outline 读取。`);
+          return id;
+        });
+        // Each part runs up to the next one, as the document is when split: unsaved changes are saved first.
+        const plans = splitParts(blocks, new Set(starts), stem);
+        split = starts.map((start, index) => ({ name: parts[index].name ?? plans.find(item => item.firstId === start)?.name ?? `${stem} ${index + 1}`, firstId: start }));
+      } else throw new Error("只能拆分 PDF 或 ChalkLee。Word 原稿请先转换。");
+      const result = await requireApp(host).ui<{ created: string[] }>({ action: "combine", operation: "split", path: info.path, parts: split });
+      return output({ created: result.created.map(file => relative(host.root, file)) }, { documents: result.created.map(file => documentRef(file)) });
     }
   }),
   defineTool({

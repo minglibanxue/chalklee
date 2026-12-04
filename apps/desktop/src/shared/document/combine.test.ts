@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
+import { createEmptyChalkLeeDocument } from "./newDocument";
+import { mergeChalkLeeDocuments, mergedName, mergeOrder, splitChalkLeeDocument, type CombineSource } from "./combine";
+
+type Block = { type: string; attrs: Record<string, unknown>; content?: Block[] };
+const text = (value: string) => [{ type: "text", text: value }];
+const paragraph = (id: string, value?: string): Block => ({ type: "paragraph", attrs: { id }, ...(value ? { content: text(value) as never } : {}) });
+const heading = (id: string, value: string, level = 1): Block => ({ type: "heading", attrs: { id, level }, content: text(value) as never });
+const question = (id: string, stem: string, number: unknown = { mode: "auto" }, extra: Record<string, unknown> = {}): Block => ({
+  type: "question", attrs: { id, number, ...extra },
+  content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, stem)] }]
+});
+const image = (id: string, assetId: string): Block => ({ type: "image", attrs: { id, assetId, widthPt: 100, heightPt: 60 } });
+const png = (seed: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, seed]);
+
+async function source(relativePath: string, blocks: Block[], pictures: Record<string, Uint8Array> = {}, edit?: (document: ChalkLeeDocument) => void): Promise<CombineSource> {
+  const document = createEmptyChalkLeeDocument(relativePath.replace(/\.chalklee$/, ""));
+  document.content.content = blocks as never;
+  edit?.(document);
+  const assets = Object.entries(pictures).map(([id, data]) => ({ id, path: `assets/${id}.png`, mediaType: "image/png", data }));
+  // Through a real archive, as the files are read.
+  const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, assets));
+  return { document: archive.document, assets: archive.manifest.assets, data: archive.assets, relativePath };
+}
+
+const blocksOf = (document: ChalkLeeDocument) => document.content.content as unknown as Block[];
+const questionsOf = (document: ChalkLeeDocument) => blocksOf(document).filter(block => block.type === "question");
+const numbers = (document: ChalkLeeDocument) => questionsOf(document).map(block => block.attrs.number);
+
+async function reopened(result: { document: ChalkLeeDocument; assets: Array<{ id: string; path: string; mediaType: string; data: Uint8Array }> }) {
+  const archive = await readChalkLeeArchive(await createChalkLeeArchive(result.document, result.assets));
+  expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
+  return archive;
+}
+
+describe("merging ChalkLee", () => {
+  it("puts the documents one after another, each later one on a new page, with the first one's look", async () => {
+    const first = await source("单元/第一单元.chalklee", [heading("t1", "第一单元"), question("q1", "一"), question("q2", "二"), paragraph("end")],
+      {}, document => { document.appearance.page.marginsPt.left = 40; });
+    const second = await source("第二单元.chalklee", [heading("t2", "第二单元"), question("q3", "三"), paragraph("end2")]);
+    const merged = mergeChalkLeeDocuments([first, second], "单元合集");
+    expect(merged.document.metadata.title).toBe("单元合集");
+    expect(merged.document.appearance.page.marginsPt.left).toBe(40);
+    expect(blocksOf(merged.document).map(block => block.type)).toEqual(["heading", "question", "question", "pageBreak", "heading", "question", "paragraph"]);
+    const archive = await reopened(merged);
+    expect(archive.document.id).not.toBe(first.document.id);
+  });
+
+  it("keeps the numbers each question printed instead of counting on", async () => {
+    const first = await source("a.chalklee", [question("q1", "一"), question("q2", "二")]);
+    const second = await source("b.chalklee", [question("q3", "三"), question("q4", "四", { mode: "fixed", label: "例" })]);
+    const merged = mergeChalkLeeDocuments([first, second], "合并");
+    expect(numbers(merged.document)).toEqual([{ mode: "auto" }, { mode: "auto" }, { mode: "fixed", label: "1" }, { mode: "fixed", label: "例" }]);
+  });
+
+  it("gives clashing IDs and pictures new ones, keeps the same picture once, and records where questions came from", async () => {
+    const first = await source("a.chalklee", [question("q1", "一"), image("img", "fig_1")], { fig_1: png(1) });
+    const second = await source("sub/b.chalklee", [question("q1", "同号"), image("img", "fig_1"), image("img2", "fig_2")], { fig_1: png(2), fig_2: png(1) });
+    const merged = mergeChalkLeeDocuments([first, second], "合并");
+    const ids: string[] = [];
+    const walk = (blocks: Block[]) => blocks.forEach(block => { if (typeof block.attrs?.id === "string") ids.push(block.attrs.id); walk(block.content ?? []); });
+    walk(blocksOf(merged.document));
+    expect(new Set(ids).size).toBe(ids.length);
+    // fig_2 of the second is the first one's fig_1: stored once.
+    expect(merged.assets).toHaveLength(2);
+    const pictures = blocksOf(merged.document).filter(block => block.type === "image").map(block => block.attrs.assetId);
+    expect(pictures[0]).toBe("fig_1");
+    expect(pictures[1]).not.toBe("fig_1");
+    expect(pictures[2]).toBe("fig_1");
+    const [kept, renamed] = questionsOf(merged.document);
+    expect(merged.document.provenance?.sources.map(item => item.relativePath)).toEqual(["a.chalklee", "sub/b.chalklee"]);
+    expect(merged.document.provenance?.anchors).toEqual([
+      { nodeId: "q1", sourceId: merged.document.provenance!.sources[0].id, locator: { kind: "chalklee", nodeId: "q1" } },
+      { nodeId: renamed.attrs.id, sourceId: merged.document.provenance!.sources[1].id, locator: { kind: "chalklee", nodeId: "q1" } }
+    ]);
+    expect(kept.attrs.id).toBe("q1");
+    await reopened(merged);
+  });
+
+  it("brings along the styles a later document's frames use", async () => {
+    const framed = { label: "例题", labelPosition: "top-left" };
+    const first = await source("a.chalklee", [question("q1", "一")]);
+    const second = await source("b.chalklee", [question("q2", "二", { mode: "auto" }, { styleRef: "question.example" })], {}, document => {
+      document.appearance.questionStyles["question.example"] = { ...document.appearance.questionStyles[document.appearance.defaults.questionStyleRef], frame: framed } as never;
+    });
+    const merged = mergeChalkLeeDocuments([first, second], "合并");
+    expect(merged.document.appearance.questionStyles["question.example"]?.frame).toEqual(framed);
+    await reopened(merged);
+  });
+
+  it("drops the conversion record of the first document, so the merge is not taken for its conversion", async () => {
+    const first = await source("a.chalklee", [question("q1", "一")], {}, document => {
+      document.provenance = { method: "import", sources: [{ id: "original", type: "pdf", fileName: "a.pdf", sha256: "0".repeat(64) }], anchors: [{ nodeId: "q1", sourceId: "original", locator: { kind: "pdf", page: 1 } }] };
+    });
+    const second = await source("b.chalklee", [paragraph("p", "答案：1. A")]);
+    const merged = mergeChalkLeeDocuments([first, second], "合并");
+    expect(merged.document.provenance?.method).toBe("manual");
+    expect(merged.document.provenance?.sources.map(item => item.type)).toEqual(["chalklee"]);
+  });
+});
+
+describe("splitting ChalkLee", () => {
+  const book = () => source("书.chalklee", [
+    heading("t", "复习"), heading("u1", "第一讲"), question("q1", "一"), question("q2", "二", { mode: "auto" }), image("img", "fig_1"),
+    { type: "divider", attrs: { id: "cut" } },
+    heading("u2", "第二讲"), question("q3", "三"), question("q4", "四"), paragraph("tail")
+  ], { fig_1: png(1), fig_2: png(2) });
+
+  it("makes one document per part, each with only its own pictures and the numbers it printed", async () => {
+    const original = await book();
+    const parts = splitChalkLeeDocument(original, [
+      { name: "第一讲", firstId: "t", lastId: "cut" },
+      { name: "第二讲", firstId: "u2", lastId: "tail" }
+    ]);
+    expect(parts.map(part => part.document.metadata.title)).toEqual(["第一讲", "第二讲"]);
+    // The divider only separated the parts; a new document ends with room to type.
+    expect(blocksOf(parts[0].document).map(block => block.type)).toEqual(["heading", "heading", "question", "question", "image", "paragraph"]);
+    expect(parts[0].assets.map(asset => asset.id)).toEqual(["fig_1"]);
+    expect(parts[1].assets).toEqual([]);
+    expect(numbers(parts[0].document)).toEqual([{ mode: "auto" }, { mode: "auto" }]);
+    expect(numbers(parts[1].document)).toEqual([{ mode: "fixed", label: "3" }, { mode: "fixed", label: "4" }]);
+    expect(parts[1].document.provenance?.anchors?.map(anchor => anchor.locator.nodeId)).toEqual(["q3", "q4"]);
+    for (const part of parts) await reopened(part);
+  });
+
+  it("leaves the parts left out, and refuses parts that no longer match the document", async () => {
+    const original = await book();
+    expect(splitChalkLeeDocument(original, [{ name: "第二讲", firstId: "u2", lastId: "q4" }])).toHaveLength(1);
+    expect(() => splitChalkLeeDocument(original, [{ name: "x", firstId: "q4", lastId: "q1" }])).toThrow("文档内容已经变化");
+    expect(() => splitChalkLeeDocument(original, [{ name: "x", firstId: "gone", lastId: "q1" }])).toThrow("文档内容已经变化");
+  });
+});
+
+describe("the name a merge suggests", () => {
+  it.each([
+    [["期中（原卷版）.pdf", "期中（解析版）.pdf"], "期中（含答案）"],
+    [["数学试卷.pdf", "数学答案.pdf"], "数学（含答案）"],
+    [["试卷 题目.pdf", "试卷 答案.pdf"], "试卷（含答案）"],
+    [["扫描件001.pdf", "扫描件002.pdf", "扫描件003.pdf"], "扫描件001–003"],
+    [["Unit 1 练习.chalklee", "Unit 2 练习.chalklee"], "Unit 1–2 练习"],
+    [["第一单元.chalklee", "第二单元.chalklee"], "第一、二单元"],
+    [["第一单元.chalklee", "第二单元.chalklee", "第三单元.chalklee"], "第一至三单元"],
+    [["一次函数 第1课.chalklee", "一次函数 第3课.chalklee"], "一次函数 第1、3课"],
+    [["期中复习 1.chalklee", "期中复习 1 拓展.chalklee"], "期中复习"],
+    [["专题一｜不等式.chalklee", "课后作业.chalklee"], "专题一｜不等式等 2 份"],
+    [["专题一｜不等式.chalklee", "专题二｜性质.chalklee", "专题三｜解法.chalklee"], "专题一至三"],
+    [["第3讲 函数.chalklee", "第4讲 方程.chalklee"], "第3–4讲"],
+    [["Unit 1 Reading.pdf", "Unit 2 Grammar.pdf"], "Unit 1–2"]
+  ])("for %j is %s", (names, expected) => {
+    expect(mergedName(names)).toBe(expected);
+  });
+});
+
+describe("the order a merge starts with", () => {
+  it.each([
+    [["课后作业.chalklee", "专题二.chalklee", "专题一.chalklee"], ["课后作业.chalklee", "专题一.chalklee", "专题二.chalklee"]],
+    [["第十讲.chalklee", "第九讲.chalklee", "第十一讲.chalklee"], ["第九讲.chalklee", "第十讲.chalklee", "第十一讲.chalklee"]],
+    [["期中答案.pdf", "期中试卷.pdf"], ["期中试卷.pdf", "期中答案.pdf"]],
+    [["Unit 10.pdf", "Unit 2.pdf"], ["Unit 2.pdf", "Unit 10.pdf"]]
+  ])("for %j is %j", (names, expected) => {
+    expect(mergeOrder(names).map(index => names[index])).toEqual(expected);
+  });
+});

@@ -1,6 +1,7 @@
-import { cp, link, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { cp, link, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceImportResult } from "../../shared/contracts";
+import type { WorkspaceCombineResult, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceImportResult, WorkspaceSplitPart } from "../../shared/contracts";
+import { mergeFiles, splitFile, type CombinedFiles } from "./documentCombine";
 import { workspaceRenameName } from "../../shared/workspace/names";
 import { relocateWorkspacePath, workspacePathContains } from "../../shared/workspace/paths";
 import { isOriginalKind, isHtmlKind, isLatexKind } from "../../shared/document/kinds";
@@ -134,6 +135,38 @@ export class WorkspaceFileOperations {
     });
   }
 
+  /** Several PDFs, or several ChalkLee, as one new file beside the first. The files themselves are not changed. */
+  merge(root: string, entryPaths: string[], name: string) {
+    return this.run(async (): Promise<WorkspaceCombineResult> => {
+      const sources = await Promise.all(entryPaths.map(entry => this.source(root, entry)));
+      if (sources.some(source => source.kind !== "file")) throw new Error("只能合并文件，不能合并文件夹。");
+      return this.written(sources[0].path, await mergeFiles(await realpath(root), sources.map(source => source.path), name));
+    });
+  }
+
+  /** A PDF or ChalkLee as several new files beside it. The file itself is not changed. */
+  split(root: string, entryPath: string, parts: WorkspaceSplitPart[]) {
+    return this.run(async (): Promise<WorkspaceCombineResult> => {
+      const source = await this.source(root, entryPath);
+      if (source.kind !== "file") throw new Error("只能拆分文件。");
+      return this.written(source.path, await splitFile(await realpath(root), source.path, parts));
+    });
+  }
+
+  /** Writes new files without replacing anything: a name in use gets a "副本", as a copy does. */
+  private async written(sourcePath: string, combined: CombinedFiles): Promise<WorkspaceCombineResult> {
+    const created: string[] = [];
+    for (const file of combined.files) {
+      const staging = await mkdtemp(path.join(combined.directory, ".chalklee-copy-"));
+      try {
+        const prepared = path.join(staging, "entry");
+        await writeFile(prepared, file.data, { flag: "wx" });
+        created.push(await claimName(prepared, combined.directory, file.name));
+      } finally { await rm(staging, { recursive: true, force: true }); }
+    }
+    return { kind: "copy", sourcePath, targetPath: created[0], created, clipboard: this.getClipboard() };
+  }
+
   private finish(change: Change): WorkspaceFileMutation {
     if (this.clipboard && workspacePathContains(change.sourcePath, this.clipboard.path)) {
       if (change.kind === "trash") this.clipboard = null;
@@ -159,18 +192,22 @@ export class WorkspaceFileOperations {
     try {
       const prepared = path.join(staging, "entry");
       await cp(source, prepared, { recursive: true, dereference: false, verbatimSymlinks: true, preserveTimestamps: true, errorOnExist: true, force: false, ...(filter ? { filter: (from: string) => from === source || filter(from) } : {}) });
-      const name = path.basename(source);
-      const extension = (await lstat(source)).isDirectory() ? "" : path.extname(name);
-      const stem = extension ? name.slice(0, -extension.length) : name;
-      for (let index = 0; index < 10000; index++) {
-        const candidate = index === 0 ? name : `${stem} 副本${index === 1 ? "" : ` ${index}`}${extension}`;
-        const destination = path.join(directory, candidate);
-        try { await moveWithoutReplace(prepared, destination); return destination; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-      }
-      throw new Error("同名副本过多，请调整名称后重试。");
+      return await claimName(prepared, directory, path.basename(source), (await lstat(source)).isDirectory());
     } finally { await rm(staging, { recursive: true, force: true }); }
   }
+}
+
+/** Moves a prepared entry into the folder under `name`, or "name 副本", "name 副本 2"… when that is taken. */
+async function claimName(prepared: string, directory: string, name: string, isDirectory = false): Promise<string> {
+  const extension = isDirectory ? "" : path.extname(name);
+  const stem = extension ? name.slice(0, -extension.length) : name;
+  for (let index = 0; index < 10000; index++) {
+    const candidate = index === 0 ? name : `${stem} 副本${index === 1 ? "" : ` ${index}`}${extension}`;
+    const destination = path.join(directory, candidate);
+    try { await moveWithoutReplace(prepared, destination); return destination; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  }
+  throw new Error("同名副本过多，请调整名称后重试。");
 }
 
 /**

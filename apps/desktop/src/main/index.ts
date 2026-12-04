@@ -10,7 +10,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import type { ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation } from "../shared/contracts";
+import type { ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
@@ -926,6 +926,21 @@ function registerIpc(): void {
     if (typeof directoryPath !== "string") throw new Error("请拖到文件夹中。");
     if (!Array.isArray(paths) || !paths.length || paths.length > 200 || !paths.every(item => typeof item === "string" && path.isAbsolute(item))) throw new Error("没有可导入的文件。");
     return mutateEntry(root => workspaceFileOperations.importEntries(root, paths, directoryPath));
+  });
+  handleDesktop("workspace:merge-entries", (_event, paths: unknown, name: unknown) => {
+    if (!Array.isArray(paths) || paths.length < 2 || paths.length > 200 || !paths.every(item => typeof item === "string")) throw new Error("请选择至少两份文件。");
+    if (typeof name !== "string") throw new Error("请输入名称。");
+    return mutateEntry(root => workspaceFileOperations.merge(root, paths, name));
+  });
+  handleDesktop("workspace:split-entry", (_event, entryPath: unknown, parts: unknown) => {
+    if (typeof entryPath !== "string") throw new Error("请选择要拆分的文件。");
+    const valid = (part: unknown) => {
+      const item = part as { name?: unknown; pages?: unknown; firstId?: unknown; lastId?: unknown } | null;
+      return !!item && typeof item.name === "string" && (Array.isArray(item.pages) ? item.pages.length > 0 && item.pages.length <= 10000 && item.pages.every(page => Number.isInteger(page))
+        : typeof item.firstId === "string" && (item.lastId === undefined || typeof item.lastId === "string"));
+    };
+    if (!Array.isArray(parts) || !parts.length || parts.length > 500 || !parts.every(valid)) throw new Error("请至少选择一部分。");
+    return mutateEntry(root => workspaceFileOperations.split(root, entryPath, parts as WorkspaceSplitPart[]));
   });
   handleDesktop("conversion:list", async () => { await conversionQueue.ready; return conversionQueue.list(); });
   handleDesktop("conversion:start", async (_event, request: StartConversionRequest) => {

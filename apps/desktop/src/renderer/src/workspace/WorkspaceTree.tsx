@@ -17,6 +17,8 @@ import { workspaceContextMenuItems, workspaceSelectionMenuItems, type WorkspaceT
 import { sameWorkspaceDirectory, workspacePathContains } from "../../../shared/workspace/paths";
 import { createTextHighlighter } from "../ui/highlightText";
 import { TrashDialog } from "./TrashDialog";
+import { ChalkLeeSplitDialog, MergeDialog, PdfSplitDialog } from "./CombineDialogs";
+import { readChalkLeeArchiveMetadata } from "@chalklee/format";
 import { WORKSPACE_ENTRY_DRAG_TYPE, writeWorkspaceEntryDrag } from "./drag";
 import { outermostEntries, visibleTreeEntries, type VisibleTreeEntry } from "./selection";
 import { useTreeFileViewport } from "./treeFileIcons";
@@ -62,6 +64,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
   /** `nodes` holds several entries when the menu is for a selection. */
   const [contextMenu, setContextMenu] = useState<{ id: number; node: WorkspaceNode; nodes?: WorkspaceNode[]; x: number; y: number } | null>(null);
   const [pendingTrash, setPendingTrash] = useState<WorkspaceNode[] | null>(null);
+  const [pendingCombine, setPendingCombine] = useState<{ merge: WorkspaceFileNode[] } | { split: WorkspaceFileNode } | null>(null);
   const [dropDirectory, setDropDirectory] = useState<string | null>(null);
   /** The entries being dragged within the tree; a drag's data cannot be read until it drops. */
   const [dragging, setDragging] = useState<WorkspaceNode[] | null>(null);
@@ -134,10 +137,14 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
   useEffect(() => {
     if (contextMenu && !findWorkspaceNode(root, contextMenu.node.path)) closeContextMenu();
   }, [root, contextMenu, closeContextMenu]);
-  useEffect(() => { setPendingTrash(null); }, [root.path]);
+  useEffect(() => { setPendingTrash(null); setPendingCombine(null); }, [root.path]);
   useEffect(() => {
     if (pendingTrash?.some(node => !findWorkspaceNode(root, node.path))) setPendingTrash(null);
   }, [root, pendingTrash]);
+  useEffect(() => {
+    const files = !pendingCombine ? [] : "merge" in pendingCombine ? pendingCombine.merge : [pendingCombine.split];
+    if (files.some(file => !findWorkspaceNode(root, file.path))) setPendingCombine(null);
+  }, [root, pendingCombine]);
 
   function showContextMenu(target: EventTarget, point?: { x: number; y: number }) {
     const element = target as HTMLElement;
@@ -157,7 +164,11 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
 
   /** Every move to the trash from the tree is confirmed first, for one entry or a selection. */
   const requestTrash = (nodes: WorkspaceNode[]) => setPendingTrash(outermostEntries(nodes));
-  const contextFileActions = fileActions ? { ...fileActions, onTrash: requestTrash } : undefined;
+  const contextFileActions = fileActions ? {
+    ...fileActions, onTrash: requestTrash,
+    ...(fileActions.merge ? { onMerge: (files: WorkspaceFileNode[]) => { clearSelection(); setPendingCombine({ merge: files }); } } : {}),
+    ...(fileActions.split && fileActions.readForSplit ? { onSplit: (file: WorkspaceFileNode) => setPendingCombine({ split: file }) } : {})
+  } : undefined;
   const naming = Boolean(creationControls || renameControls);
   const contextConversion = conversion?.onConvertEntries ? { ...conversion, onConvertEntries: (nodes: WorkspaceNode[]) => { clearSelection(); conversion.onConvertEntries!(outermostEntries(nodes)); },
     countEntries: (nodes: WorkspaceNode[]) => conversion.countEntries?.(outermostEntries(nodes)) ?? 0 } : conversion;
@@ -331,7 +342,16 @@ export function WorkspaceTree({ root, expanded, activePath, query, sort, revealR
       {visibleChildren.length === 0 && !creationControls ? <div className="tree-empty">没有找到 ChalkLee、Word、PDF 或 Markdown</div> : null}
     </SidebarOverlayScrollArea>
     {contextMenu && contextItems.length > 0 ? <AppContextMenu key={contextMenu.id} x={contextMenu.x} y={contextMenu.y} label={contextMenu.nodes ? `所选 ${contextMenu.nodes.length} 项的操作` : `${contextMenu.node.name}的操作`} items={contextItems} onClose={closeContextMenu} /> : null}
-    {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={() => { clearSelection(); fileActions?.onTrash(pendingTrash); setPendingTrash(null); }} /> : null}</>
+    {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={() => { clearSelection(); fileActions?.onTrash(pendingTrash); setPendingTrash(null); }} /> : null}
+    {pendingCombine && fileActions ? "merge" in pendingCombine
+      ? <MergeDialog root={root} files={pendingCombine.merge} onClose={() => setPendingCombine(null)}
+        onConfirm={async (paths, name) => { await fileActions.merge!(paths, name); setPendingCombine(null); }} />
+      : pendingCombine.split.extension === "pdf"
+        ? <PdfSplitDialog file={pendingCombine.split} load={() => fileActions.readForSplit!(pendingCombine.split.path)} onClose={() => setPendingCombine(null)}
+          onConfirm={async parts => { await fileActions.split!(pendingCombine.split.path, parts); setPendingCombine(null); }} />
+        : <ChalkLeeSplitDialog file={pendingCombine.split} onClose={() => setPendingCombine(null)}
+          load={async () => (await readChalkLeeArchiveMetadata(await fileActions.readForSplit!(pendingCombine.split.path))).document}
+          onConfirm={async parts => { await fileActions.split!(pendingCombine.split.path, parts); setPendingCombine(null); }} /> : null}</>
   );
 }
 

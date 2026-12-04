@@ -1,5 +1,5 @@
-import { Copy, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, Trash2, FolderRoot } from "lucide-react";
-import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard } from "../../../shared/contracts";
+import { Copy, Combine, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Trash2, FolderRoot } from "lucide-react";
+import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
 import { canSkipConversion, isMarkdownKind } from "../../../shared/document/kinds";
@@ -19,6 +19,26 @@ export interface WorkspaceTreeFileActions {
   /** One entry, or several selected together. */
   onTrash(nodes: WorkspaceNode[]): void;
   onCancelCut(): void;
+  /** Several PDFs, or several ChalkLee, as one new file beside the first. */
+  merge?(paths: string[], name: string): Promise<void>;
+  /** A PDF or ChalkLee as several new files beside it. */
+  split?(path: string, parts: WorkspaceSplitPart[]): Promise<void>;
+  /** The file as saved, its open editor's changes saved first, for choosing where to split it. */
+  readForSplit?(path: string): Promise<ArrayBuffer>;
+  /** Set by the tree: asks for the order and the name, then merges. */
+  onMerge?(files: WorkspaceFileNode[]): void;
+  /** Set by the tree: asks where to split, then splits. */
+  onSplit?(file: WorkspaceFileNode): void;
+}
+
+/** PDFs and ChalkLee can be merged and split: their pages and questions come apart exactly. */
+export const combinableFile = (node: WorkspaceNode): node is WorkspaceFileNode => node.kind === "file" && (node.extension === "pdf" || node.extension === "chalklee");
+
+/** Files that can be merged together: two or more, all PDFs or all ChalkLee. */
+export function mergeableFiles(nodes: readonly WorkspaceNode[]): WorkspaceFileNode[] | null {
+  if (nodes.length < 2 || !nodes.every(combinableFile)) return null;
+  const files = nodes as WorkspaceFileNode[];
+  return files.every(file => file.extension === files[0].extension) ? files : null;
 }
 
 export interface WorkspaceContextMenuActions {
@@ -98,6 +118,7 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
       { value: "duplicate", label: "创建副本", icon: <Files size={14} />, shortcut: `${modifier}D`, disabled: editing, onSelect: () => fileActions.onDuplicate(node) },
       { value: "rename", label: "重命名", icon: <Pencil size={14} />, shortcut: "F2", disabled: editing, onSelect: () => fileActions.onRename(node) }
     );
+    if (fileActions.onSplit && combinableFile(node)) contextItems.push({ value: "split", label: "拆分", icon: <SquareSplitVertical size={14} />, disabled: editing, onSelect: () => fileActions.onSplit!(node) });
   }
   if (onReveal) contextItems.push({ value: "reveal", label: `在 ${manager} 中${node.kind === "file" ? "显示" : "打开"}`, icon: <FolderOpen size={14} />,
     separatorBefore: contextItems.length > 0, onSelect: () => onReveal(node.path) });
@@ -125,6 +146,8 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
   const converting = conversion?.countEntries?.(nodes) ?? 0;
   if (converting) items.push({ value: "convert", label: `转换原稿（${converting} 份）`, icon: <FileOutput size={14} />,
     disabled: editing, onSelect: () => conversion!.onConvertEntries!(nodes) });
+  const merging = fileActions?.onMerge ? mergeableFiles(nodes) : null;
+  if (merging) items.push({ value: "merge", label: "合并为一份", icon: <Combine size={14} />, disabled: editing, onSelect: () => fileActions!.onMerge!(merging) });
   if (fileActions) items.push({ value: "trash", label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />,
     shortcut: mac ? "⌘⌫" : "Delete", tone: "danger", separatorBefore: items.length > 0, disabled: editing, onSelect: () => fileActions.onTrash(nodes) });
   return items;
