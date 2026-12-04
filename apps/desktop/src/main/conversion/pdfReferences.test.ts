@@ -249,8 +249,8 @@ describe("PDF content references", () => {
     vi.mocked(runImportAgent).mockReset().mockResolvedValueOnce("A．煤").mockResolvedValueOnce("A．煤").mockResolvedValueOnce(JSON.stringify(transcript("1．下列转化正确的是")));
     const fallback = (await prepare([{ ...page, id: "page_2", page: 2, images: [image("page_2")] }]))!;
     expect(fallback.units[0]).toMatchObject({ recognition: "visual", recognitionReason: expect.stringMatching(/^部分公式未能按文字层可靠识别，使用视觉识别（pdf_1_formula_1：转录的汉字/) });
-    // Words a model wrote from the page alone have no places of their own.
-    expect(fallback.input.units[0].sourceBoxes).toBeUndefined();
+    // Words a model wrote from the page's picture are where the text layer prints them.
+    expect(fallback.input.units[0].sourceBoxes).toEqual({ [fallback.input.units[0].blocks[0].attrs.id]: box });
     expect(JSON.parse(await readFile(path.join(cacheDirectory, "rejected-region-pdf_1_formula_1.json"), "utf8"))).toMatchObject({ textLayer: region.text, response: "A．煤" });
   });
   it("keeps later questions as questions after an inline answer that covers a shared group", () => {

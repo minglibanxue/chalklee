@@ -145,11 +145,19 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     if (!appendImportBlocks(document.content.content, prepared.blocks, reply.continuesPrevious)) throw new Error(`片段 ${fragment.key} 不能接入前一题，请修正顺序或续题归属。`);
     answers.push(...prepared.answers.filter(entry => document.content.content.some(block => block.attrs?.id === entry.nodeId)));
     for (const asset of prepared.assets) assets.set(asset.id, asset);
+    // A block is the page's own by its id: one a model or OCR read is named after the page ("page_3_source_7"), one the
+    // text layer read is not ("pdf_3_line_7"); a block split off another ("…_answer_2") is where that block is.
+    const pageBlocks = new Map(units.map(source => [source, new Set(source.blocks.map(block => block.attrs.id))]));
+    const onPage = (source: typeof units[number], ref: string) => {
+      if (ref.startsWith(`${source.id}_`)) return true;
+      for (let end = ref.length; end > 0; end = ref.lastIndexOf("_", end - 1)) if (pageBlocks.get(source)!.has(ref.slice(0, end))) return true;
+      return false;
+    };
     // A node made from one block of the original is where that block is printed: on its own page, at its place there when
     // the reading knew it. Comparing with the original goes from one to the other by these.
     const placed = new Map<string, ChalkLeeSourceAnchor["locator"]>();
     for (const [nodeId, ref] of prepared.sourceNodes) {
-      const source = units.find(source => source.page && ref.startsWith(`${source.id}_`));
+      const source = units.find(source => source.page && onPage(source, ref));
       if (!source) continue;
       const box = boxOfRef(source.sourceBoxes, ref);
       placed.set(nodeId, { kind: "pdf", page: source.page!, ...(box ? { box } : {}) });

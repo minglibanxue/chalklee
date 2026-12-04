@@ -764,9 +764,12 @@ export async function preparePdfReferences(options: {
         saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
           recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；已用 OCR 模型识别` : correctedOcr ? `${decision.reason}；已用 OCR 模型识别，转换模型对照原页修正` : decision.reason,
           ...(figureDoubts?.length ? { figureDoubts } : {}), ...(textDoubts?.length ? { textDoubts } : {}) };
-        // Read by a model from the page alone, a page's words have no places of their own: only its pictures do. OCR's places
-        // are fitted to the page's rows of print; a text layer's are exact.
+        // OCR's places are fitted to the page's rows of print; a text layer's are exact. Read by a model from the page's
+        // picture, a page with a text layer still has it where its words are printed, though not all of them (its formulas,
+        // say): the model's blocks are found among its lines by their words. Without one, only its pictures have places.
         const fromOcr = (recognizedByOcr || correctedOcr) && !decision.useNative;
+        const printed = original.pdfText?.lines.length ? original.pdfText.lines : original.pdfText?.words ?? [];
+        const places = fromOcr || decision.useNative ? placed ?? [] : printed.map(line => ({ text: line.text, box: line.box }));
         let rows: ReturnType<typeof pageInkRows> | undefined;
         try {
           const picture = fromOcr ? nativeImage.createFromDataURL(page.dataUrl) : undefined;
@@ -774,7 +777,7 @@ export async function preparePdfReferences(options: {
         } catch {
           // Without the page's picture, OCR's places are kept as it gave them.
         }
-        const boxes = placeSourceBlocks(unit.blocks, unit.images, fromOcr || decision.useNative ? placed ?? [] : [], original.sourceRegion, rows);
+        const boxes = placeSourceBlocks(unit.blocks, unit.images, places, original.sourceRegion, rows);
         if (Object.keys(boxes).length) saved.sourceBoxes = boxes;
         signal.throwIfAborted();
         const temporary = `${file}.${randomUUID()}.next`;
