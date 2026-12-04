@@ -8,7 +8,12 @@ import { createTableCellPageCut, measureTableFragments } from "./tableFragments"
 import { createLayoutCheckpoint } from "./layoutScheduler";
 import { resolveFieldHtml } from "./pageFields";
 
-export interface ChalkWordPage { page: WordPageSettings; bodyTop?: number; bodyHeight?: number; trailingSpace?: number; html: string; header: string; footer: string; drawings?: string; background?: string; contentHeight: number; sectionIndex?: number; sectionIndices?: number[]; number?: number; numberFormat?: WordNumberFormat; endsWithBreak?: boolean }
+/**
+ * Where a block of the body is printed on a page, down from the top of the page's body; a block over two pages is on both.
+ * `text`: on the page it starts on, its words as printed, with U+FFFC where a formula or picture stands among them.
+ */
+export interface WordPageBlock { id: string; top: number; bottom: number; text?: string }
+export interface ChalkWordPage { page: WordPageSettings; bodyTop?: number; bodyHeight?: number; trailingSpace?: number; html: string; blocks?: WordPageBlock[]; header: string; footer: string; drawings?: string; background?: string; contentHeight: number; sectionIndex?: number; sectionIndices?: number[]; number?: number; numberFormat?: WordNumberFormat; endsWithBreak?: boolean }
 /** A heading in reading order and the page it starts on. */
 export interface WordOutlineItem { id: string; label: string; level: number; target: { page: number } }
 export interface ChalkWordLayout { pages: ChalkWordPage[]; outline: WordOutlineItem[]; warnings: string[] }
@@ -48,6 +53,16 @@ function renderImage(inline: Extract<WordInline, { kind: "image" | "image-placeh
   if (inline.height) el.style.height = `${inline.height}px`;
   if (maxHeight !== undefined) el.style.maxHeight = `${maxHeight}px`;
   return el;
+}
+/** The words printed in a block, with U+FFFC for each formula or picture, so that the words either side stay apart. */
+function printedText(node: Node): string {
+  if (node.nodeType === 3) return (node as Text).data;
+  if (node.nodeType !== 1) return "";
+  const el = node as Element;
+  if (/^(math|img|svg)$/i.test(el.tagName) || el.getAttribute("role") === "img") return "\uFFFC";
+  let text = "";
+  for (const child of Array.from(el.childNodes)) text += printedText(child);
+  return text;
 }
 function* wordBlockNodes(blocks: WordBlock[], urls: string[], maxImageHeight: number, signal?: AbortSignal): Generator<HTMLElement> {
   for (const [index, block] of blocks.entries()) {
@@ -536,9 +551,12 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
         head.innerHTML = repeated.headerHtml; content.append(head);
       }
       const { first, end: lastBox } = boxWindow(y + .25, cut - .25);
+      const placed: WordPageBlock[] = [];
       for (let index = first; index < lastBox; index++) {
         const box = boxes[index]!;
         if (!(box.bottom > y + .25 && box.top < cut - .25)) continue;
+        if (box.el.dataset.wordBlock) placed.push({ id: box.el.dataset.wordBlock, top: prefix + repeatHeight + Math.max(box.top, y) - y, bottom: prefix + repeatHeight + Math.min(box.bottom, cut) - y,
+          ...box.top >= y - .25 ? { text: printedText(box.el) } : {} });
         if (box.el.tagName === "TABLE") content.append(tablePageFragment(box.el, box.top, box.bottom, y, cut, prefix + repeatHeight, tableFragments.get(box.el)));
         else {
           const wrapper = document.createElement("div"); wrapper.className = "chalk-word-fragment"; wrapper.style.top = `${prefix + repeatHeight + box.top - y}px`; wrapper.style.width = "100%";
@@ -550,6 +568,7 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
       const floating = placeDrawings(drawings.filter(d => d.top >= y - 0.5 && d.top < cut - 0.25), page, y, (continuation?.bodyTop ?? bodyTop) + prefix + repeatHeight);
       if (continuation) {
         continuation.html += content.innerHTML;
+        continuation.blocks = [...continuation.blocks ?? [], ...placed];
         continuation.drawings = (continuation.drawings ?? "") + floating.drawings;
         continuation.background = (continuation.background ?? "") + floating.background;
         continuation.contentHeight = prefix + repeatHeight + cut - y;
@@ -557,7 +576,7 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
         continuation.sectionIndices = [...new Set([...(continuation.sectionIndices ?? [continuation.sectionIndex!]), sectionIndex])];
         continuation.endsWithBreak = forced !== undefined;
         continuation = undefined;
-      } else pages.push({ page, bodyTop, bodyHeight: height, html: content.innerHTML, header: header.html, footer: footer.html, sectionIndex, number: nextNumber++, numberFormat: section.pageNumberFormat,
+      } else pages.push({ page, bodyTop, bodyHeight: height, html: content.innerHTML, blocks: placed, header: header.html, footer: footer.html, sectionIndex, number: nextNumber++, numberFormat: section.pageNumberFormat,
           drawings: headerPlaced.drawings + footerPlaced.drawings + floating.drawings,
           background: headerPlaced.background + footerPlaced.background + floating.background, contentHeight: repeatHeight + cut - y, endsWithBreak: forced !== undefined,
           trailingSpace: cut >= end - .5 ? Math.max(0, end - (boxes.at(-1)?.bottom ?? end)) : 0 });

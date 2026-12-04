@@ -1,4 +1,4 @@
-import { inSourceSight, sourceScrollMap, sourceScrollPairs, type SourceBox } from "../editor/sourceLinks";
+import { inSourceSight, sourceScrollMap, sourceScrollPairs, type SourceBox, type SourceScrollPoint } from "../editor/sourceLinks";
 
 type Side = "doc" | "source";
 
@@ -7,10 +7,10 @@ export interface SourceScrollBlock { y: number; page: number; box?: SourceBox; a
 
 export interface SourceScrollSync {
   /**
-   * Before the original is turned to the block the caret moved into: when that block is in sight with the two panes
-   * level, levels them, so the next scroll does not jump. False when it would not be in sight.
+   * Before the original is turned to the block the caret moved into, running from `top` to `bottom` down it: when that
+   * block is in sight with the two panes level, levels them, so the next scroll does not jump. False when it would not be.
    */
-  level(place: { page: number; box?: SourceBox }): boolean;
+  level(span: { top: number; bottom: number }): boolean;
   dispose(): void;
 }
 
@@ -21,16 +21,16 @@ const STALE_MS = 1500;
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End", " "]);
 
 /**
- * Scrolls a PDF original beside its document along with it, and the document along with the original, keeping level the
- * blocks the conversion knows the place of. Only the teacher's own scrolling (wheel, trackpad, scrollbar, keys) is
+ * Scrolls an original beside its document along with it, and the document along with the original, keeping level the
+ * blocks whose place on the original is known. Only the teacher's own scrolling (wheel, trackpad, scrollbar, keys) is
  * followed: a pane turned to a place, zoomed or scrolled by the other is not, so neither undoes the other's going to a
  * place. The height kept level runs from each pane's top to its bottom as it scrolls, so both reach their ends together.
  */
 export function attachSourceScrollSync(options: {
   doc: HTMLElement;
   source: HTMLElement;
-  blocks(): SourceScrollBlock[];
-  span(place: { page: number; box?: SourceBox }): { top: number; bottom: number } | undefined;
+  /** The blocks whose place on the original is known, measured down both panes' scrolling content. */
+  points(): SourceScrollPoint[];
 }): SourceScrollSync {
   const panes: Record<Side, HTMLElement> = { doc: options.doc, source: options.source };
   const lastInput: Record<Side, number> = { doc: -Infinity, source: -Infinity };
@@ -46,11 +46,7 @@ export function attachSourceScrollSync(options: {
     if (map !== undefined && key === mapKey && !(stale && performance.now() - measuredAt > STALE_MS)) return map;
     mapKey = key;
     measuredAt = performance.now();
-    const points = options.blocks().flatMap(block => {
-      const span = options.span(block);
-      return span ? [{ doc: block.y, source: span.top, page: block.page, boxed: !!block.box, answer: block.answer }] : [];
-    });
-    map = sourceScrollMap(sourceScrollPairs(points), doc.scrollHeight, source.scrollHeight);
+    map = sourceScrollMap(sourceScrollPairs(options.points()), doc.scrollHeight, source.scrollHeight);
     return map;
   };
 
@@ -109,11 +105,10 @@ export function attachSourceScrollSync(options: {
   listen(window, "pointercancel", release, true);
 
   return {
-    level(target) {
-      const levels = target.box ? currentMap(true) : null;
-      const span = levels ? options.span(target) : undefined;
-      const top = levels && span ? levelOf("doc", levels.toSource) : undefined;
-      if (top === undefined || !span) return false;
+    level(span) {
+      const levels = currentMap(true);
+      const top = levels ? levelOf("doc", levels.toSource) : undefined;
+      if (top === undefined) return false;
       if (!inSourceSight(span.top, span.bottom, top, top + panes.source.clientHeight)) return false;
       place("source", top);
       return true;

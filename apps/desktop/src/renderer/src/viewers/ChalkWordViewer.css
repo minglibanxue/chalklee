@@ -41,3 +41,5 @@
 
 /* The passage a conversion note points to; the page stays white in dark mode, so the tint comes from the accent itself. */
 ::highlight(chalk-word-found) { background-color: rgb(var(--cm-theme-accent-rgb) / .2); }
+/* Comparing with a converted document: the block the teacher is at, outlined as on a PDF original. */
+.chalk-word-source-place { position: absolute; z-index: 3; box-sizing: border-box; border-radius: 2px; outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: 2px; background: rgb(var(--cm-theme-accent-rgb) / .06); pointer-events: none; }

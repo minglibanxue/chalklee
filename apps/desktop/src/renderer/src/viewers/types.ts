@@ -1,5 +1,9 @@
 import type { SourceBox, SourcePlace } from "../editor/sourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
+import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLinks";
+
+/** A place in a block of a Word original: the block, and that share of the way through it. */
+export interface WordBlockPlace { block: string; at: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
@@ -163,6 +167,22 @@ export interface PreviewController {
   /** ChalkLee editors only: go to the block printed at this place of a PDF original and mark it; undefined where none is known. */
   /** `sourceId`: which of the document's originals the point is on. */
   revealSourcePoint?(point: SourcePoint, sourceId?: string): SourcePlace | undefined;
+  /** ChalkLee editors only: go to this block and mark it, as found on the original where the teacher clicks it; false where it is gone. */
+  revealSourceNode?(nodeId: string): boolean;
+  /** ChalkLee editors only: told the blocks the caret is in, innermost first, each time they change while comparing; null stops it. */
+  setSourceNodesListener?(listener: ((ids: readonly string[]) => void) | null): void;
+  /** ChalkLee editors only: each block of words, in order, for finding it in a Word original; the same list while the document is unchanged. */
+  documentTextBlocks?(): readonly DocumentTextBlock[];
+  /** ChalkLee editors only: the top of each of these blocks down the scrolling paper; undefined for one not shown. */
+  nodeTops?(ids: readonly string[]): Array<number | undefined>;
+  /** Word originals only: each block as printed, in reading order; the same list while the pages are unchanged. */
+  wordSourceBlocks?(): readonly WordSourceBlock[];
+  /** Word originals only: where a block runs down the scrolling pages, from `at` that share of the way through its words. */
+  wordBlockSpan?(place: WordBlockPlace): { top: number; bottom: number } | undefined;
+  /** Word originals only: bring this place of a block into view and outline the block; left where it is when in sight. Null takes the outline away. */
+  showWordBlock?(place: WordBlockPlace | null): void;
+  /** Word originals only: told the block where the teacher clicks a page, the `index`-th as printed, `at` that share of the way down it; null stops it. */
+  setWordBlockListener?(listener: ((place: WordBlockPlace & { index: number }) => void) | null): void;
   /** ChalkLee editors only: each block printed on this original, with its top down the scrolling paper, for scrolling the two together. */
   sourceScrollBlocks?(sourceId: string): SourceScrollBlock[];
   /** PDF originals only: bring this place of a page into view and outline it, or the page where no place is known; left where it is when in sight. */

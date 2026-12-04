@@ -4,7 +4,7 @@ import { layoutWord, type ChalkWordLayout } from "./layout";
 import { paragraph, type WordParagraph, type WordSection } from "./model";
 
 let host: HTMLElement;
-const heights: Record<string, number> = { one: 100, two: 100, three: 20, h1: 10, h2: 10 };
+const heights: Record<string, number> = { one: 100, two: 100, three: 20, h1: 10, h2: 10, formula: 20 };
 const page = { width: 200, height: 200, top: 20, bottom: 20, left: 10, right: 10, header: 0, footer: 0 };
 const p = (id: string): WordParagraph => {
   const result = paragraph(id); result.inlines = [{ kind: "text", text: id, style: {} }, { kind: "page-number" }, { kind: "text", text: "/", style: {} }, { kind: "section-page-count" }];
@@ -32,6 +32,15 @@ beforeEach(() => {
   host = create("div");
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("where Word blocks are printed", () => {
+  it("keeps a formula's place among a block's words without running the words either side together", async () => {
+    const block = paragraph("formula");
+    block.inlines = [{ kind: "text", text: "设 ", style: {} }, { kind: "math", mathml: "<math><mi>x</mi></math>" }, { kind: "text", text: "为正数", style: {} }];
+    const result = await layout([{ page, blocks: [block], header: [], footer: [] }]);
+    expect(result.pages[0]!.blocks).toEqual([{ id: "formula", top: 0, bottom: 20, text: "设 \uFFFC为正数" }]);
+  });
+});
 
 describe("continuous Word sections", () => {
   it("publishes settled pages before completion without exposing a mutable continuous-section tail", async () => {
@@ -64,6 +73,13 @@ describe("continuous Word sections", () => {
     const result = await layout([section("one"), two, section("three", { breakType: "continuous" })]);
     expect(result.pages).toHaveLength(2);
     expect(result.pages.map(p => p.contentHeight)).toEqual([160, 60]);
+    // Where each block is printed, the one over two pages on both.
+    expect(result.pages.map(p => p.blocks?.map(({ id, top, bottom }) => ({ id, top, bottom })))).toEqual([
+      [{ id: "one", top: 0, bottom: 100 }, { id: "two", top: 100, bottom: 160 }],
+      [{ id: "two", top: 0, bottom: 40 }, { id: "three", top: 40, bottom: 60 }]
+    ]);
+    // Its words go with the page it starts on.
+    expect(result.pages.map(p => p.blocks?.map(block => block.text?.slice(0, 5)))).toEqual([["one1/", "two1/"], [undefined, "three"]]);
     expect(result.pages.map(p => p.number)).toEqual([1, 2]);
     expect(result.pages[0]!.sectionIndices).toEqual([0, 1]);
     expect(result.pages[1]!.sectionIndices).toEqual([1, 2]);

@@ -77,6 +77,7 @@ import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
 import { inSourceSight, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, type SourceBox, type SourcePlace } from "./sourceLinks";
+import { documentTextBlocks } from "./wordSourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
 import type { AgentEditorRequest, AgentEditorSnapshot } from "../../../shared/agent/editing";
@@ -2473,15 +2474,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return insertImageData({ fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt }, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
   }, [editor, insertImageData, replaceImageData]);
 
-  // Comparing with the original: told each block of the original the caret moves into, once per block.
+  // Comparing with the original: told each block of the original the caret moves into, once per block; with a Word
+  // original, the blocks the caret is in, once each time they change.
   const sourcePlaceListenerRef = useRef<((place: SourcePlace) => void) | null>(null);
   const lastSourcePlaceRef = useRef("");
+  const sourceNodesListenerRef = useRef<((ids: readonly string[]) => void) | null>(null);
+  const lastSourceNodesRef = useRef("");
   useEffect(() => {
     if (!editor) return;
     const tell = () => {
+      if ((!sourceNodesListenerRef.current && !sourcePlaceListenerRef.current) || editor.isDestroyed || !editorFocusedRef.current) return;
+      const ids = selectionNodeIds(editor.state.selection), nodesListener = sourceNodesListenerRef.current;
+      if (nodesListener && ids.join(" ") !== lastSourceNodesRef.current) {
+        lastSourceNodesRef.current = ids.join(" ");
+        nodesListener(ids);
+      }
       const listener = sourcePlaceListenerRef.current;
-      if (!listener || editor.isDestroyed || !editorFocusedRef.current) return;
-      const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], selectionNodeIds(editor.state.selection));
+      if (!listener) return;
+      const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], ids);
       const key = place ? `${place.nodeId}:${place.sourceId}:${place.page}` : "";
       if (!place || key === lastSourcePlaceRef.current) return;
       lastSourcePlaceRef.current = key;
@@ -2543,22 +2553,41 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     applyCapturedImage,
     sourcePlace,
     setSourcePlaceListener: listener => { sourcePlaceListenerRef.current = listener; lastSourcePlaceRef.current = ""; },
+    setSourceNodesListener: listener => { sourceNodesListenerRef.current = listener; lastSourceNodesRef.current = ""; },
     revealSourcePoint: (point, sourceId) => {
       if (!editor) return undefined;
       const order: string[] = [];
       editor.state.doc.descendants(node => { if (typeof node.attrs?.id === "string") order.push(node.attrs.id); return true; });
       const place = sourceNodeAt(archiveRef.current.document.provenance?.anchors ?? [], point, order, sourceId);
-      if (!place) return undefined;
+      if (!place || !controller.revealSourceNode?.(place.nodeId)) return undefined;
+      // Gone to by the original: telling the original about it again would only turn it back to the same place.
+      lastSourcePlaceRef.current = `${place.nodeId}:${place.sourceId}:${place.page}`;
+      return place;
+    },
+    revealSourceNode: nodeId => {
+      if (!editor || editor.isDestroyed) return false;
       // A block already in sight, as when scrolling with the original keeps the two level, is only marked.
-      const exact = findChalkLeeConversionPlace(editor.state.doc, { nodeId: place.nodeId }), scroller = scrollerRef.current;
+      const exact = findChalkLeeConversionPlace(editor.state.doc, { nodeId }), scroller = scrollerRef.current;
       const dom = exact === null ? null : editor.view.nodeDOM(exact), rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
       const frame = scroller?.getBoundingClientRect();
       if (exact !== null && rect && frame && rect.height > 0 && inSourceSight(rect.top, rect.bottom, frame.top, frame.bottom)) {
         editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, exact));
-      } else if (!controller.revealConversionPlace?.({ nodeId: place.nodeId })) return undefined;
-      // Gone to by the original: telling the original about it again would only turn it back to the same place.
-      lastSourcePlaceRef.current = `${place.nodeId}:${place.sourceId}:${place.page}`;
-      return place;
+      } else if (!controller.revealConversionPlace?.({ nodeId })) return false;
+      lastSourceNodesRef.current = selectionNodeIds(editor.state.selection).join(" ");
+      return true;
+    },
+    documentTextBlocks: () => editor && !editor.isDestroyed ? documentTextBlocks(editor.state.doc) : [],
+    nodeTops: ids => {
+      const scroller = scrollerRef.current;
+      if (!editor || editor.isDestroyed || !scroller) return ids.map(() => undefined);
+      const positions = new Map(documentTextBlocks(editor.state.doc).map(block => [block.nodeId, block.position]));
+      const frame = scroller.getBoundingClientRect();
+      return ids.map(id => {
+        const position = positions.get(id);
+        const dom = position === undefined ? null : editor.view.nodeDOM(position), rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+        // Hidden, as answers are while the teacher hides them.
+        return rect?.height ? rect.top - frame.top + scroller.scrollTop : undefined;
+      });
     },
     sourceScrollBlocks: sourceId => {
       const scroller = scrollerRef.current;

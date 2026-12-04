@@ -50,6 +50,7 @@ import { OCR_NONE } from "../../../shared/settings/ocr";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import type { SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
+import { linkWordSource, wordNodeAt, wordPlaceOf, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -1534,13 +1535,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     // Picking out a screenshot holds both still, so the place being picked stays under the box.
     const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
     const scrolling = !sourceCaptureActive && shownId && documentPane && originalPane && document.sourceScrollBlocks && original.sourceRegionSpan
-      ? attachSourceScrollSync({ doc: documentPane, source: originalPane, blocks: () => document.sourceScrollBlocks!(shownId), span: place => original.sourceRegionSpan!(place) })
+      ? attachSourceScrollSync({ doc: documentPane, source: originalPane, points: () => document.sourceScrollBlocks!(shownId).flatMap(block => {
+        const span = original.sourceRegionSpan!(block);
+        return span ? [{ doc: block.y, source: span.top, page: block.page, boxed: !!block.box, answer: block.answer }] : [];
+      }) })
       : null;
     document.setSourcePlaceListener(place => {
       const file = activeSourceOriginals.get(place.sourceId);
       if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
       else {
-        scrolling?.level({ page: place.page, box: place.box });
+        const span = place.box ? original.sourceRegionSpan!({ page: place.page, box: place.box }) : undefined;
+        if (span) scrolling?.level(span);
         original.showSourceRegion!({ page: place.page, box: place.box });
       }
     });
@@ -1551,6 +1556,39 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
     return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
   }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
+  // A Word original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
+  const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+  useEffect(() => {
+    const original = besideWord, document = viewerController;
+    if (!original?.wordSourceBlocks || !original.wordBlockSpan || !original.showWordBlock || !document?.documentTextBlocks || !document.nodeTops || !document.setSourceNodesListener) return;
+    let linked: { doc: readonly DocumentTextBlock[]; source: readonly WordSourceBlock[]; links: WordSourceLink[]; answers: Set<string> } | undefined;
+    const current = () => {
+      const doc = document.documentTextBlocks!(), source = original.wordSourceBlocks!();
+      if (linked?.doc !== doc || linked.source !== source) linked = { doc, source, links: linkWordSource(doc, source), answers: new Set(doc.filter(block => block.answer).map(block => block.nodeId)) };
+      return linked;
+    };
+    const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
+    const scrolling = !sourceCaptureActive && documentPane && originalPane ? attachSourceScrollSync({ doc: documentPane, source: originalPane, points: () => {
+      const { links, answers } = current(), tops = document.nodeTops!(links.map(link => link.nodeId));
+      return links.flatMap((link, index) => {
+        const span = tops[index] === undefined ? undefined : original.wordBlockSpan!(link);
+        return span ? [{ doc: tops[index]!, source: span.top, page: 0, boxed: true, answer: answers.has(link.nodeId) }] : [];
+      });
+    } }) : null;
+    document.setSourceNodesListener(ids => {
+      const { doc, source, links } = current(), place = wordPlaceOf(doc, source, links, ids);
+      if (!place) return;
+      const span = original.wordBlockSpan!(place);
+      if (span) scrolling?.level(span);
+      original.showWordBlock!(place);
+    });
+    // Picking out a screenshot is no going to a place.
+    if (!sourceCaptureActive) original.setWordBlockListener?.(place => {
+      const { doc, source, links } = current(), nodeId = wordNodeAt(doc, source, links, place.index, place.at);
+      if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place);
+    });
+    return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); };
+  }, [besideWord, viewerController, sourceCaptureActive]);
 
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
   const handleFollowUpPlace = useCallback((place?: ImportFollowUpItem) => {

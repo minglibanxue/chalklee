@@ -1,13 +1,34 @@
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import type { PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, ZoomPoint } from "./types";
+import type { PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, WordBlockPlace, ZoomPoint } from "./types";
 import { intersectWithPage } from "../conversion/sourceCapture";
-import { layoutWord, loadWord, visibleWordPages, wordAnchorAt, wordAnchorPoint, wordPageGeometry, type ChalkWordLayout, type ChalkWordPage, type WordPageBox, type WordPageRange } from "@chalklee/word";
+import { layoutWord, loadWord, visibleWordPages, wordAnchorAt, wordAnchorPoint, wordPageGeometry, type ChalkWordLayout, type ChalkWordPage, type WordPageBlock, type WordPageBox, type WordPageRange } from "@chalklee/word";
 import { DOCUMENT_PAGE_GAP_PX } from "./pageAppearance";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
 import { normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "./zoomAnchor";
 import { wordTextPlace, wordTextRange } from "./wordTextSearch";
+import { inSourceSight } from "../editor/sourceLinks";
+import type { WordSourceBlock } from "../editor/wordSourceLinks";
 import "./ChalkWordViewer.css";
+
+/** The blocks of the body as printed: in reading order, and where each is down its pages, over two pages on both. */
+interface PrintedBlocks { list: WordSourceBlock[]; order: Map<string, number>; parts: Map<string, Array<{ page: number; top: number; bottom: number }>> }
+const printedOf = new WeakMap<ChalkWordLayout, PrintedBlocks>();
+function printedBlocks(layout: ChalkWordLayout): PrintedBlocks {
+  const known = printedOf.get(layout);
+  if (known) return known;
+  const result: PrintedBlocks = { list: [], order: new Map(), parts: new Map() };
+  for (const [page, item] of layout.pages.entries()) {
+    const body = item.bodyTop ?? item.page.top;
+    for (const block of item.blocks ?? []) {
+      if (block.text !== undefined && !result.order.has(block.id)) { result.order.set(block.id, result.list.length); result.list.push({ id: block.id, text: block.text }); }
+      const part = { page, top: body + block.top, bottom: body + block.bottom }, parts = result.parts.get(block.id);
+      if (parts) parts.push(part); else result.parts.set(block.id, [part]);
+    }
+  }
+  printedOf.set(layout, result);
+  return result;
+}
 
 export interface ChalkWordViewAnchor { pageIndex: number; x: number; y: number }
 export interface ChalkWordViewerProps extends ViewerCallbacks {
@@ -38,10 +59,12 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
   const [selected, setSelected] = useState<WordPageRange | null>(null);
   const selectedPages = useRef(new Map<number, ChalkWordPage>());
   const [phase, setPhase] = useState(`正在读取 ${format} 原稿…`);
+  /** Comparing with a converted document: the block outlined, where the teacher is in the document. */
+  const [sourceMark, setSourceMark] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController(), urls: string[] = [];
     const measure = host.current; if (!measure) return;
-    setLayout(null); setPaginating(false); setPhase(`正在读取 ${format} 原稿…`); onOutline([]);
+    setLayout(null); setSourceMark(null); setPaginating(false); setPhase(`正在读取 ${format} 原稿…`); onOutline([]);
     void (async () => {
       const model = markdown ? parseMarkdownDocument(data, controller.signal) : await loadWord(data, controller.signal); controller.signal.throwIfAborted();
       for (const asset of model.assets) urls.push(URL.createObjectURL(new Blob([Uint8Array.from(asset.bytes)], { type: asset.mime })));
@@ -131,6 +154,48 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
       goToPage(index + 1); markText(index, text, nth);
       return true;
     };
+    // Comparing with a converted document: where a block of its words runs down the pages, the block the teacher is at in
+    // the document outlined, and the block where the teacher clicks a page told back.
+    const blockSpan = (place: WordBlockPlace) => {
+      const parts = printedBlocks(layout).parts.get(place.block);
+      if (!parts?.length) return undefined;
+      const scale = zoom / 100, offset = root.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
+      let left = Math.min(1, Math.max(0, place.at)) * parts.reduce((sum, part) => sum + part.bottom - part.top, 0), top = geometry.pages[parts[0]!.page]!.top + parts[0]!.top;
+      for (const part of parts) {
+        if (left <= part.bottom - part.top) { top = geometry.pages[part.page]!.top + part.top + left; break; }
+        left -= part.bottom - part.top;
+      }
+      const last = parts.at(-1)!;
+      return { top: offset + top * scale, bottom: offset + (geometry.pages[last.page]!.top + last.bottom) * scale };
+    };
+    const showWordBlock = (place: WordBlockPlace | null) => {
+      setSourceMark(place?.block ?? null);
+      const span = place && blockSpan(place);
+      if (!span || inSourceSight(span.top, span.bottom, viewport.scrollTop, viewport.scrollTop + viewport.clientHeight)) return;
+      // A third of the way down, where the eye goes next.
+      viewport.scrollTop = Math.max(0, span.top - viewport.clientHeight / 3);
+      schedule();
+    };
+    let blockListener: ((place: WordBlockPlace & { index: number }) => void) | null = null, pressed: { x: number; y: number } | null = null;
+    const onPress = (event: PointerEvent) => { pressed = event.button === 0 ? { x: event.clientX, y: event.clientY } : null; };
+    const onRelease = (event: PointerEvent) => {
+      const start = pressed;
+      pressed = null;
+      // A click: not a drag, a selection of words or a link.
+      if (!blockListener || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4 || !(window.getSelection()?.isCollapsed ?? true)) return;
+      const target = event.target as Element | null;
+      if (target?.closest("a")) return;
+      const page = target?.closest<HTMLElement>(".chalk-word-page[data-page-number]"), index = Number(page?.dataset.pageNumber) - 1, item = layout.pages[index];
+      if (!page || !item?.blocks?.length) return;
+      const y = (event.clientY - page.getBoundingClientRect().top) / (zoom / 100) - (item.bodyTop ?? item.page.top);
+      const away = (block: WordPageBlock) => Math.max(0, block.top - y, y - block.bottom);
+      const hit = item.blocks.reduce((best, block) => away(block) < away(best) ? block : best);
+      const { order, parts } = printedBlocks(layout), position = order.get(hit.id);
+      if (position === undefined) return;
+      let before = 0, total = 0;
+      for (const part of parts.get(hit.id) ?? []) { if (part.page < index) before += part.bottom - part.top; total += part.bottom - part.top; }
+      blockListener({ block: hit.id, index: position, at: total ? (before + Math.min(hit.bottom - hit.top, Math.max(0, y - hit.top))) / total : 0 });
+    };
     let wheel: { base: number; delta: number; time: number; anchor: ReturnType<typeof capture> } | null = null;
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) { wheel = null; return; }
@@ -174,7 +239,8 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     const controller: PreviewController = { zoomIn: point => setZoom(zoom + 5, point), zoomOut: point => setZoom(zoom - 5, point), setZoom,
       beginZoomGesture: point => { gesture = capture(point); }, endZoomGesture: () => { gesture = null; }, fitWidth: fit, goToPage, goToText,
       goToOutline: target => { if (typeof target === "object" && target !== null && "page" in target) goToPage(Number(target.page)); },
-      scrollElement: () => viewport, captureRect, captureNeedsCleanViewport: true };
+      scrollElement: () => viewport, captureRect, captureNeedsCleanViewport: true,
+      wordSourceBlocks: () => printedBlocks(layout).list, wordBlockSpan: blockSpan, showWordBlock, setWordBlockListener: listener => { blockListener = listener; } };
     refreshLayout.current = () => {
       if (!latest.current.layout || !latest.current.geometry) return;
       const anchor = capture(); layout = latest.current.layout; geometry = latest.current.geometry;
@@ -186,12 +252,13 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     const resize = new ResizeObserver(() => { if (mode === "fit-width") fit(); else commit(zoom); }); resize.observe(viewport);
     viewport.addEventListener("scroll", schedule, { passive: true }); viewport.addEventListener("wheel", onWheel, { passive: false });
     viewport.addEventListener("pointerdown", clearFound);
+    viewport.addEventListener("pointerdown", onPress); viewport.addEventListener("pointerup", onRelease);
     if (mode === "fit-width") fit(); else commit(zoom);
     const saved = initial.current.anchor;
     if (saved) { const rect = viewport.getBoundingClientRect(); restore({ ...saved, point: { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 } }); }
     else goToPage(initial.current.view.currentPage);
     restoring = false; report(); onController(controller);
-    return () => { refreshLayout.current = null; resize.disconnect(); scrollbars.dispose(); viewport.removeEventListener("scroll", schedule); viewport.removeEventListener("wheel", onWheel); viewport.removeEventListener("pointerdown", clearFound); clearFound(); if (raf) cancelAnimationFrame(raf); onController(null); };
+    return () => { refreshLayout.current = null; resize.disconnect(); scrollbars.dispose(); viewport.removeEventListener("scroll", schedule); viewport.removeEventListener("wheel", onWheel); viewport.removeEventListener("pointerdown", clearFound); viewport.removeEventListener("pointerdown", onPress); viewport.removeEventListener("pointerup", onRelease); clearFound(); if (raf) cancelAnimationFrame(raf); onController(null); };
   }, [ready, onController, onState, onViewAnchor]);
   useLayoutEffect(() => { refreshLayout.current?.(); }, [geometry]);
 
@@ -229,7 +296,8 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     const appendPages = (start: number, end: number) => {
       const last = Math.min(end, pages.length);
       for (let index = start; index < last; index++) {
-        mountedPages.push(<WordPage key={index} index={index} box={boxes[index]!} item={selectedPages.current.get(index) ?? pages[index]!} />);
+        const item = selectedPages.current.get(index) ?? pages[index]!, marks = sourceMark ? item.blocks?.filter(block => block.id === sourceMark) : undefined;
+        mountedPages.push(<WordPage key={index} index={index} box={boxes[index]!} item={item} marks={marks?.length ? marks : undefined} />);
       }
     };
     // DOM order matters for a native selection across pages. Skip the gap
@@ -253,12 +321,13 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
   </div>;
 }
 
-const WordPage = memo(function WordPage({ item, index, box }: { item: ChalkWordPage; index: number; box: WordPageBox }) {
+const WordPage = memo(function WordPage({ item, index, box, marks }: { item: ChalkWordPage; index: number; box: WordPageBox; marks?: readonly WordPageBlock[] }) {
   return <div className="chalk-word-page" data-page-number={index + 1} style={{ top: box.top, left: box.left, width: box.width, height: box.height }}>
     <div className="chalk-word-background chalk-word-body" dangerouslySetInnerHTML={{ __html: item.background ?? "" }} />
     <div className="chalk-word-header chalk-word-body" style={{ left: item.page.left, right: item.page.right, top: item.page.header ?? 16 }} dangerouslySetInnerHTML={{ __html: item.header }} />
     <div className="chalk-word-clip chalk-word-body" style={{ left: item.page.left, top: item.bodyTop ?? item.page.top, width: item.page.width - item.page.left - item.page.right, height: item.contentHeight }} dangerouslySetInnerHTML={{ __html: item.html }} />
     <div className="chalk-word-footer chalk-word-body" style={{ left: item.page.left, right: item.page.right, bottom: item.page.footer ?? 16 }} dangerouslySetInnerHTML={{ __html: item.footer }} />
     <div className="chalk-word-drawings chalk-word-body" dangerouslySetInnerHTML={{ __html: item.drawings ?? "" }} />
+    {marks?.map(mark => <div key={mark.top} className="chalk-word-source-place" style={{ left: item.page.left, top: (item.bodyTop ?? item.page.top) + mark.top, width: item.page.width - item.page.left - item.page.right, height: mark.bottom - mark.top }} />)}
   </div>;
 });
