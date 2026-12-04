@@ -6,7 +6,7 @@ import type { ImportAnswerReport, ImportNotice, ImportPendingAnswer, PartialOrig
 import { answerFitsScope, answerScopes } from "./answerScopes";
 import { importSectionLabel, isImportAnswerHeading, isImportSubsectionHeading, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { expandImportAnswerRanges } from "../../shared/conversion/answerText";
-import { wordBareLabel } from "../../shared/conversion/wordSource";
+import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { splitImportSubquestions } from "./structuredContent";
 import { printedFormula } from "./repeatedQuestions";
 import { importPunctuatedQuestionStart } from "../../shared/conversion/questionAnchors";
@@ -67,13 +67,22 @@ function dropLeadingLetters(line: any, choice: string) {
   return false;
 }
 
-/** The same choice letter printed again for a question, alone or before a labelled note: settled once all answers are in. */
+const letters = (node: any) => importText(node).normalize("NFKC").replace(/\s/g, "");
+/** A line's characters with no spaces, and no answer label before them: "【参考答案】C" reads "C". */
+const answerLetters = (node: any) => letters(node).replace(wordAnswerLabel, "");
+
+/**
+ * The same choice letter printed again for a question, alone or before a labelled note, and with a solution where the
+ * question has none ("【参考答案】C" under the question, and again over a solution at the end): settled once all answers
+ * are in.
+ */
 function repeatsChoiceAnswer(target: Question, regions: any[]) {
-  const letters = (node: any) => importText(node).normalize("NFKC").replace(/\s/g, "");
   const answer: any = target.content.find(region => region.type === "questionAnswer");
-  const first = answer ? letters(answer) : "";
+  const first = answer ? answerLetters(answer) : "";
+  const solved = target.content.some(region => region.type === "questionAnalysis" && meaningful(region));
   return target.content.some(region => region.type === "optionGroup") && /^[A-H]{1,8}$/.test(first)
-    && regions.every(region => region.type === "questionAnswer" && region.content.filter(meaningful).every((line: any) => letters(line) === first || letters(line).startsWith(`${first}【`)));
+    && regions.every(region => region.type === "questionAnalysis" ? !solved
+      : region.type === "questionAnswer" && region.content.filter(meaningful).every((line: any) => answerLetters(line) === first || letters(line).startsWith(`${first}【`)));
 }
 
 /**
@@ -116,7 +125,6 @@ export function misprintedAnswerKeys(entries: { ref: string; text: string; role:
  */
 export function settleRepeatedAnswers(document: ChalkLeeDocument): { settledIds: string[]; doubts: string[] } {
   const settledIds: string[] = [], doubts: string[] = [];
-  const letters = (node: any) => importText(node).normalize("NFKC").replace(/\s/g, "");
   // A line with a picture says more than its letters: "A" beside the chosen figure is not the letter printed again.
   const pictured = (node: any): boolean => ["image", "imageInline", "mathInline", "blockMath"].includes(node.type) || (node.content ?? []).some(pictured);
   const remove = (region: any, lines: any[]) => {
@@ -132,16 +140,16 @@ export function settleRepeatedAnswers(document: ChalkLeeDocument): { settledIds:
     if (printed.length > 1 && /^【?(?:参考)?答案】?[:：]?$/.test(letters(printed[0]))) remove(region, region.content.slice(0, region.content.indexOf(printed[1])));
     if (node.type !== "question" || !node.content.some((child: any) => child.type === "optionGroup")) return;
     const lines: any[] = region.content.filter(meaningful);
-    const first = lines[0] ? letters(lines[0]) : "";
+    const first = lines[0] ? answerLetters(lines[0]) : "";
     if (lines.length < 2 || !/^[A-H]{1,8}$/.test(first)) return;
     const label = node.attrs.number?.label ?? "";
     const same: any[] = [], notes: any[] = [];
     for (const line of lines.slice(1)) {
-      const value = letters(line);
+      const value = answerLetters(line);
       if (pictured(line)) continue;
       if (value === first) same.push(line);
       else if (/^[A-H]{1,8}$/.test(value)) doubts.push(`第${label}题原稿两处答案不一致：“${first}”和“${value}”。对照原稿，确实如此时保留，不要自行选择。`);
-      else if (value.startsWith(`${first}【`)) {
+      else if (letters(line).startsWith(`${first}【`)) {
         if (dropLeadingLetters(line, first)) notes.push(line);
         else doubts.push(`第${label}题的答案印了两遍：“${first}”和“${importText(line).trim().slice(0, 24)}”。只保留一个答案，其余内容放进这题的 analysis，用 stripPrefix 去掉重复的题号和答案。`);
       }
@@ -221,18 +229,47 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     visit(node, []);
   }
   const replacements = new Map<string, ChalkLeeBlockNode[]>();
+  // A key may give a question's parts one after another under the question's own number ("17. 参考答案" over "（1）…"
+  // and then "（2）…", each an answer of 17). As many answers of one number in a row as its question has parts are
+  // those parts', in order.
+  const ofParts = new Map<string, string[]>();
+  const top = document.content.content;
+  // An answer said to be the question's own, not a part's (`rootOnly`), is one too: its number is the question's.
+  const plain = (node: ChalkLeeBlockNode) => node.type === "question" && byId.get(node.attrs.id)?.parents.length === 0;
+  for (let start = 0; start < top.length;) {
+    const first = top[start];
+    if (!plain(first)) { start++; continue; }
+    const head = number(first as Question), run = [first];
+    let at = start + 1;
+    for (; at < top.length; at++) {
+      const node = top[at];
+      if (node.type === "heading" || node.type === "paragraph") continue;
+      if (!plain(node) || number(node as Question) !== head) break;
+      run.push(node);
+    }
+    start = at;
+    const owners = run.length > 1 && head ? index.filter(candidate => candidate.path.length === 1 && candidate.path[0] === head) : [];
+    const parts = owners.length === 1 && owners[0].node.type === "questionGroup"
+      ? owners[0].node.content.flatMap(region => region.type === "subQuestionList" ? region.content : []).map(child => number(child as Question)) : [];
+    if (parts.length === run.length && parts.every(Boolean)) run.forEach((node, at) => ofParts.set(node.attrs.id, [head, parts[at]]));
+  }
   let last: { target: string; path: string; unitIndex: number } | undefined;
   const paragraph = (text: string, id = `node_${randomUUID()}`): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
   for (const node of document.content.content) {
     const entry = byId.get(node.attrs.id);
     if (!entry || node.type !== "question") { if (node.type === "question" || node.type === "questionGroup") last = undefined; continue; }
-    const path = [...entry.parents.map(normalizeImportNumber), number(node)];
+    // A part's answer may come with its two numbers the wrong way round: "17" under "(1)" is part (1) of question 17.
+    const written = ofParts.get(node.attrs.id) ?? [...entry.parents.map(normalizeImportNumber), number(node)];
+    const turned = entry.parents.length === 1 && /^\s*[（(]\s*\d{1,2}\s*[)）]\s*$/.test(entry.parents[0]) && /^\d{1,3}$/.test(number(node)) ? [number(node), normalizeImportNumber(entry.parents[0])] : undefined;
+    const at = (path: string[]) => index.some(candidate => JSON.stringify(candidate.path) === JSON.stringify(path));
+    const path = turned && !at(written) && at(turned) ? turned : written;
+    const parents = path.slice(0, -1);
     const key = JSON.stringify(path);
     const entrySection = scopes.get(entry.nodeId);
     const entrySectionName = scopeNames.get(entry.nodeId);
     const numberedCandidates = index.filter(candidate => candidate.path.at(-1) === path.at(-1)
-      && (!entry.rootOnly || candidate.path.length === 1)
-      && (!entry.parents.length || JSON.stringify(candidate.path) === key));
+      && (!entry.rootOnly || ofParts.has(node.attrs.id) || candidate.path.length === 1)
+      && (!parents.length || JSON.stringify(candidate.path) === key));
     const inSection = (candidate: typeof index[number]) => (!entrySection && !entrySectionName) || (entrySection && candidate.section === entrySection)
       || (entrySectionName && candidate.sectionName === entrySectionName);
     let candidates = numberedCandidates.filter(candidate => book ? answerFitsScope(book, entry.nodeId, candidate.root, !!partial) : inSection(candidate));
@@ -240,23 +277,23 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     if (book && candidates.filter(inSection).length === 1) candidates = candidates.filter(inSection);
     // A sample essay can be identified by the printed section title instead
     // of a question number. Only the unique unnumbered writing question fits.
-    if (!numberedCandidates.length && !entry.parents.length && /^(?:书面表达|写作|writing)$/i.test(path.at(-1) ?? "")) candidates = index.filter(candidate =>
+    if (!numberedCandidates.length && !parents.length && /^(?:书面表达|写作|writing)$/i.test(path.at(-1) ?? "")) candidates = index.filter(candidate =>
       candidate.node.type === "question" && !candidate.path.length && (candidate.sectionName === "书面表达" || candidate.sectionName === "写作"));
     // A key's plain "1. A" is question 1, not part (1) of some later question.
     const printedAsPart = (question: Question) => question.attrs.number.mode === "fixed" && /^\s*[（(]/.test(question.attrs.number.label);
-    if (!entry.parents.length && !printedAsPart(node)) {
+    if (!parents.length && !printedAsPart(node)) {
       const whole = candidates.filter(candidate => !printedAsPart(candidate.node));
       if (whole.length) candidates = whole;
     }
     const regions = node.content.filter(region => region.type === "questionAnswer" || region.type === "questionAnalysis");
     // The same choice answer printed again ("1.B 【命题点】…") is that question's, not a part's that shares its number.
-    if (candidates.length > 1 && !entry.parents.length) {
+    if (candidates.length > 1 && !parents.length) {
       const repeated = candidates.filter(candidate => candidate.path.length === 1 && repeatsChoiceAnswer(candidate.node, regions));
       if (repeated.length === 1) candidates = repeated;
     }
     // Explicit parent/section scope remains usable when an unrelated page is
     // unfinished. Bare numbers still cannot exclude duplicates in missing pages.
-    const scoped = entry.parents.length > 0 || !!entrySection || !!entrySectionName;
+    const scoped = parents.length > 0 || !!entrySection || !!entrySectionName;
     const source = document.provenance?.anchors?.find(anchor => anchor.nodeId === node.attrs.id);
     const page = source?.locator.kind === "pdf" ? source.locator.page : undefined;
     // An answer with nothing in it, as a number whose answer was left out: what it has stays where it is and is pointed
@@ -281,7 +318,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
       if (!waits) notices.push({ message: `第 ${path.join(" · ")} 题答案${reason}，已保留在原答案位置待核对。`, nodeId: node.attrs.id,
         questionIds: candidates.length === 1 ? [candidates[0].node.attrs.id] : [],
         ...(page ? { page } : {}) });
-      pending.push({ nodeId: node.attrs.id, number: number(node), parents: entry.parents, ...(entry.rootOnly ? { rootOnly: true } : {}),
+      pending.push({ nodeId: node.attrs.id, number: path.at(-1)!, parents, ...(entry.rootOnly && !ofParts.has(node.attrs.id) ? { rootOnly: true } : {}),
         regions: regions.map(region => ({ type: region.type as "questionAnswer" | "questionAnalysis", id: region.attrs.id, blocks: region.content.length })) });
       replacements.set(node.attrs.id, [paragraph(`第 ${path.join(" · ")} 题答案（待关联）`, node.attrs.id), ...regions.flatMap(region => [paragraph(region.type === "questionAnswer" ? "答案" : "解析", region.attrs.id), ...region.content])]);
       last = undefined;

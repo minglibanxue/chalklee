@@ -422,6 +422,39 @@ describe("a choice answer printed twice", () => {
     expect(importText(regions.find((region: any) => region.type === "questionAnswer"))).toBe("B");
     expect(importText(regions.find((region: any) => region.type === "questionAnalysis"))).toBe("【命题点】物质的组成");
   });
+  it("takes a labelled answer printed again over a solution, keeping one copy and the solution", () => {
+    const again = (id: string) => ({ ...q(id, "1", ""), content: [...q(id, "1", "").content, { type: "questionAnswer", attrs: { id: `${id}_answer` }, content: [p(`${id}_a`, "【参考答案】C")] },
+      { type: "questionAnalysis", attrs: { id: `${id}_analysis` }, content: [p(`${id}_s`, "解析：国家的形成是文明的标志。")] }] });
+    const document = doc([choice("q1", "1", "【参考答案】C"), again("again")]);
+    expect(reconcileImportAnswers(document, [entry("again")]).report).toMatchObject({ matched: 1, conflicting: 0 });
+    expect(settleRepeatedAnswers(document)).toEqual({ settledIds: ["again_a"], doubts: [] });
+    const regions = (document.content.content[0] as any).content;
+    expect(importText(regions.find((region: any) => region.type === "questionAnswer"))).toBe("【参考答案】C");
+    expect(importText(regions.find((region: any) => region.type === "questionAnalysis"))).toBe("解析：国家的形成是文明的标志。");
+    // A question with a solution of its own does not take another.
+    const solved = doc([{ ...choice("q1", "1", "C"), content: [...choice("q1", "1", "C").content, { type: "questionAnalysis", attrs: { id: "own" }, content: [p("own_s", "解析：原有。")] }] }, again("again")]);
+    expect(reconcileImportAnswers(solved, [entry("again")]).report).toMatchObject({ matched: 0, conflicting: 1 });
+  });
+  it("gives answers of one number in a row to that question's parts, as many as it has", () => {
+    const group = (parts: string[]): any => ({ type: "questionGroup", attrs: { id: "g", kind: "composite", number: { mode: "fixed", label: "17" } },
+      content: [{ type: "questionMaterial", attrs: { id: "gm" }, content: [p("gp", "材料")] }, { type: "subQuestionList", attrs: { id: "gl" }, content: parts.map(part => q(`s${part}`, `(${part})`)) }] });
+    const answerOf = (document: ChalkLeeDocument, id: string) => {
+      const found: any[] = [];
+      const visit = (node: any) => { if (node.attrs?.id === id) found.push(node); node.content?.forEach(visit); };
+      visit(document.content);
+      return importText(found[0].content.find((region: any) => region.type === "questionAnswer") ?? { content: [] });
+    };
+    const document = doc([group(["1", "2"]), p("key", "参考答案"), p("title", "17. 参考答案"), a("k1", "17", "（1）内容"), a("k2", "17", "（2）原因")]);
+    // Said to be the question's own answers, as the model writes them, they are still its parts'.
+    expect(reconcileImportAnswers(document, [entry("k1", { rootOnly: true }), entry("k2", { rootOnly: true })]).report).toMatchObject({ matched: 2, conflicting: 0 });
+    expect([answerOf(document, "s1"), answerOf(document, "s2")]).toEqual(["（1）内容", "（2）原因"]);
+    // Written "17" under "(1)", the numbers the wrong way round, they are the parts' all the same.
+    const turned = doc([group(["1", "2"]), a("k1", "17", "（1）内容"), a("k2", "17", "（2）原因")]);
+    expect(reconcileImportAnswers(turned, [entry("k1", { parents: ["(1)"] }), entry("k2", { parents: ["(2)"] })]).report).toMatchObject({ matched: 2, conflicting: 0 });
+    expect([answerOf(turned, "s1"), answerOf(turned, "s2")]).toEqual(["（1）内容", "（2）原因"]);
+    // With a part more than the answers, they stay the question's, and the second is pointed out.
+    expect(reconcileImportAnswers(doc([group(["1", "2", "3"]), a("k1", "17", "（1）内容"), a("k2", "17", "（2）原因")]), [entry("k1"), entry("k2")]).report).toMatchObject({ matched: 1, conflicting: 1 });
+  });
   it("takes a repeated answer for the question it repeats when a part shares its number", () => {
     const part = { ...q("s1", "①"), content: q("s1", "①").content };
     const group: any = { type: "questionGroup", attrs: { id: "g", kind: "composite", number: { mode: "fixed", label: "19" } }, content: [{ type: "questionMaterial", attrs: { id: "gm" }, content: [p("gp", "材料")] }, { type: "subQuestionList", attrs: { id: "gl" }, content: [part] }] };

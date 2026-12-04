@@ -240,7 +240,8 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
 /**
  * Lines the draft left out that can only be one question's, put in it without retyping:
  * - a line printing only a question's number ("1." in a row of a cloze's options), right before that question's
- *   content: the first line of its stem, the number taken off as it would be anywhere;
+ *   content: the first line of its stem, the number taken off as it would be anywhere. Right before the lines of the
+ *   answer numbered so (a key printing "1." on a line and "【参考答案】C" under it), it opens that answer the same way;
  * - a passage's introduction (【导语】) printed among the solutions with no number of its own: the analysis of the group
  *   whose questions the solutions after it explain, in printed order. Marked as a solution, it cannot stay as text.
  * Lines with a number of their own become answer entries when placed, and go to their questions as the answers do.
@@ -262,16 +263,25 @@ export function settleLeftLines(input: PreparedImport, template: ChalkLeeDocumen
     fragments.forEach(fragment => fragment.blocks.forEach(block => visit(fragment, block)));
     return found.length === 1 ? found[0] : undefined;
   };
-  const moves: { number: string; lines: Entry[]; kind: "number" | "introduction"; prefix?: string }[] = [];
+  /** The answer entry numbered so that has the line `ref`. */
+  const answerWith = (fragments: AutonomousFragment[], number: string, ref: string) => {
+    for (const fragment of fragments) for (const block of fragment.blocks as any[])
+      if (block?.type === "answerEntry" && key(block.number) === number && collectSourceRefs(block).includes(ref)) return { fragment, block };
+    return undefined;
+  };
+  const moves: { number: string; lines: Entry[]; kind: "number" | "answer" | "introduction"; prefix?: string; next?: string }[] = [];
   entries.forEach((entry, at) => {
     if (placed.has(entry.ref)) return;
-    const printed = entry.role === "body" && entry.questionNumber ? importQuestionAnchors(entry.text).find(match => match.index === 0 && match[1] === entry.questionNumber) : undefined;
+    // The number read from Word's own numbering, or else from the line itself; read as an answer, it is a key's.
+    const printed = entry.role === "body" || entry.role === "answer" ? importQuestionAnchors(entry.text).find(match => match.index === 0 && (!entry.questionNumber || match[1] === entry.questionNumber)) : undefined;
     if (printed && !entry.text.slice(printed[0].length).trim()) {
       // Only right before the question's own lines: nothing placed elsewhere comes between.
-      const owner = find(draft.fragments, key(entry.questionNumber));
+      const number = key(entry.questionNumber ?? printed[1]);
+      const owner = find(draft.fragments, number);
       const own = new Set(owner ? collectSourceRefs(owner.block) : []);
       const next = entries.slice(at + 1).find(item => placed.has(item.ref));
-      if (next && own.has(next.ref)) moves.push({ number: key(entry.questionNumber), lines: [entry], kind: "number", prefix: entry.text.trim() });
+      if (next && own.has(next.ref) && entry.role === "body") moves.push({ number, lines: [entry], kind: "number", prefix: entry.text.trim() });
+      else if (next && answerWith(draft.fragments, number, next.ref)) moves.push({ number, lines: [entry], kind: "answer", prefix: entry.text.trim(), next: next.ref });
       return;
     }
     if (entry.role !== "analysis" || entry.questionNumber) return;
@@ -285,6 +295,14 @@ export function settleLeftLines(input: PreparedImport, template: ChalkLeeDocumen
   const apply = (chosen: typeof moves) => {
     const trial = { ...draft, fragments: draft.fragments.map(fragment => structuredClone(fragment)) };
     for (const move of chosen) {
+      if (move.kind === "answer") {
+        const target = answerWith(trial.fragments, move.number, move.next!);
+        if (!target) continue;
+        const field = Array.isArray(target.block.answer) && target.block.answer.length ? "answer" : "analysis";
+        target.block[field] = [...move.lines.map(line => ({ ref: line.ref, stripPrefix: move.prefix })), ...(Array.isArray(target.block[field]) ? target.block[field] : [])];
+        for (const line of move.lines) if (!target.fragment.unitIds.includes(line.unitId)) target.fragment.unitIds.push(line.unitId);
+        continue;
+      }
       const owner = find(trial.fragments, move.number);
       if (!owner) continue;
       for (const line of move.lines) {
@@ -314,7 +332,7 @@ export function settleLeftLines(input: PreparedImport, template: ChalkLeeDocumen
     const middle = Math.ceil(group.length / 2);
     take(group.slice(0, middle)); take(group.slice(middle));
   };
-  take(moves.filter(move => find(draft.fragments, move.number)));
+  take(moves.filter(move => move.kind === "answer" ? answerWith(draft.fragments, move.number, move.next!) : find(draft.fragments, move.number)));
   return accepted.length ? apply(accepted) : draft;
 }
 

@@ -71,6 +71,21 @@ describe("organizing what the agent left", () => {
     expect(questions(compileUnfinishedReferenceDraft(input, base, settled).document)).toHaveLength(1);
   });
 
+  it("opens an answer with the line printing only its number above it in the key", () => {
+    const paper = ["1. Where does Tom live?", "A. In a town.", "B. In a city.", "参考答案与解析", "1.", "【参考答案】A", "解析：第一段说他住在小镇。"];
+    const input = prepared(paper), base = template(input);
+    const fragment = (key: string, order: number, blocks: unknown[]) => ({ key, order, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks });
+    const written = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [
+      fragment("q1", 0, [{ type: "question", number: "1", kind: "choice", stem: [{ ref: "source_1", stripPrefix: "1." }],
+        options: [{ label: "A", content: [{ ref: "source_2", stripPrefix: "A." }] }, { label: "B", content: [{ ref: "source_3", stripPrefix: "B." }] }] }]),
+      fragment("key", 1, [{ ref: "source_4", as: "heading", level: 2 }, { type: "answerEntry", number: "1", answer: [{ ref: "source_6", stripPrefix: "【参考答案】" }], analysis: [{ ref: "source_7", stripPrefix: "解析：" }] }])] };
+    const settled = settleLeftLines(input, base, written as any);
+    expect((settled.fragments[1].blocks[1] as any).answer).toEqual([{ ref: "source_5", stripPrefix: "1." }, { ref: "source_6", stripPrefix: "【参考答案】" }]);
+    // With nothing left, the rules make no question of the number.
+    expect(organizeRemainingReferences({ ...input, splitRules: compileMarkerRules({ version: 1, rules: [] }) }, base, settled).organized).toEqual([]);
+    expect(questions(compileUnfinishedReferenceDraft(input, base, settled).document)).toHaveLength(1);
+  });
+
   it("puts a passage's introduction left outside into the analysis of its group", () => {
     const passage = ["Tom likes apples. He eats one every day.", "21. What does Tom like?", "A. Apples.", "B. Pears.", "22. How often does Tom eat one?", "A. Every day.", "B. Never.",
       "【答案】A", "【导语】本文介绍了汤姆的爱好。", "【21题详解】细节理解题。"];
