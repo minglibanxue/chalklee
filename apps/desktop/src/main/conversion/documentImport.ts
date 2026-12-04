@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
+import { compactConvertedPictures } from "./compactPictures";
 import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKinds, readChalkLeeArchive } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeSourceAnchor } from "@chalklee/format";
@@ -1119,6 +1120,9 @@ export async function saveImportDocument(
     }), before };
   }).catch((error: unknown) => ({ error })) : Promise.resolve({ value: null });
   finalized.assets = await sharpenPdfFigures(input, finalized.assets, async () => new Uint8Array((await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
+  // Scans and photographs, drawn again where they can be, are kept as JPEG from here on: the first version, the
+  // delivered paper and any later merge all see the same pictures.
+  finalized.assets = await compactConvertedPictures(finalized.assets, signal);
   const bytes = await validatedImportArchive(finalized.document, finalized.assets);
   const taggingResult = await taggingRun;
   const tidyResult = await tidyRun;

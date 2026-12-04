@@ -1,0 +1,52 @@
+import { nativeImage } from "electron";
+import type { ChalkLeeArchiveAssetInput } from "@chalklee/format";
+
+/** A picture's pixels, four bytes each with alpha last, and the same picture as a JPEG of a given quality. */
+export type PictureReader = (png: Uint8Array) => { pixels: Uint8Array; jpeg(quality: number): Uint8Array } | null;
+
+const readWithElectron: PictureReader = png => {
+  const image = nativeImage.createFromBuffer(Buffer.from(png));
+  return image.isEmpty() ? null : { pixels: image.toBitmap(), jpeg: quality => image.toJPEG(quality) };
+};
+
+/** On paper a JPEG of this quality looks as the PNG does. */
+const QUALITY = 90;
+/** A JPEG takes the place of the PNG only when it needs at most this share of the bytes. */
+const AT_MOST = 0.7;
+/** A picture of at most this many colours is a drawing, and stays PNG with its edges sharp. */
+const DRAWING_COLOURS = 256;
+
+/**
+ * A conversion keeps its figures and pages as PNG, as they are cut from page images. A scan or a photograph as PNG
+ * takes several times the bytes of a JPEG that looks the same, so those are kept as JPEG: pictures with more colours
+ * than a drawing, no transparency, and a JPEG clearly smaller. The rest stay as they are. A picture keeps its ID, so
+ * whatever refers to it is unchanged. One that cannot be read stays PNG: a smaller file never holds back a delivery.
+ */
+export async function compactConvertedPictures(assets: readonly ChalkLeeArchiveAssetInput[], signal?: AbortSignal, read = readWithElectron): Promise<ChalkLeeArchiveAssetInput[]> {
+  const paths = new Set(assets.map(asset => asset.path)), compacted: ChalkLeeArchiveAssetInput[] = [];
+  for (const asset of assets) {
+    signal?.throwIfAborted();
+    const path = asset.path.replace(/\.png$/i, ".jpg");
+    const data = asset.mediaType === "image/png" && path !== asset.path && !paths.has(path) ? smallerJpeg(asset.data, read) : null;
+    if (data) paths.add(path);
+    compacted.push(data ? { ...asset, path, mediaType: "image/jpeg", data } : asset);
+    // Each picture takes a moment; the window answers in between.
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return compacted;
+}
+
+function smallerJpeg(png: Uint8Array, read: PictureReader): Uint8Array | null {
+  let picture: ReturnType<PictureReader>;
+  try { picture = read(png); } catch { return null; }
+  if (!picture) return null;
+  const { pixels } = picture, colours = new Set<number>();
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (pixels[index + 3] !== 255) return null;
+    if (colours.size <= DRAWING_COLOURS) colours.add((pixels[index] << 16) | (pixels[index + 1] << 8) | pixels[index + 2]);
+  }
+  if (colours.size <= DRAWING_COLOURS) return null;
+  let jpeg: Uint8Array;
+  try { jpeg = picture.jpeg(QUALITY); } catch { return null; }
+  return jpeg.byteLength && jpeg.byteLength <= png.byteLength * AT_MOST ? new Uint8Array(jpeg) : null;
+}
