@@ -1,3 +1,4 @@
+import { chalkLeeAnswerLineRows } from "./legacy";
 import type { ChalkLeeDocument } from "./types";
 
 type TextRun = { type: "text"; text: string; marks?: unknown[] };
@@ -26,17 +27,6 @@ export function mergeChalkLeeTextRuns<T>(value: T): T {
   if (!value || typeof value !== "object") return value;
   const node = value as { content?: unknown };
   return Array.isArray(node.content) ? { ...node, content: mergeChalkLeeTextRuns(node.content) } as T : value;
-}
-
-/** Answer lines are rows that can carry words; files that only counted them read as that many empty rows. */
-export function chalkLeeAnswerLineRows<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(chalkLeeAnswerLineRows) as T;
-  if (!value || typeof value !== "object") return value;
-  const node = value as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
-  if (node.type !== "answerLines") return (Array.isArray(node.content) ? { ...node, content: chalkLeeAnswerLineRows(node.content) } : node) as T;
-  const { count, ...attrs } = node.attrs ?? {};
-  const rows = node.content?.length ? node.content : Array.from({ length: Math.max(1, Math.min(40, Math.round(Number(count)) || 3)) }, () => ({ type: "answerLine" }));
-  return { ...node, attrs, content: rows } as T;
 }
 
 export function normalizeChalkLeeDocument(document: ChalkLeeDocument): ChalkLeeDocument {

@@ -1,7 +1,8 @@
 export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, setChalkLeeDocumentUpgrade, type ChalkLeeArchiveReader, type EditableChalkLeeArchive } from "./archive";
 export { validateChalkLeeSemantics, type ChalkLeeValidationIssue } from "./validate";
 export { pruneChalkLeeProvenance } from "./provenance";
-export { chalkLeeAnswerLineRows, mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
+export { mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
+export { chalkLeeAnswerLineRows } from "./legacy";
 export { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
 export { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_GROUP_KINDS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, canonicalChalkLeeKinds, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
 export * from "./types";

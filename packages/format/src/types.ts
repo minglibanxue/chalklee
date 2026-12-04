@@ -243,9 +243,12 @@ export type ChalkLeeAnswerLinesNode = {
   /**
    * `spacingPt`: distance between lines; the paper's 24pt when absent. `style`: `blank` leaves the rows unruled, the
    * space under a question for working it out; ruled when absent, which is also how ChalkLee before 0.4 shows it.
-   * `count`: how files before 2026-10-24 gave the lines, read as that many empty lines and no longer written.
    */
-  attrs: { id: ChalkLeeId; spacingPt?: number; style?: "blank"; count?: number };
+  attrs: {
+    id: ChalkLeeId; spacingPt?: number; style?: "blank";
+    /** @deprecated How files before 2026-10-24 gave the lines; read as that many empty lines and never written. */
+    count?: number;
+  };
   content?: ChalkLeeAnswerLineNode[];
 };
 
@@ -281,6 +284,7 @@ export type ChalkLeeBlankNode = {
     id: ChalkLeeId;
     label?: string;
     widthPt?: number;
+    /** Kept as written and not shown: the question's answer goes in its `questionAnswer`. */
     answer?: string;
     /** A box or a circle to write in, as primary-school papers print “□+□=□” or “10 ○ 9”; a line when absent. */
     shape?: "box" | "circle";

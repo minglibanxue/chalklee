@@ -1,6 +1,7 @@
 import JSZip from "jszip";
-import { chalkLeeAppearanceChanges, chalkLeeAppearanceFromSchema02, chalkLeeResolvedAppearance, chalkLeeWithoutOldConversionFonts, type ChalkLeeStoredAppearance } from "./appearance";
+import { chalkLeeAppearanceChanges, chalkLeeResolvedAppearance, type ChalkLeeStoredAppearance } from "./appearance";
 import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
+import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeUpgradedAppearance } from "./legacy";
 import { normalizeChalkLeeDocument } from "./normalize";
 import { chalkLeeUnknownTypes } from "./vocabulary";
 import {
@@ -263,15 +264,12 @@ function storedDocument(document: ChalkLeeDocument): StoredDocument {
   return { ...document, appearance: chalkLeeAppearanceChanges(document.appearance) };
 }
 
-/** Documents in memory always carry their full appearance. `chalklee/0.2` files stored every item. */
+/** Documents in memory always carry their full appearance, in the current form whatever version wrote them. */
 function openedDocument(stored: StoredDocument): ChalkLeeDocument {
-  if (stored.schemaVersion !== CHALKLEE_SCHEMA_VERSION && stored.schemaVersion !== "chalklee/0.2") {
+  if (!CHALKLEE_READABLE_SCHEMA_VERSIONS.includes(stored.schemaVersion)) {
     throw new Error(`ChalkLee document 版本不受支持：${stored.schemaVersion}`);
   }
-  const own = stored.schemaVersion === "chalklee/0.2" ? chalkLeeAppearanceFromSchema02(chalkLeeResolvedAppearance(stored.appearance)) : stored.appearance;
-  // Files from a development version may still carry a sealing line, which is no longer part of the format.
-  const { sealingLine: _sealingLine, ...current } = (own ?? {}) as ChalkLeeStoredAppearance & { sealingLine?: unknown };
-  return { ...stored, schemaVersion: CHALKLEE_SCHEMA_VERSION, appearance: chalkLeeResolvedAppearance(chalkLeeWithoutOldConversionFonts(current)) };
+  return { ...stored, schemaVersion: CHALKLEE_SCHEMA_VERSION, appearance: chalkLeeResolvedAppearance(chalkLeeUpgradedAppearance(stored.schemaVersion, stored.appearance)) };
 }
 
 function assertManifestAssets(manifest: ChalkLeeManifest) {
