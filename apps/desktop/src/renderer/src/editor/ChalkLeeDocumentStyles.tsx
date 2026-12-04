@@ -1,11 +1,11 @@
 import type { Editor } from "@tiptap/core";
 import type { ChalkLeeDesign, ChalkLeeQuestionNumbering, ChalkLeeTextAppearance } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, ListTree, type LucideIcon } from "lucide-react";
+import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
-import { ChalkLeeHeadingNumbering, ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
+import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
@@ -79,10 +79,6 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, ha
     <div className="chalklee-property-card">
       {parts.layout ? row("layout") : null}
       {row("headings")}
-      <div className="chalklee-property-row">
-        <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>标题编号</span>
-        <ChalkLeeHeadingNumbering editor={editor} layout={layout} onNotice={onNotice} />
-      </div>
       {parts.numbers ? row("numbers") : null}
       {parts.solutions ? row("solutions") : null}
     </div>

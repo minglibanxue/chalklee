@@ -5,16 +5,9 @@ import { compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumberi
 import { useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
-import { AppSelect } from "../ui/AppSelect";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
 import { chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-
-const NUMBERING = [
-  { value: "none", label: "不编号" },
-  { value: "chinese", label: "一、（一）1." },
-  { value: "decimal", label: "1　1.1　1.1.1" }
-];
 
 /**
  * Headings of a page in miniature, written with the document's CSS and the preset's heading look. With numbering the
@@ -59,7 +52,7 @@ function withoutHandNumbers(transaction: Transaction, fromLevel: number): number
   return found.length;
 }
 
-/** Turning the headings' automatic numbering on or off, from its own row or with a look that sets the number apart. */
+/** Turning the headings' automatic numbering on with a look that sets the number apart. */
 function headingNumberingActions(editor: Editor, onNotice: (text: string) => void) {
   const apply = (transaction: Transaction | null) => {
     if (!transaction) return;
@@ -80,20 +73,7 @@ function headingNumberingActions(editor: Editor, onNotice: (text: string) => voi
     if (stripped) onNotice(`已去掉 ${stripped} 个标题里手写的编号，改用自动编号${extra}，可撤销`);
     else if (extra) onNotice(`已打开标题自动编号${extra}，可撤销`);
   };
-  const numbering = (value: string) => {
-    const transaction = editor.state.tr;
-    const { changed, stripped } = withNumbering(transaction, value === "none" ? null : value as ChalkLeeHeadingNumbering["style"]);
-    if (!changed) return;
-    apply(transaction);
-    stripNotice(stripped);
-  };
-  return { apply, withNumbering, stripNotice, numbering };
-}
-
-/** 标题编号, a row of the document's “样式”: the automatic numbers of the headings from the second level. */
-export function ChalkLeeHeadingNumbering({ editor, layout, onNotice }: { editor: Editor; layout: ChalkLeeEditorLayout; onNotice(text: string): void }) {
-  return <AppSelect className="chalklee-property-select" label="标题编号" menuWidth="fit" menuAlign="end"
-    value={layout.headingNumbering?.style ?? "none"} options={NUMBERING} onChange={headingNumberingActions(editor, onNotice).numbering} />;
+  return { apply, withNumbering, stripNotice };
 }
 
 /**
