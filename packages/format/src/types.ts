@@ -750,6 +750,8 @@ export type ChalkLeeManifest = {
   createdAt: string;
   updatedAt: string;
   assets: ChalkLeeManifestAsset[];
+  /** Capabilities a reader must understand to open the file; a reader that does not know one refuses it. Absent when there are none. */
+  requires?: string[];
 };
 
 export type ChalkLeeManifestAsset = {

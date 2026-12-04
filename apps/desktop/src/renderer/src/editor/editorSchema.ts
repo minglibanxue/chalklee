@@ -24,6 +24,7 @@ import { ChalkLeeReviewMarkerExtension } from "./reviewMarkers";
 import { ChalkLeeAutoNumberExtension } from "./autoNumbers";
 import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
+import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
 
 const ChalkLeeTextStyle = TextStyle.extend({
   addAttributes() {
@@ -84,6 +85,7 @@ export const chalkLeeExtensions = [
     trailingNode: false
   }),
   ChalkLeeBoldShortcut,
+  ChalkLeeUnknownAttrsExtension,
   ChalkLeeDocumentNode,
   ChalkLeeParagraphNode,
   ChalkLeeHeadingNode,

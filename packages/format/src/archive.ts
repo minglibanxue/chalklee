@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { chalkLeeAppearanceChanges, chalkLeeAppearanceFromSchema02, chalkLeeResolvedAppearance, chalkLeeWithoutOldConversionFonts, type ChalkLeeStoredAppearance } from "./appearance";
 import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
 import { normalizeChalkLeeDocument } from "./normalize";
+import { chalkLeeUnknownTypes } from "./vocabulary";
 import {
   CHALKLEE_FORMAT_VERSION,
   CHALKLEE_MEDIA_TYPE,
@@ -11,6 +12,12 @@ import {
   type ChalkLeeDocument,
   type ChalkLeeManifest
 } from "./types";
+
+/** What a reader says when a file needs a later version: a capability it does not know, or content it cannot edit. */
+const NEEDS_LATER_VERSION = "这份文档用到了新版 ChalkLee 的功能，请更新 ChalkLee 后再打开。";
+
+/** Capabilities this version understands, as a file's manifest may require them. None is defined yet. */
+const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set();
 
 /** Box styles' decoration CSS follows the same rules as document CSS. */
 function validateBoxStyles(document: ChalkLeeDocument) {
@@ -45,11 +52,16 @@ export interface EditableChalkLeeArchive {
   prepareSave(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<{ data: ArrayBuffer; canonical: ChalkLeeArchive }>;
 }
 
-/** Keep a private copy of the packed archive so later text edits can reuse verified asset entries. */
+/**
+ * Keep a private copy of the packed archive so later text edits can reuse verified asset entries. A file with node
+ * or mark types this version does not define is refused: the editor would leave them out and save the file without them.
+ */
 export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Array): Promise<EditableChalkLeeArchive> {
   const bytes = input instanceof ArrayBuffer ? new Uint8Array(input.slice(0)) : Uint8Array.from(input);
   const zip = await JSZip.loadAsync(bytes);
-  const archive = await unpackChalkLeeArchive(await archiveReader(zip));
+  const reader = await archiveReader(zip);
+  if (chalkLeeUnknownTypes(reader.document.content).length) throw new Error(NEEDS_LATER_VERSION);
+  const archive = await unpackChalkLeeArchive(reader);
   let packed = packedArchive(zip, archive.manifest);
   return {
     archive,
@@ -301,6 +313,10 @@ function assertManifestHeader(manifest: ChalkLeeManifest, document: ChalkLeeDocu
     manifest.documentPath !== DOCUMENT_PATH
   ) {
     throw new Error("ChalkLee manifest 版本或媒体类型不受支持");
+  }
+  const { requires } = manifest;
+  if (requires !== undefined && (!Array.isArray(requires) || requires.some(capability => !UNDERSTOOD_CAPABILITIES.has(capability)))) {
+    throw new Error(NEEDS_LATER_VERSION);
   }
   if (document.schemaVersion !== CHALKLEE_SCHEMA_VERSION) {
     throw new Error(`ChalkLee document 版本不受支持：${document.schemaVersion}`);

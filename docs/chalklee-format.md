@@ -1,6 +1,6 @@
 # ChalkLee 文档格式
 
-`.chalklee` 是 ChalkLee 可编辑文档的原生格式：一个 ZIP 容器，容器格式版本为 `0.1`，其中的文档结构版本为 `chalklee/0.3`。两个版本相互独立。
+`.chalklee` 是 ChalkLee 可编辑文档的原生格式：一个 ZIP 容器，容器格式版本为 `0.1`，其中的文档结构版本为 `chalklee/0.3`。两个版本相互独立，新内容按[兼容与演进](#兼容与演进)的规则加入，不改版本号。
 
 字段的规范定义见[文档 Schema](../packages/format/schema/document.schema.json)和[清单 Schema](../packages/format/schema/manifest.schema.json)，本文说明它们的结构和规则。
 
@@ -16,12 +16,12 @@ example.chalklee
 ```
 
 - `mimetype` 的内容固定为 `application/vnd.chalklee+zip`，不压缩存储。
-- `manifest.json` 标识文档，并列出打包的资源及其相对路径、字节长度和 SHA-256 摘要。
+- `manifest.json` 标识文档，并列出打包的资源及其相对路径、字节长度和 SHA-256 摘要；读取方必须理解的新能力列在可选的 `requires` 中。
 - `document.json` 保存可编辑的内容树、文档样式和可选的来源记录。
 - 文档带有资源时才有 `assets/`。资源路径必须位于 `assets/` 之下，不能包含 `..` 段或反斜杠。
 - 图片通过 `assetId` 引用打包的资源；内容节点中不保存文件系统的绝对路径或 Base64 data URL。
 
-读取时检查声明的版本、文档标识、资源路径、长度和摘要，版本不受支持或归档损坏时报错。语义校验还检查节点 ID 是否唯一，以及对资源、样式和来源锚点的引用是否有效。实现见[归档读写](../packages/format/src/archive.ts)和[语义校验](../packages/format/src/validate.ts)。
+读取时检查声明的版本、文档标识、资源路径、长度和摘要，版本不受支持、`requires` 中有不认识的能力或归档损坏时报错。语义校验还检查节点 ID 是否唯一，以及对资源、样式和来源锚点的引用是否有效。实现见[归档读写](../packages/format/src/archive.ts)和[语义校验](../packages/format/src/validate.ts)。
 
 ## 内容与标识
 
@@ -383,3 +383,13 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。导出 Word 时保留写法、粗细、颜色和边框。
 
 文档 CSS 可以在 `:root` 上用以下变量重新设计答案和解析，题后的答案、解析和题组汇总的答案一起变：`--design-solution-color`（答案标签和答案文字）、`--design-solution-analysis-color`（解析标签，默认同答案）、`--design-solution-label-background`、`--design-solution-label-text`、`--design-solution-label-radius`、`--design-solution-label-padding`（填色标签）、`--design-solution-divider`（标签右侧的竖线）、`--design-solution-background` 和 `--design-solution-border`（答案块的底色和边线）。应用自带的答案解析样式写在 `/* chalklee-solutions: 名称 */` 与 `/* end chalklee-solutions */` 之间，换一种时整段替换。
+
+## 兼容与演进
+
+容器格式版本 `0.1` 和文档结构版本 `chalklee/0.3` 保持不变：已发布的 ChalkLee 只打开这两个版本，改动版本号会让它们打不开新文件。格式按以下规则扩展：
+
+- 新内容以可选字段加入，省略时显示和行为与加入前相同。已有字段不改名、不改含义，取值范围只放宽、不收窄。
+- 读取方保留不认识的内容：节点和标记上不认识的属性，以及文档、样式、元数据和来源记录中不认识的字段，保存时原样写回。
+- 遇到不认识的节点或标记类型时，读取方仍可以读出文字用于搜索和预览，但不打开编辑，并提示更新 ChalkLee，以免编辑器漏掉这部分内容后保存。题库中这样的题只显示文字。
+- 旧版本忽略后会显示错误、或保存时会改坏内容的新能力，在清单的 `requires` 中写明，如 `"requires": ["roman-numbering"]`。读取方遇到不认识的名称时拒绝打开文件。目前没有定义任何名称，写入时省略 `requires`。
+- ChalkLee 0.3.1 及以前的版本还不按这些规则读取：保存时会去掉不认识的属性，遇到不认识的节点类型会把文档显示为空白，也不检查 `requires`。在多数老师更新之前，新能力尽量以属性加入，不新增节点类型。

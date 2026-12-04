@@ -16,6 +16,13 @@
     "assets": {
       "type": "array",
       "items": { "$ref": "#/$defs/asset" }
+    },
+    "requires": {
+      "description": "Capabilities a reader must understand to open the file. A reader that does not know one of them refuses the file. Left out when there are none.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "minItems": 1,
+      "uniqueItems": true
     }
   },
   "$defs": {

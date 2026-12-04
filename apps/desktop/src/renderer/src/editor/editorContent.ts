@@ -3,6 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import { chalkLeeAnswerLineRows, type ChalkLeeDocument, type ChalkLeeOptionStyle, type ChalkLeeRegionStyle } from "@chalklee/format";
 import { chalkLeeRegionRuntimeAttrs, type ChalkLeeRegionRuntimeStyles } from "./extensions/questionNodes";
 import { sanitizeChalkLeeEditorJson } from "./editing";
+import { setAsideUnknownAttrs } from "./unknownAttrs";
 import { chalkLeeQuestionAppearance } from "./questionAppearance";
 import { chalkLeePaperSettings } from "./paperSettings";
 import { chalkLeeBoxAppearance, chalkLeeEditorLayout } from "./layoutAppearance";
@@ -11,7 +12,7 @@ export function prepareEditorContent(document: ChalkLeeDocument): JSONContent {
   // Treat every renderer-only attribute in an archive as untrusted input.
   // Interactive authoring provenance is established only by this editor's
   // own live transaction and must never be granted by a crafted file.
-  const content = sanitizeChalkLeeEditorJson(chalkLeeAnswerLineRows(document.content)) as JSONContent;
+  const content = setAsideUnknownAttrs(sanitizeChalkLeeEditorJson(chalkLeeAnswerLineRows(document.content)));
   content.attrs = {
     ...content.attrs,
     runtimePage: document.appearance.page,

@@ -3,6 +3,7 @@ import type { MarkType } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument } from "@chalklee/format";
+import { withUnknownAttrs } from "./unknownAttrs";
 
 export type ChalkLeeQuestionTemplate = "choice" | "single-choice" | "multiple-choice" | "true-false" | "fill-blank" | "free-response";
 
@@ -313,14 +314,14 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
     const next: JSONContent = { type: node.type };
     if (node.text !== undefined) next.text = node.text;
     if (node.attrs) {
-      const attrs = Object.fromEntries(Object.entries(node.attrs)
+      const attrs = Object.fromEntries(Object.entries(withUnknownAttrs(node.attrs))
         .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "src"].includes(key)
           && item !== null && item !== undefined));
       if (Object.keys(attrs).length) next.attrs = attrs;
     }
     if (node.marks?.length) next.marks = node.marks.flatMap((mark) => {
       if (!mark.type) return [];
-      const attrs = mark.attrs ? Object.fromEntries(Object.entries(mark.attrs)
+      const attrs = mark.attrs ? Object.fromEntries(Object.entries(withUnknownAttrs(mark.attrs))
         .filter(([, item]) => item !== null && item !== undefined)) : undefined;
       return [{ type: mark.type, ...(attrs && Object.keys(attrs).length ? { attrs } : {}) }];
     });

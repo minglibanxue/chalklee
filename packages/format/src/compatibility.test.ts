@@ -1,0 +1,106 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
+import { createChalkLeeArchive, openChalkLeeArchiveForEditing, readChalkLeeArchive } from "./archive";
+import { chalkLeeSchemaErrors } from "./schema";
+import type { ChalkLeeDocument } from "./types";
+import { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
+
+const date = "2026-12-04T00:00:00.000Z";
+const paper = (content: unknown[], extra: Partial<ChalkLeeDocument> = {}) => ({
+  schemaVersion: "chalklee/0.3", id: "doc", metadata: { title: "测试", createdAt: date, updatedAt: date },
+  appearance: structuredClone(CHALKLEE_STANDARD_APPEARANCE), content: { type: "doc", content }, ...extra
+}) as ChalkLeeDocument;
+const paragraph = (id: string, attrs: Record<string, unknown> = {}) => ({ type: "paragraph", attrs: { id, ...attrs }, content: [{ type: "text", text: "正文" }] });
+
+/** The archive's bytes with its manifest or document changed, as a later version might write them. */
+async function rewritten(bytes: Uint8Array, change: { manifest?: (value: any) => void; document?: (value: any) => void }) {
+  const zip = await JSZip.loadAsync(bytes);
+  for (const [path, edit] of [["manifest.json", change.manifest], ["document.json", change.document]] as const) {
+    if (!edit) continue;
+    const value = JSON.parse(await zip.file(path)!.async("text"));
+    edit(value);
+    zip.file(path, JSON.stringify(value));
+  }
+  return zip.generateAsync({ type: "uint8array" });
+}
+
+describe("the format's own vocabulary", () => {
+  it("knows its node and mark types with their attributes, and only those", () => {
+    for (const type of ["doc", "paragraph", "hardBreak", "text", "question", "subQuestionList", "answerLine", "tableCell", "box"]) expect(chalkLeeDefinesType("node", type)).toBe(true);
+    for (const type of ["bold", "textStyle", "link"]) expect(chalkLeeDefinesType("mark", type)).toBe(true);
+    // Other objects with a `type`, such as sources and paints, are not nodes.
+    for (const type of ["pdf", "solid", "flowchart"]) expect(chalkLeeDefinesType("node", type)).toBe(false);
+    expect(chalkLeeDefinesAttribute("node", "paragraph", "textAlign")).toBe(true);
+    expect(chalkLeeDefinesAttribute("node", "question", "typeName")).toBe(true);
+    expect(chalkLeeDefinesAttribute("node", "question", "kind")).toBe(true);
+    expect(chalkLeeDefinesAttribute("node", "paragraph", "typeName")).toBe(false);
+    expect(chalkLeeDefinesAttribute("mark", "textStyle", "fontSizePt")).toBe(true);
+    expect(chalkLeeDefinesAttribute("mark", "textStyle", "letterSpacingEm")).toBe(false);
+  });
+
+  it("names the node and mark types it does not define", () => {
+    const content = { type: "doc", content: [
+      paragraph("p1"),
+      { type: "paragraph", attrs: { id: "p2" }, content: [{ type: "text", text: "x", marks: [{ type: "bold" }, { type: "highlight" }] }] },
+      { type: "flowchart", attrs: { id: "f1" } },
+      { type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [{ type: "questionStem", attrs: { id: "s1" }, content: [{ type: "flowchart", attrs: { id: "f2" } }] }] }
+    ] };
+    expect(chalkLeeUnknownTypes(content).sort()).toEqual(["flowchart", "highlight"]);
+    expect(chalkLeeUnknownTypes({ type: "doc", content: [paragraph("p1")] })).toEqual([]);
+  });
+});
+
+describe("files from later versions", () => {
+  it("keeps attributes it does not know through a read and a save", async () => {
+    const bytes = await rewritten(await createChalkLeeArchive(paper([paragraph("p1")])), {
+      document: document => { document.content.content[0].attrs.futureEmphasis = "wave"; }
+    });
+    const archive = await readChalkLeeArchive(bytes);
+    const saved = await readChalkLeeArchive(await createChalkLeeArchive(archive.document));
+    expect(saved.document.content.content[0]).toMatchObject({ attrs: { id: "p1", futureEmphasis: "wave" } });
+  });
+
+  it("keeps fields it does not know in the document, its look, metadata and sources", async () => {
+    const bytes = await rewritten(await createChalkLeeArchive(paper([paragraph("p1")], {
+      provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "期中.pdf" }] }
+    })), {
+      document: document => {
+        document.futureSection = { a: 1 };
+        document.metadata.futureSemester = "上";
+        document.appearance.futureWatermark = { text: "样卷" };
+        document.appearance.page = { futurePaperGrain: "fine" };
+        document.provenance.sources[0].futureScanDpi = 300;
+      }
+    });
+    const saved = await readChalkLeeArchive(await createChalkLeeArchive((await readChalkLeeArchive(bytes)).document));
+    const document = saved.document as unknown as Record<string, any>;
+    expect(document.futureSection).toEqual({ a: 1 });
+    expect(document.metadata.futureSemester).toBe("上");
+    expect(document.appearance.futureWatermark).toEqual({ text: "样卷" });
+    expect(document.appearance.page.futurePaperGrain).toBe("fine");
+    expect(document.provenance.sources[0].futureScanDpi).toBe(300);
+  });
+
+  it("reads a file with node types it does not know, but does not open it for editing", async () => {
+    const bytes = await rewritten(await createChalkLeeArchive(paper([paragraph("p1")])), {
+      document: document => { document.content.content.push({ type: "flowchart", attrs: { id: "f1" } }); }
+    });
+    expect((await readChalkLeeArchive(bytes)).document.content.content).toHaveLength(2);
+    await expect(openChalkLeeArchiveForEditing(bytes)).rejects.toThrow("请更新 ChalkLee");
+  });
+
+  it("refuses a file that requires a capability it does not understand", async () => {
+    const plain = await createChalkLeeArchive(paper([paragraph("p1")]));
+    expect((await readChalkLeeArchive(plain)).manifest).not.toHaveProperty("requires");
+    const requiring = await rewritten(plain, { manifest: manifest => { manifest.requires = ["roman-numbering"]; } });
+    await expect(readChalkLeeArchive(requiring)).rejects.toThrow("请更新 ChalkLee");
+    await expect(openChalkLeeArchiveForEditing(requiring)).rejects.toThrow("请更新 ChalkLee");
+  });
+});
+
+it("accepts the sources the format names, a LaTeX original among them", () => {
+  const document = paper([paragraph("p1")], { provenance: { method: "import", sources: [{ id: "original", type: "latex", fileName: "期中.tex" }],
+    anchors: [{ nodeId: "p1", sourceId: "original", locator: { kind: "latex" } }] } });
+  expect(chalkLeeSchemaErrors(document)).toEqual([]);
+});

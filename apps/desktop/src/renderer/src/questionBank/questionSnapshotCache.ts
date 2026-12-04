@@ -1,4 +1,14 @@
+import { chalkLeeUnknownTypes } from "@chalklee/format";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+
+/**
+ * A question with content a later version added is not drawn by this version's editor, which would leave that
+ * content out and save the question without it: its card shows the indexed text, and editing it asks to update.
+ */
+export function editableQuestionSnapshot(snapshot: QuestionSnapshot): QuestionSnapshot {
+  if (chalkLeeUnknownTypes(snapshot.node).length) throw new Error("这道题用到了新版 ChalkLee 的功能，请更新 ChalkLee 后再编辑。");
+  return snapshot;
+}
 
 type SnapshotKey = { path: string; questionId: string; renderHash: string };
 type Value = QuestionSnapshot | Error;

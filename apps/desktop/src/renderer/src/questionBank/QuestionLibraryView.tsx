@@ -25,7 +25,7 @@ import { AppSelect } from "../ui/AppSelect";
 import { LibraryFilterRow } from "./LibraryFilterRow";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
-import { createQuestionSnapshotLoader, type QuestionSnapshotLoader } from "./questionSnapshotCache";
+import { createQuestionSnapshotLoader, editableQuestionSnapshot, type QuestionSnapshotLoader } from "./questionSnapshotCache";
 import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
 import {
   LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
@@ -80,7 +80,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const scrollbarYRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
   const handledFocus = useRef(0);
-  const snapshots = useMemo(() => createQuestionSnapshotLoader((path, id) => window.chalkLee.readQuestionSnapshot(path, id)), [library.workspaceRoot]);
+  const snapshots = useMemo(() => createQuestionSnapshotLoader((path, id) => window.chalkLee.readQuestionSnapshot(path, id).then(editableQuestionSnapshot)), [library.workspaceRoot]);
   useEffect(() => () => snapshots.clear(), [snapshots]);
   const { observe, observeNear, revealVisible } = useQuestionCardViewport();
   const [papers] = useState(() => createQuestionPaperQueue(() => listRef.current));

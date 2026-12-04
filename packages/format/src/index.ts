@@ -2,6 +2,7 @@ export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchi
 export { validateChalkLeeSemantics, type ChalkLeeValidationIssue } from "./validate";
 export { pruneChalkLeeProvenance } from "./provenance";
 export { chalkLeeAnswerLineRows, mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
+export { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
 export { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_GROUP_KINDS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, canonicalChalkLeeKinds, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
 export * from "./types";
 export { compileChalkLeeDesign, compileChalkLeeDesignStyles, validateChalkLeeDesign, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, CHALKLEE_DESIGN_MAX_LENGTH, compileChalkLeeBoxStyleCss, validateChalkLeeBoxStyleCss, CHALKLEE_BOX_STYLE_CSS_MAX_LENGTH, CHALKLEE_BOX_STYLE_NAME } from "./design";
