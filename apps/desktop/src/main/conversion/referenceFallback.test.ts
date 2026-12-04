@@ -7,7 +7,7 @@ import { compileMarkerRules, markerRuleFromExample } from "../../shared/conversi
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
-import { compileUnfinishedReferenceDraft } from "./referenceDraft";
+import { compileUnfinishedReferenceDraft, withOriginalParagraphs } from "./referenceDraft";
 import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleCaptionedFigures, settleLeftLines, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
 
 const paragraphs = (texts: string[]) => texts.map((text, index) => ({ type: "paragraph", attrs: { id: `source_${index + 1}` }, content: [{ type: "text", text }] })) as ChalkLeeBlockNode[];
@@ -41,6 +41,19 @@ describe("organizing what the agent left", () => {
     expect(importText(second.content.find((region: any) => region.type === "questionAnswer"))).toContain("5");
     expect(importText(second.content.find((region: any) => region.type === "questionAnalysis"))).toContain("略。");
     expect(importText(third)).toContain("二。");
+  });
+
+  it("reads a number over a key's solution as the answer of the question printed before, not as that question again", () => {
+    // Each answer printed under its question, then again with its analysis in a key at the end.
+    const input = prepared(["一、选择题", "1. 下列正确的是（ ）", "A. 甲", "B. 乙", "【参考答案】A", "2. 下列错误的是（ ）", "A. 丙", "B. 丁", "【参考答案】B",
+      "一、选择题", "1.", "【参考答案】A", "解析：选甲。", "2.", "【参考答案】B", "解析：选丁。"]), base = template(input);
+    const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
+    expect(filled.organized).toEqual(["1", "2"]);
+    const { document } = compileAutonomousDraft(input, base, withOriginalParagraphs(input, filled.draft), false);
+    const [first, second] = questions(document);
+    expect(questions(document).map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+    expect(importText(first.content.find((region: any) => region.type === "questionAnalysis"))).toContain("选甲。");
+    expect(importText(second.content.find((region: any) => region.type === "questionAnswer"))).toContain("B");
   });
 
   it("keeps what the agent wrote and organizes only the rest", () => {

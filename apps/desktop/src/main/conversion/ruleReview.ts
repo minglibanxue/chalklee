@@ -22,6 +22,7 @@ export function ruleLabels(items: readonly AutonomousFragment[], doubts: readonl
     const mark = (list: unknown, name: string) => collectSourceRefs(Array.isArray(list) ? list : []).forEach(ref => labels.set(ref, `${id}${name}`));
     const visit = (block: any, inner = "") => {
       if (typeof block?.ref === "string") { labels.set(block.ref, `${id}${block.as === "heading" ? "标题" : "正文"}`); return; }
+      if (block?.type === "answerEntry") { mark(block.answer, `${inner}第${block.number ?? ""}题答案`); mark(block.analysis, `${inner}第${block.number ?? ""}题解析`); return; }
       if (!["question", "questionGroup"].includes(block?.type)) { mark([block], `${inner}内容`); return; }
       mark(block.material, `${inner}材料`); mark(block.stem, `${inner}题干`);
       (Array.isArray(block.options) ? block.options : []).forEach((option: any) => mark(option?.content, `${inner}选项${option?.label ?? ""}`));

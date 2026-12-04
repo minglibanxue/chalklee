@@ -93,6 +93,12 @@ const questionBlock = (candidate: Candidate) => {
   };
 };
 
+/** A question's entry in a key: its number line opens the answer, or the analysis when it has no answer. */
+const keyEntry = (candidate: Candidate) => {
+  const first = candidate.answer.length ? "answer" : "analysis", solved = { answer: candidate.answer, analysis: candidate.analysis, [first]: [...candidate.stem, ...candidate[first]] };
+  return { type: "answerEntry", number: candidate.number, ...(solved.answer.length ? { answer: solved.answer } : {}), ...(solved.analysis.length ? { analysis: solved.analysis } : {}) };
+};
+
 /**
  * Lines the agent left loose that can only be a question: a number on option A, then B, C, D in order. They become
  * questions without retyping, under the passage just before them when there is one. Anything else stays as written.
@@ -453,6 +459,10 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const candidates: Candidate[] = [];
   const compiled = compileOptionalSplitRules(input.splitRules);
   const found = questionCandidates(entries, placed, compiled), numbers = new Set(found.map(candidate => candidate.number));
+  // A number with nothing after it but a solution ("1." over "【参考答案】C" and "解析：……"), where a question so numbered
+  // is printed before it, is that question's entry in a key, not the question again: it goes to the question as the
+  // answers of a key do. The questions the model wrote count as printed before.
+  const asked = new Set(known), keyed = new Set<Candidate>();
   for (const candidate of found) {
     // A question shows by its options or solution, or by carrying on the numbering of one that did. A teacher's own
     // marker is a question by their word; so is the first of a run they number from 1, and, converting by rules, one
@@ -462,13 +472,19 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
     const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked || candidate.unclear || candidate.options.length === 1) continue;
+    const bare = !candidate.options.length && !candidate.inlineOptions && candidate.stem.every(part => {
+      const text = candidate.entries.find(entry => entry.ref === part.ref)?.text.replace(/\s/g, "") ?? "";
+      return !text || text === String(part.stripPrefix ?? "").replace(/\s/g, "");
+    });
+    if (bare && (candidate.answer.length || candidate.analysis.length) && /^\d+$/.test(candidate.number) && asked.has(candidate.number)) keyed.add(candidate);
+    else if (!bare) asked.add(candidate.number);
     known.add(candidate.number);
     candidates.push(candidate);
   }
   const fragment = (candidate: Candidate): AutonomousFragment => ({
     // A key takes plain characters only: a teacher's marker such as "例1" is left out of it.
     key: `program_${candidate.number.replace(/[^\w-]/g, "")}_${candidate.at}`, order: candidate.at, unitIds: [...new Set(candidate.entries.map(entry => entry.unitId))],
-    blocks: [questionBlock(candidate)], continuesPrevious: false, warnings: []
+    blocks: [keyed.has(candidate) ? keyEntry(candidate) : questionBlock(candidate)], continuesPrevious: false, warnings: []
   });
   // "二、填空题" keeps working as a section in the outline and the question numbering.
   const sections = entries.flatMap((entry, at): AutonomousFragment[] => placed.has(entry.ref) || entry.role !== "heading" || !importSectionLabel(entry.text) || entry.text.trim().length > 30 ? [] : [{
@@ -494,14 +510,16 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     for (const candidate of accepted) {
       const answer = new Set(candidate.answer.map(item => item.ref)), analysis = new Set(candidate.analysis.map(item => item.ref));
       const options = new Set(candidate.options.flatMap(option => option.content.map(item => item.ref)));
-      candidate.entries.forEach((entry, index) => parts.set(entry.ref, index === 0 ? { part: "question", label: candidate.number }
+      // A key's entry is all solution, its number line too.
+      const lead = !keyed.has(candidate) ? undefined : candidate.answer.length ? "answer" as const : "analysis" as const;
+      candidate.entries.forEach((entry, index) => parts.set(entry.ref, index === 0 ? lead ? { part: lead } : { part: "question", label: candidate.number }
         : { part: answer.has(entry.ref) ? "answer" : analysis.has(entry.ref) ? "analysis" : options.has(entry.ref) ? "option" : "stem" }));
     }
     for (const section of sections) parts.set((section.blocks[0] as { ref: string }).ref, { part: "section" });
   }
   return {
     places: [...accepted, ...rest].flatMap(candidate => candidate.entries.length ? [{ number: candidate.number, ref: candidate.entries[0].ref }] : []),
-    draft, organized: accepted.map(candidate => candidate.number),
+    draft, organized: accepted.filter(candidate => !keyed.has(candidate)).map(candidate => candidate.number),
     left: rest.map(candidate => candidate.number),
     unplaced: entries.some(entry => !covered.has(entry.ref)),
     doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered, placed) : [],
