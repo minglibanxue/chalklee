@@ -62,7 +62,6 @@ export interface QuestionLibraryViewProps {
 
 /** A card's content is narrower than the list by the list's padding and its own. */
 const LIST_INSET = 40;
-const CARD_MAX_WIDTH = 1120;
 const CARD_INSET = 38;
 /** The padding around the paper inside a card's body. */
 const BODY_INSET = 24;
@@ -205,7 +204,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     const content = listContentRef.current;
     if (!content) return;
     const update = () => {
-      if (content.clientWidth) content.style.setProperty("--question-card-room", String(Math.min(content.clientWidth - LIST_INSET, CARD_MAX_WIDTH) - CARD_INSET));
+      if (content.clientWidth) content.style.setProperty("--question-card-room", String(content.clientWidth - LIST_INSET - CARD_INSET));
     };
     // Setting it restyles every card, so a window being dragged wider waits until it stops.
     let timer = 0;
