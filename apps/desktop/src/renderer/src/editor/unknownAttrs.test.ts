@@ -2,7 +2,7 @@ import { getSchema, type JSONContent } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
 import { sanitizeChalkLeeEditorJson } from "./editing";
-import { prepareEditorContent } from "./editorContent";
+import { prepareEditorContent, referencedAssetIds } from "./editorContent";
 import { chalkLeeExtensions } from "./editorSchema";
 import { UNKNOWN_ATTRS } from "./unknownAttrs";
 
@@ -55,4 +55,14 @@ it("leaves a document of this version as it was", () => {
   const saved = reopened(content);
   expect(saved).toEqual(content);
   expect(mentions(saved, UNKNOWN_ATTRS)).toBe(false);
+});
+
+it("keeps the assets that fields from a later version refer to", () => {
+  const paper = document([
+    { type: "paragraph", attrs: { id: "p1", futureBackdrop: { assetId: "backdrop" } }, content: [{ type: "imageInline", attrs: { id: "i1", assetId: "inline" } }] },
+    { type: "image", attrs: { id: "i2", assetId: "figure" } }
+  ]);
+  paper.appearance.page = { ...paper.appearance.page, background: { type: "image", assetId: "paper", fit: "cover", opacity: 1, fallbackColor: "#FFFFFF" } };
+  (paper.appearance as unknown as Record<string, unknown>).futureWatermark = { assetId: "watermark" };
+  expect([...referencedAssetIds(paper)].sort()).toEqual(["backdrop", "figure", "inline", "paper", "watermark"]);
 });
