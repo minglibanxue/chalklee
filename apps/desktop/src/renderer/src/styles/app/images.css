@@ -148,51 +148,29 @@
 .chalklee-image-tools button:hover { color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg); }
 .chalklee-image-tools button.active { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .chalklee-image-tools button.danger:hover { color: var(--cm-ui-danger); background: var(--cm-theme-hover-bg); }
+/* The toolbar's own buttons centre what they hold, an icon and its words a little apart; one with only an icon is square,
+   so the icon sits in the middle of its hover fill. A dropdown's trigger keeps its own layout. */
+.chalklee-image-tools > button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.chalklee-image-tools > button > svg { flex: none; margin: 0; }
+.chalklee-image-tools > button.icon { width: 26px; padding: 0; }
 
-.chalklee-image-details {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  width: 260px;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--cm-ui-border);
-  border-radius: 10px;
-  background: var(--cm-ui-surface-raised);
-  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
-  transform: translateX(-50%);
-}
-
-.chalklee-image-details label {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  color: var(--cm-ui-muted);
-  font-size: var(--cm-font-size-small);
-}
-
-.chalklee-image-details input {
+/* A caption it already has is changed in place: the field takes the caption's own look, with a thin line while typed in. */
+.chalklee-caption-input {
   width: 100%;
-  height: 28px;
   box-sizing: border-box;
-  padding: 0 8px;
-  color: var(--cm-ui-fg);
-  border: 1px solid var(--cm-ui-border);
-  border-radius: 6px;
-  background: var(--cm-ui-surface);
-  font: inherit;
-  font-size: var(--cm-font-size-small);
-}
-
-.chalklee-image-details input:focus {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
   outline: none;
-  border-color: rgb(var(--cm-theme-accent-rgb) / .45);
-  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .1);
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: text;
 }
+.chalklee-caption-input:focus { box-shadow: 0 0.5px 0 var(--cm-theme-accent); }
 
 [data-chalklee-inline-math],
 [data-chalklee-block-math] {

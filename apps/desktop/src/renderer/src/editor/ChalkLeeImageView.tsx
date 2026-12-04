@@ -9,6 +9,7 @@ import { showChalkLeeImageGestureCursor, useChalkLeeImageDrag } from "./imageDra
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
+import { ChalkLeeCaption } from "./ChalkLeeCaption";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeeImageWidthPreset } from "./editing";
 import { chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
@@ -97,7 +98,6 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
   };
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [preview, setPreview] = useState<ChalkLeeImageSize | null>(null);
   const [loaded, setLoaded] = useState(false);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -265,7 +265,6 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   };
 
   useEffect(() => () => cleanupRef.current?.(), []);
-  useEffect(() => { if (!selected) setDetailsOpen(false); }, [selected]);
   useEffect(() => {
     setLoaded(Boolean(imageRef.current?.complete && imageRef.current.naturalWidth));
   }, [redrawn, source, assetId]);
@@ -339,7 +338,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {preview ? <output className="chalklee-image-size-hint">{(preview.widthPt * 25.4 / 72).toFixed(1)} × {(preview.heightPt * 25.4 / 72).toFixed(1)} mm<span>Esc 取消</span></output> : null}
         </span> : null}
       </span>
-      {node.attrs.caption ? <span className="chalklee-image-caption" data-chalklee-image-caption="">{String(node.attrs.caption)}</span> : null}
+      <ChalkLeeCaption as="span" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
       {editable && !preview && crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="裁剪图片" contentEditable={false}>
         <Crop size={13} />
         <span className="chalklee-image-crop-hint">拖动边框选择保留的部分</span>
@@ -349,7 +348,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         <button type="button" className="primary" title="完成（Enter），可撤销" onClick={() => applyCrop(crop)}>完成</button>
       </span> : null}
       {editable && !preview && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
-        <button type="button" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
+        <button type="button" className="icon" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
           if (!(event.key in arrows)) return;
           event.preventDefault(); event.stopPropagation();
           const transaction = chalkLeeNudgeImageTransaction(editor.state, String(node.attrs.id), arrows[event.key as keyof typeof arrows]);
@@ -378,7 +377,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         {placement ? (layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
           const Icon = alignIcons[value];
           const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
-          return <button key={value} type="button" className={placement === value ? "active" : ""} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={12} /></button>;
+          return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={12} /></button>;
         }) : null}
         {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
@@ -397,12 +396,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           }}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
         {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
-        <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}>说明</button>
-        <button type="button" className="danger" title="删除图片" aria-label="删除图片" onClick={deleteNode}><Trash2 size={12} /></button>
-        {detailsOpen ? <span className="chalklee-image-details">
-          <label><span>图片说明</span><input value={node.attrs.caption ?? ""} onChange={event => updateAttributes({ caption: event.target.value || null })} placeholder="显示在图片下方" /></label>
-          <label><span>替代文本</span><input value={node.attrs.alt ?? ""} onChange={event => updateAttributes({ alt: event.target.value || null })} placeholder="便于无障碍阅读" /></label>
-        </span> : null}
+        <button type="button" className="icon danger" title="删除图片" aria-label="删除图片" onClick={deleteNode}><Trash2 size={12} /></button>
       </span> : null}
   </>;
   const style: CSSProperties = {

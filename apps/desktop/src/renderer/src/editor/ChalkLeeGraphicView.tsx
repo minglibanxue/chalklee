@@ -3,6 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { AlignCenter, AlignLeft, AlignRight, Shapes, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, chalkLeeStaticGraphicSvg } from "@chalklee/format";
+import { ChalkLeeCaption } from "./ChalkLeeCaption";
 
 type Align = "left" | "center" | "right";
 const alignments: Array<[Align, string, typeof AlignLeft]> = [["left", "左对齐", AlignLeft], ["center", "居中", AlignCenter], ["right", "右对齐", AlignRight]];
@@ -24,7 +25,6 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
   const align: Align = node.attrs.textAlign === "left" || node.attrs.textAlign === "right" ? node.attrs.textAlign : "center";
   const percent = Number(node.attrs.widthPercent ?? 100);
   const [preview, setPreview] = useState<number | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const figureRef = useRef<HTMLElement>(null);
   const editable = selected && editor.isEditable;
   const change = (attrs: Record<string, unknown>) => {
@@ -63,16 +63,12 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
         {preview !== null ? <output className="chalklee-image-size-hint">正文宽度的 {preview}%</output> : null}
       </span> : null}
     </span>
-    {node.attrs.caption ? <figcaption className="chalklee-image-caption" data-chalklee-image-caption="">{String(node.attrs.caption)}</figcaption> : null}
+    <ChalkLeeCaption as="figcaption" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
     {editable && preview === null ? <span className="chalklee-image-tools" role="toolbar" aria-label="图形设置" contentEditable={false}>
       <Shapes size={13} />
-      {alignments.map(([value, label, Icon]) => <button key={value} type="button" className={align === value ? "active" : ""} aria-pressed={align === value}
+      {alignments.map(([value, label, Icon]) => <button key={value} type="button" className={align === value ? "icon active" : "icon"} aria-pressed={align === value}
         title={`图形${label}`} aria-label={`图形${label}`} onClick={() => change({ textAlign: value })}><Icon size={12} /></button>)}
-      <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}>说明</button>
-      <button type="button" className="danger" title="删除图形" aria-label="删除图形" onClick={deleteNode}><Trash2 size={12} /></button>
-      {detailsOpen ? <span className="chalklee-image-details">
-        <label><span>图形说明</span><input value={String(node.attrs.caption ?? "")} onChange={event => updateAttributes({ caption: event.target.value || null })} placeholder="显示在图形下方" /></label>
-      </span> : null}
+      <button type="button" className="icon danger" title="删除图形" aria-label="删除图形" onClick={deleteNode}><Trash2 size={12} /></button>
     </span> : null}
   </NodeViewWrapper>;
 }
