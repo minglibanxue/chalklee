@@ -1,6 +1,7 @@
 import type { ImportUnit } from "../../shared/conversion/types";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
 import { serviceFailure } from "./draft";
+import { askBriefly } from "./briefAnswer";
 import { cropImportImage } from "./review";
 import type { ImportBox, ImportTranscript } from "./transcript";
 import { pdfTextUnderlineBoxes, pdfUnderlineBoxes } from "./pdfUnderlineCrops";
@@ -566,14 +567,15 @@ function joinedUnderlines(original: ImportTranscript, raw: string): string {
  */
 const CIRCLED_SEQUENCE = /[①-⑳](?:[\\/|\s]*[①-⑳]){2,}/;
 
-/** Asks again when there is no usable reply, which says nothing against the reading. A service that fails is for the caller. */
-async function askTwice(ask: () => Promise<string>, signal: AbortSignal): Promise<string> {
-  try { return await ask(); }
-  catch (error) {
-    signal.throwIfAborted();
-    if (serviceFailure(error)) throw error;
-    return ask();
-  }
+/** Asks again when there is no usable reply in time, which says nothing against the reading. A service that fails is for the caller. */
+async function askAgain(credentials: ImportCredentials, ask: (limited: ImportCredentials) => Promise<string>, signal: AbortSignal): Promise<string> {
+  // A reply in words, "根据提供的图片…", is no proofread: once it sent the page to be read again.
+  const answer = await askBriefly(credentials, ask, raw => {
+    if (!Array.isArray(JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""))?.edits)) throw new Error("扫描原文核对结果不完整。");
+    return raw;
+  }, signal);
+  if ("error" in answer) throw answer.error;
+  return answer.value;
 }
 
 /** Only the corrections that leave everything else as it was, by what `rest` keeps; the lines of the others are pointed out. */
@@ -610,7 +612,7 @@ async function checkScannedText(credentials: ImportCredentials, original: Import
   images.push(...scriptRegions.map(region => ({ ...page, id: region.id, dataUrl: cropImportImage(page.dataUrl, region.box) })));
   const underlineRegions = scannedUnderlineRegions(original.markdown, page.dataUrl);
   const underlines = underlineRegions.map((box, index) => ({ ...page, id: `source_underline_${index + 1}`, dataUrl: cropImportImage(page.dataUrl, box) }));
-  let raw = await askTwice(() => runImportAgent(credentials, JSON.stringify({ markdown: numberedScanText(original.markdown), scriptRegions }), images, signal,
+  let raw = await askAgain(credentials, limited => runImportAgent(limited, JSON.stringify({ markdown: numberedScanText(original.markdown), scriptRegions }), images, signal,
     'markdown每行开头的[数字]是定位行号，不是原稿文字。替换项提供line对应行号，before与after均不含定位编号；同一句多次出现时按行分别核对，无实际变化的替换不要返回。逐字核对扫描原稿与转录文字，前六张图按上左、上右、中左、中右、下左、下右排列，边缘略有重叠。其余source_script图是原稿中左侧上下标的局部放大；scriptRegions按页面顺序给出可见文字层的位置线索，aboveLeft表示印在左上方、belowLeft表示印在左下方，不代表通常的物理定义。逐个查看这些局部图核实上下位置，原稿即使把常用字母上下颠倒也必须照印刷位置转录。只依据实际印刷字符，不解题、不纠错、不翻译、不换同义词，不把原稿本身的错误改正确。特别核对正负号、核素的上下标、元素字母、数字小数点、逗号与范围号、否定词、中文姓名和英语拼写。核对原稿中局部下划线、斜体和粗体强调，尤其是阅读题提及的词句；缺少的下划线用<u>原文</u>、斜体用*原文*、粗体用**原文**在after中恢复，不能因此改字。数学公式按原式保留，分数线、根号线不属于文字下划线；$...$内部禁止HTML标签，确有公式强调才用对应LaTeX命令，不能依据物理或数学常识修正。只报告明确可见的差异，返回局部替换JSON：{"edits":[{"before":"输入中唯一出现的短原文","after":"图中真实原文"}]}。无差异返回{"edits":[]}。before必须逐字取自markdown，必要时附带少量相邻文字定位；每项不超过400字符、不能跨行。不改题号、选项字母、段落和图形标记，不添加原稿没有的强调，也不把图中文字重复补入正文。', observe, "source-scan-text-check"), signal);
   raw = await validateScannedEditProposal(credentials, original, raw, images, signal, observe, unsettled, withoutNumberSigns);
   let result = await confirmScannedEdits(credentials, original, raw, images, scriptRegions, signal, observe, unsettled, halves);
@@ -689,13 +691,24 @@ async function confirmScannedEdits(credentials: ImportCredentials, original: Imp
   const proposed = applyScannedTextEdits(original, raw);
   if (proposed.markdown === original.markdown) return original;
   const edits: ScanTextEdit[] = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")).edits;
-  const confirmation = await runImportAgent(credentials, JSON.stringify({ edits: edits.map((edit, index) => ({ id: `edit_${index + 1}`, ...edit, ...(edit.line === undefined ? {} : { context: original.markdown.split("\n")[edit.line - 1] }) })), scriptRegions }), images, signal,
-    '仅核对这些局部替换是否逐字得到原稿像素支持。after是候选而非正确答案；不能凭题意、语法、常识或计算结果接受修改。原稿印刷错误也必须保留，元素字母不能换中文名。一致包括文字和下划线、粗体、斜体等印刷格式；文字相同但before缺少图中下划线、after准确恢复时supported=true。before的文字和格式均与原稿一致或两者都看不清时supported=false。每项恰好返回一次：{"checks":[{"id":"edit_1","supported":true}]}。', observe, "source-scan-text-confirm");
-  signal.throwIfAborted();
-  const value = JSON.parse(confirmation.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
-  if (!Array.isArray(value?.checks) || value.checks.length !== edits.length || new Set(value.checks.map((check: any) => check?.id)).size !== edits.length
-    || value.checks.some((check: any) => !edits.some((_, index) => check?.id === `edit_${index + 1}`) || typeof check.supported !== "boolean")) throw new Error("扫描原文修正未逐项核实。");
-  const supported = edits.filter((_, index) => value.checks.find((check: any) => check.id === `edit_${index + 1}`).supported);
+  const input = JSON.stringify({ edits: edits.map((edit, index) => ({ id: `edit_${index + 1}`, ...edit, ...(edit.line === undefined ? {} : { context: original.markdown.split("\n")[edit.line - 1] }) })), scriptRegions });
+  // Each check is a dozen tokens: a reply far longer than all of them is not about these corrections.
+  const answer = await askBriefly(credentials, limited => runImportAgent(limited, input, images, signal,
+    '仅核对这些局部替换是否逐字得到原稿像素支持。after是候选而非正确答案；不能凭题意、语法、常识或计算结果接受修改。原稿印刷错误也必须保留，元素字母不能换中文名。一致包括文字和下划线、粗体、斜体等印刷格式；文字相同但before缺少图中下划线、after准确恢复时supported=true。before的文字和格式均与原稿一致或两者都看不清时supported=false。每项恰好返回一次：{"checks":[{"id":"edit_1","supported":true}]}。', observe, "source-scan-text-confirm"), confirmation => {
+    const value = JSON.parse(confirmation.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+    if (!Array.isArray(value?.checks) || value.checks.length !== edits.length || new Set(value.checks.map((check: any) => check?.id)).size !== edits.length
+      || value.checks.some((check: any) => !edits.some((_, index) => check?.id === `edit_${index + 1}`) || typeof check.supported !== "boolean")) throw new Error("扫描原文修正未逐项核实。");
+    return edits.filter((_, index) => value.checks.find((check: any) => check.id === `edit_${index + 1}`).supported);
+  }, signal, 300 + 30 * edits.length);
+  if ("error" in answer) {
+    // Corrections nobody could confirm are not made, and do not send the page to be read again: it stays as read, and
+    // their lines are pointed out.
+    if (!unsettled) throw answer.error;
+    const lines = original.markdown.split("\n");
+    for (const edit of edits) unsettled(lines[Number(edit?.line) - 1] ?? (typeof edit?.before === "string" ? lines.find(line => line.includes(edit.before)) ?? edit.before.split("\n")[0] : ""));
+    return original;
+  }
+  const supported = answer.value;
   return applyScannedTextEdits(original, JSON.stringify({ edits: halves ? await asTheHalvesHave(original, supported, halves, unsettled) : supported }));
 }
 

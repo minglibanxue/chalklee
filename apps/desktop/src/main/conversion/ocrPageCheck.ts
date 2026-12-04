@@ -5,6 +5,7 @@ import { clearOfLabels, clearOfWords, separatePictures, fitBoxes, untitleLines }
 import { ocrPageTranscript, proseFormulaLine } from "./ocrTranscript";
 import { delimitBareFormulas, lockTranscript } from "./transcript";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
+import { ANSWER_TIMES, NO_ANSWER, TOO_LATE } from "./briefAnswer";
 import type { OcrLayout, OcrReference } from "./ocrReference";
 import { blanksIn, printedRules, underlineWords } from "./printedRules";
 import { wholeSum, wholeSums } from "./printedSums";
@@ -169,14 +170,6 @@ export function placedText(text: string, rows: readonly number[], previous: stri
   return { text: text.replace(/\[\[\s*\d{1,2}\s*\]\]/g, PICTURE_MARK).replace(/[^\S\n]{2,}/g, " ").trim(), order };
 }
 
-const NO_ANSWER = /空结果|没有返回转换结果|超过模型输出长度/;
-/** A request that ran out of its time, by the client's words for it or by ours. */
-const TOO_LATE = /超时|timed?[ -]?out|timeout|aborted/i;
-/**
- * How long each try of a question may take. Nearly all are answered in five seconds, and the longest in under thirty; a
- * request the service has lost is answered in a second when it is sent again, and never when it is waited for.
- */
-export const ANSWER_TIMES = [15000, 25000, 40000];
 /** Where 人 is read and 入 would fit: after "填" or "出、", and before "场" or "座", as in "人场券". */
 export const maybeEntered = (text: string) => [...text.matchAll(new RegExp(`${ENTERED}人(?=\\S)|人(?=[场座睡围伍])`, "g"))].map(found => found.index);
 const ENTERED = "(?<=[填代放加进输投收存写插装倒注移归并流混深转带陷嵌列出][、，]?)";

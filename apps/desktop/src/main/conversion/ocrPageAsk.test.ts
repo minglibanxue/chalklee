@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ nativeImage: { createFromBitmap: () => ({ resize: () => ({ toDataURL: () => "data:image/png;base64,eA==" }), toDataURL: () => "data:image/png;base64,eA==" }) } }));
-const { ANSWER_TIMES, checkOcrPage } = await import("./ocrPageCheck");
+const { checkOcrPage } = await import("./ocrPageCheck");
+const { ANSWER_TIMES } = await import("./briefAnswer");
 
 const size = { width: 1000, height: 1000 };
 /** A page with one picture on it, about which one question is asked. */

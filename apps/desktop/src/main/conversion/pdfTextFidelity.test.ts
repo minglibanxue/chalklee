@@ -194,6 +194,10 @@ describe("source image verification of native/OCR differences", () => {
     vi.mocked(runImportAgent).mockReset().mockRejectedValueOnce(new Error("模型返回了空结果，请重试。")).mockResolvedValueOnce('{"edits":[]}');
     expect(await checkPdfTranscriptText(credentials, transcript("原题"), page, signal)).toEqual(transcript("原题"));
     expect(runImportAgent).toHaveBeenCalledTimes(2);
+    // A reply in words instead of corrections is asked for again too, not taken for a page to read again.
+    vi.mocked(runImportAgent).mockReset().mockResolvedValueOnce("根据提供的图片内容，原文无误。").mockResolvedValueOnce('{"edits":[]}');
+    expect(await checkPdfTranscriptText(credentials, transcript("原题"), page, signal)).toEqual(transcript("原题"));
+    expect(runImportAgent).toHaveBeenCalledTimes(2);
     vi.mocked(runImportAgent).mockReset().mockRejectedValue(new Error("503: Service Unavailable"));
     await expect(checkPdfTranscriptText(credentials, transcript("原题"), page, signal)).rejects.toThrow("503");
     expect(runImportAgent).toHaveBeenCalledTimes(1);
@@ -230,6 +234,29 @@ describe("source image verification of native/OCR differences", () => {
     expect(JSON.parse(vi.mocked(runImportAgent).mock.calls[0][1]).scriptRegions[0]).toMatchObject({ aboveLeft: "Z", belowLeft: "A" });
     expect(original.markdown).toContain("$^{A}_{Z}X$");
   });
+  it("asks for a confirmation again in more time and a bounded length, and keeps the page as read when none can be used", async () => {
+    const page = { ...unit(""), pdfText: undefined }, credentials = { apiKey: "test", baseUrl: "", model: "" }, signal = new AbortController().signal;
+    const original = transcript("1. 原式 $x-1$，选项氦核。\n2. 其余原文");
+    const proposal = JSON.stringify({ edits: [{ before: "$x-1$", after: "$x+1$" }, { line: 1, before: "氦核", after: "He核" }] });
+    const run = async (...confirmations: (string | Error)[]) => {
+      const lines: string[] = [];
+      vi.mocked(runImportAgent).mockReset().mockResolvedValueOnce(proposal);
+      for (const reply of confirmations) reply instanceof Error ? vi.mocked(runImportAgent).mockRejectedValueOnce(reply) : vi.mocked(runImportAgent).mockResolvedValueOnce(reply);
+      const result = await checkPdfTranscriptText(credentials, original, page, signal, undefined, undefined, line => lines.push(line));
+      const asked = vi.mocked(runImportAgent).mock.calls.filter(call => call[6] === "source-scan-text-confirm").map(call => call[0]);
+      return { markdown: result.markdown, lines, times: asked.map(limits => limits.answerTimeoutMs), lengths: asked.map(limits => limits.maxOutputTokens) };
+    };
+    // A confirmation that took too long, then one that came back: the corrections it confirms are made.
+    const late = await run(new Error("Request timed out."), JSON.stringify({ checks: [{ id: "edit_1", supported: false }, { id: "edit_2", supported: true }] }));
+    expect(late).toMatchObject({ markdown: "1. 原式 $x-1$，选项He核。\n2. 其余原文", lines: [], times: [15000, 25000], lengths: [360, 360] });
+    // None that can be used: nothing is corrected, the page is not read again, and the lines are pointed out.
+    const none = await run(new Error("这一部分的内容超过模型输出长度，请缩小文档分段后重试。"), '{"checks":[]}', new Error("Request timed out."));
+    expect(none).toMatchObject({ markdown: original.markdown, lines: ["1. 原式 $x-1$，选项氦核。", "1. 原式 $x-1$，选项氦核。"], times: [15000, 25000, 40000] });
+    // A service that fails is not asked again.
+    vi.mocked(runImportAgent).mockReset().mockResolvedValueOnce(proposal).mockRejectedValueOnce(new Error("503: Service Unavailable"));
+    await expect(checkPdfTranscriptText(credentials, original, page, signal, undefined, undefined, () => {})).rejects.toThrow("503");
+  });
+
   it("checks scan-only text and applies only independently confirmed source corrections", async () => {
     const page = { ...unit(""), pdfText: undefined };
     const original = transcript("1. 原式 $x-1$，选项氦核。\n[[figure_1]]");
