@@ -103,28 +103,37 @@ export function linkWordSource(doc: readonly DocTextBlock[], source: readonly Wo
   doc.forEach((block, index) => {
     const place = at[index];
     if (place === undefined) return;
-    let low = 0, high = starts.length - 1;
-    while (low < high) {
-      const middle = (low + high + 1) >> 1;
-      if (starts[middle] <= place) low = middle; else high = middle - 1;
-    }
+    const low = blockAt(starts, place);
     links.push({ nodeId: block.nodeId, block: source[low].id, index: low, at: lengths[low] ? (place - starts[low]) / lengths[low] : 0 });
   });
   return links;
 }
 
+/** The block of the original whose words run on at this place down them all. */
+function blockAt(starts: readonly number[], place: number) {
+  let low = 0, high = starts.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (starts[middle] <= place) low = middle; else high = middle - 1;
+  }
+  return low;
+}
+
 /**
  * The blocks found in both, in the longest run going down both alike, each with where its words start down the
  * document's words and the original's. Answers do not go in it where the original prints the questions too, as they are
- * printed at its back as often as not.
+ * printed at its back as often as not; with `answers`, only answers go in it, for placing an answer among them. The words
+ * of blocks left out of it do not count down the document either, as the original does not print them among those in it.
  */
-function alongBoth(doc: readonly DocTextBlock[], source: readonly WordSourceBlock[], allLinks: readonly WordSourceLink[]) {
+function alongBoth(doc: readonly DocTextBlock[], source: readonly WordSourceBlock[], allLinks: readonly WordSourceLink[], answers = false) {
   const { starts, lengths } = printed(source);
-  const answers = new Set(doc.filter(block => block.answer).map(block => block.nodeId));
-  const links = allLinks.some(link => !answers.has(link.nodeId)) ? allLinks.filter(link => !answers.has(link.nodeId)) : allLinks;
+  const answerIds = new Set(doc.filter(block => block.answer).map(block => block.nodeId));
+  const questionsOnly = !answers && allLinks.some(link => !answerIds.has(link.nodeId));
+  const links = answers ? allLinks.filter(link => answerIds.has(link.nodeId)) : questionsOnly ? allLinks.filter(link => !answerIds.has(link.nodeId)) : allLinks;
+  const counts = (block: DocTextBlock) => answers ? !!block.answer : !(questionsOnly && block.answer);
   const docStarts: number[] = [], docLengths: number[] = [], docIndex = new Map<string, number>();
   let length = 0;
-  doc.forEach((block, index) => { docStarts.push(length); docIndex.set(block.nodeId, index); docLengths.push(sourceTextKey(block.text).length); length += docLengths[index]; });
+  doc.forEach((block, index) => { docStarts.push(length); docIndex.set(block.nodeId, index); docLengths.push(counts(block) ? sourceTextKey(block.text).length : 0); length += docLengths[index]; });
   const points = links.flatMap(link => {
     const index = docIndex.get(link.nodeId);
     return index === undefined ? [] : [{ doc: docStarts[index], stream: starts[link.index] + link.at * lengths[link.index], link }];
@@ -153,22 +162,54 @@ const around = <T extends { doc: number; stream: number }>(run: readonly T[], of
 /**
  * Where a block of the document the caret is in is printed in a Word original: the innermost of `ids` found there; one
  * not found, as an option too short to tell where it is printed, as far between the blocks found around it as it is
- * between them in the document.
+ * between them in the document; an answer not found, so between the answers found around it, as a key printed at the
+ * back.
  */
 export function wordPlaceOf(doc: readonly DocTextBlock[], source: readonly WordSourceBlock[], links: readonly WordSourceLink[], ids: readonly string[]): { block: string; index: number; at: number } | undefined {
   for (const id of ids) {
     const link = links.find(link => link.nodeId === id);
     if (link) return { block: link.block, index: link.index, at: link.at };
   }
-  const { run, docStarts, docIndex, starts, lengths } = alongBoth(doc, source, links);
+  const own = ids.map(id => doc.find(block => block.nodeId === id)).find(block => block);
+  const { run, docStarts, docIndex, starts, lengths } = alongBoth(doc, source, links, !!own?.answer);
   const index = ids.map(id => docIndex.get(id)).find(index => index !== undefined);
   const pair = index === undefined ? undefined : around(run, "doc", docStarts[index]);
   if (!pair || index === undefined) return undefined;
   const [before, after] = pair;
-  const stream = before.stream + (docStarts[index] - before.doc) / (after.doc - before.doc) * (after.stream - before.stream);
-  let block = 0;
-  while (block + 1 < starts.length && starts[block + 1] <= stream) block++;
-  return { block: source[block].id, index: block, at: lengths[block] ? Math.min(1, (stream - starts[block]) / lengths[block]) : 0 };
+  const stream = Math.min(before.stream + (docStarts[index] - before.doc) / (after.doc - before.doc) * (after.stream - before.stream), lastBefore(starts, after.stream));
+  const block = blockAt(starts, Math.max(before.stream, stream));
+  return { block: source[block].id, index: block, at: lengths[block] ? Math.min(1, Math.max(0, stream - starts[block]) / lengths[block]) : 0 };
+}
+
+/** Numbering this long at most is all a block can print before its first words found. */
+const NUMBERING = 3;
+/** The last place down the original's words before a block found at `next`, and the number printed before it. */
+function lastBefore(starts: readonly number[], next: number) {
+  const block = blockAt(starts, next);
+  return (next - starts[block] <= NUMBERING ? starts[block] : next) - 1;
+}
+
+/**
+ * The blocks of a Word original that the blocks with these ids, a question or its answer, are printed over, by reading
+ * order: from the first of their places to where the last found runs on to, as a stem the original prints over two
+ * lines, short of the next block found that is not one of them. Undefined when none of them is placed.
+ */
+export function wordQuestionRange(doc: readonly DocTextBlock[], source: readonly WordSourceBlock[], links: readonly WordSourceLink[], ids: readonly string[]): { from: number; to: number } | undefined {
+  const { starts, lengths } = printed(source), wanted = new Set(ids);
+  const placeOf = (link: { index: number; at: number }) => starts[link.index] + link.at * lengths[link.index];
+  const others = links.filter(link => !wanted.has(link.nodeId)).map(placeOf);
+  let from = Infinity, to = -Infinity;
+  for (const block of doc) {
+    if (!wanted.has(block.nodeId)) continue;
+    const place = wordPlaceOf(doc, source, links, [block.nodeId]);
+    if (!place) continue;
+    from = Math.min(from, place.index);
+    to = Math.max(to, place.index);
+    if (!links.some(link => link.nodeId === block.nodeId)) continue;
+    const start = placeOf(place), next = Math.min(...others.filter(other => other > start));
+    to = Math.max(to, blockAt(starts, Math.max(start, Math.min(start + sourceTextKey(block.text).length - 1, Number.isFinite(next) ? lastBefore(starts, next) : Infinity))));
+  }
+  return from <= to ? { from, to } : undefined;
 }
 
 /**

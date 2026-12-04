@@ -391,16 +391,34 @@
   scrollbar-width: none;
 }
 
-/* Comparing with a converted document: where the block the teacher is at is printed, marked as the document marks it. */
-.pdf-viewer-container .pdf-source-place {
+/*
+ * Comparing with a converted document: where the block the teacher is at is printed, marked as the document marks it;
+ * in a question, the question's area outlined and the block shaded within it.
+ */
+.pdf-viewer-container .pdf-source-place,
+.pdf-viewer-container .pdf-source-question {
   position: absolute;
   z-index: 3;
   box-sizing: border-box;
   border-radius: 2px;
+  pointer-events: none;
+}
+
+.pdf-viewer-container .pdf-source-place {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42);
   outline-offset: 2px;
   background: rgb(var(--cm-theme-accent-rgb) / .06);
-  pointer-events: none;
+}
+
+.pdf-viewer-container .pdf-source-question {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42);
+  outline-offset: 4px;
+}
+
+.pdf-viewer-container .pdf-source-place.pdf-source-within {
+  outline: 0;
+  background: rgb(var(--cm-theme-accent-rgb) / .1);
+  box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .1);
 }
 
 .pdf-viewer-container::-webkit-scrollbar {

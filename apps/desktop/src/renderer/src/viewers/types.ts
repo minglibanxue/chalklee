@@ -1,9 +1,11 @@
-import type { SourceBox, SourcePlace } from "../editor/sourceLinks";
+import type { QuestionPart, SourceBox, SourcePlace, SourceQuestionRegion } from "../editor/sourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLinks";
 
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
+/** Blocks of a Word original from the `from`-th to the `to`-th as printed, as a question runs over them. */
+export interface WordBlockRange { from: number; to: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
@@ -172,8 +174,13 @@ export interface PreviewController {
   revealSourcePoint?(point: SourcePoint, sourceId?: string): SourcePlace | undefined;
   /** ChalkLee editors only: go to this block and mark it, as found on the original where the teacher clicks it; false where it is gone. */
   revealSourceNode?(nodeId: string): boolean;
-  /** ChalkLee editors only: told the blocks the caret is in, innermost first, each time they change while comparing; null stops it. */
-  setSourceNodesListener?(listener: ((ids: readonly string[]) => void) | null): void;
+  /**
+   * ChalkLee editors only: told the blocks the caret is in, innermost first, each time they change while comparing, with
+   * the parts of questions it is in as `questionParts` gives them; null stops it.
+   */
+  setSourceNodesListener?(listener: ((ids: readonly string[], parts: readonly QuestionPart[]) => void) | null): void;
+  /** ChalkLee editors only: the parts of questions this block is in, innermost first. */
+  questionParts?(nodeId: string): QuestionPart[];
   /** ChalkLee editors only: each block of words, in order, for finding it in a Word original; the same list while the document is unchanged. */
   documentTextBlocks?(): readonly DocumentTextBlock[];
   /** ChalkLee editors only: the top of each of these blocks down the scrolling paper; undefined for one not shown. */
@@ -182,14 +189,20 @@ export interface PreviewController {
   wordSourceBlocks?(): readonly WordSourceBlock[];
   /** Word originals only: where a block runs down the scrolling pages, from `at` that share of the way through its words. */
   wordBlockSpan?(place: WordBlockPlace): { top: number; bottom: number } | undefined;
-  /** Word originals only: bring this place of a block into view and outline the block; left where it is when in sight. Null takes the outline away. */
-  showWordBlock?(place: WordBlockPlace | null): void;
+  /**
+   * Word originals only: bring this place of a block into view and mark the block, within the outlined area of its
+   * question over the `region` blocks, by reading order, when given; left where it is when in sight. Null takes the marks away.
+   */
+  showWordBlock?(place: WordBlockPlace | null, region?: WordBlockRange): void;
   /** Word originals only: told the block where the teacher clicks a page, the `index`-th as printed, `at` that share of the way down it; null stops it. */
   setWordBlockListener?(listener: ((place: WordBlockPlace & { index: number }) => void) | null): void;
   /** ChalkLee editors only: each block printed on this original, with its top down the scrolling paper, for scrolling the two together. */
   sourceScrollBlocks?(sourceId: string): SourceScrollBlock[];
-  /** PDF originals only: bring this place of a page into view and outline it, or the page where no place is known; left where it is when in sight. */
-  showSourceRegion?(place: { page: number; box?: SourceBox }): void;
+  /**
+   * PDF originals only: bring this place of a page into view and mark it, within the outlined area of its question when
+   * given, or the page where no place is known; left where it is when in sight.
+   */
+  showSourceRegion?(place: { page: number; box?: SourceBox; region?: SourceQuestionRegion }): void;
   /** PDF originals only: where this place of a page, or the page, runs down the scrolling pages. */
   sourceRegionSpan?(place: { page: number; box?: SourceBox }): { top: number; bottom: number } | undefined;
   /** PDF originals only: told where the teacher clicks a page, in thousandths of the page; null stops it. */

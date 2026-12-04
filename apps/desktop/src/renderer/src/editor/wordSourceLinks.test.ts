@@ -1,6 +1,6 @@
 import { Schema } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { documentTextBlocks, linkWordSource, wordNodeAt, wordPlaceOf, wordSourceLinkAt, type WordSourceLink } from "./wordSourceLinks";
+import { documentTextBlocks, linkWordSource, wordNodeAt, wordPlaceOf, wordQuestionRange, wordSourceLinkAt, type WordSourceLink } from "./wordSourceLinks";
 
 const F = "\uFFFC";
 const source = [
@@ -93,12 +93,53 @@ describe("answers printed at the back of the original", () => {
   ];
   const doc = [
     { nodeId: "s1", text: "下列关于能量转化的说法中正确的是" }, { nodeId: "x1", text: "电能转化为内能，所以选C", answer: true },
-    { nodeId: "s2", text: "用如图所示的装置测量小车的平均速度" }, { nodeId: "x2", text: "小车通过全程的平均速度为", answer: true }
+    { nodeId: "s2", text: "用如图所示的装置测量小车的平均速度" }, { nodeId: "c2", text: "B", answer: true }, { nodeId: "x2", text: "小车通过全程的平均速度为", answer: true }
   ];
   const links = linkWordSource(doc, paper);
   it("go to the answer printed nearest, not to a place between the questions", () => {
     expect(wordNodeAt(doc, paper, links, 3, 0)).toBe("x1");
     expect(wordNodeAt(doc, paper, links, 5, 0)).toBe("x2");
+  });
+  it("leave the questions' short options where they are printed, as though not between them", () => {
+    const printed = [
+      { id: "s1", text: "1．下列关于能量转化的说法中正确的是" }, { id: "o1", text: "A．石拱" }, { id: "o2", text: "B．木船" }, { id: "o3", text: "C．汉白玉" }, { id: "o4", text: "D．钢索" },
+      { id: "s2", text: "2．用如图所示的装置测量小车的平均速度" }, { id: "key", text: "参考答案" }, { id: "w1", text: "电能转化为内能，所以选C的理由是这样的一段解析" }
+    ];
+    const blocks = [
+      { nodeId: "q", text: "下列关于能量转化的说法中正确的是" }, ...["石拱", "木船", "汉白玉", "钢索"].map(text => ({ nodeId: text, text })),
+      { nodeId: "why", text: "电能转化为内能，所以选C的理由是这样的一段解析", answer: true }, { nodeId: "next", text: "用如图所示的装置测量小车的平均速度" }
+    ];
+    const found = linkWordSource(blocks, printed);
+    expect(wordPlaceOf(blocks, printed, found, ["钢索"])).toMatchObject({ block: "o4" });
+    expect(wordQuestionRange(blocks, printed, found, ["q", "石拱", "木船", "汉白玉", "钢索"])).toEqual({ from: 0, to: 4 });
+  });
+  it("too short to find are placed among the answers found, not among the questions", () => {
+    expect(wordPlaceOf(doc, paper, links, ["c2"])).toMatchObject({ block: "k2" });
+    expect(wordQuestionRange(doc, paper, links, ["c2", "x2"])).toEqual({ from: 5, to: 6 });
+  });
+});
+
+describe("the blocks a question runs over in its Word original", () => {
+  it("are from the first of its blocks' places to where the last runs on to, those not found too", () => {
+    const doc = [
+      { nodeId: "q1", text: "如图所示, 闭合开关S后, 电流表的示数变大, 下列说法正确的是( )" },
+      { nodeId: "a", text: "灯泡变亮" }, { nodeId: "b", text: "灯泡变暗" }, { nodeId: "c", text: "电压表示数变小" }, { nodeId: "d", text: "电路总功率变大" },
+      { nodeId: "q2", text: "一个物体从静止开始做匀加速直线运动，加速度为" + F + "，求它在第3s内通过的位移大小。" }
+    ];
+    const links = linkWordSource(doc, source);
+    expect(wordQuestionRange(doc, source, links, ["question", "q1", "options", "a", "b", "c", "d"])).toEqual({ from: 1, to: 2 });
+    // Printed over two lines.
+    expect(wordQuestionRange(doc, source, links, ["q2"])).toEqual({ from: 3, to: 4 });
+    expect(wordQuestionRange(doc, source, links, ["question"])).toBeUndefined();
+  });
+
+  it("end before the number printed in front of the next question's words", () => {
+    const paper = [{ id: "n6", text: "6．做好防腐是发展海上风电的基础。下列措施不能达到防腐目的的是（）" }, { id: "la", text: "A" }, { id: "lb", text: "B" }, { id: "n7", text: "7．设NA为阿伏加德罗常数的值" }];
+    // Pictures for options, and words the original does not print, put the last option where the next number is.
+    const doc = [{ nodeId: "stem6", text: "做好防腐是发展海上风电的基础。下列措施不能达到防腐目的的是（）另加的说明文字很长" }, { nodeId: "a", text: F }, { nodeId: "b", text: F }, { nodeId: "stem7", text: "设NA为阿伏加德罗常数的值" }];
+    const links = linkWordSource(doc, paper);
+    expect(wordPlaceOf(doc, paper, links, ["b"])).toMatchObject({ block: "lb" });
+    expect(wordQuestionRange(doc, paper, links, ["stem6", "a", "b"])).toEqual({ from: 0, to: 2 });
   });
 });
 

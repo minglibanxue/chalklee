@@ -1,11 +1,12 @@
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 export type SourceBox = [number, number, number, number];
 /**
  * A place in a PDF original: which of the document's originals (the paper, or the answer file converted with it), its
- * page, and where on it in thousandths of the page when the conversion knew.
+ * page, and where on it in thousandths of the page when the conversion knew; `region`, the area of the question it is in.
  */
-export interface SourcePlace { nodeId: string; sourceId: string; page: number; box?: SourceBox }
+export interface SourcePlace { nodeId: string; sourceId: string; page: number; box?: SourceBox; region?: SourceQuestionRegion }
 
 const pdfPlaces = (anchors: readonly ChalkLeeSourceAnchor[]) => anchors.flatMap(anchor => anchor.locator?.kind === "pdf" && typeof anchor.locator.page === "number"
   ? [{ nodeId: anchor.nodeId, sourceId: anchor.sourceId, page: anchor.locator.page, ...(anchor.locator.box ? { box: anchor.locator.box as SourceBox } : {}) }] : []);
@@ -38,6 +39,117 @@ export function sourceNodeAt(anchors: readonly ChalkLeeSourceAnchor[], point: { 
   const away = ({ box }: { box: SourceBox }) => Math.max(0, box[1] - point.y, point.y - box[1] - box[3]) * 4 + Math.max(0, box[0] - point.x, point.x - box[0] - box[2]);
   if (boxed.length) return boxed.sort((a, b) => away(a) - away(b))[0];
   return onPage.sort((a, b) => order.get(a.nodeId)! - order.get(b.nodeId)!)[0];
+}
+
+/** A question's area on one page of a PDF original, over one of its columns, in thousandths of the page. */
+export interface SourceRegionPart { page: number; box: SourceBox }
+/**
+ * Where a question, or its answer, is printed on a PDF original: its area on each page and column it runs over. `several`
+ * when more than one of its blocks says where, so the block the teacher is at is marked within it.
+ */
+export interface SourceQuestionRegion { parts: SourceRegionPart[]; several: boolean }
+
+const ANSWER_PARTS = new Set(["questionAnswer", "questionAnalysis", "questionSolution"]);
+const QUESTIONS = new Set(["question", "questionGroup"]);
+
+/** A part of a question: the ids of its nodes in document order, and whether it is an answer, analysis or solution. */
+export interface QuestionPart { ids: string[]; answer: boolean }
+
+/**
+ * The parts of questions a place is in, innermost first: the answer, analysis or solution it is in alone, then the
+ * question or sub-question without them, then the group it is in. An original that does not print the innermost, as an
+ * answer written by AI, can still show the question. `selected`: the node selected at `position`, as a question picked
+ * whole.
+ */
+export function questionParts(doc: ProseMirrorNode, position: number, selected?: ProseMirrorNode | null): QuestionPart[] {
+  const $position = doc.resolve(position), nodes = selected ? [selected] : [];
+  for (let depth = $position.depth; depth >= 1; depth--) nodes.push($position.node(depth));
+  return nodes.filter(node => ANSWER_PARTS.has(node.type.name) || QUESTIONS.has(node.type.name)).map(part => {
+    const ids: string[] = [], answer = ANSWER_PARTS.has(part.type.name);
+    const take = (node: ProseMirrorNode) => {
+      if (typeof node.attrs?.id === "string" && node.attrs.id) ids.push(node.attrs.id);
+      node.forEach(child => { if (answer || !ANSWER_PARTS.has(child.type.name)) take(child); });
+    };
+    take(part);
+    return { ids, answer };
+  });
+}
+
+/** Blocks printed this near above or below a question, in thousandths of the page, tell how wide its column is. */
+const NEAR = 120;
+/** A question's area stops this short of the block printed below it. */
+const BELOW_GAP = 6;
+const across = (a: SourceBox, b: SourceBox) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2];
+const meets = (a: SourceBox, b: SourceBox) => across(a, b) && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+const union = (a: SourceBox, b: SourceBox): SourceBox => {
+  const left = Math.min(a[0], b[0]), top = Math.min(a[1], b[1]);
+  return [left, top, Math.max(a[0] + a[2], b[0] + b[2]) - left, Math.max(a[1] + a[3], b[1] + b[3]) - top];
+};
+/** Joined while any two meet, until none do. */
+const joined = (boxes: readonly SourceBox[], meet: (a: SourceBox, b: SourceBox) => boolean) => {
+  const result = [...boxes];
+  for (let merged = true; merged;) {
+    merged = false;
+    for (let a = 0; a < result.length && !merged; a++) for (let b = a + 1; b < result.length && !merged; b++) {
+      if (!meet(result[a], result[b])) continue;
+      result[a] = union(result[a], result[b]);
+      result.splice(b, 1);
+      merged = true;
+    }
+  }
+  return result;
+};
+
+/**
+ * Where a part of a question is printed on one PDF original: on each page, the area of each column it runs down, as wide
+ * as the blocks printed just above and below it in that column, as a stem cut short by a formula the text layer does not
+ * hold. A question runs down to the next block printed below, so options, figures and lines whose place is not known are
+ * in it too; an answer only where blocks of it below say no more than their page, as a key labels each answer between
+ * them. Where nothing below says where and the part goes on over the page or column, it runs down to where the text of
+ * the pages ends. Undefined when none of its blocks says where on its page.
+ */
+export function sourceQuestionRegion(anchors: readonly ChalkLeeSourceAnchor[], part: QuestionPart, sourceId: string): SourceQuestionRegion | undefined {
+  const ids = new Set(part.ids), order = new Map(part.ids.map((id, index) => [id, index]));
+  const places = pdfPlaces(anchors).filter(place => place.sourceId === sourceId);
+  const boxed = places.filter((place): place is SourcePlace & { box: SourceBox } => !!place.box);
+  const own = boxed.filter(place => ids.has(place.nodeId));
+  if (!own.length) return undefined;
+  // Its blocks down one column of a page, as a stem and the options under it, cross one another; in reading order.
+  const columns = [...new Set(own.map(place => place.page))].sort((a, b) => a - b).flatMap(page =>
+    joined(own.filter(place => place.page === page).map(place => place.box), across).sort((a, b) => a[0] - b[0]).map(box => ({ page, box })));
+  /** Blocks of it after the last one on the page that says where, that only say the page. */
+  const unplacedBelow = (page: number) => {
+    const last = Math.max(...own.filter(place => place.page === page).map(place => order.get(place.nodeId)!));
+    return places.some(place => place.page === page && !place.box && ids.has(place.nodeId) && order.get(place.nodeId)! > last
+      && !own.some(other => other.nodeId === place.nodeId && other.page === page));
+  };
+  const widened = columns.map(({ page, box: column }, index) => {
+    const others = boxed.filter(place => place.page === page && !ids.has(place.nodeId)).map(place => place.box);
+    const [, top, , height] = column, bottom = top + height;
+    let left = column[0], right = column[0] + column[2];
+    for (const box of others) if (across(box, column) && box[1] < bottom + NEAR && box[1] + box[3] > top - NEAR) {
+      left = Math.min(left, box[0]);
+      right = Math.max(right, box[0] + box[2]);
+    }
+    const wide: SourceBox = [left, top, right - left, height];
+    const below = Math.min(...others.filter(box => box[1] >= bottom - 2 && across(box, wide)).map(box => box[1]));
+    const end = Number.isFinite(below) ? (!part.answer || unplacedBelow(page) ? below - BELOW_GAP : bottom)
+      : index < columns.length - 1 ? Math.max(...boxed.filter(({ box }) => across(box, wide)).map(({ box }) => box[1] + box[3]))
+        : bottom;
+    return { page, box: [left, top, right - left, Math.max(height, end - top)] as SourceBox };
+  });
+  const parts: SourceRegionPart[] = [];
+  for (const page of new Set(widened.map(column => column.page))) {
+    const boxes = joined(widened.filter(column => column.page === page).map(column => column.box), meets);
+    for (const box of boxes.sort((a, b) => a[0] - b[0] || a[1] - b[1])) parts.push({ page, box });
+  }
+  return { parts, several: own.length > 1 };
+}
+
+/** The place an original turns to for a block: where on its page, else its question's area on that page or its first. */
+export function sourceFocus(place: { page: number; box?: SourceBox; region?: SourceQuestionRegion }): { page: number; box?: SourceBox } {
+  if (place.box) return { page: place.page, box: place.box };
+  return place.region?.parts.find(part => part.page === place.page) ?? place.region?.parts[0] ?? { page: place.page };
 }
 
 /**

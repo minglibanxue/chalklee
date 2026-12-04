@@ -1,6 +1,6 @@
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import type { PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, WordBlockPlace, ZoomPoint } from "./types";
+import type { PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, WordBlockPlace, WordBlockRange, ZoomPoint } from "./types";
 import { intersectWithPage } from "../conversion/sourceCapture";
 import { layoutWord, loadWord, visibleWordPages, wordAnchorAt, wordAnchorPoint, wordPageGeometry, type ChalkWordLayout, type ChalkWordPage, type WordPageBlock, type WordPageBox, type WordPageRange } from "@chalklee/word";
 import { DOCUMENT_PAGE_GAP_PX } from "./pageAppearance";
@@ -59,8 +59,8 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
   const [selected, setSelected] = useState<WordPageRange | null>(null);
   const selectedPages = useRef(new Map<number, ChalkWordPage>());
   const [phase, setPhase] = useState(`正在读取 ${format} 原稿…`);
-  /** Comparing with a converted document: the block outlined, where the teacher is in the document. */
-  const [sourceMark, setSourceMark] = useState<string | null>(null);
+  /** Comparing with a converted document: the block marked, where the teacher is in the document, and its question's blocks. */
+  const [sourceMark, setSourceMark] = useState<{ block: string; region?: WordBlockRange } | null>(null);
   useEffect(() => {
     const controller = new AbortController(), urls: string[] = [];
     const measure = host.current; if (!measure) return;
@@ -168,8 +168,8 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
       const last = parts.at(-1)!;
       return { top: offset + top * scale, bottom: offset + (geometry.pages[last.page]!.top + last.bottom) * scale };
     };
-    const showWordBlock = (place: WordBlockPlace | null) => {
-      setSourceMark(place?.block ?? null);
+    const showWordBlock = (place: WordBlockPlace | null, region?: WordBlockRange) => {
+      setSourceMark(place ? { block: place.block, ...(region ? { region } : {}) } : null);
       const span = place && blockSpan(place);
       if (!span || inSourceSight(span.top, span.bottom, viewport.scrollTop, viewport.scrollTop + viewport.clientHeight)) return;
       // A third of the way down, where the eye goes next.
@@ -296,8 +296,8 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     const appendPages = (start: number, end: number) => {
       const last = Math.min(end, pages.length);
       for (let index = start; index < last; index++) {
-        const item = selectedPages.current.get(index) ?? pages[index]!, marks = sourceMark ? item.blocks?.filter(block => block.id === sourceMark) : undefined;
-        mountedPages.push(<WordPage key={index} index={index} box={boxes[index]!} item={item} marks={marks?.length ? marks : undefined} />);
+        const item = selectedPages.current.get(index) ?? pages[index]!;
+        mountedPages.push(<WordPage key={index} index={index} box={boxes[index]!} item={item} {...(sourceMark ? sourceMarksOn(item, printedBlocks(layout).order, sourceMark) : {})} />);
       }
     };
     // DOM order matters for a native selection across pages. Skip the gap
@@ -321,13 +321,32 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
   </div>;
 }
 
-const WordPage = memo(function WordPage({ item, index, box, marks }: { item: ChalkWordPage; index: number; box: WordPageBox; marks?: readonly WordPageBlock[] }) {
+/**
+ * The marks on a page for the block the teacher is at: its parts, shaded `within` its question's outlined area there when
+ * the question runs over more blocks than it, from the top of the first of them on the page to the bottom of the last.
+ */
+function sourceMarksOn(item: ChalkWordPage, order: ReadonlyMap<string, number>, mark: { block: string; region?: WordBlockRange }) {
+  const { region } = mark, marks = item.blocks?.filter(block => block.id === mark.block) ?? [];
+  const spread = region && region.to > region.from ? item.blocks?.filter(block => {
+    const index = order.get(block.id);
+    return index !== undefined && index >= region.from && index <= region.to;
+  }) ?? [] : [];
+  return {
+    ...(marks.length ? { marks } : {}),
+    ...(spread.length ? { frame: { top: Math.min(...spread.map(block => block.top)), bottom: Math.max(...spread.map(block => block.bottom)) } } : {}),
+    within: !!region && region.to > region.from
+  };
+}
+
+const WordPage = memo(function WordPage({ item, index, box, marks, frame, within }: { item: ChalkWordPage; index: number; box: WordPageBox; marks?: readonly WordPageBlock[]; frame?: { top: number; bottom: number }; within?: boolean }) {
+  const body = item.bodyTop ?? item.page.top, width = item.page.width - item.page.left - item.page.right;
   return <div className="chalk-word-page" data-page-number={index + 1} style={{ top: box.top, left: box.left, width: box.width, height: box.height }}>
     <div className="chalk-word-background chalk-word-body" dangerouslySetInnerHTML={{ __html: item.background ?? "" }} />
     <div className="chalk-word-header chalk-word-body" style={{ left: item.page.left, right: item.page.right, top: item.page.header ?? 16 }} dangerouslySetInnerHTML={{ __html: item.header }} />
     <div className="chalk-word-clip chalk-word-body" style={{ left: item.page.left, top: item.bodyTop ?? item.page.top, width: item.page.width - item.page.left - item.page.right, height: item.contentHeight }} dangerouslySetInnerHTML={{ __html: item.html }} />
     <div className="chalk-word-footer chalk-word-body" style={{ left: item.page.left, right: item.page.right, bottom: item.page.footer ?? 16 }} dangerouslySetInnerHTML={{ __html: item.footer }} />
     <div className="chalk-word-drawings chalk-word-body" dangerouslySetInnerHTML={{ __html: item.drawings ?? "" }} />
-    {marks?.map(mark => <div key={mark.top} className="chalk-word-source-place" style={{ left: item.page.left, top: (item.bodyTop ?? item.page.top) + mark.top, width: item.page.width - item.page.left - item.page.right, height: mark.bottom - mark.top }} />)}
+    {frame ? <div className="chalk-word-source-question" style={{ left: item.page.left, top: body + frame.top, width, height: frame.bottom - frame.top }} /> : null}
+    {marks?.map(mark => <div key={mark.top} className={within ? "chalk-word-source-place chalk-word-source-within" : "chalk-word-source-place"} style={{ left: item.page.left, top: body + mark.top, width, height: mark.bottom - mark.top }} />)}
   </div>;
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
-import { inSourceSight, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
+import { Schema } from "@tiptap/pm/model";
+import { inSourceSight, questionParts, sourceFocus, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
 
 const at = (nodeId: string, page: number, box?: [number, number, number, number]): ChalkLeeSourceAnchor => ({ nodeId, sourceId: "original", locator: { kind: "pdf", page, ...(box ? { box } : {}) } });
 const anchors = [at("question", 3), at("question", 4), at("stem", 3, [100, 700, 800, 60]), at("tail", 4, [100, 80, 800, 40]), at("choiceA", 4, [100, 130, 380, 30]), at("choiceB", 4, [520, 130, 380, 30]), at("next", 4, [100, 300, 800, 60])];
@@ -82,5 +83,88 @@ describe("scrolling the document and its original together", () => {
     // Past the last block's pace, as answer pages after the questions, the original is only reached by scrolling it.
     expect(map.toDoc(1400)).toBe(2000);
     expect(sourceScrollMap([{ doc: 200, source: 100 }], 2000, 1500)).toBeNull();
+  });
+});
+
+describe("the area of a question on a PDF original", () => {
+  // As a paper's text layer places them: a stem cut short where its formulas are drawn, options it does not find, and
+  // answers printed on a page at the back, each under a label of its own that is not in the document.
+  const paper = [
+    at("q1", 1), at("q1-stem", 1, [91, 98, 128, 12]), at("q1-a", 1), at("q1-b", 1), at("q1-key", 6, [91, 116, 82, 12]),
+    at("q2-stem", 1, [91, 160, 813, 14]), at("q2-figure", 1, [91, 218, 190, 117]),
+    at("q2-a", 1, [120, 344, 118, 14]), at("q2-b", 1, [528, 344, 118, 14]), at("q2-c", 1, [119, 372, 154, 14]), at("q2-d", 1, [529, 372, 154, 14]),
+    at("q2-key", 6, [91, 171, 82, 12]), at("q2-why", 6), at("q3-stem", 1, [91, 401, 548, 15]), at("q3-key", 6, [91, 260, 82, 12])
+  ];
+  const question = (...ids: string[]) => ({ ids, answer: false }), answer = (...ids: string[]) => ({ ids, answer: true });
+
+  it("runs as wide as its column and down to the next question, over options, figures and lines it does not know the place of", () => {
+    expect(sourceQuestionRegion(paper, question("q1", "q1-stem", "q1-a", "q1-b"), "original")).toEqual({ parts: [{ page: 1, box: [91, 98, 813, 56] }], several: false });
+    expect(sourceQuestionRegion(paper, question("q2-stem", "q2-figure", "q2-a", "q2-b", "q2-c", "q2-d"), "original")).toEqual({ parts: [{ page: 1, box: [91, 160, 813, 235] }], several: true });
+  });
+
+  it("of an answer printed at the back, is that answer, short of the next one's label, and down to the next where more of it is printed", () => {
+    expect(sourceQuestionRegion(paper, answer("q1-key"), "original")).toEqual({ parts: [{ page: 6, box: [91, 116, 82, 12] }], several: false });
+    expect(sourceQuestionRegion(paper, answer("q2-key", "q2-why"), "original")).toEqual({ parts: [{ page: 6, box: [91, 171, 82, 83] }], several: false });
+  });
+
+  it("is in a part for each column and page it runs over, down to where the text ends where it goes on, and none where nothing says where on its page", () => {
+    const columns = [
+      at("lowest", 1, [60, 900, 400, 40]), at("before", 2, [60, 700, 400, 40]), at("stem", 2, [60, 850, 400, 20]),
+      at("options", 2, [540, 60, 400, 30]), at("after", 2, [540, 200, 400, 40]), at("end", 3, [60, 40, 400, 30])
+    ];
+    // The stem's second line is not in its box: the column below it is the question's, as it goes on in the next.
+    expect(sourceQuestionRegion(columns, question("stem", "options", "end"), "original")?.parts).toEqual([
+      { page: 2, box: [60, 850, 400, 90] }, { page: 2, box: [540, 60, 400, 134] }, { page: 3, box: [60, 40, 400, 30] }
+    ]);
+    expect(sourceQuestionRegion(columns, question("stem"), "original")?.parts).toEqual([{ page: 2, box: [60, 850, 400, 20] }]);
+    expect(sourceQuestionRegion(paper, question("q1", "q1-a"), "original")).toBeUndefined();
+    expect(sourceQuestionRegion(paper, question("q1-stem"), "joined_1")).toBeUndefined();
+  });
+
+  it("is turned to where only the page of the block is known", () => {
+    const region = sourceQuestionRegion(paper, question("q1-stem", "q1-a"), "original");
+    expect(sourceFocus({ page: 1, region })).toEqual({ page: 1, box: [91, 98, 813, 56] });
+    expect(sourceFocus({ page: 1, box: [1, 2, 3, 4], region })).toEqual({ page: 1, box: [1, 2, 3, 4] });
+    expect(sourceFocus({ page: 5 })).toEqual({ page: 5 });
+  });
+});
+
+describe("the parts of questions a place is in", () => {
+  const schema = new Schema({ nodes: {
+    doc: { content: "block+" },
+    text: { group: "inline" },
+    ...Object.fromEntries(["question", "questionGroup", "questionStem", "questionMaterial", "optionGroup", "option", "subQuestionList", "questionAnswer", "questionAnalysis"].map(name => [name, { group: "block", content: "block+", attrs: { id: { default: null } } }])),
+    paragraph: { group: "block", content: "inline*", attrs: { id: { default: null } } }
+  } });
+  const node = (type: string, id: string, ...content: ReturnType<typeof schema.node>[]) => schema.node(type, { id }, content);
+  const words = (id: string) => schema.node("paragraph", { id }, [schema.text(id)]);
+  const doc = schema.node("doc", null, [
+    words("title"),
+    node("questionGroup", "g", node("questionMaterial", "gm", words("passage")), node("subQuestionList", "gl",
+      node("question", "s1", node("questionStem", "s1s", words("ask")), node("optionGroup", "s1o", node("option", "s1a", words("choice"))), node("questionAnswer", "s1k", words("key")))),
+    node("questionAnalysis", "ga", words("why")))
+  ]);
+  const inside = (id: string) => {
+    let found = -1;
+    doc.descendants((child, position) => { if (child.attrs.id === id) found = position + 1; return found < 0; });
+    return found;
+  };
+
+  const group = { ids: ["g", "gm", "passage", "gl", "s1", "s1s", "ask", "s1o", "s1a", "choice"], answer: false };
+
+  it("are the sub-question without its answer, then its group without answers", () => {
+    expect(questionParts(doc, inside("choice"))).toEqual([{ ids: ["s1", "s1s", "ask", "s1o", "s1a", "choice"], answer: false }, group]);
+  });
+
+  it("are the answer alone first, in an answer", () => {
+    expect(questionParts(doc, inside("key"))[0]).toEqual({ ids: ["s1k", "key"], answer: true });
+    expect(questionParts(doc, inside("why"))).toEqual([{ ids: ["ga", "why"], answer: true }, group]);
+  });
+
+  it("start with a question picked whole, and are none outside questions", () => {
+    let question = -1;
+    doc.descendants((child, position) => { if (child.attrs.id === "s1") question = position; return question < 0; });
+    expect(questionParts(doc, question, doc.nodeAt(question))[0].ids[0]).toBe("s1");
+    expect(questionParts(doc, inside("title"))).toEqual([]);
   });
 });

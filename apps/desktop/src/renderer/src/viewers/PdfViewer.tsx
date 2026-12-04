@@ -10,7 +10,7 @@ import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
 import { mostlyScanned } from "../conversion/scannedPdf";
 import { LONG_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
-import { inSourceSight } from "../editor/sourceLinks";
+import { inSourceSight, sourceFocus, type SourceBox, type SourceQuestionRegion } from "../editor/sourceLinks";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -250,22 +250,33 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     };
     container.addEventListener("wheel", handleWheel, { passive: false, capture: true });
 
-    // Comparing with a converted document: the place of the block the teacher is at, outlined on its page; and where the
-    // teacher clicks a page, told back so the document can go to the block printed there.
-    let sourcePlace: { page: number; box?: [number, number, number, number] } | undefined;
-    let sourceMarker: HTMLElement | null = null;
+    // Comparing with a converted document: the area of the question the teacher is at outlined on its pages, and the
+    // block marked within it, or outlined where it is no question's; and where the teacher clicks a page, told back so
+    // the document can go to the block printed there.
+    let sourcePlace: { page: number; box?: SourceBox; region?: SourceQuestionRegion } | undefined;
+    let sourceMarkers: HTMLElement[] = [];
     let pointListener: ((point: { page: number; x: number; y: number }) => void) | null = null;
     let pressed: { x: number; y: number } | null = null;
     const markSourcePlace = () => {
-      const view = sourcePlace?.box ? pdfViewer.getPageView(sourcePlace.page - 1) as PDFPageView | undefined : undefined;
-      if (!view?.div || !sourcePlace?.box) { sourceMarker?.remove(); return; }
-      sourceMarker ??= Object.assign(document.createElement("div"), { className: "pdf-source-place" });
-      const [x, y, width, height] = sourcePlace.box;
-      Object.assign(sourceMarker.style, { left: `${x / 10}%`, top: `${y / 10}%`, width: `${width / 10}%`, height: `${height / 10}%` });
-      if (sourceMarker.parentElement !== view.div) view.div.append(sourceMarker);
+      for (const marker of sourceMarkers) marker.remove();
+      sourceMarkers = [];
+      const mark = (page: number, [x, y, width, height]: SourceBox, className: string) => {
+        const view = pdfViewer.getPageView(page - 1) as PDFPageView | undefined;
+        if (!view?.div) return;
+        const marker = Object.assign(document.createElement("div"), { className });
+        Object.assign(marker.style, { left: `${x / 10}%`, top: `${y / 10}%`, width: `${width / 10}%`, height: `${height / 10}%` });
+        view.div.append(marker);
+        sourceMarkers.push(marker);
+      };
+      const region = sourcePlace?.region;
+      for (const part of region?.parts ?? []) mark(part.page, part.box, "pdf-source-question");
+      // In a question of one block, its area outlined is enough.
+      if (sourcePlace?.box && (!region || region.several)) mark(sourcePlace.page, sourcePlace.box, region ? "pdf-source-place pdf-source-within" : "pdf-source-place");
     };
     // A page drawn again lets go of what it did not draw itself.
-    const handlePageRendered = ({ pageNumber }: { pageNumber: number }) => { if (pageNumber === sourcePlace?.page) markSourcePlace(); };
+    const handlePageRendered = ({ pageNumber }: { pageNumber: number }) => {
+      if (pageNumber === sourcePlace?.page || sourcePlace?.region?.parts.some(part => part.page === pageNumber)) markSourcePlace();
+    };
     eventBus.on("pagerendered", handlePageRendered);
     const handlePointerDown = (event: PointerEvent) => { pressed = event.button === 0 ? { x: event.clientX, y: event.clientY } : null; };
     const handlePointerUp = (event: PointerEvent) => {
@@ -363,9 +374,11 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         if (target) void linkService.goToDestination(target as string | unknown[]);
       },
       scrollElement: () => container,
-      showSourceRegion: place => {
+      showSourceRegion: shown => {
         finishWheelZoom();
-        sourcePlace = place;
+        sourcePlace = shown;
+        // Turned to the block, else to its question where only the page of the block is known.
+        const place = sourceFocus(shown);
         const view = pdfViewer.getPageView(place.page - 1) as PDFPageView | undefined;
         if (!view?.div) { pdfViewer.currentPageNumber = Math.min(pdfViewer.pagesCount, Math.max(1, place.page)); return; }
         const pageRect = view.div.getBoundingClientRect(), frame = container.getBoundingClientRect();
@@ -378,8 +391,15 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
           const across = pageRect.width <= container.clientWidth || (boxLeft >= frame.left && boxLeft < frame.right - 48);
           if (across && inSourceSight(boxTop, boxBottom, frame.top, frame.bottom)) { markSourcePlace(); return; }
         }
-        // The place a third of the way down, where the eye goes next; a page whose place is not known, from its top.
-        const top = pageRect.top - frame.top + container.scrollTop + (place.box ? place.box[1] / 1000 * pageRect.height - container.clientHeight / 3 : -8);
+        // The place a third of the way down, where the eye goes next, with all its question in sight where there is room;
+        // a page whose place is not known, from its top.
+        let down = place.box ? place.box[1] / 1000 * pageRect.height - container.clientHeight / 3 : -8;
+        const box = place.box, part = box && shown.region?.parts.find(({ page, box: area }) => page === place.page && area[1] <= box[1] + box[3] && area[1] + area[3] >= box[1]);
+        if (part) {
+          const partTop = part.box[1] / 1000 * pageRect.height - 16, partBottom = (part.box[1] + part.box[3]) / 1000 * pageRect.height + 16;
+          if (partBottom - partTop <= container.clientHeight) down = Math.min(partTop, Math.max(down, partBottom - container.clientHeight));
+        }
+        const top = pageRect.top - frame.top + container.scrollTop + down;
         const left = place.box && pageRect.width > container.clientWidth ? pageRect.left - frame.left + container.scrollLeft + place.box[0] / 1000 * pageRect.width - 16 : container.scrollLeft;
         container.scrollTo({ top: Math.max(0, top), left: Math.max(0, left) });
         markSourcePlace();
@@ -476,7 +496,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       container.removeEventListener("pointerdown", handlePointerDown);
       container.removeEventListener("pointerup", handlePointerUp);
       eventBus.off("pagerendered", handlePageRendered);
-      sourceMarker?.remove();
+      for (const marker of sourceMarkers) marker.remove();
       pointListener = null;
       scrollbars.dispose();
       if (wheelFrame !== null) window.cancelAnimationFrame(wheelFrame);

@@ -12,7 +12,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
+import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
 import { questionCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
@@ -77,7 +77,7 @@ import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
-import { inSourceSight, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, type SourceBox, type SourcePlace } from "./sourceLinks";
+import { inSourceSight, questionParts, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, type QuestionPart, type SourceBox, type SourcePlace } from "./sourceLinks";
 import { documentTextBlocks } from "./wordSourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
@@ -143,6 +143,20 @@ const CHALKLEE_WHEEL_IDLE_MS = 180;
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
 /** The paragraph type menu's command that gives every heading of a level the look of the one formatted by hand. */
 const HEADING_LOOK_EVERYWHERE = "heading-look-everywhere";
+
+/** The parts of questions a selection is in, innermost first, as `questionParts` gives them. */
+function selectionQuestionParts(selection: EditorState["selection"]): QuestionPart[] {
+  return questionParts(selection.$from.doc, selection.from, selection instanceof NodeSelection ? selection.node : null);
+}
+
+/** A place on a PDF original with the area of the innermost of these parts of questions that it prints, if any. */
+function withQuestionRegion(place: SourcePlace, anchors: readonly ChalkLeeSourceAnchor[], parts: readonly QuestionPart[]): SourcePlace {
+  for (const part of parts) {
+    const region = sourceQuestionRegion(anchors, part, place.sourceId);
+    if (region) return { ...place, region };
+  }
+  return place;
+}
 
 /** The ids of the nodes a selection is in, innermost first; a selected node itself before them. */
 function selectionNodeIds(selection: EditorState["selection"]): string[] {
@@ -2487,25 +2501,27 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return insertImageData({ fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt }, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
   }, [editor, insertImageData, replaceImageData]);
 
-  // Comparing with the original: told each block of the original the caret moves into, once per block; with a Word
-  // original, the blocks the caret is in, once each time they change.
+  // Comparing with the original: told each block of the original the caret moves into, once per block, with the area of
+  // the question it is in; with a Word original, the blocks the caret is in and its parts of questions, once each time
+  // they change.
   const sourcePlaceListenerRef = useRef<((place: SourcePlace) => void) | null>(null);
   const lastSourcePlaceRef = useRef("");
-  const sourceNodesListenerRef = useRef<((ids: readonly string[]) => void) | null>(null);
+  const sourceNodesListenerRef = useRef<((ids: readonly string[], parts: readonly QuestionPart[]) => void) | null>(null);
   const lastSourceNodesRef = useRef("");
   useEffect(() => {
     if (!editor) return;
     const tell = () => {
       if ((!sourceNodesListenerRef.current && !sourcePlaceListenerRef.current) || editor.isDestroyed || !editorFocusedRef.current) return;
-      const ids = selectionNodeIds(editor.state.selection), nodesListener = sourceNodesListenerRef.current;
+      const { selection } = editor.state, ids = selectionNodeIds(selection), nodesListener = sourceNodesListenerRef.current;
       if (nodesListener && ids.join(" ") !== lastSourceNodesRef.current) {
         lastSourceNodesRef.current = ids.join(" ");
-        nodesListener(ids);
+        nodesListener(ids, selectionQuestionParts(selection));
       }
       const listener = sourcePlaceListenerRef.current;
       if (!listener) return;
-      const place = sourcePlaceOf(archiveRef.current.document.provenance?.anchors ?? [], ids);
-      const key = place ? `${place.nodeId}:${place.sourceId}:${place.page}` : "";
+      const anchors = archiveRef.current.document.provenance?.anchors ?? [];
+      const found = sourcePlaceOf(anchors, ids), place = found && withQuestionRegion(found, anchors, selectionQuestionParts(selection));
+      const key = place ? `${place.nodeId}:${place.sourceId}:${place.page}:${JSON.stringify(place.region?.parts ?? null)}` : "";
       if (!place || key === lastSourcePlaceRef.current) return;
       lastSourcePlaceRef.current = key;
       listener(place);
@@ -2571,10 +2587,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!editor) return undefined;
       const order: string[] = [];
       editor.state.doc.descendants(node => { if (typeof node.attrs?.id === "string") order.push(node.attrs.id); return true; });
-      const place = sourceNodeAt(archiveRef.current.document.provenance?.anchors ?? [], point, order, sourceId);
-      if (!place || !controller.revealSourceNode?.(place.nodeId)) return undefined;
+      const anchors = archiveRef.current.document.provenance?.anchors ?? [];
+      const found = sourceNodeAt(anchors, point, order, sourceId);
+      if (!found || !controller.revealSourceNode?.(found.nodeId)) return undefined;
+      const place = withQuestionRegion(found, anchors, controller.questionParts?.(found.nodeId) ?? []);
       // Gone to by the original: telling the original about it again would only turn it back to the same place.
-      lastSourcePlaceRef.current = `${place.nodeId}:${place.sourceId}:${place.page}`;
+      lastSourcePlaceRef.current = `${place.nodeId}:${place.sourceId}:${place.page}:${JSON.stringify(place.region?.parts ?? null)}`;
       return place;
     },
     revealSourceNode: nodeId => {
@@ -2588,6 +2606,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       } else if (!controller.revealConversionPlace?.({ nodeId })) return false;
       lastSourceNodesRef.current = selectionNodeIds(editor.state.selection).join(" ");
       return true;
+    },
+    questionParts: nodeId => {
+      if (!editor || editor.isDestroyed) return [];
+      const position = findChalkLeeConversionPlace(editor.state.doc, { nodeId });
+      return position === null ? [] : questionParts(editor.state.doc, position, editor.state.doc.nodeAt(position));
     },
     documentTextBlocks: () => editor && !editor.isDestroyed ? documentTextBlocks(editor.state.doc) : [],
     nodeTops: ids => {

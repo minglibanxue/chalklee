@@ -41,5 +41,8 @@
 
 /* The passage a conversion note points to; the page stays white in dark mode, so the tint comes from the accent itself. */
 ::highlight(chalk-word-found) { background-color: rgb(var(--cm-theme-accent-rgb) / .2); }
-/* Comparing with a converted document: the block the teacher is at, outlined as on a PDF original. */
-.chalk-word-source-place { position: absolute; z-index: 3; box-sizing: border-box; border-radius: 2px; outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: 2px; background: rgb(var(--cm-theme-accent-rgb) / .06); pointer-events: none; }
+/* Comparing with a converted document: the block the teacher is at, outlined as on a PDF original, or shaded within its question's outlined area. */
+.chalk-word-source-place, .chalk-word-source-question { position: absolute; z-index: 3; box-sizing: border-box; border-radius: 2px; pointer-events: none; }
+.chalk-word-source-place { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: 2px; background: rgb(var(--cm-theme-accent-rgb) / .06); }
+.chalk-word-source-question { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: 4px; }
+.chalk-word-source-place.chalk-word-source-within { outline: 0; background: rgb(var(--cm-theme-accent-rgb) / .1); box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .1); }

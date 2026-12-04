@@ -48,9 +48,9 @@ import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE } from "../../../shared/settings/ocr";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
-import type { SourceBox } from "../editor/sourceLinks";
+import { sourceFocus, type QuestionPart, type SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
-import { linkWordSource, wordNodeAt, wordPlaceOf, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
+import { linkWordSource, wordNodeAt, wordPlaceOf, wordQuestionRange, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -1561,15 +1561,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const file = activeSourceOriginals.get(place.sourceId);
       if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
       else {
-        const span = place.box ? original.sourceRegionSpan!({ page: place.page, box: place.box }) : undefined;
+        const focus = sourceFocus(place), span = focus.box ? original.sourceRegionSpan!(focus) : undefined;
         if (span) scrolling?.level(span);
-        original.showSourceRegion!({ page: place.page, box: place.box });
+        original.showSourceRegion!({ page: place.page, box: place.box, region: place.region });
       }
     });
     // Picking out a screenshot is no going to a place.
     if (!sourceCaptureActive) original.setSourcePointListener?.(point => {
       const place = document.revealSourcePoint?.(point, shownId);
-      if (place) original.showSourceRegion!({ page: place.page, box: place.box });
+      if (place) original.showSourceRegion!({ page: place.page, box: place.box, region: place.region });
     });
     return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
   }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
@@ -1592,17 +1592,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         return span ? [{ doc: tops[index]!, source: span.top, page: 0, boxed: true, answer: answers.has(link.nodeId) }] : [];
       });
     } }) : null;
-    document.setSourceNodesListener(ids => {
+    // The blocks of the original the innermost part of a question it prints runs over: an answer, else its question.
+    const regionOf = (parts: readonly QuestionPart[]) => {
+      const { doc, source, links } = current();
+      for (const part of parts) {
+        const range = wordQuestionRange(doc, source, links, part.ids);
+        if (range) return range;
+      }
+      return undefined;
+    };
+    document.setSourceNodesListener((ids, parts) => {
       const { doc, source, links } = current(), place = wordPlaceOf(doc, source, links, ids);
       if (!place) return;
       const span = original.wordBlockSpan!(place);
       if (span) scrolling?.level(span);
-      original.showWordBlock!(place);
+      original.showWordBlock!(place, regionOf(parts));
     });
     // Picking out a screenshot is no going to a place.
     if (!sourceCaptureActive) original.setWordBlockListener?.(place => {
       const { doc, source, links } = current(), nodeId = wordNodeAt(doc, source, links, place.index, place.at);
-      if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place);
+      if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place, regionOf(document.questionParts?.(nodeId) ?? []));
     });
     return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); };
   }, [besideWord, viewerController, sourceCaptureActive]);
