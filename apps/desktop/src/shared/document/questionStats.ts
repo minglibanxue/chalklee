@@ -67,30 +67,55 @@ function hasRegion(question: StatsNode, type: string): boolean {
 }
 
 /**
- * A question is what the paper numbers and a student answers: each question, and each subquestion of a group, which
- * the group's own answer or analysis covers too (a reading passage's answers are often given for the passage). A group
- * without subquestions, such as a cloze passage, counts as one. A question's own content is not searched further.
+ * The questions of a group with a written answer (or analysis). In the editor a group's answers and analyses, its own
+ * and its subquestions', stand together after the subquestions, each wrapped with the id of the one it belongs to; a
+ * stored document keeps them in place.
+ */
+function groupRegionOwners(group: StatsNode, subquestions: StatsNode[], type: string): Set<string> {
+  const owners = new Set<string>();
+  for (const node of [group, ...subquestions]) if (hasRegion(node, type)) owners.add(nodeId(node));
+  for (const child of nodeChildren(group)) {
+    if (nodeType(child) === "questionSolution" && hasRegion(child, type)) owners.add(String((child.attrs as { questionId?: unknown } | undefined)?.questionId ?? ""));
+  }
+  return owners;
+}
+
+/** A question group whose subquestions take the paper's numbers, as a reading passage's 21–25 do. */
+function continuesNumbers(node: StatsNode): boolean {
+  const number = (node.attrs as { number?: { mode?: unknown } | null } | undefined)?.number;
+  return number?.mode === "continue";
+}
+
+/**
+ * Questions are counted as the paper numbers them: a question, and a group with its subquestions (1), (2), … as one,
+ * since answers are often written for the whole question rather than under each part; an answer or analysis anywhere
+ * in the group counts for it. A group whose subquestions take the paper's numbers counts each of them, its own answer
+ * or analysis covering them all. A question's own content is not searched further.
  */
 export function chalkLeeQuestionStats(root: unknown): ChalkLeeQuestionStats {
   const stats: ChalkLeeQuestionStats = { total: 0, withAnswer: 0, withAnalysis: 0, withoutAnswer: 0, withoutAnalysis: 0, ids: [], withoutAnswerIds: [], withoutAnalysisIds: [] };
-  const count = (question: StatsNode, covered = { answer: false, analysis: false }) => {
-    const id = nodeId(question);
+  const count = (id: string, answer: boolean, analysis: boolean) => {
     stats.total++;
     stats.ids.push(id);
-    if (covered.answer || hasRegion(question, "questionAnswer")) stats.withAnswer++;
+    if (answer) stats.withAnswer++;
     else { stats.withoutAnswer++; stats.withoutAnswerIds.push(id); }
-    if (covered.analysis || hasRegion(question, "questionAnalysis")) stats.withAnalysis++;
+    if (analysis) stats.withAnalysis++;
     else { stats.withoutAnalysis++; stats.withoutAnalysisIds.push(id); }
   };
   const visit = (node: StatsNode) => {
     if (!node || typeof node !== "object") return;
     const type = nodeType(node);
-    if (type === "question") return count(node);
+    if (type === "question") return count(nodeId(node), hasRegion(node, "questionAnswer"), hasRegion(node, "questionAnalysis"));
     if (type === "questionGroup") {
       const subquestions = nodeChildren(node).filter(child => nodeType(child) === "subQuestionList").flatMap(nodeChildren).filter(child => nodeType(child) === "question");
-      if (!subquestions.length) return count(node);
-      const covered = { answer: hasRegion(node, "questionAnswer"), analysis: hasRegion(node, "questionAnalysis") };
-      return subquestions.forEach(subquestion => count(subquestion, covered));
+      const answers = groupRegionOwners(node, subquestions, "questionAnswer");
+      const analyses = groupRegionOwners(node, subquestions, "questionAnalysis");
+      const id = nodeId(node);
+      if (!subquestions.length || !continuesNumbers(node)) return count(id, answers.size > 0, analyses.size > 0);
+      return subquestions.forEach(subquestion => {
+        const own = nodeId(subquestion);
+        count(own, answers.has(id) || answers.has(own), analyses.has(id) || analyses.has(own));
+      });
     }
     nodeChildren(node).forEach(visit);
   };
