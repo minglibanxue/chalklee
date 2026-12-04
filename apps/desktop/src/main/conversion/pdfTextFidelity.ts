@@ -12,8 +12,10 @@ export interface PdfTextConflict { id: string; start: number; end: number; nativ
 
 // Keep offsets into the original Markdown. Formulas, figures and numbered
 // blanks are indivisible anchors; this check cannot rewrite their interiors.
+// Prices are not formulas: "Price:$2,999<br>…Price:$1,599" in a table spans
+// its cells, which no formula does.
 function tokens(text: string, line = 0): TextToken[] {
-  return Array.from(text.matchAll(/\[\[(?:figure|math)_\d+\]\]|\$[^$\n]+\$|(?:\\?_){2,}\s*\d+\s*(?:\\?_){2,}|[A-Za-z]+|\d+|[\p{L}\p{N}]|[^\s*_#<>]/gu), match => ({
+  return Array.from(text.matchAll(/\[\[(?:figure|math)_\d+\]\]|\$(?:(?!<br\s*\/?>| \| )[^$\n])+\$|(?:\\?_){2,}\s*\d+\s*(?:\\?_){2,}|[A-Za-z]+|\d+|[\p{L}\p{N}]|[^\s*_#<>]/gu), match => ({
     value: match[0].replace(/\\_/g, "_").replace(/^_+\s*(\d+)\s*_+$/, "[[blank_$1]]").replace(/[‘’]/g, "'").replace(/[“”]/g, '\"'),
     start: match.index!, end: match.index! + match[0].length, line
   }));
@@ -42,15 +44,28 @@ function alignTextLayer(unit: ImportUnit, markdown: string, anyLayer = false) {
   return { lines, source, target, matches };
 }
 
+/** Words and characters in the order they are printed, as pairs: "can clean", "clean rooms". */
+const wordPairs = (values: readonly string[]) => {
+  const words = values.filter(value => /^(?:[A-Za-z]+|\d+|[\p{L}\p{N}])$/u.test(value)).map(value => value.toLowerCase());
+  return words.slice(1).map((word, index) => `${words[index]} ${word}`);
+};
+
 /**
  * Whole lines of the text layer that the visual reading left out: two or more lines in a row with none of their
  * words in the transcript, such as a question and its options skipped between two others. Lines inside a figure
  * (its labels stay in the picture), page margins and the footer the text layer marks as omitted are not counted.
+ * Nor is a line whose words are all read in another order: a text layer reads a table's row straight across its
+ * cells, "Can clean rooms, wake you up in Teaches maths, science, and…", where the reading goes cell by cell.
  */
 export function pdfMissingTextLines(unit: ImportUnit, transcript: ImportTranscript): string[] {
   const aligned = alignTextLayer(unit, transcript.markdown, true);
   if (!aligned) return [];
-  const { lines, source, matches } = aligned;
+  const { lines, source, target, matches } = aligned;
+  const readPairs = new Set(wordPairs(target.map(token => token.value)));
+  const readElsewhere = (index: number) => {
+    const pairs = wordPairs(source.filter(token => token.line === index).map(token => token.value));
+    return pairs.length >= 3 && pairs.filter(pair => readPairs.has(pair)).length >= pairs.length * .7;
+  };
   const tokenCount = new Map<number, number>(), matchedCount = new Map<number, number>();
   for (const token of source) tokenCount.set(token.line, (tokenCount.get(token.line) ?? 0) + 1);
   for (const [i] of matches) matchedCount.set(source[i].line, (matchedCount.get(source[i].line) ?? 0) + 1);
@@ -82,7 +97,7 @@ export function pdfMissingTextLines(unit: ImportUnit, transcript: ImportTranscri
   };
   for (let index = 0; index < lines.length; index++) {
     if (!tokenCount.get(index)) continue;
-    if (counted(index) && !matchedLines.has(index)) run.push(index); else flush();
+    if (counted(index) && !matchedLines.has(index) && !readElsewhere(index)) run.push(index); else flush();
   }
   flush();
   return missing;

@@ -32,6 +32,19 @@ describe("source image verification of native/OCR differences", () => {
     expect(pdfMissingTextLines(page, figured)).toEqual([]);
     page.pdfText!.lines = [...page.pdfText!.lines.slice(0, 4), { ref: "f1", text: "𝑃 = 𝑊 / 𝑡 = 20×3600 kW", box: [80, 320, 800, 20] }, { ref: "f2", text: "𝐼 = 𝑃 / 𝑈 = 1.2×10 6 𝑊 / 2400𝐴", box: [80, 350, 800, 20] }];
     expect(pdfMissingTextLines(page, skipped)).toEqual([]);
+    // A table's rows read straight across its cells by the text layer, and cell by cell by the reading, are all there.
+    const cells = [["Can clean rooms, wake you up in", "the morning, and remind you of", "your plans for the day."], ["Teaches maths, science, and", "languages through fun games;", "answers questions any time."],
+      ["Designed for the elderly; can call", "for help and remind them to", "take medicine on time."]];
+    const table = `| Robot A | Robot B | Robot C |\n| --- | --- | --- |\n| ${cells.map(cell => cell.join(" ")).join(" | ")} |`;
+    page.pdfText!.lines = [...texts.slice(0, 4).map((text, index) => ({ ref: `before_${index}`, text, box: [80, 100 + index * 30, 800, 20] as [number, number, number, number] })),
+      ...cells[0].map((_, row) => ({ ref: `row_${row}`, text: cells.map(cell => cell[row]).join(" "), box: [80, 250 + row * 30, 800, 20] as [number, number, number, number] })),
+      ...texts.slice(4, 7).map((text, index) => ({ ref: `after_${index}`, text, box: [80, 350 + index * 30, 800, 20] as [number, number, number, number] }))];
+    expect(pdfMissingTextLines(page, transcript([...texts.slice(0, 4), table, ...texts.slice(4, 7)].join("\n")))).toEqual([]);
+    // Lines skipped after it are still found.
+    expect(pdfMissingTextLines(page, transcript([...texts.slice(0, 4), table].join("\n")))).toEqual([texts.slice(4, 7).join(" / ")]);
+    // Prices in its cells are words, not one formula from the first "$" to the next.
+    const priced = "| Robot A | Robot B | Robot C |\n| --- | --- | --- |\n| " + cells.map((cell, index) => "Price:$" + (index + 2) + ",999<br>" + cell.join("<br>")).join(" | ") + " |";
+    expect(pdfMissingTextLines(page, transcript([...texts.slice(0, 4), priced, ...texts.slice(4, 7)].join("\n")))).toEqual([]);
   });
 
   it("uses a source line to correct a repeated formula without changing its other occurrence", () => {
