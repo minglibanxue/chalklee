@@ -1075,7 +1075,7 @@
       "required": ["id", "type", "fileName"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "type": { "enum": ["doc", "docx", "pdf", "markdown", "chalklee", "other"] },
+        "type": { "enum": ["doc", "docx", "pdf", "markdown", "latex", "chalklee", "other"] },
         "fileName": { "type": "string", "minLength": 1 },
         "relativePath": { "type": "string", "minLength": 1 },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -1108,7 +1108,7 @@
           "additionalProperties": false,
           "required": ["kind"],
           "properties": {
-            "kind": { "enum": ["doc", "docx", "pdf", "markdown", "chalklee", "manual"] },
+            "kind": { "enum": ["doc", "docx", "pdf", "markdown", "latex", "chalklee", "manual"] },
             "paragraphStart": { "type": "integer", "minimum": 0 },
             "paragraphEnd": { "type": "integer", "minimum": 0 },
             "page": { "type": "integer", "minimum": 1 },
