@@ -15,6 +15,7 @@ export interface ChalkLeeSolutionPreset {
 
 const PRIMARY = "var(--design-primary, #0d74ce)";
 const SOFT = "var(--design-soft, #f1f7fd)";
+const RED = "#ce2c31";
 const TAG = {
   "--design-solution-label-background": PRIMARY,
   "--design-solution-label-text": "#fff",
@@ -29,6 +30,8 @@ export const CHALKLEE_SOLUTION_PRESETS: readonly ChalkLeeSolutionPreset[] = [
   { id: "tint", name: "底色", needsBackground: true, variables: { "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
   { id: "card", name: "卡片", needsBackground: true, variables: { ...TAG, "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
   { id: "plain", name: "简洁", variables: { "--design-solution-border": "transparent", "--design-solution-divider": "transparent" } },
+  // Labels and text in red, as answers are marked by hand: no frame, no divider.
+  { id: "red", name: "红字", variables: { "--design-solution-color": RED, "--design-solution-text": RED, "--design-solution-divider": "transparent", "--design-solution-border": "transparent" } },
   { id: "mono", name: "黑白", variables: { "--design-solution-color": "#1c2024", "--design-solution-divider": "#b9bbc6", "--design-solution-border": "#b9bbc6" } }
 ];
 

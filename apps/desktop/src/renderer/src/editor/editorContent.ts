@@ -129,7 +129,8 @@ function regionStyleCss(style: ChalkLeeRegionStyle | undefined): string | null {
   if (style.text?.fontFamilies?.length) rules.push(`font-family:${style.text.fontFamilies.join(", ")}`);
   if (style.text?.fontSizePt != null) rules.push(`font-size:${style.text.fontSizePt}pt`);
   if (style.text?.lineHeight != null) rules.push(`line-height:${style.text.lineHeight}`);
-  if (style.text?.color) rules.push(`color:${style.text.color}`);
+  // A document design can give answers and analyses a colour of their own (red analyses), over the style's.
+  if (style.text?.color) rules.push(`color:var(--design-solution-text, ${style.text.color})`);
   return rules.join(";") || null;
 }
 
