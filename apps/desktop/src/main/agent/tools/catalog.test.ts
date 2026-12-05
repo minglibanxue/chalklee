@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { CHALKLEE_TOOLS, chalkLeeTools, toolArguments, toolJsonSchema } from "./catalog";
+import { toolDescription, type ToolHost, type ToolSurface } from "./toolKit";
+import * as guides from "../guides";
+import { ASSISTANT_SYSTEM_PROMPT } from "../assistant/prompt";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
 
@@ -27,6 +30,34 @@ describe("ChalkLee tool catalog", () => {
     expect(assistant.filter(name => mcp.includes(name))).toEqual(SHARED);
     // Confirmation cards are the assistant's; over MCP a confirming tool is announced as destructive for the client to approve.
     for (const tool of CHALKLEE_TOOLS.filter(tool => tool.confirm && tool.surfaces.includes("mcp"))) expect(tool.kind, tool.name).toBe("destructive");
+  });
+
+  it("does not point either side to a tool only the other has", () => {
+    for (const [surface, other] of [["mcp", "assistant"], ["assistant", "mcp"]] as Array<[ToolSurface, ToolSurface]>) {
+      const missing = CHALKLEE_TOOLS.filter(tool => tool.surfaces.includes(other) && !tool.surfaces.includes(surface)).map(tool => tool.name);
+      for (const tool of chalkLeeTools(surface)) {
+        const text = JSON.stringify([toolDescription(tool, surface), toolJsonSchema(tool)]);
+        for (const name of missing) expect(new RegExp(`(?<![a-z_])${name}(?![a-z_])`).test(text), `${surface} ${tool.name} → ${name}`).toBe(false);
+      }
+    }
+  });
+
+  it("tells external agents what ChalkLee AI's prompt says about everyday jobs, where they do those jobs", async () => {
+    const described = chalkLeeTools("mcp").map(tool => toolDescription(tool, "mcp")).join("\n");
+    const styles = CHALKLEE_TOOLS.find(tool => tool.name === "document_style_read")!;
+    const read = async (surface: ToolSurface) => (await styles.execute({ path: "a.chalklee" }, { surface, root: "/w", documents: { readStyle: async () => ({ path: "/w/a.chalklee" }) } } as unknown as ToolHost)).value as { howTo?: string[] };
+    const howTo = (await read("mcp")).howTo!.join("\n");
+    for (const [name, text] of Object.entries(guides)) {
+      expect(ASSISTANT_SYSTEM_PROMPT, name).toContain(text);
+      expect(described.includes(text) || howTo.includes(text), name).toBe(true);
+    }
+    // ChalkLee AI has them in its prompt already.
+    expect(await read("assistant")).not.toHaveProperty("howTo");
+  });
+
+  it("keeps each description within what an external agent's client passes on", () => {
+    // Claude Code keeps the first 4096 characters of a tool description it lists up front.
+    for (const tool of chalkLeeTools("mcp")) expect(toolDescription(tool, "mcp").length, tool.name).toBeLessThanOrEqual(4096);
   });
 
   it("publishes plain JSON Schema objects that reject unknown fields", () => {

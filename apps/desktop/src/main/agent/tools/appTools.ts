@@ -4,6 +4,7 @@ import type { DocumentVersions } from "../../../shared/document/versions";
 import { QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
 import { AGENT_DIFFICULTY_FILTER } from "../content";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
+import { ORGANIZE_GUIDE } from "../guides";
 import { ASSISTANT, BOTH, PathParam, WITH_PLUGINS, defineTool, documentRef, output, relative, requireApp, strict, type BankInsertResult, type ChalkLeeTool, type ToolHost } from "./toolKit";
 import { organizeConfirmation, organizePreview, planOrganize, runOrganize, undoOrganize } from "./workspaceOrganize";
 import { planTagEdit, runTagEdit, tagEditConfirmation, tagTreeListing, undoTagEdit } from "./questionTags";
@@ -80,7 +81,11 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "file_merge", label: "合并文件", surfaces: BOTH, kind: "write",
-    description: "把几份 PDF，或几份 ChalkLee，按给出的先后合并为一份新文件，存在第一份所在的文件夹，原文件不变，与目录中多选后“合并为一份”相同。PDF 逐页原样合并，每份在新 PDF 中有一个书签；ChalkLee 沿用第一份的排版，后面的每份从新的一页开始，题号保持各自原来的样子。不能把 PDF 和 ChalkLee 混在一起合并，Word 原稿请先转换。试卷和答案分成两个原稿时，直接转换会把答案归到各题（conversion_start），比合并文件更好。",
+    description: "把几份 PDF，或几份 ChalkLee，按给出的先后合并为一份新文件，存在第一份所在的文件夹，原文件不变，与目录中多选后“合并为一份”相同。PDF 逐页原样合并，每份在新 PDF 中有一个书签；ChalkLee 沿用第一份的排版，后面的每份从新的一页开始，题号保持各自原来的样子。不能把 PDF 和 ChalkLee 混在一起合并，Word 原稿请先转换。",
+    notes: {
+      assistant: "试卷和答案分成两个原稿时，直接转换会把答案归到各题（conversion_start），比合并文件更好。",
+      mcp: "试卷和答案分成两个原稿时，转换试卷（conversion_open）时对照答案原稿把答案写进各题，比合并文件更好。"
+    },
     parameters: Type.Object({
       paths: Type.Array(PathParam, { minItems: 2, maxItems: 100, description: "要合并的文件，按合并后的先后排列" }),
       name: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "新文件名称，扩展名自动加上；省略时自动取名（试卷和答案取“某某（含答案）”）" }))
@@ -151,7 +156,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
     description: "按一份完整方案整理工作区目录：把文件或文件夹移到目标文件夹（可同时改名，目标文件夹不存在会自动新建）、另建空文件夹、删除整理后变空的文件夹。与 ChalkLee 在同一文件夹的原稿（PDF/DOC/DOCX/LaTeX/Markdown）自动随它移动并保持原名，方案中只需列出 ChalkLee。先整体检查（来源存在、不覆盖同名、不把文件夹放入自身），确认后依次执行，与手动操作一样同步已打开的标签和路径；只移动和改名，不删除文件、不改内容，因此每次整理都能完整撤销。preview:true 只检查方案并返回去向，不移动任何文件。结果中的 organizeId 用于撤销：undo 传 organizeId 或 \"last\"，把那次整理移回原位并删除新建的空文件夹。",
     notes: {
       assistant: "内置助手会在一张卡片上请用户确认整个方案，不需要先 preview；撤销不需要确认。",
-      mcp: "执行前先用 preview:true 取得方案，在对话中给用户看，用户同意后再用相同参数执行；整理和撤销后 ChalkLee 目录顶部会提示用户可以撤销。整理工作区文件请用本工具，不要用命令直接移动或改名：直接移动会让 ChalkLee 中已打开的文档不可用，也无法撤销。"
+      mcp: `执行前先用 preview:true 取得方案，在对话中给用户看，用户同意后再用相同参数执行；整理和撤销后 ChalkLee 目录顶部会提示用户可以撤销。整理工作区文件请用本工具，不要用命令直接移动或改名：直接移动会让 ChalkLee 中已打开的文档不可用，也无法撤销。${ORGANIZE_GUIDE}`
     },
     parameters: Type.Object({
       moves: Type.Optional(Type.Array(Type.Object({

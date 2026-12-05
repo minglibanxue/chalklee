@@ -175,6 +175,30 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     await windowed.close();
   });
 
+  it("tells external agents what the teacher has open in the window, as ChalkLee AI is told with each message", async () => {
+    await writeFile(path.join(root, "期中.chalklee"), "x");
+    const paper = path.join(root, "期中.chalklee");
+    let windowRoot = root;
+    const ui = vi.fn(async (action: { action: string }) => action.action !== "context" ? {} : {
+      workspaceRoot: windowRoot, place: "documents", activeDocument: { path: paper, name: "期中", kind: "chalklee", dirty: false },
+      selectedQuestion: { id: "q3", label: "3" }, openDocuments: [], basketCount: 2,
+      pickedQuestions: [{ path: paper, questionId: "q5", label: "5", document: "期中" }]
+    });
+    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+    const windowed = new Client({ name: "WorkBuddy", version: "1" });
+    await Promise.all([createChalkLeeMcp(service, { clientName: "WorkBuddy", app: () => ({ ui }) as never }).connect(serverSide), windowed.connect(clientSide)]);
+    const list = async () => JSON.parse(((await windowed.callTool({ name: "workspace_list", arguments: { depth: 1 } })) as { content: Array<{ text: string }> }).content[0].text);
+    expect((await list()).inView.split("\n")).toEqual([
+      "当前文档：期中.chalklee（CHALKLEE）", "选中题目：第 3 题，id q3",
+      "已选题目：共 1 道（老师勾选的，“这些题”“选中的题”指它们）", "- 《期中》第 5 题，期中.chalklee，id q5", "选题篮：2 题"
+    ]);
+    // A window on another workspace, or none, has nothing to tell about this one.
+    windowRoot = path.join(root, "别处");
+    expect(await list()).not.toHaveProperty("inView");
+    expect(await call("workspace_list")).not.toHaveProperty("inView");
+    await windowed.close();
+  });
+
   it("gives external agents the window's file, version and basket actions, refused without a window", async () => {
     await writeFile(path.join(root, "期中.chalklee"), "x");
     const tools = (await client.listTools()).tools;

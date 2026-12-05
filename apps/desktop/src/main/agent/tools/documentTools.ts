@@ -6,16 +6,22 @@ import { Type } from "typebox";
 import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
+import type { AssistantUiContext } from "../../../shared/agent/assistant";
+import { assistantContextLines } from "../assistant/prompt";
 import { AGENT_DESIGN_GUIDE, agentDesignInternalSelectors, type AgentDesignPatch } from "../../../shared/agent/design";
 import { AGENT_OPTION_LAYOUTS } from "../../../shared/agent/editing";
 import { AGENT_CONTENT_FORMAT, AGENT_DIFFICULTY } from "../content";
+import {
+  ANSWER_GUIDE, COLLECT_DEDUPE, COLLECT_FILL, HTML_PAGE_GUIDE, LAYOUT_GUIDE, NEW_QUESTION_APPROACHES, NEW_QUESTION_CHECKS, NEW_QUESTION_FIGURES, NEW_QUESTION_READ,
+  PAPER_ELEMENTS_GUIDE, REWRITE_GUIDE, SLIDES_GUIDE
+} from "../guides";
 import { QUESTION_DIFFICULTY_GUIDE } from "../../../shared/questionBank/search";
 import { QUESTION_TYPE_MAX_LENGTH } from "../../../shared/questionBank/questionTypes";
 import { HTML_PAGE_MAX_CHARS, HTML_PAGE_MAX_STEPS } from "../../workspace/htmlPages";
 import { isWorkspaceSkill } from "../../workspace/skills";
 import {
   BOTH, MCP, PathParam, RevisionParam, WITH_PLUGINS, defineTool, displayName, documentRef, output, pictureSources, relative, requireApp, requireExternal, strict, written,
-  type ChalkLeeTool
+  type ChalkLeeTool, type ToolHost
 } from "./toolKit";
 
 const Revision = Type.String({ pattern: "^sha256:[a-f0-9]{64}$" });
@@ -23,6 +29,8 @@ const Revision = Type.String({ pattern: "^sha256:[a-f0-9]{64}$" });
 const HTML_PREVIEW_CHARS = 200_000;
 /** ChalkLee AI's tool results stop at 24,000 characters once encoded, so its longer pages and notes are read in parts. */
 const ASSISTANT_SOURCE_CHARS = 18_000;
+/** What ChalkLee AI's prompt says about laying out a paper, returned to an external agent with the styles it reads first. */
+const EXTERNAL_LAYOUT_HOW_TO = [`排版：${LAYOUT_GUIDE}`, SLIDES_GUIDE, PAPER_ELEMENTS_GUIDE];
 
 /** One part of a page's or note's source, at most `limit` characters as JSON, ending on a line so a later edit can quote it exactly. */
 function sourcePart(source: string, offset: number, limit: number) {
@@ -111,6 +119,13 @@ function position(args: { after?: string; before?: string; at?: "start" | "end" 
   return { at: args.at ?? "end" };
 }
 
+/** What the teacher has in front of them in the window, in the words ChalkLee AI receives it in; null without a window on this workspace. */
+async function teacherView(host: ToolHost): Promise<string | null> {
+  const context = await host.app?.ui<AssistantUiContext | null>({ action: "context" }).catch(() => null);
+  if (!context || context.workspaceRoot !== host.root) return null;
+  return assistantContextLines(context, file => relative(host.root, file)).join("\n");
+}
+
 /** Flat entries with workspace-relative paths, which models and scripts reuse directly. */
 function listing(root: string, node: WorkspaceDirectoryNode, depth: number, limit = 400) {
   const entries: Array<Record<string, unknown>> = [];
@@ -142,16 +157,20 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "workspace_list", label: "查看目录", surfaces: BOTH, kind: "read",
     description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/LaTeX 原稿和 Markdown 已转换出的 ChalkLee（convertedTo），要改内容就改这份 ChalkLee，不改原稿（Markdown 转换后也算原稿，在目录中随 ChalkLee 隐藏）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
-    notes: { mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。" },
+    notes: {
+      mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。inView 是老师此刻在 ChalkLee 窗口中看的：当前文档、选中的题目、光标所在或选中的段落和盒子、勾选的题、题库条件；老师说“这份”“这道题”“这里”“选中的题”“这些题”时按它确定，每次重新调用取最新的（只看这个时传 depth:1），没有 inView 时问老师指的是哪份、哪道。"
+    },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ description: "子目录，省略为工作区根目录" })),
       depth: Type.Optional(Type.Integer({ minimum: 1, maximum: 6, default: 3, description: "展开层数" }))
     }, strict),
     execute: async ({ directory, depth }, host) => {
       const snapshot = await host.documents.list(directory ?? ".");
+      // An agent whose own folder is (or holds) the workspace needs the full path to tell the two are one. ChalkLee AI gets
+      // what the teacher has open with each message; an external agent asks for it here.
+      const inView = host.surface === "mcp" ? await teacherView(host) : null;
       return output({
-        // An agent whose own folder is (or holds) the workspace needs the full path to tell the two are one.
-        ...(host.surface === "mcp" ? { root: host.root } : {}),
+        ...(host.surface === "mcp" ? { root: host.root, ...(inView ? { inView } : {}) } : {}),
         directory: relative(host.root, snapshot.root.path), documents: snapshot.fileCount, ...listing(host.root, snapshot.root, depth ?? 3)
       });
     }
@@ -183,7 +202,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "document_create", label: "新建文档", surfaces: WITH_PLUGINS, kind: "write",
     description: `新建与界面相同的 ChalkLee 试卷或讲义，可用 blocks 同时写入初始内容；重名不覆盖。传 markdown 时新建可直接编辑的 .md 笔记。传 html 时改为新建 .html 网页（可交互的演示、模拟实验、小练习等），在 ChalkLee 中直接运行。blocks 格式与 content_insert 相同。`,
-    notes: { assistant: "新建后在 ChalkLee 中打开。", mcp: "返回文件信息和浏览器编辑 URL。" },
+    notes: { assistant: "新建后在 ChalkLee 中打开。", mcp: `返回文件信息和浏览器编辑 URL。${HTML_PAGE_GUIDE}` },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ default: ".", description: "所在文件夹，默认工作区根目录" })),
       name: Type.String({ minLength: 1, maxLength: 180, description: "文件名，不含扩展名" }), blocks: Type.Optional(Blocks(0)),
@@ -218,7 +237,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "document_questions", label: "读取题目", surfaces: WITH_PLUGINS, kind: "read",
     description: "读取 ChalkLee 的题目列表和 revision：稳定 id、显示题号、parentId、章节、属性和正文摘要（公式为 $LaTeX$）。题号可能重复，修改必须用 id。query 搜索本文档题目的正文、题号和标签，questionIds 指定题目；includeContent:true 返回原生区域内容，修改含图片、表格或格式的区域时用它原样保留。images:true 同时返回这些题目中的图片（题图、图片选项等，小题连同题组材料中的图），每题的 images 写明第几张图在题干、哪个选项或答案中；题目带图时用它看清图再解题，一次最多 12 张，其余用 questionIds 分批读取。转换得到的文档中，有疑点的题目带 toCheck（转换时记录的待核对说明，含原稿页码），可用 document_preview 查看 original 原稿对应页核对后用 question_update 修正。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
-    notes: { mcp: "无需转换会话或转换指南。" },
+    notes: {
+      mcp: `无需转换会话或转换指南。出相似题、变式题时：${NEW_QUESTION_READ}${NEW_QUESTION_APPROACHES}${NEW_QUESTION_CHECKS}${NEW_QUESTION_FIGURES}，插入后用 document_preview 看这一页核对；照片、实物图等画不准的才出不依赖图的题。老师没说放到哪里时，先在对话中给出供老师挑选，不要默认插在原题后（老师出相似题多是为了充实题库或布置作业），选定后用 content_insert 的 collect:true 存进题库，或插到老师说的文档。`
+    },
     parameters: Type.Object({
       path: PathParam, questionIds: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100 })),
       query: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), includeContent: Type.Optional(Type.Boolean({ default: false })),
@@ -234,6 +255,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "question_update", label: "修改题目", surfaces: BOTH, kind: "destructive",
     description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 score、difficulty（easy/fairly-easy/medium/hard/very-hard）、typeName（老师看到的题型名称，如“实验探究题”“单词拼写”“多选题”，null 时改回按所在大题标题和题目结构自动确定）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除；note 是老师写在整道题下方的备注（纯文字），只在老师要求时写；citation 是整道题的出处，如“2018 蛟川二模”，印在题号后面写作“1.（2018 蛟川二模）”，不要再写进题干。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
+    notes: { mcp: `写答案与解析时，${ANSWER_GUIDE}${REWRITE_GUIDE}` },
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       edits: Type.Array(Type.Object({ questionId: Type.String({ minLength: 1 }), patch: Type.Object({
@@ -265,6 +287,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "content_insert", label: "插入内容", surfaces: BOTH, kind: "write",
     description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。小题要插入题组时用该题组某个小题的 id 作 after/before。老师要把题“存到题库”“收起来”又没指定文档时，传 collect:true 代替 path 和位置：追加到工作区“收录题目”文件夹的当月文档末尾（没有时新建文件夹和文档）。blocks 格式：${AGENT_CONTENT_FORMAT}`,
+    notes: { mcp: `存到题库时，${COLLECT_FILL}${COLLECT_DEDUPE}` },
     parameters: Type.Object({
       path: Type.Optional(PathParam),
       collect: Type.Optional(Type.Boolean({ description: "存到题库：追加到“收录题目/YYYY年M月.chalklee”末尾，不传 path 与位置" })),
@@ -325,11 +348,12 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "document_style_read", label: "读取排版样式", surfaces: BOTH, kind: "read",
     description: "调整 ChalkLee 的排版或文档属性前先读取：返回当前完整 CSS、纸张参数（pt）、盒子样式与默认盒子样式、页眉页脚、标题编号、可套用的模板名称、文档属性中的年份和年级（null 表示未设置，按试卷标题等自动识别）、ownStyleItems（这份文档自己改过的纸张、正文和题目样式项，其余跟随应用标准样式）、revision、稳定的卷面选择器和设计约定。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
-    notes: { mcp: "无需转换会话。" },
+    notes: { mcp: "无需转换会话。返回的 howTo 是排版、课件和纸张元素的做法，动手前先读。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
       const style = await host.documents.readStyle(candidate);
-      return output({ ...style, path: relative(host.root, style.path) }, { documents: [documentRef(style.path)] });
+      // ChalkLee AI has these in its system prompt; an external agent reads them where it starts laying out a paper.
+      return output({ ...style, path: relative(host.root, style.path), ...(host.surface === "mcp" ? { howTo: EXTERNAL_LAYOUT_HOW_TO } : {}) }, { documents: [documentRef(style.path)] });
     }
   }),
   defineTool({

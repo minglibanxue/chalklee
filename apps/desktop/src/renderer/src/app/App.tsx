@@ -2937,6 +2937,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   async function handleAssistantUiAction(action: AssistantUiAction): Promise<unknown> {
+    // What the teacher has open, for an external agent: nothing yet while the window is still loading, rather than a wait.
+    if (action.action === "context") {
+      if (!workspaceSnapshotRef.current) return null;
+      return { ...assistantContext, selection: assistantContext.activeDocument?.kind === "chalklee" ? describeAssistantSelection() : null } satisfies AssistantUiContext;
+    }
     // A request can arrive as the window opens (an agent's call may have just launched ChalkLee); wait for the workspace it acts on.
     if (action.action !== "plugin-review" && action.action !== "assistant-draft") {
       await waitUntil(() => Boolean(workspaceSnapshotRef.current), 20_000, "工作区还没有载入完成，请稍后重试。");
