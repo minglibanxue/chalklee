@@ -48,6 +48,7 @@ import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { chalkLeeMergeQuestionsForNodes } from "./questionMerging";
+import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -81,7 +82,7 @@ import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
-import { inSourceSight, questionParts, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
+import { inSourceSight, questionParts, sourceInsertionAfter, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
 import { documentTextBlocks } from "./wordSourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
@@ -2590,6 +2591,39 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return chalkLeeMergeQuestionsForNodes(editor.state, within.ids);
   }, [editor]);
 
+  /**
+   * 识别成题目 for an area framed on the original whose content the document lacks: the questions go after the block
+   * printed before it, or after the block the caret is in where the conversion kept no places on that page. Null when
+   * the document has what the area holds, or ChalkLee AI is not at hand.
+   */
+  const sourceRecognize = useCallback((parts: SourceRegionPart[], sourceId?: string): { position: number; replace: boolean; place: string } | { reason: string } | null => {
+    if (!editor || editor.isDestroyed || !editor.isEditable || !imageAssistantBinding || !parts.length) return null;
+    const anchors = archiveRef.current.document.provenance?.anchors ?? [];
+    const { doc, selection } = editor.state;
+    const blocks: { node: ProseMirrorNode; offset: number; ids: string[] }[] = [];
+    doc.forEach((node, offset) => {
+      const ids = typeof node.attrs.id === "string" ? [node.attrs.id] : [];
+      node.descendants(child => { if (typeof child.attrs.id === "string") ids.push(child.attrs.id); return true; });
+      blocks.push({ node, offset, ids });
+    });
+    // Places are kept for what was deleted since; only what the document still has counts.
+    const present = new Set(blocks.flatMap(block => block.ids));
+    if (sourceNodesWithin(anchors, parts, sourceId).ids.some(id => present.has(id))) return null;
+    const names = chalkLeeQuestionNames(doc);
+    const after = sourceInsertionAfter(blocks.map(block => block.ids), anchors, parts, sourceId);
+    if (after !== undefined) {
+      const block = blocks[after];
+      if (!block) return { position: 0, replace: false, place: "文档开头" };
+      const name = names.get(String(block.node.attrs.id));
+      return { position: block.offset + block.node.nodeSize, replace: false, place: name ? `${name}后面` : "原稿中前一段的后面" };
+    }
+    if (!editorFocusedRef.current) return { reason: "这一页转换时没有记下各段的位置，请先在文档里点一下要放的位置" };
+    const block = blocks[selection.$from.index(0)];
+    if (!block) return { position: doc.content.size, replace: false, place: "文档末尾" };
+    const empty = block.node.type.name === "paragraph" && block.node.content.size === 0;
+    return { position: empty ? block.offset : block.offset + block.node.nodeSize, replace: empty, place: "光标处" };
+  }, [editor, imageAssistantBinding]);
+
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
@@ -2617,6 +2651,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const merged = selectedChalkLeeQuestionContext(editor.state)?.id;
       if (merged) editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: merged } }));
       dispatchChalkLeeFreeAuthoringStatus(editor.view, "questions-merged");
+      return true;
+    },
+    sourceRecognizeOffer: (parts, sourceId) => {
+      const found = sourceRecognize(parts, sourceId);
+      return !found ? null : "reason" in found ? { place: "", reason: found.reason } : { place: found.place };
+    },
+    recognizeSourceCapture: (image, parts, sourceId) => {
+      const found = sourceRecognize(parts, sourceId);
+      if (!editor || !found || "reason" in found || !imageAssistantBinding) return false;
+      // The picture stands where the questions go until ChalkLee AI puts them in its place, as a picture's 识别题目 does.
+      const id = `node_${crypto.randomUUID()}`;
+      const assetId = addImageAsset({ fileName: image.fileName, mediaType: image.mediaType, data: image.data });
+      const widthPt = Math.round(Math.min(300, Math.max(24, image.widthPt || 300)) * 10) / 10;
+      const picture = editor.schema.nodeFromJSON({ type: "image", attrs: { id, assetId, alt: image.fileName, widthPt, textAlign: "center" } });
+      const { state } = editor;
+      const transaction = found.replace ? state.tr.replaceWith(found.position, found.position + state.doc.nodeAt(found.position)!.nodeSize, picture) : state.tr.insert(found.position, picture);
+      editor.view.dispatch(closeHistory(transaction.setSelection(NodeSelection.create(transaction.doc, found.position)).scrollIntoView()));
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      imageAssistantBinding(id);
       return true;
     },
     revealSourcePoint: (point, sourceId) => {
@@ -2842,7 +2895,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageCaptureTarget, insertQuestions, present, revealQuestion, sourceMerge, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, revealQuestion, sourceMerge, sourcePlace, sourceRecognize, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

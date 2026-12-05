@@ -177,6 +177,13 @@ export interface PreviewController {
   sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; reason?: string } | null;
   /** ChalkLee editors only: put the material and questions printed in the framed area together; false when it cannot. */
   mergeSourceQuestions?(parts: SourceRegionPart[], sourceId?: string): boolean;
+  /**
+   * ChalkLee editors with ChalkLee AI at hand: for an area framed on the original that the document lacks, where the
+   * questions recognized in it would go (as "第 7 题后面") or why they cannot; null when the document has what it holds.
+   */
+  sourceRecognizeOffer?(parts: SourceRegionPart[], sourceId?: string): { place: string; reason?: string } | null;
+  /** ChalkLee editors only: put the framed picture there and have ChalkLee AI make questions of it in its place. */
+  recognizeSourceCapture?(image: SourceCapturedImage, parts: SourceRegionPart[], sourceId?: string): boolean;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
   sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null;
   /** ChalkLee editors only: told the original's place of each block the caret moves into while comparing; null stops it. */

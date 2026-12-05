@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
 import { Schema } from "@tiptap/pm/model";
-import { inSourceSight, questionParts, sourceFocus, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
+import { inSourceSight, questionParts, sourceFocus, sourceInsertionAfter, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
 
 const at = (nodeId: string, page: number, box?: [number, number, number, number]): ChalkLeeSourceAnchor => ({ nodeId, sourceId: "original", locator: { kind: "pdf", page, ...(box ? { box } : {}) } });
 const anchors = [at("question", 3), at("question", 4), at("stem", 3, [100, 700, 800, 60]), at("tail", 4, [100, 80, 800, 40]), at("choiceA", 4, [100, 130, 380, 30]), at("choiceB", 4, [520, 130, 380, 30]), at("next", 4, [100, 300, 800, 60])];
@@ -182,3 +182,22 @@ describe("the parts of questions a place is in", () => {
     expect(questionParts(doc, inside("title"))).toEqual([]);
   });
 });
+
+describe("where something framed on the original but missing from the document goes", () => {
+  // Two columns on page 2: question 5 at the top left, 6 below it; question 8 at the top right. Question 7, printed
+  // below 6, did not come through.
+  const placed = [at("title", 1, [100, 50, 800, 40]), at("q5", 2), at("q5-stem", 2, [60, 80, 420, 100]), at("q6-stem", 2, [60, 300, 420, 120]), at("q8-stem", 2, [520, 80, 420, 100]), at("q9-stem", 3, [60, 80, 420, 100])];
+  const blocks = [["title"], ["q5", "q5-stem"], ["q6", "q6-stem"], ["q8", "q8-stem"], ["q9", "q9-stem"], ["added"]];
+  it("follows the last block printed before it, column by column", () => {
+    expect(sourceInsertionAfter(blocks, placed, [{ page: 2, box: [60, 460, 420, 150] }])).toBe(2);
+    // Framed at the top of the right column: after everything in the left one.
+    expect(sourceInsertionAfter(blocks, placed, [{ page: 2, box: [520, 20, 420, 50] }])).toBe(2);
+    expect(sourceInsertionAfter(blocks, placed, [{ page: 1, box: [100, 10, 800, 30] }])).toBe(-1);
+  });
+  it("is unknown where the conversion kept only the pages of the framed page's blocks", () => {
+    expect(sourceInsertionAfter(blocks, [at("q5", 2), at("q6", 2)], [{ page: 2, box: [60, 460, 420, 150] }])).toBeUndefined();
+    // A page with nothing of the document on it follows what was printed before it.
+    expect(sourceInsertionAfter(blocks, placed, [{ page: 4, box: [60, 80, 420, 100] }])).toBe(4);
+  });
+});
+

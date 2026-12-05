@@ -159,6 +159,40 @@ describe("SourceCaptureOverlay", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("offers ChalkLee AI for what the document lacks, saying where it goes, and hands it the framed picture", async () => {
+    const parts = [{ page: 2, box: [60, 460, 420, 150] as [number, number, number, number] }];
+    const captured = await fakePng();
+    const captureRect = vi.fn(async () => captured);
+    const sourceRecognizeOffer = vi.fn(() => ({ place: "第 6 题后面" }));
+    const recognizeSourceCapture = vi.fn(() => true);
+    const onClose = vi.fn();
+    act(() => {
+      root.render(
+        <SourceCaptureOverlay
+          sourceController={baseController({ captureRect, sourceRectParts: () => parts })}
+          documentController={baseController({ imageCaptureTarget: (): ImageCaptureTarget => ({ mode: "copy", label: "复制" }), sourceMergeOffer: () => null, sourceRecognizeOffer, recognizeSourceCapture })}
+          sourceId="original"
+          onClose={onClose}
+          onNotice={vi.fn()}
+        />
+      );
+    });
+    const overlay = host.querySelector<HTMLElement>(".source-capture-overlay")!;
+    overlay.getBoundingClientRect = () => ({
+      left: 100, top: 100, right: 540, bottom: 700, width: 440, height: 600, x: 100, y: 100, toJSON: () => ({})
+    });
+    dragOverlay(overlay, 120, 140, 420, 520);
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>(".source-capture-bar button")];
+    expect(buttons.map(button => button.textContent)).toEqual(["复制截图", "识别成题目", "去白边", "取消"]);
+    expect(buttons[1].title).toContain("第 6 题后面");
+    await act(async () => {
+      buttons[1].click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(recognizeSourceCapture).toHaveBeenCalledWith(captured, parts, "original");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("hides the overlay before Word capturePage and copies to clipboard when target is copy", async () => {
     let wasHiddenDuringCapture = false;
     const copyImagePng = vi.fn(async () => undefined);

@@ -68,6 +68,28 @@ export function sourceNodesWithin(anchors: readonly ChalkLeeSourceAnchor[], part
  * Where a question, or its answer, is printed on a PDF original: its area on each page and column it runs over. `several`
  * when more than one of its blocks says where, so the block the teacher is at is marked within it.
  */
+/**
+ * Where something printed in a framed area but missing from the document goes: after the last of `blocks` (the
+ * document's blocks in order, each with the ids of all it holds) that was printed before the area, as a page is read,
+ * column by column: on an earlier page, in a column to its left, or above it in its column. -1 when none was, to go
+ * first. Undefined where the framed page's blocks have no places of their own, so that their order there is unknown.
+ */
+export function sourceInsertionAfter(blocks: readonly (readonly string[])[], anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string): number | undefined {
+  const frame = parts[0];
+  if (!frame) return undefined;
+  const places = new Map<string, ReturnType<typeof pdfPlaces>>();
+  for (const place of pdfPlaces(anchors)) if (!sourceId || place.sourceId === sourceId) places.set(place.nodeId, [...places.get(place.nodeId) ?? [], place]);
+  const onPage = [...places.values()].flat().filter(place => place.page === frame.page);
+  if (onPage.length && !onPage.some(place => place.box)) return undefined;
+  const [x, y] = frame.box;
+  // A few thousandths of slack: a line's box can reach a little past the column it is printed in.
+  const before = (place: ReturnType<typeof pdfPlaces>[number]) => place.page < frame.page || place.page === frame.page && !!place.box
+    && (place.box[0] + place.box[2] <= x + 10 || place.box[1] + place.box[3] / 2 < y && place.box[0] < x + frame.box[2] && x < place.box[0] + place.box[2]);
+  let after = -1;
+  blocks.forEach((ids, index) => { if (ids.some(id => places.get(id)?.some(before))) after = index; });
+  return after;
+}
+
 export interface SourceQuestionRegion { parts: SourceRegionPart[]; several: boolean }
 
 const ANSWER_PARTS = new Set(["questionAnswer", "questionAnalysis", "questionSolution"]);

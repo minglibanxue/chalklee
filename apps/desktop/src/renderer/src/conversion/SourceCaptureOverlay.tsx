@@ -74,10 +74,13 @@ export function SourceCaptureOverlay({ sourceController, documentController, sou
     const origin = el.getBoundingClientRect();
     return sourceController.sourceRectParts({ left: origin.left + currentBox.left, top: origin.top + currentBox.top, width: currentBox.width, height: currentBox.height });
   }, [sourceController]);
+  // What the document lacks can be made questions of by ChalkLee AI, in the place it was printed.
+  const [recognizeOffer, setRecognizeOffer] = useState<{ place: string; reason?: string } | null>(null);
   useEffect(() => {
-    if (!box || dragging || busy) { if (!box || dragging) setMergeOffer(null); return; }
+    if (!box || dragging || busy) { if (!box || dragging) { setMergeOffer(null); setRecognizeOffer(null); } return; }
     const parts = framedParts(box);
     setMergeOffer(parts.length ? documentController?.sourceMergeOffer?.(parts, sourceId) ?? null : null);
+    setRecognizeOffer(parts.length ? documentController?.sourceRecognizeOffer?.(parts, sourceId) ?? null : null);
   }, [box, busy, documentController, dragging, framedParts, sourceId]);
 
   const drawRef = useRef<{ kind: "draw"; startX: number; startY: number; hadBox: boolean } | { kind: "adjust"; edge: CaptureHandleEdge; startX: number; startY: number; startBox: CaptureBox } | null>(null);
@@ -180,6 +183,22 @@ export function SourceCaptureOverlay({ sourceController, documentController, sou
     if (documentController?.mergeSourceQuestions?.(framedParts(box), sourceId)) onClose();
     else onNotice("框里的内容不能合成一道题", true);
   }, [box, busy, documentController, framedParts, mergeOffer, onClose, onNotice, sourceId]);
+
+  const handleRecognize = useCallback(async () => {
+    if (!box || busy || !recognizeOffer || recognizeOffer.reason) return;
+    setBusy(true);
+    try {
+      const parts = framedParts(box);
+      const captured = await captureCurrentBox(box);
+      if (!captured) { onNotice("请在原稿页面内框选要识别的区域", true); return; }
+      if (documentController?.recognizeSourceCapture?.(captured, parts, sourceId)) onClose();
+      else onNotice("框里的内容现在不能识别，请重新框选后再试", true);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : "截图失败，请重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }, [box, busy, captureCurrentBox, documentController, framedParts, onClose, onNotice, recognizeOffer, sourceId]);
 
   const handleTrim = useCallback(async () => {
     const el = overlayRef.current;
@@ -345,9 +364,15 @@ export function SourceCaptureOverlay({ sourceController, documentController, sou
             </button>
           ) : null}
           <button type="button" className={mergeOffer ? undefined : "primary"} disabled={busy} onClick={() => void handleConfirm("primary")}>
-            {/* Beside 合成一道题, said to be about a picture. */}
-            {mergeOffer ? { insert: "插入截图", replace: target.label, copy: "复制截图" }[target.mode] : target.label}
+            {/* Beside 合成一道题 or 识别成题目, said to be about a picture. */}
+            {mergeOffer || recognizeOffer ? { insert: "插入截图", replace: target.label, copy: "复制截图" }[target.mode] : target.label}
           </button>
+          {recognizeOffer ? (
+            <button type="button" disabled={busy || Boolean(recognizeOffer.reason)}
+              title={recognizeOffer.reason ?? `用 ChalkLee AI 把框里的题目转成可编辑的题目，放在${recognizeOffer.place}`} onClick={() => void handleRecognize()}>
+              识别成题目
+            </button>
+          ) : null}
           {target.mode !== "copy" ? (
             <button type="button" disabled={busy} onClick={() => void handleConfirm("copy")}>复制</button>
           ) : null}
