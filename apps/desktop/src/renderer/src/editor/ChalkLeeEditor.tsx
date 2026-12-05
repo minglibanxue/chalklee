@@ -46,6 +46,7 @@ import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
 import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
+import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { chalkLeeMergeQuestionsForNodes } from "./questionMerging";
 import { chalkLeeQuestionNames } from "./questionNames";
@@ -3641,6 +3642,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor ? <ChalkLeeLineInsertMenu editor={editor} active={active} imageBusy={insertingImage} onInsert={executeInsertCommand}
           onInsertTable={(rows, columns, target) => insertTable(rows, columns, target)} /> : null}
         {editor ? <ChalkLeePartDeleteButton editor={editor} active={active} /> : null}
+        {editor ? <ChalkLeeIndentRuler editor={editor} active={active && layoutVisible} paperRef={paperRef} /> : null}
         {editor ? <ChalkLeeQuestionMergeButton editor={editor} active={active} /> : null}
         <div ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />

@@ -7,6 +7,7 @@
 @import "./app/editor-controls.css";
 @import "./app/page-format.css";
 @import "./app/find-overlays.css";
+@import "./app/indent-ruler.css";
 @import "./app/paper.css";
 @import "./app/heading-numbers.css";
 @import "./app/questions.css";

@@ -1,0 +1,68 @@
+/* The indent ruler: while the caret is in a paragraph or heading it floats at the top of the view, as wide as the
+   paper, the paragraph's own width light and the rest shaded. Its markers are Word's: the first line's on top, the
+   hanging indent's below it, the left indent's square under that (the first line going along) and the right indent's. */
+.chalklee-indent-ruler {
+  position: absolute;
+  z-index: 20;
+  top: 7px;
+  height: 18px;
+  box-sizing: border-box;
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 3px;
+  /* Over the paper, the text beneath does not show through. */
+  background: linear-gradient(var(--cm-theme-hover-bg), var(--cm-theme-hover-bg)), var(--cm-ui-surface-raised);
+  user-select: none;
+}
+.chalklee-indent-ruler-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background:
+    repeating-linear-gradient(90deg, var(--cm-ui-subtle) 0 .5px, transparent .5px calc(var(--chalklee-ruler-char) * 2)) left 5.5px / 100% 6px no-repeat,
+    repeating-linear-gradient(90deg, var(--cm-ui-subtle) 0 .5px, transparent .5px var(--chalklee-ruler-char)) left 7px / 100% 3px no-repeat,
+    var(--cm-ui-surface-raised);
+}
+.chalklee-indent-ruler-marker {
+  position: absolute;
+  z-index: 1;
+  width: 11px;
+  transform: translateX(-50%);
+  color: var(--cm-ui-muted);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.chalklee-indent-ruler-marker::after { content: ""; position: absolute; left: 1px; right: 1px; background: currentColor; }
+.chalklee-indent-ruler-marker:hover,
+.chalklee-indent-ruler-marker[data-dragging="true"] { color: var(--cm-theme-accent-ink); }
+.chalklee-indent-ruler-marker[data-marker="first"] { top: -.5px; height: 7px; }
+.chalklee-indent-ruler-marker[data-marker="first"]::after { top: 0; height: 6px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.chalklee-indent-ruler-marker[data-marker="hanging"] { top: 6.5px; height: 6px; }
+.chalklee-indent-ruler-marker[data-marker="hanging"]::after { bottom: 0; height: 5.5px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.chalklee-indent-ruler-marker[data-marker="indent"] { bottom: -.5px; height: 5px; }
+.chalklee-indent-ruler-marker[data-marker="indent"]::after { bottom: .5px; height: 3.5px; }
+.chalklee-indent-ruler-marker[data-marker="right"] { bottom: -.5px; height: 8px; }
+.chalklee-indent-ruler-marker[data-marker="right"]::after { bottom: .5px; height: 6px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* While a marker is dragged a dashed line runs down the page where the text will start, with the indent beside it. */
+.chalklee-indent-ruler-guide {
+  position: absolute;
+  z-index: 20;
+  top: 25px;
+  bottom: 0;
+  border-left: .5px dashed var(--cm-theme-accent-ink);
+  pointer-events: none;
+}
+.chalklee-indent-ruler-value {
+  position: absolute;
+  z-index: 21;
+  top: 29px;
+  margin-left: 6px;
+  padding: 2px 6px;
+  color: var(--cm-ui-text);
+  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+  white-space: nowrap;
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 5px;
+  background: var(--cm-ui-surface-raised);
+  pointer-events: none;
+}
+@media print { .chalklee-indent-ruler, .chalklee-indent-ruler-guide, .chalklee-indent-ruler-value { display: none !important; } }

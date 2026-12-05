@@ -98,7 +98,7 @@ export function toggleSelectedListType(editor: Editor, listType: ChalkLeeListTyp
 }
 
 /** The paragraphs and headings the selection touches; for selected table cells, those in every cell. */
-function selectedTextBlocks(state: EditorState) {
+export function selectedTextBlocks(state: EditorState) {
   const { doc, selection } = state;
   const blocks: Array<{ node: typeof selection.$from.parent; position: number }> = [];
   const seen = new Set<number>();
