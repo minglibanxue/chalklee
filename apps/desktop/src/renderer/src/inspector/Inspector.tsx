@@ -110,6 +110,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
         <h2 className="inspector-section-heading">
           <span id={`${id}-heading`} className="inspector-section-toggle">
             <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />
+            {paged ? <span className="inspector-section-title inspector-pages-title" aria-hidden="true">属性</span> : null}
             {paged ? <span className="inspector-pages" role="tablist" aria-label="属性">
               <button type="button" role="tab" data-page="document" id={`${id}-document-tab`} aria-controls={`${id}-document`} aria-selected={shownPage === "document"}
                 tabIndex={shownPage === "document" ? 0 : -1} onClick={() => choosePage("document")} onKeyDown={onTabKey}>文档</button>
