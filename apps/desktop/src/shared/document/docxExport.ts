@@ -4,6 +4,7 @@ import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { printedCitation, questionCitation } from "./citation";
+import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
@@ -252,10 +253,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       + (numbering.frame && paperStyle ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : "");
     return { runs: `<w:r>${look ? `<w:rPr>${look}</w:rPr>` : ""}<w:t xml:space="preserve">${xml(text)}</w:t></w:r>${run(" ")}` };
   };
-  // A question of the paper prints where it comes from after its number, unless the document hides citations.
+  // A question of the paper prints where it comes from after its number, unless the document hides citations, and
+  // before that its difficulty as ★ when the document shows it.
   const cited = (prefix: string | { runs: string }, node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, inGroup: boolean) => {
     const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
-    return citation ? { runs: runsOf(prefix) + run(printedCitation(citation)) } : prefix;
+    const stars = inGroup || !document.appearance.showDifficulty ? null : printedDifficulty(node.attrs.difficulty);
+    return citation || stars ? { runs: runsOf(prefix) + (stars ? run(citation ? stars : `${stars} `) : "") + (citation ? run(printedCitation(citation)) : "") } : prefix;
   };
   const solutions = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width = contentWidth) => {
     const parts: string[] = [];

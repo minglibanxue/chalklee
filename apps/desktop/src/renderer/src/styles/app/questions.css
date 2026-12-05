@@ -511,5 +511,19 @@
   user-select: none;
 }
 .chalklee-paper.hide-citations .chalklee-question-citation { display: none; }
+/* 难度：版面打开“题目难度”时印在题号后、出处前，易一颗星到难五颗星；星号比字小一些，与题干隔开一点。题库卡片头部已有难度，卡片里不印。 */
+.chalklee-question-difficulty {
+  margin-right: 0.3em;
+  font-size: 0.8em;
+  font-style: normal;
+  font-weight: normal;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+/* 出处括号自带前空，后面接出处时不再另隔。 */
+.chalklee-question-difficulty:has(+ .chalklee-question-citation) { margin-right: 0; }
+.question-card-paper .chalklee-question-difficulty { display: none; }
 #chalklee-print-root .chalklee-question-note-remove { display: none !important; }
 @media print { .chalklee-question-note-remove { display: none !important; } }

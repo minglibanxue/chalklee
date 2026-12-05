@@ -154,6 +154,14 @@ li::marker, p::marker { content: "▸ "; }
     expect(cleared.metadata).not.toHaveProperty("citation");
     expect(cleared.appearance).not.toHaveProperty("hideCitations");
   });
+  it("prints the questions' difficulty on the paper and stops again", async () => {
+    const api = service();
+    await api.updateStyle(file, undefined, { showDifficulty: true });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance.showDifficulty).toBe(true);
+    expect(await api.readStyle(file)).toMatchObject({ showDifficulty: true });
+    await api.updateStyle(file, undefined, { showDifficulty: false });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("showDifficulty");
+  });
   it("changes a few rules without rewriting the whole CSS", async () => {
     const api = service();
     const first = await api.updateStyle(file, undefined, { appendCss: "h1 { font-size: 20pt; }" });

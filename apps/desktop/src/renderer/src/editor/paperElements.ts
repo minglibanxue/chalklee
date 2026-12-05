@@ -6,13 +6,15 @@ import {
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
-/** Cover, contents, header, footer and the questions' citations: what a teacher turns on or off for the paper itself. */
+/** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
 export type ChalkLeePaperElements = {
   cover: ChalkLeeCover | null; tableOfContents: ChalkLeeTableOfContents | null; header: boolean; footer: boolean;
   /** Null where no question has a citation, so there is nothing to show or hide. */
   citations: boolean | null;
+  /** Null where no question has a difficulty. */
+  difficulty: boolean | null;
 };
-export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations"> & { citations: boolean }>;
+export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations" | "difficulty"> & { citations: boolean; difficulty: boolean }>;
 
 /** A header turned on names the document at its left; a footer counts the pages as documents do by default. */
 const STANDARD_HEADER = { left: "{title}" };
@@ -24,7 +26,8 @@ export function chalkLeePaperElements(layout: ChalkLeeEditorLayout | null | unde
     tableOfContents: layout?.tableOfContents ?? null,
     header: chalkLeeRunningLineVisible(headerFooter.header),
     footer: chalkLeeRunningLineVisible(headerFooter.footer),
-    citations: !layout?.hideCitations
+    citations: !layout?.hideCitations,
+    difficulty: Boolean(layout?.showDifficulty)
   };
 }
 
@@ -63,6 +66,11 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   if (patch.citations !== undefined && patch.citations !== current.citations) {
     if (patch.citations) delete next.hideCitations;
     else next.hideCitations = true;
+    changed = true;
+  }
+  if (patch.difficulty !== undefined && patch.difficulty !== current.difficulty) {
+    if (patch.difficulty) next.showDifficulty = true;
+    else delete next.showDifficulty;
     changed = true;
   }
   if (!changed) return null;

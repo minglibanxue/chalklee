@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
-import { chalkLeeCitationDecorations, chalkLeeDocumentHasCitations } from "./questionCitations";
+import { chalkLeeCitationDecorations, chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { patchAgentQuestions } from "../../../shared/agent/editing";
 
@@ -34,6 +34,20 @@ describe("question citations on the paper", () => {
     ]);
     expect(chalkLeeDocumentHasCitations(doc)).toBe(true);
     expect(chalkLeeDocumentHasCitations(schema.nodes.doc.create(null, [question("q2", "已知", null)]))).toBe(false);
+  });
+
+  it("draws a paper question's difficulty as stars before its citation only on a paper that shows difficulty", () => {
+    const rated = (id: string, text: string, citation: string | null, difficulty: string | null) =>
+      schema.nodes.question.create({ id, citation, difficulty }, schema.nodes.questionStem.create(null, paragraph(text)));
+    const content = [rated("q1", "若", "2018 蛟川二模", "medium"), rated("q2", "已知", null, "very-hard"), rated("q3", "如图", null, null)];
+    const marks = (doc: ReturnType<typeof schema.nodes.doc.create>) => chalkLeeCitationDecorations(doc).find()
+      .sort((a, b) => a.from - b.from || a.spec.side - b.spec.side).map(decoration => decoration.spec.key);
+    const plain = schema.nodes.doc.create(null, content);
+    expect(marks(plain)).toEqual(["citation:q1:（2018 蛟川二模）"]);
+    expect(chalkLeeDocumentHasDifficulty(plain)).toBe(true);
+    const shown = schema.nodes.doc.create({ runtimeLayout: { showDifficulty: true } }, content);
+    expect(marks(shown)).toEqual(["difficulty:q1:★★★", "citation:q1:（2018 蛟川二模）", "difficulty:q2:★★★★★"]);
+    expect(chalkLeeDocumentHasDifficulty(schema.nodes.doc.create(null, [content[2]]))).toBe(false);
   });
 
   it("lets ChalkLee AI write and remove a whole question's citation, not a subquestion's", () => {

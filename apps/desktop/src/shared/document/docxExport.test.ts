@@ -111,6 +111,23 @@ describe("editable Word export", () => {
     expect(await text()).not.toContain("蛟川");
   });
 
+  it("prints a question's difficulty as stars before its citation only when the document shows difficulty", async () => {
+    const document = createEmptyChalkLeeDocument("组卷");
+    const rated = question("q1");
+    rated.attrs.citation = "2018 蛟川二模";
+    rated.attrs.difficulty = "hard";
+    document.content.content.push(rated);
+    const text = async () => {
+      const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(match => match[1]).join("");
+    };
+    expect(await text()).not.toContain("★");
+    document.appearance.showDifficulty = true;
+    expect(await text()).toContain("1. ★★★★（2018 蛟川二模）");
+    document.appearance.hideCitations = true;
+    expect(await text()).toContain("1. ★★★★ ");
+  });
+
   it("keeps a heading made normal not bold in Word", async () => {
     const document = createEmptyChalkLeeDocument("标题");
     document.content.content = [{ type: "heading", attrs: { id: "title", level: 1 }, content: [

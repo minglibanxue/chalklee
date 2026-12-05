@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, CopyPlus, FolderPlus, LoaderCircle, Minus, Plus, RefreshCw, ShoppingBasket, SlidersHorizontal, Tag, X } from "lucide-react";
 import type { AssistantSimilarQuestion, AssistantSimilarQuestionSource } from "../../../shared/agent/assistant";
 import {
-  AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, isQuestionContextTag,
+  AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, isQuestionContextTag,
   type QuestionBasketItem
 } from "../../../shared/questionBank/search";
-import { QuestionSnapshotView, QuestionTypeTag } from "../questionBank/QuestionBankContent";
+import { DifficultyStars, QuestionSnapshotView, QuestionTypeTag } from "../questionBank/QuestionBankContent";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import type { AssistantTurn } from "./assistantTurns";
@@ -502,7 +502,7 @@ function SimilarCandidateItem({
         <span className="assistant-similar-item-num">{slot}</span>
         <span className="assistant-similar-direction-pill" title={question.direction}>{question.direction}</span>
         <QuestionTypeTag type={question.type} />
-        {question.difficulty ? <span className="assistant-similar-meta">{QUESTION_DIFFICULTY_LABELS[question.difficulty]}</span> : null}
+        {question.difficulty ? <DifficultyStars difficulty={question.difficulty} /> : null}
         {question.hasSolutions ? (
           <button
             type="button"

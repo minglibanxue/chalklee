@@ -455,6 +455,8 @@ export type ChalkLeeAppearance = {
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
   /** True: the questions' citations are kept but not printed, shown or exported. */
   hideCitations?: boolean;
+  /** True: each question's difficulty is printed after its number as one to five ★. */
+  showDifficulty?: boolean;
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   /** Automatic heading numbers, generated at display and not stored in the heading text. */

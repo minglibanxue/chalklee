@@ -1,4 +1,4 @@
-import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -140,7 +140,9 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange }: 
 
 /**
  * Common parts of a paper, added in their standard look, rows of “版面”. Their style is set by selecting them on the paper.
- * The questions' citations show here once a question has one, to be left out of a paper students should not look up.
+ * The questions' citations show here once a question has one, to be left out of a paper students should not look up;
+ * their difficulty once a question has one, printed as workbooks mark their questions, and off by default since an
+ * exam paper does not print it.
  */
 function ChalkLeePaperElementSwitches({ elements, onChange }: {
   elements: ChalkLeePaperElements;
@@ -157,6 +159,7 @@ function ChalkLeePaperElementSwitches({ elements, onChange }: {
     {row("页眉", PanelTop, elements.header, header => ({ header }))}
     {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
     {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
+    {elements.difficulty !== null ? row("题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
   </>;
 }
 

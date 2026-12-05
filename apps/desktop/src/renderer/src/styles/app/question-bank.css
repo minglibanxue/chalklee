@@ -66,6 +66,9 @@
   border-radius: 5px; color: var(--cm-theme-accent-ink); background: transparent;
   font-size: var(--cm-font-size-small); font-weight: 500; line-height: 1; white-space: nowrap;
 }
+/* 难度：五颗星点亮几颗，与题卡上的小标签同用中性色；没点亮的用边框色，看得出满档是五颗。 */
+.difficulty-stars { flex: none; display: inline-flex; align-items: center; gap: 1px; color: var(--cm-ui-border-strong); }
+.difficulty-stars > .lit { color: var(--cm-ui-subtle); }
 :is(.question-library, .question-basket, .workspace-tree, .question-tag-tree) mark { padding: 0 1.5px; border-radius: 3px; color: inherit; background: var(--cm-theme-selection-surface); }
 .question-bank-math.hit { border-radius: 3px; box-shadow: 0 0 0 2px var(--cm-theme-selection-surface); background: var(--cm-theme-selection-surface); }
 .question-bank-math .ML__latex { font-size: 1em; }

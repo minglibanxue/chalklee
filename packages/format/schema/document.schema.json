@@ -1007,6 +1007,7 @@
         "analysisStyles": { "$ref": "#/$defs/styleMapRegion" },
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
+        "showDifficulty": { "type": "boolean" },
         "headerFooter": { "$ref": "#/$defs/headerFooter" },
         "headingNumbering": { "$ref": "#/$defs/headingNumbering" },
         "questionNumbering": { "$ref": "#/$defs/questionNumbering" },

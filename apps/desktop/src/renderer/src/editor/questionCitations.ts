@@ -3,6 +3,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { printedCitation, questionCitation } from "../../../shared/document/citation";
+import { printedDifficulty } from "../../../shared/document/printedDifficulty";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const isQuestion = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
 
@@ -21,26 +23,48 @@ export function chalkLeeDocumentHasCitations(doc: ProseMirrorNode) {
   return found;
 }
 
+/** Whether any question of the paper has a difficulty, for offering to print them. */
+export function chalkLeeDocumentHasDifficulty(doc: ProseMirrorNode) {
+  let found = false;
+  eachPaperQuestion(doc, node => { if (!found && printedDifficulty(node.attrs.difficulty)) found = true; });
+  return found;
+}
+
+/** What is drawn after a number, in the order printed: the stars, then the citation. */
+function marker(className: string, text: string) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.contentEditable = "false";
+  span.textContent = text;
+  return span;
+}
+
 /**
- * A question's citation printed right after its number, as “1.（2018 蛟川二模）若……”: drawn at the start of the
- * stem's or material's first line, not typed into it, so the stem still reads as the question itself. A stem that
- * opens with a table or formula block has no line to put it on and shows it nowhere.
+ * A question's citation printed right after its number, as “1.（2018 蛟川二模）若……”, and, on a paper that shows
+ * difficulty, its stars before it, as “1.★★★（2018 蛟川二模）”: drawn at the start of the stem's or material's first
+ * line, not typed into it, so the stem still reads as the question itself. A stem that opens with a table or formula
+ * block has no line to put them on and shows them nowhere.
  */
 export function chalkLeeCitationDecorations(doc: ProseMirrorNode): DecorationSet {
   const decorations: Decoration[] = [];
+  const showDifficulty = Boolean((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.showDifficulty);
   eachPaperQuestion(doc, (node, position) => {
     const citation = questionCitation(node.attrs.citation);
+    const stars = showDifficulty ? printedDifficulty(node.attrs.difficulty) : null;
     const line = node.firstChild?.firstChild;
-    if (!citation || line?.type.name !== "paragraph") return;
-    const text = printedCitation(citation);
-    decorations.push(Decoration.widget(position + 3, () => {
-      const span = document.createElement("span");
-      span.className = "chalklee-question-citation";
-      span.contentEditable = "false";
-      span.dataset.chalkleeCitation = "";
-      span.textContent = text;
-      return span;
-    }, { side: -1, ignoreSelection: true, marks: [], key: `citation:${node.attrs.id}:${text}` }));
+    if ((!citation && !stars) || line?.type.name !== "paragraph") return;
+    if (stars) {
+      decorations.push(Decoration.widget(position + 3, () => marker("chalklee-question-difficulty", stars),
+        { side: -2, ignoreSelection: true, marks: [], key: `difficulty:${node.attrs.id}:${stars}` }));
+    }
+    if (citation) {
+      const text = printedCitation(citation);
+      decorations.push(Decoration.widget(position + 3, () => {
+        const span = marker("chalklee-question-citation", text);
+        span.dataset.chalkleeCitation = "";
+        return span;
+      }, { side: -1, ignoreSelection: true, marks: [], key: `citation:${node.attrs.id}:${text}` }));
+    }
   });
   return DecorationSet.create(doc, decorations);
 }

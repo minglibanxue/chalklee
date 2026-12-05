@@ -17,6 +17,8 @@ export type AgentDesignPatch = {
   metadata?: { year?: number | null; grade?: number | null; note?: string | null; citation?: string | null };
   /** True keeps the questions' citations but leaves them off the paper; false shows them again. */
   hideCitations?: boolean;
+  /** True prints each question's difficulty after its number as ★; false stops. */
+  showDifficulty?: boolean;
   /** Box styles by name; text names a preset; null removes one no box uses. */
   boxStyles?: Record<string, ChalkLeeBoxStyle | string | null>;
   /** Question styles by name, for spacing and page breaks; null removes one no question uses. */
@@ -97,7 +99,7 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
 
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
-  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined;
+  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined;
   if (patch.design === undefined && !partial && !patch.page && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、metadata、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout) : structuredClone(document);
@@ -270,6 +272,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.headingNumbering !== undefined) appearance.headingNumbering = { ...patch.headingNumbering };
   if (patch.hideCitations === true) appearance.hideCitations = true;
   else if (patch.hideCitations === false) delete appearance.hideCitations;
+  if (patch.showDifficulty === true) appearance.showDifficulty = true;
+  else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.questionNumbering === null) delete appearance.questionNumbering;
   else if (patch.questionNumbering !== undefined) {
     const numbering = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : { ...patch.questionNumbering };

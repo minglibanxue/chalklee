@@ -3,8 +3,8 @@ import type { JSONContent } from "@tiptap/core";
 import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
 import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers } from "@chalklee/format";
+import { ChevronDown, ChevronRight, Star } from "lucide-react";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, type ChalkLeeDifficulty } from "@chalklee/format";
 import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { highlightText } from "../ui/highlightText";
 import type { QuestionBankHighlight } from "./questionPresentation";
@@ -36,6 +36,20 @@ export function questionSourceLabel(entry: { documentTitle: string; number: stri
 
 export function QuestionTypeTag({ type }: { type: QuestionBankEntry["type"] }) {
   return <span className="question-type-tag">{type}</span>;
+}
+
+/**
+ * A difficulty read at a glance down a list of questions: five stars, one lit for each step from 易 to 难, so
+ * 较易 and 较难 do not look alike as their names do. The name is the tooltip; filters and properties keep the names.
+ */
+export function DifficultyStars({ difficulty }: { difficulty: ChalkLeeDifficulty }) {
+  const lit = CHALKLEE_DIFFICULTIES.indexOf(difficulty) + 1;
+  const label = `难度：${CHALKLEE_DIFFICULTY_LABELS[difficulty]}`;
+  return (
+    <span className="difficulty-stars" role="img" aria-label={label} title={label}>
+      {CHALKLEE_DIFFICULTIES.map((step, index) => <Star key={step} size={10} strokeWidth={0} fill="currentColor" className={index < lit ? "lit" : undefined} aria-hidden="true" />)}
+    </span>
+  );
 }
 
 function Formula({ latex, highlight, block = false }: { latex: string; highlight: QuestionBankHighlight; block?: boolean }) {

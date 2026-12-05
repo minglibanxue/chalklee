@@ -2,7 +2,6 @@ import { ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, Folder
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS,
-  QUESTION_DIFFICULTY_LABELS,
   isQuestionContextTag,
   type QuestionBankCount,
   type QuestionBankLocation,
@@ -10,6 +9,7 @@ import {
   type QuestionBasketItem
 } from "../../../shared/questionBank/search";
 import {
+  DifficultyStars,
   QuestionBankText,
   QuestionTypeTag,
   inQuestionBasket,
@@ -736,7 +736,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
         ) : null}
         {item.number ? <span className="question-card-number">{item.number}</span> : null}
         <QuestionTypeTag type={item.type} />
-        {item.difficulty ? <span className="question-card-meta">{QUESTION_DIFFICULTY_LABELS[item.difficulty]}</span> : null}
+        {item.difficulty ? <DifficultyStars difficulty={item.difficulty} /> : null}
         {item.score != null ? <span className="question-card-meta">{item.score} 分</span> : null}
         <button type="button" className="question-card-source" title={`打开文档并选中这道题\n${item.relativePath}`} onClick={onOpenPaper}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />

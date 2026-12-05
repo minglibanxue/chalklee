@@ -19,6 +19,8 @@ export type ChalkLeeEditorLayout = {
   pageDecorations?: ChalkLeePageDecoration[];
   /** The questions' citations are kept but not printed. */
   hideCitations?: boolean;
+  /** Each question's difficulty is printed after its number as ★. */
+  showDifficulty?: boolean;
 };
 
 export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditorLayout {
@@ -32,14 +34,15 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.cover ? { cover: structuredClone(appearance.cover) } : {}),
     ...(appearance.tableOfContents ? { tableOfContents: structuredClone(appearance.tableOfContents) } : {}),
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
-    ...(appearance.hideCitations ? { hideCitations: true } : {})
+    ...(appearance.hideCitations ? { hideCitations: true } : {}),
+    ...(appearance.showDifficulty ? { showDifficulty: true } : {})
   };
 }
 
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -53,7 +56,8 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.cover ? { cover: layout.cover } : {}),
       ...(layout.tableOfContents ? { tableOfContents: layout.tableOfContents } : {}),
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
-      ...(layout.hideCitations ? { hideCitations: true } : {})
+      ...(layout.hideCitations ? { hideCitations: true } : {}),
+      ...(layout.showDifficulty ? { showDifficulty: true } : {})
     }
   };
 }

@@ -9,6 +9,7 @@ import { chalkLeeQuestionPlaces } from "./numbering";
 import { outputSolutionEntries, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { printedCitation, questionCitation } from "./citation";
+import { printedDifficulty } from "./printedDifficulty";
 import type { ChalkLeeArchive, ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeQuestionNode, ChalkLeeQuestionGroupNode } from "@chalklee/format";
 
 export interface MdExportOptions extends DocumentOutputOptions {
@@ -112,7 +113,8 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
     const opening = node.content.find(part => part.type === "questionStem" || part.type === "questionMaterial");
     const [first = "", ...rest] = opening ? blocks(opening.content as ChalkLeeBlockNode[], depth) : [];
     const citation = depth === 0 && !document.appearance.hideCitations ? questionCitation(node.attrs.citation) : null;
-    const head = `${label(node, depth)}${citation ? escapeText(printedCitation(citation)) : ""}${first}`.trim();
+    const stars = depth === 0 && document.appearance.showDifficulty ? printedDifficulty(node.attrs.difficulty) : null;
+    const head = `${label(node, depth)}${stars ? `${stars}${citation ? "" : " "}` : ""}${citation ? escapeText(printedCitation(citation)) : ""}${first}`.trim();
     if (head) output.push(head);
     output.push(...rest);
     for (const part of node.content) {

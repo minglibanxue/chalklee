@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, ShoppingBasket, SquareLibrary, X } from "lucide-react";
-import { QUESTION_DIFFICULTY_LABELS, draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
+import { draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
 import { CHALKLEE_BASKET_DRAG_TYPE } from "../editor/questionBasket";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { compareQuestionTypes } from "../../../shared/questionBank/questionTypes";
-import { QuestionBankText, QuestionPreview, QuestionSnapshotView, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
+import { printedCitation } from "../../../shared/document/citation";
+import { DifficultyStars, QuestionBankText, QuestionPreview, QuestionSnapshotView, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
 import { basketItemKey, questionLocationOf } from "./questionPresentation";
 
 export interface QuestionBasketInsertTarget { title: string | null; reason: string | null }
@@ -241,7 +242,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     <div className="question-basket-row-head">
                       <span className="question-basket-index" aria-hidden="true"><span>{index + 1}</span><GripVertical size={13} /></span>
                       {entry ? <QuestionTypeTag type={entry.type} /> : null}
-                      {entry?.difficulty ? <span className="question-basket-score">{QUESTION_DIFFICULTY_LABELS[entry.difficulty]}</span> : null}
+                      {entry?.difficulty ? <DifficultyStars difficulty={entry.difficulty} /> : null}
                       {entry?.score != null ? <span className="question-basket-score">{entry.score} 分</span> : null}
                     </div>
                     {expandedOpen && draft ? (
@@ -251,7 +252,8 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     ) : (
                       <div className="question-basket-stem-row">
                         <div className="question-basket-stem">
-                          {entry ? <QuestionBankText text={entry.stem} highlight={NO_HIGHLIGHT} /> : item.status === "pending" ? "正在读取…" : "原题已删除"}
+                          {/* As on the card and in the paper it goes into, the citation is printed before the stem. */}
+                          {entry ? <>{entry.citation ? printedCitation(entry.citation) : null}<QuestionBankText text={entry.stem} highlight={NO_HIGHLIGHT} /></> : item.status === "pending" ? "正在读取…" : "原题已删除"}
                         </div>
                         {!draft && entry && location && entry.imageCount > 0 ? <BasketThumb path={location.path} questionId={location.questionId} contentHash={`${location.contentHash} ${entry.renderHash}`} /> : null}
                         {draft && draftSvg ? <img className="question-basket-thumb" src={chalkLeeGraphicPicture(draftSvg)} alt="" /> : null}

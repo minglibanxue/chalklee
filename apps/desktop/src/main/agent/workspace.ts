@@ -768,7 +768,7 @@ export class AgentWorkspaceService {
         })),
         layouts: layouts.map(layout => ({ name: layout.name, builtIn: layout.builtIn })),
         metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, note: documentNote(current.document.metadata.note), citation: current.document.metadata.citation ?? null },
-        hideCitations: appearance.hideCitations === true,
+        hideCitations: appearance.hideCitations === true, showDifficulty: appearance.showDifficulty === true,
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
     });
   }
