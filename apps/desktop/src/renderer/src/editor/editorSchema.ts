@@ -13,6 +13,7 @@ import { ChalkLeeOptionAuthoringExtension } from "./extensions/optionAuthoring";
 import { ChalkLeeQuestionRegionAuthoringExtension } from "./extensions/regionAuthoring";
 import { ChalkLeeEmptyRegionExtension, ChalkLeeQuestionOutsideKeyboardExtension, ChalkLeeRegionStyleExtension, ChalkLeeStableIdExtension, chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeQuestionCitationExtension } from "./questionCitations";
+import { ChalkLeeMathPunctuationExtension } from "./mathPunctuation";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
 import { ChalkLeeTableKeyboardExtension } from "./extensions/tableCommands";
 import { ChalkLeeBoxKeyboardExtension, ChalkLeeBoxNode, ChalkLeeBoxStyleExtension } from "./extensions/boxNodes";
@@ -113,6 +114,7 @@ export const chalkLeeExtensions = [
   ChalkLeeRegionStyleExtension,
   ChalkLeeEmptyRegionExtension,
   ChalkLeeQuestionCitationExtension,
+  ChalkLeeMathPunctuationExtension,
   ChalkLeeImagePairsExtension,
   ChalkLeeGroupSolutionsExtension,
   ChalkLeeOptionAuthoringExtension,

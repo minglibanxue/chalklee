@@ -3,6 +3,11 @@
   cursor: default;
 }
 
+/* A formula held to the closing mark after it or the opening mark before it (mathPunctuation.ts): a word joiner on that side, in boxes that do not wrap: the box holding the formula's own box counts, and the formula node sets white-space inline. */
+.node-mathInline:is(.chalklee-math-before-closing, .chalklee-math-after-opening),
+.node-mathInline:is(.chalklee-math-before-closing, .chalklee-math-after-opening) > .chalklee-math-node { white-space: nowrap !important; }
+.node-mathInline.chalklee-math-before-closing::after, .node-mathInline.chalklee-math-after-opening::before { content: "\2060"; }
+
 .chalklee-math-node.selected {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .35);
   outline-offset: 2px;
