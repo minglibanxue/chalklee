@@ -51,10 +51,24 @@ export async function setOriginalConversionNeeded(root: string, file: { path: st
     marks.originals = marks.originals.filter(mark => mark.sha256 !== sha256);
     if (!needed) marks.originals.push({ sha256, size: file.size });
   }
+  await writeMarks(root, marks);
+}
+
+async function writeMarks(root: string, marks: Marks): Promise<void> {
   const directory = await workspaceStorageDirectory(root, STORE, true), target = path.join(directory, FILE);
   const temporary = `${target}.${randomUUID()}.next`;
   await writeFile(temporary, JSON.stringify(marks.notes.length ? marks : { originals: marks.originals }), { mode: 0o600, flag: "wx" });
   await rename(temporary, target);
+}
+
+/** A Markdown kept as a note stays one when the teacher renames or moves it, or the folder it is in, inside the app. */
+export async function relocateNoteMarks(root: string, from: string, to: string): Promise<void> {
+  const marks = await readMarks(root);
+  const source = notePath(root, from), target = notePath(root, to);
+  if (!marks.notes.length || source === target) return;
+  const notes = marks.notes.map(note => note === source ? target : note.startsWith(`${source}/`) ? target + note.slice(source.length) : note);
+  if (notes.every((note, index) => note === marks.notes[index])) return;
+  await writeMarks(root, { ...marks, notes: [...new Set(notes)] });
 }
 
 /** Sets `noConversion` on scanned originals whose content the teacher marked, and on marked Markdown. */

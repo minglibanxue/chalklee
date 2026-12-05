@@ -416,13 +416,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [fileMutationBusy]);
 
   const activeTab = tabs.find((tab) => tab.file.fileId === activeTabId) ?? null;
-  /** Open Markdown notes by whether they read like a paper for students (MarkdownEditor). */
+  /** Open Markdown notes by whether they read like a paper for students (MarkdownEditor), for ChalkLee AI's suggestions. */
   const [paperNotes, setPaperNotes] = useState<Record<string, boolean>>({});
-  // How a note read when it was opened: one that turns into a paper as the teacher types is not interrupted to offer converting.
-  const [paperOnOpen, setPaperOnOpen] = useState<Record<string, boolean>>({});
   const handleMarkdownPaper = useCallback((filePath: string, paper: boolean) => {
     setPaperNotes(current => current[filePath] === paper ? current : { ...current, [filePath]: paper });
-    setPaperOnOpen(current => filePath in current ? current : { ...current, [filePath]: paper });
   }, []);
   /** The original or note whose markers the teacher is checking before converting by rules. */
   // Converting by rules is tried in the right pane beside its original; the pane gives back what it showed before.
@@ -1350,11 +1347,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /**
-   * A note that read like a paper when opened, never converted nor kept as a note, opens with the offer to convert in
-   * place of its toolbar, as an original does; "不需要转换" brings the toolbar.
+   * A note never converted nor kept as a note opens with the offer to convert in place of its toolbar, as an original
+   * does; "不需要转换" brings the toolbar. A skill is a way of working, not a paper to convert.
    */
   function markdownOffersConversion(tab: OpenTab): boolean {
-    if (!workspace || documentOnly || !isMarkdownKind(tab.file.extension) || tab.file.skill || paperOnOpen[tab.file.path] !== true) return false;
+    if (!workspace || documentOnly || !isMarkdownKind(tab.file.extension) || tab.file.skill) return false;
     const file = workspaceIndex.byPath.get(tab.file.path);
     if (!file || file.noConversion || file.markdownConversions?.length) return false;
     // Converted just now, before the scan names the result.

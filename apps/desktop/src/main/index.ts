@@ -21,7 +21,7 @@ import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readW
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
-import { setOriginalConversionNeeded } from "./workspace/conversionMarks";
+import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService } from "./settings/updates";
@@ -904,6 +904,7 @@ function registerIpc(): void {
       for (const move of [{ sourcePath: result.sourcePath, targetPath: result.targetPath }, ...(result.attached ?? [])]) {
         await conversionQueue.relocatePaths(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:conversion-paths]", error));
         await relocateQuestionWhiteboards(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:whiteboard-paths]", error));
+        await relocateNoteMarks(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:note-marks]", error));
       }
     }
     // The disk operation has succeeded even if a concurrent external change makes the full scan fail.

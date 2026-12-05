@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkspaceFileNode } from "../../shared/contracts";
-import { markOriginalsNotNeedingConversion, setOriginalConversionNeeded } from "./conversionMarks";
+import { markOriginalsNotNeedingConversion, relocateNoteMarks, setOriginalConversionNeeded } from "./conversionMarks";
 
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
@@ -29,5 +29,23 @@ describe("originals and notes kept from conversion", () => {
     const again = [node(note, 30), node(book, 15)];
     await markOriginalsNotNeedingConversion(root, again);
     expect(again.map(file => !!file.noConversion)).toEqual([false, true]);
+  });
+
+  it("keeps a note's mark when it, or its folder, is renamed or moved", async () => {
+    root = await realpath(await mkdtemp(path.join(os.tmpdir(), "chalklee-marks-")));
+    await mkdir(path.join(root, "讲义"));
+    const note = path.join(root, "讲义", "第一课.md"), other = path.join(root, "讲义一", "笔记.md");
+    await writeFile(note, "笔记\n");
+    await setOriginalConversionNeeded(root, { path: note, size: 1 }, false);
+    await setOriginalConversionNeeded(root, { path: other, size: 1 }, false);
+
+    const renamed = path.join(root, "讲义", "第1课.md");
+    await relocateNoteMarks(root, note, renamed);
+    const moved = path.join(root, "七下", "讲义", "第1课.md");
+    await relocateNoteMarks(root, path.join(root, "讲义"), path.join(root, "七下", "讲义"));
+    const files = [node(moved, 1), node(other, 1), node(note, 1), node(renamed, 1)];
+    await markOriginalsNotNeedingConversion(root, files);
+    // A folder whose name only starts the same is not inside the one moved.
+    expect(files.map(file => !!file.noConversion)).toEqual([true, true, false, false]);
   });
 });
