@@ -62,8 +62,8 @@ export interface QuestionLibraryViewProps {
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
-const LIST_INSET = 40;
-const CARD_INSET = 38;
+const LIST_INSET = 20;
+const CARD_INSET = 22;
 /** The padding around the paper inside a card's body. */
 const BODY_INSET = 24;
 /** What a card holds besides its body, not counting its padding: the head row and the foot row. */

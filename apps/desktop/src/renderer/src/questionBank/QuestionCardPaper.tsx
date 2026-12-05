@@ -346,19 +346,19 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
             </ChalkLeeImagePictureEditingContext.Provider>
           </article>
         </div>
-        {foldable ? (
-          <button type="button" className="question-card-unfold" aria-expanded={!folded} onClick={() => {
-            setExpanded(!expanded);
-            // Closed again, a question whose top had scrolled away comes back to its start.
-            if (expanded) window.requestAnimationFrame(() => {
-              const card = shellRef.current?.closest(".question-card"), list = card?.closest(".question-library-list");
-              if (card && list && card.getBoundingClientRect().top < list.getBoundingClientRect().top) card.scrollIntoView({ block: "start" });
-            });
-          }}>
-            {folded ? <>展开本题{hits.length > 1 ? `（共 ${hits.length} 处）` : ""}<ChevronDown size={13} aria-hidden="true" /></> : <>收起<ChevronUp size={13} aria-hidden="true" /></>}
-          </button>
-        ) : null}
       </div>
+      {ready && foldable ? (
+        <button type="button" className="question-card-unfold" aria-expanded={!folded} onClick={() => {
+          setExpanded(!expanded);
+          // Closed again, a question whose top had scrolled away comes back to its start.
+          if (expanded) window.requestAnimationFrame(() => {
+            const card = shellRef.current?.closest(".question-card"), list = card?.closest(".question-library-list");
+            if (card && list && card.getBoundingClientRect().top < list.getBoundingClientRect().top) card.scrollIntoView({ block: "start" });
+          });
+        }}>
+          {folded ? <>展开本题{hits.length > 1 ? `（共 ${hits.length} 处）` : ""}<ChevronDown size={13} aria-hidden="true" /></> : <>收起<ChevronUp size={13} aria-hidden="true" /></>}
+        </button>
+      ) : null}
       {hint ? (
         <p className={`question-card-edit-note${error ? " is-error" : ""}`} role={error ? "alert" : undefined} aria-live="polite">
           <span>{hint}</span>
