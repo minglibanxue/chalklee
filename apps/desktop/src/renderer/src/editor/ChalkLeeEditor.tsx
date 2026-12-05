@@ -436,6 +436,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         catch { /* The unchanged archive normally has exactly the same positions. */ }
       }
       lastEditorStateRef.current = nextEditor.state;
+      // Opening can number boxes titled 例1, 例2… by a style the editor's layout adds (see editorContent). The paper's
+      // copy for exporting, printing and ChalkLee AI takes that layout now, as its content already has those boxes.
+      const openedLayout = nextEditor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+      if (openedLayout && openedLayout !== layoutRef.current) {
+        layoutRef.current = openedLayout;
+        setLayout(openedLayout);
+        archiveRef.current = { ...archiveRef.current, document: withChalkLeeEditorLayout(archiveRef.current.document, openedLayout) };
+      }
       reportOutline(nextEditor);
     },
     onUpdate: ({ editor: nextEditor, transaction }) => {
