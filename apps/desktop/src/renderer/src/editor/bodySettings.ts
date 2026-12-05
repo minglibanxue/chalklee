@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDesign, type ChalkLeeTextAppearance } from "@chalklee/format";
 
-export type ChalkLeeBodyPatch = Partial<Pick<ChalkLeeTextAppearance, "fontSizePt" | "lineHeight" | "paragraphSpaceAfterPt">>;
+export type ChalkLeeBodyPatch = Partial<Pick<ChalkLeeTextAppearance, "fontFamilies" | "fontSizePt" | "lineHeight" | "paragraphSpaceAfterPt">>;
 
 /** Body sizes, with the names Chinese word processors give them. */
 export const CHALKLEE_BODY_FONT_SIZES: ReadonlyArray<{ pt: number; name?: string }> = [
@@ -55,7 +55,8 @@ export function chalkLeeBodySettingsTransaction(state: EditorState, patch: Chalk
   }
   const { paragraphSpaceAfterPt: space, ...rest } = { ...current, ...patch };
   const body: ChalkLeeTextAppearance = { ...rest, ...(space ? { paragraphSpaceAfterPt: space } : {}) };
-  if (!(Number.isFinite(body.fontSizePt) && body.fontSizePt >= 5 && body.fontSizePt <= 72)
+  if (!(Array.isArray(body.fontFamilies) && body.fontFamilies.length >= 1 && body.fontFamilies.length <= 6 && body.fontFamilies.every(name => typeof name === "string" && name.trim() && name.length <= 80))
+    || !(Number.isFinite(body.fontSizePt) && body.fontSizePt >= 5 && body.fontSizePt <= 72)
     || !(Number.isFinite(body.lineHeight) && body.lineHeight >= .8 && body.lineHeight <= 4)
     || !(space == null || (Number.isFinite(space) && space >= 0 && space <= 72))
     || (JSON.stringify(current) === JSON.stringify(body) && css === (design?.css ?? ""))) return null;

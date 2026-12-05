@@ -68,8 +68,15 @@ describe("ChalkLee layouts", () => {
     const result = applyChalkLeeLayout(other, layout);
     expect(result.appearance.body).toEqual({ ...other.appearance.body, fontSizePt: 12, lineHeight: 1.8, paragraphSpaceAfterPt: 4 });
     expect(valid(result)).toEqual([]);
-    // Fonts belong to each computer and stay the document's.
+    // A document that kept the computer's fonts gives its layout none: the other document is on the default fonts too.
     expect(result.appearance.body.fontFamilies).toEqual(other.appearance.body.fontFamilies);
+    const kaiti = structuredClone(styled);
+    kaiti.appearance.body.fontFamilies = ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"];
+    const withFace = applyChalkLeeLayout(other, chalkLeeLayoutFromDocument(kaiti, "楷体讲义"));
+    expect(withFace.appearance.body.fontFamilies).toEqual(kaiti.appearance.body.fontFamilies);
+    expect(valid(withFace)).toEqual([]);
+    // A layout with body text on the default fonts puts a document that chose a face back on them.
+    expect(applyChalkLeeLayout(withFace, layout).appearance.body.fontFamilies).toEqual(handout().appearance.body.fontFamilies);
     expect(applyChalkLeeLayout(other, handoutLayout).appearance.body).toEqual(other.appearance.body);
     expect(applyChalkLeeLayout(other, chalkLeeLayoutFromDocument(handout(), "标准正文")).appearance.body).toEqual(other.appearance.body);
     // Set back to the standard body text, a layout that brought its own still brings it.

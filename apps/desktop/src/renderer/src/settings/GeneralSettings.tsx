@@ -64,7 +64,7 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
       </SettingsRow>
     </SettingsGroup>
     <SettingsGroup title="文档默认字体">
-      <SettingsRow id="general-chinese-font" label="中文字体">
+      <SettingsRow id="general-chinese-font" label="中文字体" hint="在文档正文里另选过的以文档为准">
         <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={chineseOptions}
           menuWidth={240} onOpen={loadLocalFonts} onChange={setChalkLeeChineseFont} />
       </SettingsRow>

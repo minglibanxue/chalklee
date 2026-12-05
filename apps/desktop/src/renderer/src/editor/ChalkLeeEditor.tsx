@@ -3341,7 +3341,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
       {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(
-        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} onBodyChange={changeBody} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
+        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} documentBody={bodyAppearance} onBodyChange={changeBody} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
           open={openDocumentStyles} onOpenChange={setOpenDocumentStyles}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}

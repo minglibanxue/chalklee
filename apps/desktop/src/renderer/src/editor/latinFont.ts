@@ -42,6 +42,38 @@ const CHINESE_FONT_FAMILIES: Record<string, readonly string[]> = {
   yahei: ["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "sans-serif"]
 };
 
+/**
+ * A document's own choice of Chinese face, saved with it. 宋体 is written with STSong among its faces, so that a
+ * document that chose it keeps it where this computer's default is another face, and is not taken for one that
+ * never chose.
+ */
+const OWN_SONG = ["Songti SC", "STSong", "SimSun", "Noto Serif SC", "serif"];
+const sameList = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((item, index) => item === right[index]);
+
+/**
+ * The faces a document saves for its own Chinese face, keeping a Latin face it chose; or for none (`null`, 默认): then
+ * it is on the standard fonts and follows this computer's defaults, Latin and Chinese.
+ */
+export function chalkLeeDocumentFontFamilies(fontFamilies: readonly string[], chinese: ChalkLeeChineseFont | null): string[] {
+  if (chinese === null) return [...STANDARD_FONTS];
+  const [head = STANDARD_FONTS[0]] = fontFamilies;
+  return [head, ...(chinese === "song" ? OWN_SONG : chalkLeeChineseFamilies(chinese))];
+}
+
+/**
+ * The Chinese face a document chose itself: a named one, the family it names first when it is none of them, or `null`
+ * when it chose none and follows this computer's default.
+ */
+export function chalkLeeDocumentChineseFont(fontFamilies: readonly string[]): ChalkLeeChineseFont | null {
+  const tail = fontFamilies.slice(1);
+  if (sameList(tail, STANDARD_FONTS.slice(1))) return null;
+  if (sameList(tail, OWN_SONG)) return "song";
+  return Object.entries(CHINESE_FONT_FAMILIES).find(([, families]) => sameList(tail, families))?.[0] ?? tail[0] ?? fontFamilies[0] ?? null;
+}
+
+/** What a Chinese face is called: its name among the app's, else its family name. */
+export const chalkLeeChineseFontLabel = (value: ChalkLeeChineseFont) => CHINESE_FONT_OPTIONS.find(option => option.value === value)?.label ?? value;
+
 /** The Latin face a choice prints in. */
 export function chalkLeeLatinFamily(value: ChalkLeeLatinFont): string {
   return LATIN_FONT_FAMILIES[value] ?? quoteCssFontFamily(value);
@@ -126,12 +158,15 @@ export function chalkLeeContentHasMath(content: JSONContent | null | undefined):
 
 /**
  * The fonts a text is shown in: the standard ones take the chosen default faces, a document's own stay as they are.
- * `math` says whether the text has formulas, for “自动”.
+ * A document that chose only its Chinese face (正文's 中文字体) keeps it and takes the default Latin face; one whose
+ * fonts start with another Latin face chose all of them. `math` says whether the text has formulas, for “自动”.
  */
 export function chalkLeeShownFontFamilies(fontFamilies: string[], latin: ChalkLeeLatinFont, chinese: ChalkLeeChineseFont = "song", math = false): string[] {
   const face = latin === "auto" ? math ? "computer-modern" : "times" : latin;
-  if ((face === "times" && chinese === "song") || fontFamilies.join("\n") !== STANDARD_FONTS.join("\n")) return fontFamilies;
-  return [chalkLeeLatinFamily(face), ...chalkLeeChineseFamilies(chinese)];
+  const [head, ...tail] = fontFamilies;
+  if (head !== STANDARD_FONTS[0]) return fontFamilies;
+  const shown = [chalkLeeLatinFamily(face), ...(sameList(tail, STANDARD_FONTS.slice(1)) ? chalkLeeChineseFamilies(chinese) : tail)];
+  return sameList(shown, fontFamilies) ? fontFamilies : shown;
 }
 
 /** The document as shown: its body fonts with the chosen default faces. Only for display; never saved. */

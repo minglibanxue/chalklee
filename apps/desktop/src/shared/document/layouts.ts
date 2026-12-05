@@ -29,8 +29,9 @@ export type ChalkLeeLayout = {
   /** Paper settings the layout brings; settings it leaves out stay as the document has them. */
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeeSpacing> };
   /**
-   * The body text's size, line height and space after paragraphs, all together; no space after when absent. A layout
-   * without it leaves the document's, as the built-in ones do. Fonts belong to each computer and stay out.
+   * The body text's fonts, size, line height and space after paragraphs, all together: no space after when absent,
+   * and the computer's default fonts when it has none of its own. A layout without it leaves the document's, as the
+   * built-in ones do.
    */
   body?: ChalkLeeLayoutBody;
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
@@ -44,14 +45,17 @@ export type ChalkLeeLayout = {
   pageDecorations?: ChalkLeePageDecoration[];
 };
 
-export type ChalkLeeLayoutBody = { fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number };
+export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number };
 
-/** The document's body text as a layout keeps it. */
+/** The document's body text as a layout keeps it: its fonts only when it chose its own. */
 export function chalkLeeLayoutBodyOf(body: ChalkLeeTextAppearance): ChalkLeeLayoutBody {
-  return { fontSizePt: body.fontSizePt, lineHeight: body.lineHeight, ...(body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: body.paragraphSpaceAfterPt } : {}) };
+  return {
+    ...(sameChalkLeeValue(body.fontFamilies, CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies) ? {} : { fontFamilies: [...body.fontFamilies] }),
+    fontSizePt: body.fontSizePt, lineHeight: body.lineHeight, ...(body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: body.paragraphSpaceAfterPt } : {})
+  };
 }
 
-/** Whether the body text is the application's: then a layout made from the document leaves each document's own. */
+/** Whether the body text is the application's, its fonts the computer's: then a layout made from the document leaves each document's own. */
 export function chalkLeeStandardBody(body: ChalkLeeTextAppearance): boolean {
   return sameChalkLeeValue(chalkLeeLayoutBodyOf(body), chalkLeeLayoutBodyOf(CHALKLEE_STANDARD_APPEARANCE.body));
 }
@@ -190,7 +194,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
   if (layout.body) {
     const { paragraphSpaceAfterPt: _space, ...body } = appearance.body;
-    appearance.body = { ...body, fontSizePt: layout.body.fontSizePt, lineHeight: layout.body.lineHeight,
+    appearance.body = { ...body, fontFamilies: [...(layout.body.fontFamilies ?? CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies)],
+      fontSizePt: layout.body.fontSizePt, lineHeight: layout.body.lineHeight,
       ...(layout.body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: layout.body.paragraphSpaceAfterPt } : {}) };
   }
   if (Object.keys(styles).length) appearance.boxStyles = styles;

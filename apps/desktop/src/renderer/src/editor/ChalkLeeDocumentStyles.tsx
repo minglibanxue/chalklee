@@ -8,6 +8,7 @@ import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solution
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
 import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
+import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont } from "./latinFont";
 import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
@@ -26,11 +27,14 @@ export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "number
  * heading chooses is its level, in the toolbar. Each page of looks starts, like 模板's, with a line to describe a look
  * to ChalkLee AI, for one the choices do not have; 正文 is three plain settings and needs none.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, onBodyChange, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, onBodyChange, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
+  /** The body text as shown, in this computer's default faces where the document chose none. */
   body: ChalkLeeTextAppearance;
+  /** The body text as the document saves it, so 正文 tells a face it chose from the computer's default. */
+  documentBody: ChalkLeeTextAppearance;
   onBodyChange(patch: ChalkLeeBodyPatch): void;
   /** The whole look, chosen from the layouts. */
   looks?: ChalkLeeDocumentLooks;
@@ -49,13 +53,16 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, onBodyCha
     {askAssistant ? <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${what}设计一个新样式：${wish}`)} /> : null}
     {choices}
   </div>;
-  const shownSize = chalkLeeShownBody(body, design?.css).fontSizePt;
+  const shownSize = chalkLeeShownBody(documentBody, design?.css).fontSizePt;
+  // A face of its own is named before the size; the default one is the same in every document and goes unsaid.
+  const ownFace = chalkLeeDocumentChineseFont(documentBody.fontFamilies);
+  const bodySummary = shownSize == null ? null : `${ownFace ? `${chalkLeeChineseFontLabel(ownFace)} ` : ""}${chalkLeeBodyFontSizeLabel(shownSize)}`;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
-    body: { name: "正文", Icon: Pilcrow, current: shownSize == null ? null : chalkLeeBodyFontSizeLabel(shownSize),
-      choices: () => <ChalkLeeBodyStyles body={body} css={design?.css} onChange={onBodyChange} /> },
+    body: { name: "正文", Icon: Pilcrow, current: bodySummary,
+      choices: () => <ChalkLeeBodyStyles body={documentBody} css={design?.css} onChange={onBodyChange} /> },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
