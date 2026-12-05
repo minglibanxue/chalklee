@@ -340,26 +340,24 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             })}><Check size={13} strokeWidth={2.2} /><span>核对无误</span></button> : null}
         </div> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}>
+          {/* The everyday two-character actions come first, properties leading as styles do in the box
+              menu; the four-character box and whiteboard actions, used less, sit together after them;
+              delete stays last. */}
+          {inspector.propertiesAvailable !== false && !inspector.propertiesVisible ? <button
+            type="button"
+            title="题目属性"
+            aria-label="题目属性"
+            onClick={run(() => inspector.showProperties(), true)}><Settings2 size={14} /><span>属性</span></button> : null}
+          <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
+          <button type="button" title="整题上移" aria-label="整题上移" disabled={!moveAvailability?.up} onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} /><span>上移</span></button>
+          <button type="button" title="整题下移" aria-label="整题下移" disabled={!moveAvailability?.down} onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} /><span>下移</span></button>
           {pickable && !picking ? (
             <button type="button" title={`${pickModifierLabel()} 点击题目也可多选`} aria-label="多选"
               onClick={run(() => picks!.toggle(String(node.attrs.id)), true, false)}>
               <SquareCheck size={14} /><span>多选</span>
             </button>
           ) : null}
-          {openWhiteboard && position !== false && !isNestedQuestion(editor, position) ? (
-            <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
-              <Presentation size={14} /><span>讲解白板</span>
-            </button>
-          ) : null}
-          {inspector.propertiesAvailable !== false && !inspector.propertiesVisible ? <button
-            type="button"
-            title="题目属性"
-            aria-label="题目属性"
-            onClick={run(() => inspector.showProperties(), true)}><Settings2 size={14} /><span>属性</span></button> : null}
-          <button type="button" title="整题上移" aria-label="整题上移" disabled={!moveAvailability?.up} onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} /><span>上移</span></button>
-          <button type="button" title="整题下移" aria-label="整题下移" disabled={!moveAvailability?.down} onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} /><span>下移</span></button>
-          <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
-          {canPutInBox ? <button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
+          {canPutInBox ?<button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
             const transaction = chalkLeePutQuestionInBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
           }), true)}><PanelTop size={14} /><span>放进盒子</span></button> : null}
@@ -367,6 +365,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             const transaction = chalkLeeMoveQuestionOutOfBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
           }), true)}><SquareArrowOutUpRight size={14} /><span>移出盒子</span></button> : null}
+          {openWhiteboard && position !== false && !isNestedQuestion(editor, position) ? (
+            <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
+              <Presentation size={14} /><span>讲解白板</span>
+            </button>
+          ) : null}
           {confirmDelete ? (
             <>
               <button type="button" className="danger confirm" title="确认删除整题" aria-label="确认删除整题" onClick={run(() => {
