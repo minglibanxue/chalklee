@@ -1,5 +1,6 @@
 import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeHeaderFooter, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS } from "./headingPresets";
+import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 import type { ChalkLeeLayout } from "./layouts";
 
 // Box style CSS selectors: the box itself, its title and the decoration layer over it.
@@ -26,14 +27,16 @@ const headings = (id: string) => {
   return preset.css ? `/* chalklee-headings: ${preset.id} */\n${preset.css}\n/* end chalklee-headings */` : "";
 };
 /** Colours headings and boxes share, the heading look, and the touches every handout layout has. */
-const design = (palette: { primary: string; secondary: string; soft: string }, headingId: string, { lineHeight, extra = "" }: { lineHeight?: number; extra?: string } = {}) => [
+const solutions = (id: string) => chalkLeeDesignWithSolutionPreset("", CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === id)!);
+const design = (palette: { primary: string; secondary: string; soft: string }, headingId: string, { lineHeight, extra = "", solutions: solutionId }: { lineHeight?: number; extra?: string; solutions?: string } = {}) => [
   `:root { --design-primary: ${palette.primary}; --design-secondary: ${palette.secondary}; --design-soft: ${palette.soft};${lineHeight ? ` line-height: ${lineHeight} !important;` : ""} }`,
   `[data-role="subtitle"] { text-align: center; color: #4b5563; letter-spacing: .08em; margin-bottom: 4pt; }`,
   `[data-role="byline"] { text-align: center; color: #6b7280; font-size: 9.5pt; margin-bottom: 8pt; }`,
   // Bold words in a box take the box's own colour: red in 注意, the layout's colour elsewhere.
   `${BOX} strong { color: var(--chalklee-frame-accent, ${palette.primary}); }`,
   extra,
-  headings(headingId)
+  headings(headingId),
+  solutionId ? solutions(solutionId) : ""
 ].filter(Boolean).join("\n");
 
 const running = (style: ChalkLeeRunningLineStyle, footer: "page" | "dash" = "page"): ChalkLeeHeaderFooter => ({
@@ -79,7 +82,36 @@ const classicBox = (accent: string, label: string) => box({
   css: `${DECO} { opacity: 1; border-width: .5pt; } ${LABEL} { letter-spacing: .3em; padding-inline: 12pt; } ${LABEL}::before, ${LABEL}::after { content: "◆"; font-size: 6pt; vertical-align: 2pt; margin: 0 6pt; letter-spacing: 0; }`
 });
 
+// 天蓝: a workbook look. Section titles carry the tags, so boxes are light cards with small tags of the same kind;
+// examples and practice are not framed but start with a two-part badge, their solutions in red below.
+/** A small filled tag on the top edge with a dashed ring inside, like the section titles. */
+const tagLabel = `${LABEL} { left: 12pt; padding: 1.5pt 9pt; border-radius: 3pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -2.5pt; }`;
+const cardBox = (accent: string, border: string, tint: string, label: string) => box({
+  border: solid(border), borderRadiusPt: 4, backgroundColor: tint, paddingPt: pad(16, 14, 10, 14), frame: frame(accent, label, { labelStyle: "filled" }), css: tagLabel
+});
+/**
+ * No frame: the title and number print as a badge in the margin column left of the first line, its right edge where
+ * the text starts, so a longer title reaches into the page margin rather than over the words. Answers and analyses
+ * start at the badge's column, their text lined up with the question's.
+ */
+const badgeBox = (accent: string, label: string) => framed({
+  paddingPt: pad(2, 0, 2, 0), spaceBeforePt: 10, spaceAfterPt: 8, frame: frame(accent, label),
+  css: [
+    // The question in the box takes no number, so its number column goes too: the text starts 3.2em in.
+    `${BOX} { padding-left: calc(3.2em - var(--chalklee-number-slot, 18pt)) !important; }`,
+    // As high as the body's first line, which it centres on.
+    `${LABEL} { top: 2pt; left: auto; right: calc(100% - 3.2em + 5pt); max-width: none; display: flex; align-items: center; padding: 0; background: transparent; transform: none; font-size: inherit; line-height: inherit; letter-spacing: 0; }`,
+    `${LABEL} > * { font-size: .9em; line-height: 1.4; }`,
+    `${LABEL} > .chalklee-question-frame-label-text { padding: 0 3pt; color: #ffffff; background: ${accent}; border: .75pt solid ${accent}; border-radius: 2.5pt 0 0 2.5pt; }`,
+    `${LABEL} > .chalklee-question-frame-label-text:last-child { border-radius: 2.5pt; }`,
+    `${LABEL} > [data-chalklee-frame-number] { padding: 0 3.5pt; color: ${accent}; background: #ffffff; border: .75pt solid ${accent}; border-left: 0; border-radius: 0 2.5pt 2.5pt 0; }`,
+    `${BOX} [data-chalklee-region="answer"], ${BOX} [data-chalklee-region="analysis"] { margin-left: calc(var(--chalklee-number-slot, 18pt) - 3.2em) !important; padding-left: 3.2em !important; }`,
+    `${BOX} [data-chalklee-region="answer"]::before, ${BOX} [data-chalklee-region="analysis"]::before { left: 0 !important; }`
+  ].join(" ")
+});
+
 const blue = "#1d4f91", green = "#2e7d4f", orange = "#d9822b";
+const sky = "#0d74ce", skyTeal = "#0d8a7c", skyRed = "#ce2c31";
 const navy = "#1e3a6e", navyTeal = "#0f766e", navyWarm = "#c2410c";
 const amber = "#e8710a", amberTeal = "#0e8a8a", amberRed = "#d9342b";
 const leaf = "#2b8a5e", leafTeal = "#2c7a7b", leafWarm = "#c97a08";
@@ -212,6 +244,23 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       footer: { center: "— {page} —", style: { color: cinnabar } }
     },
     questionNumbering: numbers(cinnabar)
+  },
+  {
+    name: "天蓝",
+    design: { css: design({ primary: sky, secondary: "#0090ff", soft: "#e6f4fe" }, "capsule", { lineHeight: 1.65, solutions: "red" }) },
+    page: { printBackground: true },
+    boxStyles: {
+      "box.sky": cardBox(sky, "#8ec8f6", "#eef6fd", ""),
+      "box.goal": cardBox(sky, "#8ec8f6", "#eef6fd", "学习目标"),
+      "box.knowledge": cardBox(sky, "#8ec8f6", "#eef6fd", "知识要点"),
+      "box.note": cardBox(skyRed, "#f4a9aa", "#fff7f7", "注意"),
+      "box.method": cardBox(skyTeal, "#8bd1c4", "#f1faf8", "方法总结"),
+      "box.example": badgeBox(sky, "例"),
+      "box.practice": badgeBox(skyTeal, "练习")
+    },
+    boxStyleRef: "box.sky",
+    headerFooter: running({ color: sky, fontWeight: "bold", rule: { style: "solid", widthPt: 1.5, color: sky } }),
+    questionNumbering: numbers(sky)
   },
   {
     name: "紫色",
