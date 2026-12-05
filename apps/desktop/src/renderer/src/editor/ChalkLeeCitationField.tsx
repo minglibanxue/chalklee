@@ -6,9 +6,17 @@ import { questionCitation } from "../../../shared/document/citation";
 /**
  * “出处”, a row of the question's or the document's properties: typed freely, kept when the teacher leaves the field
  * or presses Enter, each time one undoable step; Escape puts back what was kept.
+ *
+ * A document's row may know where the paper says it comes from: that shows, in the placeholder's grey, until the
+ * teacher writes one, as the year and grade beside it show （自动）. Going into the field gives it to be edited; left
+ * as it was, or emptied, the row stays automatic.
  */
-export function ChalkLeeCitationField({ value, label, title, onChange }: {
+export function ChalkLeeCitationField({ value, auto = null, empty, label, title, onChange }: {
   value: string | null;
+  /** What it is until the teacher writes one, read from the paper. */
+  auto?: string | null;
+  /** What shows when there is none, as 未设置. */
+  empty: string;
   /** How the field is announced, as 题目出处. */
   label: string;
   title?: string;
@@ -18,11 +26,15 @@ export function ChalkLeeCitationField({ value, label, title, onChange }: {
   const typingRef = useRef(false);
   const draftRef = useRef(draft);
   const keptRef = useRef(value);
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
   const changeRef = useRef(onChange);
   changeRef.current = onChange;
   const edit = (next: string) => { draftRef.current = next; setDraft(next); };
   const keep = () => {
-    const next = questionCitation(draftRef.current);
+    let next = questionCitation(draftRef.current);
+    // The automatic one gone into and left alone is still automatic, and follows the file's name.
+    if (keptRef.current === null && next === autoRef.current) next = null;
     if (next !== keptRef.current) {
       keptRef.current = next;
       changeRef.current?.(next);
@@ -41,8 +53,15 @@ export function ChalkLeeCitationField({ value, label, title, onChange }: {
   return <div className="chalklee-property-row">
     <BookMarked size={16} strokeWidth={1.75} aria-hidden="true" /><span>出处</span>
     <span className="chalklee-paper-number-input chalklee-property-input chalklee-citation-input">
-      <input aria-label={label} title={title} value={draft} placeholder="—" maxLength={CHALKLEE_CITATION_MAX_LENGTH + 2} disabled={!onChange} spellCheck={false}
-        onFocus={() => { typingRef.current = true; }}
+      <input aria-label={label} title={auto && !draft ? `${auto}（自动）\n${title ?? ""}`.trim() : title} value={draft}
+        placeholder={auto ? `${auto}（自动）` : empty} maxLength={CHALKLEE_CITATION_MAX_LENGTH + 2} disabled={!onChange} spellCheck={false}
+        onFocus={event => {
+          typingRef.current = true;
+          if (draftRef.current || !autoRef.current) return;
+          edit(autoRef.current);
+          const input = event.currentTarget;
+          requestAnimationFrame(() => { if (document.activeElement === input) input.select(); });
+        }}
         onBlur={() => { typingRef.current = false; keep(); }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return;

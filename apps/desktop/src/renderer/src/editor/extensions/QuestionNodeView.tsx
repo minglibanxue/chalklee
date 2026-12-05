@@ -606,7 +606,7 @@ function QuestionSettings({
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={node.attrs.score ?? ""} placeholder="—"
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
-          {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} label="题目出处"
+          {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} empty="未设置" label="题目出处"
             title="印在题号后面，如 2018 蛟川二模" onChange={onCitationChange} /> : null}
           <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         </div>

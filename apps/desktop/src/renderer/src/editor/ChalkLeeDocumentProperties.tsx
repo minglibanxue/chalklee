@@ -16,7 +16,7 @@ import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperE
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, course, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange }: {
   /**
    * A template's sample paper: only what the template keeps shows, its looks, paper, header and footer. A cover,
    * contents and the questions' citations and difficulty belong to each document, and the questions are sample text.
@@ -38,6 +38,8 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
   detected?: { years: number[]; grades: number[] };
+  /** Where the paper's file name or title says it comes from, its questions' citation elsewhere until the teacher writes one. */
+  detectedCitation?: string | null;
   /** The subject and stage the paper names itself, shown until the teacher sets a subject. */
   course?: ChalkLeePaperCourse;
   onPaperChange?(patch: Partial<ChalkLeePaperSettings>): void;
@@ -63,7 +65,8 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
       <header>信息</header>
       <div className="chalklee-property-card">
         {detected ? <ChalkLeePaperContext paper={paper} detected={detected} course={course} onChange={onPaperChange} /> : null}
-        <ChalkLeeCitationField value={paper.citation ?? null} label="文档出处" title="这份文档的题插入其他文档时，印在题号后面，如 2018 蛟川二模"
+        <ChalkLeeCitationField value={paper.citation ?? null} auto={detectedCitation ?? null} empty="未识别" label="文档出处"
+          title="这份文档的题插入其他文档时，印在题号后面，如 2018 蛟川二模；自动时从文件名和文档标题识别"
           onChange={onPaperChange ? citation => onPaperChange({ citation }) : undefined} />
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
       </div>

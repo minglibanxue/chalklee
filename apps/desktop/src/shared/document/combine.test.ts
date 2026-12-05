@@ -67,6 +67,17 @@ describe("merging ChalkLee", () => {
     expect(again.document.metadata.citation).toBe("2018 蛟川二模");
   });
 
+  it("takes each paper's citation from its file's name where the teacher wrote none", async () => {
+    const first = await source("卷/2018年宁波市蛟川书院二模数学试卷.chalklee", [question("q1", "一")]);
+    const second = await source("卷/2019年宁波市蛟川书院一模数学试卷（解析版）.chalklee", [question("q2", "二")]);
+    const merged = mergeChalkLeeDocuments([first, second], "合并");
+    expect(questionsOf(merged.document).map(block => block.attrs.citation)).toEqual(["2018 宁波蛟川书院二模", "2019 宁波蛟川书院一模"]);
+    // Parts of one paper keep where it comes from, though the merged file's name no longer says it.
+    const parts = mergeChalkLeeDocuments([first, await source("卷/2018年宁波市蛟川书院二模数学试卷（第二页）.chalklee", [question("q3", "三")])], "合并");
+    expect(questionsOf(parts.document).map(block => block.attrs.citation)).toEqual([undefined, undefined]);
+    expect(parts.document.metadata.citation).toBe("2018 宁波蛟川书院二模");
+  });
+
   it("gives clashing IDs and pictures new ones, keeps the same picture once, and records where questions came from", async () => {
     const first = await source("a.chalklee", [question("q1", "一"), image("img", "fig_1")], { fig_1: png(1) });
     const second = await source("sub/b.chalklee", [question("q1", "同号"), image("img", "fig_1"), image("img2", "fig_2")], { fig_1: png(2), fig_2: png(1) });
@@ -147,6 +158,14 @@ describe("splitting ChalkLee", () => {
     expect(splitChalkLeeDocument(original, [{ name: "第二讲", firstId: "u2", lastId: "q4" }])).toHaveLength(1);
     expect(() => splitChalkLeeDocument(original, [{ name: "x", firstId: "q4", lastId: "q1" }])).toThrow("文档内容已经变化");
     expect(() => splitChalkLeeDocument(original, [{ name: "x", firstId: "gone", lastId: "q1" }])).toThrow("文档内容已经变化");
+  });
+
+  it("keeps where the paper comes from in each part, whatever the part is called", async () => {
+    const paper = await source("2024年杭州市中考数学试卷.chalklee", [question("q1", "一"), { type: "divider", attrs: { id: "cut" } }, question("q2", "二")]);
+    const parts = splitChalkLeeDocument(paper, [{ name: "选择题", firstId: "q1", lastId: "cut" }, { name: "解答题", firstId: "q2" }]);
+    expect(parts.map(part => part.document.metadata.citation)).toEqual(["2024 杭州中考", "2024 杭州中考"]);
+    const book = splitChalkLeeDocument(await source("书.chalklee", [question("q1", "一")]), [{ name: "第一讲", firstId: "q1" }]);
+    expect(book[0].document.metadata.citation).toBeUndefined();
   });
 });
 

@@ -10,6 +10,8 @@ import {
   normalizeQuestionLatex,
   normalizeQuestionQuery,
   normalizeQuestionText,
+  questionPaperCitation,
+  questionPaperCitationOf,
   questionPaperContext,
   questionPaperGrades,
   questionPaperYears,
@@ -664,6 +666,45 @@ describe("paper year and grade", () => {
     expect(questionPaperContext(document, "高三/卷.chalklee")).toEqual({ years: [2024], grades: [9] });
     document.metadata.grade = 8;
     expect(questionPaperContext(document, "高三/卷.chalklee")).toEqual({ years: [2024], grades: [8] });
+  });
+
+  it("says where an exam paper comes from as a citation, the rest of its file's name left out", () => {
+    const cite = (name: string) => questionPaperCitation(name, { latestYear: 2027 });
+    expect(cite("精品解析：浙江宁波市蛟川书院2024-2025学年八年级上学期期中考试数学试卷（解析版）(1)")).toBe("2024 宁波蛟川书院八上期中");
+    expect(cite("江南区2023-2024七年级（下）期末英语试卷")).toBe("2024 江南区七下期末");
+    expect(cite("九上2024-2025实验中学期中卷及答案")).toBe("2024 实验中学九上期中");
+    expect(cite("2026.4.2西湖区12校联考一模+答案")).toBe("2026 西湖区12校联考一模");
+    expect(cite("2025-2026学年度明德学校第三次模拟考试数学试卷")).toBe("2026 明德学校三模");
+    expect(cite("浙江省杭州市2024年中考数学试题（含答案）")).toBe("2024 杭州中考");
+    expect(cite("北京市海淀区2023-2024学年高三上学期期末数学试卷")).toBe("2023 北京海淀区高三上期末");
+    expect(cite("2025_高考_化学_湖南_原卷版[example.com]")).toBe("2025 湖南高考");
+    expect(cite("2023年高考数学(全国甲卷)文科数学(含答案及详细解析)")).toBe("2023 全国甲卷");
+    expect(cite("2024 年普通高中学业水平选择性考试（江苏卷）")).toBe("2024 江苏卷");
+    expect(cite("2022新高考2(海南,辽宁,重庆)")).toBe("2022 新高考2卷");
+  });
+
+  it("gives no citation where a file is not one exam with its year and place", () => {
+    const cite = (name: string) => questionPaperCitation(name, { latestYear: 2027 });
+    for (const name of ["期中复习讲义", "2024期中", "七年级上册期末试卷2024", "2025年春季学期期末质量检测", "初三数学2024年中考真题汇编",
+      "2026中考语法填空真题汇编90篇--练习版", "实验中学八下期中完形填空专项", "人教版七年级上册第一单元测试卷", "二元一次方程组 · 精讲与练习", "函数-1-一次函数"]) {
+      expect(cite(name), name).toBeNull();
+    }
+    // Without a year of its own, it takes the one its title names.
+    expect(questionPaperCitation("明德八下期中含答案", { year: 2025 })).toBe("2025 明德八下期中");
+  });
+
+  it("reads the citation from the file's name, else the paper's title, and the teacher's comes first", () => {
+    const document = documentWith([
+      { type: "paragraph", attrs: { id: "p1" }, content: [text("明德学校2026-2027学年度上学期")] },
+      { type: "paragraph", attrs: { id: "p2" }, content: [text("期中考试初三数学试卷")] },
+      choice("q1", [text("题目")], ["1"])
+    ]);
+    document.metadata.title = "明德学校2026-2027学年度上学期";
+    expect(questionPaperCitationOf(document, "数学/卷.chalklee")).toBe("2026 明德学校初三上期中");
+    expect(questionPaperCitationOf(document, "数学/2025年西湖区九上期末.chalklee")).toBe("2025 西湖区九上期末");
+    expect(questionPaperCitationOf(document, "收录题目/2026年11月.chalklee")).toBeNull();
+    document.metadata.citation = "2026 明德初三期中";
+    expect(questionPaperCitationOf(document, "数学/2025年西湖区九上期末.chalklee")).toBe("2026 明德初三期中");
   });
 });
 

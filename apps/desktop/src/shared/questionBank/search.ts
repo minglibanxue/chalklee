@@ -684,6 +684,150 @@ export function questionPaperContext(document: ChalkLeeDocument, relativePath: s
   };
 }
 
+/* ---------- where a paper comes from ---------- */
+
+// An official name first said as teachers say it: 普通高等学校招生全国统一考试 is 高考, 第二次模拟考试 二模.
+const EXAM_NAMES: Array<[RegExp, string]> = [
+  [/普通高等学校招生(?:全国)?统一考试|普通高中学业水平选择性考试/g, "高考"],
+  [/普通高中学业水平合格性考试|高中学业水平考试/g, "学考"],
+  [/初中(?:毕业生)?学业水平考试|初中学业考试|高中阶段(?:学校)?(?:统一)?招生(?:考试)?|中等学校招生(?:考试)?/g, "中考"],
+  [/第([一二三四])次模拟(?:考试)?/g, "$1模"],
+  [/(期中|期末|月考|期初|摸底|联考|开学|中考|高考)\s*(?:考试|测试|检测|测评|练习|诊断|调研)/g, "$1"],
+  [/开学(?!考)/g, "开学考"]
+];
+const EXAM = /第[一二三四五六七八九十\d]+次月考|[一二三四]模|期中|期末|月考|开学考|(?<!学)期初|摸底|联考|(?<!期)中考|高考|春考|秋考|学考|会考|质量检测|质检|教学质量监测|调研|统考|模拟|分班考|入学考|周测/g;
+// A whole national paper names the exam itself: 2022 全国乙卷, 2024 新课标Ⅰ卷.
+const NATIONAL_PAPER = /(?:全国|新课标|新高考)\s*[一二三甲乙丙IV\d]*\s*卷/;
+// A file of many papers' questions, or for practice: its questions come from no one exam.
+const NOT_ONE_EXAM = /专项|专题|汇编|复习|预测|背诵|默写|背默|手册|词汇|讲义|精讲|清单|教程|合集|集锦|汇总|必刷|押题|错题|考点|知识点|[一二三]轮|突破|冲刺|模板|样例|示例|仿写|话题|热点|作文|范文|课时|同步|导学|学案|教案|课件|语法填空|完形填空|阅读理解/;
+// Brackets round the file's version or copy, as （解析版）、(1)、（第二页）, go; a place or paper, as （全国甲卷）, （黑吉辽蒙）, is read.
+const PLACE_IN_BRACKETS = /[卷省市区县州]|集团|适用|^[京津沪渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵黔云滇藏陕甘青宁新]{2,6}$|^(?:北京|天津|上海|重庆|河北|山西|内蒙古|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|广西|海南|四川|贵州|云南|西藏|陕西|甘肃|青海|宁夏|新疆)+$/;
+const VERSION_WORDS = /版|答案|解析|含|附|无|原卷|教师|学生|word|pdf|\.com|网络|收集|修正|修订|优化|草稿|待核对|副本|自动|agent|整理|打印|高清|扫描|精品|真题|最新|试卷|试题|导出|完整|[,，、]|^\s*\d+\s*$/i;
+const SUBJECT_WORDS = /道德与法治|思想政治|理科综合|文科综合|信息技术|通用技术|语文|数学|英语|物理|化学|生物学?|历史|地理|道法|政治|科学|理综|文综|理科|文科|理数|文数|日语|俄语|综合/g;
+const NOISE_WORDS = /精品解析|网络收集|学科素养|核心素养|素养|参考答案|答案|解析|详解|全解|原卷|真题|原题|文档|试卷|试题|卷子|学校卷|学科|学情|问卷|回忆|考试|测试|检测|测评|练习|作业|适用|完整|高清|精编|定稿|最终|版|word|pdf|docx?|unit\s*\d+(?:\s*[-—–~～]\s*unit\s*\d+)?/gi;
+const PROVINCE = /^(?:黑龙江|内蒙古|吉林|辽宁|河北|河南|山东|山西|陕西|甘肃|青海|四川|贵州|云南|湖北|湖南|江西|江苏|浙江|安徽|福建|广东|广西|海南|西藏|宁夏|新疆)(?:省|(?:壮族|回族|维吾尔)?自治区)?(?=[\u4e00-\u9fff]{2,3}市)/;
+const TERM_WORDS = /第[一二]学期|[上下]学期|[上下]册|[秋春]季学期|秋季|春季|秋学期|春学期|学年度?|年度/g;
+
+/** 上 or 下, the half of the school year a paper says it is from. */
+function citationTerm(text: string): "上" | "下" | null {
+  const autumn = /第一学期|上学期|上册|秋季|秋学期/.test(text), spring = /第二学期|下学期|下册|春季|春学期/.test(text);
+  return autumn === spring ? null : autumn ? "上" : "下";
+}
+
+/**
+ * The grade as a citation says it, with its half of the year where the paper says it: 八年级上学期 is 八上, 高三
+ * stays 高三. Gives what it said and the words it took, to be left out of the place.
+ */
+function citationGrade(text: string): { said: string; words: string[] } | null {
+  const term = citationTerm(text);
+  const attached = /\s*[（(]?\s*([上下])\s*[)）]?(?:学期|册)?(?![午面来去子])/y;
+  const patterns: Array<[RegExp, (digit: string) => string]> = [
+    [/高中?([一二三])(?:\s*年级)?/, digit => `高${digit}`],
+    [/(?<![最当起])初中?([一二三])(?:\s*年级)?(?![十日])/, digit => `初${digit}`],
+    [/([七八九])\s*年级/, digit => digit],
+    [/(?<![一二三四五六七八九十\d])([七八九])(?=\s*[上下])/, digit => digit],
+    [/(?<![初高中\d])([一二三四五六])\s*年级/, digit => digit]
+  ];
+  for (const [pattern, name] of patterns) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    attached.lastIndex = match.index + match[0].length;
+    const half = attached.exec(text);
+    const own = half?.[1] ?? term;
+    const words = [half ? match[0] + half[0] : match[0]];
+    const grade = name(match[1]);
+    // 七年级 alone keeps its 年级; with its half, 七上 is how teachers write it.
+    const said = own ? `${grade}${own}` : /^[一二三四五六七八九]$/.test(grade) ? `${grade}年级` : grade;
+    return { said, words };
+  }
+  return null;
+}
+
+/**
+ * Where a paper comes from, said as a collection prints it after the number: 2018 蛟川二模, 2026 哈尔滨中实学校八上期中.
+ * Read from one title-like text, its file name or its title: the exam's year, the place or school, the grade and
+ * the exam, the rest of a file's name (its subject, 试卷、答案、（解析版）、(1)) left out. Null unless the text names
+ * one exam with its year and where it was sat: a file of practice or of many papers' questions has no one source.
+ */
+export function questionPaperCitation(text: string, options: { year?: number; latestYear?: number } = {}): string | null {
+  // NFKC makes （） and full-width digits plain, and Ⅱ into II.
+  let value = text.normalize("NFKC").replace(/[“”"'‘’]/g, "");
+  if (NOT_ONE_EXAM.test(value)) return null;
+  for (const [pattern, short] of EXAM_NAMES) value = value.replace(pattern, short);
+  value = value.replace(/新高考\s*([12I]{1,2}|[一二])(?![\d年])\s*卷?/g, " 新高考$1卷 ").replace(/[(]\s*([上下])\s*[)]\s*(学期|册)/g, "$1$2");
+  // A bracket round the file's version goes; one round a place or paper, as （全国甲卷）, is read as words.
+  value = value.replace(/[([【〔《<]\s*([^()[\]【】〔〕《》<>]*?)\s*[)\]】〕》>]/g, (_, inner: string) =>
+    /^[上下]$/.test(inner) || !VERSION_WORDS.test(inner) && PLACE_IN_BRACKETS.test(inner) && !/^[A-Za-z]\s*卷$/.test(inner) ? ` ${inner} ` : " ");
+  // A national paper is its own name, and says it is 高考: its 高考 is not read out of 新高考.
+  const national = NATIONAL_PAPER.exec(value)?.[0].replace(/\s+/g, "");
+  if (national) value = value.replace(NATIONAL_PAPER, "|");
+  const exams = [...value.replace(/新高考/g, "高考").matchAll(EXAM)].map(match => match[0]);
+  if (national && !exams.includes("高考")) exams.push("高考");
+  if (!exams.length) return null;
+  const grade = citationGrade(value);
+  const years = questionPaperYears(value, options.latestYear);
+  let year: string;
+  if (!years.length && options.year) year = String(options.year);
+  else if (years.length === 1) year = String(years[0]);
+  else if (years.length === 2 && years[0] === years[1] + 1) {
+    const half = grade?.said.at(-1);
+    year = half === "上" ? String(years[1]) : half === "下" || exams.some(exam => /中考|高考|[一二三四]模/.test(exam)) ? String(years[0]) : `${years[1]}-${years[0]}`;
+  } else return null;
+  // What is left once the year, grade, term, exam and the words of a file's name go is where it was sat.
+  let rest = value
+    .replace(/(?:19|20)\d{2}\s*(?:年|学年度?)?\s*[-—–~～至到]\s*(?:19|20)\d{2}\s*(?:学年度?|年度?|年)?/g, "|")
+    .replace(/(?:19|20)\d{2}\s*[./年]\s*\d{1,2}(?:\s*[./月]\s*\d{1,2}\s*日?)?\s*月?/g, "|")
+    .replace(/(?:19|20)\d{2}\s*(?:学年度?|年度?|年|届|级)?/g, "|")
+    .replace(/\d{1,2}\s*月份?(?:\s*\d{1,2}\s*日)?/g, "|");
+  for (const word of grade?.words ?? []) rest = rest.replace(word, "|");
+  rest = rest.replace(TERM_WORDS, "|").replace(EXAM, "|").replace(SUBJECT_WORDS, "|").replace(NOISE_WORDS, "|")
+    // 卷 after an exam or subject belonged to it (期中卷、数学卷); 全国乙卷 and 天津卷 keep theirs.
+    .replace(/\|\s*卷/g, "|")
+    .replace(/新高考/g, "|");
+  const fragments = rest.split(/[|\s_\-—–·•:：,，、;；!！?？.。~～&]+/).filter(part => /[\u4e00-\u9fff]{2}|\d+[\u4e00-\u9fff]/.test(part) && !/^[及和与含附带+]+$/.test(part));
+  const parts = fragments.map(part => part.replace(/^[及和与含附带+]+|[及和与含附带+]+$/g, "")).filter(Boolean);
+  // A place said twice, as 广东 and 广东省 from a title over its paper's heading, is said once.
+  let place = parts.filter((part, index) => !parts.some((other, at) => at !== index && other.includes(part) && (other.length > part.length || at < index))).join("");
+  place = national ?? place.replace(PROVINCE, "").replace(/^([\u4e00-\u9fff]{2,3})市(?=[\u4e00-\u9fff])/, "$1").replace(/^([\u4e00-\u9fff]{2,3})[省市]$/, "$1");
+  // Longer than a school's full name, it is more of the file's name than a place.
+  if (!place || place.length > 14) return null;
+  const nationwide = exams.some(exam => exam === "中考" || exam === "高考" || exam === "学考" || exam === "会考");
+  // 高考 is said by the paper's name where it has one: 2022 全国乙卷, 2025 北京卷.
+  const exam = [...new Set(exams)].filter(each => !(each === "高考" && (/卷$/.test(place) || exams.includes("春考") || exams.includes("秋考")))).join("");
+  return questionCitation(`${year} ${place}${nationwide ? "" : grade?.said ?? ""}${exam}`);
+}
+
+/**
+ * Where a paper says it comes from: its file's name, else its own title, a line or two, as 中实学校2026-2027学年度上学期
+ * over 期中考试初三数学试卷. A title that is the file's name again says nothing more; 绝密★启用前 is no title.
+ */
+export function detectedPaperCitation(lead: string, relativePath: string): string | null {
+  if (isQuestionCollectionPath(relativePath)) return null;
+  const name = relativePath.split("/").at(-1)!.replace(/\.chalklee$/i, "");
+  const lines: string[] = [];
+  for (const line of lead.split("\n").map(each => each.trim()).filter(Boolean)) {
+    if (lines.length >= 3 || line.length > 40 || /注意|说明|须知|满分|时间|姓名|班级|命题|^[一二三四五六七八九十]+\s*[、.．]|^第[一二三四]部分|^[IⅠ]+\s*[.．、]/.test(line)) break;
+    if (line !== name && !lines.includes(line) && !/绝密|启用前|秘密/.test(line)) lines.push(line);
+  }
+  // A file named without its year, as 福外八下期中, takes the one year its title names.
+  const years = lines.length ? questionPaperYears(lines.join(" ")) : [];
+  const fromName = questionPaperCitation(name, { year: years.length === 1 ? years[0] : undefined });
+  if (fromName) return fromName;
+  for (const [index, line] of lines.entries()) {
+    // A line under it without a year of its own may finish it: 八年级英语试卷 under 福田外国语2024-2025学年第二学期期中调研.
+    const next = lines[index + 1], alone = questionPaperCitation(line);
+    const joined = next !== undefined && (!alone || !questionPaperYears(next).length) ? questionPaperCitation(`${line} ${next}`) : null;
+    const found = alone && joined ? (joined.length > alone.length ? joined : alone) : alone ?? joined;
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The citation a paper's questions take with them where they have none: the teacher's, else what the paper says. */
+export function questionPaperCitationOf(document: ChalkLeeDocument, relativePath: string): string | null {
+  return questionCitation(document.metadata?.citation) ?? detectedPaperCitation(questionPaperLead(document), relativePath);
+}
+
 const SUBJECTS: Array<[string, RegExp]> = [
   ["语文", /语文/], ["数学", /数学/], ["英语", /英语|english/i], ["物理", /物理/], ["化学", /化学/],
   ["生物学", /生物/], ["历史", /历史/], ["地理", /地理/], ["道德与法治", /道德与法治|道法/], ["思想政治", /思想政治|政治/], ["科学", /科学/]
@@ -796,7 +940,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   }
   const paper = questionPaperContext(document, file.relativePath);
   const note = documentNote(document.metadata?.note);
-  const paperCitation = questionCitation(document.metadata?.citation);
+  const paperCitation = questionPaperCitationOf(document, file.relativePath);
   const figuresIn = (node: JsonNode | undefined, figures: string[] = []): string[] => {
     if (!node) return figures;
     if (node.type === "image" || node.type === "imageInline") {

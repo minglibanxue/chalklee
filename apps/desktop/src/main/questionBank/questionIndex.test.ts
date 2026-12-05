@@ -100,6 +100,16 @@ describe("workspace question bank index", () => {
     expect((await index.snapshot(paper, "q8")).node.attrs.citation).toBe("2016 保送");
   });
 
+  it("takes a paper's citation from its file's name where the teacher wrote none", async () => {
+    const paper = path.join(root, "初三", "2018年宁波市蛟川书院二模数学试卷（解析版）.chalklee");
+    const document = createEmptyChalkLeeDocument("二模");
+    document.content.content = [question("q10", "已知实数 x、y")] as ChalkLeeDocument["content"]["content"];
+    await writeFile(paper, await createChalkLeeArchive(document, []));
+    const index = await openIndex();
+    expect(index.search({ query: "实数" }).items.map(item => item.citation)).toEqual(["2018 宁波蛟川书院二模"]);
+    expect((await index.snapshot(paper, "q10")).node.attrs.citation).toBe("2018 宁波蛟川书院二模");
+  });
+
   it.each([true, false])("opens a copied workspace with existing cache=%s and returns paths in the copy", async keepCache => {
     const fixedTime = new Date(Date.UTC(2026, 0, 1));
     for (const file of ["初三/函数卷.chalklee", "高三/数列卷.chalklee"]) await utimes(path.join(root, file), fixedTime, fixedTime);
@@ -152,7 +162,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(15);
+    expect(cache.version).toBe(16);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -167,7 +177,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(15);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(16);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();

@@ -1,6 +1,7 @@
 import { CHALKLEE_SCHEMA_VERSION, chalkLeeQuestionCounter, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
 import { questionCitation } from "./citation";
+import { questionPaperCitationOf } from "../questionBank/search";
 
 /** A saved ChalkLee read from the workspace, with where it lives. */
 export interface CombineSource {
@@ -240,9 +241,12 @@ export function mergeChalkLeeDocuments(
   const used = new Set<string>(), usedPairs = new Set<string>();
   const content: Node[] = [];
   const before = new Map<Node, Printed>();
-  const citations = sources.map(source => questionCitation(source.document.metadata.citation));
+  // Where each paper comes from: the teacher's citation, else what its file's name or title says.
+  const citations = sources.map(source => questionPaperCitationOf(source.document, source.relativePath));
   const mixed = citations.some(citation => citation !== citations[0]);
+  // One paper in parts keeps where it comes from, though the merged file's name may no longer say it.
   if (mixed) delete document.metadata.citation;
+  else if (citations[0]) document.metadata.citation = citations[0];
   sources.forEach((source, index) => {
     const original = source.document.content.content as Node[];
     const kept = trimmed(original);
@@ -285,6 +289,8 @@ export function splitChalkLeeDocument(
   const indexOf = (id: string) => blocks.findIndex(block => block.attrs?.id === id);
   if (!parts.length) throw new Error("请至少选择一部分。");
   const starts = parts.map(part => indexOf(part.firstId));
+  // Each part still comes from the paper, whatever its own name says.
+  const citation = questionPaperCitationOf(source.document, source.relativePath);
   return parts.map(part => {
     const first = indexOf(part.firstId);
     const next = Math.min(...starts.filter(start => start > first), blocks.length);
@@ -294,6 +300,7 @@ export function splitChalkLeeDocument(
     if (!kept.length) throw new Error(`“${part.name}”中没有内容。`);
     const copies = structuredClone(kept);
     const document = retitled(source.document, part.name, now);
+    if (citation) document.metadata.citation = citation;
     const collector = new AssetCollector(() => `asset_${crypto.randomUUID()}`);
     remapAssets(copies, collector.add(source, usedAssetIds(copies, source.document)));
     keepPrintedNumbers(copies, document.appearance, printedOfCopies(blocks, kept, copies, source.document.appearance));

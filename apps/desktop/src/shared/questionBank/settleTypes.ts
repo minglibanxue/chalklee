@@ -1,5 +1,5 @@
 import { canonicalChalkLeeKind, setChalkLeeDocumentUpgrade, type ChalkLeeDocument } from "@chalklee/format";
-import { questionPaperTypeCourse } from "./search";
+import { questionPaperCitationOf, questionPaperTypeCourse } from "./search";
 import { questionCitation } from "../document/citation";
 import {
   courseQuestionTypeName, isQuestionTypeName, questionRoleName, questionShapeOf, questionTypeChoices, questionTypeFromHeading, questionTypeOf,
@@ -149,7 +149,7 @@ export function standaloneQuestion(document: ChalkLeeDocument, relativePath: str
       if ([course, null].some(each => structuralQuestionType(shape, each) !== told)) attrs.typeName = told;
     }
     // Taken out of its paper, it says which paper it came from, unless it says so itself.
-    const citation = questionCitation(attrs.citation) ?? questionCitation(document.metadata?.citation);
+    const citation = questionCitation(attrs.citation) ?? questionPaperCitationOf(document, relativePath);
     if (citation) attrs.citation = citation;
     found = copy;
   });

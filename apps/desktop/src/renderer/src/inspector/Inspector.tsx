@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent 
 import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
-import { questionPaperDetected } from "../../../shared/questionBank/search";
+import { detectedPaperCitation, questionPaperDetected } from "../../../shared/questionBank/search";
 import type { OutlineItem } from "../viewers/types";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -63,6 +63,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
   const paperLead = target?.paperLead, documentTags = target?.documentTags;
   const detectedPaper = useMemo(() => paperLead == null ? undefined : questionPaperDetected(paperLead, relativePath ?? file?.name ?? "", documentTags),
     [paperLead, documentTags, relativePath, file?.name]);
+  const detectedCitation = useMemo(() => paperLead == null ? undefined : detectedPaperCitation(paperLead, relativePath ?? file?.name ?? ""), [paperLead, relativePath, file?.name]);
   const isChalkLee = file?.extension === "chalklee";
   const template = Boolean(file && isLayoutSamplePath(file.path));
   const tabNames = template ? TEMPLATE_TAB_NAMES : TAB_NAMES;
@@ -167,7 +168,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} />
                 : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
-                paper={target.paper} detected={detectedPaper} course={target.paperCourse} onPaperChange={target.changePaper} />
+                paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
               {file && !isChalkLee ? <section className="chalklee-property-group inspector-versions" aria-label="版本">
