@@ -2,7 +2,8 @@
  * A look for every answer and analysis of a document, shipped with the app. It only sets the `--design-solution-*`
  * variables the paper draws answers and analyses with, written into the document CSS as a marked block, so it travels
  * with the document's layout and ChalkLee AI sees it. Colours follow the layout's `--design-primary` and
- * `--design-soft` where the document has them.
+ * `--design-soft` where the document has them. `--design-solution-divider` is the hairline around a label; a preset
+ * that clears it leaves the label as plain or filled text.
  */
 export interface ChalkLeeSolutionPreset {
   id: string;
@@ -16,6 +17,7 @@ export interface ChalkLeeSolutionPreset {
 const PRIMARY = "var(--design-primary, #0d74ce)";
 const SOFT = "var(--design-soft, #f1f7fd)";
 const RED = "#ce2c31";
+const BARE = { "--design-solution-divider": "transparent", "--design-solution-label-padding": "0" };
 const TAG = {
   "--design-solution-label-background": PRIMARY,
   "--design-solution-label-text": "#fff",
@@ -29,9 +31,10 @@ export const CHALKLEE_SOLUTION_PRESETS: readonly ChalkLeeSolutionPreset[] = [
   { id: "tag", name: "标签", needsBackground: true, variables: TAG },
   { id: "tint", name: "底色", needsBackground: true, variables: { "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
   { id: "card", name: "卡片", needsBackground: true, variables: { ...TAG, "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
-  { id: "plain", name: "简洁", variables: { "--design-solution-border": "transparent", "--design-solution-divider": "transparent" } },
-  // Labels and text in red, as answers are marked by hand: no frame, no divider.
-  { id: "red", name: "红字", variables: { "--design-solution-color": RED, "--design-solution-text": RED, "--design-solution-divider": "transparent", "--design-solution-border": "transparent" } },
+  // Bare labels, their text where an outlined label's frame would start.
+  { id: "plain", name: "简洁", variables: { ...BARE, "--design-solution-border": "transparent" } },
+  // Labels and text in red, as answers are marked by hand: no frame, no outline.
+  { id: "red", name: "红字", variables: { "--design-solution-color": RED, "--design-solution-text": RED, ...BARE, "--design-solution-border": "transparent" } },
   { id: "mono", name: "黑白", variables: { "--design-solution-color": "#1c2024", "--design-solution-divider": "#b9bbc6", "--design-solution-border": "#b9bbc6" } }
 ];
 

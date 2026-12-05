@@ -220,22 +220,25 @@
   text-indent: 31pt;
 }
 
-/* 答案与解析不铺底色以省墨：“答案”“解析”是蓝色的无衬线小标题，右侧一条细竖线与正文隔开，与正文首行居中对齐，
-   正文悬挂缩进。题号用同一色系的深蓝（question-numbers.css），黑白打印接近黑色。文档自带的设计 CSS 仍优先。 */
+/* 答案与解析不铺底色以省墨：外面一圈浅灰细线圆角框，“答案”“解析”是蓝色细线描边的无衬线小标签，与正文首行居中
+   对齐，正文悬挂缩进。题号用同一色系的深蓝（question-numbers.css），黑白打印接近黑色。文档自带的设计 CSS 仍优先。 */
 @property --chalklee-solution-line {
   syntax: "<length>";
   inherits: true;
   initial-value: 0px;
 }
 
-/* 文档 CSS 用 --design-solution-* 变量重新设计答案与解析（见 shared/document/solutionPresets.ts），缺省时是这里的样子。 */
+/* 文档 CSS 用 --design-solution-* 变量重新设计答案与解析（见 shared/document/solutionPresets.ts），缺省时是这里的样子：
+   标签用模板的主色（与标题、题号一致），没有模板时是蓝色。 */
 .chalklee-paper,
 .chalklee-solution-thumb {
-  --chalklee-solution-accent: var(--design-solution-color, #0d74ce);
-  --chalklee-solution-analysis-label: var(--design-solution-analysis-color, var(--design-solution-color, #0d74ce));
-  --chalklee-solution-divider: var(--design-solution-divider, #8ec8f6);
+  --chalklee-solution-accent: var(--design-solution-color, var(--design-primary, #0d74ce));
+  --chalklee-solution-analysis-label: var(--design-solution-analysis-color, var(--chalklee-solution-accent));
+  /* 标签的细线框，取标签颜色调淡；设成 transparent 时标签只剩文字或填色。 */
+  --chalklee-solution-divider: var(--design-solution-divider, color-mix(in srgb, var(--chalklee-solution-accent) 60%, #fff));
   --chalklee-solution-surface: var(--design-solution-background, transparent);
-  --chalklee-solution-rule: var(--design-solution-border, #cdced6);
+  --chalklee-solution-rule: var(--design-solution-border, #d9d9e0);
+  --chalklee-solution-corner: 4px;
 }
 
 /* 答案与解析的文字默认同正文；设计可以给它们单独的颜色，如红字解析。 */
@@ -245,7 +248,7 @@
   color: var(--design-solution-text, currentColor);
 }
 
-/* 盒子本身就是框：盒子里的答案与解析不再画自己的框线，免得框里套框；标签、竖线和底色照旧。 */
+/* 盒子本身就是框：盒子里的答案与解析不再画自己的框线，免得框里套框；标签和底色照旧。 */
 .chalklee-box[data-question-frame] {
   --chalklee-solution-rule: transparent;
 }
@@ -298,6 +301,8 @@
   --chalklee-solution-edge-bottom: 0px;
   --chalklee-solution-edge-left: .5px;
   --chalklee-solution-inset-right: 8px;
+  --chalklee-solution-corner-top: 0px;
+  --chalklee-solution-corner-bottom: 0px;
   padding:
     calc(var(--chalklee-solution-pad) + .5px - var(--chalklee-solution-edge-top))
     calc(var(--chalklee-solution-inset-right) + .5px - var(--chalklee-solution-edge-right))
@@ -306,6 +311,7 @@
   border-style: solid;
   border-color: var(--chalklee-solution-rule);
   border-width: var(--chalklee-solution-edge-top) var(--chalklee-solution-edge-right) var(--chalklee-solution-edge-bottom) var(--chalklee-solution-edge-left);
+  border-radius: var(--chalklee-solution-corner-top) var(--chalklee-solution-corner-top) var(--chalklee-solution-corner-bottom) var(--chalklee-solution-corner-bottom);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -321,7 +327,7 @@
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])::before {
-  top: calc(var(--chalklee-solution-pad) + .5px - var(--chalklee-solution-edge-top) + (var(--chalklee-solution-line) - 1.5em) / 2);
+  top: calc(var(--chalklee-solution-pad) + .5px - var(--chalklee-solution-edge-top) + (var(--chalklee-solution-line) - var(--chalklee-solution-label-height)) / 2);
   left: 8px;
 }
 
@@ -347,6 +353,7 @@
 .chalklee-paper.hide-answers .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"] {
   --chalklee-solution-pad: 6px;
   --chalklee-solution-edge-top: .5px;
+  --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   margin-top: 6px;
 }
 
@@ -356,6 +363,7 @@
 .chalklee-paper.hide-analysis .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] {
   --chalklee-solution-pad-bottom: 6px;
   --chalklee-solution-edge-bottom: .5px;
+  --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
   margin-bottom: 4px;
 }
 
@@ -363,16 +371,29 @@
    答案与解析之间换页时，答案在页底收口，解析在下一页开头画上边。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]):has(.chalklee-page-gap) {
   --chalklee-solution-edge-top: .5px;
+  --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   --chalklee-solution-edge-bottom: .5px;
+  --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:has(+ .chalklee-page-gap + [data-chalklee-region="analysis"]) {
   --chalklee-solution-edge-bottom: .5px;
+  --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
+}
+
+/* 圆角只在整个框的四角：跨页时答案与解析相接处也画了线，那里不画圆角，免得边上凹进一块。 */
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:has(+ [data-chalklee-region="analysis"]) {
+  --chalklee-solution-corner-bottom: 0px;
+}
+
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] + [data-chalklee-region="analysis"] {
+  --chalklee-solution-corner-top: 0px;
 }
 
 /* 解析与答案重叠的半像素会伸到分页占位底下，开头的上边要盖在占位之上。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap + [data-chalklee-region="analysis"] {
   --chalklee-solution-edge-top: .5px;
+  --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   z-index: 2;
 }
 
@@ -398,6 +419,7 @@
 .chalklee-paper.hide-answers .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"]:not(.chalklee-group-solution[data-solution-region="questionAnalysis"] ~ *) {
   --chalklee-solution-pad: 6px;
   --chalklee-solution-edge-top: .5px;
+  --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   margin-top: 6px;
 }
 
@@ -405,21 +427,34 @@
 .chalklee-paper.hide-analysis .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:has(~ .chalklee-group-solution[data-solution-region="questionAnswer"])) {
   --chalklee-solution-pad-bottom: 6px;
   --chalklee-solution-edge-bottom: .5px;
+  --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
   margin-bottom: 4px;
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:has(.chalklee-page-gap) {
   --chalklee-solution-edge-top: .5px;
+  --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   --chalklee-solution-edge-bottom: .5px;
+  --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:has(+ .chalklee-page-gap + .chalklee-group-solution) {
   --chalklee-solution-edge-bottom: .5px;
+  --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-page-gap + .chalklee-group-solution {
   --chalklee-solution-edge-top: .5px;
+  --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   z-index: 2;
+}
+
+.chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:has(+ .chalklee-group-solution) {
+  --chalklee-solution-corner-bottom: 0px;
+}
+
+.chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution + .chalklee-group-solution {
+  --chalklee-solution-corner-top: 0px;
 }
 
 /* 打印副本里汇总不在带 gap 的 flex 中：开头补上这段间距，后面的汇总紧接。 */
@@ -547,6 +582,29 @@
   margin-top: 0;
 }
 
+/* 横排的答案只在整个框的四角画圆角：第一格左上，首行最后一格右上；后面没有解析时由末行收口，第一格左下、最后一格右下。 */
+.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] {
+  border-radius: 0;
+}
+
+.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+  border-top-left-radius: var(--chalklee-solution-corner);
+}
+
+.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:is(:nth-child(5 of .chalklee-group-solution[data-solution-region="questionAnswer"]), :nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"])),
+.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:is(:nth-child(3 of .chalklee-group-solution[data-solution-region="questionAnswer"]), :nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
+  border-top-right-radius: var(--chalklee-solution-corner);
+}
+
+:is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
+:is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+  border-bottom-left-radius: var(--chalklee-solution-corner);
+}
+
+:is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-last-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
+  border-bottom-right-radius: var(--chalklee-solution-corner);
+}
+
 /* 横排的答案之间换页：占位在本页末尾收口、下一页开头开框，画满整个框宽。 */
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap + .chalklee-group-solution[data-solution-region="questionAnswer"] {
   --chalklee-solution-edge-top: 0px;
@@ -571,11 +629,13 @@
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap::before {
   top: 0;
   border-top: 0;
+  border-radius: 0 0 var(--chalklee-solution-corner) var(--chalklee-solution-corner);
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap:has(+ .chalklee-group-solution[data-solution-region="questionAnswer"])::after {
   bottom: 0;
   border-bottom: 0;
+  border-radius: var(--chalklee-solution-corner) var(--chalklee-solution-corner) 0 0;
 }
 
 /* 屏幕上分页占位盖住了框的左右边：在本页末尾收口、下一页开头开框，与打印时每页闭合一致。
@@ -609,33 +669,36 @@
 .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution .chalklee-page-gap:not(.chalklee-page-gap-table)::before {
   top: 0;
   border-top: 0;
+  border-radius: 0 0 var(--chalklee-solution-corner) var(--chalklee-solution-corner);
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) .chalklee-page-gap:not(.chalklee-page-gap-table)::after,
 .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution .chalklee-page-gap:not(.chalklee-page-gap-table)::after {
   bottom: 0;
   border-bottom: 0;
+  border-radius: var(--chalklee-solution-corner) var(--chalklee-solution-corner) 0 0;
 }
 
-/* 标签高 1.5em（标签字号），在正文首行行高内垂直居中；竖线落在标签与正文之间。 */
+/* 标签是细线描边的小签：高 1.4em（标签字号）加上下边线，在正文首行行高内垂直居中。字距只留在字与字之间，右侧内距扣掉
+   最后一个字后面的字距，文字在框里居中。 */
 [data-chalklee-region="answer"]::before,
 [data-chalklee-region="analysis"]::before {
+  --chalklee-solution-label-height: calc(1.4em + 1px);
   position: absolute;
-  top: calc(var(--chalklee-solution-pad) + (var(--chalklee-solution-line) - 1.5em) / 2);
+  top: calc(var(--chalklee-solution-pad) + (var(--chalklee-solution-line) - var(--chalklee-solution-label-height)) / 2);
   left: 0;
   display: block;
   margin: 0;
-  padding: var(--design-solution-label-padding, 0 .85em 0 0);
-  border: 0;
-  border-right: .5px solid var(--chalklee-solution-divider);
-  border-radius: var(--design-solution-label-radius, 0);
+  padding: var(--design-solution-label-padding, 0 .34em 0 .4em);
+  border: .5px solid var(--chalklee-solution-divider);
+  border-radius: var(--design-solution-label-radius, 3px);
   background: var(--design-solution-label-background, transparent);
   font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: .8em;
   font-style: normal;
-  line-height: 1.5;
+  line-height: 1.4;
   font-weight: 600;
-  letter-spacing: .1em;
+  letter-spacing: .06em;
   white-space: nowrap;
 }
 
@@ -876,18 +939,18 @@
   position: absolute;
   left: var(--chalklee-group-solution-label-left);
   display: block;
-  margin: calc((var(--chalklee-solution-line) - 1.5em) / 2) 0 0;
-  padding: var(--design-solution-label-padding, 0 .85em 0 0);
-  border-right: .5px solid var(--chalklee-solution-divider);
-  border-radius: var(--design-solution-label-radius, 0);
+  margin: calc((var(--chalklee-solution-line) - 1.4em - 1px) / 2) 0 0;
+  padding: var(--design-solution-label-padding, 0 .34em 0 .4em);
+  border: .5px solid var(--chalklee-solution-divider);
+  border-radius: var(--design-solution-label-radius, 3px);
   background: var(--design-solution-label-background, transparent);
   color: var(--design-solution-label-text, var(--chalklee-solution-accent));
   font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: .8em;
   font-style: normal;
-  line-height: 1.5;
+  line-height: 1.4;
   font-weight: 600;
-  letter-spacing: .1em;
+  letter-spacing: .06em;
   white-space: nowrap;
 }
 .chalklee-group-solution[data-solution-region="questionAnalysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); }
@@ -1037,13 +1100,14 @@
   background: var(--chalklee-solution-surface);
   box-shadow: inset 0 0 0 .5px var(--chalklee-solution-rule);
 }
-.chalklee-solution-thumb > span + span { margin-top: -3px; box-shadow: inset .5px 0 0 var(--chalklee-solution-rule), inset -.5px 0 0 var(--chalklee-solution-rule), inset 0 -.5px 0 var(--chalklee-solution-rule); }
+.chalklee-solution-thumb > span:first-child { border-radius: 3px 3px 0 0; }
+.chalklee-solution-thumb > span + span { margin-top: -3px; border-radius: 0 0 3px 3px; box-shadow: inset .5px 0 0 var(--chalklee-solution-rule), inset -.5px 0 0 var(--chalklee-solution-rule), inset 0 -.5px 0 var(--chalklee-solution-rule); }
 .chalklee-solution-thumb b {
-  flex: none; padding: var(--design-solution-label-padding, 0 .85em 0 0);
-  border-right: .5px solid var(--chalklee-solution-divider);
-  border-radius: var(--design-solution-label-radius, 0);
+  flex: none; padding: var(--design-solution-label-padding, 0 .34em 0 .4em);
+  border: .5px solid var(--chalklee-solution-divider);
+  border-radius: var(--design-solution-label-radius, 2px);
   background: var(--design-solution-label-background, transparent);
   color: var(--design-solution-label-text, var(--chalklee-solution-accent));
-  font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 600; line-height: 1.5; letter-spacing: .1em;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 600; line-height: 1.4; letter-spacing: .06em;
 }
 .chalklee-solution-thumb i { flex: 1; height: 2px; border-radius: 1px; background: #cdced6; }
