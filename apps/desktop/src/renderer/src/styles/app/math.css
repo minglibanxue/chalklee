@@ -177,7 +177,8 @@
 /* Blank rows: the space under a question for working it out. On screen its edge shows under the pointer; paper shows nothing. */
 [data-chalklee-answer-lines][data-style="blank"] .chalklee-answer-line { border-bottom-color: transparent; }
 @media screen {
-  [data-chalklee-answer-lines][data-style="blank"]:hover { outline: 0.5px dashed var(--cm-ui-border-strong); outline-offset: 0; }
+  [data-chalklee-answer-lines][data-style="blank"]:hover,
+  .chalklee-editor-content.ProseMirror-focused [data-chalklee-answer-lines][data-style="blank"][data-caret] { outline: 0.5px dashed var(--cm-ui-border-strong); outline-offset: 0; }
 }
 /* With 作答区 off, rows nobody wrote on take no room, and a room without words is gone; words printed on a line stay. */
 .chalklee-paper.hide-answer-space .chalklee-answer-line:empty,
@@ -196,7 +197,8 @@
 .chalklee-answer-lines-styles > button { width: auto; padding: 0 6px; white-space: nowrap; }
 .chalklee-answer-lines-styles > button[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .chalklee-answer-lines-controls > i { align-self: stretch; width: 0.5px; margin: 4px 2px; background: var(--cm-ui-border); }
-[data-chalklee-answer-lines]:hover > .chalklee-answer-lines-controls { display: flex; }
+[data-chalklee-answer-lines]:hover > .chalklee-answer-lines-controls,
+.chalklee-editor-content.ProseMirror-focused [data-chalklee-answer-lines][data-caret] > .chalklee-answer-lines-controls { display: flex; }
 @media print { .chalklee-answer-lines-controls { display: none !important; } }
 
 [data-chalklee-blank] {

@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { splitBlock } from "@tiptap/pm/commands";
 import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 /**
  * Answer lines are edited as lines on paper: Enter starts another line, and Backspace at the start of a line takes it
@@ -52,6 +53,17 @@ export function chalkLeeAnswerLineLeaveTransaction(state: EditorState): Transact
   return transaction.setSelection(TextSelection.create(transaction.doc, after + 1));
 }
 
+/** Marks the lines the selection is in, so their buttons show without the pointer over them, as after inserting them. */
+export function chalkLeeAnswerLinesCaretDecorations(state: EditorState): DecorationSet | null {
+  const { $from, to } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name !== "answerLines") continue;
+    if (to > $from.end(depth)) return null;
+    return DecorationSet.create(state.doc, [Decoration.node($from.before(depth), $from.after(depth), {}, { chalkLeeAnswerLinesCaret: true })]);
+  }
+  return null;
+}
+
 export const ChalkLeeAnswerLineKeysExtension = Extension.create({
   name: "chalkLeeAnswerLineKeys",
   // Ahead of the question authoring handlers, which would otherwise treat Enter as leaving the question's text.
@@ -59,6 +71,7 @@ export const ChalkLeeAnswerLineKeysExtension = Extension.create({
   addProseMirrorPlugins: () => [new Plugin({
     key: new PluginKey("chalkLeeAnswerLineKeys"),
     props: {
+      decorations: chalkLeeAnswerLinesCaretDecorations,
       handleKeyDown(view, event) {
         if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
         const { $from } = view.state.selection;

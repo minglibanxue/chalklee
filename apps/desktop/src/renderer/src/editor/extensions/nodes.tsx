@@ -2,6 +2,7 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
+import type { Decoration } from "@tiptap/pm/view";
 import { Minus, Plus } from "lucide-react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
@@ -288,17 +289,28 @@ export const ChalkLeeAnswerLinesNode = Node.create({
   renderHTML: ({ node }) => ["div", { "data-chalklee-answer-lines": "", "data-node-id": node.attrs.id,
     ...(answerLinesBlank(node.attrs.style) ? { "data-style": "blank" } : {}),
     ...(node.attrs.spacingPt == null ? {} : { "data-spacing": answerLineSpacing(node.attrs.spacingPt), style: `--cm-answer-line-height:${answerLineSpacing(node.attrs.spacingPt)}pt` }) }, 0],
-  addNodeView: () => ReactNodeViewRenderer(AnswerLinesNodeView)
+  addNodeView: () => ReactNodeViewRenderer(AnswerLinesNodeView, {
+    // The renderer leaves out a change of decorations alone, and the caret's mark is one.
+    update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
+      if (oldNode !== newNode || answerLinesCaret(oldDecorations) !== answerLinesCaret(newDecorations)) updateProps();
+      return true;
+    }
+  })
 });
 
-function AnswerLinesNodeView({ editor, node, getPos, updateAttributes }: NodeViewProps) {
+/** Set while the selection is in the lines (see `chalkLeeAnswerLinesCaretDecorations`), so their buttons show without the pointer. */
+const answerLinesCaret = (decorations: readonly Decoration[]) =>
+  decorations.some(decoration => (decoration.spec as { chalkLeeAnswerLinesCaret?: boolean }).chalkLeeAnswerLinesCaret === true);
+
+function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decorations }: NodeViewProps) {
   const spacing = answerLineSpacing(node.attrs.spacingPt);
   const blank = answerLinesBlank(node.attrs.style);
+  const caret = answerLinesCaret(decorations);
   const space = (delta: number) => { const next = answerLineSpacing(spacing + delta); updateAttributes({ spacingPt: next === ANSWER_LINE_SPACING ? null : next }); };
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
     <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
-      data-style={blank ? "blank" : undefined} style={answerLineStyle(spacing)}
+      data-style={blank ? "blank" : undefined} data-caret={caret || undefined} style={answerLineStyle(spacing)}
       aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${node.childCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
       {editor.isEditable ? (

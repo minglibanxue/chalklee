@@ -1,4 +1,4 @@
-import { Book, BookOpenText, ImagePlus, Minus, PanelBottom, PanelTop, SeparatorHorizontal, Sigma, SquarePen, Table2, TableOfContents } from "lucide-react";
+import { Book, BookOpenText, ImagePlus, Minus, PanelBottom, PanelTop, PencilLine, SeparatorHorizontal, Sigma, SquarePen, Table2, TableOfContents } from "lucide-react";
 
 /**
  * What the toolbar's insert menu offers, in this order.
@@ -12,6 +12,7 @@ export const CHALKLEE_INSERT_COMMANDS = [
   { id: "math", label: "公式", icon: Sigma },
   { id: "image", label: "图片", icon: ImagePlus },
   { id: "table", label: "表格", icon: Table2 },
+  { id: "answer-space", label: "作答区", icon: PencilLine },
   { id: "box", label: "盒子", icon: PanelTop },
   { id: "divider", label: "分割线", icon: Minus },
   { id: "page-break", label: "分页符", icon: SeparatorHorizontal },

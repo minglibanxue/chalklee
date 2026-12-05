@@ -30,6 +30,7 @@ import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
 import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, createTableTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
+import { chalkLeeNewAnswerSpace } from "./answerSpaceInsert";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
@@ -2010,6 +2011,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         editor.view.dispatch(closeHistory(transaction).scrollIntoView());
         editor.view.dispatch(closeHistory(editor.state.tr));
         editor.view.focus();
+        return;
+      }
+      case "answer-space": {
+        // On an empty line the area takes the line's place, a fresh empty question's too; otherwise it follows the caret's block.
+        setInsertMenuOpen(false);
+        const destination = editorBlockInsertionDestination(editor, false);
+        if (destination.scope === "unsupported") { setEditorNotice("作答区不能放在表格里"); return; }
+        const position = lineTarget?.from ?? destination.position;
+        if (!insertContentsAt(editor, position, [chalkLeeNewAnswerSpace(editor.state.doc, position)], 0, "node", lineTarget?.to)) return;
+        // Writing starts on its first row, where Enter and Backspace add and take back rows.
+        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, editor.state.selection.from + 2)));
+        setShowAnswerSpace(true);
+        setEditorNotice(`已在${lineTarget ? "当前行" : blockInsertionLocationLabel(destination)}插入作答区，回车加一行，退格减一行`);
         return;
       }
       case "divider":
