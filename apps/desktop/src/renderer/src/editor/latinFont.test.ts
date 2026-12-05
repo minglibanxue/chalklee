@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeFormulaTextFont, chalkLeeLatinFamily, chalkLeeShownDocument, chalkLeeWordDocument } from "./latinFont";
+import { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeShownLatinLabel, chalkLeeFormulaTextFont, chalkLeeLatinFamily, chalkLeeShownDocument, chalkLeeWordDocument } from "./latinFont";
 import { pageStyle } from "./pageView";
 import { chalkLeeFontFamilyLabel } from "./toolbar";
 
@@ -50,19 +50,57 @@ describe("Default document font preferences", () => {
   it("keeps the Chinese face a document chose in 正文 whatever this computer's default, the Latin one following it", () => {
     const math = createEmptyChalkLeeDocument("数学");
     math.content = { type: "doc", content: [{ type: "paragraph", attrs: { id: "p1" }, content: [{ type: "mathInline", attrs: { latex: "x^2" } }] }] };
-    math.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(math.appearance.body.fontFamilies, "kaiti");
+    math.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(math.appearance.body.fontFamilies, { chinese: "kaiti" });
     expect(chalkLeeDocumentChineseFont(math.appearance.body.fontFamilies)).toBe("kaiti");
     expect(chalkLeeShownDocument(math, "auto", "song").appearance.body.fontFamilies).toEqual(["KaTeX_Main", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
     expect(chalkLeeWordDocument(math, "fangsong").appearance.body.fontFamilies).toEqual(["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
     // 宋体 chosen on purpose stays 宋体 where the default is 楷体; set back to 默认, the document follows the default again.
     const song = createEmptyChalkLeeDocument("试卷");
-    song.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(song.appearance.body.fontFamilies, "song");
+    song.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(song.appearance.body.fontFamilies, { chinese: "song" });
     expect(chalkLeeDocumentChineseFont(song.appearance.body.fontFamilies)).toBe("song");
     expect(chalkLeeShownDocument(song, "times", "kaiti").appearance.body.fontFamilies.slice(1)).toContain("Songti SC");
-    song.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(song.appearance.body.fontFamilies, null);
+    song.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(song.appearance.body.fontFamilies, { chinese: null });
     expect(song.appearance.body.fontFamilies).toEqual(CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies);
     expect(chalkLeeDocumentChineseFont(song.appearance.body.fontFamilies)).toBeNull();
     expect(chalkLeeShownDocument(song, "times", "kaiti").appearance.body.fontFamilies[1]).toBe("Kaiti SC");
+  });
+
+  it("keeps the Latin face a document chose in 正文, each part following its own default until chosen", () => {
+    const english = createEmptyChalkLeeDocument("Unit 1");
+    expect(chalkLeeDocumentLatinFont(english.appearance.body.fontFamilies)).toBeNull();
+    english.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(english.appearance.body.fontFamilies, { latin: "Arial" });
+    expect(english.appearance.body.fontFamilies).toEqual(["Arial", ...CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies.slice(1)]);
+    expect(chalkLeeDocumentLatinFont(english.appearance.body.fontFamilies)).toBe("Arial");
+    expect(chalkLeeDocumentChineseFont(english.appearance.body.fontFamilies)).toBeNull();
+    // Its Chinese still follows this computer's default, and Word gets the face it chose.
+    expect(chalkLeeShownDocument(english, "computer-modern", "kaiti").appearance.body.fontFamilies).toEqual(["Arial", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
+    expect(chalkLeeWordDocument(english, "kaiti").appearance.body.fontFamilies[0]).toBe("Arial");
+    // Choosing the Chinese face keeps the Latin one, and the other way round.
+    english.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(english.appearance.body.fontFamilies, { chinese: "heiti" });
+    expect(chalkLeeDocumentLatinFont(english.appearance.body.fontFamilies)).toBe("Arial");
+    english.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(english.appearance.body.fontFamilies, { latin: null });
+    expect(chalkLeeDocumentLatinFont(english.appearance.body.fontFamilies)).toBeNull();
+    expect(chalkLeeDocumentChineseFont(english.appearance.body.fontFamilies)).toBe("heiti");
+    expect(chalkLeeShownDocument(english, "computer-modern", "song").appearance.body.fontFamilies[0]).toBe("KaTeX_Main");
+    english.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(english.appearance.body.fontFamilies, { chinese: null });
+    expect(english.appearance.body.fontFamilies).toEqual(CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies);
+  });
+
+  it("keeps Times New Roman chosen on purpose where the default would set formulas' face", () => {
+    const math = createEmptyChalkLeeDocument("数学");
+    math.content = { type: "doc", content: [{ type: "paragraph", attrs: { id: "p1" }, content: [{ type: "mathInline", attrs: { latex: "x^2" } }] }] };
+    const shownDefault = chalkLeeShownDocument(math, "auto", "song").appearance.body.fontFamilies;
+    expect(chalkLeeShownLatinLabel(shownDefault)).toBe("Computer Modern");
+    math.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(math.appearance.body.fontFamilies, { latin: "times" });
+    expect(chalkLeeDocumentLatinFont(math.appearance.body.fontFamilies)).toBe("times");
+    const shown = chalkLeeShownDocument(math, "auto", "song").appearance.body.fontFamilies;
+    expect(shown[0]).toBe("Times New Roman");
+    expect(chalkLeeShownLatinLabel(shown)).toBe("Times New Roman");
+    expect(chalkLeeFormulaTextFont(shown)).toBeUndefined();
+    // Computer Modern chosen on purpose stays where the default is Times New Roman.
+    math.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(math.appearance.body.fontFamilies, { latin: "computer-modern" });
+    expect(chalkLeeDocumentLatinFont(math.appearance.body.fontFamilies)).toBe("computer-modern");
+    expect(chalkLeeShownDocument(math, "times", "song").appearance.body.fontFamilies[0]).toBe("KaTeX_Main");
   });
 
   it("takes a face this computer has, named as the system names it", () => {

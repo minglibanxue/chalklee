@@ -8,7 +8,7 @@ import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solution
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
 import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
-import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont } from "./latinFont";
+import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel } from "./latinFont";
 import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
@@ -55,14 +55,16 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   </div>;
   const shownSize = chalkLeeShownBody(documentBody, design?.css).fontSizePt;
   // A face of its own is named before the size; the default one is the same in every document and goes unsaid.
-  const ownFace = chalkLeeDocumentChineseFont(documentBody.fontFamilies);
-  const bodySummary = shownSize == null ? null : `${ownFace ? `${chalkLeeChineseFontLabel(ownFace)} ` : ""}${chalkLeeBodyFontSizeLabel(shownSize)}`;
+  // The faces this document chose itself, then its size: what differs from any other document's body here.
+  const ownChinese = chalkLeeDocumentChineseFont(documentBody.fontFamilies), ownLatin = chalkLeeDocumentLatinFont(documentBody.fontFamilies);
+  const bodySummary = [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && chalkLeeLatinFontLabel(ownLatin), shownSize != null && chalkLeeBodyFontSizeLabel(shownSize)]
+    .filter(Boolean).join(" ") || null;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     body: { name: "正文", Icon: Pilcrow, current: bodySummary,
-      choices: () => <ChalkLeeBodyStyles body={documentBody} css={design?.css} onChange={onBodyChange} /> },
+      choices: () => <ChalkLeeBodyStyles body={documentBody} shownFonts={body.fontFamilies} css={design?.css} onChange={onBodyChange} /> },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },

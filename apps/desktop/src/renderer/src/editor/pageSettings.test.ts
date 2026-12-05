@@ -3,12 +3,13 @@ import StarterKit from "@tiptap/starter-kit";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeMarginPreset, chalkLeePageSettingsTransaction } from "./pageSettings";
 import { chalkLeeBodySettingsTransaction, chalkLeeShownBody } from "./bodySettings";
+import { chalkLeeDocumentFontFamilies } from "./latinFont";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
@@ -157,5 +158,13 @@ describe("the body text of the whole document", () => {
     const { state } = withBody();
     for (const fontSizePt of [0, -1, NaN, 200]) expect(chalkLeeBodySettingsTransaction(state, { fontSizePt })).toBeNull();
     for (const lineHeight of [0, NaN, 10]) expect(chalkLeeBodySettingsTransaction(state, { lineHeight })).toBeNull();
+  });
+
+  it("takes both faces a document chooses itself, Times New Roman and 宋体 on purpose the longest of them", () => {
+    const { state } = withBody();
+    const fontFamilies = chalkLeeDocumentFontFamilies(chalkLeeDocumentFontFamilies(CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies, { latin: "times" }), { chinese: "song" });
+    const next = state.apply(chalkLeeBodySettingsTransaction(state, { fontFamilies })!);
+    expect(next.doc.attrs.runtimeBody.fontFamilies).toEqual(fontFamilies);
+    expect(chalkLeeBodySettingsTransaction(state, { fontFamilies: [] })).toBeNull();
   });
 });

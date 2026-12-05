@@ -55,7 +55,7 @@ export function chalkLeeBodySettingsTransaction(state: EditorState, patch: Chalk
   }
   const { paragraphSpaceAfterPt: space, ...rest } = { ...current, ...patch };
   const body: ChalkLeeTextAppearance = { ...rest, ...(space ? { paragraphSpaceAfterPt: space } : {}) };
-  if (!(Array.isArray(body.fontFamilies) && body.fontFamilies.length >= 1 && body.fontFamilies.length <= 6 && body.fontFamilies.every(name => typeof name === "string" && name.trim() && name.length <= 80))
+  if (!(Array.isArray(body.fontFamilies) && body.fontFamilies.length >= 1 && body.fontFamilies.length <= 8 && body.fontFamilies.every(name => typeof name === "string" && name.trim() && name.length <= 80))
     || !(Number.isFinite(body.fontSizePt) && body.fontSizePt >= 5 && body.fontSizePt <= 72)
     || !(Number.isFinite(body.lineHeight) && body.lineHeight >= .8 && body.lineHeight <= 4)
     || !(space == null || (Number.isFinite(space) && space >= 0 && space <= 72))
