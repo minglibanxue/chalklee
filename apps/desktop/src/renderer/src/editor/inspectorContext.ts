@@ -7,16 +7,28 @@ import type { AssistantPointedAt } from "../../../shared/agent/assistant";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 
 /**
- * What the second page of the properties shows: the question, box, cover, contents, header or footer selected last on
- * the paper. It stays while the caret goes on to headings and plain text, until something else is selected.
+ * What was selected last on the paper: a question, box, cover, contents, header or footer. It stays while the caret goes
+ * on to headings and plain text, until something else is selected, and decides the page the properties turn to.
  */
 export type ChalkLeeInspectorSubject =
   | { kind: "question"; id: string; label: string | null }
   | { kind: "box"; id: string }
   | { kind: "paperElement"; element: ChalkLeePaperElement };
 
-/** The properties' two pages: the document's, and the selected thing's. */
+/**
+ * The properties' pages: the document's, with its cover, contents, header and footer on pages of their own over it;
+ * the question's; and the box's.
+ */
+export type ChalkLeeInspectorTab = "document" | "question" | "box";
+/** Where a page shows: the document's own pane, or the selection's, which the question and box pages share. */
 export type ChalkLeeInspectorPage = "document" | "selection";
+export const chalkLeeInspectorPane = (tab: ChalkLeeInspectorTab): ChalkLeeInspectorPage => tab === "document" ? "document" : "selection";
+
+/** The names of a cover, contents, header and footer, as their pages over the document's are titled. */
+export const CHALKLEE_PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚" } as const satisfies Record<ChalkLeePaperElement, string>;
+
+/** A box as the box page names it: its title, or its place among the paper's boxes. */
+export interface ChalkLeeInspectorBox { id: string; label: string }
 
 export interface ChalkLeeInspectorTarget {
   owner: HTMLElement;
@@ -24,8 +36,14 @@ export interface ChalkLeeInspectorTarget {
   /** The question selected on the paper now (its frame shows), for ChalkLee AI, the outline and the basket. */
   questionId: string | null;
   questionLabel: string | null;
-  /** What the selection page of the properties shows; null until something is selected. */
+  /** What was selected last on the paper; null until something is selected. */
   subject?: ChalkLeeInspectorSubject | null;
+  /** The question the question page shows, the one selected last; null until one is, or once it is gone. */
+  question?: { id: string; label: string | null } | null;
+  /** The box the box page shows, the one selected last. */
+  box?: ChalkLeeInspectorBox | null;
+  /** The paper's boxes in order, which the box page steps through. */
+  boxes?: readonly ChalkLeeInspectorBox[];
   /** A box the caret is in, or selected text, when no question is selected. */
   pointedAt?: AssistantPointedAt | null;
   page: ChalkLeePageAppearance;
@@ -55,6 +73,8 @@ export function activeChalkLeeInspectorTarget(target: ChalkLeeInspectorTarget | 
 export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget | null, next: ChalkLeeInspectorTarget) {
   return current?.owner === next.owner && current.filePath === next.filePath
     && current.questionId === next.questionId && current.questionLabel === next.questionLabel && sameChalkLeeInspectorSubject(current.subject, next.subject) && current.pointedAt === next.pointedAt
+    && current.question?.id === next.question?.id && current.question?.label === next.question?.label
+    && current.box?.id === next.box?.id && current.box?.label === next.box?.label && current.boxes === next.boxes
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
@@ -84,10 +104,16 @@ function subjectIdentity(subject: ChalkLeeInspectorSubject | null | undefined) {
   return !subject ? null : subject.kind === "paperElement" ? `paperElement:${subject.element}` : `${subject.kind}:${subject.id}`;
 }
 
+/** The page a selection turns to: a question's or box's own, and the document's for its cover, contents, header or footer. */
+export const chalkLeeSubjectTab = (subject: ChalkLeeInspectorSubject): ChalkLeeInspectorTab =>
+  subject.kind === "paperElement" ? "document" : subject.kind;
+
 /** Selection updates properties without switching the right pane's current content. */
 export const ChalkLeeInspectorContext = createContext<{
-  /** Where the selected thing's properties go, on the selection page. */
+  /** Where the selected question's or box's properties go, on the selection pane. */
   host: HTMLDivElement | null;
+  /** Which of them the selection pane shows. */
+  selectionTab?: "question" | "box";
   setHost(host: HTMLDivElement | null): void;
   /** Where the document's looks go, on the document page: its layout, headings, question numbers and answers. */
   stylesHost?: HTMLDivElement | null;
@@ -100,8 +126,8 @@ export const ChalkLeeInspectorContext = createContext<{
   /** The properties show, either page: what goes on both pages is drawn. */
   propertiesVisible: boolean;
   propertiesAvailable?: boolean;
-  /** Opens the properties at the selected thing's page, as the "属性" and "样式" commands on the paper ask. */
-  showProperties(): void;
+  /** Opens the properties at the selected question's or box's page, as the "属性" and "样式" commands on the paper ask. */
+  showProperties(kind: "question" | "box"): void;
   /** A request to ChalkLee AI in the teacher's words; a draft waits in the message box. Absent without the assistant. */
   askAssistant?(text: string, options?: { draft?: boolean }): void;
 }>({
@@ -113,11 +139,11 @@ export const ChalkLeeInspectorContext = createContext<{
 export const useChalkLeeInspector = () => useContext(ChalkLeeInspectorContext);
 
 /**
- * Only whether the properties can open and already show the selected thing's page: what every question and box on the
- * paper needs for its "属性" button. Kept apart from the selection, so selecting something does not redraw every
- * question of a long paper.
+ * Only whether the properties can open and which page they show, null while hidden: what every question and box on
+ * the paper needs for its "属性" and "样式" commands. Kept apart from the selection, so selecting something does not
+ * redraw every question of a long paper.
  */
-export const ChalkLeePropertiesToggleContext = createContext<{ propertiesVisible: boolean; propertiesAvailable?: boolean; showProperties(): void }>({
-  propertiesVisible: false, showProperties: () => undefined
+export const ChalkLeePropertiesToggleContext = createContext<{ shownTab: ChalkLeeInspectorTab | null; propertiesAvailable?: boolean; showProperties(kind: "question" | "box"): void }>({
+  shownTab: null, showProperties: () => undefined
 });
 export const useChalkLeePropertiesToggle = () => useContext(ChalkLeePropertiesToggleContext);

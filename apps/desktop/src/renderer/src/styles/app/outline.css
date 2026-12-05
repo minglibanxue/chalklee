@@ -20,10 +20,10 @@
 .inspector-section-content[hidden] { display: none; }
 /* Previous and next question sit after the number; without a number they keep to the right like other pane actions. */
 .app-shell .inspector-section-detail + .inspector-question-steps { flex: none; margin-left: 2px; }
-/* "属性" names the pane once, before its two pages. */
+/* "属性" names the pane once, before its pages. */
 .app-shell .inspector-pages-title { flex: none; }
-/* A narrow pane keeps the two pages and the steps: the question's name, too short to read, goes first, then the icon,
-   then the pane's name. */
+/* A narrow pane keeps the pages and the steps: the question's or box's name, too short to read, goes first, then the
+   icon, then the pane's name; three pages, wider, give way sooner, and at the narrowest draw their names closer. */
 .app-shell .inspector-section-heading { container-type: inline-size; }
 @container (max-width: 293px) {
   .app-shell .inspector-section-detail { display: none; }
@@ -31,6 +31,13 @@
 }
 @container (max-width: 250px) { .app-shell .inspector-section-toggle > svg { display: none; } }
 @container (max-width: 219px) { .app-shell .inspector-pages-title { display: none; } }
+@container (max-width: 339px) {
+  .app-shell .inspector-section-toggle.three-pages > .inspector-section-detail { display: none; }
+  .app-shell .inspector-section-toggle.three-pages > .inspector-section-detail + .inspector-question-steps { margin-left: auto; }
+}
+@container (max-width: 296px) { .app-shell .inspector-section-toggle.three-pages > svg { display: none; } }
+@container (max-width: 265px) { .app-shell .inspector-section-toggle.three-pages > .inspector-pages-title { display: none; } }
+@container (max-width: 219px) { .app-shell .inspector-section-toggle.three-pages > .inspector-pages > button { min-width: 36px; padding: 0 6px; } }
 
 .app-shell .document-outline-tree,
 .app-shell .traditional-outline {

@@ -7,7 +7,7 @@ import { Inspector, questionSteps } from "./Inspector";
 import { ChalkLeePaperProperties } from "../editor/ChalkLeePaperProperties";
 import { parseHTML } from "linkedom";
 import type { OutlineItem } from "../viewers/types";
-import type { ChalkLeeInspectorPage, ChalkLeeInspectorSubject } from "../editor/inspectorContext";
+import type { ChalkLeeInspectorBox, ChalkLeeInspectorSubject, ChalkLeeInspectorTab } from "../editor/inspectorContext";
 
 describe("stepping through questions", () => {
   const outline: OutlineItem[] = [
@@ -31,10 +31,13 @@ describe("contextual properties presentation", () => {
   const file = { path: "/lesson.chalklee", extension: "chalklee", status: "editable", size: 2048, modifiedAt: 0 } as WorkspaceFileNode;
   const page: ChalkLeePageAppearance = { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 42, bottom: 48, left: 54 }, background: { type: "solid", color: "#ffffff" }, printBackground: false };
   function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null, note: null as string | null }, relativePath = "lesson.chalklee",
-    options: { page?: ChalkLeeInspectorPage; subject?: ChalkLeeInspectorSubject | null } = {}) {
+    options: { page?: ChalkLeeInspectorTab; subject?: ChalkLeeInspectorSubject | null; questions?: number; box?: ChalkLeeInspectorBox | null; boxes?: ChalkLeeInspectorBox[] } = {}) {
     const subject = options.subject !== undefined ? options.subject : questionId ? { kind: "question" as const, id: questionId, label: "第 2 题" } : null;
+    const total = options.questions ?? 0;
     return renderToStaticMarkup(createElement(Inspector, {
       inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId, questionLabel: questionId ? "第 2 题" : null, subject, page: currentPage, changePage: () => undefined,
+        question: questionId ? { id: questionId, label: "第 2 题" } : null, box: options.box ?? null, boxes: options.boxes ?? [],
+        questionStats: total ? { total, withAnswer: total, withAnalysis: total, withoutAnswer: 0, withoutAnalysis: 0, ids: [], withoutAnswerIds: [], withoutAnalysisIds: [] } : undefined,
         paper, paperLead: "期中考试", changePaper: () => undefined },
       file: currentFile, relativePath, onOutline: () => undefined, page: options.page,
       outline: [{ id: "q1", label: "第 1 题 · 函数", level: 1, kind: "question", target: "q1" }, { id: "q2", label: "第 2 题", level: 1, kind: "question", target: "q2" }]
@@ -53,7 +56,7 @@ describe("contextual properties presentation", () => {
   });
 
   it("titles the selected question's page with its number and steps to the questions around it", () => {
-    const html = render("q2", file, page, undefined, undefined, { page: "selection" });
+    const html = render("q2", file, page, undefined, undefined, { page: "question" });
     expect(tabs(html)).toEqual([["文档", "false", false], ["题目", "true", false]]);
     const { document } = parseHTML(html);
     const step = (label: string) => document.querySelector<HTMLButtonElement>(`.inspector-section-heading [aria-label="${label}"]`)!;
@@ -65,19 +68,26 @@ describe("contextual properties presentation", () => {
     expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="版面"]')).not.toBeNull();
   });
 
-  it("names the selection page after what is selected and offers it once something is, or while the paper has questions", () => {
-    expect(tabs(render(null))).toEqual([["文档", "true", false], ["题目", "false", true]]);
-    // Before anything is selected, a paper with questions offers their page, which selects the one in view.
-    const withQuestions = renderToStaticMarkup(createElement(Inspector, { file, outline: [], onOutline: () => undefined, onSelectQuestion: () => true,
-      inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId: null, questionLabel: null, subject: null, page, changePage: () => undefined,
-        paper: { year: null, grade: null, note: null }, paperLead: "期中考试", questionStats: { total: 3, withAnswer: 3, withAnalysis: 3, withoutAnswer: 0, withoutAnalysis: 0, ids: ["q1", "q2", "q3"], withoutAnswerIds: [], withoutAnalysisIds: [] } } }));
-    expect(tabs(withQuestions)[1]).toEqual(["题目", "false", false]);
-    expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "box", id: "b1" } }))[1]).toEqual(["盒子", "false", false]);
-    expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "paperElement", element: "header" } }))[1]).toEqual(["页眉", "false", false]);
-    // Left on the selection page when the selected thing is gone, it says what to do and stays reachable.
-    const gone = render(null, file, page, undefined, undefined, { page: "selection" });
-    expect(tabs(gone)[1]).toEqual(["题目", "true", false]);
-    expect(gone).toContain("在纸上选中题目或盒子");
+  it("offers the question page on a paper with questions and the box page on one with boxes, each stepping through its own", () => {
+    // A paper without either has the document's properties alone.
+    expect(tabs(render(null))).toEqual([]);
+    expect(render(null)).toContain("文档属性");
+    expect(tabs(render(null, file, page, undefined, undefined, { questions: 3 }))).toEqual([["文档", "true", false], ["题目", "false", false]]);
+    const boxes = [{ id: "b1", label: "知识梳理" }, { id: "b2", label: "例题" }, { id: "b3", label: "第 3 个盒子" }];
+    expect(tabs(render(null, file, page, undefined, undefined, { questions: 3, boxes }))).toEqual([["文档", "true", false], ["题目", "false", false], ["盒子", "false", false]]);
+    expect(tabs(render(null, file, page, undefined, undefined, { boxes }))).toEqual([["文档", "true", false], ["盒子", "false", false]]);
+    // A cover, contents, header or footer opens over the document's page, not on a page of the switch.
+    expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "paperElement", element: "header" } }))).toEqual([]);
+    // The box page names the box and steps to those around it; the question selected stays for its own page.
+    const boxPage = render("q2", file, page, undefined, undefined, { questions: 3, boxes, box: boxes[1], page: "box" });
+    expect(tabs(boxPage).map(tab => tab[1])).toEqual(["false", "false", "true"]);
+    const { document } = parseHTML(boxPage);
+    const step = (label: string) => document.querySelector<HTMLButtonElement>(`.inspector-section-heading [aria-label="${label}"]`)!;
+    expect([step("上一个盒子").disabled, step("下一个盒子").disabled]).toEqual([false, false]);
+    expect(document.querySelector(".inspector-section-detail")?.textContent).toBe("例题");
+    // Left on a page whose question or box is gone, it says what to do.
+    expect(render(null, file, page, undefined, undefined, { questions: 3, page: "question" })).toContain("在纸上选中题目");
+    expect(render(null, file, page, undefined, undefined, { boxes, page: "box" })).toContain("在纸上选中盒子");
   });
 
   it("keeps paper inside document properties without subject or document tag controls", () => {

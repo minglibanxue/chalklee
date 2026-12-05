@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
 
 /** The visible selection outlives right-pane focus (inspector, ChalkLee AI, tools) and sidebar layout changes, but not a click on paper. */
@@ -38,7 +39,10 @@ export function trackChalkLeeQuestionSelection(
   const sync = () => {
     if (disposed) return;
     if (currentId && !findChalkLeeQuestionContext(editor.state.doc, currentId)) publish(null);
-    if (!dismissed && editor.view.hasFocus()) publish(selectedChalkLeeQuestionContext(editor.state)?.id ?? null);
+    // A box selected whole leaves no question selected, also when the properties select it while the paper has no focus.
+    const { selection } = editor.state;
+    const boxSelected = selection instanceof NodeSelection && selection.node.type.name === "box";
+    if (!dismissed && (editor.view.hasFocus() || boxSelected)) publish(selectedChalkLeeQuestionContext(editor.state)?.id ?? null);
   };
   const clear = () => {
     dismissed = true;

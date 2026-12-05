@@ -72,7 +72,7 @@ import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName } from "../editor/layoutSampleTab";
-import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, inspectorCrowdsDocument, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
@@ -191,12 +191,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const set = (page: ChalkLeeInspectorPage) => (host: HTMLDivElement | null) => setSubpageHostsState(current => current[page] === host ? current : { ...current, [page]: host });
     return { document: set("document"), selection: set("selection") };
   }, []);
-  // The properties' page, kept across documents; the paper's "属性" and "样式" open the selection page. Until the teacher
-  // chooses the document page or works on it, selecting on the paper turns to the selection page, so the properties of
-  // a question show where the teacher looks for them; once chosen, the document page stays while the teacher selects on.
-  const [inspectorPage, setInspectorPage] = useState<ChalkLeeInspectorPage>("document");
+  // The properties' page, kept across documents; the paper's "属性" and "样式" open the question's and box's pages.
+  // Until the teacher chooses the document page or works on it, selecting a question or box on the paper turns to its
+  // page, so its properties show where the teacher looks for them; once chosen, the document page stays while the
+  // teacher selects on. From the question's or box's page, selecting the other kind turns to its page, and a cover,
+  // contents, header or footer to the document's, where it opens over it.
+  const [inspectorPage, setInspectorPage] = useState<ChalkLeeInspectorTab>("document");
+  const inspectorPageRef = useRef(inspectorPage);
+  inspectorPageRef.current = inspectorPage;
   const documentPageKept = useRef(false);
-  const chooseInspectorPage = useCallback((page: ChalkLeeInspectorPage) => {
+  const chooseInspectorPage = useCallback((page: ChalkLeeInspectorTab) => {
     documentPageKept.current = page === "document";
     setInspectorPage(page);
   }, []);
@@ -210,7 +214,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     const previous = previousInspectorTarget.current;
     previousInspectorTarget.current = publishedInspectorTarget;
-    if (!documentPageKept.current && chalkLeeSelectionMade(previous, publishedInspectorTarget)) setInspectorPage("selection");
+    const subject = publishedInspectorTarget?.subject;
+    if (!subject || !chalkLeeSelectionMade(previous, publishedInspectorTarget)) return;
+    const tab = chalkLeeSubjectTab(subject);
+    if (tab !== "document" && inspectorPageRef.current === "document" && documentPageKept.current) return;
+    setInspectorPage(tab);
   }, [publishedInspectorTarget]);
   const updateInspectorTarget = useCallback((target: ChalkLeeInspectorTarget) => {
     setPublishedInspectorTarget(current => updateChalkLeeInspectorTarget(current, target));
@@ -218,8 +226,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const releaseInspectorTarget = useCallback((owner: HTMLElement) => {
     setPublishedInspectorTarget(current => current?.owner === owner ? null : current);
   }, []);
-  const showQuestionProperties = useCallback(() => {
-    chooseInspectorPage("selection");
+  const showQuestionProperties = useCallback((kind: "question" | "box") => {
+    chooseInspectorPage(kind);
     setRightPanel("inspector");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
@@ -514,12 +522,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     updateTarget: updateInspectorTarget,
     releaseTarget: releaseInspectorTarget,
     propertiesVisible: inspectorShown && !libraryPlace,
+    selectionTab: inspectorPage === "box" ? "box" as const : "question" as const,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)
-  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, showQuestionProperties]);
-  // The paper's "属性" and "样式" stay offered until the selection page itself shows.
-  const propertiesToggle = useMemo(() => ({ propertiesVisible: inspectorShown && !libraryPlace && inspectorPage === "selection", propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
+  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
+  // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
+  const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
   const basketWorkspaceRoot = documentOnly ? null : workspace?.root.path ?? null;
   const questionBasketControls = useMemo(() => basketWorkspaceRoot
@@ -3511,7 +3520,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)}
-          onSelectQuestion={() => viewerController?.selectQuestionInView?.() ?? false} rowHosts={propertyRowHosts}
+          onSelect={(kind, id) => viewerController?.selectForProperties?.(kind, id) ?? false} rowHosts={propertyRowHosts}
           conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
         {basketShown ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>

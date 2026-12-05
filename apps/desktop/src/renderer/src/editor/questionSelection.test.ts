@@ -9,6 +9,7 @@ import { trackChalkLeeQuestionSelection } from "./questionSelection";
 const schema = new Schema({ nodes: {
   doc: { content: "block+" },
   question: { group: "block", content: "block+", attrs: { id: {} } },
+  box: { group: "block", content: "block+", attrs: { id: {} } },
   paragraph: { group: "block", content: "text*" },
   text: {}
 } });
@@ -16,7 +17,8 @@ const schema = new Schema({ nodes: {
 function setup() {
   const paragraph = () => schema.nodes.paragraph.create(null, schema.text("正文"));
   let state = EditorState.create({ doc: schema.nodes.doc.create(null, [
-    paragraph(), ...["q1", "q2"].map(id => schema.nodes.question.create({ id }, paragraph()))
+    paragraph(), ...["q1", "q2"].map(id => schema.nodes.question.create({ id }, paragraph())),
+    schema.nodes.box.create({ id: "b1" }, schema.nodes.question.create({ id: "q3" }, paragraph()))
   ]) });
   const { window, document } = parseHTML(`<html><body>
     <input id="search" />
@@ -80,6 +82,12 @@ function setup() {
     get editorFocused() { return focused === dom; },
     send, select, emit, dispose,
     apply(next: EditorState) { state = next; emit("update"); },
+    selectBox() {
+      let position = -1;
+      state.doc.forEach((node, offset) => { if (node.type.name === "box") position = offset; });
+      state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, position)));
+      emit();
+    },
     async focus(selector = "#editor") { send(selector, "focusin"); await Promise.resolve(); },
     async clickQuestion(id: "q1" | "q2", whole = false) {
       send(id === "q1" ? "#stem1" : "#stem2", "pointerdown");
@@ -91,6 +99,16 @@ function setup() {
 }
 
 describe("visible question selection and paper inspector", () => {
+  it("leaves no question selected once the properties select a box whole, though the paper has no focus", async () => {
+    const h = setup();
+    await h.clickQuestion("q1");
+    h.send("#property", "pointerdown");
+    await h.focus("#property");
+    h.selectBox();
+    expect(h.visible).toBeNull();
+    h.dispose();
+  });
+
   it("selects a question revealed from the question search after its click cleared the selection", async () => {
     const h = setup();
     await h.clickQuestion("q1");

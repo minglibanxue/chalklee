@@ -42,7 +42,8 @@ import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFont
 import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
-import { ChalkLeeInspectorContext, sameChalkLeeInspectorSubject, useChalkLeeInspector, type ChalkLeeInspectorSubject } from "./inspectorContext";
+import { CHALKLEE_PAPER_ELEMENT_NAMES, ChalkLeeInspectorContext, sameChalkLeeInspectorSubject, useChalkLeeInspector, type ChalkLeeInspectorBox, type ChalkLeeInspectorSubject } from "./inspectorContext";
+import { InspectorSubpage } from "./InspectorSubpage";
 import { LayoutSampleBanner, LayoutSampleContext, saveChalkLeeLayoutSample, type ChalkLeeLayoutSample } from "./layoutSampleTab";
 import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
@@ -92,8 +93,8 @@ import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
 import type { AgentEditorRequest, AgentEditorSnapshot } from "../../../shared/agent/editing";
 import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentContentTransaction, chalkLeeAgentDocumentTransaction, chalkLeeAgentQuestionTransaction, chalkLeeAgentRunStep, chalkLeeEndsAgentRun, type ChalkLeeAgentRun } from "./agentTransaction";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
-import { chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
-import { chalkLeeInsertBoxTransaction, findChalkLeeBox, selectedChalkLeeBox } from "./extensions/boxNodes";
+import { chalkLeeBoxLabel, chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeInsertBoxTransaction, chalkLeeSelectBoxTransaction, findChalkLeeBox, selectedChalkLeeBox } from "./extensions/boxNodes";
 import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart } from "./ChalkLeeDocumentStyles";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
@@ -933,27 +934,57 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     : questionId ? { kind: "question", id: questionId, label: null }
     : selectedBoxId ? { kind: "box", id: selectedBoxId } : null;
   const [heldSubject, setHeldSubject] = useState<ChalkLeeInspectorSubject | null>(null);
+  // The question and box pages each keep the one selected last, so turning from one to the other finds it again.
+  const [heldQuestionId, setHeldQuestionId] = useState<string | null>(null);
+  const [heldBoxId, setHeldBoxId] = useState<string | null>(null);
   // Which of the document's looks has its page open.
   const [openDocumentStyles, setOpenDocumentStyles] = useState<ChalkLeeDocumentStylePart | null>(null);
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
+  if (paperSubject?.kind === "question" && paperSubject.id !== heldQuestionId) setHeldQuestionId(paperSubject.id);
+  if (paperSubject?.kind === "box" && paperSubject.id !== heldBoxId) setHeldBoxId(paperSubject.id);
   // Gone from the paper (deleted, undone, turned off), it is no longer shown.
-  const subjectQuestion = useMemo(() => heldSubject?.kind !== "question" || !editorDoc ? null
-    : heldSubject.id === questionContext?.id ? questionContext : findChalkLeeQuestionContext(editorDoc, heldSubject.id), [heldSubject, editorDoc, questionContext]);
-  const subjectBoxId = heldSubject?.kind === "box" && editorDoc && findChalkLeeBox(editorDoc, heldSubject.id) ? heldSubject.id : null;
+  const subjectQuestion = useMemo(() => !heldQuestionId || !editorDoc ? null
+    : heldQuestionId === questionContext?.id ? questionContext : findChalkLeeQuestionContext(editorDoc, heldQuestionId), [heldQuestionId, editorDoc, questionContext]);
+  const subjectBoxId = heldBoxId && editorDoc && findChalkLeeBox(editorDoc, heldBoxId) ? heldBoxId : null;
   const subjectPaperElement = heldSubject?.kind === "paperElement"
     && (heldSubject.element === "toc" ? paperElements.tableOfContents : paperElements[heldSubject.element]) ? heldSubject.element : null;
   const subjectQuestionId = subjectQuestion?.id ?? null, subjectQuestionLabel = subjectQuestion?.label ?? null;
-  const subject = useMemo<ChalkLeeInspectorSubject | null>(() => subjectQuestionId ? { kind: "question", id: subjectQuestionId, label: subjectQuestionLabel }
-    : subjectBoxId ? { kind: "box", id: subjectBoxId } : subjectPaperElement ? { kind: "paperElement", element: subjectPaperElement } : null,
-  [subjectQuestionId, subjectQuestionLabel, subjectBoxId, subjectPaperElement]);
+  // What was selected last, while it is still on the paper.
+  const subject = useMemo<ChalkLeeInspectorSubject | null>(() => heldSubject?.kind === "question" ? subjectQuestionId === heldSubject.id ? { kind: "question", id: subjectQuestionId, label: subjectQuestionLabel } : null
+    : heldSubject?.kind === "box" ? subjectBoxId === heldSubject.id ? { kind: "box", id: subjectBoxId } : null
+    : subjectPaperElement ? { kind: "paperElement", element: subjectPaperElement } : null,
+  [heldSubject, subjectQuestionId, subjectQuestionLabel, subjectBoxId, subjectPaperElement]);
+  const inspectorQuestion = useMemo(() => subjectQuestionId ? { id: subjectQuestionId, label: subjectQuestionLabel } : null, [subjectQuestionId, subjectQuestionLabel]);
+  // The paper's boxes in order, named by their titles, or else by their place, for the box page to step through.
+  const boxesRef = useRef<ChalkLeeInspectorBox[]>([]);
+  const inspectorBoxes = useMemo(() => {
+    const boxes: ChalkLeeInspectorBox[] = [];
+    editorDoc?.forEach(node => {
+      if (node.type.name === "box") boxes.push({ id: String(node.attrs.id), label: chalkLeeBoxLabel(layout, node.attrs).trim() || `第 ${boxes.length + 1} 个盒子` });
+    });
+    const previous = boxesRef.current;
+    if (previous.length !== boxes.length || previous.some((box, index) => box.id !== boxes[index].id || box.label !== boxes[index].label)) boxesRef.current = boxes;
+    return boxesRef.current;
+  }, [editorDoc, layout]);
+  const inspectorBox = subjectBoxId ? inspectorBoxes.find(box => box.id === subjectBoxId) ?? null : null;
+  const heldForPropertiesRef = useRef<Record<"question" | "box", string | null>>({ question: null, box: null });
+  heldForPropertiesRef.current = { question: subjectQuestionId, box: subjectBoxId };
+  // A cover, contents, header or footer selected opens over the document's page; its way back closes it until it is
+  // selected again.
+  const [paperElementPageClosed, setPaperElementPageClosed] = useState(false);
+  useEffect(() => {
+    if (!selectedPaperElement) return;
+    setPaperElementPageClosed(false);
+    setOpenDocumentStyles(null);
+  }, [selectedPaperElement]);
   const hasQuestions = Boolean(questionStats?.total);
   useLayoutEffect(() => {
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
       paperElements, changePaperElements, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
-      questionStats, revealQuestionWithout });
-  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, questionStats, revealQuestionWithout, inspector.updateTarget]);
+      question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, questionStats, revealQuestionWithout });
+  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -2851,33 +2882,50 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return true;
     },
     scrollElement: () => scrollerRef.current,
-    selectQuestionInView: () => {
+    selectForProperties: (kind, id) => {
       const scroller = scrollerRef.current;
       if (!editor || !scroller) return false;
       const view = scroller.getBoundingClientRect();
-      const questions = (scope: ParentNode) => Array.from(scope.querySelectorAll<HTMLElement>(".chalklee-question-object[data-node-id]"))
-        .filter(element => element.getClientRects().length);
+      const selector = kind === "box" ? ".chalklee-box[data-node-id]" : ".chalklee-question-object[data-node-id]";
+      const found = (scope: ParentNode) => Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(element => element.getClientRects().length);
       const shown = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); return Math.min(rect.bottom, view.bottom) - Math.max(rect.top, view.top); };
       // Showing at least half of itself, or filling half the view: not just the end of one scrolled past.
       const inView = (element: HTMLElement) => shown(element) >= Math.min(element.getBoundingClientRect().height, view.height) / 2;
-      // The topmost question in view; one begun above the view, as a passage, gives way to its own question in view.
-      let chosen = questions(scroller).find(inView);
-      while (chosen && chosen.getBoundingClientRect().top < view.top) {
-        const inner = questions(chosen).find(inView);
-        if (!inner) break;
-        chosen = inner;
+      // The one asked for, else the one selected last while it is still on the paper.
+      const wanted = id ?? heldForPropertiesRef.current[kind];
+      let chosen = wanted ? found(scroller).find(element => element.dataset.nodeId === wanted) : undefined;
+      if (!chosen) {
+        // The topmost in view; a question begun above the view, as a passage, gives way to its own question in view.
+        chosen = found(scroller).find(inView);
+        while (kind === "question" && chosen && chosen.getBoundingClientRect().top < view.top) {
+          const inner = found(chosen).find(inView);
+          if (!inner) break;
+          chosen = inner;
+        }
+        // Two long ones each showing a part of itself: the one showing more.
+        chosen ??= found(scroller).filter(element => shown(element) > 0).sort((a, b) => shown(b) - shown(a))[0];
+        // None in view, as over a long passage: the next one down the paper, else the last above.
+        if (!chosen) {
+          const all = found(scroller);
+          chosen = all.find(element => element.getBoundingClientRect().top >= view.bottom) ?? all.at(-1);
+        }
       }
-      // Two long questions each showing a part of itself: the one showing more.
-      chosen ??= questions(scroller).filter(element => shown(element) > 0).sort((a, b) => shown(b) - shown(a))[0];
-      // None in view, as over a long passage: the next one down the paper, else the last above.
-      const all = chosen ? [] : questions(scroller);
-      const away = chosen ? undefined : all.find(element => element.getBoundingClientRect().top >= view.bottom) ?? all.at(-1);
-      const id = (chosen ?? away)?.dataset.nodeId;
-      const question = id ? findChalkLeeQuestionContext(editor.state.doc, id) : null;
-      if (!id || !question) return false;
-      flushChalkLeePendingEditorDrafts(editor);
-      editor.chain().setNodeSelection(question.position).run();
-      editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id } }));
+      const chosenId = chosen?.dataset.nodeId;
+      if (!chosen || !chosenId) return false;
+      // Scrolled to unless half of it shows already.
+      const away = inView(chosen) ? undefined : chosen;
+      if (kind === "box") {
+        if (!findChalkLeeBox(editor.state.doc, chosenId)) return false;
+        flushChalkLeePendingEditorDrafts(editor);
+        const transaction = chalkLeeSelectBoxTransaction(editor.state, chosenId);
+        if (transaction) editor.view.dispatch(transaction);
+      } else {
+        const question = findChalkLeeQuestionContext(editor.state.doc, chosenId);
+        if (!question) return false;
+        flushChalkLeePendingEditorDrafts(editor);
+        editor.chain().setNodeSelection(question.position).run();
+        editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: chosenId } }));
+      }
       away?.scrollIntoView({ block: "start", behavior: "smooth" });
       return true;
     },
@@ -2995,7 +3043,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           else if (outputAction === "md") void exportMarkdown(options);
           else void exportPdf(options);
         }} /> : null}
-      {active && editor && subjectQuestion && inspector.host && inspector.propertiesVisible ? inspectorPortal(
+      {active && editor && subjectQuestion && inspector.selectionTab !== "box" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeQuestionProperties
           key={subjectQuestion.id}
           editor={editor}
@@ -3003,10 +3051,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           typeCourse={typeCourse}
         />
       ) : null}
-      {active && editor && subjectPaperElement && inspector.host && inspector.propertiesVisible ? inspectorPortal(
-        <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview} />
+      {active && editor && subjectPaperElement && !paperElementPageClosed && inspector.propertiesVisible ? (
+        <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement onBack={() => setPaperElementPageClosed(true)}>
+          <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview} />
+        </InspectorSubpage>
       ) : null}
-      {active && editor && subjectBoxId && inspector.host && inspector.propertiesVisible ? inspectorPortal(
+      {active && editor && subjectBoxId && inspector.selectionTab === "box" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeBoxProperties key={subjectBoxId} editor={editor} boxId={subjectBoxId}
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}

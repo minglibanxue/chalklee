@@ -6,26 +6,21 @@ import { questionPaperDetected } from "../../../shared/questionBank/search";
 import type { OutlineItem } from "../viewers/types";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
-import { activeChalkLeeInspectorTarget, useChalkLeeInspector, type ChalkLeeInspectorPage, type ChalkLeeInspectorSubject, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { activeChalkLeeInspectorTarget, chalkLeeInspectorPane, useChalkLeeInspector, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties";
 import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
-const PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚" } as const;
-
-/** The selection page's name: what is selected, in two characters, so the switch keeps its width. */
-function subjectName(subject: ChalkLeeInspectorSubject | null) {
-  return !subject || subject.kind === "question" ? "题目" : subject.kind === "box" ? "盒子" : PAPER_ELEMENT_NAMES[subject.element];
-}
+const TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { document: "文档", question: "题目", box: "盒子" };
 
 interface InspectorProps {
   width?: number;
   hidden?: boolean;
   file: WorkspaceFileNode | null;
   inspectorTarget: ChalkLeeInspectorTarget | null;
-  /** Which page a ChalkLee shows: its own properties, or those of the thing selected on its paper. */
-  page?: ChalkLeeInspectorPage;
-  onPageChange?(page: ChalkLeeInspectorPage): void;
+  /** Which page a ChalkLee shows: its own properties, or those of the question or box selected on its paper. */
+  page?: ChalkLeeInspectorTab;
+  onPageChange?(page: ChalkLeeInspectorTab): void;
   /** The teacher clicked or typed on a ChalkLee's document page, so it is the page wanted. */
   onDocumentPageUse?(): void;
   /** The file's path within the workspace, whose folders may name the paper's year and grade. */
@@ -33,8 +28,11 @@ interface InspectorProps {
   /** The paper's outline, in order; question properties step through its questions. */
   outline: OutlineItem[];
   onOutline(item: OutlineItem): void;
-  /** With nothing selected yet, selects the question the teacher is looking at on the paper; false when there is none. */
-  onSelectQuestion?(): boolean;
+  /**
+   * Selects a question or box on the paper for its page: the one given, else the one selected last, else the one the
+   * teacher is looking at; false when there is none.
+   */
+  onSelect?(kind: "question" | "box", id?: string): boolean;
   /**
    * Where the app puts rows of the document's properties: a ChalkLee's original and conversion record and its version
    * history go in its overview card; a page's or note's version history in a card of its own.
@@ -46,12 +44,14 @@ interface InspectorProps {
 }
 
 /**
- * The right pane's properties. A ChalkLee has two pages: the document's, and the selected question's, box's, cover's,
- * contents', header's or footer's. Selecting on the paper turns to the second page only until the teacher chooses or
- * works on the document's, which then stays put while the teacher selects and types. A row that opens many choices,
- * such as the document's heading looks, opens them on a page of their own over its page, with a way back to the row.
+ * The right pane's properties. A ChalkLee has the document's page, and, when it has questions or boxes, a page for the
+ * question and one for the box selected last, each kept while the other is used. Opening either selects that question
+ * or box on the paper, or the one in view before any is selected, and steps through them. Selecting on the paper turns
+ * to its page only until the teacher chooses or works on the document's, which then stays put while the teacher selects
+ * and types. A row that opens many choices, such as the document's heading looks, opens them on a page of their own
+ * over its page, with a way back to the row; a cover, contents, header or footer selected opens so too.
  */
-export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelectQuestion, rowHosts, conversions, onOpenFile }: InspectorProps) {
+export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelect, rowHosts, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
@@ -60,80 +60,101 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
     [paperLead, documentTags, relativePath, file?.name]);
   const isChalkLee = file?.extension === "chalklee";
   const paged = Boolean(isChalkLee && target);
-  const subject = target?.subject ?? null;
-  const shownPage: ChalkLeeInspectorPage = paged ? page : "document";
-  const steps = shownPage === "selection" && subject?.kind === "question" ? questionSteps(outline, subject.id) : null;
+  const heldQuestion = target?.question ?? null, heldBox = target?.box ?? null;
+  const boxes = target?.boxes ?? NO_BOXES;
+  // The question and box pages show on a paper that has questions or boxes.
+  const tabs: ChalkLeeInspectorTab[] = paged ? ["document",
+    ...(target?.questionStats?.total || heldQuestion ? ["question" as const] : []),
+    ...(boxes.length || heldBox ? ["box" as const] : [])] : ["document"];
+  const shownTab: ChalkLeeInspectorTab = tabs.includes(page) ? page : "document";
+  const shownPage = chalkLeeInspectorPane(shownTab);
+  const questionStepsShown = shownTab === "question" && heldQuestion ? questionSteps(outline, heldQuestion.id) : null;
+  const boxIndex = shownTab === "box" && heldBox ? boxes.findIndex(box => box.id === heldBox.id) : -1;
+  const boxSteps = boxIndex >= 0 ? { previous: boxes[boxIndex - 1] ?? null, next: boxes[boxIndex + 1] ?? null } : null;
+  const detail = questionStepsShown ? heldQuestion?.label : boxSteps ? heldBox?.label : null;
   // Each page keeps its own place, also when a selection turns the page; going back finds it where it was left.
   const scrollers = useRef<Record<ChalkLeeInspectorPage, HTMLElement | null>>({ document: null, selection: null });
-  const scrollTops = useRef<Record<ChalkLeeInspectorPage, number>>({ document: 0, selection: 0 });
+  const scrollTops = useRef<Record<ChalkLeeInspectorTab, number>>({ document: 0, question: 0, box: 0 });
+  const shownTabRef = useRef(shownTab);
+  shownTabRef.current = shownTab;
   useEffect(() => {
     const stops = (["document", "selection"] as const).map(name => {
       const scroller = scrollers.current[name];
-      const keep = () => { if (scroller && !scroller.closest("[hidden]")) scrollTops.current[name] = scroller.scrollTop; };
+      const keep = () => {
+        if (!scroller || scroller.closest("[hidden]")) return;
+        scrollTops.current[name === "document" ? "document" : shownTabRef.current === "box" ? "box" : "question"] = scroller.scrollTop;
+      };
       scroller?.addEventListener("scroll", keep, { passive: true });
       return () => scroller?.removeEventListener("scroll", keep);
     });
     return () => stops.forEach(stop => stop());
   }, [paged]);
-  const choosePage = (next: ChalkLeeInspectorPage) => { if (next !== shownPage) onPageChange?.(next); };
+  const choosePage = (next: ChalkLeeInspectorTab) => { if (next !== shownTab) onPageChange?.(next); };
   useLayoutEffect(() => {
     const scroller = scrollers.current[shownPage];
-    if (scroller && scroller.scrollTop !== scrollTops.current[shownPage]) scroller.scrollTop = scrollTops.current[shownPage];
-  }, [shownPage]);
+    if (scroller && scroller.scrollTop !== scrollTops.current[shownTab]) scroller.scrollTop = scrollTops.current[shownTab];
+  }, [shownTab, shownPage]);
   const documentPage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = documentPage.current;
     if (!element || !paged || !onDocumentPageUse) return;
-    const use = () => onDocumentPageUse();
+    // Styling a cover, contents, header or footer selected on the paper is not choosing the document's page.
+    const use = (event: Event) => { if (!(event.target as Element | null)?.closest?.("[data-paper-element]")) onDocumentPageUse(); };
     element.addEventListener("pointerdown", use, true);
     element.addEventListener("keydown", use, true);
     return () => { element.removeEventListener("pointerdown", use, true); element.removeEventListener("keydown", use, true); };
   }, [paged, onDocumentPageUse]);
-  // A paper with questions offers their page before anything is selected: opening it selects the question in view.
-  const selectionAvailable = Boolean(subject) || shownPage === "selection" || Boolean(target?.questionStats?.total && onSelectQuestion);
-  const openPage = (next: ChalkLeeInspectorPage) => {
-    if (next === "selection" && !subject) onSelectQuestion?.();
+  // Opening the question's or box's page selects that one on the paper, scrolled to when out of view: the one selected
+  // last, or before any, the one in view. Opening it again goes back to it.
+  const openPage = (next: ChalkLeeInspectorTab) => {
+    if (next !== "document") onSelect?.(next);
     choosePage(next);
   };
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const next = shownPage === "document" ? "selection" : "document";
-    if (next === "selection" && !selectionAvailable) return;
+    const next = tabs[(tabs.indexOf(shownTab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
     openPage(next);
     event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-page="${next}"]`)?.focus();
   };
+  const step = (target: OutlineItem | { id: string } | null) => {
+    if (!target) return;
+    if ("target" in target) onOutline(target);
+    else onSelect?.("box", target.id);
+  };
+  const steps = questionStepsShown ?? boxSteps;
+  const unit = shownTab === "box" ? "个盒子" : "题";
 
   return (
     <aside className="workspace-inspector document-outline-panel" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
       <section className="inspector-section">
         <h2 className="inspector-section-heading">
-          <span id={`${id}-heading`} className="inspector-section-toggle">
+          <span id={`${id}-heading`} className={`inspector-section-toggle${tabs.length > 2 ? " three-pages" : ""}`}>
             <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />
-            {paged ? <span className="inspector-section-title inspector-pages-title" aria-hidden="true">属性</span> : null}
-            {paged ? <span className="inspector-pages" role="tablist" aria-label="属性">
-              <button type="button" role="tab" data-page="document" id={`${id}-document-tab`} aria-controls={`${id}-document`} aria-selected={shownPage === "document"}
-                tabIndex={shownPage === "document" ? 0 : -1} onClick={() => choosePage("document")} onKeyDown={onTabKey}>文档</button>
-              <button type="button" role="tab" data-page="selection" id={`${id}-selection-tab`} aria-controls={`${id}-selection`} aria-selected={shownPage === "selection"}
-                tabIndex={shownPage === "selection" ? 0 : -1} disabled={!selectionAvailable} title={selectionAvailable ? undefined : "在纸上选中题目、盒子或页眉页脚后可用"}
-                onClick={() => openPage("selection")} onKeyDown={onTabKey}>{subjectName(subject)}</button>
+            {tabs.length > 1 ? <span className="inspector-section-title inspector-pages-title" aria-hidden="true">属性</span> : null}
+            {tabs.length > 1 ? <span className="inspector-pages" role="tablist" aria-label="属性">
+              {tabs.map(tab => {
+                const pane = chalkLeeInspectorPane(tab);
+                return <button key={tab} type="button" role="tab" data-page={tab} id={`${id}-${tab}-tab`} aria-controls={`${id}-${pane}`} aria-selected={shownTab === tab}
+                  tabIndex={shownTab === tab ? 0 : -1} onClick={() => openPage(tab)} onKeyDown={onTabKey}>{TAB_NAMES[tab]}</button>;
+              })}
             </span> : <span className="inspector-section-title">文档属性</span>}
-            {steps && subject?.kind === "question" && subject.label ? <span className="inspector-section-detail" aria-live="polite">{subject.label}</span> : null}
+            {steps && detail ? <span className="inspector-section-detail" aria-live="polite">{detail}</span> : null}
             {steps ? <span className="sidebar-pane-actions inspector-question-steps">
-              <button type="button" title="上一题" aria-label="上一题" disabled={!steps.previous} onClick={() => steps.previous && onOutline(steps.previous)}><ChevronUp size={15} aria-hidden="true" /></button>
-              <button type="button" title="下一题" aria-label="下一题" disabled={!steps.next} onClick={() => steps.next && onOutline(steps.next)}><ChevronDown size={15} aria-hidden="true" /></button>
+              <button type="button" title={`上一${unit}`} aria-label={`上一${unit}`} disabled={!steps.previous} onClick={() => step(steps.previous)}><ChevronUp size={15} aria-hidden="true" /></button>
+              <button type="button" title={`下一${unit}`} aria-label={`下一${unit}`} disabled={!steps.next} onClick={() => step(steps.next)}><ChevronDown size={15} aria-hidden="true" /></button>
             </span> : null}
           </span>
         </h2>
         <div role="region" aria-labelledby={`${id}-heading`} className="inspector-section-content">
-          {paged ? <div className="inspector-page" id={`${id}-selection`} role="tabpanel" aria-labelledby={`${id}-selection-tab`} hidden={shownPage !== "selection"}>
+          {paged ? <div className="inspector-page" id={`${id}-selection`} role="tabpanel" aria-labelledby={`${id}-${shownTab === "box" ? "box" : "question"}-tab`} hidden={shownPage !== "selection"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.selection = element; }} className="chalklee-question-settings-scroll">
               <div ref={questionInspector.setHost} className="inspector-selection-host" />
-              {subject ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="在纸上选中题目或盒子" />}
+              {(shownTab === "box" ? heldBox : heldQuestion) ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title={shownTab === "box" ? "在纸上选中盒子" : "在纸上选中题目"} />}
             </SidebarOverlayScrollArea>
             <div ref={questionInspector.setSubpageHosts?.selection} className="inspector-subpage-host" />
           </div> : null}
-          <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
+          <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={tabs.length > 1 ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
@@ -152,6 +173,8 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
     </aside>
   );
 }
+
+const NO_BOXES: readonly { id: string; label: string }[] = [];
 
 /**
  * The outline questions before and after the selected one. A subquestion steps from its numbered group; a passage

@@ -161,8 +161,8 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
             setMenuOpen(value => !value);
           }}><GripVertical size={15} /></button>
         {menuOpen ? <ChalkLeeObjectActions label="盒子操作" onClose={close}>
-          {inspector.propertiesAvailable !== false && !inspector.propertiesVisible ? <button type="button" title="盒子样式" aria-label="盒子样式"
-            onClick={run(() => { selectBox(); inspector.showProperties(); })}><Palette size={14} /><span>样式</span></button> : null}
+          {inspector.propertiesAvailable !== false && inspector.shownTab !== "box" ? <button type="button" title="盒子样式" aria-label="盒子样式"
+            onClick={run(() => { selectBox(); inspector.showProperties("box"); })}><Palette size={14} /><span>样式</span></button> : null}
           {confirmDelete ? <>
             <button type="button" className="danger confirm" title="确认删除盒子和其中的内容" aria-label="确认删除盒子和其中的内容"
               onClick={run(() => { const at = position(); if (at !== null) dispatch(chalkLeeDeleteBoxTransaction(editor.state, at)); })}><Check size={14} /><span>确认删除</span></button>

@@ -20,7 +20,7 @@ vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, 
   const inspector = useChalkLeeInspector();
   useEffect(() => { if (active) { reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2, showAnswers: true, showAnalysis: true }); } }, [active, onState]);
   useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
-  return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties()}>题目属性</button></div>;
+  return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button></div>;
 } }));
 vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
 vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width, page }: any) => <aside data-testid="inspector" data-page={page} style={{ width, display: hidden ? "none" : undefined }} /> }));
@@ -438,7 +438,7 @@ describe("independent browser document view", () => {
       await click(document.querySelector('[data-editor-path] [aria-label="打开题目属性"]')!);
       expect(rail("属性").getAttribute("aria-pressed")).toBe("true");
       expect(rail(panel).getAttribute("aria-pressed")).toBe("false");
-      expect(document.querySelector("[data-testid=inspector]")?.getAttribute("data-page")).toBe("selection");
+      expect(document.querySelector("[data-testid=inspector]")?.getAttribute("data-page")).toBe("question");
     }
   });
 
