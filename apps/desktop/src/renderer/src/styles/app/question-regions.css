@@ -238,6 +238,11 @@
   --chalklee-solution-rule: var(--design-solution-border, #cdced6);
 }
 
+/* 盒子本身就是框：盒子里的答案与解析不再画自己的框线，免得框里套框；标签、竖线和底色照旧。 */
+.chalklee-box[data-question-frame] {
+  --chalklee-solution-rule: transparent;
+}
+
 [data-chalklee-region="answer"],
 [data-chalklee-region="analysis"] {
   --chalklee-solution-line: 1lh;
