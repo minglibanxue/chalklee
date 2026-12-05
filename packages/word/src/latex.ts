@@ -41,11 +41,32 @@ export function mathFence(value: string): string {
 }
 const group = (body: string) => "{" + body + "}";
 
+const STANDARD_FUNCTIONS = new Set([
+  "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+  "sinh", "cosh", "tanh", "coth", "log", "ln", "lg", "exp", "lim",
+  "max", "min", "sup", "inf", "det", "gcd", "arg", "deg", "dim", "hom", "ker", "Pr"
+]);
+
 /** Convert the supported OMML structures; unknown content fails as a whole. */
 export function ommlToLatex(node: XmlNode): string | undefined {
   const row = (nodes: XmlNode[]): string => nodes.map(render).join("");
   const part = (n: XmlNode, name: string): string => row(child(n, name)?.children ?? []);
   const property = (n: XmlNode, name: string, key: string, fallback: string): string => value(child(n, name + "Pr"), key) ?? fallback;
+  function renderFunctionName(n: XmlNode): string {
+    const items = n.children.filter(item => !item.name.endsWith("Pr") && item.name !== "ctrlPr");
+    if (items.length === 1 && (items[0].name === "sSub" || items[0].name === "sSup" || items[0].name === "sSubSup" || items[0].name === "limLow")) {
+      const inner = items[0], base = child(inner, "e");
+      if (!base) throw new Error("Unsupported OMML function name");
+      const head = renderFunctionName(base);
+      if (inner.name === "sSub") return head + "_" + group(part(inner, "sub"));
+      if (inner.name === "sSup") return head + "^" + group(part(inner, "sup"));
+      if (inner.name === "sSubSup") return head + "_" + group(part(inner, "sub")) + "^" + group(part(inner, "sup"));
+      return head + "_" + group(part(inner, "lim"));
+    }
+    const raw = text(n).trim();
+    if (!raw || !/^[A-Za-z ]+$/.test(raw)) throw new Error("Unsupported OMML function name");
+    return STANDARD_FUNCTIONS.has(raw) ? "\\" + raw : "\\operatorname" + group(raw);
+  }
   function render(n: XmlNode): string {
     if (n.name.endsWith("Pr") || n.name === "ctrlPr") return "";
     switch (n.name) {
@@ -101,8 +122,13 @@ export function ommlToLatex(node: XmlNode): string | undefined {
       case "limUpp": return "\\overset" + group(part(n, "lim")) + group(part(n, "e"));
       case "func": {
         const name = child(n, "fName");
-        if (!name || !/^[A-Za-z ]+$/.test(text(name))) throw new Error("Unsupported OMML function name");
-        return "\\operatorname" + group(text(name)) + group(part(n, "e"));
+        if (!name) throw new Error("Unsupported OMML function name");
+        const head = renderFunctionName(name);
+        const arg = part(n, "e");
+        if (!arg) return head;
+        // Keep an upright operator separate from an unparenthesised argument without wrapping it in braces, which
+        // would suppress the thin space between the function name and its variable.
+        return /^[([\]]/.test(arg) ? head + arg : `${head} ${arg}`;
       }
       case "groupChr": {
         const symbol = property(n, "groupChr", "chr", "⏟");

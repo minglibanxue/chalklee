@@ -71,6 +71,29 @@ describe("editable Word export", () => {
     expect(result).toContain(String.raw`\end{matrix}\right.`);
   });
 
+  it("keeps upright math functions as native Word function elements with spacing intact", async () => {
+    const document = createEmptyChalkLeeDocument("三角函数");
+    const formulas = [
+      String.raw`\sin x + \cos(2x)`,
+      String.raw`\sin^2 x + \log_2 x`,
+      String.raw`\operatorname{sgn} x`
+    ];
+    document.content.content.push({
+      type: "paragraph", attrs: { id: "funcs" },
+      content: formulas.map(latex => ({ type: "mathInline", attrs: { latex } }))
+    });
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body.match(/<m:func>/g)).toHaveLength(5);
+    expect(body).not.toMatch(/[\u2061-\u2064]/);
+
+    const result = text(await parseDocx(bytes, { includeEquations: true }));
+    expect(result).toContain(String.raw`\sin x+\cos(2x)`);
+    expect(result).toContain(String.raw`\sin^{2} x+\log_{2} x`);
+    expect(result).toContain(String.raw`\operatorname{sgn} x`);
+  });
+
   it("writes the titles of boxes numbered by them as on the paper: 例1, 例2, the question each holds without a number", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = {

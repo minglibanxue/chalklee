@@ -32,11 +32,79 @@ function run(text: string, properties = ""): string {
   return `<m:r>${properties ? mathElement("rPr", properties) : ""}<m:t xml:space="preserve">${docxXml(text)}</m:t></m:r>`;
 }
 
+const isFunctionApply = (node?: Element) => node?.name === "mo" && node.text === "\u2061";
+const OPEN_TO_CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+
+/** Detect a KaTeX MathML operator followed by U+2061 FUNCTION APPLICATION, either bare or under scripts/limits. */
+function functionHeadAt(children: Element[], index: number): { head: Element; argStart: number } | null {
+  const node = children[index];
+  if (!node) return null;
+  if (node.name === "mi" && isFunctionApply(children[index + 1])) return { head: node, argStart: index + 2 };
+  if (["msup", "msub", "msubsup", "munder", "mover", "munderover"].includes(node.name)) {
+    const base = node.children[0];
+    if (base?.name === "mrow" && isFunctionApply(base.children.at(-1))) return { head: node, argStart: index + 1 };
+  }
+  return null;
+}
+
+/** Find the end index (exclusive) of a math function's argument in a MathML row, for Word's native `<m:func>`. */
+function functionArgEnd(children: Element[], start: number): number {
+  const first = children[start];
+  if (!first) return start;
+  const nested = functionHeadAt(children, start);
+  if (nested) return functionArgEnd(children, nested.argStart);
+  if (first.name === "mo" && OPEN_TO_CLOSE[first.text]) {
+    const open = first.text, close = OPEN_TO_CLOSE[open];
+    let depth = 0;
+    for (let i = start; i < children.length; i++) {
+      const item = children[i];
+      if (item.name === "mo" && item.text === open) depth++;
+      else if ((item.name === "mo" && item.text === close)
+        || (item.name === "msup" && item.children[0]?.name === "mo" && item.children[0].text === close)) {
+        if (--depth === 0) return i + 1;
+      }
+    }
+    return start;
+  }
+  let end = start;
+  while (end < children.length) {
+    if (end > start && functionHeadAt(children, end)) break;
+    const item = children[end];
+    if (item.name === "mspace") break;
+    if (item.name === "mo") {
+      if (end === start && /^[+\u2212-]$/.test(item.text) && end + 1 < children.length) { end++; continue; }
+      break;
+    }
+    end++;
+  }
+  return end;
+}
+
+function renderRowItems(children: Element[]): string {
+  let out = "";
+  for (let i = 0; i < children.length;) {
+    const fn = functionHeadAt(children, i);
+    if (fn) {
+      const argEnd = functionArgEnd(children, fn.argStart);
+      if (argEnd > fn.argStart) {
+        out += mathElement("func", mathElement("fName", render(fn.head)) + argument(renderRowItems(children.slice(fn.argStart, argEnd))));
+        i = argEnd;
+        continue;
+      }
+      out += render(fn.head);
+      i = fn.argStart;
+      continue;
+    }
+    out += render(children[i++]);
+  }
+  return out;
+}
+
 function renderRow(children: Element[]): string {
   const fence = (node?: Element) => node?.name === "mo" && node.attrs.fence === "true" && node.attrs.stretchy !== "false";
   const start = children[0], end = children.at(-1);
   const left = fence(start), right = end !== start && fence(end);
-  if (children.length < 2 || !left && !right) return children.map(render).join("");
+  if (children.length < 2 || !left && !right) return renderRowItems(children);
   const delimiter = (name: string, char = "") => property(name, char === "∣" ? "|" : char);
   const properties = delimiter("begChr", left ? start.text : "") + delimiter("endChr", right ? end!.text : "");
   return mathElement("d", mathElement("dPr", properties) + argument(renderRow(children.slice(left ? 1 : 0, right ? -1 : undefined))));

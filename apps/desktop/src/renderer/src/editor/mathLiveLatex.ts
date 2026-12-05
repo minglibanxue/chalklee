@@ -29,13 +29,75 @@ export function mathLiveLatex(latex: string): string {
   return result + latex.slice(copied);
 }
 
+const MATH_OPERATOR = /\\(?:arc(?:sin|cos|tan)|(?:sin|cos|tan|cot)h?|sec|csc|log|ln|lg|exp|lim|max|min|sup|inf|det|gcd|arg|deg|dim|hom|ker|Pr|operatorname\*?)(?![A-Za-z])/g;
+const OPENING_DELIMITER = /^(?:[([\uFF08|]|\\(?:left|big|Big|bigg|Bigg|langle|lfloor|lceil|\{|\|)(?![A-Za-z]))/;
+const SCOPED_DECLARATION = /\\(?:rm|bf|it|sf|tt|cal|color|displaystyle|textstyle|scriptstyle|scriptscriptstyle|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])/;
+
+/** Skip whitespace and an optional braced group or single token as a script target. */
+function skipScript(latex: string, from: number): number {
+  let at = from;
+  while (at < latex.length) {
+    let probe = at;
+    while (/\s/.test(latex[probe] ?? "")) probe++;
+    if (latex[probe] !== "^" && latex[probe] !== "_") break;
+    probe++;
+    while (/\s/.test(latex[probe] ?? "")) probe++;
+    if (latex[probe] === "{") at = Math.min(latex.length, groupEnd(latex, probe + 1) + 1);
+    else if (latex[probe] === "\\") {
+      const cmd = /^\\(?:[A-Za-z]+|.)/.exec(latex.slice(probe))![0];
+      at = probe + cmd.length;
+    } else if (probe < latex.length) at = probe + 1;
+    else break;
+  }
+  return at;
+}
+
+/**
+ * MathLive omits the thin space between an upright math operator and an argument wrapped in braces, so
+ * `\sin{x}` and `\operatorname{sin}{x}` render tightly as "sinx". Unwrap plain braced arguments for drawing
+ * (or add `\,` when a script attaches to the group), leaving parenthesised arguments tight as GB/T 3102.11 specifies.
+ */
+function spaceOperatorArguments(latex: string): string {
+  if (!latex.includes("{") || !MATH_OPERATOR.test(latex)) return latex;
+  let result = "", copied = 0;
+  MATH_OPERATOR.lastIndex = 0;
+  for (let match = MATH_OPERATOR.exec(latex); match; match = MATH_OPERATOR.exec(latex)) {
+    let at = match.index + match[0].length;
+    if (match[0].startsWith("\\operatorname")) {
+      while (/\s/.test(latex[at] ?? "")) at++;
+      if (latex[at] !== "{") continue;
+      at = groupEnd(latex, at + 1) + 1;
+      if (at > latex.length) break;
+    }
+    at = skipScript(latex, at);
+    const spaceStart = at;
+    while (/\s/.test(latex[at] ?? "")) at++;
+    if (latex[at] !== "{") continue;
+    const end = groupEnd(latex, at + 1);
+    if (end >= latex.length) break;
+    const body = latex.slice(at + 1, end).trim();
+    if (!body) continue;
+    const after = latex[end + 1];
+    if (after !== "^" && after !== "_" && !SCOPED_DECLARATION.test(body)) {
+      result += latex.slice(copied, spaceStart) + " " + body;
+      copied = end + 1;
+      MATH_OPERATOR.lastIndex = copied;
+    } else if ((after === "^" || after === "_") && !OPENING_DELIMITER.test(body)) {
+      result += latex.slice(copied, spaceStart) + "\\," + latex.slice(at, end + 1);
+      copied = end + 1;
+      MATH_OPERATOR.lastIndex = copied;
+    }
+  }
+  return result + latex.slice(copied);
+}
+
 /**
  * The formula as drawn on the paper. MathLive classes \triangle as a relation and puts a thick space after
  * it, so \triangle ABC reads “△ ABC”; in TeX it is an ordinary symbol, written right up to the letters.
- * Only the drawing changes: the formula editor and the document keep \triangle as written.
+ * Only the drawing changes: the formula editor and the document keep the formula as written.
  */
 export function shownMathLatex(latex: string): string {
-  return mathLiveLatex(latex).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
+  return spaceOperatorArguments(mathLiveLatex(latex)).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
 }
 
 /**
