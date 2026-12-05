@@ -1,6 +1,7 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeStyleCopy } from "./numbering";
+import { CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
 export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeBoxStyle = {
@@ -189,7 +190,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   }
   const appearance = next.appearance;
   if (layout.design?.css.trim()) appearance.design = { ...layout.design, name: layout.name };
-  else if (layout.name) appearance.design = { name: layout.name, css: "" };
+  // 无 leaves no name: the document is in no template, as one that never took any.
+  else if (layout.name && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(layout.name)) appearance.design = { name: layout.name, css: "" };
   else delete appearance.design;
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
   if (layout.body) {
@@ -225,4 +227,4 @@ function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | un
 }
 
 /** Shipped with the app and named by how they look, so any paper can take any of them. Teachers' own layouts follow. */
-export { CHALKLEE_BUILTIN_LAYOUTS } from "./builtinLayouts";
+export { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";

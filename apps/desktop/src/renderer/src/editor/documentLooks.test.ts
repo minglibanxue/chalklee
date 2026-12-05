@@ -7,7 +7,7 @@ import { chalkLeeExtensions } from "./editorSchema";
 import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout } from "../../../shared/document/layouts";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "../../../shared/document/solutionPresets";
-import { chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLooksLike } from "./documentLooks";
+import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLooksLike } from "./documentLooks";
 
 const schema = getSchema(chalkLeeExtensions);
 const text = (value: string, marks: unknown[] = []) => ({ type: "text", text: value, ...(marks.length ? { marks } : {}) });
@@ -104,5 +104,29 @@ describe("whether a document still looks like its template", () => {
     const node = box.content.content.find(item => item.type === "box")!;
     node.attrs = { ...node.attrs, styleRef: "box.default" };
     expect(chalkLeeLooksLike(box, template)).toBe(false);
+  });
+});
+
+describe("a document in no template", () => {
+  it("is in 无 when it never took a look, and taking 无 back leaves no template name", () => {
+    const plain = createEmptyChalkLeeDocument("试卷");
+    expect(chalkLeeCurrentLayoutName(plain)).toBe("无");
+    const styled = applyChalkLeeLayout(plain, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "蓝绿")!);
+    expect(chalkLeeCurrentLayoutName(styled)).toBe("蓝绿");
+    const back = applyChalkLeeLayout(styled, CHALKLEE_BUILTIN_LAYOUTS[0]);
+    expect(CHALKLEE_BUILTIN_LAYOUTS[0].name).toBe("无");
+    expect(back.appearance.design).toBeUndefined();
+    expect(chalkLeeCurrentLayoutName(back)).toBe("无");
+    // A heading look of its own is no template's: 自定义, not 无 changed.
+    back.appearance.design = { css: chalkLeeDesignWithHeadingPreset("", CHALKLEE_HEADING_PRESETS[1]) };
+    expect(chalkLeeCurrentLayoutName(back)).toBeNull();
+  });
+
+  it("reads a document that took the plain look while it was called 标准 as in 无", () => {
+    const old = createEmptyChalkLeeDocument("旧试卷");
+    old.appearance.design = { name: "标准", css: "" };
+    expect(chalkLeeCurrentLayoutName(old)).toBe("无");
+    old.appearance.design = { name: "标准", css: chalkLeeDesignWithHeadingPreset("", CHALKLEE_HEADING_PRESETS[1]) };
+    expect(chalkLeeCurrentLayoutName(old)).toBeNull();
   });
 });

@@ -3,6 +3,15 @@ import { CHALKLEE_HEADING_PRESETS } from "./headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 import type { ChalkLeeLayout } from "./layouts";
 
+/**
+ * The plain look, first among the built-in templates: no colours, boxes or header, the page count in the footer. It
+ * is the absence of a template, so it is called 无 and a document in it keeps no template name; until 2026-12-05 it
+ * was 标准, a name teachers took for a template of its own, or the default one.
+ */
+export const CHALKLEE_NO_LAYOUT = "无";
+/** Names a teacher's own template cannot take: 标准 is still what documents that took the plain look before call it. */
+export const CHALKLEE_RESERVED_LAYOUT_NAMES: readonly string[] = [CHALKLEE_NO_LAYOUT, "标准"];
+
 // Box style CSS selectors: the box itself, its title and the decoration layer over it.
 const BOX = "[data-chalklee-box]";
 const LABEL = `${BOX} > [data-chalklee-frame-label]`;
@@ -125,7 +134,7 @@ const numbers = (color: string, extra: ChalkLeeQuestionNumbering = {}): ChalkLee
  * Exam-like layouts keep the body's line spacing; handout layouts open it up a little.
  */
 export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
-  { name: "标准" },
+  { name: CHALKLEE_NO_LAYOUT },
   {
     name: "黑白线框",
     design: { css: design({ primary: ink, secondary: ink, soft: "#f3f4f6" }, "double") },

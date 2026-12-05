@@ -2,7 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
-import { applyChalkLeeLayout, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
@@ -84,14 +84,17 @@ export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: Ch
   return transaction;
 }
 
-/** The layout a document is in, by its name; a document that never took a look is in 标准. */
+/**
+ * The layout a document is in, by its name; a document that never took a look is in 无. One that took the plain look
+ * before 2026-12-05 kept its name then, 标准, and is in 无 as long as it still looks plain.
+ */
 export function chalkLeeCurrentLayoutName(document: Pick<ChalkLeeDocument, "appearance">): string | null {
   const { appearance } = document;
   const named = appearance.design?.name?.trim();
-  if (named) return named;
+  if (named && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(named)) return named;
   const plain = !appearance.design?.css?.trim() && !Object.keys(appearance.boxStyles ?? {}).length && !appearance.headerFooter
     && !appearance.questionNumbering && !appearance.pageDecorations?.length;
-  return plain ? "标准" : null;
+  return plain ? CHALKLEE_NO_LAYOUT : null;
 }
 
 const STYLE_KEYS = ["color", "fontFamily", "fontSizePt"] as const;
