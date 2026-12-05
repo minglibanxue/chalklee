@@ -445,7 +445,9 @@
   gap: 0;
 }
 
+/* 整行的一项（如横排答案后面的解析）连框的内距一起占满一行，不伸出页边。 */
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > :not(.chalklee-page-gap) {
+  box-sizing: border-box;
   flex: 0 0 100%;
   min-width: 0;
 }
