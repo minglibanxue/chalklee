@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeBlockNode } from "@chalklee/format";
-import { continueImportPaperNumbers, gatherImportGroupLeadIns, joinImportRouteLines } from "./importLayoutRules";
+import { continueImportPaperNumbers, gatherImportGroupLeadIns, groupImportThemedSections, joinImportRouteLines } from "./importLayoutRules";
 
 const text = (value: string) => ({ type: "paragraph", attrs: { id: `p_${value}` }, content: [{ type: "text", text: value }] });
 const image = (id: string) => ({ type: "paragraph", attrs: { id: `p_${id}` }, content: [{ type: "imageInline", attrs: { id, assetId: id, widthPt: 140 } }] });
@@ -56,4 +56,73 @@ describe("structure restored after conversion", () => {
     joinImportRouteLines(separate);
     expect(JSON.stringify(separate)).toBe(before);
   });
+
+  it("makes the scene of a themed part and the questions numbered after it one question, where the paper is made of such parts", () => {
+    const heading = (title: string) => ({ type: "heading", attrs: { id: `h_${title}`, level: 2 }, content: [{ type: "text", text: title }] });
+    const parts = (sub: string) => group({ mode: "fixed", label: sub }, ["(1)", "(2)"], [text(`第${sub}题的电路`)]);
+    const scene = "光是从哪里来，又回到哪里去？光源发出光，是因为光源中电子获得额外能量。";
+    const document = {
+      content: { type: "doc", content: blocks(
+        heading("一、光"), text(scene), question("1"), question("2"), question("3"),
+        heading("二、磷酸亚铁锂（14 分）"), text("以硫铁矿为原料"), image("flow"), { type: "paragraph", attrs: { id: "blank" } }, question("4"), question("5"),
+        heading("三、滑动变阻器"), text("滑动变阻器是电路元件，它可以改变自身的电阻，从而起到控制电路的作用。"), question("6"), parts("7"),
+        heading("四、特雷门琴"), text("特雷门琴是世界第一件电子乐器，由物理学家教授发明，演奏时不需要接触。"), parts("8")) },
+      provenance: { sources: [], anchors: [
+        { nodeId: `p_${scene}`, sourceId: "original", locator: { kind: "pdf", page: 1, box: [80, 100, 840, 60] } },
+        { nodeId: "q1", sourceId: "original", locator: { kind: "pdf", page: 1, box: [80, 170, 840, 80] } }
+      ] }
+    } as any;
+    groupImportThemedSections(document);
+    const paper = document.content.content as any[];
+    expect(paper.map(node => node.type)).toEqual(["heading", "questionGroup", "heading", "questionGroup", "heading", "paragraph", "question", "questionGroup", "heading", "questionGroup"]);
+    const [light, iron] = [paper[1], paper[3]];
+    expect(light.attrs.number).toEqual({ mode: "continue" });
+    expect(light.content[0].content.map((block: any) => block.attrs.id)).toEqual([`p_${scene}`]);
+    expect(light.content[1].content.map((question: any) => question.attrs.number.label)).toEqual(["1", "2", "3"]);
+    // The empty line between the figure and the first question is not kept.
+    expect(iron.content[0].content.map((block: any) => block.attrs.id)).toEqual(["p_以硫铁矿为原料", "p_flow"]);
+    // A part with a question in parts besides stays as it is; one whose only question has parts takes the scene into it.
+    expect(paper[7].attrs.number).toEqual({ mode: "fixed", label: "7" });
+    expect(paper[9].content[0].content.map((block: any) => block.attrs.id)).toEqual(["p_特雷门琴是世界第一件电子乐器，由物理学家教授发明，演奏时不需要接触。", "p_第8题的电路"]);
+    // The new question is framed on the original where its scene and questions were printed.
+    const anchors = document.provenance.anchors as any[];
+    expect(anchors.filter(anchor => anchor.nodeId === light.attrs.id).map(anchor => anchor.locator.box)).toEqual([[80, 100, 840, 60], [80, 170, 840, 80]]);
+    expect(anchors.filter(anchor => anchor.nodeId === light.content[0].attrs.id).map(anchor => anchor.locator.box)).toEqual([[80, 100, 840, 60]]);
+  });
+
+  it("leaves parts named for a kind of question, a lone themed part and a part with more than its scene and questions", () => {
+    const heading = (title: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: title }] });
+    const intro = (subject: string) => text(`${subject}是一种最常见的运动，例如电动机转子、车轮、皮带轮等都做这种运动。`);
+    for (const content of [
+      blocks(heading("一、选择题"), text("本大题共 2 小题，每小题 3 分，共 6 分。在每小题给出的四个选项中，只有一项是符合题目要求的。"), question("1"), question("2"),
+        heading("二、填空题"), text("请将结果直接填入答题纸的相应位置，每题 4 分，共 8 分，答对得分，答错不得分。"), question("3"), question("4")),
+      blocks(heading("一、圆周运动"), intro("圆周运动"), question("1"), question("2"), heading("二、实验题"), question("3")),
+      blocks(heading("一、圆周运动"), intro("圆周运动"), question("1"), text("若物块质量为 m，下图是速度与夹角的关系图像。"), question("2"),
+        heading("二、直线运动"), intro("直线运动"), question("4"), question("3")),
+    ]) {
+      const document = { content: { type: "doc", content }, provenance: { sources: [], anchors: [] } } as any;
+      const before = JSON.stringify(document);
+      groupImportThemedSections(document);
+      expect(JSON.stringify(document)).toBe(before);
+    }
+    // Titles written without "、" or without a number are themes too; a passage's letter and a listening part are not.
+    const titled = (first: string, second: string) => ({ content: { type: "doc", content: blocks(heading(first), intro("圆周运动"), question("1"), question("2"),
+      heading(second), intro("直线运动"), question("1"), question("2")) } }) as any;
+    for (const [first, second] of [["一   物质性质", "二   汽车智能化"], ["空间科技", "光刻技术"]]) {
+      const paper = titled(first, second);
+      groupImportThemedSections(paper);
+      expect(paper.content.content.map((node: any) => node.type)).toEqual(["heading", "questionGroup", "heading", "questionGroup"]);
+    }
+    for (const [first, second] of [["A", "B"], ["高一物理期中考试", "电磁感应"], ["第一节（共5小题；每小题1.5分，满分7.5分）", "第二节（共10小题；每小题1.5分，满分15分）"]]) {
+      const paper = titled(first, second), before = JSON.stringify(paper);
+      groupImportThemedSections(paper);
+      expect(JSON.stringify(paper)).toBe(before);
+    }
+    // Explanation leading into exercises is no scene of theirs.
+    const lesson = { content: { type: "doc", content: blocks(heading("一、圆周运动"), intro("圆周运动"), text("巩固练习："), question("1"), question("2"),
+      heading("二、直线运动"), intro("直线运动"), question("3"), question("4"), heading("三、抛体运动"), intro("抛体运动"), question("5"), question("6")) } } as any;
+    groupImportThemedSections(lesson);
+    expect(lesson.content.content.map((node: any) => node.type)).toEqual(["heading", "paragraph", "paragraph", "question", "question", "heading", "questionGroup", "heading", "questionGroup"]);
+  });
 });
+

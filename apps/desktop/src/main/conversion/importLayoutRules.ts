@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeMergeQuestions, type ChalkLeeGroupingBlock } from "../../shared/document/questionGrouping";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
@@ -103,8 +105,89 @@ export function joinImportRouteLines(blocks: ChalkLeeBlockNode[]) {
   visit(blocks as Node[]);
 }
 
+/** "一、光", "二   汽车智能化", "空间科技", "二、磷酸亚铁锂（14 分）": a part of the paper named for what its questions are about. */
+const THEMED_SECTION = /^\s*([一二三四五六七八九十]+\s*[、.．]|[一二三四五六七八九十]+\s+)?\s*(.+?)\s*(?:[（(][^（）()]*[）)])?\s*$/;
+/** The paper's own title, a part named for a kind of question, a skill or a stage of a lesson is no theme: "高一物理期中考试", "二、填空题", "三、课后练习". */
+const NO_THEME = /题|节|章|考|期中|期末|模拟|学年|学期|阅读|写作|作文|听力|语言|运用|积累|默写|翻译|诗|文言|名著|完形|填空|选择|判断|计算|解答|简答|探究|作图|改错|单元|课时|基础|综合|实验|选做|必做|选考|必考|部分|卷|练习|测试|检测|知识|考点|梳理|复习|巩固|提升|拓展|例|专题|答案|解析|参考|附加|[。！？；，,;:：]|\b(?:unit|lesson|module|grammar|vocabulary|listening|reading|writing|cloze|section|part|test|exercises?|revision|review)\b/i;
+/** What a part says about answering it is not what its questions are about: "本大题共 5 小题，每小题 3 分。" */
+const INSTRUCTIONS = /本大题|本题共|本部分|本卷|本试卷|注意事项|满分|共\s*\d+\s*小?题|每小?题\s*\d|每空\s*\d|答题[纸卡]|写在|作答|涂黑|符合题目要求|选出最佳|听(?:下面|第)|directions?\s*[:：]/i;
+/** A lesson's explanation, "考点一：不定代词" or "知识点 2", is no scene of the questions after it. */
+const EXPLANATION = /^\s*(?:考点|知识点|知识梳理|要点|方法|技巧|归纳|总结|规律)/;
+/** A material ends before a label such as "练习：" or "【典型例题】" that leads into exercises. */
+const EXERCISE_LABEL = /^\s*(?:【[^】]{1,10}】|[^。！？]{0,8}(?:练习|例题|习题|训练|检测|作业|测试)[^。！？]{0,4})\s*[:：]?\s*$/;
+
+const plainText = (node: Node): string => node.text ?? (node.content ?? []).map(plainText).join("");
+const pictured = (node: Node): boolean => ["image", "imageInline", "graphic", "table"].includes(node.type) || (node.content ?? []).some(pictured);
+const emptyLine = (node: Node) => node.type === "paragraph" && !hasText(node) && !pictured(node);
+const MATERIAL_BLOCKS = new Set(["paragraph", "image", "graphic", "blockMath", "table"]);
+
+/**
+ * Some papers (Shanghai's among them) are made of parts each named for a theme, "一、光" or "二、磷酸亚铁锂":
+ * under the title a passage or a figure sets the scene, and the questions numbered on after it are all about it.
+ * The passage and those questions are one question, as a teacher picks them for a new paper together; they become a
+ * group whose questions keep the paper's numbers. It is done only where the paper has two such parts or more, and
+ * only for a part that holds nothing but the material and questions numbered one after another; a part with a
+ * question in parts of its own besides is left as it is, since one question cannot hold another with parts.
+ */
+export function groupImportThemedSections(document: ChalkLeeDocument) {
+  const blocks = document.content.content as unknown as Node[];
+  const anchors = document.provenance?.anchors;
+  type Part = { material: number; end: number };
+  const parts: Part[] = [];
+  for (let index = 0; index < blocks.length; index++) {
+    const title = blocks[index].type === "heading" ? plainText(blocks[index]).normalize("NFKC") : "";
+    const [, ordinal, theme] = title.match(THEMED_SECTION) ?? [];
+    // A theme is said in Chinese words: "光" after its number, two characters or more without one; not "A" over a passage.
+    if (!theme || theme.length > 20 || NO_THEME.test(theme) || INSTRUCTIONS.test(title) || (theme.match(/\p{Script=Han}/gu)?.length ?? 0) < (ordinal ? 1 : 2)) continue;
+    let end = index + 1;
+    while (end < blocks.length && blocks[end].type !== "heading") end++;
+    const first = blocks.findIndex((block, at) => at > index && at < end && (block.type === "question" || block.type === "questionGroup"));
+    const material = blocks.slice(index + 1, first < 0 ? end : first).filter(block => !emptyLine(block));
+    const lines = material.map(block => plainText(block).trim()).filter(Boolean);
+    if (!material.length || material.some(block => !MATERIAL_BLOCKS.has(block.type)) || lines.some(line => INSTRUCTIONS.test(line) || EXPLANATION.test(line))
+      || EXERCISE_LABEL.test(lines.at(-1) ?? "") || !material.some(pictured) && lines.join("").length < 30) continue;
+    parts.push({ material: index + 1, end: first < 0 ? -1 : end });
+    index = end - 1;
+  }
+  if (parts.length < 2) return;
+  // From the last part up, so that the places of those before it stay where they were.
+  for (const { material, end } of parts.reverse()) {
+    if (end < 0) continue;
+    const run = blocks.slice(material, end).filter(block => !emptyLine(block));
+    const first = run.findIndex(block => block.type === "question" || block.type === "questionGroup");
+    const questions = run.slice(first);
+    if (questions.some(block => block.type !== "question" && block.type !== "questionGroup")) continue;
+    // The questions run on from one number to the next; a single one is put together only where it has parts.
+    const numbers = questions.flatMap(block => block.type === "question" ? [paperNumber(block.attrs?.number)]
+      : block.attrs?.number?.mode === "continue" ? subquestions(block).map(question => paperNumber(question.attrs?.number)) : []);
+    if (numbers.some((number, at) => number === undefined || at > 0 && number !== numbers[at - 1]! + 1)) continue;
+    if (numbers.length < 2 && !(questions[0]?.type === "questionGroup" && questions[0].attrs?.number?.mode === "fixed")) continue;
+    const result = chalkLeeMergeQuestions(run as ChalkLeeGroupingBlock[], { createId: () => `node_${randomUUID()}` });
+    if ("reason" in result) continue;
+    const group = result.group as Node;
+    blocks.splice(material, end - material, group);
+    // The new question, its material and its list of questions were printed where what they hold was.
+    if (!anchors) continue;
+    const copy = (from: readonly Node[], to: string | undefined) => {
+      if (!to) return;
+      const ids = new Set(from.map(block => block.attrs?.id)), seen = new Set(anchors.filter(anchor => anchor.nodeId === to).map(anchor => JSON.stringify(anchor)));
+      anchors.push(...anchors.filter(anchor => ids.has(anchor.nodeId) && !anchor.locator.note).flatMap(anchor => {
+        const copied = { ...anchor, nodeId: to }, key = JSON.stringify(copied);
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [copied];
+      }));
+    };
+    const region = (type: string) => group.content?.find(part => part.type === type)?.attrs?.id;
+    copy(run, group.attrs?.id);
+    copy(run.slice(0, first), region("questionMaterial"));
+    copy(questions, region("subQuestionList"));
+  }
+}
+
 /** Structure the printed paper shows but a recognizer can lose; applied to every converted document. */
 export function applyImportLayoutRules(document: ChalkLeeDocument) {
+  groupImportThemedSections(document);
   continueImportPaperNumbers(document.content.content);
   gatherImportGroupLeadIns(document.content.content);
   joinImportRouteLines(document.content.content);
