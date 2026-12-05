@@ -2975,7 +2975,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {!documentOnly ? <header className="app-titlebar">
         <div className={`app-titlebar-left${sidebarVisible ? " is-open" : ""}`} style={sidebarVisible ? { width: sidebarWidths.left } : undefined}>
           <nav className="titlebar-places" aria-label="主要区域">
-            <button type="button" className={`workspace-pane-toggle${place === "documents" ? " active" : ""}`} title="文档" aria-label="文档" aria-current={place === "documents" ? "page" : undefined} onClick={() => selectPlace("documents")}><RailSectionIcon section="documents" size={17} /></button>
+            <button type="button" className={`workspace-pane-toggle${place === "documents" ? " active" : ""}`} title="文档目录" aria-label="文档目录" aria-current={place === "documents" ? "page" : undefined} onClick={() => selectPlace("documents")}><RailSectionIcon section="documents" size={17} /></button>
             <button type="button" className={`workspace-pane-toggle${place === "library" ? " active" : ""}`} title="本地搜题" aria-label="本地搜题" aria-current={place === "library" ? "page" : undefined} onClick={() => selectPlace("library")}><RailSectionIcon section="library" size={17} /></button>
             <button type="button" className={`workspace-pane-toggle${place === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={place === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
           </nav>

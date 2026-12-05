@@ -268,7 +268,7 @@ describe("independent browser document view", () => {
     await click("收起左侧栏");
     expect(rail("展开左侧栏").getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector<HTMLElement>(".workspace-left-column")!.style.display).toBe("none");
-    expect(rail("文档").getAttribute("aria-current")).toBe("page");
+    expect(rail("文档目录").getAttribute("aria-current")).toBe("page");
     await click("展开左侧栏");
     expect(rail("收起左侧栏").getAttribute("aria-expanded")).toBe("true");
 
@@ -339,7 +339,7 @@ describe("independent browser document view", () => {
     // A document link brings the paper and its file tree back without closing the conversation.
     await click(button("打开链接"));
     expect([shown("[data-testid=assistant]"), shown("[data-testid=tree]"), shown("[data-testid=library]"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, true, false, true]);
-    expect(rail("文档")!.getAttribute("aria-current")).toBe("page");
+    expect(rail("文档目录")!.getAttribute("aria-current")).toBe("page");
 
     await click(button("在题库中查看"));
     expect([shown("[data-testid=assistant]"), shown("[data-testid=library]")]).toEqual([true, true]);
@@ -371,13 +371,13 @@ describe("independent browser document view", () => {
     expect(Array.from(document.querySelectorAll(".titlebar-panels > button")).map(item => item.getAttribute("aria-label"))).toEqual(["选题篮", "转换任务", "ChalkLee AI"]);
     expect(document.querySelector(".plugin-center-empty")?.textContent).toBe("尚未安装插件");
 
-    await click(rail("文档")!);
+    await click(rail("文档目录")!);
     expect([shown("[data-testid=tree]"), shown("[data-testid=library]"), shown(".plugin-center-frame"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, false, false, true]);
     expect([document.querySelector("[aria-label='打开的文档']") !== null, document.querySelector("[aria-label='打开的搜题']")]).toEqual([true, null]);
     // Clicking the current place hides and shows its tree.
-    await click(rail("文档")!);
+    await click(rail("文档目录")!);
     expect(shown("[data-testid=tree]")).toBe(false);
-    await click(rail("文档")!);
+    await click(rail("文档目录")!);
     expect(shown("[data-testid=tree]")).toBe(true);
 
     // The document's pane holds the properties; the outline lives on the paper's edge, so there is no icon for it.
