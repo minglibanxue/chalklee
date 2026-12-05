@@ -49,14 +49,28 @@ export interface FigurePictures {
   align(original: string, drawing: string): Promise<FigureAlignment | null>;
 }
 
+interface FigureIndex { found: Map<unknown, { node: ProseMirrorNode; position: number }>; ids: string[] }
+const figureIndexes = new WeakMap<ProseMirrorNode, FigureIndex>();
+
+/** The pictures of a document, read once for each version of it: the counts and toolbars ask about every picture on each render, which in a book is hundreds of walks through it. */
+function figureIndex(doc: ProseMirrorNode): FigureIndex {
+  let index = figureIndexes.get(doc);
+  if (!index) {
+    const found: FigureIndex["found"] = new Map(), ids = new Set<string>();
+    doc.descendants((node, position) => {
+      if (node.type.name !== "image" && node.type.name !== "imageInline") return true;
+      if (!found.has(node.attrs.id)) found.set(node.attrs.id, { node, position });
+      if (node.attrs.id && node.attrs.assetId) ids.add(String(node.attrs.id));
+      return true;
+    });
+    index = { found, ids: [...ids] };
+    figureIndexes.set(doc, index);
+  }
+  return index;
+}
+
 export function findFigure(doc: ProseMirrorNode, imageId: string): { node: ProseMirrorNode; position: number } | null {
-  let found: { node: ProseMirrorNode; position: number } | null = null;
-  doc.descendants((node, position) => {
-    if (found) return false;
-    if ((node.type.name === "image" || node.type.name === "imageInline") && node.attrs.id === imageId) found = { node, position };
-    return !found;
-  });
-  return found;
+  return figureIndex(doc).found.get(imageId) ?? null;
 }
 
 /** Whether a picture shows inside `area`, at least 40px of it or all of a smaller one, while the window can be seen. */
@@ -150,9 +164,7 @@ export async function answerFigures(redraws: FigureRedraws, request: FigureAgent
 
 /** Every picture of the document once, in the order they come. */
 export function figureIds(doc: ProseMirrorNode): string[] {
-  const ids = new Set<string>();
-  doc.descendants(node => { if ((node.type.name === "image" || node.type.name === "imageInline") && node.attrs.id && node.attrs.assetId) ids.add(String(node.attrs.id)); });
-  return [...ids];
+  return [...figureIndex(doc).ids];
 }
 
 const textOf = (node: ProseMirrorNode): string => {

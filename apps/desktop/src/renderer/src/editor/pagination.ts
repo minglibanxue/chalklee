@@ -20,6 +20,21 @@ export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: n
   return `polygon(${points.join(", ")})`;
 }
 
+/** Resolves once the pictures still loading in `content` and the fonts its text asks for are in, or nothing when none is
+ * awaited. Each of them changes heights, so pages measured before would move again as they arrive.
+ */
+export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void> | null {
+  // Laying the text out is what asks for its fonts: only then does the font set say it is loading.
+  content.getClientRects();
+  const fonts = document.fonts?.status === "loading" ? document.fonts.ready : null;
+  const images = Array.from(content.querySelectorAll("img")).filter(image => !image.complete);
+  if (!fonts && !images.length) return null;
+  return Promise.all([fonts, ...images.map(image => new Promise(resolve => {
+    image.addEventListener("load", resolve, { once: true });
+    image.addEventListener("error", resolve, { once: true });
+  }))]).then(() => undefined);
+}
+
 /** Align rendered spacers, including nested/table widgets, to physical sheet edges.
  * A widget's DOM top can differ from its measured text line because of paragraph
  * margins and line leading. Correct the spacer only; it is never document content.

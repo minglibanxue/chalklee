@@ -49,9 +49,10 @@ span.chalklee-find-toggle { flex: none; }
 #chalklee-print-root .chalklee-find-hit { background: none !important; box-shadow: none !important; }
 @media print { .chalklee-find-bar { display: none !important; } .chalklee-find-hit { background: none !important; box-shadow: none !important; } }
 
-/* Until the paper is fitted and paginated it stays hidden behind a quiet spinner. */
-.chalklee-editor-scroll[data-layout-pending] .chalklee-paper-viewport { visibility: hidden; }
-.chalklee-editor-layout-pending { position: absolute; inset: 0; z-index: 2; width: auto; height: auto; pointer-events: none; }
+/* Until the paper is fitted and paginated it stays hidden behind a quiet spinner, which takes the pointer meanwhile.
+   Not with visibility: it is inherited, and showing a book again restyles and lays out every line of it. */
+.chalklee-editor-scroll[data-layout-pending] .chalklee-paper-viewport { opacity: 0; }
+.chalklee-editor-layout-pending { position: absolute; inset: 0; z-index: 2; width: auto; height: auto; }
 
 .chalklee-line-insert { position: absolute; z-index: 24; }
 .chalklee-line-insert-trigger {

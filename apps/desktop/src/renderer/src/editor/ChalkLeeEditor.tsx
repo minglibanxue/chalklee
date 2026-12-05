@@ -29,6 +29,7 @@ import { fitWidthPercent, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoom
 import { CHALKLEE_PENDING_EDITOR_DRAFT_EVENT, flushChalkLeePendingEditorDrafts, type ChalkLeePendingEditorDraftDetail } from "./mathEditing";
 import { CHALKLEE_FREE_AUTHORING_STATUS_EVENT, CHALKLEE_REVEAL_QUESTION_REGION_META, dispatchChalkLeeFreeAuthoringStatus, type ChalkLeeFreeAuthoringStatusDetail } from "./extensions/authoringShared";
 import { chalkLeePageGapSignature, setChalkLeePageGaps } from "./extensions/pageGaps";
+import { installNodeViewPortals } from "./nodeViewPortals";
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
@@ -39,7 +40,7 @@ import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertG
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
-import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
+import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
@@ -156,6 +157,8 @@ interface ChalkLeeEditorProps {
 
 const CHALKLEE_WHEEL_IDLE_MS = 180;
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
+/** How long the first pagination waits for the pictures and fonts still loading. The paper shows after 4 seconds whatever happens. */
+const LAYOUT_ASSETS_WAIT_MS = 1500;
 /** The paragraph type menu's command that gives every heading of a level the look of the one formatted by hand. */
 const HEADING_LOOK_EVERYWHERE = "heading-look-everywhere";
 
@@ -463,6 +466,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     immediatelyRender: false,
     extensions,
     content: editorContent,
+    onBeforeCreate: ({ editor: nextEditor }) => installNodeViewPortals(nextEditor),
     onDestroy: () => {
       // Pictures redrawn on after the document is closed still need their originals; they are let go of afterwards.
       if (!redrawsBehindRef.current) imageDisplayUrls.clear();
@@ -2399,7 +2403,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return;
     }
     let pageCount: number;
-    let measuredColumnSize: { width: number; height: number } | undefined;
+    // Whether all of the layout was measured afresh, page gaps included.
+    let measured = false;
     if (columns) {
       const sameDesign = designRef.current?.css === designSource;
       const customLayout = designStyles?.affectsLayout === true || !sameDesign;
@@ -2409,7 +2414,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         previous, customLayout, measurementCss: designStyles?.measurementCss ?? ""
       });
       pageCount = columns.pageCount;
-      if (!customLayout && !designSource) measuredColumnSize = columns.size;
+      measured = !previous && !customLayout && !designSource;
     } else {
       const flowMeasurement = editor.isFocused && !designSource && !designRef.current?.css
         ? onlyEdits && !formulasChanged ? "edit" : "full"
@@ -2422,6 +2427,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       alignChalkLeePageGaps(paper, content, pageSizePx(layoutDocument).height, scale);
       pageCount = appliedPageCountRef.current;
       if (ordinaryFlow) intactQuestionsRef.current = rememberIntactQuestions(content, scale);
+      measured = flowMeasurement !== "edit";
     }
     if (paginationReadyRevisionRef.current === revisionRef.current) paginatedDocRef.current = editor.state.doc;
     if ((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.tableOfContents) {
@@ -2443,7 +2449,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // The chapter rail measures real geometry after a changed layout, not on
     // every text mutation whose page positions stayed the same.
     paper.dispatchEvent(new Event("chalklee:pagination-change"));
-    return measuredColumnSize;
+    return measured;
   }, [designSource, designStyles, editor, layoutDocument]);
 
   useLayoutEffect(() => {
@@ -2486,8 +2492,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const scroller = scrollerRef.current;
     const paper = paperRef.current;
     if (!scroller || !paper) return;
-    let awaitingInitialSize = !paginationReadyRef.current;
-    let initialColumnSize: ReturnType<typeof reflowPagination>;
+    // Set by a pagination until the frame it ran in is drawn. The content resizes in that frame for the page gaps it
+    // has just placed, which it measured already.
+    let paginatedThisFrame = false;
+    // The size each picture had when the pages were last measured. Loading changes a picture's height unless it was in already.
+    const measuredImages = new WeakMap<HTMLImageElement, string>();
+    const imageSize = (image: HTMLImageElement) => `${image.naturalWidth}x${image.naturalHeight}`;
+    const imageLoaded = (event: Event) => {
+      if (event.target instanceof HTMLImageElement && measuredImages.get(event.target) === imageSize(event.target)) return;
+      scheduleFull();
+    };
+    // The first pages wait a little for the pictures and the fonts of formulas, which would move them again
+    // as they come in. In a book each pagination takes about a second.
+    let assetsSettled = paginationReadyRef.current, assetsTimer: number | undefined, disposed = false;
+    const settleAssets = () => {
+      if (assetsSettled || disposed) return;
+      assetsSettled = true;
+      window.clearTimeout(assetsTimer);
+      schedule();
+    };
     const viewportScheduler = createChalkLeeFrameTaskScheduler(
       window.requestAnimationFrame.bind(window),
       window.cancelAnimationFrame.bind(window),
@@ -2501,10 +2524,27 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         // The next commit can supersede this request. Retain its reason so
         // a pending full reflow still runs once that revision is ready.
         if (paginationReadyRevisionRef.current < revisionRef.current) return;
+        if (!assetsSettled) {
+          if (assetsTimer !== undefined) return;
+          const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
+          const loading = content && chalkLeeLayoutAssetsLoading(content);
+          if (loading) {
+            assetsTimer = window.setTimeout(settleAssets, LAYOUT_ASSETS_WAIT_MS);
+            void loading.then(settleAssets);
+            return;
+          }
+          assetsSettled = true;
+        }
         const fromEdit = onlyEdits;
         onlyEdits = true;
         const measured = reflowPagination(fromEdit);
-        if (awaitingInitialSize) initialColumnSize = measured;
+        if (measured) {
+          paginatedThisFrame = true;
+          window.setTimeout(() => { paginatedThisFrame = false; });
+          for (const image of paper.querySelectorAll<HTMLImageElement>(".chalklee-editor-content img")) {
+            if (image.complete) measuredImages.set(image, imageSize(image));
+          }
+        }
         viewportScheduler.schedule();
       }
     );
@@ -2515,17 +2555,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     };
     const scheduleFull = () => schedule();
     paginationSchedulerRef.current = { schedule, pending: reflowScheduler.pending };
-    const resizeObserver = new ResizeObserver(([entry]) => {
-      const measured = awaitingInitialSize ? initialColumnSize : undefined;
-      awaitingInitialSize = false;
-      initialColumnSize = undefined;
-      const observed = entry?.borderBoxSize?.[0];
-      // An observer reports its initial size even if nothing resized. The
-      // column pass already measured this box. Compare unscaled sizes at
-      // Chromium's 1/64 CSS pixel layout precision.
-      if (measured && observed
-        && Math.round(measured.width * 64) === Math.round(observed.inlineSize * 64)
-        && Math.round(measured.height * 64) === Math.round(observed.blockSize * 64)) return;
+    const resizeObserver = new ResizeObserver(() => {
+      // An observer reports its initial size even if nothing resized, and the
+      // size the page gaps just gave the content: the pagination of this frame
+      // already measured that box. Rects can't tell, divided by a scale taken
+      // from whole pixels they are off by pixels in a book.
+      if (paginatedThisFrame) {
+        paginatedThisFrame = false;
+        return;
+      }
       // Typing a new line resizes the paper too. A reflow waiting for a pause takes it in.
       if (reflowScheduler.waiting()) onlyEdits = false;
       else scheduleFull();
@@ -2537,6 +2575,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (content) {
       resizeObserver.observe(content);
       content.addEventListener("chalklee:image-layout-ready", scheduleFull);
+      content.addEventListener("chalklee:image-load", imageLoaded);
     }
     const columnFonts = document.fonts;
     columnFonts?.addEventListener("loadingdone", scheduleFull);
@@ -2554,6 +2593,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     syncScrolled();
     scheduleFull();
     return () => {
+      disposed = true;
+      window.clearTimeout(assetsTimer);
       paginationSchedulerRef.current = null;
       intactQuestionsRef.current = undefined;
       reflowScheduler.cancel();
@@ -2561,6 +2602,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       resizeObserver.disconnect();
       viewportObserver.disconnect();
       content?.removeEventListener("chalklee:image-layout-ready", scheduleFull);
+      content?.removeEventListener("chalklee:image-load", imageLoaded);
       if (content) {
         discardChalkLeeColumnQuestionMeasurer(content);
         discardChalkLeeFlowMeasurements(content);

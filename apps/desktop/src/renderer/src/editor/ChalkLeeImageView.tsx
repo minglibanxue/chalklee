@@ -271,7 +271,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
 
   useLayoutEffect(() => {
     editor.view.dom.dispatchEvent(new Event("chalklee:image-layout-ready"));
-  }, [editor, slot, loaded, layout]);
+  }, [editor, slot, layout]);
 
   // Keep the floating controls inside the visible editing area, including at high zoom.
   useLayoutEffect(() => {
@@ -320,7 +320,11 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             editor.commands.setNodeSelection(position);
             editor.view.focus();
           }}
-          onLoad={() => setLoaded(true)} onError={() => setLoaded(false)}
+          onLoad={event => {
+            setLoaded(true);
+            // Its own size is known now. The pages may have been measured with it already.
+            event.currentTarget.dispatchEvent(new Event("chalklee:image-load", { bubbles: true }));
+          }} onError={() => setLoaded(false)}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
         {working ? <span className="chalklee-image-working" contentEditable={false} role="status">
