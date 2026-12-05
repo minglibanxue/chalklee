@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, GripVertical, PanelTop, PenLine, Presentation, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
@@ -27,7 +27,8 @@ import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questio
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
-import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeOptionPreview, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, chalkLeeQuestionReorderTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
@@ -496,10 +497,10 @@ function QuestionSettings({
     ? node.attrs.number as { mode: "auto" | "fixed" | "none" | "continue"; label?: string }
     : { mode: "auto" as const };
   const optionGroup = node.content.content.find((child) => child.type.name === "optionGroup");
-  const optionItems: Array<{ label: string; preview: string }> = [];
+  const optionItems: Array<{ label: string; preview: ReturnType<typeof chalkLeeContentPreviewParts> }> = [];
   optionGroup?.forEach((option) => optionItems.push({
     label: String(option.attrs.label ?? ""),
-    preview: chalkLeeOptionPreview(option)
+    preview: chalkLeeContentPreviewParts(option)
   }));
   const optionLabels = optionItems.map((option) => option.label);
   const answerNode = node.content.content.find((child) => child.type.name === "questionAnswer");
@@ -518,15 +519,22 @@ function QuestionSettings({
     setPendingRegionDelete(null);
     onRegionToggle(region, false);
   };
-  // Present, a part can be removed (asking once when it has content); absent, added.
+  // Present, a part reads as what it says, and can be removed (asking once when it has content); absent, added.
   const regionRow = (region: "questionAnswer" | "questionAnalysis", name: string, part: ProseMirrorNode | undefined) => {
     const confirming = pendingRegionDelete === region;
-    return <div className="chalklee-property-row">
+    if (!part) return <div className="chalklee-property-row">
       <span>{name}</span>
-      <button type="button" className={`chalklee-property-action${part ? " danger" : ""}${confirming ? " confirm" : ""}`}
-        title={part ? `删除${name}` : `添加${name}`}
-        onClick={() => toggleRegion(region, Boolean(part), Boolean(part?.textContent.trim()))}>
-        {part ? <Trash2 size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}{confirming ? "确认删除" : part ? "删除" : "添加"}
+      <button type="button" className="chalklee-property-action" title={`添加${name}`} onClick={() => toggleRegion(region, false, false)}>
+        <Plus size={12} aria-hidden="true" />添加
+      </button>
+    </div>;
+    const preview = chalkLeeContentPreviewParts(part);
+    return <div className="chalklee-property-row chalklee-region-row">
+      <span>{name}</span>
+      <ContentPreview parts={preview} empty="未填写" />
+      <button type="button" className={`chalklee-property-action danger${confirming ? " confirm" : " icon"}`} title={`删除${name}`} aria-label={confirming ? `确认删除${name}` : `删除${name}`}
+        onClick={() => toggleRegion(region, true, preview.length > 0)}>
+        {confirming ? "确认删除" : <Trash2 size={13} aria-hidden="true" />}
       </button>
     </div>;
   };
@@ -601,7 +609,7 @@ function QuestionSettings({
           {optionItems.map((option, index) => (
             <div key={`${option.label}-${index}`} className="chalklee-property-row chalklee-option-row" role="group" aria-label={`选项 ${option.label}`}>
               <strong>{option.label}</strong>
-              <span title={option.preview}>{option.preview || "待填写选项"}</span>
+              <ContentPreview parts={option.preview} empty="待填写选项" />
               <button type="button" title={`上移选项 ${option.label}`} aria-label={`上移选项 ${option.label}`} disabled={index === 0} onClick={() => onOptionMove(index, -1)}><ArrowUp size={12} /></button>
               <button type="button" title={`下移选项 ${option.label}`} aria-label={`下移选项 ${option.label}`} disabled={index === optionItems.length - 1} onClick={() => onOptionMove(index, 1)}><ArrowDown size={12} /></button>
               <button type="button" className="danger" title={`删除选项 ${option.label}`} aria-label={`删除选项 ${option.label}`} disabled={optionItems.length <= 2} onClick={() => onOptionDelete(index)}><Trash2 size={12} /></button>
@@ -636,6 +644,21 @@ function QuestionSettings({
       </section>
     </div>
   );
+}
+
+/** One line of an option, answer or analysis, its formulas drawn as on the paper; cut short where the row ends. */
+function ContentPreview({ parts, empty }: { parts: ReturnType<typeof chalkLeeContentPreviewParts>; empty: string }) {
+  if (!parts.length) return <span className="chalklee-content-preview" data-empty="">{empty}</span>;
+  return <span className="chalklee-content-preview" title={parts.some(part => part.latex) ? undefined : parts.map(part => part.text).join("")}>
+    {parts.map((part, index) => {
+      if (!part.latex) return <Fragment key={index}>{part.text}</Fragment>;
+      let markup = "";
+      try { markup = renderChalkLeeMathMarkup(part.text, "inline-math"); } catch { /* shown as written */ }
+      return markup
+        ? <span key={index} className="chalklee-content-preview-math" role="math" aria-label={part.text}><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup }} /></span>
+        : <Fragment key={index}>{part.text}</Fragment>;
+    })}
+  </span>;
 }
 
 function formatQuestionLabel(number: unknown, isGroup: boolean) {

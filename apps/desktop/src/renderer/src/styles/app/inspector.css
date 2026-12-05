@@ -147,6 +147,13 @@
 .chalklee-option-row { gap: 4px; }
 .chalklee-option-row > strong { display: grid; flex: none; place-items: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 4px; background: var(--cm-ui-fill); color: var(--cm-ui-text); font-size: var(--cm-font-size-small); font-weight: 600; }
 .chalklee-option-row > span { color: var(--cm-ui-heading); }
+/* An option, answer or analysis in one line, its formulas drawn at the row's text size. */
+.chalklee-content-preview[data-empty] { color: var(--cm-ui-subtle); }
+.chalklee-content-preview-math .ML__latex { font-size: 1em; }
+/* An answer or analysis there: its name, what it says on the right like any value, and a quiet way to remove it. */
+.chalklee-region-row > span:first-child { flex: none; }
+.chalklee-region-row > .chalklee-content-preview { color: var(--cm-ui-heading); text-align: right; }
+.chalklee-property-action.icon { justify-content: center; width: 24px; padding: 0; }
 .chalklee-option-row > button { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); cursor: pointer; }
 .chalklee-option-row > button:last-child { margin-right: -4px; }
 .chalklee-option-row > button:disabled { color: var(--cm-ui-subtle); opacity: .5; cursor: default; }

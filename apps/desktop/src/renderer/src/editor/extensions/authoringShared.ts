@@ -346,13 +346,28 @@ export function chalkLeeOptionHasRenderableContent(node: ProseMirrorNode) {
   return hasRenderableContent;
 }
 
-export function chalkLeeOptionPreview(node: ProseMirrorNode) {
-  const parts: string[] = [];
+/** An option, answer or analysis in one line for the properties: its text, formulas to be drawn, pictures and blanks named. */
+export function chalkLeeContentPreviewParts(node: ProseMirrorNode): Array<{ text: string; latex?: true }> {
+  const parts: Array<{ text: string; latex?: true }> = [];
+  const text = (value: string) => {
+    const last = parts[parts.length - 1];
+    if (last && !last.latex) last.text += value;
+    else parts.push({ text: value });
+  };
   node.descendants((child) => {
-    if (child.isText && child.text) parts.push(child.text);
-    else if ((child.type.name === "mathInline" || child.type.name === "blockMath") && child.attrs.latex) parts.push(String(child.attrs.latex));
-    else if (child.type.name === "image" || child.type.name === "imageInline") parts.push("[图片]");
-    else if (child.type.name === "blank") parts.push("[填空]");
+    if (child.isText && child.text) text(child.text);
+    else if ((child.type.name === "mathInline" || child.type.name === "blockMath") && child.attrs.latex) parts.push({ text: String(child.attrs.latex), latex: true });
+    else if (child.type.name === "image" || child.type.name === "imageInline") text(" [图片] ");
+    else if (child.type.name === "blank") text(" [填空] ");
+    else if (child.isBlock && parts.length) text(" ");
   });
-  return parts.join(" ").replace(/\s+/g, " ").trim() || "空白选项";
+  const kept = parts.map(part => part.latex ? part : { text: part.text.replace(/\s+/g, " ") }).filter(part => part.text.trim());
+  if (kept[0] && !kept[0].latex) kept[0].text = kept[0].text.trimStart();
+  const last = kept[kept.length - 1];
+  if (last && !last.latex) last.text = last.text.trimEnd();
+  return kept;
+}
+
+export function chalkLeeOptionPreview(node: ProseMirrorNode) {
+  return chalkLeeContentPreviewParts(node).map(part => part.text.trim()).join(" ").replace(/\s+/g, " ").trim() || "空白选项";
 }
