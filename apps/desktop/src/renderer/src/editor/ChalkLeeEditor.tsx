@@ -1,6 +1,8 @@
 import { keptPageHeading } from "../../../shared/conversion/tasks";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
+import { croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "./figureEditing";
+import { insertTableAtCaret } from "./caretInsertions";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -28,7 +30,7 @@ import { chalkLeePageGapSignature, setChalkLeePageGaps } from "./extensions/page
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
-import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, createTableTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
+import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
 import { chalkLeeNewAnswerSpace } from "./answerSpaceInsert";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -121,7 +123,7 @@ import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
 import { setSelectedBlockStyle, isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
-import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile, cropChalkLeeImageBytes } from "./imageFiles";
+import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } from "./imageFiles";
 
 interface ChalkLeeEditorProps {
   filePath: string;
@@ -1696,23 +1698,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   /** A new table is ready for typing: the caret waits in its first cell. */
   const insertTable = useCallback((rows: number, columns: number, lineTarget?: ChalkLeeLineInsertTarget) => {
     if (!editor) return;
-    const destination = editorBlockInsertionDestination(editor, false);
-    if (destination.scope === "unsupported") {
-      setEditorNotice("表格不能嵌套在单元格内；请将光标移到题干、选项、答案或解析的普通内容块后再试");
-      setInsertMenuOpen(false);
-      return;
-    }
-    const table = createTableTemplate(rows, columns);
-    if (insertContentsAt(editor, lineTarget?.paragraphFrom ?? destination.position, [table], 0, "node", lineTarget?.paragraphTo)) {
-      let tablePosition: number | null = null;
-      editor.state.doc.descendants((node, position) => {
-        if (tablePosition !== null) return false;
-        if (node.type.name === "table" && node.attrs.id === table.attrs?.id) { tablePosition = position; return false; }
-      });
-      if (tablePosition !== null) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(tablePosition + 1))));
-      setEditorNotice(`已在${lineTarget ? "当前行" : blockInsertionLocationLabel(destination)}插入 ${rows} 行 × ${columns} 列表格，可直接输入，Tab 到下一格`);
-    }
+    const { inserted, notice } = insertTableAtCaret(editor, rows, columns, lineTarget);
+    if (notice) setEditorNotice(notice);
     setInsertMenuOpen(false);
+    if (!inserted) return;
     // After the menu closes and hands focus back, typing goes into the first cell.
     window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
   }, [editor]);
@@ -1746,28 +1735,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return false;
     }
     const assetId = addImageAsset(image);
-    insertContentsAt(editor, resolvedLine?.paragraphFrom ?? resolution.destination.position, [{
-      type: "image",
-      attrs: { id: `node_${crypto.randomUUID()}`, assetId, alt: image.fileName, widthPt: image.widthPt ?? 300, textAlign: "center" }
-    }], 0, "node", resolvedLine?.paragraphTo);
+    insertContentsAt(editor, resolvedLine?.paragraphFrom ?? resolution.destination.position, [newFigure(assetId, image)], 0, "node", resolvedLine?.paragraphTo);
     setEditorNotice(resolvedLine ? "已在当前行插入图片，并已选中" : `已在${blockInsertionLocationLabel(resolution.destination)}插入图片，并已选中`);
     return true;
   }, [addImageAsset, editor]);
 
   /** A new picture in an existing figure keeps its size (unless `image.widthPt` says otherwise), layout and caption. */
   const replaceImageData = useCallback((nodeId: string, image: ChalkLeeImageData, notice = "已替换图片，大小和排版保持不变，可撤销") => {
-    if (!editor) return;
-    let position: number | null = null;
-    editor.state.doc.descendants((node, offset) => {
-      if (position !== null) return false;
-      if ((node.type.name === "image" || node.type.name === "imageInline") && node.attrs.id === nodeId) position = offset;
-    });
-    const node = position === null ? null : editor.state.doc.nodeAt(position);
-    if (position === null || !node) return;
-    const assetId = addImageAsset(image);
-    editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, {
-      ...node.attrs, assetId, src: null, redraw: null, heightPt: null, ...(image.widthPt !== undefined ? { widthPt: image.widthPt } : {})
-    }));
+    if (!editor || !figurePosition(editor.state.doc, nodeId)) return;
+    replaceFigureAsset(editor, nodeId, addImageAsset(image), image.widthPt);
     setEditorNotice(notice);
   }, [addImageAsset, editor]);
 
@@ -1785,9 +1761,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const descriptor = archiveRef.current.manifest.assets.find(asset => asset.id === assetId);
     if (!node || !bytes || !descriptor) { setEditorNotice("图片裁剪失败：找不到原图"); return; }
     try {
-      const cropped = await cropChalkLeeImageBytes(bytes, descriptor.mediaType, rect);
-      const widthPt = node.attrs.widthPt == null ? null : Math.round(Number(node.attrs.widthPt) * rect.width * 10) / 10;
-      replaceImageData(nodeId, { fileName: String(node.attrs.alt ?? "裁剪的图片"), ...cropped, widthPt: widthPt ?? undefined }, "已裁剪图片，可撤销");
+      replaceImageData(nodeId, await croppedFigure(node, bytes, descriptor.mediaType, rect), "已裁剪图片，可撤销");
     } catch (error) {
       setEditorNotice(`图片裁剪失败：${errorMessage(error)}`);
     }
