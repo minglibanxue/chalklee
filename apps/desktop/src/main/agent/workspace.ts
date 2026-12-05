@@ -29,7 +29,7 @@ import type { DocumentVersionReason } from "../../shared/document/versions";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import type { PreviewView, SourcePages } from "../conversion/previewHost";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
-import type { DocumentOutputOptions } from "../../shared/document/output";
+import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
 import { clearQuestionAiOrigin, editedQuestionNode, questionAssetIds, questionContentKey, questionCopyWithEdit, questionFaceKey, questionPicturePath, type QuestionAssetHashes, type QuestionContentChange, type QuestionContentNode, type QuestionForEdit, type QuestionPicture } from "../../shared/questionBank/contentEdit";
 
@@ -882,7 +882,7 @@ export class AgentWorkspaceService {
       const assets = current.assets?.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: new Uint8Array(Buffer.from(asset.dataBase64, "base64")) }))
         ?? current.archive.manifest.assets.map(asset => ({ ...asset, data: current.archive.assets[asset.id] }));
       const bytes = await render(await createChalkLeeArchive(current.document, assets), { answers: options.answers, analysis: options.analysis,
-        ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}), ...(options.answerSpace === false ? { answerSpace: false } : {}), notes: options.notes === true });
+        ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}), answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true });
       const base = path.basename(current.info.path, path.extname(current.info.path));
       const suffix = options.answers && options.analysis ? EXPORT_SUFFIX : !options.answers && !options.analysis ? "（学生版）" : options.answers ? "（无解析）" : "（无答案）";
       const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx)$/i, ""), "directory");

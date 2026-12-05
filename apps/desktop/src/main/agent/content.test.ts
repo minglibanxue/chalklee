@@ -278,12 +278,30 @@ describe("AgentWorkspaceService content edits", () => {
     const renderPdf = vi.fn(async () => new TextEncoder().encode("%PDF-new"));
     const exporting = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, renderPdf });
     const exported = await exporting.exportDocument("期中试卷.chalklee", { answers: false, analysis: false });
-    expect(renderPdf).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: false, analysis: false, notes: false });
+    expect(renderPdf).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: false, analysis: false, answerSpace: true, notes: false });
     expect(exported.path).toBe(path.join(root, "期中试卷（学生版）（2）.pdf"));
     expect(await readFile(path.join(root, "期中试卷（学生版）.pdf"), "utf8")).toBe("%PDF-existing");
     expect(await readFile(exported.path, "utf8")).toBe("%PDF-new");
     expect((await exporting.exportDocument("期中试卷.chalklee", { answers: true, analysis: true })).path).toBe(path.join(root, "期中试卷（导出）.pdf"));
     expect(changed).toHaveBeenCalledWith(exported.path, "added");
+  });
+
+  it("leaves out the answer space where answers print under the questions, unless asked for", async () => {
+    const answered = sample();
+    answered.content.content[2] = { ...question("q1", "1"), content: [...question("q1", "1").content,
+      { type: "questionAnswer", attrs: { id: "q1_answer" }, content: [paragraph("q1_ap", "x=2")] }] } as ChalkLeeQuestionNode;
+    await writeFile(path.join(root, "期中试卷.chalklee"), await createChalkLeeArchive(answered));
+    const renderPdf = vi.fn(async () => new TextEncoder().encode("%PDF-new"));
+    const exporting = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, renderPdf });
+    const space = async (options: Parameters<typeof exporting.exportDocument>[1]) => {
+      await exporting.exportDocument("期中试卷.chalklee", options);
+      return (renderPdf.mock.calls.at(-1) as unknown as [Uint8Array, { answerSpace?: boolean }])[1].answerSpace;
+    };
+    expect(await space({ answers: true, analysis: true })).toBe(false);
+    // No analysis is written, so leaving out the answers leaves nothing under the questions.
+    expect(await space({ answers: false, analysis: true })).toBe(true);
+    expect(await space({ answers: true, analysis: true, solutionPlacement: "end" })).toBe(true);
+    expect(await space({ answers: true, analysis: true, answerSpace: true })).toBe(true);
   });
 
   it("exports Word from unsaved editor content and never overwrites an original or earlier export", async () => {
@@ -304,7 +322,7 @@ describe("AgentWorkspaceService content edits", () => {
     expect(await readFile(path.join(root, "期中试卷.docx"), "utf8")).toBe("original Word");
     expect(await readFile(path.join(root, "期中试卷（2）.docx"), "utf8")).toBe("earlier export");
     expect((await readChalkLeeArchive(await readFile(path.join(root, "期中试卷.chalklee")))).document).toEqual(disk);
-    expect(renderDocx).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: true, analysis: false, solutionPlacement: "end", notes: false });
+    expect(renderDocx).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: true, analysis: false, solutionPlacement: "end", answerSpace: true, notes: false });
   });
 
   it("reads originals: PDF pages through the renderer and a DOCX's paragraphs", async () => {

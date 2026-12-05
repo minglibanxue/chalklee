@@ -124,7 +124,7 @@ import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutpu
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
-import type { DocumentOutputOptions } from "../../../shared/document/output";
+import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../../shared/document/output";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
@@ -365,7 +365,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [showAnswers, setShowAnswers] = useState(initialDormantView?.showAnswers ?? initialSolutionVisibility?.answers !== false);
   const [showAnalysis, setShowAnalysis] = useState(initialDormantView?.showAnalysis ?? initialSolutionVisibility?.analysis !== false);
-  const [showAnswerSpace, setShowAnswerSpace] = useState(initialDormantView?.showAnswerSpace ?? initialSolutionVisibility?.answerSpace !== false);
+  // A paper whose answers or analysis show starts without its blanks; see outputAnswerSpaceByDefault.
+  const [showAnswerSpace, setShowAnswerSpace] = useState(() => initialDormantView?.showAnswerSpace ?? initialSolutionVisibility?.answerSpace
+    ?? outputAnswerSpaceByDefault(outputSolutionsPresent(archive.document.content), { answers: showAnswers, analysis: showAnalysis }));
+  const solutionVisibilityRef = useRef({ answers: showAnswers, analysis: showAnalysis });
+  useEffect(() => { solutionVisibilityRef.current = { answers: showAnswers, analysis: showAnalysis }; }, [showAnswers, showAnalysis]);
   const [showNotes, setShowNotes] = useState(initialDormantView?.showNotes ?? initialSolutionVisibility?.notes !== false);
   const [zoom, setZoom] = useState(initialDormantView?.zoom ?? 100);
   const zoomScheduler = useMemo(() => createChalkLeeFrameTaskScheduler(
@@ -3029,6 +3033,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { position: empty ? block.offset : block.offset + block.node.nodeSize, replace: empty, place: "光标处" };
   }, [editor, imageAssistantBinding, placedAnchors]);
 
+  // Read as the export dialog opens, not with each edit behind it.
+  const outputDialogOpen = outputAction !== null;
+  const outputDialogSolutions = useMemo(() => outputDialogOpen && editor && !editor.isDestroyed ? outputSolutionsPresent(editor.state.doc.toJSON()) : undefined,
+    [outputDialogOpen, editor]);
+
+  // Hiding the last answers and analysis on show makes it the student's paper, with room to write in; showing some
+  // makes it the teacher's, without blanks before each answer. A change that keeps either leaves the switch as set.
+  const changeSolutionVisibility = useCallback((change: { answers?: boolean; analysis?: boolean }) => {
+    const before = solutionVisibilityRef.current;
+    const after = { ...before, ...change };
+    solutionVisibilityRef.current = after;
+    if (change.answers !== undefined) setShowAnswers(change.answers);
+    if (change.analysis !== undefined) setShowAnalysis(change.analysis);
+    if (!editor || editor.isDestroyed) return;
+    const present = outputSolutionsPresent(editor.state.doc.toJSON());
+    const shown = outputAnswerSpaceByDefault(present, after);
+    if (shown !== outputAnswerSpaceByDefault(present, before)) setShowAnswerSpace(shown);
+  }, [editor]);
+
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
@@ -3304,8 +3327,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setZoomMode("fit-width");
       fitPageToWidth();
     },
-    setAnswersVisible: setShowAnswers,
-    setAnalysisVisible: setShowAnalysis,
+    setAnswersVisible: answers => changeSolutionVisibility({ answers }),
+    setAnalysisVisible: analysis => changeSolutionVisibility({ analysis }),
     setAnswerSpaceVisible: setShowAnswerSpace,
     setNotesVisible: setShowNotes,
     goToPage: (requestedPage) => {
@@ -3445,7 +3468,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, editor, figureFrames, figureRedraws, filePath, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placedAnchors, questionFrames, revealQuestion, setFigurePlace, showFigure, sourceFigures, sourceMerge, sourcePlace, sourceQuestion, sourceRecognize, sourceReplace, tellFrames, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, changeSolutionVisibility, editor, figureFrames, figureRedraws, filePath, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placedAnchors, questionFrames, revealQuestion, setFigurePlace, showFigure, sourceFigures, sourceMerge, sourcePlace, sourceQuestion, sourceRecognize, sourceReplace, tellFrames, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.
@@ -3529,6 +3552,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     <section className="chalklee-editor-pane">
       {outputAction ? <DocumentOutputDialog action={outputAction}
         initialOptions={{ notes: showNotes, ...outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, answerSpace: showAnswerSpace, solutionPlacement: "after-question" } }}
+        solutionsPresent={outputDialogSolutions}
         withNotes={hasQuestionNotes}
         note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 只保留内容和基础样式，完整外观请导出 PDF。" : null}
         onClose={() => setOutputAction(null)} onConfirm={options => {

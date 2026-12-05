@@ -21,6 +21,36 @@ export function outputSolutionHasContent(node: { type: string; text?: string; co
   return Boolean(node.content?.some(child => outputSolutionHasContent(child as typeof node)));
 }
 
+type OutputNode = { type: string; text?: string; content?: readonly unknown[] };
+
+/** Which of answers and analysis some question has written, in boxes, groups and subquestions too. */
+export function outputSolutionsPresent(root: OutputNode): { answers: boolean; analysis: boolean } {
+  const found = { answers: false, analysis: false };
+  const visit = (node: OutputNode) => {
+    if (found.answers && found.analysis) return;
+    if (node.type === "questionAnswer" || node.type === "questionAnalysis") {
+      const kind = node.type === "questionAnswer" ? "answers" : "analysis";
+      if (!found[kind] && outputSolutionHasContent(node)) found[kind] = true;
+      return;
+    }
+    // Questions stand between blocks, never inside a line of text.
+    if (node.type === "text" || node.type === "paragraph" || node.type === "heading") return;
+    node.content?.forEach(child => visit(child as OutputNode));
+  };
+  visit(root);
+  return found;
+}
+
+/**
+ * Room to write in starts shown only on the student's paper. Answers or analysis under the questions take the place
+ * a student would write in, and blanks would only stand between each question and its answer; collected at the end
+ * of the document, they leave the questions their room.
+ */
+export function outputAnswerSpaceByDefault(present: { answers: boolean; analysis: boolean }, options: DocumentOutputOptions) {
+  if (options.solutionPlacement === "end") return true;
+  return !(options.answers !== false && present.answers || options.analysis !== false && present.analysis);
+}
+
 /** The same section and question labels accompany the appendix in PDF, Word and print. */
 export function outputSolutionEntries(document: ChalkLeeDocument, options: DocumentOutputOptions) {
   type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
