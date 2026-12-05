@@ -421,8 +421,9 @@
   box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .1);
 }
 
-/* Correcting questions on the original: each question framed where it is printed and numbered as in the document, on a
-   layer over each page to draw on; the marks of the caret's place give way meanwhile. */
+/* Correcting the conversion on the original: the question or picture pointed at or selected framed where it is printed,
+   the question numbered as in the document, on a layer over each page to draw on; the marks of the caret's place give way
+   meanwhile. */
 .pdf-viewer-container .is-framing :is(.pdf-source-place, .pdf-source-question) {
   display: none;
 }
@@ -448,12 +449,22 @@
   box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .45);
 }
 .pdf-viewer-container .pdf-frame.is-question.is-hovered {
-  background: rgb(var(--cm-theme-accent-rgb) / .06);
+  background: rgb(var(--cm-theme-accent-rgb) / .04);
 }
-.pdf-viewer-container .pdf-frame.is-question.is-taken {
+.pdf-viewer-container .pdf-frame:is(.is-question, .is-figure).is-taken {
   background: rgb(var(--cm-theme-accent-rgb) / .1);
 }
-.pdf-viewer-container .pdf-frame:is(.is-question.is-selected, .is-draft) {
+/* A picture is framed where it was cut from the page, dashed inside its question's frame. */
+.pdf-viewer-container .pdf-frame.is-figure {
+  outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .7);
+}
+.pdf-viewer-container .pdf-frame.is-figure.is-hovered {
+  background: rgb(var(--cm-theme-accent-rgb) / .06);
+}
+.pdf-viewer-container .pdf-frame.is-figure:is(.is-selected, .is-taken) {
+  outline: 0;
+}
+.pdf-viewer-container .pdf-frame:is(.is-question.is-selected, .is-figure.is-selected, .is-figure.is-taken, .is-draft) {
   background: rgb(var(--cm-theme-accent-rgb) / .06);
   box-shadow: 0 0 0 1.5px var(--cm-theme-accent-strong);
 }

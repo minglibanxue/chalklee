@@ -35,9 +35,21 @@ export interface ImageAssistantRequest {
   image: File;
   /** Points at the picture, so the reply replaces it where it stands. */
   selection: AssistantSelection;
+  /** Asked while framing on the original beside the paper, which stays open while ChalkLee AI works. */
+  fromSource?: boolean;
 }
 
-export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest;
+/** Reading a question again from the original, framed beside the paper while comparing. */
+export const SOURCE_QUESTION_ASSISTANT_PROMPT = "照原稿重新识别这道题";
+
+export interface SourceQuestionAssistantRequest {
+  filePath: string;
+  question: { id: string; label: string | null };
+  /** The question as printed on the original, sent along as the message's picture. */
+  image: File;
+}
+
+export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceQuestionAssistantRequest;
 
 /** Sends a request to ChalkLee AI about a question or picture (absent where the assistant is unavailable). */
 export const QuestionAssistantContext = createContext<((request: PaperAssistantRequest) => void) | null>(null);
@@ -46,8 +58,8 @@ export const QuestionAssistantContext = createContext<((request: PaperAssistantR
 export const ChalkLeeQuestionAssistantBindingContext = createContext<((question: QuestionAssistantRequest["question"], action: QuestionAssistantAction) => void) | null>(null);
 export const useChalkLeeQuestionAssistant = () => useContext(ChalkLeeQuestionAssistantBindingContext);
 
-/** One paper's binding for its pictures, by image id. */
-export const ChalkLeeImageAssistantBindingContext = createContext<((imageId: string) => void) | null>(null);
+/** One paper's binding for its pictures, by image id; `fromSource` when framed on the original beside it. */
+export const ChalkLeeImageAssistantBindingContext = createContext<((imageId: string, fromSource?: boolean) => void) | null>(null);
 export const useChalkLeeImageAssistant = () => useContext(ChalkLeeImageAssistantBindingContext);
 
 /**

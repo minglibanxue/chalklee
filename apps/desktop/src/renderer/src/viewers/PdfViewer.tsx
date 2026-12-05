@@ -9,7 +9,7 @@ import { nearestZoomPage, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoom
 import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
 import { mostlyScanned } from "../conversion/scannedPdf";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
-import { inSourceSight, sourceFocus, type SourceBox, type SourceQuestionRegion } from "../editor/sourceLinks";
+import { inSourceSight, sourceFocus, type SourceBox, type SourceQuestionRegion, type SourceRegionPart } from "../editor/sourceLinks";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -344,18 +344,28 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       const viewportBox = container.getBoundingClientRect();
       const hit = intersectWithPage(rect, candidates, { left: viewportBox.left, top: viewportBox.top, width: viewportBox.width, height: viewportBox.height });
       if (!hit) return null;
-      const pdfPage = await loadedDocument.getPage(hit.pageNumber);
+      const area = await renderPageArea(hit.pageNumber, hit.fraction, 300 / 72);
+      if (!area) return null;
+      const image = await canvasImage([area.canvas], area.widthPt, `原稿第${hit.pageNumber}页截图.png`);
+      return image && { ...image, clippedRect: hit.clipped };
+    };
+    /**
+     * An area of a page, a share of its width and height from its top left, drawn white-backed at `scale` (300 DPI is
+     * 300 / 72) regardless of the split pane's zoom, capped to keep memory bounded.
+     */
+    const renderPageArea = async (pageNumber: number, fraction: { x: number; y: number; width: number; height: number }, most: number) => {
+      if (disposed || !loadedDocument || pageNumber < 1 || pageNumber > loadedDocument.numPages) return null;
+      const pdfPage = await loadedDocument.getPage(pageNumber);
       if (disposed) return null;
       const baseViewport = pdfPage.getViewport({ scale: 1 });
-      const targetWidthPt = hit.fraction.width * baseViewport.width;
-      const targetHeightPt = hit.fraction.height * baseViewport.height;
-      // Render at 300 DPI regardless of the split-pane preview zoom, capped to keep memory bounded.
-      const scale = Math.min(300 / 72, 3200 / Math.max(targetWidthPt, targetHeightPt, 1));
+      const targetWidthPt = fraction.width * baseViewport.width;
+      const targetHeightPt = fraction.height * baseViewport.height;
+      const scale = Math.min(most, 3200 / Math.max(targetWidthPt, targetHeightPt, 1));
       const fullViewport = pdfPage.getViewport({ scale });
-      const sx = Math.floor(hit.fraction.x * fullViewport.width);
-      const sy = Math.floor(hit.fraction.y * fullViewport.height);
-      const outW = Math.max(1, Math.min(Math.ceil(fullViewport.width) - sx, Math.round(hit.fraction.width * fullViewport.width)));
-      const outH = Math.max(1, Math.min(Math.ceil(fullViewport.height) - sy, Math.round(hit.fraction.height * fullViewport.height)));
+      const sx = Math.floor(fraction.x * fullViewport.width);
+      const sy = Math.floor(fraction.y * fullViewport.height);
+      const outW = Math.max(1, Math.min(Math.ceil(fullViewport.width) - sx, Math.round(fraction.width * fullViewport.width)));
+      const outH = Math.max(1, Math.min(Math.ceil(fullViewport.height) - sy, Math.round(fraction.height * fullViewport.height)));
       const cropViewport = pdfPage.getViewport({ scale, offsetX: -sx, offsetY: -sy });
       const canvas = document.createElement("canvas");
       canvas.width = outW;
@@ -365,17 +375,39 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, outW, outH);
       await pdfPage.render({ canvasContext: ctx, canvas, viewport: cropViewport, background: "#ffffff" }).promise;
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
-      canvas.width = 1;
-      canvas.height = 1;
+      return { canvas, widthPt: targetWidthPt };
+    };
+    /** Drawn areas as one PNG, one under another with a little white between, left-aligned at the same scale. */
+    const canvasImage = async (canvases: HTMLCanvasElement[], widthPt: number, fileName: string): Promise<SourceCapturedImage | null> => {
+      let out = canvases[0];
+      if (canvases.length > 1) {
+        const gap = 24;
+        out = document.createElement("canvas");
+        out.width = Math.max(...canvases.map(canvas => canvas.width));
+        out.height = canvases.reduce((sum, canvas) => sum + canvas.height, 0) + gap * (canvases.length - 1);
+        const ctx = out.getContext("2d");
+        if (!ctx) return null;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, out.width, out.height);
+        let top = 0;
+        for (const canvas of canvases) { ctx.drawImage(canvas, 0, top); top += canvas.height + gap; }
+      }
+      const blob = await new Promise<Blob | null>(resolve => out.toBlob(resolve, "image/png"));
+      for (const canvas of [...canvases, out]) { canvas.width = 1; canvas.height = 1; }
       if (!blob) return null;
-      return {
-        data: new Uint8Array(await blob.arrayBuffer()),
-        mediaType: "image/png",
-        widthPt: Math.round(targetWidthPt * 10) / 10,
-        fileName: `原稿第${hit.pageNumber}页截图.png`,
-        clippedRect: hit.clipped
-      };
+      return { data: new Uint8Array(await blob.arrayBuffer()), mediaType: "image/png", widthPt: Math.round(widthPt * 10) / 10, fileName };
+    };
+    const captureSourceParts = async (parts: SourceRegionPart[], dpi = 300): Promise<SourceCapturedImage | null> => {
+      const drawn: { canvas: HTMLCanvasElement; widthPt: number }[] = [];
+      // Each part at the same scale, so that the whole of a question over two pages reads as one.
+      const most = Math.min(dpi, 300) / 72;
+      for (const { page, box } of parts) {
+        const area = await renderPageArea(page, { x: box[0] / 1000, y: box[1] / 1000, width: box[2] / 1000, height: box[3] / 1000 }, most);
+        if (area) drawn.push(area);
+      }
+      if (!drawn.length) return null;
+      const pages = [...new Set(parts.map(part => part.page))];
+      return canvasImage(drawn.map(item => item.canvas), Math.max(...drawn.map(item => item.widthPt)), `原稿第${pages.join("、")}页截图.png`);
     };
 
     const controller: PreviewController = {
@@ -453,8 +485,9 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
           : { top, bottom: top + pageRect.height };
       },
       captureRect,
+      captureSourceParts,
       captureNeedsCleanViewport: false,
-      sourceTextWithin: async parts => {
+      sourceTextWithin: async (parts, below = CAPTION_BELOW) => {
         const pdf = loadedDocument;
         if (!pdf) return "";
         const read: string[] = [];
@@ -471,7 +504,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
             pageWords.set(page, words);
           }
           // A caption is printed just under its picture, which a box drawn round the picture may leave out.
-          read.push(words.filter(word => word.x >= box[0] && word.x <= box[0] + box[2] && word.y >= box[1] && word.y <= box[1] + box[3] + CAPTION_BELOW).map(word => word.text).join(""));
+          read.push(words.filter(word => word.x >= box[0] && word.x <= box[0] + box[2] && word.y >= box[1] && word.y <= box[1] + box[3] + below).map(word => word.text).join(""));
         }
         return read.join("\n");
       }

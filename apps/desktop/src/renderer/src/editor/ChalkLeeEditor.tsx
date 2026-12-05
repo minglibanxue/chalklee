@@ -17,7 +17,8 @@ import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMe
 import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
-import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureRow, SourceQuestionFrame, ZoomPoint } from "../viewers/types";
+import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureFrame, SourceFigureRow, SourceQuestionFrame, SourceQuestionOffer, SourceTarget, ZoomPoint } from "../viewers/types";
+import { figureInsertionPosition, joinedRegion, sourceFigureFrames, sourceQuestionTarget, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
 import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
@@ -1441,7 +1442,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     ? (question: { id: string; label: string | null }, action: QuestionAssistantAction) => askAssistant({ filePath, question, action })
     : null, [askAssistant, filePath]);
   /** A picture's "识别题目": the picture goes along as it is on the paper, pointed at so the reply replaces it. */
-  const imageAssistantBinding = useMemo(() => askAssistant && editor ? (imageId: string) => {
+  const imageAssistantBinding = useMemo(() => askAssistant && editor ? (imageId: string, fromSource = false) => {
     const target = chalkLeeRecognizableImage(editor.state.doc, imageId);
     const assetId = target ? String(target.node.attrs.assetId ?? "") : "";
     const bytes = archiveRef.current.assets[assetId];
@@ -1459,7 +1460,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       selection: {
         page, range: true, blocks: [{ id: imageId, kind: "image", text: "" }],
         box: target.box ? { id: String(target.box.attrs.id), label: target.box.attrs.label || null } : null
-      }
+      },
+      ...(fromSource ? { fromSource } : {})
     });
   } : null, [askAssistant, editor, filePath]);
 
@@ -2742,7 +2744,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   // Correcting questions on the original: each question and group framed where it is printed, told again as the document
   // changes, a frame late at most.
-  const questionFramesListenerRef = useRef<{ sourceId: string; listener: (frames: SourceQuestionFrame[]) => void } | null>(null);
+  const questionFramesListenerRef = useRef<{ sourceId: string; listener: (frames: SourceQuestionFrame[], figures: SourceFigureFrame[]) => void } | null>(null);
   const questionFrames = useCallback((sourceId: string): SourceQuestionFrame[] => {
     if (!editor || editor.isDestroyed) return [];
     const { doc } = editor.state, anchors = placedAnchors(), names = chalkLeeQuestionNames(doc);
@@ -2756,6 +2758,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     visit(doc);
     return frames;
   }, [editor, placedAnchors]);
+  const figureFrames = useCallback((sourceId: string): SourceFigureFrame[] => !editor || editor.isDestroyed ? [] : sourceFigureFrames(editor.state.doc, placedAnchors(), sourceId), [editor, placedAnchors]);
+  const tellFrames = useCallback(() => {
+    const wanted = questionFramesListenerRef.current;
+    if (wanted && editor && !editor.isDestroyed) wanted.listener(questionFrames(wanted.sourceId), figureFrames(wanted.sourceId));
+  }, [editor, figureFrames, questionFrames]);
   useEffect(() => {
     if (!editor) return;
     let pending = 0;
@@ -2763,13 +2770,44 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!questionFramesListenerRef.current || pending) return;
       pending = window.requestAnimationFrame(() => {
         pending = 0;
-        const wanted = questionFramesListenerRef.current;
-        if (wanted && !editor.isDestroyed) wanted.listener(questionFrames(wanted.sourceId));
+        tellFrames();
       });
     };
     editor.on("update", tell);
     return () => { editor.off("update", tell); window.cancelAnimationFrame(pending); };
-  }, [editor, questionFrames]);
+  }, [editor, tellFrames]);
+
+  // Framing on the original: told the question or picture the teacher goes to in the document, once each time it changes,
+  // and where the teacher was when framing began.
+  const sourceTargetListenerRef = useRef<((target: SourceTarget) => void) | null>(null);
+  const lastSourceTargetRef = useRef("");
+  const tellSourceTargetRef = useRef<(initial?: boolean) => void>(() => {});
+  useEffect(() => {
+    if (!editor) return;
+    const tell = (initial = false) => {
+      const listener = sourceTargetListenerRef.current;
+      if (!listener || editor.isDestroyed || !initial && !editorFocusedRef.current) return;
+      const { selection } = editor.state;
+      const figure = selection instanceof NodeSelection && (selection.node.type.name === "image" || selection.node.type.name === "imageInline") ? String(selection.node.attrs.id ?? "") : "";
+      // The outermost question the selection is in, or the one selected: a group is framed whole on the original.
+      const question = (() => {
+        for (let depth = 1; depth <= selection.$from.depth; depth++) {
+          const node = selection.$from.node(depth);
+          if (node.type.name === "question" || node.type.name === "questionGroup") return String(node.attrs.id);
+        }
+        return selection instanceof NodeSelection && (selection.node.type.name === "question" || selection.node.type.name === "questionGroup") ? String(selection.node.attrs.id) : "";
+      })();
+      const key = `${question}:${figure}`;
+      if (key === lastSourceTargetRef.current || initial && !key.replace(":", "")) return;
+      lastSourceTargetRef.current = key;
+      listener({ ...(question ? { question } : {}), ...(figure ? { figure } : {}) });
+    };
+    tellSourceTargetRef.current = tell;
+    const told = () => tell();
+    editor.on("selectionUpdate", told);
+    editor.on("focus", told);
+    return () => { editor.off("selectionUpdate", told); editor.off("focus", told); tellSourceTargetRef.current = () => {}; };
+  }, [editor]);
 
   const sourcePlace = useCallback((): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null => {
     if (!editor || editor.isDestroyed || !editorFocusedRef.current) return null;
@@ -2849,6 +2887,73 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { ...framed, from, ...(target ? { target: { id: target, name: names.get(target) ?? "这道题" } } : {}) };
   }, [editor, placedAnchors]);
 
+  /** 替换题图 for a box framed on the original over a picture of the document: which picture, and the question it is in. */
+  const sourceReplace = useCallback((parts: SourceRegionPart[], sourceId?: string) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable || !sourceId) return null;
+    const { doc } = editor.state, anchors = placedAnchors();
+    const figures = sourceFigureFrames(doc, anchors, sourceId);
+    const id = sourceReplaceTarget(doc, anchors, figures, parts, sourceId);
+    if (!id) return null;
+    const question = figures.find(figure => figure.id === id)?.question;
+    return { id, name: question ? chalkLeeQuestionNames(doc).get(question) ?? "" : "" };
+  }, [editor, placedAnchors]);
+
+  /**
+   * The one question a box framed on the original is of, with all of it framed there and the box: what 重新识别 reads,
+   * and where 放进 puts a picture the document lacks. A question's one picture whose place is not known comes along, as
+   * the picture a box over the print of it may be of.
+   */
+  const sourceQuestion = useCallback((parts: SourceRegionPart[], sourceId?: string): SourceQuestionOffer | null => {
+    if (!editor || editor.isDestroyed || !editor.isEditable || !sourceId) return null;
+    const { doc } = editor.state, anchors = placedAnchors(), frames = questionFrames(sourceId);
+    const target = sourceQuestionTarget(doc, anchors, frames, parts, sourceId);
+    const frame = target && frames.find(item => item.id === target.id);
+    if (!target || !frame) return null;
+    const unplaced = target.missing ? unplacedFigures(doc, target.id, anchors, sourceId) : [];
+    return { id: target.id, name: frame.name, parts: joinedRegion(frame.parts, parts), missing: target.missing, recognizable: Boolean(askAssistant),
+      ...(unplaced.length === 1 ? { unplacedFigure: unplaced[0] } : {}) };
+  }, [askAssistant, editor, placedAnchors, questionFrames]);
+
+  /** Where on the original a picture was cut from, as framed there; saved with the next change. */
+  const setFigurePlace = useCallback((sourceId: string, id: string, { page, box }: SourceRegionPart) => {
+    const provenance = archiveRef.current.document.provenance;
+    if (!provenance) return false;
+    const rounded = box.map(value => Math.round(value * 10) / 10) as SourceBox;
+    const kept = provenance.anchors ?? [];
+    if (kept.some(anchor => anchor.nodeId === id && anchor.sourceId === sourceId && anchor.locator?.kind === "pdf" && anchor.locator.page === page
+      && JSON.stringify(anchor.locator.box) === JSON.stringify(rounded))) return false;
+    const anchors = kept.filter(anchor => !(anchor.nodeId === id && anchor.sourceId === sourceId && anchor.locator?.kind === "pdf"));
+    anchors.push({ nodeId: id, sourceId, locator: { kind: "pdf", page, box: rounded } });
+    archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document, provenance: { ...provenance, anchors } } };
+    return true;
+  }, []);
+  // A picture replaced from the original, by the picture it has: where each was cut from, so that undoing or redoing the
+  // replacement takes its place on the original back with it.
+  const figureCropsRef = useRef(new Map<string, Map<string, { sourceId: string; part: SourceRegionPart }>>());
+  useEffect(() => {
+    if (!editor) return;
+    const follow = () => {
+      if (!figureCropsRef.current.size || editor.isDestroyed) return;
+      let moved = false;
+      for (const [id, crops] of figureCropsRef.current) {
+        const found = figurePosition(editor.state.doc, id), crop = found && crops.get(String(found.node.attrs.assetId ?? ""));
+        if (crop && setFigurePlace(crop.sourceId, id, crop.part)) moved = true;
+      }
+      if (moved) tellFrames();
+    };
+    editor.on("update", follow);
+    return () => { editor.off("update", follow); };
+  }, [editor, setFigurePlace, tellFrames]);
+
+  /** A picture shown in the paper, scrolled to where it is out of sight. */
+  const showFigure = useCallback((id: string) => window.requestAnimationFrame(() => {
+    const scroller = scrollerRef.current;
+    const element = Array.from(scroller?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []).find(candidate => candidate.dataset.nodeId === id && candidate.getClientRects().length);
+    if (!scroller || !element) return;
+    const view = scroller.getBoundingClientRect(), rect = element.getBoundingClientRect();
+    if (rect.bottom < view.top + 24 || rect.top > view.bottom - 24) element.scrollIntoView({ block: "center", behavior: "smooth" });
+  }), []);
+
   /**
    * 识别成题目 for an area framed on the original whose content the document lacks: the questions go after the block
    * printed before it, or after the block the caret is in where the conversion kept no places on that page. Null when
@@ -2924,8 +3029,78 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     setQuestionFramesListener: (sourceId, listener) => {
       questionFramesListenerRef.current = listener ? { sourceId, listener } : null;
-      if (listener) listener(questionFrames(sourceId));
+      if (listener) listener(questionFrames(sourceId), figureFrames(sourceId));
     },
+    selectSourceTarget: (target): boolean => {
+      if (!editor || editor.isDestroyed) return false;
+      if (target.question) return controller.selectForProperties?.("question", target.question) ?? false;
+      const found = target.figure ? figurePosition(editor.state.doc, target.figure) : null;
+      if (!found) return false;
+      flushChalkLeePendingEditorDrafts(editor);
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, found.position)));
+      showFigure(target.figure!);
+      return true;
+    },
+    setSourceTargetListener: listener => {
+      sourceTargetListenerRef.current = listener;
+      lastSourceTargetRef.current = "";
+      if (listener) tellSourceTargetRef.current(true);
+    },
+    sourceReplaceOffer: (parts, sourceId) => sourceReplace(parts, sourceId),
+    replaceSourceFigure: (id, image, part, sourceId) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return false;
+      const found = figurePosition(editor.state.doc, id);
+      if (!found) return false;
+      const old = sourceId ? placedAnchors().find(anchor => anchor.nodeId === id && anchor.sourceId === sourceId && anchor.locator?.kind === "pdf" && anchor.locator.box)?.locator.box : undefined;
+      // At the same scale on the page as the picture it replaces: wider by as much as more of the original is framed.
+      const before = Number(found.node.attrs.widthPt) || 0, $at = editor.state.doc.resolve(found.position);
+      const inOption = Array.from({ length: $at.depth + 1 }, (_, depth) => $at.node(depth).type.name).includes("option");
+      const most = Math.max(inOption ? 100 : 430, before);
+      const wanted = before && old?.[2] ? before * part.box[2] / old[2] : image.widthPt || most;
+      const widthPt = Math.round(Math.min(most, Math.max(24, wanted)) * 10) / 10;
+      const assetId = addImageAsset({ fileName: image.fileName, mediaType: image.mediaType, data: image.data });
+      if (sourceId) {
+        const crops = figureCropsRef.current.get(id) ?? new Map<string, { sourceId: string; part: SourceRegionPart }>();
+        const previous = String(found.node.attrs.assetId ?? "");
+        const oldPage = placedAnchors().find(anchor => anchor.nodeId === id && anchor.sourceId === sourceId && anchor.locator?.kind === "pdf" && anchor.locator.box)?.locator.page;
+        if (previous && old && oldPage && !crops.has(previous)) crops.set(previous, { sourceId, part: { page: oldPage, box: old as SourceBox } });
+        crops.set(assetId, { sourceId, part });
+        figureCropsRef.current.set(id, crops);
+        setFigurePlace(sourceId, id, part);
+      }
+      replaceFigureAsset(editor, id, assetId, widthPt);
+      setEditorNotice("已替换题图，可撤销");
+      showFigure(id);
+      return true;
+    },
+    sourceQuestionOffer: (parts, sourceId) => sourceQuestion(parts, sourceId),
+    sourceQuestionsRecognizable: Boolean(askAssistant),
+    placeSourceFigure: (questionId, image, part, sourceId) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return false;
+      const position = figureInsertionPosition(editor.state.doc, questionId, placedAnchors(), part, sourceId);
+      if (position === null) return false;
+      const id = `node_${crypto.randomUUID()}`;
+      const assetId = addImageAsset({ fileName: image.fileName, mediaType: image.mediaType, data: image.data });
+      const widthPt = Math.round(Math.min(300, Math.max(24, image.widthPt || 300)) * 10) / 10;
+      const picture = editor.schema.nodeFromJSON({ type: "image", attrs: { id, assetId, alt: image.fileName, widthPt, textAlign: "center" } });
+      if (sourceId) setFigurePlace(sourceId, id, part);
+      const transaction = editor.state.tr.insert(position, picture);
+      editor.view.dispatch(closeHistory(transaction.setSelection(NodeSelection.create(transaction.doc, position))));
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      showFigure(id);
+      const name = chalkLeeQuestionNames(editor.state.doc).get(questionId);
+      setEditorNotice(`已把图放进${name && !["题目", "题组"].includes(name) ? name : "这道题"}，可撤销`);
+      return true;
+    },
+    recognizeSourceQuestion: (questionId, image) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable || !askAssistant) return false;
+      const question = findChalkLeeQuestionContext(editor.state.doc, questionId);
+      if (!question) return false;
+      askAssistant({ filePath, question: { id: questionId, label: question.label }, image: new File([image.data as BlobPart], image.fileName, { type: image.mediaType }) });
+      return true;
+    },
+    undo: () => Boolean(editor && !editor.isDestroyed && editor.can().undo() && editor.commands.undo()),
+    redo: () => Boolean(editor && !editor.isDestroyed && editor.can().redo() && editor.commands.redo()),
     sourceFigureRows: (sourceId, pages) => {
       if (!editor || editor.isDestroyed) return [];
       const anchors = archiveRef.current.document.provenance?.anchors ?? [], wanted = new Set(pages);
@@ -2951,8 +3126,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const anchors = (provenance.anchors ?? []).filter(anchor => !(anchor.sourceId === sourceId && placing.get(anchor.nodeId)?.page === anchor.locator?.page && anchor.locator?.kind === "pdf"));
       for (const place of places) anchors.push({ nodeId: place.id, sourceId, locator: { kind: "pdf", page: place.page, box: place.box.map(value => Math.round(value * 10) / 10) as SourceBox } });
       archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document, provenance: { ...provenance, anchors } } };
-      const wanted = questionFramesListenerRef.current;
-      if (wanted && editor && !editor.isDestroyed) wanted.listener(questionFrames(wanted.sourceId));
+      tellFrames();
     },
     sourceFigureOffer: (parts, sourceId, own, captions) => {
       const found = sourceFigures(parts, sourceId, own, captions);
@@ -2986,7 +3160,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const transaction = found.replace ? state.tr.replaceWith(found.position, found.position + state.doc.nodeAt(found.position)!.nodeSize, picture) : state.tr.insert(found.position, picture);
       editor.view.dispatch(closeHistory(transaction.setSelection(NodeSelection.create(transaction.doc, found.position)).scrollIntoView()));
       editor.view.dispatch(closeHistory(editor.state.tr));
-      imageAssistantBinding(id);
+      imageAssistantBinding(id, true);
       return true;
     },
     revealSourcePoint: (point, sourceId) => {
@@ -3229,7 +3403,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placedAnchors, questionFrames, revealQuestion, sourceFigures, sourceMerge, sourcePlace, sourceRecognize, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, editor, figureFrames, figureRedraws, filePath, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placedAnchors, questionFrames, revealQuestion, setFigurePlace, showFigure, sourceFigures, sourceMerge, sourcePlace, sourceQuestion, sourceRecognize, sourceReplace, tellFrames, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

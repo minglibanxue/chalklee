@@ -22,7 +22,7 @@ import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
-import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
+import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, SOURCE_QUESTION_ASSISTANT_PROMPT, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
 import type { WhiteboardSession } from "../whiteboard/WhiteboardOverlay";
 import { Inspector } from "../inspector/Inspector";
@@ -1551,9 +1551,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     controller.setSourcePointListener(point => setRulesPoint({ ...point, seq: ++rulesPointSeq.current }));
     return () => controller.setSourcePointListener?.(null);
   }, [rulesShown, viewerController, viewerOwnerId, activeTab?.file.fileId]);
-  // The right pane and the original share the same room: opening a right panel puts the original away.
+  // The right pane and the original share the same room: opening a right panel puts the original away, unless it was
+  // ChalkLee AI asked from the original with room for both.
   useEffect(() => {
-    if (sourceBeside && inspectorVisible) closeSourceBeside(false);
+    if (!sourceBeside || !inspectorVisible) return;
+    if (keepSourceRef.current) keepSourceRef.current = false;
+    else closeSourceBeside(false);
   }, [inspectorVisible]);
 
   /**
@@ -1720,6 +1723,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   function closeSourceBeside(restoreRight = true) {
     if (restoreRight && sourceBeside?.restoreRight) showRightPane();
+    if (sourceBeside?.restoreLeft) setSidebarOpen(true);
     setSourceCaptureActive(false);
     setSourceBeside(null);
     setBesideRuntime(null);
@@ -2146,8 +2150,31 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showRightPane();
   }
 
+  /**
+   * Asked of ChalkLee AI while framing on the original: the original stays beside the document while it works, so the
+   * teacher goes on to the next place. The file tree makes way where all three would not fit; on a screen too narrow even
+   * then, the original gives way as for any right panel.
+   */
+  const keepSourceRef = useRef(false);
+  const keepSourceRoomRef = useRef<() => void>(() => {});
+  keepSourceRoomRef.current = () => {
+    const frame = documentFrameRef.current, row = frame?.parentElement;
+    // Already beside a right pane, the original stays as it is.
+    if (!besideShown || inspectorVisible || !frame || !row) return;
+    const need = SOURCE_BESIDE_MIN_WIDTH * 2, room = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left;
+    // The right pane and its handle come out of the room the document and the original share.
+    const left = room - rightWidth - 12;
+    if (left >= need) keepSourceRef.current = true;
+    else if (sidebarVisible && left + sidebarWidths.left >= need) {
+      keepSourceRef.current = true;
+      setSidebarOpen(false);
+      setSourceBeside(current => current && { ...current, restoreLeft: true });
+    }
+  };
+
   /** A question's or picture's ChalkLee AI request: similar questions open the config card, direct actions send at once. */
   const askQuestionAssistant = useCallback((request: PaperAssistantRequest) => {
+    if ("image" in request && ("question" in request || request.fromSource)) keepSourceRoomRef.current();
     setRightPanel("assistant");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
@@ -2168,7 +2195,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("image" in request
-      ? { text: IMAGE_ASSISTANT_PROMPT, image: request.image, selection: request.selection }
+      ? "question" in request
+        ? { text: SOURCE_QUESTION_ASSISTANT_PROMPT, image: request.image, question: request.question }
+        : { text: IMAGE_ASSISTANT_PROMPT, image: request.image, selection: request.selection }
       : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
   }, []);
 
@@ -3715,6 +3744,8 @@ interface SourceBeside {
   place: { page?: number; text?: string; /** Where on the page, when the conversion knew. */ box?: SourceBox; seq: number; /** The place to show in the document too, once both sides are laid out. */ reveal?: ImportFollowUpItem } | null;
   /** The right pane was open before and comes back when the original closes. */
   restoreRight: boolean;
+  /** The file tree made way for ChalkLee AI asked from the original, and comes back when the original closes. */
+  restoreLeft?: boolean;
 }
 
 function errorMessage(error: unknown): string {

@@ -163,7 +163,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
         return;
       }
       const origin = el.getBoundingClientRect();
-      setBox(applyTrimToOverlayBox(captured.clippedRect, origin, bounds, origin.width, origin.height));
+      if (captured.clippedRect) setBox(applyTrimToOverlayBox(captured.clippedRect, origin, bounds, origin.width, origin.height));
     } catch (error) {
       onNotice(error instanceof Error ? error.message : "去白边失败，请重试", true);
     } finally {

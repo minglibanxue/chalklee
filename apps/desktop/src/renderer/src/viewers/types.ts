@@ -127,8 +127,8 @@ export interface SourceCapturedImage {
   /** Real physical width on the original paper in typographic points. */
   widthPt: number;
   fileName: string;
-  /** The actual screen rectangle that was captured (after clipping to the matched page). */
-  clippedRect: SourceCaptureRect;
+  /** The actual screen rectangle that was captured (after clipping to the matched page); none for areas of pages. */
+  clippedRect?: SourceCaptureRect;
 }
 
 export type ImageCaptureTarget =
@@ -153,6 +153,22 @@ export interface SourceQuestionFrame { id: string; name: string; parts: SourceRe
 export interface SourceFigureRow { page: number; box: SourceBox; figures: { id: string; widthPt: number }[] }
 /** Pictures framed on the original to take to another question: how many, the questions they are in now, and where to. */
 export interface SourceFigureOffer { count: number; from: string; target?: { id: string; name: string }; reason?: string }
+/** A picture of a document framed where it was cut from a PDF original, and the question it is in. */
+export interface SourceFigureFrame { id: string; page: number; box: SourceBox; question?: string }
+/** A picture the box framed on the original is of: 替换题图 replaces it with what is framed. */
+export interface SourceReplaceOffer { id: string; name: string }
+/**
+ * The question a box framed on the original is of, and all of it as framed there with the box: 重新识别 has ChalkLee AI
+ * read it again from the original, where it is at hand (`recognizable`). `missing` when the box holds what the document
+ * lacks, as a picture the conversion left out, which can be put in the question as it is (放进).
+ */
+export interface SourceQuestionOffer {
+  id: string; name: string; parts: SourceRegionPart[]; missing: boolean; recognizable: boolean;
+  /** Where the box holds what the document lacks: the question's one picture whose place on the original is not known. */
+  unplacedFigure?: string;
+}
+/** The question or picture the teacher is at in the document. */
+export interface SourceTarget { question?: string; figure?: string }
 
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
@@ -178,6 +194,8 @@ export interface PreviewController {
   scrollElement?(): HTMLElement | null;
   /** PDF and Word originals: capture a viewport rectangle from the rendered source page as PNG. */
   captureRect?(rect: SourceCaptureRect): Promise<SourceCapturedImage | null>;
+  /** PDF originals: these areas of its pages as one PNG, one under another, at most `dpi` dots an inch (300). */
+  captureSourceParts?(parts: SourceRegionPart[], dpi?: number): Promise<SourceCapturedImage | null>;
   /** True when `captureRect` snapshots the window pixels and needs selection overlays hidden first. */
   captureNeedsCleanViewport?: boolean;
   /** ChalkLee editors only: where a screenshot captured from the side-by-side original will land. */
@@ -198,7 +216,29 @@ export interface PreviewController {
    * ChalkLee editors only: told each question and group printed on this original, framed where it is printed, now and
    * each time the document changes; null stops it.
    */
-  setQuestionFramesListener?(sourceId: string, listener: ((frames: SourceQuestionFrame[]) => void) | null): void;
+  setQuestionFramesListener?(sourceId: string, listener: ((frames: SourceQuestionFrame[], figures: SourceFigureFrame[]) => void) | null): void;
+  /** ChalkLee editors only: select this question or picture, leaving the focus where it is; scrolled to when out of view. */
+  selectSourceTarget?(target: SourceTarget): boolean;
+  /** ChalkLee editors only: told the question or picture the teacher goes to in the document while framing; null stops it. */
+  setSourceTargetListener?(listener: ((target: SourceTarget) => void) | null): void;
+  /** ChalkLee editors only: the picture a box framed on the original is of, to replace with what is framed; null where none. */
+  sourceReplaceOffer?(parts: SourceRegionPart[], sourceId?: string): SourceReplaceOffer | null;
+  /**
+   * ChalkLee editors only: replace this picture with one framed on the original at `part`, at the same scale on the page,
+   * and keep where it was framed as its place; false when it cannot.
+   */
+  replaceSourceFigure?(id: string, image: SourceCapturedImage, part: SourceRegionPart, sourceId?: string): boolean;
+  /** ChalkLee editors only: the one question a box framed on the original is of, or null. */
+  sourceQuestionOffer?(parts: SourceRegionPart[], sourceId?: string): SourceQuestionOffer | null;
+  /** ChalkLee editors only: put a picture framed at `part` into this question, where it is printed among its blocks. */
+  placeSourceFigure?(questionId: string, image: SourceCapturedImage, part: SourceRegionPart, sourceId?: string): boolean;
+  /** ChalkLee editors: whether ChalkLee AI is at hand to read questions again from the original. */
+  sourceQuestionsRecognizable?: boolean;
+  /** ChalkLee editors with ChalkLee AI at hand: have it read this question again from its picture on the original. */
+  recognizeSourceQuestion?(questionId: string, image: SourceCapturedImage): boolean;
+  /** ChalkLee editors only: undo or redo the last change, as Cmd+Z in the document does; false when there is none. */
+  undo?(): boolean;
+  redo?(): boolean;
   /** ChalkLee editors only: rows of pictures on these pages of the original whose places are each still to be found. */
   sourceFigureRows?(sourceId: string, pages: number[]): SourceFigureRow[];
   /** ChalkLee editors only: where pictures are printed on the original, as found from its print. */
@@ -211,8 +251,11 @@ export interface PreviewController {
   sourceFigureOffer?(parts: SourceRegionPart[], sourceId: string | undefined, own: string | undefined, captions: number[]): SourceFigureOffer | null;
   /** ChalkLee editors only: take the framed pictures to that question; where they went, or null. */
   moveSourceFigures?(parts: SourceRegionPart[], sourceId: string | undefined, own: string | undefined, captions: number[]): { id: string; name: string } | null;
-  /** PDF originals: the text printed in these areas of its pages, as its text layer holds it; empty for a scan. */
-  sourceTextWithin?(parts: SourceRegionPart[]): Promise<string>;
+  /**
+   * PDF originals: the text printed in these areas of its pages, as its text layer holds it; empty for a scan. Words a
+   * little under each area count, `below` thousandths of the page (by default as far as a caption under a picture).
+   */
+  sourceTextWithin?(parts: SourceRegionPart[], below?: number): Promise<string>;
   /**
    * ChalkLee editors with ChalkLee AI at hand: for an area framed on the original that the document lacks, where the
    * questions recognized in it would go (as "第 7 题后面") or why they cannot; null when the document has what it holds.
