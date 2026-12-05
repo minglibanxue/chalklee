@@ -97,14 +97,18 @@ describe("contextual properties presentation", () => {
 
   it("shows the teacher's note on the document in its own group", () => {
     const empty = render(null);
-    expect(empty).toContain('aria-label="备注"');
-    expect(empty).toContain('placeholder="添加备注"');
+    // Named like the rows above it; without a note, it offers to add one.
+    expect(empty).toContain("<span>备注</span>");
+    expect(empty).toContain('title="添加备注"');
+    expect(empty).not.toContain('aria-label="备注"');
     const noted = render(null, file, page, { year: null, grade: null, note: "实验中学 2024 期中，均分 78" });
     expect(noted).toContain(">实验中学 2024 期中，均分 78</textarea>");
   });
 
   it("keeps saved landscape dimensions and background appearance without background controls", () => {
-    const html = render(null, file, { ...page, size: "custom", widthPt: 360, heightPt: 720, orientation: "landscape", background: { type: "image", assetId: "paper", fit: "cover", opacity: 1, fallbackColor: "#fffaf0" }, printBackground: true });
+    const custom: ChalkLeePageAppearance = { ...page, size: "custom", widthPt: 360, heightPt: 720, orientation: "landscape", background: { type: "image", assetId: "paper", fit: "cover", opacity: 1, fallbackColor: "#fffaf0" }, printBackground: true };
+    expect(render(null, file, custom)).toContain("<small>自定义 横向</small>");
+    const html = renderToStaticMarkup(createElement(ChalkLeePaperProperties, { page: custom, onChange: () => undefined }));
     for (const value of ["自定义", "横向", "254 × 127 mm", "background:#fffaf0"]) expect(html).toContain(value);
     for (const value of ["图片背景", "打印底色", 'type="color"', 'role="switch"']) expect(html).not.toContain(value);
   });

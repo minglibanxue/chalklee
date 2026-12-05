@@ -335,10 +335,11 @@
   width: 44px; height: 44px; padding: 12px; border-radius: 14px; color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface);
   box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06);
 }
-/* Cards read as paper slips on the list canvas: a hairline and a soft lift instead of a drawn border. */
+/* Cards read as paper slips on the list canvas: a hairline and a soft lift instead of a drawn border.
+   They fill the pane; what is on them stays one column at the document's text width, centered. */
 .question-card {
   --question-card-edge: rgb(var(--cm-theme-shadow-rgb) / .07);
-  flex: none; width: 100%; display: grid; gap: 6px; padding: 14px 18px 12px; box-sizing: border-box;
+  flex: none; width: 100%; display: grid; grid-template-columns: minmax(0, var(--question-card-column, 1fr)); justify-content: center; gap: 6px; padding: 14px 18px 12px; box-sizing: border-box;
   border: 0; border-radius: 12px; outline: 0;
   background: var(--cm-ui-surface-raised);
   box-shadow: 0 0 0 1px var(--question-card-edge), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .05);

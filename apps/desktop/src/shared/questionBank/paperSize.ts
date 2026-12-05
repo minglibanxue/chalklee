@@ -154,6 +154,11 @@ function questionHeights(node: PaperNode, width: number, type: PaperType): { bod
   return total;
 }
 
+/** The width of the document's text column a question sits in, its number column included. */
+export function questionPaperColumnPx(paper: QuestionPaperSize, group: boolean) {
+  return group ? paper.widthPx : paper.widthPx + Math.round(NUMBER_COLUMN_PT * PX_PER_PT);
+}
+
 export function estimateQuestionPaperSize(node: PaperNode, appearance: ChalkLeeDocument["appearance"], aspects?: ReadonlyMap<string, number>): QuestionPaperSize {
   const { body } = appearance;
   const column = chalkLeeColumnLayout(appearance.page).widthPt;
