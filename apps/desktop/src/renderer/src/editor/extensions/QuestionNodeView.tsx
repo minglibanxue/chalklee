@@ -559,21 +559,6 @@ function QuestionSettings({
               ]} />
           </div> : null}
           <div className="chalklee-property-row">
-            <span>题号</span>
-            {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
-              title="由题框单独编号，可在下面的题框里关闭" options={[{ value: "frame", label: `${framedName}（题框编号）` }]} />
-            : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
-              const mode = value as "auto" | "fixed" | "none" | "continue";
-              onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
-            }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
-              // A reading passage's questions run on from the paper's numbers.
-              ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
-          </div>
-          {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
-            <span>编号</span>
-            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
-          </div> : null}
-          <div className="chalklee-property-row">
             <span>难度</span>
             <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}
             options={[{ value: "", label: "未设置" }, ...CHALKLEE_DIFFICULTIES.map(value => ({ value, label: CHALKLEE_DIFFICULTY_LABELS[value] }))]} />
@@ -584,6 +569,25 @@ function QuestionSettings({
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
           <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} />
+        </div>
+      </section>
+      {/* Answers belong to the question, not to its options: a group of their own, before the options' list. */}
+      <section className="chalklee-property-group" aria-label="答案与解析">
+        <header>答案与解析</header>
+        <div className="chalklee-property-card">
+          {optionLabels.length ? (
+            <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
+              <span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
+              <span className="chalklee-answer-picker-options">
+                {optionLabels.map((label) => (
+                  <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
+                    onClick={() => onAnswerToggle(label)}>{label}</button>
+                ))}
+              </span>
+            </div>
+          ) : null}
+          {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", answerNode) : null}
+          {regionRow("questionAnalysis", "解析", analysisNode)}
         </div>
       </section>
       {optionGroup ? <section className="chalklee-property-group" aria-label="选项">
@@ -608,27 +612,28 @@ function QuestionSettings({
           </button>
         </div>
       </section> : null}
-
-      {/* Answers belong to the question, not to its options: a group of their own. */}
-      <section className="chalklee-property-group" aria-label="答案与解析">
-        <header>答案与解析</header>
+      {/* How the question shows on the paper, seldom changed: its number, and the frame that may number it instead. */}
+      <section className="chalklee-property-group" aria-label="题号与题框">
+        <header>题号与题框</header>
         <div className="chalklee-property-card">
-          {optionLabels.length ? (
-            <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
-              <span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
-              <span className="chalklee-answer-picker-options">
-                {optionLabels.map((label) => (
-                  <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
-                    onClick={() => onAnswerToggle(label)}>{label}</button>
-                ))}
-              </span>
-            </div>
-          ) : null}
-          {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", answerNode) : null}
-          {regionRow("questionAnalysis", "解析", analysisNode)}
+          <div className="chalklee-property-row">
+            <span>题号</span>
+            {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
+              title="由题框单独编号，可用下面的“单独编号”关闭" options={[{ value: "frame", label: `${framedName}（题框编号）` }]} />
+            : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
+              const mode = value as "auto" | "fixed" | "none" | "continue";
+              onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
+            }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
+              // A reading passage's questions run on from the paper's numbers.
+              ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
+          </div>
+          {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
+            <span>编号</span>
+            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
+          </div> : null}
+          {frames}
         </div>
       </section>
-      {frames}
     </div>
   );
 }

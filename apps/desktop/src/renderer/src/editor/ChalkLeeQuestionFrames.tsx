@@ -27,9 +27,9 @@ function FramePaper({ choice }: { choice: ChalkLeeQuestionFrameChoice }) {
 }
 
 /**
- * “题框” in the question properties: a row naming this question's frame that opens the choices on a page of their own
- * over the question's — the frames this document has (例题、变式训练 from its layout), no frame, and the preset shapes.
- * Choosing one frames this question in one undoable step; its own title stays.
+ * “题框” in the question properties, rows of their card “题号与题框”: one naming this question's frame that opens the
+ * choices on a page of their own over the question's — the frames this document has (例题、变式训练 from its layout),
+ * no frame, and the preset shapes. Choosing one frames this question in one undoable step; its own title stays.
  */
 export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpenChange }: {
   gallery: { own: ChalkLeeQuestionFrameChoice[]; none: ChalkLeeQuestionFrameChoice; presets: ChalkLeeQuestionFrameChoice[] };
@@ -65,21 +65,18 @@ export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpe
     </button>
   );
   return (
-    <section className="chalklee-property-group chalklee-question-frames" aria-label="题框">
-      <header>题框</header>
-      <div className="chalklee-property-card">
-        <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => { moved.current = "in"; onOpenChange(true); }}>
-          <span>样式</span><small>{current}</small><ChevronRight size={14} aria-hidden="true" />
-        </button>
-        {numbering ? <div className="chalklee-property-row chalklee-question-frame-numbering" data-on={numbering.on ? "true" : undefined}
-          title="这种题框的题从 1 起自己编号，如例1、例2，不占正文的题号">
-          <span>单独编号</span>
-          <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
-        </div> : null}
-      </div>
+    <>
+      <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => { moved.current = "in"; onOpenChange(true); }}>
+        <span>题框</span><small>{current}</small><ChevronRight size={14} aria-hidden="true" />
+      </button>
+      {numbering ? <div className="chalklee-property-row chalklee-question-frame-numbering" data-on={numbering.on ? "true" : undefined}
+        title="这种题框的题从 1 起自己编号，如例1、例2，不占正文的题号">
+        <span>单独编号</span>
+        <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
+      </div> : null}
       {open ? <InspectorSubpage ref={subpage} page="selection" title="题框" onBack={back}>
         <div className="chalklee-box-style-thumbs">{choices.map(thumb)}</div>
       </InspectorSubpage> : null}
-    </section>
+    </>
   );
 }

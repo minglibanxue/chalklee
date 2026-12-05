@@ -36,15 +36,17 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
         <div className="chalklee-property-row chalklee-skill-use"><span>用途</span><p>{skill.description || "未写用途"}</p></div>
       </div>
     </section> : null}
+    {/* What is used most comes first: the questions' counts at a glance, then how the paper prints and looks; the
+        note and the question bank's year and grade, mostly left as they are, come last. */}
     {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
-    {paper ? <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} /> : null}
-    {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
     <section className="chalklee-property-group" aria-label="纸张设置">
       <header>纸张</header>
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
     </section>
-    {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
+    {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
+    {paper ? <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} /> : null}
+    {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
   </div>;
 }
 
