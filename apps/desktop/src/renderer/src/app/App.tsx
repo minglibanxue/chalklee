@@ -85,6 +85,7 @@ import { createQuestionPaper } from "../editor/questionInsertion";
 import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
+import { onFigureBackground } from "../editor/figureBackground";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
@@ -665,6 +666,31 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return next;
     });
   }, []);
+
+  // Pictures go on being redrawn for a closed document; the window says so, and tells when they are done unless the
+  // document is open again, whose tab then tells. Records of a workspace left behind can no longer be written, so what
+  // is drawn for it stops.
+  const figureBackgroundStops = useRef(new Set<() => void>());
+  useEffect(() => onFigureBackground(event => {
+    const root = workspaceRootRef.current?.replaceAll("\\", "/"), path = event.path.replaceAll("\\", "/");
+    const inside = Boolean(root && path.startsWith(`${root}/`)), opened = tabsRef.current.some(tab => tab.file.path === event.path);
+    const name = withoutDocumentExtension(path.slice(path.lastIndexOf("/") + 1));
+    if (event.kind === "left") {
+      if (!inside) { event.stop(); return; }
+      figureBackgroundStops.current.add(event.stop);
+      if (!opened) notify(`《${name}》还有 ${event.count} 张题图在后台重画，画好后打开文档核对`);
+      return;
+    }
+    figureBackgroundStops.current.delete(event.stop);
+    if (!inside || opened) return;
+    if (event.drawn) notify(`《${name}》有 ${event.drawn} 张重画图画好了，打开文档核对`);
+    else if (event.failed) notify(`《${name}》的题图没有画成，仍是原图`, true);
+  }), []);
+  useEffect(() => () => {
+    const stops = [...figureBackgroundStops.current];
+    figureBackgroundStops.current.clear();
+    for (const stop of stops) stop();
+  }, [workspace?.root.path]);
 
   const handleChalkLeeSaved = useCallback((fileId: string, result: WriteDocumentResult, automatic: boolean) => {
     setTabs((current) => current.map((tab) => tab.file.fileId === fileId ? {
@@ -1879,7 +1905,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const current = tabsRef.current.find(tab => tab.file.fileId === activeTabIdRef.current);
     const request = ++replaceTabRequestRef.current;
     setReplacingTab(null);
-    // A paper still redrawing pictures stays open beside the new one: closing it would stop them.
+    // A paper still redrawing pictures stays open beside the new one, where its tab shows how they come on.
     if (newTab || !current || current.figures?.running || tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
     if (fileMutationRef.current) { notify("请等待当前文件操作完成"); return; }
     setTreeSelectedPath(file.path);

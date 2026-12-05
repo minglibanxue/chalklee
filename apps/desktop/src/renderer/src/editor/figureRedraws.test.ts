@@ -9,6 +9,7 @@ import type { FigureRedrawRequest, FigureRedrawResult } from "../../../shared/re
 import { chalkLeeExtensions } from "./editorSchema";
 import { figureFromSource } from "../../../main/redraw/figureRedraw";
 import { answerFigures, figureContextText, figureName, figureQuestionText, findFigure, FigureRedraws } from "./figureRedraws";
+import { onFigureBackground, type FigureBackgroundEvent } from "./figureBackground";
 
 const schema = getSchema(chalkLeeExtensions);
 const drawn = (mark: string): ChalkLeeImageRedraw => ({ tikz: `\\draw ${mark};`, svg: `<svg width="4" height="3" viewBox="0 0 4 3"><path d="${mark}"/></svg>` });
@@ -16,7 +17,7 @@ const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { i
 const image = (id: string, attrs = {}) => ({ type: "image", attrs: { id, assetId: "asset", widthPt: 200, ...attrs } });
 const done = (redraw: ChalkLeeImageRedraw, extra = {}): FigureRedrawResult => ({ status: "done", redraw, changed: null, ...extra });
 
-function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = [], others: string[] = []) {
+function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = [], others: string[] = [], { paper, tells }: { paper?: string; tells?: boolean } = {}) {
   const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph("text", "正文"), image("figure", { redraw }), ...others.map(id => image(id))] });
   const view = { state: EditorState.create({ schema, doc, plugins: [history()] }), dispatch(tr: Transaction) { view.state = view.state.apply(tr); } };
   const editor = { view, isEditable: true, get state() { return view.state; } };
@@ -36,7 +37,7 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
   const notify = vi.fn();
   /** Whether the teacher can see the pictures. */
   const sight = { on: true };
-  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on });
+  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on, tells, ...(paper ? { paper: () => paper } : {}) });
   const asked = async () => { await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0)); return requests.shift()!; };
   const current = (id = "figure") => findFigure(view.state.doc, id)?.node.attrs.redraw as ChalkLeeImageRedraw | null;
   const type = (text: string) => view.dispatch(view.state.tr.insertText(text, 1));
@@ -247,6 +248,93 @@ describe("redrawing a picture", () => {
     const idle = setup();
     idle.redraws.detach();
     expect(idle.redraws.canDraw("figure")).toBe(false);
+  });
+});
+
+describe("redrawing on after the document is closed", () => {
+  const PAPER = "/工作区/期中卷.chalklee";
+  const listen = () => {
+    const events: FigureBackgroundEvent[] = [];
+    return { events, stop: onFigureBackground(event => { events.push(event); }) };
+  };
+
+  it("goes on, shows in the document opened again, and waits there to be checked", async () => {
+    const heard = listen(), saved: FigureStep[] = [];
+    const closed = setup(null, saved, [], { paper: PAPER });
+    const running = closed.redraws.redraw("figure");
+    const { finish } = await closed.asked();
+    const released = vi.fn();
+    closed.redraws.detach(released);
+    expect(heard.events).toMatchObject([{ kind: "left", path: PAPER, count: 1 }]);
+    expect([closed.api.cancel.mock.calls.length, released.mock.calls.length]).toEqual([0, 0]);
+
+    const opened = setup(null, saved, [], { paper: PAPER });
+    await opened.redraws.restore();
+    expect(opened.redraws.state("figure").running).toBe("redraw");
+    expect([opened.redraws.status("figure"), opened.redraws.canDraw("figure"), opened.redraws.activity().running]).toEqual(["running", false, 1]);
+    expect(opened.redraws.busy()).toBe(true);
+
+    finish(done(drawn("M0")));
+    await running;
+    expect(opened.redraws.state("figure").running).toBeNull();
+    expect([opened.redraws.status("figure"), opened.redraws.activity()]).toEqual(["review", { running: 0, pending: 1 }]);
+    expect([opened.current(), opened.redraws.busy(), opened.redraws.canDraw("figure")]).toEqual([null, false, true]);
+    expect(released).toHaveBeenCalledOnce();
+    expect(heard.events.at(-1)).toMatchObject({ kind: "done", path: PAPER, drawn: 1, failed: 0 });
+    opened.redraws.dispose();
+    heard.stop();
+  });
+
+  it("finishes what was in line, and stops it all from the document opened again", async () => {
+    const heard = listen(), saved: FigureStep[] = [];
+    const closed = setup(null, saved, ["b", "c"], { paper: PAPER });
+    closed.redraws.drawAll(["figure", "b", "c"]);
+    const first = await closed.asked();
+    closed.redraws.detach();
+    first.finish(done(drawn("M0")));
+    // What waited in line is still drawn for the closed document.
+    await vi.waitFor(() => expect(closed.api.redraw.mock.calls.filter(([request]) => !request.review)).toHaveLength(3));
+
+    const opened = setup(null, saved, ["b", "c"], { paper: PAPER });
+    expect(opened.redraws.batch()).toMatchObject({ total: 3, done: 1, running: true });
+    expect(opened.redraws.canDraw("b")).toBe(false);
+    opened.redraws.stopAll();
+    await vi.waitFor(() => expect(heard.events.at(-1)).toMatchObject({ kind: "done", drawn: 1, failed: 0 }));
+    expect(closed.api.cancel).toHaveBeenCalledTimes(2);
+    expect([opened.redraws.batch(), opened.redraws.busy()]).toEqual([null, false]);
+    opened.redraws.dispose();
+    heard.stop();
+  });
+
+  it("is given up when the window says so, as when the workspace changes", async () => {
+    const heard = listen();
+    const closed = setup(null, [], [], { paper: PAPER });
+    const running = closed.redraws.redraw("figure");
+    const { request } = await closed.asked();
+    closed.redraws.detach();
+    const [left] = heard.events;
+    left!.stop();
+    await running;
+    expect(closed.api.cancel).toHaveBeenCalledWith(request.id);
+    expect(heard.events.at(-1)).toMatchObject({ kind: "done", drawn: 0, failed: 0 });
+    heard.stop();
+  });
+
+  it("tells the window nothing for a paper that asks not to, such as a question bank card", async () => {
+    const heard = listen(), saved: FigureStep[] = [];
+    const card = setup(null, saved, [], { paper: PAPER, tells: false });
+    const running = card.redraws.redraw("figure");
+    const { finish } = await card.asked();
+    card.redraws.detach();
+    // The document open meanwhile still shows it being drawn, and then waiting to be checked.
+    const opened = setup(null, saved, [], { paper: PAPER });
+    expect(opened.redraws.status("figure")).toBe("running");
+    finish(done(drawn("M0")));
+    await running;
+    await opened.redraws.restore();
+    expect([heard.events, opened.redraws.status("figure")]).toEqual([[], "review"]);
+    opened.redraws.dispose();
+    heard.stop();
   });
 });
 

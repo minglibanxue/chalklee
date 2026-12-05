@@ -149,6 +149,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const [made] = useState(() => new Set<string>());
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
+  const redrawsBehindRef = useRef(false);
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readAsset), cardGuard(questionId, assets)], [assets, questionId, readAsset]);
   const content = useMemo(() => cardContent(snapshot.document, questionId, item.number), [snapshot, questionId, item.number]);
   const addPicture = useCallback((image: ChalkLeeImageData) => {
@@ -165,7 +166,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     editable: false,
     extensions,
     content,
-    onDestroy: () => displayUrls.clear(),
+    onDestroy: () => { if (!redrawsBehindRef.current) displayUrls.clear(); },
     onCreate: () => window.requestAnimationFrame(() => setReady(true)),
     onUpdate: ({ editor: current }) => {
       if (closedRef.current) return;
@@ -372,13 +373,20 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
       addStep: (imageId, step) => addFigureStep(path, documentId, imageId, step)
     }, figurePictures, displayUrls.getAsset, setNotice, {
       batches: false,
+      paper: () => path,
+      // Cards come and go as the list is scrolled; what they draw shows on the card and the document's tab when it is done.
+      tells: false,
       // Scrolled away from, or the library left, the card does not show the drawing unseen: it waits to be checked.
       seen: imageId => redrawActiveRef.current && figureInSight(editor.view.dom, imageId, editor.view.dom.closest(".question-library-list") ?? document.documentElement)
     });
     setRedraws(next);
     void next.restore();
     // Done with the card while a picture is drawn, the drawing goes on and waits to be checked next time.
-    return () => { next.detach(); setRedraws(null); };
+    return () => {
+      redrawsBehindRef.current = true;
+      next.detach(() => { redrawsBehindRef.current = false; displayUrls.clear(); });
+      setRedraws(null);
+    };
   }, [editor, loaded, displayUrls]);
 
   const unchanged = () => !latestRef.current || JSON.stringify(latestRef.current) === initialRef.current;

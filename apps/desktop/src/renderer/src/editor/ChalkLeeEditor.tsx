@@ -410,6 +410,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return descriptor ? { data, mediaType: descriptor.mediaType } : undefined;
   }, []);
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
+  const redrawsBehindRef = useRef(false);
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readImageAsset)], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
@@ -435,7 +436,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     extensions,
     content: editorContent,
     onDestroy: () => {
-      imageDisplayUrls.clear();
+      // Pictures redrawn on after the document is closed still need their originals; they are let go of afterwards.
+      if (!redrawsBehindRef.current) imageDisplayUrls.clear();
       releaseChalkLeeHistoryCache();
     },
     onCreate: ({ editor: nextEditor }) => {
@@ -1379,12 +1381,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       recorded: () => figuresWithSteps(archiveRef.current.document.id),
       addStep: (imageId, step) => addFigureStep(redrawFilePathRef.current, archiveRef.current.document.id, imageId, step)
     }, figurePictures, imageDisplayUrls.getAsset, setEditorNotice, {
+      paper: () => redrawFilePathRef.current,
       // A picture the teacher has left behind, in another tab or out of view, is not looked at when its drawing comes.
       seen: imageId => redrawActiveRef.current && figureInSight(editor.view.dom, imageId, scrollerRef.current)
     });
     setFigureRedraws(redraws);
     void redraws.restore();
-    return () => { redraws.dispose(); setFigureRedraws(null); };
+    // Closed, or opened again from its file, the document goes on drawing what the teacher asked for; the originals made
+    // for that are let go of once it is done.
+    return () => {
+      redrawsBehindRef.current = true;
+      redraws.detach(() => { redrawsBehindRef.current = false; imageDisplayUrls.clear(); });
+      setFigureRedraws(null);
+    };
   }, [editor, imageDisplayUrls]);
 
   // The tab tells which documents have pictures being redrawn or drawings to check, wherever the teacher is.
@@ -2552,7 +2561,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || editor.isDestroyed || !paginationReadyRef.current || revisionRef.current !== 0 || dirtyRef.current || savingRef.current
       || fileOperationPausedRef.current || pendingEditorDraftsRef.current.size || editor.view.composing
       || editor.can().undo() || editor.can().redo() || insertingImage || exportingPdf || exportingDocx || exportingMd || printing || outputAction
-      // Sleeping closes the editor, which would stop the pictures being redrawn.
+      // Sleeping closes the editor: the pictures being redrawn would go on out of sight of the tab.
       || figureRedraws?.busy()
       || recognitionSuggestion || findRequest || selectedPaperElement || paperStylePreview || boxStylePreview
       || chalkLeeSearchHighlightKey.getState(editor.state)?.find().length) return null;

@@ -9,6 +9,7 @@ import { earlierChanges, earlierStep, figureStatus, keptStep, laterStep, pending
 import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
 import { chalkLeeQuestionNames } from "./questionNames";
+import { tellFigureBackground } from "./figureBackground";
 
 /** What a picture's redrawing is doing, for its toolbar and the panel beside it. */
 export interface FigureRedrawState {
@@ -245,6 +246,11 @@ type Outcome = "done" | "declined" | "failed" | "stopped" | "error";
 
 const quoted = (said: string) => `“${said.length > 24 ? `${said.slice(0, 24)}…` : said}”`;
 
+/** The redrawings of open documents, and of closed ones that go on, so a document opened again shows what is still drawn for it and takes what that brings. */
+const open = new Set<FigureRedraws>(), behind = new Set<FigureRedraws>();
+const behindListeners = new Set<() => void>();
+const behindChanged = () => { for (const listener of [...behindListeners]) listener(); };
+
 /** Keeps one document's redrawings going while the teacher does other things, and puts their results on the page. */
 export class FigureRedraws {
   /** The picture whose comparison is open. */
@@ -270,6 +276,18 @@ export class FigureRedraws {
   readonly batches: boolean;
   /** Whether the teacher can see the picture on the page now. */
   private readonly seen: (imageId: string) => boolean;
+  /** The file of the document, by which a closed one that still draws is known when it is opened again. */
+  private readonly paper: (() => string) | null;
+  /** Whether the window is told of what goes on drawing once the paper is let go of. */
+  private readonly tells: boolean;
+  /** The document and its file as they were when it was let go of. */
+  private left: ProseMirrorNode | null = null;
+  private leftPath = "";
+  /** What was drawn and what could not be once the document was let go of, and what to do when all is done. */
+  private outcomes = { drawn: 0, failed: 0 };
+  private afterwards: (() => void) | undefined;
+  /** The pictures shown as being drawn because a closed copy of the document draws them. */
+  private mirrored = new Set<string>();
 
   constructor(
     private readonly editor: Editor,
@@ -277,13 +295,57 @@ export class FigureRedraws {
     private readonly pictures: FigurePictures,
     private readonly original: (assetId: string) => string | undefined,
     private readonly notify: (message: string) => void,
-    options: { batches?: boolean; seen?: (imageId: string) => boolean } = {}
-  ) { this.batches = options.batches ?? true; this.seen = options.seen ?? (() => true); }
+    options: { batches?: boolean; seen?: (imageId: string) => boolean; paper?: () => string; tells?: boolean } = {}
+  ) {
+    this.batches = options.batches ?? true;
+    this.tells = options.tells ?? true;
+    this.seen = options.seen ?? (() => true);
+    this.paper = options.paper ?? null;
+    if (this.paper) { open.add(this); behindListeners.add(this.follow); this.follow(); }
+  }
+
+  /** The document as it is, or as it was when it was let go of. */
+  private doc(): ProseMirrorNode { return this.left ?? this.editor.state.doc; }
+
+  /** The closed copies of this document that still draw its pictures. */
+  private behind(): FigureRedraws[] {
+    if (!this.paper || this.detached) return [];
+    const path = this.paper();
+    return [...behind].filter(other => other.leftPath === path);
+  }
+  private drawnBehind(imageId: string): FigureRedraws | undefined {
+    return this.behind().find(other => other.runs.has(imageId) || other.queue.includes(imageId));
+  }
+
+  /** Shows the pictures a closed copy of the document still draws as being drawn here, where they can also be stopped. */
+  private follow = (): void => {
+    if (this.disposed || this.detached) return;
+    const now = new Map<string, "running" | "waiting">();
+    for (const other of this.behind()) {
+      for (const id of other.runs.keys()) now.set(id, "running");
+      for (const id of other.queue) if (!now.has(id)) now.set(id, "waiting");
+    }
+    for (const id of new Set([...this.mirrored, ...now.keys()])) {
+      const shown = now.get(id);
+      if (shown) this.mirrored.add(id); else this.mirrored.delete(id);
+      if (this.runs.has(id) || this.queue.includes(id)) continue;
+      const want = { running: shown === "running" ? "redraw" as const : null, waiting: shown === "waiting" }, state = this.state(id);
+      if (state.running !== want.running || state.waiting !== want.waiting) this.update(id, want);
+    }
+    // How far drawing the pictures has come may be another's.
+    this.changed();
+  };
+
+  /** Takes a step a closed copy of the document made, so its drawing waits here to be checked. */
+  private adopt(imageId: string, step: FigureStep): void {
+    const { steps } = this.state(imageId);
+    if (!steps.some(known => known.id === step.id)) this.update(imageId, { steps: [...steps, step] });
+  }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   state = (imageId: string): FigureRedrawState => this.states.get(imageId) ?? IDLE;
   opened = () => this.openId;
-  batch = (): FigureBatch | null => this.progress;
+  batch = (): FigureBatch | null => this.progress ?? this.behind().find(other => other.progress?.running)?.progress ?? null;
   /** Whether the list of pictures is open. */
   listed = (): boolean => this.list;
   openList(): void { this.list = true; this.close(); this.changed(); }
@@ -293,14 +355,22 @@ export class FigureRedraws {
     this.states.set(imageId, { ...this.state(imageId), ...change });
     this.changed();
   }
-  private changed(): void { for (const listener of [...this.listeners]) listener(); }
+  private changed(): void {
+    for (const listener of [...this.listeners]) listener();
+    if (this.detached) behindChanged();
+  }
 
   /** Reads what was done to the picture before; without it, only what is done from now on can be gone back over. */
   load(imageId: string): Promise<void> {
     let reading = this.reading.get(imageId);
     if (!reading) {
       reading = this.api.readSteps(imageId).catch(error => { console.warn("[redraw] 题图修改记录读取失败", error); return []; })
-        .then(steps => { if (!this.disposed) this.update(imageId, { steps: [...steps, ...this.state(imageId).steps], loaded: true }); });
+        .then(steps => {
+          if (this.disposed) return;
+          // Steps taken from a closed copy meanwhile may be among those read.
+          const known = new Set(steps.map(step => step.id));
+          this.update(imageId, { steps: [...steps, ...this.state(imageId).steps.filter(step => !known.has(step.id))], loaded: true });
+        });
       this.reading.set(imageId, reading);
     }
     return reading;
@@ -310,13 +380,13 @@ export class FigureRedraws {
   async restore(): Promise<void> {
     try {
       const recorded = new Set(await this.api.recorded());
-      if (!this.disposed) await Promise.all(figureIds(this.editor.state.doc).filter(id => recorded.has(id)).map(id => this.load(id)));
+      if (!this.disposed) await Promise.all(figureIds(this.doc()).filter(id => recorded.has(id)).map(id => this.load(id)));
     } catch (error) { console.warn("[redraw] 题图修改记录读取失败", error); }
   }
 
   /** The picture as it is now, with the steps made on it and the one it shows. */
   private look(imageId: string) {
-    const found = findFigure(this.editor.state.doc, imageId);
+    const found = findFigure(this.doc(), imageId);
     if (!found) return null;
     const redraw = (found.node.attrs.redraw ?? null) as ChalkLeeImageRedraw | null;
     const steps = this.state(imageId).steps.filter(step => step.assetId === found.node.attrs.assetId), hint = this.given.get(imageId);
@@ -331,21 +401,21 @@ export class FigureRedraws {
 
   status(imageId: string): FigureStatus {
     const look = this.look(imageId);
-    return look ? figureStatus(look.steps, look.redraw, this.runs.has(imageId)) : "none";
+    return look ? figureStatus(look.steps, look.redraw, this.runs.has(imageId) || Boolean(this.drawnBehind(imageId))) : "none";
   }
 
   /** The next picture whose drawing waits to be used, going on from this one and around to the start. */
   nextPending(imageId: string): string | null {
-    const ids = figureIds(this.editor.state.doc), from = ids.indexOf(imageId);
+    const ids = figureIds(this.doc()), from = ids.indexOf(imageId);
     return [...ids.slice(from + 1), ...ids.slice(0, Math.max(0, from))].find(id => this.status(id) === "review") ?? null;
   }
 
   /** Whether the picture can be drawn now. */
-  canDraw(imageId: string): boolean { return !this.disposed && !this.runs.has(imageId) && !this.queue.includes(imageId); }
+  canDraw(imageId: string): boolean { return !this.disposed && !this.runs.has(imageId) && !this.queue.includes(imageId) && !this.drawnBehind(imageId); }
 
   /** Opens the first drawing that waits. */
   reviewNext(): void {
-    const id = figureIds(this.editor.state.doc).find(id => this.status(id) === "review");
+    const id = figureIds(this.doc()).find(id => this.status(id) === "review");
     if (id) { this.reveal(id); this.open(id); }
   }
 
@@ -356,12 +426,13 @@ export class FigureRedraws {
   activity(): FigureActivity {
     let pending = 0;
     for (const [id, { steps }] of this.states) if (steps.length && this.status(id) === "review") pending++;
-    return { running: this.runs.size + this.queue.length, pending };
+    const running = [this, ...this.behind()].reduce((sum, redraws) => sum + redraws.runs.size + redraws.queue.length, 0);
+    return { running, pending };
   }
 
   /** How many could not be drawn and were not drawn since. */
-  failedCount(): number { return figureIds(this.editor.state.doc).filter(id => this.status(id) === "failed").length; }
-  pendingCount(): number { return figureIds(this.editor.state.doc).filter(id => this.status(id) === "review").length; }
+  failedCount(): number { return figureIds(this.doc()).filter(id => this.status(id) === "failed").length; }
+  pendingCount(): number { return figureIds(this.doc()).filter(id => this.status(id) === "review").length; }
 
   /** Brings the picture into view. */
   reveal(imageId: string): void {
@@ -386,12 +457,12 @@ export class FigureRedraws {
   /** What an AI is told about a picture. */
   item(imageId: string): FigureAgentItem {
     const { waiting, problem } = this.state(imageId);
-    return { imageId, status: waiting ? "waiting" : this.status(imageId), question: questionStart(this.editor.state.doc, imageId), ...(problem ? { problem } : {}) };
+    return { imageId, status: waiting ? "waiting" : this.status(imageId), question: questionStart(this.doc(), imageId), ...(problem ? { problem } : {}) };
   }
 
   /** The pictures there are, with what was done to them before. */
   async items(): Promise<FigureAgentItem[]> {
-    const ids = figureIds(this.editor.state.doc);
+    const ids = figureIds(this.doc());
     await Promise.all(ids.map(id => this.load(id)));
     return ids.map(id => this.item(id));
   }
@@ -473,7 +544,7 @@ export class FigureRedraws {
 
   /** Draws pictures one after another while the originals stay on the page, for the teacher to look through. */
   drawAll(imageIds: readonly string[]): void {
-    const fresh = [...new Set(imageIds)].filter(id => !this.queue.includes(id) && !this.runs.has(id));
+    const fresh = [...new Set(imageIds)].filter(id => !this.queue.includes(id) && !this.runs.has(id) && !this.drawnBehind(id));
     if (!fresh.length || this.disposed) return;
     if (!this.progress?.running) this.broke = false;
     const before = this.progress?.running ? this.progress : { total: 0, done: 0 };
@@ -485,6 +556,7 @@ export class FigureRedraws {
 
   /** Stops what is being drawn and what is still in line. What was drawn already stays. */
   stopAll(): void {
+    for (const other of this.behind()) other.stopAll();
     const waiting = this.queue.splice(0);
     for (const id of waiting) this.update(id, { waiting: false });
     for (const id of this.batched) this.stop(id);
@@ -502,7 +574,7 @@ export class FigureRedraws {
       if (this.disposed) return;
       if (this.progress) this.progress = { ...this.progress, done: this.progress.done + 1 };
       // The service fails for the others as well, so they are not tried and nothing is spent on them.
-      if (outcome === "error") { this.broke = true; const problem = this.state(id).problem; this.stopAll(); this.notify(`已停止重画其余的图。${problem ?? ""}`); }
+      if (outcome === "error") { this.broke = true; const problem = this.state(id).problem; this.stopAll(); if (!this.detached) this.notify(`已停止重画其余的图。${problem ?? ""}`); }
       this.changed();
     }
     this.workers--;
@@ -524,6 +596,8 @@ export class FigureRedraws {
   private record(imageId: string, step: Omit<FigureStep, "id" | "at">): FigureStep {
     const added = { ...step, id: crypto.randomUUID(), at: Date.now() };
     this.update(imageId, { steps: [...this.state(imageId).steps, added] });
+    // The document opened again meanwhile has it to check.
+    if (this.detached) for (const other of open) if (other.paper?.() === this.leftPath) other.adopt(imageId, added);
     void this.api.addStep(imageId, added).catch(error => console.warn("[redraw] 题图修改记录没有保存", error));
     return added;
   }
@@ -549,7 +623,7 @@ export class FigureRedraws {
     return this.run(imageId, "redraw", use, async (node, source) => {
       const picture = await this.pictures.png(source, 800, 2000);
       // Asked for again after the model would not draw it, it is to be drawn anyway.
-      const anyway = this.state(imageId).declined === node.attrs.assetId, question = figureContextText(this.editor.state.doc, imageId);
+      const anyway = this.state(imageId).declined === node.attrs.assetId, question = figureContextText(this.doc(), imageId);
       return {
         original: picture.dataUrl, size: { width: picture.width, height: picture.height }, widthPt: shownWidth(node, picture.width),
         ...(anyway ? { anyway } : {}), ...(question ? { question } : {})
@@ -598,8 +672,8 @@ export class FigureRedraws {
     imageId: string, kind: "redraw" | "revise", use: boolean,
     prepare: (node: ProseMirrorNode, source: string, base: ChalkLeeImageRedraw) => Promise<Omit<FigureRedrawRequest, "id">>, said?: string
   ): Promise<Outcome> {
-    const start = findFigure(this.editor.state.doc, imageId)?.node, source = start && this.original(String(start.attrs.assetId ?? ""));
-    if (this.runs.has(imageId) || this.disposed) return "stopped";
+    const start = findFigure(this.doc(), imageId)?.node, source = start && this.original(String(start.attrs.assetId ?? ""));
+    if (this.runs.has(imageId) || this.disposed || this.drawnBehind(imageId)) return "stopped";
     // What is on the page is only ever replaced by what was drawn to take its place.
     const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null, base = before ?? this.drawing(imageId)?.redraw ?? null;
     let place = use || before !== null;
@@ -612,7 +686,7 @@ export class FigureRedraws {
     // well; a first drawing on its own has neither yet. A paper let go of has no one to tell: the record says it.
     const problem = (reason: string) => { if (this.detached) return; if (base || !place) this.update(imageId, { problem: reason }); else this.notify(reason); };
     // Told away from the picture, the reason says which one it is.
-    const named = () => this.watched(imageId) ? null : figureName(this.editor.state.doc, imageId);
+    const named = () => this.detached || this.watched(imageId) ? null : figureName(this.doc(), imageId);
     const from = () => {
       try { return before ? this.stepOf(imageId, assetId, before) : this.look(imageId)?.shown?.id ?? null; }
       catch { return null; /* The paper let go of may be gone. */ }
@@ -629,6 +703,7 @@ export class FigureRedraws {
       if (this.disposed || result.status === "cancelled") return "stopped";
       if (result.status !== "done") {
         record();
+        if (this.detached) this.outcomes.failed++;
         if (result.status === "unsupported") this.update(imageId, { declined: assetId });
         const name = named();
         problem(result.status === "unsupported" ? `${name ?? "这张图"}（${result.kind}）不容易画准，图没有变。需要的话可以点${name ? "图上的" : ""}“仍然重画”`
@@ -642,6 +717,7 @@ export class FigureRedraws {
         // The paper is gone: the drawing waits for the teacher instead of taking the picture's place.
         place = false;
         record(redraw);
+        this.outcomes.drawn++;
         return "done";
       }
       // A first drawing goes on the page only while the teacher still looks at its picture. Otherwise it waits to be
@@ -649,7 +725,7 @@ export class FigureRedraws {
       if (place && before === null && !this.watched(imageId)) place = false;
       if (place) await this.editable();
       if (this.disposed) return "stopped";
-      const now = findFigure(this.editor.state.doc, imageId);
+      const now = findFigure(this.doc(), imageId);
       if (!now || now.node.attrs.assetId !== start.attrs.assetId || now.node.attrs.redraw?.svg !== before?.svg) {
         problem("无法采用这次的结果：这张图在这期间改过了");
         return "failed";
@@ -661,18 +737,19 @@ export class FigureRedraws {
       if (kind === "redraw" && use && place) this.open(imageId);
       return "done";
     } catch (error) {
+      if (this.detached) this.outcomes.failed++;
       if (!this.disposed) problem(`${kind === "redraw" ? `${named() ?? "题图"}重画失败` : "没有改成"}：${errorText(error)}`);
       return "error";
     } finally {
       this.runs.delete(imageId);
-      if (this.detached) { if (!this.runs.size) this.dispose(); }
+      if (this.detached) { if (!this.runs.size && !this.queue.length) this.dispose(); else behindChanged(); }
       else if (!this.disposed) this.update(imageId, { running: null });
     }
   }
 
   stop(imageId: string): void {
     const run = this.runs.get(imageId);
-    if (!run) return;
+    if (!run) { this.drawnBehind(imageId)?.stop(imageId); return; }
     run.stopped = true;
     void this.api.cancel(run.id).catch(() => {});
   }
@@ -716,7 +793,7 @@ export class FigureRedraws {
 
   /** Shows a drawing where the one before it is: on the page, or beside the original while it waits. `use` puts it on the page. */
   private show(imageId: string, { id, redraw }: FigureStep, text: string | null, use = false): boolean {
-    const found = findFigure(this.editor.state.doc, imageId);
+    const found = findFigure(this.doc(), imageId);
     if (!found || !redraw || !this.free(imageId)) return false;
     if (use || found.node.attrs.redraw) this.put(found.position, redraw);
     this.given.set(imageId, id);
@@ -740,28 +817,55 @@ export class FigureRedraws {
     }
   }
 
-  /** Whether a picture is being drawn or waits to be. */
-  busy(): boolean { return this.runs.size > 0 || this.queue.length > 0; }
+  /** Whether a picture is being drawn or waits to be, here or by a closed copy of the document shown here. */
+  busy(): boolean { return this.runs.size > 0 || this.queue.length > 0 || this.mirrored.size > 0; }
 
   /**
-   * Lets go of the paper, as when a library card is done with. Unlike closing a document, what is being drawn goes on,
-   * as it is paid for: it waits in the picture's record and is offered for checking the next time. Nothing more is put
-   * on this paper.
+   * Lets go of the paper, as when its tab is closed or a library card is done with. What is being drawn, and what is in
+   * line, goes on, as the teacher asked for it: each drawing waits in the picture's record, the document opened again
+   * shows the pictures still being drawn and takes their drawings, and nothing more is put on this paper. `done` is
+   * called once nothing is left to draw.
    */
-  detach(): void {
-    if (!this.runs.size) { this.dispose(); return; }
+  detach(done?: () => void): void {
+    this.leave();
+    if (!this.runs.size && !this.queue.length) { this.dispose(); done?.(); return; }
+    try { this.left = this.editor.state.doc; } catch { this.dispose(); done?.(); return; }
+    this.leftPath = this.paper?.() ?? "";
     this.detached = true;
-    this.queue = [];
+    this.afterwards = done;
     this.openId = null;
+    this.list = false;
     this.listeners.clear();
+    behind.add(this);
+    if (this.tells) tellFigureBackground({ kind: "left", path: this.leftPath, count: this.runs.size + this.queue.length, stop: this.giveUp });
+    behindChanged();
   }
 
-  /** Closing the document stops what is running, so nothing is drawn for nobody. */
+  /** Stops drawing for a paper let go of, as when the records of its workspace can no longer be written. */
+  private giveUp = (): void => { if (this.detached) this.dispose(); };
+
+  /** No longer shows what closed copies of the document draw. */
+  private leave(): void {
+    open.delete(this);
+    behindListeners.delete(this.follow);
+    this.mirrored.clear();
+  }
+
+  /** Stops what is running, so nothing is drawn for nobody. Also the end of a paper let go of, once all is drawn. */
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    this.leave();
     this.queue = [];
     for (const imageId of this.runs.keys()) this.stop(imageId);
     this.listeners.clear();
+    if (behind.delete(this)) {
+      if (this.tells) tellFigureBackground({ kind: "done", path: this.leftPath, ...this.outcomes, stop: this.giveUp });
+      behindChanged();
+    }
+    const done = this.afterwards;
+    this.afterwards = undefined;
+    done?.();
   }
 }
 
