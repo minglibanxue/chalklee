@@ -38,17 +38,23 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
         <div className="chalklee-property-row chalklee-skill-use"><span>用途</span><p>{skill.description || "未写用途"}</p></div>
       </div>
     </section> : null}
-    {/* The document at a glance, in one card: what its questions lack, where it came from and its versions, its year
-        and grade, and the teacher's note. Then its looks; the paper, set once for most documents, comes last. */}
+    {/* The document at a glance, in one untitled card of what ChalkLee keeps track of: what its questions lack, where it
+        came from and its versions. Then what the teacher fills in and keeps up, its year, grade and note; then its
+        looks; the paper, set once for most documents, comes last. */}
     <section className="chalklee-property-group" aria-label="概况">
       <div className="chalklee-property-card chalklee-document-overview">
         {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
         {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
         {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
-        {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
-        {paper ? <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} /> : null}
       </div>
     </section>
+    {paper ? <section className="chalklee-property-group" aria-label="信息">
+      <header>信息</header>
+      <div className="chalklee-property-card">
+        {detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
+        <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
+      </div>
+    </section> : null}
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
     {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
     <section className="chalklee-property-group" aria-label="纸张设置">
