@@ -9,12 +9,13 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import "mathlive/static.css";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
+import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor } from "@chalklee/format";
+import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureRow, SourceQuestionFrame, ZoomPoint } from "../viewers/types";
 import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
@@ -44,7 +45,7 @@ import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLee
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
 import { CHALKLEE_PAPER_ELEMENT_NAMES, ChalkLeeInspectorContext, sameChalkLeeInspectorSubject, useChalkLeeInspector, type ChalkLeeInspectorBox, type ChalkLeeInspectorSubject } from "./inspectorContext";
 import { InspectorSubpage } from "./InspectorSubpage";
-import { LayoutSampleBanner, LayoutSampleContext, saveChalkLeeLayoutSample, type ChalkLeeLayoutSample } from "./layoutSampleTab";
+import { CHALKLEE_LAYOUT_SAVED_EVENT, LayoutSampleBanner, LayoutSampleContext, saveChalkLeeLayoutSample, type ChalkLeeLayoutSample, type ChalkLeeLayoutSavedDetail } from "./layoutSampleTab";
 import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
 import { presentChalkLeePaper } from "./presentation";
@@ -214,6 +215,9 @@ export const ChalkLeeEditorPane = memo(function ChalkLeeEditorPane({ data, onErr
   return <LoadedChalkLeeEditor {...props} onError={onError} editableArchive={editableArchive} />;
 });
 
+/** Marks the step that gives a sample's whole heading level the look formatted on one of them. */
+const SAMPLE_HEADING_LOOK = "chalkleeSampleHeadingLook";
+
 export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   editableArchive,
   filePath,
@@ -230,7 +234,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   onState,
   onOutline,
   onError,
-  onDirtyChange,
+  onDirtyChange: reportDirtyChange,
   onSaved,
   onFigureActivity
 }: ChalkLeeEditorProps & { editableArchive: EditableChalkLeeArchive }) {
@@ -243,6 +247,23 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const sampleTargetRef = useRef(sampleTarget);
   const layoutSamples = useContext(LayoutSampleContext);
   const openLayoutSample = layoutSamples?.open;
+  // A template's sample paper has changes to keep only when its template would change: the words only show the look,
+  // so typing in them or formatting them is not an unsaved change, and closing or quitting does not ask about it.
+  const isSample = useRef(Boolean(layoutSample)).current;
+  const sampleBaselineRef = useRef<ChalkLeeLayout | null>(null);
+  const sampleChangedRef = useRef(false);
+  const [sampleChanged, setSampleChanged] = useState(false);
+  const sampleLook = () => chalkLeeLayoutFromDocument(archiveRef.current.document, "");
+  const trackSampleLook = () => {
+    if (!isSample) return;
+    if (!sampleBaselineRef.current) { sampleBaselineRef.current = sampleLook(); return; }
+    const changed = !sameChalkLeeValue(sampleLook(), sampleBaselineRef.current);
+    if (changed === sampleChangedRef.current) return;
+    sampleChangedRef.current = changed;
+    setSampleChanged(changed);
+  };
+  const onDirtyChange = useCallback((value: boolean) => { if (!isSample) reportDirtyChange(value); }, [isSample, reportDirtyChange]);
+  useEffect(() => { if (isSample) reportDirtyChange(sampleChanged); }, [isSample, sampleChanged, reportDirtyChange]);
   const inspectorHostRef = useRef(inspector.host);
   inspectorHostRef.current = inspector.host;
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
@@ -454,6 +475,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         setLayout(openedLayout);
         archiveRef.current = { ...archiveRef.current, document: withChalkLeeEditorLayout(archiveRef.current.document, openedLayout) };
       }
+      trackSampleLook();
       reportOutline(nextEditor);
     },
     onUpdate: ({ editor: nextEditor, transaction }) => {
@@ -486,6 +508,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           document: { ...archiveRef.current.document, appearance: { ...archiveRef.current.document.appearance, page: nextPage } }
         };
       }
+      trackSampleLook();
       const nextRevision = revisionRef.current + 1;
       revisionRef.current = nextRevision;
       lastEditAtRef.current = performance.now();
@@ -885,6 +908,32 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.on("update", sync);
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
   }, [editor]);
+  // On a template's sample paper a heading is there to show its level: formatting all of one by hand restyles the level
+  // in the same undoable step, as the template keeps the level's look and not one heading's.
+  useEffect(() => {
+    if (!editor || !isSample) return;
+    const restyle = ({ transaction }: { transaction: Transaction }) => {
+      // Formatting only: typing, undoing and redoing leave the level as it is.
+      if (transaction.getMeta(SAMPLE_HEADING_LOOK) || isHistoryTransaction(transaction)
+        || !transaction.steps.some(step => step instanceof AddMarkStep || step instanceof RemoveMarkStep || step instanceof AttrStep || step instanceof ReplaceAroundStep)) return;
+      const { $from, $to } = editor.state.selection;
+      const heading = $from.parent.type.name === "heading" && $from.sameParent($to) ? $from.parent : null;
+      const look = heading ? chalkLeeHeadingLevelLookOf(heading) : null;
+      if (!heading || !look) return;
+      // A heading formatted by hand before, as a new paper's title is, restyles its level once it is formatted anew.
+      const before = transaction.before.nodeAt(transaction.mapping.invert().map($from.before()));
+      if (before?.type.name === "heading" && JSON.stringify(chalkLeeHeadingLevelLookOf(before)) === JSON.stringify(look)) return;
+      const level = Number(heading.attrs.level);
+      queueMicrotask(() => {
+        if (editor.isDestroyed) return;
+        const { transaction: levelLook } = chalkLeeHeadingLevelLookTransaction(editor.state, level, look);
+        editor.view.dispatch(levelLook.setMeta(SAMPLE_HEADING_LOOK, true).setMeta("appendedTransaction", transaction));
+        setEditorNotice(`已把所有标题 ${level} 改成这样，可撤销`);
+      });
+    };
+    editor.on("update", restyle);
+    return () => { editor.off("update", restyle); };
+  }, [editor, isSample]);
   const headingLookEverywhere = useCallback(() => {
     if (!editor || !handHeading) return;
     const { transaction } = chalkLeeHeadingLevelLookTransaction(editor.state, handHeading.level, handHeading.look);
@@ -924,15 +973,39 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (design?.name === name) return;
     editor.view.dispatch(editor.state.tr.setDocAttribute("runtimeDesign", { css: "", ...design, name }).setMeta("addToHistory", false));
   }, [editor]);
+  // Editing the template this document goes by, unchanged, from its own properties: the document follows what the
+  // template becomes when it is saved, as one undoable step, and the sample's notice names it. A document changed
+  // since keeps its own look, as do other documents in the template until it is chosen again.
+  const followedTemplateRef = useRef<{ layout: ChalkLeeLayout; builtIn: boolean } | null>(null);
+  const editTemplate = useCallback((chosen: ChalkLeeLayout, builtIn: boolean) => {
+    followedTemplateRef.current = chalkLeeCurrentLayoutName(archiveRef.current.document) === chosen.name && looksLike(chosen) ? { layout: chosen, builtIn } : null;
+    openLayoutSample?.(chosen, builtIn);
+  }, [openLayoutSample, looksLike]);
+  useEffect(() => {
+    if (!editor || isSample) return;
+    const follow = (event: Event) => {
+      const detail = (event as CustomEvent<ChalkLeeLayoutSavedDetail>).detail;
+      const followed = followedTemplateRef.current;
+      if (!detail || !followed || followed.layout.name !== detail.from.name || followed.builtIn !== detail.from.builtIn) return;
+      followedTemplateRef.current = null;
+      if (editor.isDestroyed || !editor.isEditable || chalkLeeCurrentLayoutName(archiveRef.current.document) !== followed.layout.name || !looksLike(followed.layout)) return;
+      applyLayout(detail.layout);
+      followedTemplateRef.current = { layout: detail.layout, builtIn: false };
+      setEditorNotice(`已换上${followed.builtIn ? "" : "更新后的"}“${detail.layout.name}”模板，可撤销`);
+      detail.followed.push(filePath.split(/[\\/]/).pop()?.replace(/\.chalklee$/i, "") || "这份文档");
+    };
+    window.addEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, follow);
+    return () => window.removeEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, follow);
+  }, [editor, isSample, applyLayout, looksLike, filePath]);
   const looks = useMemo<ChalkLeeDocumentLooks | undefined>(() => editor ? {
     current: chalkLeeCurrentLayoutName(archiveRef.current.document),
     own: chalkLeeLayoutFromDocument(archiveRef.current.document, chalkLeeCurrentLayoutName(archiveRef.current.document) ?? ""),
     body: layoutDocument.appearance.body,
     preview: previewLayout, apply: applyLayout, looksLike, adopt: adoptLayoutName, notice: setEditorNotice,
     ...(sampleInspector.askAssistant ? { askAssistant: sampleInspector.askAssistant } : {}),
-    ...(openLayoutSample ? { editSample: openLayoutSample } : {})
+    ...(openLayoutSample ? { editSample: editTemplate } : {})
   // archiveRef follows design, layout and page, which are listed so the looks follow them.
-  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample]);
+  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample, editTemplate]);
   // The properties' selection page shows what was selected last on the paper: a cover, contents, header or footer over
   // the caret's question or a box selected whole. Moving the caret on into headings or plain text keeps it, so the
   // properties do not change under the teacher while typing; only selecting something else does.
@@ -1113,6 +1186,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }
     if (source !== "auto") flushChalkLeePendingEditorDrafts(editor);
     if (!dirtyRef.current) return;
+    // Only the sample's words changed: there is nothing of the template to keep.
+    if (sampleTargetRef.current && !sampleChangedRef.current) return;
     savingRef.current = true;
     let completeSave!: () => void;
     saveCompletionRef.current = { promise: new Promise<void>(resolve => { completeSave = resolve; }), resolve: () => completeSave() };
@@ -1138,19 +1213,23 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (issues.length) throw new Error(`文档结构校验失败：${issues[0].message}`);
       const sample = sampleTargetRef.current;
       if (sample) {
-        const target = await saveChalkLeeLayoutSample(nextDocument, sample);
+        const { sample: target, layout: savedLayout } = await saveChalkLeeLayoutSample(nextDocument, sample);
         sampleTargetRef.current = target;
         setSampleTarget(target);
         if (target.name !== sample.name) layoutSamples?.saved(filePath, target);
+        sampleBaselineRef.current = chalkLeeLayoutFromDocument(nextDocument, "");
+        trackSampleLook();
         const hasNewerChanges = revisionRef.current !== savingRevision || pendingEditorDraftsRef.current.size > 0;
         savedRevisionRef.current = savingRevision;
         dirtyRef.current = hasNewerChanges;
         setDirty(hasNewerChanges);
-        setSaveMessage(hasNewerChanges ? "有未保存的更改" : `已保存“${target.name}”`);
+        setSaveMessage(`已保存“${target.name}”`);
+        const detail: ChalkLeeLayoutSavedDetail = { from: sample, layout: savedLayout, followed: [] };
+        window.dispatchEvent(new CustomEvent(CHALKLEE_LAYOUT_SAVED_EVENT, { detail }));
+        const followed = detail.followed.length === 1 ? `《${detail.followed[0]}》` : detail.followed.length ? `${detail.followed.length} 份文档` : "";
         setEditorNotice(sample.builtIn
-          ? `已存为我的模板“${target.name}”，任何文档都能在模板里选用`
-          : `已保存“${target.name}”，用过它的文档在模板里再点一下就换上新样子`);
-        onDirtyChange(hasNewerChanges);
+          ? followed ? `已存为我的模板“${target.name}”，${followed}已换上它` : `已存为我的模板“${target.name}”，任何文档都能在模板里选用`
+          : followed ? `已保存“${target.name}”，${followed}已换上新样子` : `已保存“${target.name}”，用过它的文档在模板里再点一下就换上新样子`);
         return;
       }
       const { data, canonical } = await editableArchive.prepareSave(nextDocument, chalkLeeUsedAssets(nextDocument, savingArchive.manifest.assets).map((asset) => ({
@@ -1462,7 +1541,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (saveChanges) await save("workspace");
       return release;
     } catch (error) { release(); throw error; }
-  }, () => dirtyRef.current || savingRef.current), [active, editor, filePath, save]);
+  }, () => (isSample ? sampleChangedRef.current : dirtyRef.current) || savingRef.current), [active, editor, filePath, save, isSample]);
 
   const agentRunRef = useRef<ChalkLeeAgentRun | null>(null);
   useEffect(() => {
@@ -3271,7 +3350,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       >
         <div ref={toolbarRowRef} className="chalklee-toolbar-primary-row">
         <div className="chalklee-toolbar-group chalklee-toolbar-file-group">
-          <SaveSplitControl menuRef={saveMenuRef} open={saveMenuOpen} saving={saving} dirty={dirty} failed={saveFailed} message={saveMessage} autoSave={autoSaveEnabled}
+          <SaveSplitControl menuRef={saveMenuRef} open={saveMenuOpen} saving={saving} dirty={isSample ? sampleChanged : dirty} failed={saveFailed}
+            message={isSample && !saving && !saveFailed ? sampleChanged ? "模板有未保存的修改" : "模板没有新的修改" : saveMessage} autoSave={autoSaveEnabled}
             onSave={() => {
               setSaveMenuOpen(false);
               void save("manual");
@@ -3728,7 +3808,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           <div ref={setOverflowHost} className="chalklee-toolbar-overflow-items" />
         </div>
       </div> : null}
-      {sampleTarget ? <LayoutSampleBanner sample={sampleTarget} saving={saving} dirty={dirty} onSave={() => void save("manual")} /> : null}
+      {sampleTarget ? <LayoutSampleBanner sample={sampleTarget} saving={saving} dirty={sampleChanged} onSave={() => void save("manual")} /> : null}
       {banner ?? null}
       {saveFailed || editorNotice ? <div className="chalklee-editor-status" data-state={saveFailed || noticeHasError ? "error" : "notice"} role="status" aria-live={saveFailed || noticeHasError ? "assertive" : "polite"} aria-atomic="true">
         <span className="chalklee-editor-status-dot" aria-hidden="true" />

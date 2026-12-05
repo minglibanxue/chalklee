@@ -69,6 +69,21 @@ describe("closing the window with unsaved documents", () => {
     expect(dirty).toBe(false);
   });
 
+  it("asks about a template's changes even with auto-save on, and saves it only when told", async () => {
+    window.localStorage.getItem = () => null;
+    const sample = { ...tab("chalklee:layout-sample/1", true), layoutSample: { name: "橙色 副本", builtIn: false } };
+    const saveTemplate = vi.fn(async (_save: boolean, _closing?: boolean) => () => {});
+    const unregisterSample = registerWorkspaceEditor(sample.file.path, saveTemplate);
+    mount([sample]);
+    act(() => requestClose());
+    expect(dialog()?.getAttribute("aria-label")).toBe("是否保存对模板“橙色 副本”的修改？");
+    expect(saveTemplate).not.toHaveBeenCalled();
+    await click(button("保存"));
+    expect(saveTemplate).toHaveBeenCalledExactlyOnceWith(true, true);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+    unregisterSample();
+  });
+
   it("asks, and cancelling keeps the window and the edits", async () => {
     mount([tab("试卷.chalklee", true)]);
     act(() => requestClose());

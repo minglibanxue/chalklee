@@ -24,8 +24,20 @@ export const LayoutSampleContext = createContext<{
 
 const NAME_LIMIT = 40;
 
+/**
+ * A template saved from its sample paper, told to the open documents: the one it was opened from follows it when the
+ * document went by the template unchanged, and adds its name to `followed` so the sample can say so.
+ */
+export const CHALKLEE_LAYOUT_SAVED_EVENT = "chalklee:layout-saved";
+export interface ChalkLeeLayoutSavedDetail {
+  /** The template the sample was editing, before this save. */
+  from: ChalkLeeLayoutSample;
+  layout: ChalkLeeLayout;
+  followed: string[];
+}
+
 /** Where the sample's look goes: the layout itself, or for a built-in one a copy named “蓝绿 副本”. Returns where it went. */
-export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sample: ChalkLeeLayoutSample): Promise<ChalkLeeLayoutSample> {
+export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sample: ChalkLeeLayoutSample): Promise<{ sample: ChalkLeeLayoutSample; layout: ChalkLeeLayout }> {
   let name = sample.name;
   if (sample.builtIn) {
     const taken = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...await window.chalkLee.listLayouts()].map(layout => layout.name));
@@ -35,7 +47,7 @@ export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sampl
   }
   const layout = chalkLeeLayoutFromDocument(document, name);
   await window.chalkLee.saveLayout(layout);
-  return { name, builtIn: false };
+  return { sample: { name, builtIn: false }, layout };
 }
 
 /** The name of a template's editing tab. */

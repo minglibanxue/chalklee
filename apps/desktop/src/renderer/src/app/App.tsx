@@ -1968,8 +1968,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function closeTabs(shouldClose: (tab: OpenTab) => boolean) {
     const closing = tabs.filter(shouldClose);
     if (!closing.length) return;
-    const dirtyCount = closing.filter((tab) => tab.dirty).length;
-    if (dirtyCount && !window.confirm(`有 ${dirtyCount} 份文档尚未保存，确定放弃更改并关闭吗？`)) return;
+    const dirty = closing.filter((tab) => tab.dirty);
+    // A template's sample has unsaved changes only to its template.
+    const question = dirty.length === 1 && dirty[0].layoutSample ? `对模板“${dirty[0].layoutSample.name}”的修改还没有保存，确定放弃并关闭吗？`
+      : `有 ${dirty.length} 份文档尚未保存，确定放弃更改并关闭吗？`;
+    if (dirty.length && !window.confirm(question)) return;
 
     const next = tabs.filter((tab) => !shouldClose(tab));
     const activeIndex = tabs.findIndex((tab) => tab.file.fileId === activeTabId);

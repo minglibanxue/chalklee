@@ -10,18 +10,21 @@ const tabDirty = (tab: OpenTab) => workspaceEditorDirty(tab.file.path, tab.dirty
 const CLOSE_INPUT_EVENTS = ["keydown", "keyup", "beforeinput", "paste", "cut", "drop", "pointerdown", "pointerup",
   "mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+/** A document by its file name; a template's sample by its template, whose changes it holds. */
+const tabLabel = (tab: OpenTab) => tab.layoutSample ? `模板“${tab.layoutSample.name}”` : `《${tab.file.name}》`;
 
 /** Saves every document with unsaved edits through its editor; the first failure names its document. */
 async function saveUnsavedTabs(tabs: readonly OpenTab[]) {
   for (const tab of tabs.filter(tabDirty)) {
     try { (await prepareWorkspaceEditors(tab.file.path, true, true))(); }
-    catch (error) { throw new Error(`《${tab.file.name}》未能保存：${messageOf(error)}`); }
+    catch (error) { throw new Error(`${tabLabel(tab)}未能保存：${messageOf(error)}`); }
   }
 }
 
 /**
  * Closing the window or quitting with unsaved documents: with auto-save on they are saved and the app goes on;
- * otherwise, or when saving fails, the teacher chooses to save, discard or stay.
+ * otherwise, or when saving fails, the teacher chooses to save, discard or stay. A template is saved only when the
+ * teacher says so, so changes to one always ask.
  */
 export function useUnsavedClose(tabs: readonly OpenTab[]) {
   const tabsRef = useRef(tabs);
@@ -67,8 +70,9 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
   useLayoutEffect(() => window.chalkLee.onCloseRequest(() => {
     if (promptRef.current || savingRef.current || flushingRef.current) return;
     const decide = () => {
-      if (!tabsRef.current.some(tabDirty)) answer(true);
-      else if (readChalkLeeAutoSavePreference()) void save(false);
+      const dirty = tabsRef.current.filter(tabDirty);
+      if (!dirty.length) answer(true);
+      else if (readChalkLeeAutoSavePreference() && !dirty.some(tab => tab.layoutSample)) void save(false);
       else setPrompt({ saving: false, error: null });
     };
     if (!hasQuestionCardEdit()) { decide(); return; }
@@ -88,11 +92,11 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
   useEffect(() => { if (prompt && !prompt.saving && !tabsRef.current.some(tabDirty)) answer(true); }, [prompt, unsaved]);
 
   if (!prompt) return null;
-  const names = tabs.filter(tabDirty).map(tab => `《${tab.file.name}》`);
+  const names = tabs.filter(tabDirty).map(tabLabel);
   if (!names.length) return null;
   const listed = names.length > 3 ? `${names.slice(0, 3).join("、")}等` : names.join("、");
   return createPortal(<ImportDialog className="unsaved-close-dialog" initialFocus="button.primary"
-    title={names.length === 1 ? `是否保存对${names[0]}的修改？` : `是否保存对 ${names.length} 份文档的修改？`}
+    title={names.length === 1 ? `是否保存对${names[0]}的修改？` : tabs.some(tab => tab.layoutSample && tabDirty(tab)) ? `是否保存对这 ${names.length} 项的修改？` : `是否保存对 ${names.length} 份文档的修改？`}
     onClose={() => { if (!prompt.saving) answer(false); }}>
     <p>{names.length === 1 ? "不保存的话，这次的修改会丢失。" : `${listed}有未保存的修改，不保存的话会丢失。`}</p>
     {prompt.error ? <div className="ai-import-message error" role="alert">{prompt.error}</div> : null}
