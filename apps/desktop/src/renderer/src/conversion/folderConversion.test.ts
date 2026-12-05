@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../../shared/contracts";
 import type { ConversionTask } from "../../../shared/conversion/tasks";
-import { workspaceContextMenuItems } from "../workspace/contextMenuItems";
-import { conversionTargets, importedConversionTargets } from "./folderConversion";
+import { workspaceContextMenuItems, workspaceSelectionMenuItems } from "../workspace/contextMenuItems";
+import { conversionTargets, importedConversionTargets, selectedConversionTargets } from "./folderConversion";
 
 const file = (path: string, convertedTo?: string[]): WorkspaceFileNode => ({
   kind: "file", id: `file:${path}`, fileId: path, path, name: path.split("/").pop()!, extension: path.endsWith(".chalklee") ? "chalklee" : path.endsWith(".docx") ? "docx" : "pdf",
@@ -72,6 +72,36 @@ describe("converting from the directory menu", () => {
     mark(textbook).onSelect?.();
     expect(onSetNeeded).toHaveBeenCalledWith(textbook, true);
     expect(mark(textbook).label).toBe("需要转换");
+  });
+});
+
+describe("converting several entries picked in the directory", () => {
+  const note = (path: string, extra: Partial<WorkspaceFileNode> = {}): WorkspaceFileNode => ({ ...file(path), extension: "md", ...extra });
+
+  it("converts each picked Markdown note, but not the notes inside a picked folder", () => {
+    const tree = folder("/w", [folder("/w/笔记", [note("/w/笔记/教案.md"), file("/w/笔记/期中.pdf")]), note("/w/练习一.md"), note("/w/练习二.md"), file("/w/讲义.pdf")]);
+    const targets = selectedConversionTargets(tree, ["/w/笔记", "/w/练习一.md", "/w/练习二.md", "/w/讲义.pdf"], []);
+    expect(targets?.start.map(item => item.name)).toEqual(["期中.pdf", "练习一.md", "练习二.md", "讲义.pdf"]);
+    // A drop still brings no note into a batch.
+    expect(importedConversionTargets(tree, ["/w/练习一.md", "/w/练习二.md"], [])).toBeNull();
+  });
+
+  it("leaves out what a folder would: notes kept as notes, converted ones, skills and originals kept for reading", () => {
+    const kept = note("/w/随笔.md", { noConversion: true }), done = note("/w/周测.md", { markdownConversions: [{ path: "/w/周测.chalklee" }] });
+    const edited = note("/w/月考.md", { markdownConversions: [{ path: "/w/月考.chalklee", edited: true }] });
+    const skill = note("/w/技能/出题/SKILL.md", { skill: { description: "出题" } }), textbook = file("/w/课本.pdf");
+    const tree = folder("/w", [kept, done, edited, folder("/w/技能", [folder("/w/技能/出题", [skill])]), { ...textbook, noConversion: true }, file("/w/期中.pdf")]);
+    const targets = selectedConversionTargets(tree, [kept.path, done.path, edited.path, skill.path, textbook.path, "/w/期中.pdf"], []);
+    // A note edited after its conversion converts again into a new ChalkLee, as from its toolbar.
+    expect(targets).toMatchObject({ start: [edited, tree.children[5]], converted: 1, notNeeded: 2 });
+    expect(selectedConversionTargets(tree, [skill.path, done.path], [])).toBeNull();
+  });
+
+  it("names the menu item after what the picked entries become", () => {
+    const conversion = { count: () => 0, onConvert: vi.fn(), countEntries: () => 2, onConvertEntries: vi.fn() };
+    const label = (nodes: WorkspaceFileNode[]) => workspaceSelectionMenuItems({ nodes, conversion }).find(item => item.value === "convert")?.label;
+    expect(label([note("/w/练习一.md"), file("/w/讲义.pdf")])).toBe("转换为 ChalkLee（2 份）");
+    expect(label([file("/w/期中.pdf"), file("/w/讲义.pdf")])).toBe("转换原稿（2 份）");
   });
 });
 

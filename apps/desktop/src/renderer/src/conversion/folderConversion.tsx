@@ -1,4 +1,4 @@
-import { isConvertibleKind, isOriginalKind } from "../../../shared/document/kinds";
+import { isConvertibleKind, isMarkdownKind, isOriginalKind } from "../../../shared/document/kinds";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
@@ -21,16 +21,39 @@ export function conversionTargets(node: WorkspaceNode, tasks: readonly Conversio
   const originals = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file"
     ? (node.kind === "file" ? isConvertibleKind : isOriginalKind)(item.extension) ? [item] : []
     : item.children.flatMap(originals);
+  return sortTargets(originals(node), tasks, node.kind === "directory");
+}
+
+/** What is still to convert among these files; a batch leaves out what the teacher keeps unconverted. */
+function sortTargets(files: readonly WorkspaceFileNode[], tasks: readonly ConversionTask[], batch: boolean): ConversionTargets {
   const active = convertingPaths(tasks);
   const targets: ConversionTargets = { start: [], converted: 0, running: 0, notNeeded: 0 };
-  for (const file of originals(node)) {
+  for (const file of files) {
     if (active.has(file.path)) targets.running++;
-    else if (file.noConversion && node.kind === "directory") targets.notNeeded++;
-    // An original edited after conversion is reconverted from its banner, not swept into a batch.
-    else if (file.convertedTo?.length || file.earlierConversions?.length || file.partConversion) targets.converted++;
+    else if (file.noConversion && batch) targets.notNeeded++;
+    // An original edited after conversion is reconverted from its banner, not swept into a batch. A note edited after
+    // its conversion converts to a new ChalkLee, as from its toolbar; only its present text counts as converted.
+    else if (file.convertedTo?.length || file.earlierConversions?.length || file.partConversion || batch && file.markdownConversions?.some(entry => !entry.edited)) targets.converted++;
     else targets.start.push(file);
   }
   return targets;
+}
+
+/**
+ * What several entries picked in the tree convert, counted as a folder is: the originals inside the picked folders, and
+ * each picked original or Markdown note. A note is converted only when picked itself, never swept in with its folder,
+ * which holds the teacher's notes as well as papers; a skill is a way of working, not a paper.
+ */
+export function selectedConversionTargets(root: WorkspaceDirectoryNode, paths: readonly string[], tasks: readonly ConversionTask[]): ConversionTargets | null {
+  const files = new Map<string, WorkspaceFileNode>();
+  for (const entry of paths) {
+    const node = findWorkspaceNode(root, entry);
+    const found = !node ? [] : node.kind === "directory" ? filesOf(node).filter(file => isOriginalKind(file.extension))
+      : isConvertibleKind(node.extension) && !node.skill ? [node] : [];
+    for (const file of found) files.set(file.path, file);
+  }
+  const targets = sortTargets([...files.values()], tasks, true);
+  return targets.start.length ? targets : null;
 }
 
 /** What a drop of files and folders brought in that can still be converted; null once none is left. */
@@ -70,10 +93,13 @@ export function BatchConversionDialog({ root, targets, converting, model, onConf
   const left = [targets.converted ? `${targets.converted} 份已有转换结果` : "", targets.running ? `${targets.running} 份正在转换` : "",
     targets.notNeeded ? `${targets.notNeeded} 份不需要转换` : ""].filter(Boolean);
   const all = chosen.length === items.length;
+  // Markdown is no original, so a batch picking notes names them as what they are.
+  const notes = items.some(item => isMarkdownKind(item.file.extension)), originals = items.some(item => !isMarkdownKind(item.file.extension));
+  const what = notes ? "文档" : "原稿", kept = notes && originals ? "原稿和 Markdown" : notes ? "Markdown" : "原稿";
   // Opened from the sidebar, whose layout would clip a fixed overlay; the dialog belongs to the whole window.
-  return createPortal(<ImportDialog title={`转换 ${count(items)} 份原稿为 ChalkLee`} onClose={onClose}>
-    <p>选好要转换的原稿，ChalkLee AI 会在后台逐份转换{left.length ? `；${left.join("、")}，不再列出` : ""}。原稿保持不变。</p>
-    <div className="conversion-batch-picker" role="group" aria-label="要转换的原稿">
+  return createPortal(<ImportDialog title={`转换 ${count(items)} 份${notes ? "" : "原稿"}为 ChalkLee`} onClose={onClose}>
+    <p>选好要转换的{what}，ChalkLee AI 会在后台逐份转换{left.length ? `；${left.join("、")}，不再列出` : ""}。{kept}保持不变。</p>
+    <div className="conversion-batch-picker" role="group" aria-label={`要转换的${what}`}>
       <label className="conversion-batch-all"><input type="checkbox" checked={all} ref={input => { if (input) input.indeterminate = !all && chosen.length > 0; }}
         onChange={event => toggle(items.map(item => item.file.path), event.currentTarget.checked)} /><span>全选</span><small>已选 {count(chosen)} / {count(items)} 份</small></label>
       {[...groups].map(([folder, entries]) => <section key={folder}>

@@ -60,7 +60,7 @@ import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
 import { SourceQuestionFrames } from "../conversion/SourceQuestionFrames";
-import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
+import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, selectedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
 import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
@@ -1391,7 +1391,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /** A note converts what is on disk, so its edits are saved first; any time it was saved at is the one converted. */
-  async function startBannerConversion(request: StartConversionRequest) {
+  async function startSavedConversion(request: StartConversionRequest) {
     if (!isMarkdownKind(request.sourcePath.split(".").pop()?.toLowerCase() ?? "")) return startConversion(request);
     const release = await prepareWorkspaceEditors(request.sourcePath, true);
     release();
@@ -2702,8 +2702,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       count: node => conversionTargets(node, conversionTasks).start.length,
       onConvert: node => convertTargets(conversionTargets(node, conversionTasks)),
       onConvertPart: node => { openFile(node); setPartAskedFor(node.path); },
-      countEntries: nodes => workspace ? importedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks)?.start.length ?? 0 : 0,
-      onConvertEntries: nodes => { const targets = workspace && importedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks); if (targets) convertTargets(targets); },
+      countEntries: nodes => workspace ? selectedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks)?.start.length ?? 0 : 0,
+      onConvertEntries: nodes => { const targets = workspace && selectedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks); if (targets) convertTargets(targets); },
       onSetNeeded: (node, needed) => { void setOriginalConversionNeeded(node.path, needed).catch(error => notify(errorMessage(error))); }
     }
   };
@@ -2740,7 +2740,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function convertTargets(targets: ConversionTargets) {
     if (targets.start.length === 1) {
       const [file] = targets.start;
-      void startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
+      void startSavedConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
     } else if (targets.start.length > 1) void openBatchConversion(targets);
   }
 
@@ -2760,7 +2760,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     let started = 0;
     const failed: string[] = [];
     for (const { file, joined, into } of items) {
-      try { await window.chalkLee.startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, batch, ...(joined ? { joined: [joined.path] } : {}), ...(into ? { into, fromJoined: true } : {}) }); started++; }
+      try {
+        // A note converts what is on disk, so its open edits are saved first, as from its toolbar.
+        const note = isMarkdownKind(file.extension);
+        if (note) (await prepareWorkspaceEditors(file.path, true))();
+        await window.chalkLee.startConversion({ sourcePath: file.path, ...(note ? {} : { expectedModifiedAt: file.modifiedAt }), batch, ...(joined ? { joined: [joined.path] } : {}), ...(into ? { into, fromJoined: true } : {}) });
+        started++;
+      }
       catch (error) { failed.push(`${file.name}：${errorMessage(error)}`); }
     }
     setBatchConversion(null);
@@ -3466,7 +3472,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startBannerConversion} onConvertByRules={() => openRulesPanel(activeTab.file.path)}
+                  onStart={startSavedConversion} onConvertByRules={() => openRulesPanel(activeTab.file.path)}
                   onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
@@ -3651,7 +3657,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
             <RuleConversionPanel key={rulesFor.path} sourcePath={rulesFor.path} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
               onLocate={locateInOriginal} onClose={closeRulesPanel} onConvert={async () => {
-                await startBannerConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules" });
+                await startSavedConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules" });
                 closeRulesPanel();
               }} onUseAi={() => { setConversionMethod("ai"); closeRulesPanel(); }} />
           </aside>

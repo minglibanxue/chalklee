@@ -62,7 +62,7 @@ export interface WorkspaceTreeConversion {
   onConvert(node: WorkspaceNode): void;
   /** Opens a PDF and asks which of its pages to convert first. */
   onConvertPart?(node: WorkspaceFileNode): void;
-  /** The same for several selected entries together, counted like a folder. */
+  /** The same for several selected entries together, counted like a folder, with each Markdown picked itself. */
   countEntries?(nodes: WorkspaceNode[]): number;
   onConvertEntries?(nodes: WorkspaceNode[]): void;
   /** Keeps an original for reading, out of conversion counts and batches (`needed` false), or brings it back. */
@@ -144,7 +144,9 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
   const mac = window.chalkLee.platform === "darwin";
   const editing = Boolean(naming || fileActions?.busy);
   const converting = conversion?.countEntries?.(nodes) ?? 0;
-  if (converting) items.push({ value: "convert", label: `转换原稿（${converting} 份）`, icon: <FileOutput size={14} />,
+  // Markdown is no original: picked among them, the item says what they all become, as a note's own item does.
+  const notes = nodes.some(node => node.kind === "file" && isMarkdownKind(node.extension));
+  if (converting) items.push({ value: "convert", label: `${notes ? "转换为 ChalkLee" : "转换原稿"}（${converting} 份）`, icon: <FileOutput size={14} />,
     disabled: editing, onSelect: () => conversion!.onConvertEntries!(nodes) });
   const merging = fileActions?.onMerge ? mergeableFiles(nodes) : null;
   if (merging) items.push({ value: "merge", label: "合并为一份", icon: <Combine size={14} />, disabled: editing, onSelect: () => fileActions!.onMerge!(merging) });
