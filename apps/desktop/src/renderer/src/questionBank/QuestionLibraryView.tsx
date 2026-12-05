@@ -15,9 +15,7 @@ import {
   inQuestionBasket,
   type QuestionSolutionVisibility
 } from "./QuestionBankContent";
-import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
 import type { QuestionContentSaveResult } from "../../../shared/questionBank/contentEdit";
-import { chalkLeeColumnLayout } from "../../../shared/document/columnLayout";
 import { questionPaperColumnPx } from "../../../shared/questionBank/paperSize";
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
 import { flushQuestionCardEdit } from "./questionCardEdits";
@@ -72,12 +70,9 @@ const BODY_INSET = 24;
 const CARD_CHROME = 34;
 const CARD_FOOT = 28;
 /**
- * A card's head, question and tags share one column as wide as its document's text column, centered in
- * a wider card, so the actions sit over the question. No column is narrower than a standard page's, so
- * cards line up and the head keeps its row.
+ * Room for rounding in the estimated width of the question's column, which is centered in a wider card
+ * and must not scale the question down.
  */
-const CARD_COLUMN_MIN = Math.round(chalkLeeColumnLayout(CHALKLEE_STANDARD_APPEARANCE.page).widthPt * 4 / 3);
-/** Room for rounding in the estimated width, which must not scale the question down. */
 const CARD_COLUMN_SLACK = 4;
 const ROOM_UPDATE_DELAY_MS = 160;
 
@@ -699,7 +694,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       tabIndex={0}
       data-question-key={questionKey(item)}
       style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + (topics.length ? CARD_FOOT : 0)}px)`,
-        "--question-card-column": `${Math.max(questionPaperColumnPx(item.paper, item.group), CARD_COLUMN_MIN) + CARD_COLUMN_SLACK}px`,
+        "--question-card-column": `${questionPaperColumnPx(item.paper, item.group) + CARD_COLUMN_SLACK}px`,
         ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}
       data-card-placeholder={shellLive ? undefined : "true"}
