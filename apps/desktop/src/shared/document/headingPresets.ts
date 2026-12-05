@@ -20,6 +20,9 @@ export interface ChalkLeeHeadingPreset {
 const PRIMARY = "var(--design-primary, #1d4f91)";
 const SECONDARY = "var(--design-secondary, #1d4f91)";
 const SOFT = "var(--design-soft, #eef4fb)";
+const SANS = `font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700;`;
+/** A ring in the layout's colour, drawn as a background. */
+const RING = `radial-gradient(circle, rgba(255, 255, 255, 0) 3.4pt, ${PRIMARY} 3.6pt, ${PRIMARY} 5pt, rgba(255, 255, 255, 0) 5.2pt)`;
 
 /** The title of the document, centred and set apart. Numbering, when on, writes into ::before, so looks use borders, backgrounds and ::after. */
 const title = (color = "inherit", size = 20) =>
@@ -62,6 +65,16 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     id: "accent", name: "短线",
     css: [title(PRIMARY, 21), `h2 { font-size: 12.5pt; line-height: 1.5; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 18pt 0 9pt; }`,
       `h2::after { content: ""; display: block; width: 2.4em; height: 1.75pt; margin: 3pt auto 0; background: ${SECONDARY}; border-radius: 1pt; }`, part(SECONDARY)].join("\n")
+  },
+  {
+    // Workbook headings: the title in a capsule between two rings, sections as a tag on a rule across the column,
+    // their parts on a band that fades out. The tags hold just the words (.chalklee-heading-text), in a sans-serif bold.
+    id: "capsule", name: "胶囊", needsBackground: true,
+    css: [`h1 { position: relative; display: table; ${SANS} font-size: 17pt; line-height: 1.5; letter-spacing: .08em; color: #ffffff; background: ${PRIMARY}; padding: 3pt 24pt; border-radius: 999pt; margin: 2pt auto 14pt; }`,
+      `h1::after { content: ""; position: absolute; top: 50%; left: -22pt; right: -22pt; height: 11pt; margin-top: -5.5pt; background: ${RING} left center / 11pt 11pt no-repeat, ${RING} right center / 11pt 11pt no-repeat; }`,
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; padding: 2pt 0 5pt; border-bottom: 1.75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 12pt; border-radius: 3pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -3pt; box-decoration-break: clone; -webkit-box-decoration-break: clone; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 35%, rgba(255, 255, 255, 0)); padding: 1.5pt 10pt 1.5pt 8pt; border-left: 3.5pt solid ${PRIMARY}; margin: 12pt 0 6pt; }`].join("\n")
   },
   // Looks for chapters and sections that set the number apart, like the coloured title blocks of printed workbooks.
   // The number is the automatic one in ::before; its content and spacing stay the numbering's.

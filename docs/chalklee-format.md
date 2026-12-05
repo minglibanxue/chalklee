@@ -369,7 +369,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 
 ## 标题编号
 
-`appearance.headingNumbering: { style: "decimal" | "chinese", fromLevel?: 1 | 2 | 3 }` 从 `fromLevel`（默认 2）开始，为至多三级标题编号。`decimal` 生成 1、1.1、1.1.1，`chinese` 生成 一、（一）、1.。编号只在显示和输出时生成，不属于标题文字。文档 CSS 可以通过标题的 `::before` 设计编号样式。
+`appearance.headingNumbering: { style: "decimal" | "chinese", fromLevel?: 1 | 2 | 3 }` 从 `fromLevel`（默认 2）开始，为至多三级标题编号。`decimal` 生成 1、1.1、1.1.1，`chinese` 生成 一、（一）、1.。编号只在显示和输出时生成，不属于标题文字。文档 CSS 可以通过标题的 `::before` 设计编号样式。标题的文字包在 `<span class="chalklee-heading-text">` 里，文档 CSS 可以只给文字加底色、边框，做成标签，标题本身仍占满一行，可以画通栏的线。
 
 ## 题号
 

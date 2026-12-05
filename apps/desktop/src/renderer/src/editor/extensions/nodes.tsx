@@ -78,10 +78,11 @@ export const ChalkLeeHeadingNode = Node.create({
     spaceAfterPt: { default: null }
   }),
   parseHTML: () => [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
+  // The words sit in their own span, so a heading look can draw a tag around just them, as with a line under the whole heading.
   renderHTML: ({ node, HTMLAttributes }) => [`h${node.attrs.level}`, mergeAttributes(HTMLAttributes, {
     "data-node-id": node.attrs.id,
     style: paragraphStyle(node.attrs)
-  }), 0]
+  }), ["span", { class: "chalklee-heading-text" }, 0]]
 });
 
 export const ChalkLeeImageNode = Node.create({

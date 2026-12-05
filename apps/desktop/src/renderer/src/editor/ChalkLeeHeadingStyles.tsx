@@ -22,10 +22,10 @@ function HeadingSheet({ css, body, numbering }: { css: string; body: ChalkLeeTex
       <span className="chalklee-look-sheet chalklee-heading-sheet" data-chalklee-design={scope} data-sheet-numbering={numbering ?? undefined}
         style={{ fontFamily: body.fontFamilies.map(font => /^[\w-]+$/.test(font) ? font : `"${font}"`).join(", "), fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color }}>
         <span className="chalklee-editor-content chalklee-look-sheet-content">
-          <h1>第三章 函数</h1>
-          <h2>{numbering ? "" : "一、"}知识梳理</h2>
+          <h1><span className="chalklee-heading-text">第三章 函数</span></h1>
+          <h2><span className="chalklee-heading-text">{numbering ? "" : "一、"}知识梳理</span></h2>
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
-          <h3>{numbering ? "" : "1. "}函数的单调性</h3>
+          <h3><span className="chalklee-heading-text">{numbering ? "" : "1. "}函数的单调性</span></h3>
           <p>在区间内，函数值随自变量增大而增大或减小。</p>
         </span>
       </span>

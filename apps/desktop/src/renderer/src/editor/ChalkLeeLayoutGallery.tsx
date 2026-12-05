@@ -85,12 +85,12 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
           {headerFooter.header?.right ? <span>第 1 页</span> : null}
         </span> : null}
         <span className="chalklee-editor-content chalklee-look-sheet-content">
-          <h1>{title}</h1>
+          <h1><span className="chalklee-heading-text">{title}</span></h1>
           <SheetBox styleKey="look-goal" title="学习目标" style={css.goal} lines={["会判断同类二次根式，掌握加减的一般步骤。", "能进行二次根式的混合运算。"]} />
-          <h2>一、知识梳理</h2>
+          <h2><span className="chalklee-heading-text">一、知识梳理</span></h2>
           <p>几个二次根式化成最简二次根式以后，如果被开方数相同，这几个二次根式就叫做同类二次根式。合并时只合并系数。</p>
           <SheetBox styleKey="look-note" title="注意" style={css.note} lines={["先化简，再判断是否为同类二次根式。"]} />
-          <h2>二、典型例题</h2>
+          <h2><span className="chalklee-heading-text">二、典型例题</span></h2>
           <p className="chalklee-number-thumb-line" style={{ "--chalklee-number-value": 1 } as React.CSSProperties}><span className="chalklee-question-number" />计算：先化简，再合并同类二次根式。</p>
           <p className="chalklee-number-thumb-line" style={{ "--chalklee-number-value": 2 } as React.CSSProperties}><span className="chalklee-question-number" />已知三角形的三边长，求它的周长。</p>
         </span>
