@@ -20,7 +20,7 @@ export function chalkLeeDocumentBoxStyle(appearance: Pick<ChalkLeeAppearance, "b
 }
 
 /**
- * A 版式: everything about how a document looks that can move to another document.
+ * A 模板: everything about how a document looks that can move to another document.
  * Content, and the year and grade stay with each document.
  */
 export type ChalkLeeLayout = {

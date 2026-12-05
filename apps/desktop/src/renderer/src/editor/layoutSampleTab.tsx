@@ -4,8 +4,8 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 
 /**
- * A layout's sample paper, open in a tab of its own: kept in memory and saved back into the layout, never to a file.
- * A built-in layout stays the app's: its sample saves into a copy of the teacher's on the first save.
+ * A template's sample paper, open in a tab of its own to edit the template: kept in memory and saved back into the
+ * template, never to a file. A built-in template stays the app's: its sample saves into the teacher's own copy.
  */
 export interface ChalkLeeLayoutSample {
   name: string;
@@ -38,19 +38,22 @@ export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sampl
   return { name, builtIn: false };
 }
 
-/** Above the sample paper: what it is, and the button that saves it back. */
+/** The name of a template's editing tab. */
+export const layoutSampleTabName = (name: string) => `编辑模板：${name}.chalklee`;
+
+/** Above the sample paper: which template is being edited, and the button that saves it. */
 export function LayoutSampleBanner({ sample, saving, dirty, onSave }: { sample: ChalkLeeLayoutSample; saving: boolean; dirty: boolean; onSave(): void }) {
   return (
-    <div className="source-conversion-banner chalklee-layout-sample-banner" aria-label="版式样张">
+    <div className="source-conversion-banner chalklee-layout-sample-banner" aria-label="编辑模板">
       <span className="source-conversion-symbol" aria-hidden="true"><PencilRuler size={18} /></span>
       <div className="source-conversion-copy" role="status">
-        <strong>{sample.builtIn ? `“${sample.name}”版式的样张` : `“${sample.name}”的样张`}</strong>
+        <strong>{sample.builtIn ? `编辑“${sample.name}”的副本` : `编辑模板“${sample.name}”`}</strong>
         <span className="source-conversion-detail"><span>{sample.builtIn
-          ? "改好后存成我的版式，内置版式保持原样"
-          : "改的是版式的样子，文字只用来展示，不会保存"}</span></span>
+          ? "内置模板保持原样"
+          : "示例内容只用来查看效果，不会保存"}</span></span>
       </div>
       <div className="source-conversion-actions">
-        <button type="button" className="primary" disabled={saving || !dirty} onClick={onSave}>{sample.builtIn ? "存成我的版式" : "存回版式"}</button>
+        <button type="button" className="primary" disabled={saving || !dirty} onClick={onSave}>{sample.builtIn ? "存为我的模板" : "保存模板"}</button>
       </div>
     </div>
   );

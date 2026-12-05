@@ -12,7 +12,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor } from "@chalklee/format";
+import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
 import { questionCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
@@ -95,7 +95,7 @@ import { chalkLeeInsertBoxTransaction, findChalkLeeBox, selectedChalkLeeBox } fr
 import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart } from "./ChalkLeeDocumentStyles";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
-import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, type ChalkLeeLookPreview } from "./documentLooks";
+import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, type ChalkLeeLookPreview } from "./documentLooks";
 import type { ChalkLeeHeadingLevelLook } from "../../../shared/document/headingPresets";
 import { chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
@@ -891,22 +891,32 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)));
     // Choosing the layout the document is in again brings back its look where boxes were changed by hand.
     if (JSON.stringify({ a: next.appearance, c: next.content }) === JSON.stringify({ a: before.appearance, c: before.content })) {
-      setEditorNotice(`已是“${chosen.name}”版式`);
+      setEditorNotice(`已是“${chosen.name}”模板`);
       return;
     }
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
-    setEditorNotice(chalkLeeCurrentLayoutName(before) === chosen.name ? `已恢复“${chosen.name}”版式的样子，可撤销` : `已换成“${chosen.name}”版式，可撤销恢复`);
+    setEditorNotice(chalkLeeCurrentLayoutName(before) === chosen.name ? `已恢复“${chosen.name}”模板的样子，可撤销` : `已换成“${chosen.name}”模板，可撤销恢复`);
   }, [editor, currentDocument]);
+  // A document that never took a template is in the standard look by having none, and is not changed from it.
+  const looksLike = useCallback((chosen: ChalkLeeLayout) => !editor || !archiveRef.current.document.appearance.design?.name?.trim()
+    || chalkLeeLooksLike(currentDocument(), chosen), [editor, currentDocument]);
+  // The document goes by the template its look was just saved as, or a new name of it; only a label, not an edit to undo.
+  const adoptLayoutName = useCallback((name: string) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const design = editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+    if (design?.name === name) return;
+    editor.view.dispatch(editor.state.tr.setDocAttribute("runtimeDesign", { css: "", ...design, name }).setMeta("addToHistory", false));
+  }, [editor]);
   const looks = useMemo<ChalkLeeDocumentLooks | undefined>(() => editor ? {
     current: chalkLeeCurrentLayoutName(archiveRef.current.document),
     own: chalkLeeLayoutFromDocument(archiveRef.current.document, chalkLeeCurrentLayoutName(archiveRef.current.document) ?? ""),
     body: layoutDocument.appearance.body,
-    preview: previewLayout, apply: applyLayout, notice: setEditorNotice,
+    preview: previewLayout, apply: applyLayout, looksLike, adopt: adoptLayoutName, notice: setEditorNotice,
     ...(sampleInspector.askAssistant ? { askAssistant: sampleInspector.askAssistant } : {}),
     ...(openLayoutSample ? { editSample: openLayoutSample } : {})
   // archiveRef follows design, layout and page, which are listed so the looks follow them.
-  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, sampleInspector.askAssistant, openLayoutSample]);
+  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample]);
   // The properties' selection page shows what was selected last on the paper: a cover, contents, header or footer over
   // the caret's question or a box selected whole. Moving the caret on into headings or plain text keeps it, so the
   // properties do not change under the teacher while typing; only selecting something else does.
@@ -1089,10 +1099,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         savedRevisionRef.current = savingRevision;
         dirtyRef.current = hasNewerChanges;
         setDirty(hasNewerChanges);
-        setSaveMessage(hasNewerChanges ? "有未存回的更改" : `已存回“${target.name}”`);
+        setSaveMessage(hasNewerChanges ? "有未保存的更改" : `已保存“${target.name}”`);
         setEditorNotice(sample.builtIn
-          ? `已存成我的版式“${target.name}”，可以在任何文档的版式里选用`
-          : `已存回“${target.name}”，用过它的文档在版式里再点一下就换上新样子`);
+          ? `已存为我的模板“${target.name}”，任何文档都能在模板里选用`
+          : `已保存“${target.name}”，用过它的文档在模板里再点一下就换上新样子`);
         onDirtyChange(hasNewerChanges);
         return;
       }

@@ -50,7 +50,7 @@ export class LayoutLibrary {
   /** New documents start in this layout from now on; null goes back to the standard look. */
   async setDefault(name: string | null): Promise<ChalkLeeLayout | null> {
     const items = await this.saved();
-    if (name !== null && !(await this.find(name))) throw new Error("找不到这个版式，可能已被删除。");
+    if (name !== null && !(await this.find(name))) throw new Error("找不到这个模板，可能已被删除。");
     this.defaultName = name;
     await this.write(items);
     return this.defaultLayout();
@@ -59,29 +59,29 @@ export class LayoutLibrary {
   /** Saving under an existing name of the teacher's replaces it; built-in names stay the app's. */
   async save(layout: ChalkLeeLayout): Promise<ChalkLeeLayout[]> {
     const name = layout.name.replace(/\s+/g, " ").trim();
-    if (!name) throw new Error("请给版式起一个名字。");
-    if (name.length > NAME_LIMIT) throw new Error(`版式名称不超过 ${NAME_LIMIT} 个字。`);
-    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name)) throw new Error(`“${name}”是内置版式的名称，请换一个名字。`);
+    if (!name) throw new Error("请给模板起一个名字。");
+    if (name.length > NAME_LIMIT) throw new Error(`模板名称不超过 ${NAME_LIMIT} 个字。`);
+    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name)) throw new Error(`“${name}”是内置模板的名称，请换一个名字。`);
     const entry = { ...structuredClone(layout), name };
-    if (!isLayout(entry)) throw new Error("这份文档的版式无法保存，请检查样式后重试。");
+    if (!isLayout(entry)) throw new Error("这份文档的模板无法保存，请检查样式后重试。");
     const items = await this.saved();
     // A layout saved again, as from its sample paper, keeps its place among the teacher's.
     const index = items.findIndex(item => item.name === name);
     if (index >= 0) return this.write(items.map((item, at) => at === index ? entry : item));
-    if (items.length >= MAX_SAVED_LAYOUTS) throw new Error(`最多保存 ${MAX_SAVED_LAYOUTS} 个版式，请先删除不再使用的。`);
+    if (items.length >= MAX_SAVED_LAYOUTS) throw new Error(`最多保存 ${MAX_SAVED_LAYOUTS} 个模板，请先删除不再使用的。`);
     return this.write([...items, entry]);
   }
 
   /** A new name for one of the teacher's layouts; documents that used it keep their look. */
   async rename(name: string, next: string): Promise<ChalkLeeLayout[]> {
     const wanted = next.replace(/\s+/g, " ").trim();
-    if (!wanted) throw new Error("请给版式起一个名字。");
-    if (wanted.length > NAME_LIMIT) throw new Error(`版式名称不超过 ${NAME_LIMIT} 个字。`);
-    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === wanted)) throw new Error(`“${wanted}”是内置版式的名称，请换一个名字。`);
+    if (!wanted) throw new Error("请给模板起一个名字。");
+    if (wanted.length > NAME_LIMIT) throw new Error(`模板名称不超过 ${NAME_LIMIT} 个字。`);
+    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === wanted)) throw new Error(`“${wanted}”是内置模板的名称，请换一个名字。`);
     const items = await this.saved();
-    if (wanted !== name && items.some(item => item.name === wanted)) throw new Error(`已有名为“${wanted}”的版式。`);
+    if (wanted !== name && items.some(item => item.name === wanted)) throw new Error(`已有名为“${wanted}”的模板。`);
     const index = items.findIndex(item => item.name === name);
-    if (index < 0) throw new Error("找不到这个版式，可能已被删除。");
+    if (index < 0) throw new Error("找不到这个模板，可能已被删除。");
     items[index] = { ...items[index], name: wanted, ...(items[index].design ? { design: { ...items[index].design!, name: wanted } } : {}) };
     if (this.defaultName === name) this.defaultName = wanted;
     return this.write(items);
@@ -118,7 +118,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
   } catch { return false; }
   const now = new Date(0).toISOString();
   const probe = {
-    schemaVersion: CHALKLEE_SCHEMA_VERSION, id: "layout", metadata: { title: "版式", createdAt: now, updatedAt: now }, content: { type: "doc", content: [] },
+    schemaVersion: CHALKLEE_SCHEMA_VERSION, id: "layout", metadata: { title: "模板", createdAt: now, updatedAt: now }, content: { type: "doc", content: [] },
     appearance: {
       ...(layout.design ? { design: layout.design } : {}),
       page: { size: "A4", orientation: "portrait", background: { type: "solid", color: "#ffffff" }, printBackground: false, ...layout.page, marginsPt: { top: 45, right: 54, bottom: 72, left: 54, ...layout.page?.marginsPt } },

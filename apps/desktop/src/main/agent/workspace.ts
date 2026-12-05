@@ -776,7 +776,7 @@ export class AgentWorkspaceService {
     let resolved: ChalkLeeLayout | undefined;
     if (layout && "name" in layout) {
       resolved = await this.options.layouts?.find(layout.name) ?? undefined;
-      if (!resolved) throw new Error(`没有名为“${layout.name}”的版式，请用 document_style_read 查看可用的版式。`);
+      if (!resolved) throw new Error(`没有名为“${layout.name}”的模板，请用 document_style_read 查看可用的模板。`);
     } else if (layout) {
       const source = await this.run(() => this.currentDocument(layout.from));
       resolved = chalkLeeLayoutFromDocument(source.document, chalkLeeLayoutName(source.document) ?? path.basename(source.info.path).replace(/\.chalklee$/i, ""));
@@ -792,7 +792,7 @@ export class AgentWorkspaceService {
       return changed;
     }
     // The teacher's own layout: this document's look under a name, for any later paper.
-    if (!this.options.layouts) throw new Error("当前应用不能保存版式。");
+    if (!this.options.layouts) throw new Error("当前应用不能保存模板。");
     const current = await this.run(() => this.currentDocument(candidate));
     await this.options.layouts.save(chalkLeeLayoutFromDocument(current.document, saveLayoutAs));
     return { ...(changed ?? { path: current.info.path, revision: current.revision, saved: false, changed: false, updatedQuestionIds: [] }), savedLayout: saveLayoutAs.trim() };

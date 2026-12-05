@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { compileChalkLeeDesign } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeExtensions } from "./editorSchema";
-import { chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction } from "./documentLooks";
+import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout } from "../../../shared/document/layouts";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "../../../shared/document/solutionPresets";
+import { chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLooksLike } from "./documentLooks";
 
 const schema = getSchema(chalkLeeExtensions);
 const text = (value: string, marks: unknown[] = []) => ({ type: "text", text: value, ...(marks.length ? { marks } : {}) });
@@ -62,5 +65,34 @@ describe("one heading's formatting for every heading of its level", () => {
     const preset = chalkLeeDesignWithHeadingPreset(css, CHALKLEE_HEADING_PRESETS[1]);
     expect(preset).not.toContain("chalklee-heading-level");
     expect(chalkLeeCurrentHeadingPreset(preset)?.id).toBe(CHALKLEE_HEADING_PRESETS[1].id);
+  });
+});
+
+describe("whether a document still looks like its template", () => {
+  const template = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "天蓝")!;
+  let next = 0;
+  const taken = () => {
+    const document = createEmptyChalkLeeDocument("三角形", () => `node_${++next}`);
+    document.content.content.push({ type: "box", attrs: { id: "goal", label: "学习目标" }, content: [{ type: "paragraph", attrs: { id: "goal_p" }, content: [{ type: "text", text: "会证明" }] }] });
+    return applyChalkLeeLayout(document, template);
+  };
+
+  it("does right after taking it, however its look is written down", () => {
+    const document = taken();
+    expect(chalkLeeLooksLike(document, template)).toBe(true);
+    const { design, ...rest } = document.appearance;
+    expect(chalkLeeLooksLike({ ...document, appearance: { ...rest, design } as typeof document.appearance }, template)).toBe(true);
+  });
+
+  it("does not once an answer style or a box was changed", () => {
+    const document = taken();
+    const plain = CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id !== "red")!;
+    const restyled = structuredClone(document);
+    restyled.appearance.design = { ...restyled.appearance.design!, css: chalkLeeDesignWithSolutionPreset(restyled.appearance.design!.css, plain) };
+    expect(chalkLeeLooksLike(restyled, template)).toBe(false);
+    const box = structuredClone(document);
+    const node = box.content.content.find(item => item.type === "box")!;
+    node.attrs = { ...node.attrs, styleRef: "box.default" };
+    expect(chalkLeeLooksLike(box, template)).toBe(false);
   });
 });

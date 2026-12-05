@@ -29,6 +29,25 @@ export function chalkLeeLayoutLookPreview(document: ChalkLeeDocument, layout: Ch
   return { css: applied.appearance.design?.css ?? "", layout: chalkLeeEditorLayout(applied), boxes };
 }
 
+/** JSON with its keys in order, so two looks written in a different order still compare equal. */
+function sortedJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+}
+
+const lookOf = (document: ChalkLeeDocument) => sortedJson({
+  appearance: document.appearance,
+  boxes: document.content.content.filter(node => node.type === "box").map(node => node.attrs)
+});
+
+/**
+ * Whether the document still looks the way the template makes it, its boxes included: taking the template again
+ * would change nothing. A document changed since, by a heading or answer style or a box, no longer does.
+ */
+export function chalkLeeLooksLike(document: ChalkLeeDocument, layout: ChalkLeeLayout): boolean {
+  return lookOf(applyChalkLeeLayout(document, layout)) === lookOf(document);
+}
+
 /** The layout given to the open document as one undoable step, with the document it makes. */
 export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: (nodes: JSONContent[], document: ChalkLeeDocument) => JSONContent[]) {
   const next = applyChalkLeeLayout(document, layout);

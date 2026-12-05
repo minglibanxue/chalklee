@@ -407,7 +407,7 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
   }
 });
 
-/** Boxes show their style from the document's layout, including after undo or a new 版式. */
+/** Boxes show their style from the document's layout, including after undo or a new 模板. */
 export function chalkLeeBoxStyleTransaction(state: EditorState) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const cache = new Map<string, { runtimeStyle: unknown; runtimeFrame: unknown; signature: string }>();

@@ -71,7 +71,7 @@ import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, c
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument } from "../../../shared/document/layoutSample";
-import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext } from "../editor/layoutSampleTab";
+import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
@@ -1813,13 +1813,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const [bytes] = await Promise.all([createChalkLeeArchive(chalkLeeLayoutSampleDocument(layout)), prepareDocumentViewer("chalklee")]);
       const archive = await openChalkLeeArchiveForEditing(bytes);
       const fileId = `${LAYOUT_SAMPLE_PREFIX}${crypto.randomUUID()}`;
-      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: `版式样张：${layout.name}.chalklee`, extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
+      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: layoutSampleTabName(layout.name), extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
       const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: { name: layout.name, builtIn } };
       setTabs(current => [...current, tab]);
       setActiveTabId(fileId);
       showPlaceRef.current("documents");
     } catch (error) {
-      notify(`无法打开版式样张：${errorMessage(error)}`, true);
+      notify(`无法打开模板：${errorMessage(error)}`, true);
     }
   }
   // Stable, so the editors that offer it are not told of a new one on every render.
@@ -1829,7 +1829,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     open: (layout: ChalkLeeLayout, builtIn: boolean) => { void openLayoutSampleRef.current(layout, builtIn); },
     // A built-in layout's sample, once saved, is the sample of the teacher's copy.
     saved: (path: string, sample: { name: string; builtIn: boolean }) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
-      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: `版式样张：${sample.name}.chalklee` } } : tab))
+      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample.name) } } : tab))
   }), []);
 
   /** Directory clicks show the file in the current tab; only "+" or ⌘-click adds a tab. */

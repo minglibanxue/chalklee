@@ -48,7 +48,7 @@ function sourcePart(source: string, offset: number, limit: number) {
 const Color = Type.String({ pattern: "^#[0-9A-Fa-f]{6}$" });
 const Spacing = Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict);
 const Frame = Type.Object({
-  label: Type.String({ maxLength: 120, description: "默认标题，如“注意”；套用版式时按它对应盒子" }),
+  label: Type.String({ maxLength: 120, description: "默认标题，如“注意”；套用模板时按它对应盒子" }),
   design: Type.Optional(Type.Union(["line", "ribbon", "fold", "dashed", "rail", "double", "band"].map(value => Type.Literal(value)), { description: "造型：line 素线、ribbon 书签、fold 折角、dashed 信笺、band 题头、double 双线" })),
   labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
   labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
@@ -322,7 +322,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_read", label: "读取排版样式", surfaces: BOTH, kind: "read",
-    description: "调整 ChalkLee 的排版或文档属性前先读取：返回当前完整 CSS、纸张参数（pt）、盒子样式与默认盒子样式、页眉页脚、标题编号、可套用的版式名称、文档属性中的年份和年级（null 表示未设置，按试卷标题等自动识别）、ownStyleItems（这份文档自己改过的纸张、正文和题目样式项，其余跟随应用标准样式）、revision、稳定的卷面选择器和设计约定。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
+    description: "调整 ChalkLee 的排版或文档属性前先读取：返回当前完整 CSS、纸张参数（pt）、盒子样式与默认盒子样式、页眉页脚、标题编号、可套用的模板名称、文档属性中的年份和年级（null 表示未设置，按试卷标题等自动识别）、ownStyleItems（这份文档自己改过的纸张、正文和题目样式项，其余跟随应用标准样式）、revision、稳定的卷面选择器和设计约定。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
     notes: { mcp: "无需转换会话。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
@@ -332,7 +332,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 删除；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用模板，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 删除；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
@@ -418,11 +418,11 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 只能 all 或 first" })),
         svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；{title} 替换为文档标题" })
       }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、密封线、侧栏、水印等），完整替换现有装饰，null 删除全部" })),
-      saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的版式，所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置版式的名字" })),
+      saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
       layout: Type.Optional(Type.Union([
-        Type.Object({ name: Type.String({ minLength: 1, description: "版式名称，见 document_style_read 的 layouts" }) }, strict),
-        Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的版式" }) }, strict)
-      ], { description: "整体套用版式（CSS、盒子样式、页眉页脚、标题编号、题号样式和纸张），盒子按标题对应同名样式；先于本次其他修改执行" }))
+        Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),
+        Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
+      ], { description: "整体套用模板（CSS、盒子样式、页眉页脚、标题编号、题号样式和纸张），盒子按标题对应同名样式；先于本次其他修改执行" }))
     }, strict),
     execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, page: pageInput, metadata, hideCitations, showDifficulty, boxStyles, questionStyles, boxStyleRef, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);

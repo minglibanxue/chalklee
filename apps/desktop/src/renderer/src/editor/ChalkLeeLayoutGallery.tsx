@@ -1,5 +1,5 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, Trash2 } from "lucide-react";
+import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
@@ -18,6 +18,10 @@ export interface ChalkLeeDocumentLooks {
   body: ChalkLeeTextAppearance;
   preview(layout: ChalkLeeLayout | null): void;
   apply(layout: ChalkLeeLayout): void;
+  /** Whether the document still looks the way the template makes it, not changed since it was taken. */
+  looksLike(layout: ChalkLeeLayout): boolean;
+  /** The document now goes by this template, whose look it is. */
+  adopt(name: string): void;
   notice(text: string): void;
   askAssistant?(text: string): void;
   /** Opens a layout's sample paper, with every kind of content in it, to restyle and save back. */
@@ -102,9 +106,10 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
 type Tile = { layout: ChalkLeeLayout; saved: boolean };
 
 /**
- * 版式, the first of the document's looks: its whole look — headings, boxes, framed questions, question numbers,
- * header and footer — chosen from the built-in layouts and the teacher's own. Pointing shows it on the paper;
- * choosing it is one undoable step, the words staying as they are.
+ * 模板, the first of the document's looks: its whole look — headings, boxes, question numbers, answers, header and
+ * footer — chosen from the built-in templates and the teacher's own. Pointing shows it on the paper; choosing it is
+ * one undoable step, the words staying as they are. A document changed since it took its template says so, and its
+ * look can be kept as a new template or, for the teacher's own, written back into it.
  */
 export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
   const library = window.chalkLee;
@@ -124,49 +129,68 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const hover = useLookHover(preview);
   const fail = (action: string) => (error: unknown) => looks.notice(`无法${action}：${error instanceof Error ? error.message : String(error)}`);
   const names = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => layout.name));
-  // A look of its own can be kept for later papers; one already in the gallery is marked there instead.
-  const canSave = Boolean(library && saved && !(looks.current && names.has(looks.current)));
+  // The template the document took, and whether it has been changed since: a heading or answer style, a box.
+  const taken = useMemo(() => looks.current ? (saved ?? []).find(layout => layout.name === looks.current)
+    ?? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === looks.current) : undefined, [looks.current, saved]);
+  const changed = useMemo(() => Boolean(taken && !looks.looksLike(taken)), [taken, looks]);
+  // A look not in the gallery as it is can be kept for later papers.
+  const canSave = Boolean(library && saved && (!taken || changed));
   const save = () => {
-    const base = looks.current && !CHALKLEE_BUILTIN_LAYOUTS.some(layout => layout.name === looks.current) ? looks.current : "我的版式";
+    const base = !looks.current ? "我的模板" : taken ? `${looks.current} 副本` : looks.current;
     let name = base.slice(0, NAME_LIMIT);
     for (let index = 2; names.has(name); index++) name = `${base.slice(0, NAME_LIMIT - 4)}（${index}）`;
     library!.saveLayout({ ...looks.own, name, ...(looks.own.design ? { design: { ...looks.own.design, name } } : {}) })
-      .then(items => { setSaved(items); setRenaming(name); looks.notice(`已保存到我的版式：${name}，可以直接改名`); })
+      .then(items => {
+        setSaved(items);
+        looks.adopt(name);
+        setRenaming(name);
+        looks.notice(`已存为我的模板“${name}”，可以直接改名`);
+      })
       .catch(fail("保存"));
   };
+  const update = (layout: ChalkLeeLayout) => library?.saveLayout({ ...looks.own, name: layout.name, ...(looks.own.design ? { design: { ...looks.own.design, name: layout.name } } : {}) })
+    .then(items => { setSaved(items); looks.notice(`已把“${layout.name}”更新为这份文档的样子，用过它的其他文档在模板里再点一下就换上新样子`); })
+    .catch(fail("更新"));
   const rename = (layout: ChalkLeeLayout, next: string | null) => {
     setRenaming(null);
     if (next === null || !next.trim() || next.trim() === layout.name) return;
-    library?.renameLayout(layout.name, next).then(setSaved).catch(fail("改名"));
+    library?.renameLayout(layout.name, next).then(items => {
+      setSaved(items);
+      // The document in this template keeps going by it under its new name, spaced as the library keeps names.
+      if (looks.current === layout.name) looks.adopt(next.replace(/\s+/g, " ").trim());
+    }).catch(fail("改名"));
   };
   const remove = (layout: ChalkLeeLayout) => library?.deleteLayout(layout.name)
     .then(items => {
       setSaved(items);
       if (defaultName === layout.name) setDefaultName(null);
-      looks.notice(`已从我的版式删除“${layout.name}”，用过它的文档不受影响`);
+      looks.notice(`已从我的模板删除“${layout.name}”，用过它的文档不受影响`);
     }).catch(fail("删除"));
   // New documents, from the file tree, the question basket or ChalkLee AI, start in the default layout.
   const makeDefault = (layout: ChalkLeeLayout | null) => library?.setDefaultLayout?.(layout?.name ?? null)
     .then(next => {
       setDefaultName(next?.name ?? null);
-      looks.notice(next ? `以后新建的文档默认用“${next.name}”版式` : "以后新建的文档用标准样子");
-    }).catch(fail("设置默认版式"));
+      looks.notice(next ? `以后新建的文档默认用“${next.name}”模板` : "以后新建的文档用标准样子");
+    }).catch(fail("设置默认模板"));
   const openMenu = (layout: ChalkLeeLayout, own: boolean, x: number, y: number) => setMenu({ layout, own, x, y });
 
   const tile = ({ layout, saved: own }: Tile) => {
     const current = looks.current === layout.name;
+    const edited = current && changed;
     return (
       <div key={`${own ? "mine" : "builtin"}-${layout.name}`} className="chalklee-box-style-thumb-cell chalklee-layout-thumb-cell">
-        <button type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current} title={layout.name}
+        <button type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current}
+          title={edited ? `${layout.name}（已修改，点击恢复原样）` : layout.name}
           onMouseEnter={() => hover.enter(layout)} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(layout)} onBlur={hover.leave}
           onClick={() => { hover.cancel(); looks.apply(layout); }}
           onContextMenu={library || own || looks.editSample ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
           <ChalkLeeLookSheet layout={layout} body={looks.body} />
-          {renaming === layout.name ? null : <small>{layout.name}{defaultName === layout.name
-            ? <span className="chalklee-layout-default-badge" title="新建的文档默认用这套版式">默认</span> : null}</small>}
+          {renaming === layout.name ? null : <small>{layout.name}
+            {edited ? <span className="chalklee-layout-default-badge">已修改</span> : null}
+            {defaultName === layout.name ? <span className="chalklee-layout-default-badge" title="新建的文档默认用这套模板">默认</span> : null}</small>}
         </button>
-        {own && renaming === layout.name ? <input className="chalklee-box-style-rename" aria-label="版式名称" autoFocus defaultValue={layout.name} maxLength={NAME_LIMIT}
+        {own && renaming === layout.name ? <input className="chalklee-box-style-rename" aria-label="模板名称" autoFocus defaultValue={layout.name} maxLength={NAME_LIMIT}
           onFocus={(event) => event.currentTarget.select()}
           onBlur={(event) => rename(layout, event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -183,29 +207,33 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const mine = [...(saved ?? [])].reverse();
   return (
     <div className="chalklee-layout-gallery">
-      {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套版式：${wish}`)} /> : null}
+      {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套模板：${wish}`)} /> : null}
       <div className="chalklee-box-style-gallery">
-        {mine.length || canSave ? <div className="chalklee-box-style-group" role="group" aria-label="我的版式">
-          <small>我的版式</small>
+        {mine.length || canSave ? <div className="chalklee-box-style-group" role="group" aria-label="我的模板">
+          <small>我的模板</small>
           <div className="chalklee-box-style-thumbs chalklee-layout-thumbs">
-            {canSave ? <button type="button" className="chalklee-box-style-save chalklee-layout-thumb" title="把这份文档现在的样子保存到我的版式，以后在任何文档中都能用" onClick={save}>
+            {canSave ? <button type="button" className="chalklee-box-style-save chalklee-layout-thumb" title="把这份文档现在的样子存为我的模板，任何文档都能用" onClick={save}>
               <ChalkLeeLookSheet layout={looks.own} body={looks.body} />
               <span className="chalklee-box-style-save-badge" aria-hidden="true"><Plus size={11} strokeWidth={2.6} /></span>
-              <small>保存当前</small>
+              <small>存为模板</small>
             </button> : null}
             {mine.map(layout => tile({ layout, saved: true }))}
           </div>
         </div> : null}
-        <div className="chalklee-box-style-group" role="group" aria-label="内置版式">
-          {mine.length || canSave ? <small>内置版式</small> : null}
+        <div className="chalklee-box-style-group" role="group" aria-label="内置模板">
+          {mine.length || canSave ? <small>内置模板</small> : null}
           <div className="chalklee-box-style-thumbs chalklee-layout-thumbs">
             {CHALKLEE_BUILTIN_LAYOUTS.map(layout => tile({ layout, saved: false }))}
           </div>
         </div>
       </div>
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.layout.name}的操作`} onClose={() => setMenu(null)} items={[
-        ...(looks.editSample ? [{ value: "sample", label: menu.own ? "在样张中修改" : "以它为起点新建版式", icon: <PencilRuler size={14} />,
-          onSelect: () => looks.editSample?.(menu.layout, !menu.own) }] : []),
+        ...(menu.own && changed && looks.current === menu.layout.name ? [{ value: "update", label: "更新为当前样子", icon: <RefreshCw size={14} />,
+          onSelect: () => void update(menu.layout) }] : []),
+        // A built-in template stays the app's: editing it makes the teacher's own copy.
+        ...(looks.editSample ? [menu.own
+          ? { value: "sample", label: "编辑", icon: <PencilRuler size={14} />, onSelect: () => looks.editSample?.(menu.layout, false) }
+          : { value: "sample", label: "复制并编辑", icon: <CopyPlus size={14} />, onSelect: () => looks.editSample?.(menu.layout, true) }] : []),
         ...(library ? [defaultName === menu.layout.name
           ? { value: "undefault", label: "取消新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(null) }
           : { value: "default", label: "设为新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(menu.layout) }] : []),

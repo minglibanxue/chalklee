@@ -17,7 +17,7 @@ export type ChalkLeeDocumentStylePart = "layout" | "headings" | "numbers" | "sol
 /**
  * “样式” in the document properties: every look of the whole document in one place, each a row naming the look in use
  * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
- * 版式 sets them all together; the rows after it change one part of it. They are here, and not with a heading or a
+ * 模板 sets them all together; the rows after it change one part of it. They are here, and not with a heading or a
  * question, because choosing one changes every heading, question number or answer of the document: what a single
  * heading chooses is its level, in the toolbar.
  */
@@ -38,7 +38,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, ha
   onNotice(text: string): void;
 }) {
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
-    ...(looks ? { layout: { name: "版式", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
+    ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} /> },
     ...(hasQuestions ? {

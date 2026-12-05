@@ -151,7 +151,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 
 ### 样式
 
-`document_style_read` 返回当前的排版数据、可套用的版式名称和版本；`ownStyleItems` 列出这份文档自己改过的纸张、正文和题目样式项，其余跟随应用的[标准样式](chalklee-format.md#标准样式)。`document_style_update` 可以修改：
+`document_style_read` 返回当前的排版数据、可套用的模板名称和版本；`ownStyleItems` 列出这份文档自己改过的纸张、正文和题目样式项，其余跟随应用的[标准样式](chalklee-format.md#标准样式)。`document_style_update` 可以修改：
 
 | 字段 | 内容 |
 | --- | --- |
@@ -165,7 +165,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | `headingNumbering` | 标题编号 |
 | `questionNumbering` | 全卷题号的写法和样子，也可以写预设名，如“圆圈” |
 | `metadata` | 文档属性中的年份 `year`、年级 `grade` 和备注 `note`；年份和年级写 `null` 恢复自动识别，备注写 `null` 删除。`workspace_search` 也按备注找文档 |
-| `layout` | `{name}` 套用内置或用户保存的版式，`{from}` 套用另一份 ChalkLee 的版式；盒子按标题对应同名的盒子样式 |
+| `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；盒子按标题对应同名的盒子样式 |
 
 CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入的 CSS 用到 `.chalklee-` 开头的内部类名时，结果中的 `selectorWarning` 会提醒改写。给题目样式设 `breakBefore: "page"` 可以让每道题另起一页。
 

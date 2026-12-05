@@ -346,7 +346,7 @@ export interface ChalkLeeDesktopApi {
   saveBoxStyle(style: ChalkLeeNamedBoxStyle): Promise<SavedBoxStyle[]>;
   renameBoxStyle(id: string, name: string): Promise<SavedBoxStyle[]>;
   deleteBoxStyle(id: string): Promise<SavedBoxStyle[]>;
-  /** 我的版式: whole looks saved from a document, shared by every workspace; built-in ones ship with the app. */
+  /** 我的模板: whole looks saved from a document, shared by every workspace; built-in ones ship with the app. */
   listLayouts(): Promise<ChalkLeeLayout[]>;
   saveLayout(layout: ChalkLeeLayout): Promise<ChalkLeeLayout[]>;
   renameLayout(name: string, next: string): Promise<ChalkLeeLayout[]>;
