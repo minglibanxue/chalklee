@@ -683,26 +683,57 @@ const SUBJECTS: Array<[string, RegExp]> = [
   ["生物学", /生物/], ["历史", /历史/], ["地理", /地理/], ["道德与法治", /道德与法治|道法/], ["思想政治", /思想政治|政治/], ["科学", /科学/]
 ];
 
-/** The paper's subject and stage from its title, opening lines and path; null when either is unclear. */
-export function questionPaperCourse(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): PresetCourse | null {
+/** The subjects a teacher can name a paper's, in the presets' order. */
+export const QUESTION_SUBJECTS = SUBJECTS.map(([subject]) => subject);
+
+/** The one subject a text names (高二数学 → 数学), or null when it names none or several. */
+export function questionSubjectOf(text: string): string | null {
+  const named = SUBJECTS.filter(([, pattern]) => pattern.test(text));
+  return named.length === 1 ? named[0][0] : null;
+}
+
+/** 初中 calls it 道德与法治 and 高中 思想政治; “政治” means the stage's own. */
+export const questionStageSubject = (subject: string, stage: string | undefined) =>
+  stage && ["道德与法治", "思想政治"].includes(subject) ? stage === "高中" ? "思想政治" : "道德与法治" : subject;
+
+function questionPaperOpening(document: Pick<ChalkLeeDocument, "content">) {
   const textOf = (node: any): string => node.text ?? (node.content ?? []).map(textOf).join("");
   const opening: string[] = [];
   for (const node of document.content.content) {
     if (node.type === "question" || node.type === "questionGroup" || opening.length >= 8) break;
     opening.push(textOf(node));
   }
-  return questionCourseFrom(opening.join("\n"), document.metadata.title ?? "", document.metadata.grade, relativePath);
+  return opening.join("\n");
 }
 
-/** The same from text already read: the lines before the first question, the title, a grade set on the paper and its path. */
-export function questionCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string): PresetCourse | null {
-  // Printed exam titles are stronger evidence than a downloaded filename or
-  // containing folder, which can name the wrong examination stage.
-  const evidence = [opening, title, ...relativePath.split("/").reverse()]
-    .map(text => text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu, ""));
-  const subjects = evidence.map(text => SUBJECTS.filter(([, pattern]) => pattern.test(text)).map(([subject]) => subject)).find(subjects => subjects.length === 1) ?? [];
+/** The paper's subject and stage from the subject set on it, its title, opening lines and path; null when either is unclear. */
+export function questionPaperCourse(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): PresetCourse | null {
+  return questionCourseFrom(questionPaperOpening(document), document.metadata.title ?? "", document.metadata.grade, relativePath, document.metadata.subject);
+}
+
+/** The course whose question types the paper offers, as `questionTypeCourseFrom` gives it. */
+export function questionPaperTypeCourse(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): string | null {
+  return questionTypeCourseFrom(questionPaperOpening(document), document.metadata.title ?? "", document.metadata.grade, relativePath, document.metadata.subject);
+}
+
+// Printed exam titles are stronger evidence than a downloaded filename or
+// containing folder, which can name the wrong examination stage.
+const courseEvidence = (opening: string, title: string, relativePath: string) => [opening, title, ...relativePath.split("/").reverse()]
+  .map(text => text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu, ""));
+
+/** The subject the paper's opening lines, title or path name, the first that names exactly one. */
+export function questionSubjectFrom(opening: string, title: string, relativePath: string): string | null {
+  for (const text of courseEvidence(opening, title, relativePath)) {
+    const subject = questionSubjectOf(text);
+    if (subject) return subject;
+  }
+  return null;
+}
+
+/** The stage (小学、初中、高中) of a grade set on the paper, or else the one its opening lines, title or path name. */
+export function questionStageFrom(opening: string, title: string, grade: number | undefined, relativePath: string): string | undefined {
   let stage = QUESTION_GRADES.find(entry => entry.value === grade)?.stage;
-  for (const text of evidence) {
+  for (const text of courseEvidence(opening, title, relativePath)) {
     if (stage) break;
     const stages = new Set(questionPaperDetected(text, "").grades.map(value => QUESTION_GRADES.find(entry => entry.value === value)?.stage));
     if (/高中|高考|普通高等学校招生/.test(text)) stages.add("高中");
@@ -711,10 +742,27 @@ export function questionCourseFrom(opening: string, title: string, grade: number
     stages.delete(undefined);
     if (stages.size === 1) stage = [...stages][0];
   }
-  if (!stage) return null;
-  // 初中 calls it 道德与法治 and 高中 思想政治; “政治” means the stage's own.
-  const subject = ["道德与法治", "思想政治"].includes(subjects[0]) ? stage === "高中" ? "思想政治" : "道德与法治" : subjects[0];
-  return PRESET_COURSES.find(course => course.stage === stage && course.subject === subject) ?? null;
+  return stage;
+}
+
+/**
+ * The same from text already read: the lines before the first question, the title, a grade set on the paper and its
+ * path. A subject set on the paper (`subject`, as 数学 or 高二数学) outweighs what the text names.
+ */
+export function questionCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string, subject?: string | null): PresetCourse | null {
+  const stage = questionStageFrom(opening, title, grade, relativePath);
+  const named = (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
+  if (!stage || !named) return null;
+  return PRESET_COURSES.find(course => course.stage === stage && course.subject === questionStageSubject(named, stage)) ?? null;
+}
+
+/**
+ * The course whose question types a paper offers: its preset course (初中物理), or, the stage unclear, its subject
+ * alone (物理), which offers the types of every stage; null when the subject is unclear.
+ */
+export function questionTypeCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string, subject?: string | null): string | null {
+  const course = questionCourseFrom(opening, title, grade, relativePath, subject);
+  return course?.id ?? (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
 }
 
 // 中考／高考 name an exam rather than a class, so as tags they stay ordinary tags.
@@ -756,7 +804,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   let section = "";
   // Section headings by level; a question takes its type from the nearest one that names one.
   const headings: string[] = [];
-  const course = questionPaperCourse(document, file.relativePath)?.id ?? null;
+  const course = questionPaperTypeCourse(document, file.relativePath);
   let ordinal = 0;
   // Numbers as the paper prints them (shared/document/numbering.ts).
   const { places, frames } = chalkLeeQuestionNumbers(nodes, document.appearance);

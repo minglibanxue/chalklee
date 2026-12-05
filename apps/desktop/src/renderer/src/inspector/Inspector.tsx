@@ -137,7 +137,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
-                paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
+                paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} course={target.paperCourse} onPaperChange={target.changePaper} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
               {file && !isChalkLee ? <section className="chalklee-property-group inspector-versions" aria-label="版本">

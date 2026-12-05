@@ -212,6 +212,19 @@ for (const name of GENERAL_TYPES) shownAnywhere.add(name);
 const namesOf = new Map<string, Set<string>>();
 for (const course of courses.values()) for (const [spelling, name] of course.canonical) namesOf.set(spelling, (namesOf.get(spelling) ?? new Set()).add(name));
 const anyCanonical = new Map([...namesOf].filter(([, names]) => names.size === 1).map(([spelling, names]) => [spelling, [...names][0]]));
+/**
+ * A subject whose stage is unclear (物理) offers the types of all its stages, 初中 first, then 高中 and 小学; a
+ * spelling takes the name of the first stage that knows it.
+ */
+for (const stage of ["初中", "高中", "小学"]) {
+  for (const [id, course] of [...courses]) {
+    if (!id.startsWith(stage)) continue;
+    const subject = id.slice(stage.length);
+    const merged = courses.get(subject) ?? courses.set(subject, { names: [], canonical: new Map() }).get(subject)!;
+    for (const name of course.names) if (!merged.names.includes(name)) merged.names.push(name);
+    for (const [spelling, name] of course.canonical) if (!merged.canonical.has(spelling)) merged.canonical.set(spelling, name);
+  }
+}
 
 const TYPE_ORDER = [...new Set(["选择题", "单选题", "单项选择", "多选题", "判断题", "填空题", ...[...courses.values()].flatMap(course => course.names), ...GENERAL_TYPES])];
 const orderOf = new Map(TYPE_ORDER.map((name, index) => [name, index]));
@@ -222,7 +235,7 @@ const courseSpellings = new Map([...courses].map(([id, course]) => [id, byLength
 
 export const QUESTION_TYPE_MAX_LENGTH = 20;
 
-/** The types to offer for a paper of this course (a preset course id such as 初中物理). */
+/** The types to offer for a paper of this course: a preset course id such as 初中物理, or a subject alone (物理) when the stage is unclear. */
 export function questionTypeChoices(course: string | null): string[] {
   return [...(course && courses.get(course)?.names || GENERAL_TYPES)];
 }

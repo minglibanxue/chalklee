@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
-import { questionCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
@@ -818,10 +818,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
   const paperLead = useMemo(() => editorDoc ? chalkLeePaperLead(editorDoc, archive.document.metadata.title) : "", [editorDoc, archive.document.metadata.title]);
-  // The stage and subject decide the question types offered. The editor knows the file but not the
-  // workspace, so only the file name and its two folders count, as the library reads the path inside the workspace.
-  const typeCourse = useMemo(() => questionCourseFrom(paperLead, "", paperSettings.grade ?? undefined, filePath.split(/[\\/]/).slice(-3).join("/"))?.id ?? null,
-    [paperLead, paperSettings.grade, filePath]);
+  // The stage and subject decide the question types offered, a subject set in document properties outweighing what
+  // the paper names. The editor knows the file but not the workspace, so only the file name and its two folders
+  // count, as the library reads the path inside the workspace.
+  const coursePath = filePath.split(/[\\/]/).slice(-3).join("/");
+  const typeCourse = useMemo(() => questionTypeCourseFrom(paperLead, "", paperSettings.grade ?? undefined, coursePath, paperSettings.subject),
+    [paperLead, paperSettings.grade, paperSettings.subject, coursePath]);
+  const paperCourse = useMemo(() => {
+    const stage = questionStageFrom(paperLead, "", paperSettings.grade ?? undefined, coursePath) ?? null;
+    const subject = questionSubjectFrom(paperLead, "", coursePath);
+    return { stage, subject: subject && questionStageSubject(subject, stage ?? undefined) };
+  }, [paperLead, paperSettings.grade, coursePath]);
   useEffect(() => { if (editor && !editor.isDestroyed) setChalkLeeQuestionTypeCourse(editor.view, typeCourse); }, [editor, typeCourse]);
   // The box the caret is in, or selected text, shows in ChalkLee AI's message box like a selected question.
   const [pointedAt, setPointedAt] = useState<AssistantPointedAt | null>(null);
@@ -942,9 +949,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
-      paperElements, changePaperElements, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, changePaper,
+      paperElements, changePaperElements, paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       questionStats, revealQuestionWithout });
-  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, paperSettings, paperLead, archive.document.metadata.tags, changePaper, questionStats, revealQuestionWithout, inspector.updateTarget]);
+  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;

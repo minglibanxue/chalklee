@@ -135,12 +135,20 @@ li::marker, p::marker { content: "▸ "; }
   });
   it("sets the year and grade the question bank filters by, and returns them to automatic", async () => {
     const api = service();
-    expect((await api.readStyle(file)).metadata).toEqual({ year: null, grade: null, note: null, citation: null });
+    expect((await api.readStyle(file)).metadata).toEqual({ year: null, grade: null, subject: null, note: null, citation: null });
     const updated = await api.updateStyle(file, undefined, { metadata: { year: 2025, grade: 9 } });
     expect((await readChalkLeeArchive(await readFile(file))).document.metadata).toMatchObject({ year: 2025, grade: 9 });
     await expect(api.updateStyle(file, updated.revision, { metadata: { grade: 13 } })).rejects.toThrow("年级无效");
     await api.updateStyle(file, updated.revision, { metadata: { grade: null } });
-    expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, note: null, citation: null });
+    expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, subject: null, note: null, citation: null });
+  });
+  it("sets the subject the question types follow, and returns it to automatic", async () => {
+    const api = service();
+    const updated = await api.updateStyle(file, undefined, { metadata: { subject: "高中物理" } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.metadata.subject).toBe("物理");
+    await expect(api.updateStyle(file, updated.revision, { metadata: { subject: "体育" } })).rejects.toThrow("学科无效");
+    await api.updateStyle(file, updated.revision, { metadata: { subject: null } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.metadata).not.toHaveProperty("subject");
   });
   it("sets the document's citation and hides the questions' citations from the paper", async () => {
     const api = service();

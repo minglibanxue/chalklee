@@ -3,6 +3,7 @@ import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDocum
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
 import { questionCitation } from "../document/citation";
+import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 
@@ -14,7 +15,7 @@ export type AgentDesignPatch = {
   appendCss?: string;
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
   /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
-  metadata?: { year?: number | null; grade?: number | null; note?: string | null; citation?: string | null };
+  metadata?: { year?: number | null; grade?: number | null; subject?: string | null; note?: string | null; citation?: string | null };
   /** True keeps the questions' citations but leaves them off the paper; false shows them again. */
   hideCitations?: boolean;
   /** True prints each question's difficulty after its number as ★; false stops. */
@@ -139,6 +140,11 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     const { year, grade } = patch.metadata;
     if (year != null && !(Number.isInteger(year) && year >= 1990 && year <= 2100)) throw new Error("年份无效：请填写 1990–2100 之间的年份。");
     if (grade != null && !(Number.isInteger(grade) && grade >= 1 && grade <= 12)) throw new Error("年级无效：请用 1–12 表示一年级到高三。");
+    if (patch.metadata.subject != null) {
+      const subject = questionSubjectOf(patch.metadata.subject);
+      if (!subject) throw new Error(`学科无效：请填写${QUESTION_SUBJECTS.join("、")}之一。`);
+      next.metadata.subject = subject;
+    } else if (patch.metadata.subject === null) delete next.metadata.subject;
     for (const key of ["year", "grade"] as const) {
       if (patch.metadata[key] === null) delete next.metadata[key];
       else if (patch.metadata[key] !== undefined) next.metadata[key] = patch.metadata[key]!;

@@ -37,11 +37,15 @@ export interface ChalkLeeInspectorTarget {
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
   documentTags?: readonly string[];
+  /** The subject and stage the paper names itself, which decide its question types until the teacher sets a subject. */
+  paperCourse?: ChalkLeePaperCourse;
   changePaper?(patch: Partial<ChalkLeePaperSettings>): void;
   /** The questions and which have answers and analyses, counted while the properties show. */
   questionStats?: ChalkLeeQuestionStats;
   revealQuestionWithout?(region: "answer" | "analysis"): void;
 }
+
+export interface ChalkLeePaperCourse { subject: string | null; stage: string | null }
 
 /** A background editor must never leak its target into another document's inspector. */
 export function activeChalkLeeInspectorTarget(target: ChalkLeeInspectorTarget | null, filePath?: string, extension?: string) {
@@ -54,6 +58,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
+    && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout ? current : next;
 }
 

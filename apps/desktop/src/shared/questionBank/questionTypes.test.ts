@@ -51,6 +51,10 @@ describe("question types", () => {
   it("offers each subject's own list and orders types as papers print them", () => {
     expect(questionTypeChoices("初中物理")).toEqual(["选择题", "多选题", "填空题", "判断题", "作图题", "实验探究题", "计算题", "简答题", "综合能力题", "科普阅读题"]);
     expect(questionTypeChoices(null)).toContain("解答题");
+    // A subject whose stage is unclear offers its types of every stage, 初中 first.
+    expect(questionTypeChoices("物理").slice(0, 10)).toEqual(questionTypeChoices("初中物理"));
+    expect(questionTypeChoices("物理")).toEqual(expect.arrayContaining(questionTypeChoices("高中物理")));
+    expect(questionTypeChoices("数学")).not.toContain("作文");
     expect(["实验探究题", "自编题型", "填空题", "选择题"].sort(compareQuestionTypes)).toEqual(["选择题", "填空题", "实验探究题", "自编题型"]);
   });
 

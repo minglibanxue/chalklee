@@ -1,20 +1,22 @@
-import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { SettingsSwitch } from "../settings/settingsControls";
-import { QUESTION_GRADES, questionGradeLabel } from "../../../shared/questionBank/search";
+import { QUESTION_GRADES, QUESTION_SUBJECTS, questionGradeLabel } from "../../../shared/questionBank/search";
+import { PRESET_COURSES } from "../../../shared/questionBank/tagPresets/presetCourses";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeePaperProperties, chalkLeePaperSummary } from "./ChalkLeePaperProperties";
 import { ChalkLeeCitationField } from "./ChalkLeeCitationField";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeePagePatch } from "./pageSettings";
+import type { ChalkLeePaperCourse } from "./inspectorContext";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, course, onPaperChange }: {
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
   /** The questions and which have answers and analyses, with a way to go to those without. */
@@ -31,6 +33,8 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
   detected?: { years: number[]; grades: number[] };
+  /** The subject and stage the paper names itself, shown until the teacher sets a subject. */
+  course?: ChalkLeePaperCourse;
   onPaperChange?(patch: Partial<ChalkLeePaperSettings>): void;
 }) {
   return <div className="chalklee-document-settings" aria-label="文档属性">
@@ -53,7 +57,7 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
     {paper ? <section className="chalklee-property-group" aria-label="信息">
       <header>信息</header>
       <div className="chalklee-property-card">
-        {detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
+        {detected ? <ChalkLeePaperContext paper={paper} detected={detected} course={course} onChange={onPaperChange} /> : null}
         <ChalkLeeCitationField value={paper.citation ?? null} label="文档出处" title="这份文档的题插入其他文档时，印在题号后面，如 2018 蛟川二模"
           onChange={onPaperChange ? citation => onPaperChange({ citation }) : undefined} />
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
@@ -226,10 +230,20 @@ function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChang
   </div>;
 }
 
-/** Year and grade for question search: read from the paper until the teacher sets them here. */
-function ChalkLeePaperContext({ paper, detected, onChange }: {
+/** The subjects of the paper's stage, or every subject when the stage is unclear; the one set stays offered. */
+function stageSubjects(stage: string | null, set: string | null) {
+  const subjects = stage ? PRESET_COURSES.filter(course => course.stage === stage).map(course => course.subject) : [...QUESTION_SUBJECTS];
+  return set && !subjects.includes(set) ? [set, ...subjects] : subjects;
+}
+
+/**
+ * Year and grade for question search, and the subject whose question types the paper offers: read from the paper
+ * until the teacher sets them here.
+ */
+function ChalkLeePaperContext({ paper, detected, course, onChange }: {
   paper: ChalkLeePaperSettings;
   detected: { years: number[]; grades: number[] };
+  course?: ChalkLeePaperCourse;
   onChange?(patch: Partial<ChalkLeePaperSettings>): void;
 }) {
   const latest = new Date().getFullYear() + 1;
@@ -250,6 +264,14 @@ function ChalkLeePaperContext({ paper, detected, onChange }: {
         options={[{ value: AUTO, label: auto(detected.grades.map(questionGradeLabel), "未识别") },
           ...QUESTION_GRADES.map(grade => ({ value: String(grade.value), label: grade.label, group: grade.stage }))]}
         onChange={value => onChange?.({ grade: value === AUTO ? null : Number(value) })} />
+    </div>
+    <div className="chalklee-property-row">
+      <LibraryBig size={16} strokeWidth={1.75} aria-hidden="true" /><span>学科</span>
+      <AppSelect className="chalklee-property-select" label="学科" menuWidth="fit" menuAlign="end" value={paper.subject ?? AUTO} disabled={!onChange}
+        title="题目的题型按学科列出；自动时从文档标题、开头、文件名和文件夹识别"
+        options={[{ value: AUTO, label: auto(course?.subject ? [course.subject] : [], "未识别") },
+          ...stageSubjects(course?.stage ?? null, paper.subject ?? null).map(subject => ({ value: subject, label: subject }))]}
+        onChange={value => onChange?.({ subject: value === AUTO ? null : value })} />
     </div>
   </>;
 }

@@ -50,7 +50,7 @@ describe("paper year and grade in document properties", () => {
     document.metadata = withChalkLeePaperSettings(document.metadata, state.doc.attrs.runtimeMetadata);
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, []));
     expect(archive.document.metadata).toMatchObject({ subject: "数学", tags: ["原有文档标签"], year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
-    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null });
+    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null, subject: "数学" });
     expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);
@@ -60,6 +60,20 @@ describe("paper year and grade in document properties", () => {
     expect(automatic).not.toHaveProperty("year");
     expect(automatic).not.toHaveProperty("note");
     expect(automatic).toMatchObject({ subject: "数学", grade: 9 });
+  });
+
+  it("sets the subject, keeps one written another way while it names the same subject, and returns to automatic", () => {
+    const metadata = { title: "期中", subject: "高二数学" };
+    expect(chalkLeePaperSettings(metadata).subject).toBe("数学");
+    expect(withChalkLeePaperSettings(metadata, { year: null, grade: null, note: null, subject: "数学" }).subject).toBe("高二数学");
+    expect(withChalkLeePaperSettings(metadata, { year: null, grade: null, note: null, subject: "物理" }).subject).toBe("物理");
+    expect(withChalkLeePaperSettings(metadata, { year: null, grade: null, note: null, subject: null })).not.toHaveProperty("subject");
+    let state = setup({ year: null, grade: null, note: null, subject: null });
+    const set = chalkLeePaperSettingsTransaction(state, { subject: "英语" })!;
+    state = state.apply(set);
+    expect(state.doc.attrs.runtimeMetadata).toMatchObject({ subject: "英语" });
+    expect(chalkLeePaperSettingsTransaction(state, { subject: "英语" })).toBeNull();
+    expect(chalkLeePaperSettingsTransaction(state, { subject: "体育" })).toBeNull();
   });
 });
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import type { QuestionTagTree } from "../../shared/questionBank/tagTree";
-import { questionPaperCourse } from "../../shared/questionBank/search";
+import { questionPaperCourse, questionPaperTypeCourse } from "../../shared/questionBank/search";
 
 const runImportAgent = vi.hoisted(() => vi.fn());
 vi.mock("./model", () => ({ runImportAgent, IMPORT_PROMPT_VERSION: "test", PDF_IMPORT_SYSTEM_PROMPT: "pdf" }));
@@ -65,6 +65,16 @@ describe("conversion course", () => {
   it("gives none when the subject or stage is unclear", () => {
     expect(questionPaperCourse(paper("七年级期中试卷", []), "期中.pdf")).toBeNull();
     expect(questionPaperCourse(paper("数学练习", []), "练习.pdf")).toBeNull();
+  });
+
+  it("takes the subject set on the paper over what it names, and offers a subject's types when the stage is unclear", () => {
+    const set = (title: string, subject: string) => { const document = paper(title, []); document.metadata.subject = subject; return document; };
+    expect(questionPaperCourse(set("九年级数学期中试卷", "物理"), "期中.pdf")?.id).toBe("初中物理");
+    expect(questionPaperCourse(set("八下期中完形填空专项", "英语"), "专项.pdf")?.id).toBe("初中英语");
+    expect(questionPaperCourse(set("高二期中", "高二政治"), "期中.pdf")?.id).toBe("高中思想政治");
+    expect(questionPaperTypeCourse(paper("数学天津卷", []), "卷.pdf")).toBe("数学");
+    expect(questionPaperTypeCourse(set("函数-1-一次函数", "数学"), "函数.pdf")).toBe("数学");
+    expect(questionPaperTypeCourse(paper("七年级期中试卷", []), "期中.pdf")).toBeNull();
   });
 });
 

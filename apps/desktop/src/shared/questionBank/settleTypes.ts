@@ -1,5 +1,5 @@
 import { canonicalChalkLeeKind, setChalkLeeDocumentUpgrade, type ChalkLeeDocument } from "@chalklee/format";
-import { questionPaperCourse } from "./search";
+import { questionPaperTypeCourse } from "./search";
 import { questionCitation } from "../document/citation";
 import {
   courseQuestionTypeName, isQuestionTypeName, questionRoleName, questionShapeOf, questionTypeChoices, questionTypeFromHeading, questionTypeOf,
@@ -53,7 +53,7 @@ const kindRole = (kind: unknown, group: boolean) => knownKind(kind) ? KIND_ROLES
 export function settleQuestionKinds(document: ChalkLeeDocument, relativePath = ""): ChalkLeeDocument {
   if (!hasKind(document.content.content as JsonNode[])) return document;
   const settled = structuredClone(document);
-  const course = questionPaperCourse(settled, relativePath)?.id ?? null;
+  const course = questionPaperTypeCourse(settled, relativePath);
   eachPaperQuestion(settled, (node, headings) => {
     const attrs = node.attrs;
     if (attrs && "kind" in attrs) {
@@ -102,7 +102,7 @@ function toldType(node: JsonNode, headings: readonly string[], course: string | 
 
 /** By question id, the paper questions whose type the paper already tells, set on them or named by a heading. */
 export function toldQuestionTypes(document: ChalkLeeDocument, relativePath: string): Map<string, string> {
-  const course = questionPaperCourse(document, relativePath)?.id ?? null;
+  const course = questionPaperTypeCourse(document, relativePath);
   const told = new Map<string, string>();
   eachPaperQuestion(document, (node, headings) => {
     const type = typeof node.attrs?.id === "string" ? toldType(node, headings, course) : null;
@@ -119,7 +119,7 @@ export function toldQuestionTypes(document: ChalkLeeDocument, relativePath: stri
  */
 export function applyQuestionTypes(document: ChalkLeeDocument, relativePath: string, types: ReadonlyMap<string, string>): number {
   if (!types.size) return 0;
-  const course = questionPaperCourse(document, relativePath)?.id ?? null;
+  const course = questionPaperTypeCourse(document, relativePath);
   const choices = new Set(questionTypeChoices(course));
   let written = 0;
   eachPaperQuestion(document, (node, headings) => {
@@ -139,7 +139,7 @@ export function applyQuestionTypes(document: ChalkLeeDocument, relativePath: str
  * heading. A type its shape alone tells stays unwritten. The paper's citation goes with a question without its own.
  */
 export function standaloneQuestion(document: ChalkLeeDocument, relativePath: string, questionId: string): JsonNode | null {
-  const course = questionPaperCourse(document, relativePath)?.id ?? null;
+  const course = questionPaperTypeCourse(document, relativePath);
   let found: JsonNode | null = null;
   eachPaperQuestion(document, (node, headings) => {
     if (found || node.attrs?.id !== questionId) return;

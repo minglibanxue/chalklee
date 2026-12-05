@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import type { ImportImage, ImportModelCall } from "../../shared/conversion/types";
 import { patchAgentQuestions } from "../../shared/agent/editing";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
-import { questionPaperCourse } from "../../shared/questionBank/search";
+import { questionPaperTypeCourse } from "../../shared/questionBank/search";
 import { questionRoleOf, questionShapeOf, questionTypeOf, subQuestionRoleOf, type QuestionTypeRole } from "../../shared/questionBank/questionTypes";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { usableFormulaLatex } from "./wordFormulas";
@@ -74,7 +74,7 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
   const number = (question: Node, fallback: string) => frames.get(question.attrs?.id)?.name
     ?? (question.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label) : String(places.get(question.attrs?.id) ?? fallback));
   // The type teachers see, from the question, its section heading or its shape.
-  const course = questionPaperCourse(document, "")?.id ?? null;
+  const course = questionPaperTypeCourse(document, "");
   const headings: string[] = [];
   const typed = (node: Node) => ({ ...questionShapeOf(node), typeName: node.attrs?.typeName });
   const visit = (nodes: Node[]) => {

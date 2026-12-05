@@ -1,6 +1,6 @@
 import { isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportModelCall } from "../../shared/conversion/types";
-import { extractQuestionBankEntries, isQuestionContextTag, QUESTION_DIFFICULTY_GUIDE, questionPaperCourse, type QuestionBankEntry } from "../../shared/questionBank/search";
+import { extractQuestionBankEntries, isQuestionContextTag, QUESTION_DIFFICULTY_GUIDE, questionPaperCourse, questionPaperTypeCourse, type QuestionBankEntry } from "../../shared/questionBank/search";
 import { isQuestionTypeName, QUESTION_TYPE_MAX_LENGTH, questionTypeChoices } from "../../shared/questionBank/questionTypes";
 import { applyQuestionTypes, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
 import { isTagGroup, moveTag, tagNameProblem, tagTreeLookup, type QuestionTagGroup, type QuestionTagNode, type QuestionTagTree } from "../../shared/questionBank/tagTree";
@@ -218,7 +218,7 @@ async function taggingContext(root: string, document: ChalkLeeDocument, relative
   const outside = [...new Set([...tree.tags, ...used].map(clean))].filter(tag => !grouped.has(tag) && !isQuestionContextTag(tag));
   const vocabulary = own ? { tagTree: teacherTree(tree.groups), otherTags: outside.slice(0, 1000) } : { existingTags: [...grouped, ...outside].slice(0, 1500) };
   const told = toldQuestionTypes(document, relativePath);
-  return { entries, course, knowledge, grouped, clean, own, vocabulary, told, relativePath, questionTypes: questionTypeChoices(course?.id ?? null) };
+  return { entries, course, knowledge, grouped, clean, own, vocabulary, told, relativePath, questionTypes: questionTypeChoices(questionPaperTypeCourse(document, relativePath)) };
 }
 
 /** The same vocabulary and hierarchy are used by built-in and external AI. */

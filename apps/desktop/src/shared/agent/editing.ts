@@ -4,7 +4,7 @@ import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
-import { questionPaperCourse } from "../questionBank/search";
+import { questionPaperTypeCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
 
 export type AgentQuestion = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
@@ -86,7 +86,7 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
   const questions: Array<{ id: string; type: AgentQuestion["type"]; number: string; parentId?: string; section: string; questionType?: string; text: string; node: AgentQuestion }> = [];
   let section = "";
   const headings: string[] = [];
-  const course = questionPaperCourse(document, "")?.id ?? null;
+  const course = questionPaperTypeCourse(document, "");
   const text = (node: any): string => node.type === "text" ? node.text ?? ""
     : ["mathInline", "blockMath"].includes(node.type) ? `$${node.attrs?.latex ?? ""}$`
     : (node.content ?? []).map(text).join(node.type === "paragraph" ? "" : " ");

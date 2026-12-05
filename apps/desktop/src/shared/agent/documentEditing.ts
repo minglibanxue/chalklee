@@ -1,7 +1,7 @@
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
-import { questionPaperCourse } from "../questionBank/search";
+import { questionPaperTypeCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
 
@@ -53,7 +53,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   // unless the group continues the paper's numbers.
   const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The type teachers see, as the question bank names it; subquestions take their group's.
-  const course = questionPaperCourse(document, "")?.id ?? null;
+  const course = questionPaperTypeCourse(document, "");
   const headings: string[] = [];
   const visit = (nodes: any[], depth: number, inGroup = false) => {
     for (const node of nodes) {
