@@ -70,7 +70,7 @@ const allowedApi = (provider: string, api: unknown): AiApiStyle => {
 const ready = (service: StoredService) => service.models.length > 0 && (Boolean(service.encryptedApiKey) || !aiProviderPreset(service.provider).keyRequired);
 /** Conversion sends page images to a model directly, which a command-line tool cannot take. */
 const convertsOriginals = (service: StoredService) => ready(service) && !isAiCliProvider(service.provider);
-const CLI_CONVERSION = "命令行工具只用于对话，转换原稿请选择其他模型配置。";
+export const CLI_CONVERSION = "命令行工具只用于对话，转换原稿请选择其他模型配置。";
 
 /** Keeps a choice valid, falling back to the service's first model, then the first usable service. */
 function validChoice(services: readonly StoredService[], id: string | null | undefined, model: string | undefined, usable = ready): { id: string | null; model?: string } {

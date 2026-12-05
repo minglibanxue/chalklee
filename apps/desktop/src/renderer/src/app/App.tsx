@@ -668,6 +668,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
   }, []);
 
+  const openAiSettings = useCallback(() => { setSettingsAiSection(undefined); setSettingsPage("ai"); }, []);
+
   // Pictures go on being redrawn for a closed document; the window says so, and tells when they are done unless the
   // document is open again, whose tab then tells. Records of a workspace left behind can no longer be written, so what
   // is drawn for it stops. The tree shows which closed documents are still being drawn for.
@@ -3489,6 +3491,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         onDirtyChange={handleChalkLeeDirtyChange}
                         onSaved={handleChalkLeeSaved}
                         onFigureActivity={handleFigureActivity}
+                        onOpenAiSettings={openAiSettings}
                       />
                     ))}
                     {replacingTab ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}

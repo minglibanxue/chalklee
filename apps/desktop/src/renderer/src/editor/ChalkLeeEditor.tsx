@@ -149,6 +149,8 @@ interface ChalkLeeEditorProps {
   onSaved(result: WriteDocumentResult, automatic: boolean): void;
   /** How many pictures are being redrawn and how many drawings wait to be checked, for the document's tab. */
   onFigureActivity?(activity: FigureActivity): void;
+  /** Opens the ChalkLee AI settings, from a notice that asks for a model. */
+  onOpenAiSettings?(): void;
 }
 
 const CHALKLEE_WHEEL_IDLE_MS = 180;
@@ -237,7 +239,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   onError,
   onDirtyChange: reportDirtyChange,
   onSaved,
-  onFigureActivity
+  onFigureActivity,
+  onOpenAiSettings
 }: ChalkLeeEditorProps & { editableArchive: EditableChalkLeeArchive }) {
   const { archive } = editableArchive;
   const archiveRef = useRef(archive);
@@ -3831,6 +3834,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {saveFailed || editorNotice ? <div className="chalklee-editor-status" data-state={saveFailed || noticeHasError ? "error" : "notice"} role="status" aria-live={saveFailed || noticeHasError ? "assertive" : "polite"} aria-atomic="true">
         <span className="chalklee-editor-status-dot" aria-hidden="true" />
         <span>{saveFailed ? saveMessage : editorNotice}</span>
+        {!saveFailed && onOpenAiSettings && editorNotice?.includes("设置的“ChalkLee AI”") ? <button type="button" className="chalklee-status-retry"
+          onClick={() => { setEditorNotice(null); onOpenAiSettings(); }}>打开设置</button> : null}
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}

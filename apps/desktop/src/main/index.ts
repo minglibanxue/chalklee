@@ -22,7 +22,7 @@ import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspec
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
-import { deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
+import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService } from "./settings/updates";
 import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
@@ -1189,7 +1189,7 @@ function registerIpc(): void {
     figureRedraws.set(request.id, controller);
     try {
       // Reading a figure takes thought; three minutes is several times what it usually needs.
-      const credentials = { ...await getAiCredentials("conversion"), reasoningEffort: "high" as const, maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
+      const credentials = { ...await getAiCredentials("conversion").catch(redrawWithoutModel), reasoningEffort: "high" as const, maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
       const ask = (system: string, prompt: string, images: Array<{ id: string; dataUrl: string }>, signal: AbortSignal) =>
         runImportAgent(credentials, prompt, images as ImportImage[], signal, system, undefined, "redraw", "text");
       return await (request.review ? reviewFigure : request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
@@ -1198,6 +1198,13 @@ function registerIpc(): void {
       throw error;
     } finally { figureRedraws.delete(request.id); }
   });
+  /** Without a model to draw with, the teacher is told where to add one, and what draws in the meantime. */
+  function redrawWithoutModel(error: unknown): never {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message === CLI_CONVERSION) throw new Error("命令行工具不能直接重画，可以在 ChalkLee AI 对话里让它重画这张图，或在设置的“ChalkLee AI”中添加模型服务。");
+    if (message.includes("添加模型服务")) throw new Error("请先在设置的“ChalkLee AI”中添加模型服务。已连接外部 AI 应用的，也可以让它重画这张图。");
+    throw error;
+  }
   handleDesktop("figure:cancel-redraw", (_event, id: unknown) => { figureRedraws.get(String(id))?.abort(); });
   handleDesktop("figure:steps", (_event, filePath: string, documentId: unknown, imageId: unknown) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
