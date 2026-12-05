@@ -48,9 +48,11 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     const marginBottom = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mb"));
     const marginTop = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mt"));
     const band = parseFloat(gap.style.getPropertyValue("--chalklee-gap-band"));
+    // The top edges of boxes broken here, drawn again at the head of the next page.
+    const opening = parseFloat(gap.style.getPropertyValue("--chalklee-gap-open")) || 0;
     const edge = (Number(gap.dataset.page) - 1) * (pageHeightPx + band) - band;
     const fill = layoutUnits(edge - top - marginBottom);
-    const total = layoutUnits(Math.max(band, fill + marginBottom + band + marginTop - after));
+    const total = layoutUnits(Math.max(band, fill + marginBottom + band + marginTop + opening - after));
     if (Math.abs(fill - parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"))) < .02
       && Math.abs(total - parseFloat(gap.style.height)) < .02) return null;
     gap.style.setProperty("--chalklee-gap-fill", `${fill}px`);

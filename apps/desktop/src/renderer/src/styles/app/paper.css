@@ -68,7 +68,13 @@
 
 .chalklee-paper[data-side-decorations="true"] .chalklee-page-gap {
   background: linear-gradient(var(--chalklee-page-background, #fff), var(--chalklee-page-background, #fff))
-    var(--chalklee-gap-ml, 0px) 0 / calc(100% - var(--chalklee-gap-ml, 0px) - var(--chalklee-gap-mr, 0px)) 100% no-repeat;
+    var(--chalklee-gap-body-ml, 0px) 0 / calc(100% - var(--chalklee-gap-body-ml, 0px) - var(--chalklee-gap-body-mr, 0px)) 100% no-repeat;
+}
+
+/* A framed box's bottom edge at the foot of the page and its top edge at the head of the next, as each printed page closes it. */
+.chalklee-page-gap-frame {
+  position: absolute;
+  box-sizing: border-box;
 }
 
 .chalklee-editor-content {

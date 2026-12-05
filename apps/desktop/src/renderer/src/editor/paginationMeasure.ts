@@ -4,7 +4,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
-import { setChalkLeeColumnPageBreaks, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
+import { setChalkLeeColumnPageBreaks, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
@@ -316,7 +316,9 @@ export function measureChalkLeePagination(
   if (!items.length) return { gaps: [], pageCount: firstBroken };
 
   const breaks = paginateChalkLeeFlow(items, contentHeight, 499, (firstBroken - 1) * contentHeight);
+  const singleColumn = (document.appearance.page.columnCount ?? 1) <= 1;
   const gaps: ChalkLeePageGapSpec[] = breaks.map((pageBreak, index) => ({
+      ...(singleColumn && pageBreak.kind !== "table" ? chalkLeeGapPlacement(editor, content, pageBreak.pos, safeScale, marginLeftPx) : {}),
       pos: pageBreak.pos,
       page: index + 1 + firstBroken,
       kind: pageBreak.kind,
@@ -331,6 +333,53 @@ export function measureChalkLeePagination(
       bandPx: DOCUMENT_PAGE_GAP_PX
     }));
   return { gaps, pageCount: gaps.length + firstBroken };
+}
+
+const cssPx = (value: string) => parseFloat(value) || 0;
+/** Lengths as layout keeps them, in 1/64 CSS pixels: a gap that starts exactly at the page edge draws what it holds where the boxes are. */
+const layoutPx = (value: number) => Math.round(value * 64) / 64;
+
+/**
+ * Where a page gap at this position sits across the page: how far the content around it is indented from the text
+ * area, and the framed boxes it cuts through, so the gap can reach the page edges and draw each box's edges.
+ */
+export function chalkLeeGapPlacement(editor: Editor, content: HTMLElement, pos: number, scale: number, marginLeftPx: number):
+  Pick<ChalkLeePageGapSpec, "insetLeftPx" | "insetRightPx" | "frames"> {
+  let at: Node;
+  try { at = editor.view.domAtPos(pos).node; } catch { return {}; }
+  const parent = at.nodeType === Node.ELEMENT_NODE ? at as HTMLElement : at.parentElement;
+  if (!parent || parent === content || !content.contains(parent)) return {};
+  const outer = content.getBoundingClientRect(), outerStyle = getComputedStyle(content);
+  const textLeft = outer.left + (cssPx(outerStyle.borderLeftWidth) + cssPx(outerStyle.paddingLeft)) * scale;
+  const textRight = outer.right - (cssPx(outerStyle.borderRightWidth) + cssPx(outerStyle.paddingRight)) * scale;
+  const rect = parent.getBoundingClientRect(), style = getComputedStyle(parent);
+  const insetLeftPx = Math.max(0, layoutPx(marginLeftPx + (rect.left - textLeft) / scale + cssPx(style.borderLeftWidth) + cssPx(style.paddingLeft)) - marginLeftPx);
+  const insetRightPx = Math.max(0, layoutPx((textRight - rect.right) / scale + cssPx(style.borderRightWidth) + cssPx(style.paddingRight)));
+  const boxes: HTMLElement[] = [];
+  for (let element: HTMLElement | null = parent; element && element !== content; element = element.parentElement) {
+    if (element.matches(".chalklee-box[data-question-frame]")) boxes.unshift(element);
+  }
+  const insets = boxes.map(box => {
+    const boxStyle = getComputedStyle(box);
+    return { style: boxStyle, top: cssPx(boxStyle.paddingTop) + cssPx(boxStyle.borderTopWidth), bottom: cssPx(boxStyle.paddingBottom) + cssPx(boxStyle.borderBottomWidth) };
+  });
+  const frames = boxes.map((box, index): ChalkLeePageGapFrame => {
+    const { style: boxStyle } = insets[index], inner = insets.slice(index);
+    const boxRect = box.getBoundingClientRect();
+    const edge = (side: "Top" | "Right" | "Bottom" | "Left") =>
+      `${boxStyle.getPropertyValue(`border-${side.toLowerCase()}-width`)} ${boxStyle.getPropertyValue(`border-${side.toLowerCase()}-style`)} ${boxStyle.getPropertyValue(`border-${side.toLowerCase()}-color`)}`;
+    return {
+      leftPx: layoutPx((boxRect.left - textLeft) / scale + marginLeftPx),
+      widthPx: layoutPx(boxRect.width / scale),
+      closingPx: layoutPx(inner.reduce((sum, item) => sum + item.bottom, 0)),
+      openingPx: layoutPx(inner.reduce((sum, item) => sum + item.top, 0)),
+      outsidePx: layoutPx(insets.slice(0, index).reduce((sum, item) => sum + item.bottom, 0)),
+      border: { top: edge("Top"), right: edge("Right"), bottom: edge("Bottom"), left: edge("Left") },
+      radius: { topLeft: boxStyle.borderTopLeftRadius, topRight: boxStyle.borderTopRightRadius, bottomRight: boxStyle.borderBottomRightRadius, bottomLeft: boxStyle.borderBottomLeftRadius },
+      background: boxStyle.backgroundColor
+    };
+  });
+  return { insetLeftPx, insetRightPx, ...(frames.length ? { frames } : {}) };
 }
 
 /**

@@ -22,6 +22,26 @@ export type ChalkLeePageGapSpec = {
   marginLeftPx: number;
   marginRightPx: number;
   bandPx: number;
+  /** How far the content the gap sits in is indented from the page's text area, as in a box or a question's analysis. */
+  insetLeftPx?: number;
+  insetRightPx?: number;
+  /** Framed boxes the gap cuts through, outermost first: each closes at the foot of this page and opens again on the next. */
+  frames?: ChalkLeePageGapFrame[];
+};
+
+/** A framed box as it prints on both sides of a page break, measured from the page's left edge. */
+export type ChalkLeePageGapFrame = {
+  leftPx: number;
+  widthPx: number;
+  /** Room for its bottom edge and those of boxes inside it, at the foot of the page. */
+  closingPx: number;
+  /** Room for its top edge and those of boxes inside it, at the head of the next page. */
+  openingPx: number;
+  /** Room for the bottom edges of the boxes around it, below its own. */
+  outsidePx: number;
+  border: { top: string; right: string; bottom: string; left: string };
+  radius: { topLeft: string; topRight: string; bottomRight: string; bottomLeft: string };
+  background: string;
 };
 
 /** Visual page gaps map through edits but never become part of the ChalkLee document. */
@@ -68,7 +88,10 @@ function pageGapGeometry(spec: ChalkLeePageGapSpec) {
     roundedMetric(spec.marginBottomPx),
     roundedMetric(spec.marginLeftPx),
     roundedMetric(spec.marginRightPx),
-    roundedMetric(spec.bandPx)
+    roundedMetric(spec.bandPx),
+    roundedMetric(spec.insetLeftPx ?? 0),
+    roundedMetric(spec.insetRightPx ?? 0),
+    JSON.stringify(spec.frames ?? [])
   ].join(":");
 }
 
@@ -139,17 +162,49 @@ export function createChalkLeePageGap(spec: ChalkLeePageGapSpec) {
   gap.dataset.chalkleePageGap = String(spec.page);
   gap.dataset.page = String(spec.page);
   gap.dataset.pageStart = String(spec.startPx);
-  gap.style.height = `${spec.fillPx + spec.marginBottomPx + spec.bandPx + spec.marginTopPx}px`;
-  gap.style.marginLeft = `-${spec.marginLeftPx}px`;
-  gap.style.marginRight = `-${spec.marginRightPx}px`;
-  gap.style.width = `calc(100% + ${spec.marginLeftPx + spec.marginRightPx}px)`;
-  gap.style.setProperty("--chalklee-gap-ml", `${spec.marginLeftPx}px`);
-  gap.style.setProperty("--chalklee-gap-mr", `${spec.marginRightPx}px`);
+  // The gap reaches from page edge to page edge, however deep in boxes and questions it sits, so no frame
+  // edge or tint shows through the margins; the boxes it cuts get the edges they print with on each page.
+  const left = spec.marginLeftPx + (spec.insetLeftPx ?? 0), right = spec.marginRightPx + (spec.insetRightPx ?? 0);
+  const opening = Math.max(0, ...(spec.frames ?? []).map(frame => frame.openingPx));
+  gap.style.height = `${spec.fillPx + spec.marginBottomPx + spec.bandPx + spec.marginTopPx + opening}px`;
+  gap.style.marginLeft = `-${left}px`;
+  gap.style.marginRight = `-${right}px`;
+  gap.style.width = `calc(100% + ${left + right}px)`;
+  gap.style.setProperty("--chalklee-gap-ml", `${left}px`);
+  gap.style.setProperty("--chalklee-gap-mr", `${right}px`);
+  gap.style.setProperty("--chalklee-gap-body-ml", `${spec.marginLeftPx}px`);
+  gap.style.setProperty("--chalklee-gap-body-mr", `${spec.marginRightPx}px`);
   gap.style.setProperty("--chalklee-gap-fill", `${spec.fillPx}px`);
   gap.style.setProperty("--chalklee-gap-mb", `${spec.marginBottomPx}px`);
   gap.style.setProperty("--chalklee-gap-mt", `${spec.marginTopPx}px`);
   gap.style.setProperty("--chalklee-gap-band", `${spec.bandPx}px`);
+  gap.style.setProperty("--chalklee-gap-open", `${opening}px`);
+  for (const frame of spec.frames ?? []) gap.append(gapFrameEdge(frame, "closing"), gapFrameEdge(frame, "opening"));
   return gap;
+}
+
+/**
+ * Printing ends a broken box at the foot of the text area, where the gap's fill ends (the fill is corrected to the
+ * sheet edge after layout), and starts it again at the next page's head: the box's sides run down the fill.
+ */
+function gapFrameEdge(frame: ChalkLeePageGapFrame, side: "closing" | "opening") {
+  const edge = document.createElement("span");
+  edge.className = `chalklee-page-gap-frame ${side}`;
+  const closing = side === "closing";
+  const top = `min(0px, calc(var(--chalklee-gap-fill) - ${frame.closingPx}px))`;
+  Object.assign(edge.style, {
+    left: `${frame.leftPx}px`,
+    width: `${frame.widthPx}px`,
+    ...(closing
+      ? { top, height: `calc(var(--chalklee-gap-fill) - ${frame.outsidePx}px - ${top})` }
+      : { bottom: "0", height: `${frame.openingPx}px` }),
+    background: frame.background,
+    borderLeft: frame.border.left,
+    borderRight: frame.border.right,
+    [closing ? "borderBottom" : "borderTop"]: closing ? frame.border.bottom : frame.border.top,
+    borderRadius: closing ? `0 0 ${frame.radius.bottomRight} ${frame.radius.bottomLeft}` : `${frame.radius.topLeft} ${frame.radius.topRight} 0 0`
+  });
+  return edge;
 }
 
 function createChalkLeeTablePageGap(spec: ChalkLeePageGapSpec) {
@@ -182,6 +237,8 @@ function setChalkLeePageGapMetrics(gap: HTMLElement, spec: ChalkLeePageGapSpec) 
   gap.style.setProperty("--chalklee-gap-band", `${spec.bandPx}px`);
   gap.style.setProperty("--chalklee-gap-ml", `${spec.marginLeftPx}px`);
   gap.style.setProperty("--chalklee-gap-mr", `${spec.marginRightPx}px`);
+  gap.style.setProperty("--chalklee-gap-body-ml", `${spec.marginLeftPx}px`);
+  gap.style.setProperty("--chalklee-gap-body-mr", `${spec.marginRightPx}px`);
 }
 
 function roundedMetric(value: number) {
