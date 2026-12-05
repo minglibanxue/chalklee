@@ -187,6 +187,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current(null), []);
   const inspector = useChalkLeeInspector();
+  const template = Boolean(inspector.template);
   const [saved, setSaved] = useSavedBoxStyles();
   const [menu, setMenu] = useState<{ thumb: Thumb; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -211,11 +212,11 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
         .map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))
     }));
     return [
-      ...(own.length ? [{ title: "本文档", kind: "document" as const, thumbs: own }] : []),
+      ...(own.length ? [{ title: template ? "本模板" : "本文档", kind: "document" as const, thumbs: own }] : []),
       ...(saved ? [{ title: "我的样式", kind: "mine" as const, thumbs: mine }] : []),
       ...presets
     ];
-  }, [saved, currentName, ownStyles, defaultName]);
+  }, [saved, currentName, ownStyles, defaultName, template]);
   // The thumbnails' CSS, and the current style's for 保存当前.
   const galleryCss = useMemo(() => chalkLeeBoxStylesCss({
     ...Object.fromEntries(groups.flatMap(group => group.thumbs).map(thumb => [thumb.key, thumb.choice.style])),

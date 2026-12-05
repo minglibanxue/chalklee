@@ -238,7 +238,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const archiveRef = useRef(archive);
   const inspector = useChalkLeeInspector();
   // A sample paper is not a file: ChalkLee AI, the basket and the whiteboard, which work on files, stay away from it.
-  const sampleInspector = useMemo(() => layoutSample ? { ...inspector, askAssistant: undefined } : inspector, [inspector, layoutSample]);
+  const sampleInspector = useMemo(() => layoutSample ? { ...inspector, askAssistant: undefined, template: true } : inspector, [inspector, layoutSample]);
   const [sampleTarget, setSampleTarget] = useState<ChalkLeeLayoutSample | null>(layoutSample ?? null);
   const sampleTargetRef = useRef(sampleTarget);
   const layoutSamples = useContext(LayoutSampleContext);
@@ -3241,7 +3241,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
       {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(
-        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} looks={looks} hasQuestions={hasQuestions}
+        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
           open={openDocumentStyles} onOpenChange={setOpenDocumentStyles}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}

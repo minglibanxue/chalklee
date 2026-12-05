@@ -16,7 +16,12 @@ import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperE
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, course, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, course, onPaperChange }: {
+  /**
+   * A template's sample paper: only what the template keeps shows, its looks, paper, header and footer. A cover,
+   * contents and the questions' citations and difficulty belong to each document, and the questions are sample text.
+   */
+  template?: boolean;
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
   /** The questions and which have answers and analyses, with a way to go to those without. */
@@ -47,13 +52,13 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
     {/* The document at a glance, in one untitled card of what ChalkLee keeps track of: its questions, what they lack
         folded under them, where it came from and its versions. Then what the teacher fills in and keeps up, its year,
         grade and note; then its looks, and the page's layout with the paper, set once for most documents, a row of it. */}
-    <section className="chalklee-property-group" aria-label="概况">
+    {template ? null : <section className="chalklee-property-group" aria-label="概况">
       <div className="chalklee-property-card chalklee-document-overview">
         {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
         {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
         {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
       </div>
-    </section>
+    </section>}
     {paper ? <section className="chalklee-property-group" aria-label="信息">
       <header>信息</header>
       <div className="chalklee-property-card">
@@ -64,7 +69,7 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
       </div>
     </section> : null}
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
-    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange} />
+    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange} runningLinesOnly={template} />
   </div>;
 }
 
@@ -107,11 +112,13 @@ function ChalkLeeQuestionCounts({ stats, onReveal }: { stats: ChalkLeeQuestionSt
  * “版面”: the paper, a row naming its size and orientation that opens its settings on a page of their own, set once
  * for most documents; then the common parts of a paper, turned on and off.
  */
-function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange }: {
+function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange, runningLinesOnly }: {
   page: ChalkLeePageAppearance;
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
+  /** Only the header and footer switches, as a template keeps them. */
+  runningLinesOnly?: boolean;
 }) {
   const [paperOpen, setPaperOpen] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
@@ -134,7 +141,7 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange }: 
       <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => { moved.current = "in"; setPaperOpen(true); }}>
         <RectangleVertical size={16} strokeWidth={1.75} aria-hidden="true" /><span>纸张</span><small>{chalkLeePaperSummary(page)}</small><ChevronRight size={14} aria-hidden="true" />
       </button>
-      {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
+      {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} runningLinesOnly={runningLinesOnly} /> : null}
     </div>
     {paperOpen ? <InspectorSubpage ref={subpage} page="document" title="纸张" onBack={back}>
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
@@ -148,20 +155,25 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange }: 
  * their difficulty once a question has one, printed as workbooks mark their questions, and off by default since an
  * exam paper does not print it.
  */
-function ChalkLeePaperElementSwitches({ elements, onChange }: {
+function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly }: {
   elements: ChalkLeePaperElements;
   onChange?(patch: ChalkLeePaperElementsPatch): void;
+  runningLinesOnly?: boolean;
 }) {
   const row = (label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => <div className="chalklee-property-row chalklee-paper-element-row" data-on={checked ? "true" : undefined}>
     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
     <span>{label}</span>
     <SettingsSwitch label={label} checked={checked} disabled={!onChange} onChange={value => onChange?.(patch(value))} />
   </div>;
+  const runningLines = <>
+    {row("页眉", PanelTop, elements.header, header => ({ header }))}
+    {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
+  </>;
+  if (runningLinesOnly) return runningLines;
   return <>
     {row("封面", Book, Boolean(elements.cover), on => ({ cover: on ? {} : null }))}
     {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
-    {row("页眉", PanelTop, elements.header, header => ({ header }))}
-    {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
+    {runningLines}
     {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
     {elements.difficulty !== null ? row("题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
   </>;

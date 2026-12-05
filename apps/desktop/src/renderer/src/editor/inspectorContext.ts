@@ -130,6 +130,8 @@ export const ChalkLeeInspectorContext = createContext<{
   showProperties(kind: "question" | "box"): void;
   /** A request to ChalkLee AI in the teacher's words; a draft waits in the message box. Absent without the assistant. */
   askAssistant?(text: string, options?: { draft?: boolean }): void;
+  /** A template's sample paper: what its styles keep is the template's, not a document's. */
+  template?: boolean;
 }>({
   host: null, setHost: () => undefined,
   updateTarget: () => undefined, releaseTarget: () => undefined,
