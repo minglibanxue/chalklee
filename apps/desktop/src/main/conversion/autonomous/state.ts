@@ -5,7 +5,7 @@ import { appendImportBlocks, assertImportDocument, importContinuationTarget, imp
 import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { ImportImage, ImportNotice, PreparedImport, SourceFragmentRevision } from "../../../shared/conversion/types";
 import { prepareReply, normalizeImportLayout } from "../documentImport";
-import { boxOfRef } from "../sourceBoxes";
+import { boxOfRef, onSheet } from "../sourceBoxes";
 import { wordPaperContext } from "../wordPlan";
 import { placePartSolutions } from "../partSolutions";
 import { dropRepeatedEndings } from "../repeatedEndings";
@@ -164,9 +164,15 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     }
     // A PDF page locates a question in its original; a Word original has no pages, so its nodes carry no anchors.
     for (const source of units.filter(source => source.page)) walkAutonomous(prepared.blocks, node => {
-      const figure = node.type === "image" && draft.figures.find(figure => figure.id === node.attrs?.assetId);
+      const picture = node.type === "image" || node.type === "imageInline";
+      const figure = picture && draft.figures.find(figure => figure.id === node.attrs?.assetId);
       if (figure && figure.unitId !== source.id) return;
-      if (node.attrs?.id && !placed.has(node.attrs.id)) document.provenance!.anchors!.push({ nodeId: node.attrs.id, sourceId: "original", locator: source.page ? { kind: "pdf", page: source.page } : { kind: sourceFormat(input.sourcePath), note: source.id } });
+      if (!node.attrs?.id || placed.has(node.attrs.id)) return;
+      // A figure cut from the page is where it was cut: pictures printed side by side and read into one paragraph are each
+      // where they are, so a figure can be taken to the question it belongs to on the original.
+      const cut = figure ? (figure.sourceImageId ?? figure.unitId) === source.id ? figure.crop : undefined
+        : picture ? source.images.find(image => image.id === node.attrs?.assetId)?.pageBounds : undefined;
+      document.provenance!.anchors!.push({ nodeId: node.attrs.id, sourceId: "original", locator: { kind: "pdf", page: source.page!, ...(cut ? { box: onSheet(cut, source.sourceRegion) } : {}) } });
     });
     for (const [nodeId, locator] of placed) document.provenance!.anchors!.push({ nodeId, sourceId: "original", locator });
     notices.push(...fragment.warnings.map(message => ({ message, ...(units[0].page ? { page: units[0].page } : {}) })));

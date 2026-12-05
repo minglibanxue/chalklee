@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Ungroup, X } from "lucide-react";
-import type { ImageCaptureTarget, PreviewController, SourceFrameLayer, SourceQuestionFrame } from "../viewers/types";
+import type { ImageCaptureTarget, PreviewController, SourceFigureOffer, SourceFrameLayer, SourceQuestionFrame } from "../viewers/types";
 import type { SourceBox, SourceRegionPart } from "../editor/sourceLinks";
 import { writePngToClipboard } from "./sourceCapture";
+import { captionNumbers, pageInk, splitFigureRow } from "./figurePlaces";
 
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const EDGES: Edge[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+/** The room a frame's number takes to its left, in thousandths of the page. */
+const NUMBER_ROOM = 40;
 /** Smaller than this on screen, a drag is a click. */
 const LEAST_PX = 10;
 const DEFAULT_TARGET: ImageCaptureTarget = { mode: "copy", label: "复制" };
@@ -128,17 +131,47 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   }, [refreshTarget]);
 
   const parts: SourceRegionPart[] = draft && !gesture ? draft.parts.map(({ page, box }) => ({ page, box })) : [];
-  const partsKey = JSON.stringify(parts);
-  const [offers, setOffers] = useState<{ merge: ReturnType<NonNullable<PreviewController["sourceMergeOffer"]>>; recognize: ReturnType<NonNullable<PreviewController["sourceRecognizeOffer"]>> }>({ merge: null, recognize: null });
+  const partsKey = JSON.stringify(parts), own = draft?.base;
+  // The question numbers captions printed by the framed pictures name ("第5题图"), read for the box as it is now.
+  const [captions, setCaptions] = useState<{ key: string; numbers: number[] } | null>(null);
   useEffect(() => {
     const framed = JSON.parse(partsKey) as SourceRegionPart[];
-    setOffers(framed.length && !busy ? {
-      merge: documentController?.sourceMergeOffer?.(framed, sourceId) ?? null,
-      recognize: documentController?.sourceRecognizeOffer?.(framed, sourceId) ?? null
-    } : { merge: null, recognize: null });
+    if (!framed.length || !sourceController.sourceTextWithin) { setCaptions({ key: partsKey, numbers: [] }); return; }
+    let current = true;
+    sourceController.sourceTextWithin(framed).then(text => captionNumbers(text), () => [])
+      .then(numbers => { if (current) setCaptions({ key: partsKey, numbers }); });
+    return () => { current = false; };
+  }, [partsKey, sourceController]);
+  const read = captions?.key === partsKey ? captions.numbers : null;
+  const [offers, setOffers] = useState<{
+    merge: ReturnType<NonNullable<PreviewController["sourceMergeOffer"]>>;
+    recognize: ReturnType<NonNullable<PreviewController["sourceRecognizeOffer"]>>;
+    figures: SourceFigureOffer | null;
+  }>({ merge: null, recognize: null, figures: null });
+  useEffect(() => {
+    const framed = JSON.parse(partsKey) as SourceRegionPart[];
+    if (!framed.length || busy || !documentController || read === null) { setOffers({ merge: null, recognize: null, figures: null }); return; }
+    // Pictures printed side by side and read into one paragraph are found one by one in the print, before the box asks
+    // which of them it holds.
+    if (sourceId) {
+      const places = (documentController.sourceFigureRows?.(sourceId, [...new Set(framed.map(part => part.page))]) ?? []).flatMap(row => {
+        const page = layers.find(layer => layer.page === row.page)?.element.parentElement;
+        const ink = page && pageInk(page, row.box), boxes = ink && splitFigureRow(ink.area, row.figures.map(figure => figure.widthPt));
+        return ink && boxes ? row.figures.map((figure, index) => ({ id: figure.id, page: row.page, box: ink.toPage(boxes[index]) })) : [];
+      });
+      if (places.length) documentController.placeSourceFigures?.(sourceId, places);
+    }
+    const figures = documentController.sourceFigureOffer?.(framed, sourceId, own, read) ?? null;
+    setOffers({
+      // Pictures taken to a question are not put together with what lies between.
+      merge: figures ? null : documentController.sourceMergeOffer?.(framed, sourceId) ?? null,
+      recognize: documentController.sourceRecognizeOffer?.(framed, sourceId) ?? null,
+      figures
+    });
     // The document changing (frames) can change what the same box would do.
-  }, [busy, documentController, frames, partsKey, sourceId]);
-  const taken = new Set(offers.merge && !offers.merge.reason ? offers.merge.questions ?? [] : []);
+  }, [busy, documentController, frames, layers, own, partsKey, read, sourceId]);
+  const taken = new Set(offers.figures?.target && !offers.figures.reason ? [offers.figures.target.id]
+    : offers.merge && !offers.merge.reason ? offers.merge.questions ?? [] : []);
 
   const merge = useCallback(() => {
     if (!draft || busy || !offers.merge || offers.merge.reason) return;
@@ -185,6 +218,15 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
       setBusy(false);
     }
   }, [busy, capture, documentController, draft, offers.recognize, onNotice, sourceId]);
+  const moveFigures = useCallback(() => {
+    if (!draft || busy || !offers.figures?.target || offers.figures.reason) return;
+    const moved = documentController?.moveSourceFigures?.(draft.parts.map(({ page, box }) => ({ page, box })), sourceId, own, read ?? []);
+    if (!moved) { onNotice("框里的图现在不能移动", true); return; }
+    setDraft(null);
+    // Its part by the picture, printed last of it as a figure for it comes after it.
+    setSelected({ id: moved.id, part: Number.MAX_SAFE_INTEGER });
+    onNotice(`已把图移到${moved.name}；可撤销`);
+  }, [busy, documentController, draft, offers.figures, onNotice, own, read, sourceId]);
   const split = (id: string) => {
     if (documentController?.splitSourceQuestion?.(id)) setSelected(null);
   };
@@ -207,7 +249,9 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
         event.preventDefault();
         event.stopPropagation();
         // As the bar's first button: a screenshot is of one box.
-        if (offers.merge && !offers.merge.reason) merge();
+        if (offers.figures?.target && !offers.figures.reason) moveFigures();
+        else if (offers.figures) return;
+        else if (offers.merge && !offers.merge.reason) merge();
         else if (draft.parts.length === 1) void screenshot(false);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
@@ -216,7 +260,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     };
     window.addEventListener("keydown", handle, true);
     return () => window.removeEventListener("keydown", handle, true);
-  }, [draft, gesture, merge, offers.merge, onClose, screenshot, selected]);
+  }, [draft, gesture, merge, moveFigures, offers.figures, offers.merge, onClose, screenshot, selected]);
 
   const least = (surface: HTMLElement): [number, number] => {
     const rect = surface.getBoundingClientRect();
@@ -297,10 +341,14 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     setDraft(current => current && { ...current, parts: current.parts.map(item => item.id === done.part ? { ...item, box } : item) });
   };
 
+  // A number stands in the margin to the left of its frame, or inside it where the page's edge or another frame is there,
+  // as for figures of several questions printed in a row.
+  const numberInside = (frame: SourceQuestionFrame, page: number, box: SourceBox) => box[0] < NUMBER_ROOM || frames.some(other => other.id !== frame.id
+    && other.parts.some(({ page: at, box: [x, y, width, height] }) => at === page && x + width <= box[0] + 5 && x + width > box[0] - NUMBER_ROOM && y < box[1] + box[3] && box[1] < y + height));
   const style = (box: SourceBox) => ({ left: `${box[0] / 10}%`, top: `${box[1] / 10}%`, width: `${box[2] / 10}%`, height: `${box[3] / 10}%` });
   const hidden = draft?.base;
-  const mergeOffer = offers.merge, recognizeOffer = offers.recognize;
-  const captureLabel = mergeOffer || recognizeOffer ? { insert: "插入截图", replace: target.label, copy: "复制截图" }[target.mode] : target.label;
+  const mergeOffer = offers.merge, recognizeOffer = offers.recognize, figureOffer = offers.figures;
+  const captureLabel = mergeOffer || recognizeOffer || figureOffer ? { insert: "插入截图", replace: target.label, copy: "复制截图" }[target.mode] : target.label;
   return <>
     {!draft && !selected ? <div className="source-capture-hint" aria-live="polite">框出一道题或一张图，Esc 退出</div> : null}
     {layers.map(({ page, element }) => createPortal(
@@ -313,7 +361,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
           return [<div key={`${frame.id}:${index}`} data-question={frame.id} data-index={index} title={frame.name}
             className={`pdf-frame is-question${chosen ? " is-selected" : ""}${hovered === frame.id ? " is-hovered" : ""}${taken.has(frame.id) ? " is-taken" : ""}`}
             style={style(box)} onPointerEnter={() => setHovered(frame.id)} onPointerLeave={() => setHovered(current => current === frame.id ? null : current)}>
-            {badge ? <span className={`pdf-frame-number${box[0] >= 40 ? "" : " is-inside"}`}>{index ? `${badge} 续` : badge}</span> : null}
+            {badge ? <span className={`pdf-frame-number${numberInside(frame, page, box) ? " is-inside" : ""}`}>{index ? `${badge} 续` : badge}</span> : null}
             {chosen && !gesture ? <>
               {EDGES.map(edge => <span key={edge} className={`source-capture-handle pdf-frame-handle ${edge}`} data-edge={edge} />)}
               {index === Math.min(selected!.part, frame.parts.length - 1) && frame.splittable ? <span className={`pdf-frame-tools source-capture-bar${box[1] < 30 ? " is-below" : ""}`} onPointerDown={event => event.stopPropagation()}>
@@ -330,11 +378,14 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
             {active && !gesture ? <>
               {EDGES.map(edge => <span key={edge} className={`source-capture-handle pdf-frame-handle ${edge}`} data-edge={edge} />)}
               <span className={`pdf-frame-tools source-capture-bar${box[1] < 30 ? " is-below" : ""}`} onPointerDown={event => event.stopPropagation()}>
+                {figureOffer ? <button type="button" className="primary" disabled={busy || Boolean(figureOffer.reason)}
+                  title={figureOffer.reason ?? `把框里的${figureOffer.count > 1 ? ` ${figureOffer.count} 张` : ""}图${figureOffer.from ? `从${figureOffer.from}` : ""}移到${figureOffer.target!.name}，可撤销`}
+                  onClick={moveFigures}>{figureOffer.target && !figureOffer.reason ? `移到${figureOffer.target.name}` : "移到其他题"}</button> : null}
                 {mergeOffer ? <button type="button" className="primary" disabled={busy || Boolean(mergeOffer.reason)}
                   title={mergeOffer.reason ?? `把框里的${mergeOffer.names}合成一道题，题号不变，可撤销`} onClick={merge}>合成一道题</button> : null}
                 {recognizeOffer ? <button type="button" disabled={busy || Boolean(recognizeOffer.reason)}
                   title={recognizeOffer.reason ?? `用 ChalkLee AI 把框里的题目转成可编辑的题目，放在${recognizeOffer.place}`} onClick={() => void recognize()}>识别成题目</button> : null}
-                {draft.parts.length === 1 ? <button type="button" className={mergeOffer ? undefined : "primary"} disabled={busy} onClick={() => void screenshot(false)}>{captureLabel}</button> : null}
+                {draft.parts.length === 1 ? <button type="button" className={mergeOffer || figureOffer ? undefined : "primary"} disabled={busy} onClick={() => void screenshot(false)}>{captureLabel}</button> : null}
                 {draft.parts.length === 1 && target.mode !== "copy" ? <button type="button" disabled={busy} onClick={() => void screenshot(true)}>复制</button> : null}
                 <button type="button" aria-label="取消" title="取消（Esc）" disabled={busy} onClick={() => setDraft(null)}><X size={14} aria-hidden="true" /></button>
               </span>

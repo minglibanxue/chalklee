@@ -15,6 +15,8 @@ import { inSourceSight, sourceFocus, type SourceBox, type SourceQuestionRegion }
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const MIN_ZOOM = 25;
+/** How far under a box, in thousandths of the page, a caption of what it frames may be printed. */
+const CAPTION_BELOW = 50;
 const MAX_ZOOM = 200;
 /**
  * Keep the last completed canvas on screen while a zoom gesture is active.
@@ -332,6 +334,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     });
 
     let loadedDocument: PDFDocumentProxy | null = null;
+    const pageWords = new Map<number, { text: string; x: number; y: number }[]>();
     const captureRect = async (rect: SourceCaptureRect): Promise<SourceCapturedImage | null> => {
       if (disposed || !loadedDocument) return null;
       const pageNodes = Array.from(viewerElement.querySelectorAll<HTMLElement>(".page[data-page-number]"));
@@ -451,7 +454,28 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
           : { top, bottom: top + pageRect.height };
       },
       captureRect,
-      captureNeedsCleanViewport: false
+      captureNeedsCleanViewport: false,
+      sourceTextWithin: async parts => {
+        const pdf = loadedDocument;
+        if (!pdf) return "";
+        const read: string[] = [];
+        for (const { page, box } of parts) {
+          if (page < 1 || page > pdf.numPages) continue;
+          let words = pageWords.get(page);
+          if (!words) {
+            const proxy = await pdf.getPage(page), viewport = proxy.getViewport({ scale: 1 }), content = await proxy.getTextContent();
+            words = content.items.flatMap(item => {
+              if (!("str" in item) || !item.str.trim()) return [];
+              const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]), size = Math.hypot(item.transform[2], item.transform[3]);
+              return [{ text: item.str, x: (x + item.width / 2) / viewport.width * 1000, y: (y - size / 2) / viewport.height * 1000 }];
+            });
+            pageWords.set(page, words);
+          }
+          // A caption is printed just under its picture, which a box drawn round the picture may leave out.
+          read.push(words.filter(word => word.x >= box[0] && word.x <= box[0] + box[2] && word.y >= box[1] && word.y <= box[1] + box[3] + CAPTION_BELOW).map(word => word.text).join(""));
+        }
+        return read.join("\n");
+      }
     };
 
     const handlePagesInit = () => {

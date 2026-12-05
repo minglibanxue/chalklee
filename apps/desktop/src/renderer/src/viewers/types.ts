@@ -148,6 +148,12 @@ export interface SourceFrameLayer { page: number; element: HTMLElement }
  */
 export interface SourceQuestionFrame { id: string; name: string; parts: SourceRegionPart[]; splittable: boolean }
 
+/** Pictures printed side by side and read into one paragraph whose places are not each known: where the row is, and its
+ * pictures in order with their widths on paper. */
+export interface SourceFigureRow { page: number; box: SourceBox; figures: { id: string; widthPt: number }[] }
+/** Pictures framed on the original to take to another question: how many, the questions they are in now, and where to. */
+export interface SourceFigureOffer { count: number; from: string; target?: { id: string; name: string }; reason?: string }
+
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
   zoomOut(anchor?: ZoomPoint): void;
@@ -193,6 +199,20 @@ export interface PreviewController {
    * each time the document changes; null stops it.
    */
   setQuestionFramesListener?(sourceId: string, listener: ((frames: SourceQuestionFrame[]) => void) | null): void;
+  /** ChalkLee editors only: rows of pictures on these pages of the original whose places are each still to be found. */
+  sourceFigureRows?(sourceId: string, pages: number[]): SourceFigureRow[];
+  /** ChalkLee editors only: where pictures are printed on the original, as found from its print. */
+  placeSourceFigures?(sourceId: string, places: { id: string; page: number; box: SourceBox }[]): void;
+  /**
+   * ChalkLee editors only: for an area framed on the original that holds pictures and nothing else, 移到 the question
+   * selected (`own`), else to the one the caption printed by them names (`captions`, the numbers of "第5题图"); null when
+   * the area holds more than pictures or they are where they should be.
+   */
+  sourceFigureOffer?(parts: SourceRegionPart[], sourceId: string | undefined, own: string | undefined, captions: number[]): SourceFigureOffer | null;
+  /** ChalkLee editors only: take the framed pictures to that question; where they went, or null. */
+  moveSourceFigures?(parts: SourceRegionPart[], sourceId: string | undefined, own: string | undefined, captions: number[]): { id: string; name: string } | null;
+  /** PDF originals: the text printed in these areas of its pages, as its text layer holds it; empty for a scan. */
+  sourceTextWithin?(parts: SourceRegionPart[]): Promise<string>;
   /**
    * ChalkLee editors with ChalkLee AI at hand: for an area framed on the original that the document lacks, where the
    * questions recognized in it would go (as "第 7 题后面") or why they cannot; null when the document has what it holds.

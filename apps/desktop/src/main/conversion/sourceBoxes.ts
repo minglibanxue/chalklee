@@ -25,7 +25,8 @@ function union(boxes: readonly PageBox[]): PageBox | undefined {
 }
 
 /** A half of a spread was read as a page of its own: its places, on the whole page the PDF prints. */
-const onSheet = (box: PageBox, region?: readonly number[]): PageBox => !region ? box
+/** A box in thousandths of a unit's picture, in thousandths of its page: the same, or within the half of a spread the unit is. */
+export const onSheet = (box: PageBox, region?: readonly number[]): PageBox => !region ? box
   : [(region[0] + box[0] / 1000 * region[2]) * 1000, (region[1] + box[1] / 1000 * region[3]) * 1000, box[2] * region[2], box[3] * region[3]];
 
 /**

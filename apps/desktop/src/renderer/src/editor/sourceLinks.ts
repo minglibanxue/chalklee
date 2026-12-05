@@ -132,8 +132,55 @@ export function answerNodeIds(doc: ProseMirrorNode): Set<string> {
   return ids;
 }
 
+/** The pictures of a paragraph that holds nothing else but space between them: a picture, or a row of them. */
+export function figuresOf(paragraph: ProseMirrorNode): ProseMirrorNode[] | null {
+  if (paragraph.type.name !== "paragraph" || !paragraph.childCount) return null;
+  const figures: ProseMirrorNode[] = [];
+  let other = false;
+  paragraph.forEach(child => {
+    if (child.type.name === "imageInline") figures.push(child);
+    else if (!child.isText || child.text!.trim()) other = true;
+  });
+  return !other && figures.length ? figures : null;
+}
+
+/**
+ * The places to find questions by on a PDF original, where pictures are printed side by side and read into one paragraph:
+ * each picture where it is printed, once that is known, and the paragraph then by its page alone, so a picture taken to
+ * another question takes its place with it. A paragraph of one picture lends it its place. Without what was deleted.
+ */
+export function withFigurePlaces(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[]): readonly ChalkLeeSourceAnchor[] {
+  const boxed = new Set(anchors.flatMap(anchor => anchor.locator?.kind === "pdf" && anchor.locator.box ? [anchor.nodeId] : []));
+  const unboxed = new Set<string>(), lent = new Map<string, string>(), present = new Set<string>();
+  doc.descendants(node => {
+    if (typeof node.attrs.id === "string") present.add(node.attrs.id);
+    if (node.type.name !== "paragraph") return true;
+    const figures = figuresOf(node), id = node.attrs.id;
+    node.forEach(child => { if (typeof child.attrs.id === "string") present.add(child.attrs.id); });
+    if (!figures || typeof id !== "string" || !boxed.has(id)) return false;
+    const ids = figures.map(figure => figure.attrs.id).filter((value): value is string => typeof value === "string" && !!value);
+    if (ids.length === figures.length && ids.every(figure => boxed.has(figure))) unboxed.add(id);
+    else if (ids.length === 1) lent.set(id, ids[0]);
+    return false;
+  });
+  // What was deleted keeps its place until the document is saved; it frames nothing.
+  if (!unboxed.size && !lent.size && anchors.every(anchor => present.has(anchor.nodeId))) return anchors;
+  return anchors.flatMap(anchor => {
+    if (!present.has(anchor.nodeId)) return [];
+    if (anchor.locator?.kind !== "pdf" || !anchor.locator.box) return [anchor];
+    if (unboxed.has(anchor.nodeId)) {
+      const { box: _box, ...locator } = anchor.locator;
+      return [{ ...anchor, locator }];
+    }
+    const figure = lent.get(anchor.nodeId);
+    return figure ? [anchor, { ...anchor, nodeId: figure }] : [anchor];
+  });
+}
+
 /** Blocks printed this near above or below a question, in thousandths of the page, tell how wide its column is. */
 const NEAR = 120;
+/** Figures printed side by side in a row are at most this far apart, in thousandths of the page. */
+const ROW_GAP = 80;
 /** A question's area stops this short of the block printed below it. */
 const BELOW_GAP = 6;
 const across = (a: SourceBox, b: SourceBox) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2];
@@ -141,6 +188,11 @@ const meets = (a: SourceBox, b: SourceBox) => across(a, b) && a[1] < b[1] + b[3]
 const union = (a: SourceBox, b: SourceBox): SourceBox => {
   const left = Math.min(a[0], b[0]), top = Math.min(a[1], b[1]);
   return [left, top, Math.max(a[0] + a[2], b[0] + b[2]) - left, Math.max(a[1] + a[3], b[1] + b[3]) - top];
+};
+/** At least half of `box` in `area`. */
+const mostlyIn = (box: SourceBox, area: SourceBox) => {
+  const overlap = Math.max(0, Math.min(box[0] + box[2], area[0] + area[2]) - Math.max(box[0], area[0])) * Math.max(0, Math.min(box[1] + box[3], area[1] + area[3]) - Math.max(box[1], area[1]));
+  return box[2] * box[3] > 0 && overlap >= box[2] * box[3] / 2;
 };
 /** Joined while any two meet, until none do. */
 const joined = (boxes: readonly SourceBox[], meet: (a: SourceBox, b: SourceBox) => boolean) => {
@@ -171,16 +223,30 @@ export function sourceQuestionRegion(anchors: readonly ChalkLeeSourceAnchor[], p
   const boxed = places.filter((place): place is SourcePlace & { box: SourceBox } => !!place.box);
   const own = boxed.filter(place => ids.has(place.nodeId));
   if (!own.length) return undefined;
-  // Its blocks down one column of a page, as a stem and the options under it, cross one another; in reading order.
-  const columns = [...new Set(own.map(place => place.page))].sort((a, b) => a - b).flatMap(page =>
-    joined(own.filter(place => place.page === page).map(place => place.box), across).sort((a, b) => a[0] - b[0]).map(box => ({ page, box })));
+  // Its blocks down one column of a page, as a stem and the options under it, cross one another; in reading order. Where
+  // that would take in another question's block printed beside one of them, as its figure in a row with the figures of
+  // other questions, the blocks are taken one under another, as far as none is taken in.
+  const columns = [...new Set(own.map(place => place.page))].sort((a, b) => a - b).flatMap(page => {
+    const mine = own.filter(place => place.page === page).map(place => place.box);
+    const others = boxed.filter(place => place.page === page && !ids.has(place.nodeId)).map(place => place.box);
+    return joined(mine, across).sort((a, b) => a[0] - b[0]).flatMap(column => {
+      if (!others.some(box => mostlyIn(box, column))) return [{ page, box: column, row: false }];
+      const parts: SourceBox[] = [];
+      for (const box of mine.filter(box => across(box, column)).sort((a, b) => a[1] - b[1])) {
+        const last = parts.at(-1), both = last && union(last, box);
+        if (both && !others.some(other => mostlyIn(other, both))) parts[parts.length - 1] = both;
+        else parts.push(box);
+      }
+      return parts.map(box => ({ page, box, row: true }));
+    });
+  });
   /** Blocks of it after the last one on the page that says where, that only say the page. */
   const unplacedBelow = (page: number) => {
     const last = Math.max(...own.filter(place => place.page === page).map(place => order.get(place.nodeId)!));
     return places.some(place => place.page === page && !place.box && ids.has(place.nodeId) && order.get(place.nodeId)! > last
       && !own.some(other => other.nodeId === place.nodeId && other.page === page));
   };
-  const widened = columns.map(({ page, box: column }, index) => {
+  const widened = columns.map(({ page, box: column, row }, index) => {
     const others = boxed.filter(place => place.page === page && !ids.has(place.nodeId)).map(place => place.box);
     const [, top, , height] = column, bottom = top + height;
     let left = column[0], right = column[0] + column[2];
@@ -188,11 +254,42 @@ export function sourceQuestionRegion(anchors: readonly ChalkLeeSourceAnchor[], p
       left = Math.min(left, box[0]);
       right = Math.max(right, box[0] + box[2]);
     }
+    // Taken apart from a row of figures printed side by side: as wide as such a row near it, as a stem over it whose
+    // options the conversion did not place.
+    if (row) {
+      const onPage = boxed.filter(place => place.page === page).map(place => place.box);
+      for (const seed of onPage) {
+        if (!across(seed, column) || seed[1] >= bottom + NEAR || seed[1] + seed[3] <= top - NEAR) continue;
+        let line = seed;
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const box of onPage) {
+            const level = Math.min(box[1] + box[3], seed[1] + seed[3]) - Math.max(box[1], seed[1]) >= Math.min(box[3], seed[3]) / 2;
+            const next = box[0] <= line[0] + line[2] + ROW_GAP && box[0] + box[2] >= line[0] - ROW_GAP;
+            if (!level || !next || (box[0] >= line[0] && box[0] + box[2] <= line[0] + line[2])) continue;
+            line = union(line, box);
+            grew = true;
+          }
+        }
+        left = Math.min(left, line[0]);
+        right = Math.max(right, line[0] + line[2]);
+      }
+    }
+    // Not over a block printed beside it, as the figure of another question in the same row: halfway to it.
+    const beside = (from: number, to: number) => {
+      for (const box of others) {
+        if (box[1] >= to || box[1] + box[3] <= from || across(box, column)) continue;
+        if (box[0] + box[2] <= column[0]) left = Math.max(left, (box[0] + box[2] + column[0]) / 2);
+        else right = Math.min(right, (box[0] + column[0] + column[2]) / 2);
+      }
+    };
+    beside(top, bottom);
     const wide: SourceBox = [left, top, right - left, height];
     const below = Math.min(...others.filter(box => box[1] >= bottom - 2 && across(box, wide)).map(box => box[1]));
     const end = Number.isFinite(below) ? (!part.answer || unplacedBelow(page) ? below - BELOW_GAP : bottom)
       : index < columns.length - 1 ? Math.max(...boxed.filter(({ box }) => across(box, wide)).map(({ box }) => box[1] + box[3]))
         : bottom;
+    beside(top, Math.max(bottom, end));
     return { page, box: [left, top, right - left, Math.max(height, end - top)] as SourceBox };
   });
   const parts: SourceRegionPart[] = [];

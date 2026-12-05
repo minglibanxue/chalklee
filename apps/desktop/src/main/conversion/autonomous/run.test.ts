@@ -651,6 +651,25 @@ describe("whole-document autonomous import", () => {
     // The question is over both pages.
     expect(anchorsOf(question.attrs.id)).toEqual([{ kind: "pdf", page: 1 }, { kind: "pdf", page: 2 }]);
   });
+  it("places each figure cut from a page where it was cut, as pictures printed side by side", () => {
+    const page = input.units[1];
+    page.sourceRegion = [0, .5, 1, .5];
+    const draft = newAutonomousDraft();
+    draft.figures = [
+      { id: "page_2_figure_1", unitId: "page_2", crop: [100, 200, 200, 300], alt: "第5题图" },
+      { id: "page_2_figure_2", unitId: "page_2", crop: [500, 200, 200, 300], alt: "第8题图" }
+    ];
+    draft.fragments = [{ key: "q8", order: 0, unitIds: ["page_2"], blocks: [{ type: "question", number: "8", kind: "free-response",
+      stem: ["如图，求阴影部分的面积。", { type: "image", assetId: "page_2_figure_1" }, { type: "image", assetId: "page_2_figure_2" }] }], warnings: [], continuesPrevious: false }];
+    const { document } = compileAutonomousDraft(input, makeDocument("test", input, "source.pdf"), draft);
+    const pictures: any[] = [];
+    const walk = (node: any) => { if (node.type === "image" || node.type === "imageInline") pictures.push(node); (node.content ?? []).forEach(walk); };
+    walk(document.content);
+    const placeOf = (assetId: string) => document.provenance!.anchors!.filter(anchor => anchor.nodeId === pictures.find(node => node.attrs.assetId === assetId)?.attrs.id).map(anchor => anchor.locator);
+    // Within the lower half of the page the unit is.
+    expect(placeOf("page_2_figure_1")).toEqual([{ kind: "pdf", page: 2, box: [100, 600, 200, 150] }]);
+    expect(placeOf("page_2_figure_2")).toEqual([{ kind: "pdf", page: 2, box: [500, 600, 200, 150] }]);
+  });
   it("asks about a printed question left outside every question, not about numbered lines after the paper", () => {
     const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
     input.units = [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
