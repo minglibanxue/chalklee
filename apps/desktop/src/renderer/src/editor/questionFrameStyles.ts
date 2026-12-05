@@ -170,7 +170,8 @@ export function chalkLeeQuestionFrameGallery(document: ChalkLeeDocument, node: P
     if (!name && paper && !used.get(ref) && ref !== currentRef) continue;
     const key = name || signature;
     if (byName.has(key)) continue;
-    byName.set(key, { id: `document:${ref}`, name: name || "文档样式", styleRef: ref, style, selected: signature === currentSignature });
+    // The frame in use is the question's own style: another title of the same shape is not it.
+    byName.set(key, { id: `document:${ref}`, name: name || "文档样式", styleRef: ref, style, selected: ref === currentRef && currentSignature !== null });
   }
   // Shown in the document's own order, so the thumbnails do not move as questions take frames.
   const own = [...byName.values()].sort((left, right) => entries.findIndex(([key]) => key === left.styleRef) - entries.findIndex(([key]) => key === right.styleRef));

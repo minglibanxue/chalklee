@@ -74,8 +74,16 @@ export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpe
         <span>单独编号</span>
         <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
       </div> : null}
+      {/* In sections like the box styles: the document's own frames, then no frame and the preset shapes. */}
       {open ? <InspectorSubpage ref={subpage} page="selection" title="题框" onBack={back}>
-        <div className="chalklee-box-style-thumbs">{choices.map(thumb)}</div>
+        <div className="chalklee-box-style-gallery">
+          {([["本文档", gallery.own], ["预设样式", [gallery.none, ...gallery.presets]]] as const).filter(([, items]) => items.length).map(([title, items]) => (
+            <section key={title} className="chalklee-inspector-section" aria-label={title}>
+              <header><strong>{title}</strong></header>
+              <div className="chalklee-box-style-thumbs">{items.map(thumb)}</div>
+            </section>
+          ))}
+        </div>
       </InspectorSubpage> : null}
     </>
   );
