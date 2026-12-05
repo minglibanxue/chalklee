@@ -63,7 +63,7 @@ describe("paper year and grade in document properties", () => {
   });
 
   it("sets the subject, keeps one written another way while it names the same subject, and returns to automatic", () => {
-    const metadata = { title: "期中", subject: "高二数学" };
+    const metadata = { ...createEmptyChalkLeeDocument("期中").metadata, subject: "高二数学" };
     expect(chalkLeePaperSettings(metadata).subject).toBe("数学");
     expect(withChalkLeePaperSettings(metadata, { year: null, grade: null, note: null, subject: "数学" }).subject).toBe("高二数学");
     expect(withChalkLeePaperSettings(metadata, { year: null, grade: null, note: null, subject: "物理" }).subject).toBe("物理");
