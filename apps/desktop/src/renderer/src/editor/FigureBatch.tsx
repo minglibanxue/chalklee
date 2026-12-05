@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObj
 import { createPortal } from "react-dom";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
 import type { FigureStatus } from "../../../shared/redraw/figureHistory";
-import { figureIds, figureInSight, figureName, findFigure, type FigureRedraws } from "./figureRedraws";
+import { figureIds, figureInSight, figureName, figureQuestion, findFigure, type FigureRedraws } from "./figureRedraws";
+import { chalkLeeQuestionNames } from "./questionNames";
 
 const STATUS: Record<FigureStatus, string> = { none: "", running: "正在重画", review: "待核对", used: "已采用", original: "已保留原图", failed: "没有画成" };
 
@@ -79,8 +80,22 @@ export function FigureBatch({ editor, redraws, original, scroller }: {
   </>;
 }
 
+/**
+ * Whether a picture is shown no bigger than a symbol among the words around it, as a formula or letter kept as a
+ * picture when converting: drawing it would spend the model on nothing to see.
+ */
+function symbolSized(editor: Editor, imageId: string): boolean {
+  const picture = editor.view.dom.querySelector(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"]`);
+  const box = picture?.getBoundingClientRect(), size = picture?.parentElement ? parseFloat(getComputedStyle(picture.parentElement).fontSize) : 0;
+  return Boolean(box?.height && size && box.height < size * 2.5 && box.width < size * 4);
+}
+
 function FigureList({ editor, redraws, original }: { editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined }) {
   const ids = useMemo(() => figureIds(editor.state.doc), [editor]);
+  const questions = useMemo(() => {
+    const names = chalkLeeQuestionNames(editor.state.doc);
+    return new Map(ids.map(id => [id, figureQuestion(editor.state.doc, id, names)]));
+  }, [editor, ids]);
   const declined = (id: string) => { const now = redraws.state(id).declined; return now !== null && now === findFigure(editor.state.doc, id)?.node.attrs.assetId; };
   const ref = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -92,8 +107,8 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
     let stale = false;
     void Promise.all(ids.map(id => redraws.load(id))).then(() => {
       if (stale) return;
-      // What the model said it cannot draw well is drawn only when the teacher picks it.
-      setChosen(new Set(ids.filter(id => redraws.canDraw(id) && redraws.status(id) === "none" && !declined(id))));
+      // What the model said it cannot draw well is drawn only when the teacher picks it, and so is a symbol kept as a picture.
+      setChosen(new Set(ids.filter(id => redraws.canDraw(id) && redraws.status(id) === "none" && !declined(id) && !symbolSized(editor, id))));
       setReady(true);
     });
     return () => { stale = true; };
@@ -119,7 +134,8 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
           <label>
             <span className="figure-batch-picture"><img src={drawing ? chalkLeeGraphicPicture(drawing.redraw.svg) : source} alt="" draggable={false} /></span>
             <span className="figure-batch-state">
-              <input type="checkbox" checked={free && chosen.has(id)} disabled={!ready || !free} aria-label="用 AI 重画这张图" onChange={() => toggle(id)} />
+              <input type="checkbox" checked={free && chosen.has(id)} disabled={!ready || !free} aria-label={`用 AI 重画${questions.get(id) ? `${questions.get(id)}的图` : "这张图"}`} onChange={() => toggle(id)} />
+              {questions.get(id) ? <span className="figure-batch-question">{questions.get(id)}</span> : null}
               <span title={state.problem ?? undefined}>{state.waiting ? "等待重画" : state.running === "check" ? "正在对照原图检查" : (status === "failed" || status === "none") && declined(id) ? "不容易画准" : STATUS[status]}</span>
             </span>
           </label>

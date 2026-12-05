@@ -127,6 +127,7 @@
 .figure-batch-picture { display: block; height: 104px; overflow: hidden; background: #fff; border-radius: 4px; }
 .figure-batch-picture > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .figure-batch-state { min-height: 20px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.figure-batch-question { color: var(--cm-ui-text); }
 .figure-batch li > button { position: absolute; right: 8px; bottom: 6px; height: 20px; padding: 0 6px; color: var(--cm-theme-accent-ink); background: transparent; border: 0; border-radius: 4px; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer; }
 .figure-batch > footer { display: flex; justify-content: flex-end; gap: 8px; }
 .figure-batch > footer > button { height: 30px; padding: 0 14px; color: var(--cm-ui-text); background: var(--cm-ui-fill); border: 0.5px solid var(--cm-ui-border); border-radius: 8px; font: inherit; cursor: pointer; }

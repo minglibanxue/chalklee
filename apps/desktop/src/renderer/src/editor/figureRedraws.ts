@@ -70,16 +70,22 @@ export function figureInSight(root: ParentNode, imageId: string, area: Element |
 
 /** How a picture is told apart for a teacher who is not looking at it: by the question it is in, when that has a number. */
 export function figureName(doc: ProseMirrorNode, imageId: string): string {
+  const question = figureQuestion(doc, imageId);
+  return question ? `${question}的图` : "这张图";
+}
+
+/** The numbered question a picture is in, such as “第 18 题”; null outside questions or in one without a number. */
+export function figureQuestion(doc: ProseMirrorNode, imageId: string, names?: ReadonlyMap<string, string>): string | null {
   const found = findFigure(doc, imageId);
-  if (!found) return "这张图";
+  if (!found) return null;
   const at = doc.resolve(found.position);
   for (let depth = at.depth; depth > 0; depth--) {
     const node = at.node(depth);
     if (node.type.name !== "question" && node.type.name !== "questionGroup") continue;
-    const name = chalkLeeQuestionNames(doc).get(String(node.attrs.id));
-    return name && name !== "题目" && name !== "题组" ? `${name}的图` : "这张图";
+    const name = (names ?? chalkLeeQuestionNames(doc)).get(String(node.attrs.id));
+    return name && name !== "题目" && name !== "题组" ? name : null;
   }
-  return "这张图";
+  return null;
 }
 
 /** How much of a question is told to say which one it is. */
