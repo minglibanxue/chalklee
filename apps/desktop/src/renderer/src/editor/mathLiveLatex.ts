@@ -30,6 +30,15 @@ export function mathLiveLatex(latex: string): string {
 }
 
 /**
+ * The formula as drawn on the paper. MathLive classes \triangle as a relation and puts a thick space after
+ * it, so \triangle ABC reads “△ ABC”; in TeX it is an ordinary symbol, written right up to the letters.
+ * Only the drawing changes: the formula editor and the document keep \triangle as written.
+ */
+export function shownMathLatex(latex: string): string {
+  return mathLiveLatex(latex).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
+}
+
+/**
  * MathLive edits \ce{…} only as a whole: the caret cannot reach inside it. In the formula editor a
  * chemistry formula is therefore written the plain way conversion also uses, such as
  * \mathrm{H_{2}SO_{4}} + 2\mathrm{NaOH}. Anything it does not recognise stays as written.

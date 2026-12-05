@@ -1,5 +1,5 @@
 import { convertLatexToMarkup } from "mathlive";
-import { mathLiveLatex } from "./mathLiveLatex";
+import { shownMathLatex } from "./mathLiveLatex";
 
 type MathMode = "math" | "inline-math";
 
@@ -19,7 +19,7 @@ export function renderChalkLeeMathMarkup(latex: string, mode: MathMode = "math")
     return cached;
   }
 
-  const markup = convertLatexToMarkup(mathLiveLatex(latex), { defaultMode: mode });
+  const markup = convertLatexToMarkup(shownMathLatex(latex), { defaultMode: mode });
   const size = key.length + markup.length;
   if (size > MAX_ENTRY_CODE_UNITS) return markup;
 
