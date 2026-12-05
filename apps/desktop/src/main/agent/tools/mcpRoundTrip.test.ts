@@ -100,7 +100,7 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
   it("writes a document's note and finds the document by it", async () => {
     await call("document_create", { name: "期中", blocks: [{ type: "question", stem: ["第一题"] }] });
     const style = await call("document_style_read", { path: "期中.chalklee" });
-    expect(style.metadata).toEqual({ year: null, grade: null, note: null });
+    expect(style.metadata).toEqual({ year: null, grade: null, note: null, citation: null });
     expect(await call("document_style_update", { path: "期中.chalklee", expectedRevision: style.revision, metadata: { note: "  实验中学 2024 秋季\n均分 78 " } })).toMatchObject({ saved: true });
     const noted = await call("document_style_read", { path: "期中.chalklee" });
     expect(noted.metadata.note).toBe("实验中学 2024 秋季\n均分 78");

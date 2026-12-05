@@ -2,6 +2,7 @@ import { CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, chalkLeeRunningTextFromEditin
 import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
+import { questionCitation } from "../document/citation";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 
@@ -12,8 +13,10 @@ export type AgentDesignPatch = {
   /** Rules added after the current CSS, so they win over earlier ones. */
   appendCss?: string;
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
-  /** Year, grade and note as in document properties; a null year or grade returns to what the paper names itself, a null note removes it. */
-  metadata?: { year?: number | null; grade?: number | null; note?: string | null };
+  /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
+  metadata?: { year?: number | null; grade?: number | null; note?: string | null; citation?: string | null };
+  /** True keeps the questions' citations but leaves them off the paper; false shows them again. */
+  hideCitations?: boolean;
   /** Box styles by name; text names a preset; null removes one no box uses. */
   boxStyles?: Record<string, ChalkLeeBoxStyle | string | null>;
   /** Question styles by name, such as a framed 例题; null removes one no question uses. */
@@ -94,7 +97,7 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
 
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
-  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined;
+  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined;
   if (patch.design === undefined && !partial && !patch.page && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、metadata、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout) : structuredClone(document);
@@ -142,6 +145,11 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
       const note = documentNote(patch.metadata.note);
       if (note) next.metadata.note = note;
       else delete next.metadata.note;
+    }
+    if (patch.metadata.citation !== undefined) {
+      const citation = questionCitation(patch.metadata.citation);
+      if (citation) next.metadata.citation = citation;
+      else delete next.metadata.citation;
     }
   }
   return next;
@@ -260,6 +268,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.pageDecorations) appearance.pageDecorations = structuredClone(patch.pageDecorations);
   if (patch.headingNumbering === null) delete appearance.headingNumbering;
   else if (patch.headingNumbering !== undefined) appearance.headingNumbering = { ...patch.headingNumbering };
+  if (patch.hideCitations === true) appearance.hideCitations = true;
+  else if (patch.hideCitations === false) delete appearance.hideCitations;
   if (patch.questionNumbering === null) delete appearance.questionNumbering;
   else if (patch.questionNumbering !== undefined) {
     const numbering = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : { ...patch.questionNumbering };

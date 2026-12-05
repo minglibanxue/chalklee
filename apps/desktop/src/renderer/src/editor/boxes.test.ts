@@ -93,7 +93,7 @@ describe("header and footer", () => {
     const page = createEmptyChalkLeeDocument("期中").appearance.page;
     let current = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: { boxStyles: {} }, runtimePage: page });
     const apply = (patch: Parameters<typeof chalkLeePaperElementsTransaction>[1]) => { current = current.apply(chalkLeePaperElementsTransaction(current, patch)!); };
-    expect(chalkLeePaperElements(current.doc.attrs.runtimeLayout)).toEqual({ cover: null, tableOfContents: null, header: false, footer: true });
+    expect(chalkLeePaperElements(current.doc.attrs.runtimeLayout)).toEqual({ cover: null, tableOfContents: null, header: false, footer: true, citations: true });
     apply({ header: true });
     expect(current.doc.attrs.runtimeLayout.headerFooter).toEqual({ header: { left: "{title}" }, footer: { center: "第 {page} 页／共 {pages} 页" } });
     apply({ footer: false });

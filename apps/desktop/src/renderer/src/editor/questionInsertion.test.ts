@@ -106,6 +106,16 @@ describe("question bank insertion", () => {
     expect(validateChalkLeeSemantics(reopened.document, reopened.manifest)).toEqual([]);
   });
 
+  it("keeps the citation each copied question carries, which the new paper prints after its number", async () => {
+    const cited = choice("q1");
+    cited.attrs.citation = "2024 蛟川二模";
+    const paper = createQuestionPaper("组卷", [snapshot("二模.chalklee", "q1", cited), snapshot("自编.chalklee", "q2", choice("q2"))]);
+    const reopened = await readChalkLeeArchive(await createChalkLeeArchive(paper.document, []));
+    const questions = (reopened.document.content.content as any[]).filter(block => block.type === "question");
+    expect(questions.map(question => question.attrs.citation)).toEqual(["2024 蛟川二模", undefined]);
+    expect(reopened.document.metadata).not.toHaveProperty("citation");
+  });
+
   it("refuses a question whose image is missing from its snapshot", () => {
     expect(() => prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1", undefined, "img"))], target())).toThrow("题目图片缺失");
   });

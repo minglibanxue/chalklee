@@ -19,6 +19,7 @@ import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
+import { liftLeadingCitations } from "../../shared/document/citation";
 import { reserveImportAnswerSpace } from "./answerSpace";
 import { isMarginImage, lockTranscript, parseTranscript, restoreTranscript, STRUCTURE_TRANSCRIPT_PROMPT, TRANSCRIBE_PROMPT, type LockedTranscript } from "./transcript";
 import { IncompleteImportReviewError, reviewImportTranscript } from "./review";
@@ -969,6 +970,8 @@ export async function importStagedSingleDocument(rootPath: string, input: Prepar
 
 export function normalizeImportLayout(document: ChalkLeeDocument, input: PreparedImport) {
   applyImportLayoutRules(document);
+  // A collection's “（2018 蛟川二模）” before a question becomes its citation, still printed after the number.
+  liftLeadingCitations(document);
   const ids = new Set<string>();
   const usedAssets = new Set<string>();
   let questionCount = 0;

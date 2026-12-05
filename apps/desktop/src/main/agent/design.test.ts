@@ -135,12 +135,24 @@ li::marker, p::marker { content: "▸ "; }
   });
   it("sets the year and grade the question bank filters by, and returns them to automatic", async () => {
     const api = service();
-    expect((await api.readStyle(file)).metadata).toEqual({ year: null, grade: null, note: null });
+    expect((await api.readStyle(file)).metadata).toEqual({ year: null, grade: null, note: null, citation: null });
     const updated = await api.updateStyle(file, undefined, { metadata: { year: 2025, grade: 9 } });
     expect((await readChalkLeeArchive(await readFile(file))).document.metadata).toMatchObject({ year: 2025, grade: 9 });
     await expect(api.updateStyle(file, updated.revision, { metadata: { grade: 13 } })).rejects.toThrow("年级无效");
     await api.updateStyle(file, updated.revision, { metadata: { grade: null } });
-    expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, note: null });
+    expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, note: null, citation: null });
+  });
+  it("sets the document's citation and hides the questions' citations from the paper", async () => {
+    const api = service();
+    await api.updateStyle(file, undefined, { metadata: { citation: "（2018 蛟川二模）" }, hideCitations: true });
+    const saved = (await readChalkLeeArchive(await readFile(file))).document;
+    expect(saved.metadata.citation).toBe("2018 蛟川二模");
+    expect(saved.appearance.hideCitations).toBe(true);
+    expect(await api.readStyle(file)).toMatchObject({ metadata: { citation: "2018 蛟川二模" }, hideCitations: true });
+    await api.updateStyle(file, undefined, { metadata: { citation: null }, hideCitations: false });
+    const cleared = (await readChalkLeeArchive(await readFile(file))).document;
+    expect(cleared.metadata).not.toHaveProperty("citation");
+    expect(cleared.appearance).not.toHaveProperty("hideCitations");
   });
   it("changes a few rules without rewriting the whole CSS", async () => {
     const api = service();

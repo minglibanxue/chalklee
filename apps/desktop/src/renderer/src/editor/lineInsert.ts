@@ -27,7 +27,7 @@ export function chalkLeeLineInsertTarget(state: EditorState): ChalkLeeLineInsert
   if (question.type.name !== "question" || !question.attrs.id || question.childCount !== 1
     || !chalkLeeIsPlainQuestion(question)
     || stem.type.name !== "questionStem" || stem.childCount !== 1 || stem.attrs.styleRef != null
-    || ["sourceBlankId", "score", "difficulty", "typeName", "tags", "styleRef", "frameLabel", "note"].some(key => question.attrs[key] != null)) return null;
+    || ["sourceBlankId", "score", "difficulty", "typeName", "tags", "styleRef", "frameLabel", "note", "citation"].some(key => question.attrs[key] != null)) return null;
   return { ...base, from: $from.before(1), to: $from.after(1), questionId: String(question.attrs.id) };
 }
 

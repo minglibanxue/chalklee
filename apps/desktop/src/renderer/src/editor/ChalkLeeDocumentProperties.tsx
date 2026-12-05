@@ -1,4 +1,4 @@
-import { Book, Calendar, ChevronDown, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -6,6 +6,7 @@ import { SettingsSwitch } from "../settings/settingsControls";
 import { QUESTION_GRADES, questionGradeLabel } from "../../../shared/questionBank/search";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeePaperProperties, chalkLeePaperSummary } from "./ChalkLeePaperProperties";
+import { ChalkLeeCitationField } from "./ChalkLeeCitationField";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
@@ -53,6 +54,8 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
       <header>信息</header>
       <div className="chalklee-property-card">
         {detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
+        <ChalkLeeCitationField value={paper.citation ?? null} label="文档出处" title="这份文档的题插入其他文档时，印在题号后面，如 2018 蛟川二模"
+          onChange={onPaperChange ? citation => onPaperChange({ citation }) : undefined} />
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
       </div>
     </section> : null}
@@ -137,6 +140,7 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange }: 
 
 /**
  * Common parts of a paper, added in their standard look, rows of “版面”. Their style is set by selecting them on the paper.
+ * The questions' citations show here once a question has one, to be left out of a paper students should not look up.
  */
 function ChalkLeePaperElementSwitches({ elements, onChange }: {
   elements: ChalkLeePaperElements;
@@ -152,6 +156,7 @@ function ChalkLeePaperElementSwitches({ elements, onChange }: {
     {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
     {row("页眉", PanelTop, elements.header, header => ({ header }))}
     {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
+    {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
   </>;
 }
 

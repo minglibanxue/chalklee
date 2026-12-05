@@ -33,6 +33,7 @@
         "year": { "type": "integer", "minimum": 1990, "maximum": 2100 },
         "grade": { "type": "integer", "minimum": 1, "maximum": 12 },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       }
@@ -537,7 +538,8 @@
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "styleRef": { "$ref": "#/$defs/id" },
         "frameLabel": { "type": "string", "maxLength": 120 },
-        "note": { "type": "string", "minLength": 1, "maxLength": 2000 }
+        "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "citation": { "type": "string", "minLength": 1, "maxLength": 40 }
       }
     },
     "regionAttrs": {
@@ -1010,6 +1012,7 @@
         "answerStyles": { "$ref": "#/$defs/styleMapRegion" },
         "analysisStyles": { "$ref": "#/$defs/styleMapRegion" },
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
+        "hideCitations": { "type": "boolean" },
         "headerFooter": { "$ref": "#/$defs/headerFooter" },
         "headingNumbering": { "$ref": "#/$defs/headingNumbering" },
         "questionNumbering": { "$ref": "#/$defs/questionNumbering" },

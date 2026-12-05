@@ -84,6 +84,22 @@ describe("workspace question bank index", () => {
     expect(found[0].note).toBe("3 班错得多，讲评时多讲对应边");
   });
 
+  it("finds questions by their citation, and a copy taken out of its paper carries the paper's citation", async () => {
+    const paper = path.join(root, "初三", "二模.chalklee");
+    const document = createEmptyChalkLeeDocument("二模");
+    document.metadata.citation = "2018 蛟川二模";
+    document.content.content = [
+      { ...question("q8", "若 a、b 满足"), attrs: { id: "q8", number: { mode: "auto" }, citation: "2016 保送" } },
+      question("q9", "已知非负数 a、b、c")
+    ] as ChalkLeeDocument["content"]["content"];
+    await writeFile(paper, await createChalkLeeArchive(document, []));
+    const index = await openIndex();
+    expect(index.search({ query: "蛟川" }).items.map(item => [item.questionId, item.citation])).toEqual([["q9", "2018 蛟川二模"]]);
+    expect(index.search({ query: "保送" }).items.map(item => [item.questionId, item.citation])).toEqual([["q8", "2016 保送"]]);
+    expect((await index.snapshot(paper, "q9")).node.attrs.citation).toBe("2018 蛟川二模");
+    expect((await index.snapshot(paper, "q8")).node.attrs.citation).toBe("2016 保送");
+  });
+
   it.each([true, false])("opens a copied workspace with existing cache=%s and returns paths in the copy", async keepCache => {
     const fixedTime = new Date(Date.UTC(2026, 0, 1));
     for (const file of ["初三/函数卷.chalklee", "高三/数列卷.chalklee"]) await utimes(path.join(root, file), fixedTime, fixedTime);
@@ -136,7 +152,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(14);
+    expect(cache.version).toBe(15);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -151,7 +167,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(14);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(15);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();

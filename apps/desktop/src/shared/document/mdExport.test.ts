@@ -38,6 +38,16 @@ describe("Markdown export", () => {
     expect(createChalkLeeMarkdown(archived, { notes: false }).markdown).not.toContain("备注");
   });
 
+  it("prints a question's citation after its number unless the document hides citations", async () => {
+    const document = createEmptyChalkLeeDocument("组卷");
+    const cited = question();
+    cited.attrs.citation = "2018 蛟川二模";
+    document.content.content.push(cited);
+    expect(createChalkLeeMarkdown(await archive(document)).markdown).toContain("例1. （2018 蛟川二模）选择正确的结果");
+    document.appearance.hideCitations = true;
+    expect(createChalkLeeMarkdown(await archive(document)).markdown).not.toContain("蛟川");
+  });
+
   it("writes images locally and references them with relative paths", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.content.content.push({ type: "image", attrs: { id: "img1", assetId: "picture", alt: "配图" } });

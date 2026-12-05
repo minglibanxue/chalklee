@@ -498,5 +498,15 @@
 .chalklee-question-note:focus-within > .chalklee-question-note-remove { opacity: 1; }
 
 .chalklee-paper.hide-notes .chalklee-question-note { display: none !important; }
+
+/* 出处：印在题号后面，如“1.（2018 蛟川二模）”，与题干同样的字；不是题干文字，不能在卷面上改，改在题目属性中。 */
+.chalklee-question-citation {
+  font-style: normal;
+  font-weight: inherit;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+.chalklee-paper.hide-citations .chalklee-question-citation { display: none; }
 #chalklee-print-root .chalklee-question-note-remove { display: none !important; }
 @media print { .chalklee-question-note-remove { display: none !important; } }

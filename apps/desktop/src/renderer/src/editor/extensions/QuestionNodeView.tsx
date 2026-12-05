@@ -27,6 +27,7 @@ import type { QuestionTypeRole } from "../../../../shared/questionBank/questionT
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
+import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
 import { chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
@@ -449,6 +450,11 @@ export function ChalkLeeQuestionProperties({ editor, context, frames, typeCourse
     questionType={questionType}
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
+    // A question of the paper says where it comes from; a subquestion's is its group's.
+    onCitationChange={paperLevel ? citation => withQuestion((position, node) => {
+      editor.view.dispatch(closeHistory(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, citation })));
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    }) : undefined}
     role={chalkLeeQuestionTypeMark(editor.state, context.id)?.role ?? null}
     onTagsChange={change => {
       if (editor.isDestroyed) return;
@@ -489,6 +495,7 @@ function QuestionSettings({
   onReturnToEditor,
   questionType,
   onTypeChange,
+  onCitationChange,
   role,
   frames
 }: {
@@ -509,6 +516,8 @@ function QuestionSettings({
   /** Shown for a question of the paper, not for a subquestion. */
   questionType?: ChalkLeeQuestionTypeChoice;
   onTypeChange?(typeName: string | null): void;
+  /** Shown for a question of the paper, not for a subquestion. */
+  onCitationChange?(citation: string | null): void;
   /** What the question's type means for answering, as a 多选题 taking several letters. */
   role: QuestionTypeRole | null;
   frames?: React.ReactNode;
@@ -597,6 +606,8 @@ function QuestionSettings({
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={node.attrs.score ?? ""} placeholder="—"
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
+          {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} label="题目出处"
+            title="印在题号后面，如 2018 蛟川二模" onChange={onCitationChange} /> : null}
           <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         </div>
       </section>

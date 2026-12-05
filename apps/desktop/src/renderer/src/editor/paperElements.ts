@@ -6,9 +6,13 @@ import {
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
-/** Cover, contents, header and footer: what a teacher turns on or off for the paper itself. */
-export type ChalkLeePaperElements = { cover: ChalkLeeCover | null; tableOfContents: ChalkLeeTableOfContents | null; header: boolean; footer: boolean };
-export type ChalkLeePaperElementsPatch = Partial<ChalkLeePaperElements>;
+/** Cover, contents, header, footer and the questions' citations: what a teacher turns on or off for the paper itself. */
+export type ChalkLeePaperElements = {
+  cover: ChalkLeeCover | null; tableOfContents: ChalkLeeTableOfContents | null; header: boolean; footer: boolean;
+  /** Null where no question has a citation, so there is nothing to show or hide. */
+  citations: boolean | null;
+};
+export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations"> & { citations: boolean }>;
 
 /** A header turned on names the document at its left; a footer counts the pages as documents do by default. */
 const STANDARD_HEADER = { left: "{title}" };
@@ -19,7 +23,8 @@ export function chalkLeePaperElements(layout: ChalkLeeEditorLayout | null | unde
     cover: layout?.cover ?? null,
     tableOfContents: layout?.tableOfContents ?? null,
     header: chalkLeeRunningLineVisible(headerFooter.header),
-    footer: chalkLeeRunningLineVisible(headerFooter.footer)
+    footer: chalkLeeRunningLineVisible(headerFooter.footer),
+    citations: !layout?.hideCitations
   };
 }
 
@@ -53,6 +58,11 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   if (patch.tableOfContents !== undefined && JSON.stringify(patch.tableOfContents) !== JSON.stringify(current.tableOfContents)) {
     if (patch.tableOfContents) next.tableOfContents = structuredClone(patch.tableOfContents);
     else delete next.tableOfContents;
+    changed = true;
+  }
+  if (patch.citations !== undefined && patch.citations !== current.citations) {
+    if (patch.citations) delete next.hideCitations;
+    else next.hideCitations = true;
     changed = true;
   }
   if (!changed) return null;

@@ -3,7 +3,7 @@ import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/d
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
+import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import { AGENT_DESIGN_GUIDE, agentDesignInternalSelectors, type AgentDesignPatch } from "../../../shared/agent/design";
@@ -229,7 +229,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_update", label: "修改题目", surfaces: BOTH, kind: "destructive",
-    description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 score、difficulty（easy/fairly-easy/medium/hard/very-hard）、typeName（老师看到的题型名称，如“实验探究题”“单词拼写”“多选题”，null 时改回按所在大题标题和题目结构自动确定）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除；note 是老师写在整道题下方的备注（纯文字），只在老师要求时写。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
+    description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 score、difficulty（easy/fairly-easy/medium/hard/very-hard）、typeName（老师看到的题型名称，如“实验探究题”“单词拼写”“多选题”，null 时改回按所在大题标题和题目结构自动确定）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除；note 是老师写在整道题下方的备注（纯文字），只在老师要求时写；citation 是整道题的出处，如“2018 蛟川二模”，印在题号后面写作“1.（2018 蛟川二模）”，不要再写进题干。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       edits: Type.Array(Type.Object({ questionId: Type.String({ minLength: 1 }), patch: Type.Object({
@@ -249,7 +249,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           ])),
           styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题框样式名（questionStyles 中带 frame 的样式，如例题框）；null 恢复文档默认的无框样式" })),
           frameLabel: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()], { description: "这道题题框上的标题，如“典例精讲”；题框单独编号（frame.numbered）时序号自动接在标题后，不要写成“例1”；null 用样式自带的标题，\"\" 隐藏标题" })),
-          note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" }))
+          note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
+          citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
@@ -328,7 +329,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子与题框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子与题框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 删除；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
@@ -350,8 +351,10 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       metadata: Type.Optional(Type.Object({
         year: Type.Optional(Type.Union([Type.Integer({ minimum: 1990, maximum: 2100 }), Type.Null()])),
         grade: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 12 }), Type.Null()])),
-        note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()]))
+        note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()])),
+        citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()]))
       }, strict)),
+      hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
       boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
         Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设盒子样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
         Type.Null()]), { description: "按名称新增或替换盒子样式，null 删除未使用的样式；再用 content_update 的 {id:盒子id, style} 给盒子换上" })),
@@ -417,9 +420,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的版式" }) }, strict)
       ], { description: "整体套用版式（CSS、盒子样式、页眉页脚、标题编号、题号样式和纸张），盒子按标题对应同名样式；先于本次其他修改执行" }))
     }, strict),
-    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, page: pageInput, metadata, boxStyles, questionStyles, boxStyleRef, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, layout, saveLayoutAs }, host) => {
+    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, page: pageInput, metadata, hideCitations, boxStyles, questionStyles, boxStyleRef, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);
-      const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}),
+      const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}),
         ...(boxStyles ? { boxStyles: boxStyles as never } : {}), ...(questionStyles ? { questionStyles: questionStyles as never } : {}), ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(headerFooter !== undefined ? { headerFooter: headerFooter as never } : {}),
         ...(headingNumbering !== undefined ? { headingNumbering: headingNumbering as never } : {}), ...(questionNumbering !== undefined ? { questionNumbering: questionNumbering as never } : {}), ...(cover !== undefined ? { cover: cover as never } : {}), ...(tableOfContents !== undefined ? { tableOfContents: tableOfContents as never } : {}), ...(pageDecorations !== undefined ? { pageDecorations: pageDecorations as never } : {}) };
       const updated = layout || saveLayoutAs

@@ -50,7 +50,7 @@ describe("paper year and grade in document properties", () => {
     document.metadata = withChalkLeePaperSettings(document.metadata, state.doc.attrs.runtimeMetadata);
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, []));
     expect(archive.document.metadata).toMatchObject({ subject: "数学", tags: ["原有文档标签"], year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
-    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
+    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null });
     expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);

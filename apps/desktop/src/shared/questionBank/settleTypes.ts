@@ -1,5 +1,6 @@
 import { canonicalChalkLeeKind, setChalkLeeDocumentUpgrade, type ChalkLeeDocument } from "@chalklee/format";
 import { questionPaperCourse } from "./search";
+import { questionCitation } from "../document/citation";
 import {
   courseQuestionTypeName, isQuestionTypeName, questionRoleName, questionShapeOf, questionTypeChoices, questionTypeFromHeading, questionTypeOf,
   questionTypeRole, structuralQuestionType, type QuestionShape, type QuestionTypeRole
@@ -135,7 +136,7 @@ export function applyQuestionTypes(document: ChalkLeeDocument, relativePath: str
 /**
  * The question `questionId` of a paper as it goes into another document: the type its section heading gives
  * is written on it, so it keeps it there, as a question of 三、实验探究题 stays an 实验探究题 under another
- * heading. A type its shape alone tells stays unwritten.
+ * heading. A type its shape alone tells stays unwritten. The paper's citation goes with a question without its own.
  */
 export function standaloneQuestion(document: ChalkLeeDocument, relativePath: string, questionId: string): JsonNode | null {
   const course = questionPaperCourse(document, relativePath)?.id ?? null;
@@ -147,6 +148,9 @@ export function standaloneQuestion(document: ChalkLeeDocument, relativePath: str
       const shape = questionShapeOf(copy), told = questionTypeOf(shape, headings, course);
       if ([course, null].some(each => structuralQuestionType(shape, each) !== told)) attrs.typeName = told;
     }
+    // Taken out of its paper, it says which paper it came from, unless it says so itself.
+    const citation = questionCitation(attrs.citation) ?? questionCitation(document.metadata?.citation);
+    if (citation) attrs.citation = citation;
     found = copy;
   });
   return found;

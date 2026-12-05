@@ -22,6 +22,9 @@ export type ChalkLeeDocument = {
 /** Longest note a document or question keeps, in characters. */
 export const CHALKLEE_NOTE_MAX_LENGTH = 2000;
 
+/** Longest citation a document or question keeps, in characters, such as 2018 蛟川二模. */
+export const CHALKLEE_CITATION_MAX_LENGTH = 40;
+
 export type ChalkLeeMetadata = {
   title: string;
   subject?: string;
@@ -33,6 +36,11 @@ export type ChalkLeeMetadata = {
   grade?: number;
   /** The teacher's own note on the document, such as which school set the paper, when and how the class did. */
   note?: string;
+  /**
+   * Where the document's questions come from, in short, as 2018 蛟川二模. Not printed on its own questions; a question
+   * copied into another document takes it as its `citation` when it has none of its own.
+   */
+  citation?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -348,6 +356,11 @@ export type ChalkLeeQuestionAttrs = {
    * printed and exported only when asked for. Not part of what the question says, so it stays with the copy.
    */
   note?: string;
+  /**
+   * Where the question comes from, in short, as 2018 蛟川二模: printed in brackets after its number. Only on a question
+   * of the paper, not a subquestion; it stays with the copy and is not part of what the question says.
+   */
+  citation?: string;
 };
 
 /**
@@ -440,6 +453,8 @@ export type ChalkLeeAppearance = {
   analysisStyles: Record<string, ChalkLeeRegionStyle>;
   /** Frames for boxes, in the same shape as question frames. */
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
+  /** True: the questions' citations are kept but not printed, shown or exported. */
+  hideCitations?: boolean;
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   /** Automatic heading numbers, generated at display and not stored in the heading text. */

@@ -54,6 +54,19 @@ describe("merging ChalkLee", () => {
     expect(numbers(merged.document)).toEqual([{ mode: "auto" }, { mode: "auto" }, { mode: "fixed", label: "1" }, { mode: "fixed", label: "例" }]);
   });
 
+  it("prints each paper's citation on its questions once papers with different citations are merged", async () => {
+    const first = await source("a.chalklee", [question("q1", "一")], {}, document => { document.metadata.citation = "2018 蛟川二模"; });
+    const second = await source("b.chalklee", [question("q2", "二"), question("q3", "三", { mode: "auto" }, { citation: "2016 保送" })], {}, document => { document.metadata.citation = "2019 蛟川一模"; });
+    const merged = mergeChalkLeeDocuments([first, second], "合并");
+    expect(questionsOf(merged.document).map(block => block.attrs.citation)).toEqual(["2018 蛟川二模", "2019 蛟川一模", "2016 保送"]);
+    expect(merged.document.metadata.citation).toBeUndefined();
+    await reopened(merged);
+    // Two parts of one paper stay one paper.
+    const again = mergeChalkLeeDocuments([first, await source("c.chalklee", [question("q4", "四")], {}, document => { document.metadata.citation = "2018 蛟川二模"; })], "合并");
+    expect(questionsOf(again.document).map(block => block.attrs.citation)).toEqual([undefined, undefined]);
+    expect(again.document.metadata.citation).toBe("2018 蛟川二模");
+  });
+
   it("gives clashing IDs and pictures new ones, keeps the same picture once, and records where questions came from", async () => {
     const first = await source("a.chalklee", [question("q1", "一"), image("img", "fig_1")], { fig_1: png(1) });
     const second = await source("sub/b.chalklee", [question("q1", "同号"), image("img", "fig_1"), image("img2", "fig_2")], { fig_1: png(2), fig_2: png(1) });

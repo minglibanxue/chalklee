@@ -112,6 +112,8 @@ npm run mcp:config
 
 `question_update` 的 `attrs.note` 是老师写在整道题或题组下方的备注，纯文字，`null` 删除；小题不能单独加。`document_questions` 的 `attrs` 和 `question_search` 的结果带着备注。
 
+`question_update` 的 `attrs.citation` 是整道题或题组的出处，如“2018 蛟川二模”，不带括号，印在题号后面写作“1.（2018 蛟川二模）”，`null` 删除；小题没有出处。`document_style_update` 的 `metadata.citation` 是整份文档的题目出处，不印在本文档的题上，题目经 `question_insert` 或合并复制到别的文档、自己又没有出处时带上它；`hideCitations: true` 保留出处但不显示、不打印、不导出。转换时题干开头印着的“（2018 蛟川二模）”会自动改为出处。
+
 `question_insert` 插入独立的题目副本，不改变来源文档。`content_insert`、`content_update` 和 `question_update` 中的图片可以写成 `{"type": "image", "path": "本机图片的绝对路径"}`（PNG 或 JPG），也可以用 `path` 加 `page` 裁取资料文件夹中 PDF 原稿的某一页。
 
 ### Markdown

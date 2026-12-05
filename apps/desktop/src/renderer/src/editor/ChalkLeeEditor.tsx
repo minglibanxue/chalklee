@@ -54,6 +54,7 @@ import { ChalkLeeCoverLayer } from "./ChalkLeeCover";
 import { ChalkLeeTableOfContentsLayer } from "./ChalkLeeTableOfContents";
 import { chalkLeeEditorTocEntries } from "./tableOfContents";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, chalkLeeDocumentHasQuestionNotes } from "./ChalkLeeQuestionNote";
+import { chalkLeeDocumentHasCitations } from "./questionCitations";
 import { chalkLeePaperLead, chalkLeePaperSettings, chalkLeePaperSettingsTransaction, withChalkLeePaperSettings, type ChalkLeePaperSettings } from "./paperSettings";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeToolbarOverflowSlot, focusChalkLeeOverflowControl, useChalkLeeToolbarOverflow } from "./ChalkLeeToolbarOverflow";
@@ -750,7 +751,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
-  const paperElements = useMemo(() => chalkLeePaperElements(layout), [layout]);
+  // Citations can be hidden once a question has one, or while they are hidden.
+  const hasCitations = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasCitations(editorDoc)), [editorDoc]);
+  const paperElements = useMemo(() => {
+    const elements = chalkLeePaperElements(layout);
+    return hasCitations || !elements.citations ? elements : { ...elements, citations: null };
+  }, [layout, hasCitations]);
   // An empty cover, contents, header or footer position adds one in its standard look and selects it.
   const addPaperElement = useCallback((element: ChalkLeePaperElement) => {
     changePaperElements(element === "cover" ? { cover: {} } : element === "toc" ? { tableOfContents: {} } : { [element]: true });
@@ -3476,7 +3482,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             <article
               ref={paperRef}
               data-chalklee-design={designScope}
-              className={`chalklee-paper${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}`}
+              className={`chalklee-paper${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,
                 ...questionNumberPaper.style,

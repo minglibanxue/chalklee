@@ -1,0 +1,54 @@
+import { getSchema } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { describe, expect, it } from "vitest";
+import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { ChalkLeeBoxNode } from "./extensions/boxNodes";
+import { chalkLeeCitationDecorations, chalkLeeDocumentHasCitations } from "./questionCitations";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { patchAgentQuestions } from "../../../shared/agent/editing";
+
+const schema = getSchema([
+  StarterKit.configure({ document: false, paragraph: false, heading: false }),
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
+]);
+const paragraph = (text: string) => schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined);
+const question = (id: string, text: string, citation: string | null, sub?: ReturnType<typeof schema.nodes.question.create>) => sub
+  ? schema.nodes.questionGroup.create({ id, citation }, [schema.nodes.questionMaterial.create(null, paragraph(text)), schema.nodes.subQuestionList.create(null, sub)])
+  : schema.nodes.question.create({ id, citation }, schema.nodes.questionStem.create(null, paragraph(text)));
+
+describe("question citations on the paper", () => {
+  it("draws a paper question's citation at the start of its first line, not a subquestion's", () => {
+    const sub = question("s1", "求证", "不该出现");
+    const doc = schema.nodes.doc.create(null, [
+      paragraph("标题"),
+      question("q1", "若 a、b 满足", "2018 蛟川二模"),
+      question("q2", "已知", null),
+      schema.nodes.box.create(null, [question("q3", "如图", "2016 保送")]),
+      question("g1", "阅读材料", "  （2019 蛟川一模） ", sub)
+    ]);
+    const found = chalkLeeCitationDecorations(doc).find().map(decoration =>
+      [doc.resolve(decoration.from).parent.textContent, doc.resolve(decoration.from).parentOffset, decoration.spec.key]);
+    expect(found).toEqual([
+      ["若 a、b 满足", 0, "citation:q1:（2018 蛟川二模）"], ["如图", 0, "citation:q3:（2016 保送）"], ["阅读材料", 0, "citation:g1:（2019 蛟川一模）"]
+    ]);
+    expect(chalkLeeDocumentHasCitations(doc)).toBe(true);
+    expect(chalkLeeDocumentHasCitations(schema.nodes.doc.create(null, [question("q2", "已知", null)]))).toBe(false);
+  });
+
+  it("lets ChalkLee AI write and remove a whole question's citation, not a subquestion's", () => {
+    const document = createEmptyChalkLeeDocument("组卷");
+    const stem = (id: string) => ({ type: "questionStem", attrs: { id: `${id}-stem` }, content: [{ type: "paragraph", attrs: { id: `${id}-p` }, content: [{ type: "text", text: "已知" }] }] });
+    document.content.content = [
+      { type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [stem("q1")] },
+      { type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
+        { type: "questionMaterial", attrs: { id: "m" }, content: [{ type: "paragraph", attrs: { id: "m-p" }, content: [{ type: "text", text: "材料" }] }] },
+        { type: "subQuestionList", attrs: { id: "list" }, content: [{ type: "question", attrs: { id: "child", number: { mode: "auto" } }, content: [stem("child")] }] }
+      ] }
+    ] as never;
+    const cited = patchAgentQuestions(document, [{ questionId: "q1", patch: { attrs: { citation: "（2018  蛟川二模）" } } }]);
+    expect(cited.content.content[0].attrs).toMatchObject({ citation: "2018 蛟川二模" });
+    expect(patchAgentQuestions(cited, [{ questionId: "q1", patch: { attrs: { citation: " " } } }]).content.content[0].attrs).not.toHaveProperty("citation");
+    expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { citation: "2016 保送" } } }])).toThrow("小题不能单独写出处");
+  });
+});

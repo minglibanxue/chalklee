@@ -3,6 +3,7 @@ import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesN
 import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
+import { printedCitation, questionCitation } from "./citation";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
@@ -255,6 +256,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       + (numbering.frame && paperStyle ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : "");
     return { runs: `<w:r>${look ? `<w:rPr>${look}</w:rPr>` : ""}<w:t xml:space="preserve">${xml(text)}</w:t></w:r>${run(" ")}` };
   };
+  // A question of the paper prints where it comes from after its number, unless the document hides citations.
+  const cited = (prefix: string | { runs: string }, node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, inGroup: boolean) => {
+    const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
+    return citation ? { runs: runsOf(prefix) + run(printedCitation(citation)) } : prefix;
+  };
   const solutions = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width = contentWidth) => {
     const parts: string[] = [];
     const children = node.type === "questionGroup" ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
@@ -308,7 +314,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     for (const part of node.content) {
       if (part.type === "questionStem" || part.type === "questionMaterial") {
         const linkedEmpty = node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length);
-        if (!linkedEmpty) parts.push(await blocks(part.content, number(node, inGroup, continued), width));
+        if (!linkedEmpty) parts.push(await blocks(part.content, cited(number(node, inGroup, continued), node, inGroup), width));
       }
       else if (part.type === "optionGroup") {
         // A borderless Word table keeps the option columns aligned and editable.

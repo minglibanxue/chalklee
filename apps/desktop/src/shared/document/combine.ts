@@ -1,5 +1,6 @@
 import { CHALKLEE_SCHEMA_VERSION, chalkLeeQuestionCounter, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
+import { questionCitation } from "./citation";
 
 /** A saved ChalkLee read from the workspace, with where it lives. */
 export interface CombineSource {
@@ -217,7 +218,8 @@ function retitled(document: ChalkLeeDocument, title: string, createdAt: string):
 /**
  * Several ChalkLee as one, in the order given: the first one's page, styles, header and cover, every later one
  * starting on a new page. Nothing is renumbered: each question prints the number it had. Pictures are shared,
- * and every question records the document it was copied from, so the library counts it once.
+ * and every question records the document it was copied from, so the library counts it once. Papers with different
+ * citations make a mixed one: each question then takes its paper's citation, printed after its number.
  */
 export function mergeChalkLeeDocuments(
   sources: readonly CombineSource[],
@@ -232,6 +234,9 @@ export function mergeChalkLeeDocuments(
   const used = new Set<string>(), usedPairs = new Set<string>();
   const content: Node[] = [];
   const before = new Map<Node, Printed>();
+  const citations = sources.map(source => questionCitation(source.document.metadata.citation));
+  const mixed = citations.some(citation => citation !== citations[0]);
+  if (mixed) delete document.metadata.citation;
   sources.forEach((source, index) => {
     const original = source.document.content.content as Node[];
     const kept = trimmed(original);
@@ -241,6 +246,10 @@ export function mergeChalkLeeDocuments(
     remapAssets(blocks, collector.add(source, usedAssetIds(blocks, index === 0 ? source.document : undefined)));
     if (index > 0) carryStyles(document, source.document, blocks);
     provenance.add(source.relativePath, blocks, reversed(ids));
+    const citation = mixed ? citations[index] : null;
+    if (citation) for (const question of paperQuestions(blocks)) {
+      if (!questionCitation(question.attrs?.citation)) question.attrs = { ...question.attrs, citation };
+    }
     if (index > 0 && blocks.length) {
       const id = createId();
       used.add(id);

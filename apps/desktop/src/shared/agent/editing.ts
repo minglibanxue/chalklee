@@ -1,5 +1,6 @@
 import { chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
+import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -36,6 +37,8 @@ export interface AgentQuestionPatch {
     frameLabel?: string | null;
     /** The teacher's note under a whole question; null or blank removes it. */
     note?: string | null;
+    /** Where a whole question comes from, as 2018 蛟川二模, printed after its number; null or blank removes it. */
+    citation?: string | null;
   };
 }
 export interface AgentQuestionEdit { questionId: string; patch: AgentQuestionPatch }
@@ -213,8 +216,9 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     const question = matches[0].node;
     // A note speaks for a whole question; a group's speaks for its subquestions.
     if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
+    if (matches[0].parentId && patch.attrs?.citation != null && questionCitation(patch.attrs.citation)) throw new Error("小题不能单独写出处，请写在所在题组上。");
     if (patch.attrs) for (const [key, value] of Object.entries(patch.attrs)) {
-      const kept = key === "note" ? questionNote(value) : value;
+      const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value) : value;
       if (kept === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(kept);
     }

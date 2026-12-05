@@ -6,6 +6,7 @@ import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { documentNote, questionNote } from "../document/note";
+import { questionCitation } from "../document/citation";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
 
 /**
@@ -106,6 +107,8 @@ export interface QuestionBankEntry {
   documentNote?: string;
   /** The teacher's note on this copy of the question, searched with it; absent when it has none. */
   note?: string;
+  /** Where the question comes from, as 2018 蛟川二模: its own citation, else its document's; searched with it. */
+  citation?: string;
   questionId: string;
   number: string;
   section: string;
@@ -739,6 +742,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   }
   const paper = questionPaperContext(document, file.relativePath);
   const note = documentNote(document.metadata?.note);
+  const paperCitation = questionCitation(document.metadata?.citation);
   const figuresIn = (node: JsonNode | undefined, figures: string[] = []): string[] => {
     if (!node) return figures;
     if (node.type === "image" || node.type === "imageInline") {
@@ -794,12 +798,14 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const taggedYears = [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left);
       const taggedGrades = [...new Set(tagged.flatMap(context => context.grade ?? []))].sort((left, right) => left - right);
       const ownNote = questionNote(attrs.note);
+      const citation = questionCitation(attrs.citation) ?? paperCitation;
       entries.push({
         path: file.path,
         relativePath: file.relativePath,
         documentTitle: file.documentTitle,
         ...(note ? { documentNote: note } : {}),
         ...(ownNote ? { note: ownNote } : {}),
+        ...(citation ? { citation } : {}),
         questionId: String(attrs.id ?? ""),
         number,
         section,
@@ -821,7 +827,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         years: taggedYears.length ? taggedYears : paper.years,
         grades: taggedGrades.length ? taggedGrades : paper.grades,
         contentHash: questionContentHash(node),
-        renderHash: cyrb53(`${look}${JSON.stringify(node)}`),
+        // A card prints the citation the question takes out of its paper.
+        renderHash: cyrb53(`${look}${citation ?? ""}${JSON.stringify(node)}`),
         paper: estimateQuestionPaperSize(node, document.appearance, file.assetAspects),
         copiedFrom: copies.get(String(attrs.id ?? "")) ?? null,
         figures: [region(node, group ? "questionMaterial" : "questionStem"), region(node, "optionGroup"), ...subs.flatMap(sub => [region(sub, "questionStem"), region(sub, "optionGroup")])]
@@ -866,7 +873,7 @@ export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestio
       subQuestions: normalizeQuestionText(entry.subQuestions.map(sub => sub.text).join(" ")),
       solution: normalizeQuestionText(`${entry.answer} ${entry.analysis}`),
       meta: normalizeQuestionText([
-        entry.section, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.note ?? "", entry.tags.join(" "), entry.years.join(" "),
+        entry.section, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.note ?? "", entry.citation ?? "", entry.tags.join(" "), entry.years.join(" "),
         ...entry.grades.flatMap(grade => { const info = QUESTION_GRADES.find(item => item.value === grade); return info ? [info.label, ...info.aliases] : []; })
       ].join(" "))
     }

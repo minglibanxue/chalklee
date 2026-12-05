@@ -372,7 +372,7 @@ export class AgentWorkspaceService {
       const inventory = agentQuestionInventory(current.document);
       if (options.questionIds?.some(id => !inventory.some(question => question.id === id))) throw new Error("题目 ID 不存在，请重新读取题目列表。");
       const matched = inventory.filter(question => (!options.questionIds || options.questionIds.includes(question.id))
-        && (!options.query || `${question.number} ${question.section} ${question.text} ${question.node.attrs.tags?.join(" ") ?? ""} ${question.node.attrs.note ?? ""}`.toLocaleLowerCase().includes(options.query.toLocaleLowerCase())));
+        && (!options.query || `${question.number} ${question.section} ${question.text} ${question.node.attrs.tags?.join(" ") ?? ""} ${question.node.attrs.note ?? ""} ${question.node.attrs.citation ?? ""}`.toLocaleLowerCase().includes(options.query.toLocaleLowerCase())));
       const listed = matched.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 100));
       const figures = options.images ? this.questionPictures(current, inventory, listed) : undefined;
       return { path: current.info.path, revision: current.revision, source: current.source,
@@ -766,7 +766,8 @@ export class AgentWorkspaceService {
           return [place, { widthPt: Math.round(area.width * 10) / 10, heightPt: Math.round(area.height * 10) / 10 }];
         })),
         layouts: layouts.map(layout => ({ name: layout.name, builtIn: layout.builtIn })),
-        metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, note: documentNote(current.document.metadata.note) },
+        metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, note: documentNote(current.document.metadata.note), citation: current.document.metadata.citation ?? null },
+        hideCitations: appearance.hideCitations === true,
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
     });
   }
