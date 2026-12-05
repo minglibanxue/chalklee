@@ -53,13 +53,15 @@ interface WorkspaceTreeProps {
   conversion?: WorkspaceTreeConversion;
   /** Files whose conversion is actively running right now; their row icon spins instead of showing the file kind. */
   convertingPaths?: ReadonlySet<string>;
+  /** Documents with pictures being redrawn, open or closed; their row icon spins as well. */
+  redrawingPaths?: ReadonlySet<string>;
   /** Files dropped from outside the app, copied into the folder under the pointer. */
   onImport?(paths: string[], directoryPath: string): void;
   onToggle(path: string): void;
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
 }
 
-export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, convertingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
+export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, convertingPaths, redrawingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
   const treeRef = useRef<HTMLElement>(null);
   const contextOriginRef = useRef<HTMLElement | null>(null);
@@ -107,7 +109,8 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     [visibleChildren, root.path, visibleExpanded, forceExpanded, listChildren]);
   const largeTree = rows.length > 128;
   const largeFilter = forceExpanded && largeTree;
-  const nearbyFiles = useTreeFileViewport(treeRef, largeTree ? rows : undefined, largeFilter, convertingPaths);
+  const working = useMemo(() => [convertingPaths, redrawingPaths], [convertingPaths, redrawingPaths]);
+  const nearbyFiles = useTreeFileViewport(treeRef, largeTree ? rows : undefined, largeFilter, working);
   // Share the icon markup across rows of the same kind. Each row has its own SVG nodes.
   const fileIcon = useMemo(() => {
     const icons = new Map<DocumentKind, ReturnType<typeof documentFileIconReference>>();
@@ -233,7 +236,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     expanded: visibleExpanded, activePath: selection.length ? null : activePath, selectedPaths,
     contextPath: contextMenu && !contextMenu.nodes ? contextMenu.node.path : undefined,
     dropPath: dropDirectory, cutPath: fileActions?.clipboard?.operation === "cut" ? fileActions.clipboard.path : undefined,
-    convertingPaths, renameControls, creationControls, forceExpanded, listChildren, highlightName, searchWords, notes, nearbyFiles, fileIcon
+    convertingPaths, redrawingPaths, renameControls, creationControls, forceExpanded, listChildren, highlightName, searchWords, notes, nearbyFiles, fileIcon
   };
   // Hovering a closed folder while moving opens it, so deeper folders can be reached.
   useEffect(() => {
@@ -367,6 +370,7 @@ interface TreeRowState {
   dropPath?: string | null;
   cutPath?: string;
   convertingPaths?: ReadonlySet<string>;
+  redrawingPaths?: ReadonlySet<string>;
   renameControls?: WorkspaceTreeRenameControls;
   creationControls?: WorkspaceTreeCreationControls;
   forceExpanded: boolean;
@@ -381,7 +385,7 @@ interface TreeRowState {
 const FILES_PER_GROUP = 64;
 
 const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes: WorkspaceNode[]; depth?: number } & TreeRowState) {
-  const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, renameControls, highlightName, searchWords, notes, nearbyFiles, forceExpanded, fileIcon } = state;
+  const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, highlightName, searchWords, notes, nearbyFiles, forceExpanded, fileIcon } = state;
   const showAllIcons = nearbyFiles === undefined;
   // Keep stable elements and keys for ordinary files while selection or a folder's drop target changes.
   const plainFiles = useMemo(() => nodes.map(node => node.kind === "file"
@@ -395,18 +399,18 @@ const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes:
     if (renameControls?.node.path === path) return <WorkspaceTreeRenameRow key={row.key} {...renameControls} depth={depth} />;
     const active = activePath === path, selected = selectedPaths.has(path), contextTarget = contextPath === path;
     const cut = Boolean(cutPath && workspacePathContains(cutPath, path));
-    const converting = Boolean(convertingPaths?.has(path));
+    const converting = Boolean(convertingPaths?.has(path)), redrawing = !converting && Boolean(redrawingPaths?.has(path));
     const near = !nearbyFiles || nearbyFiles.has(path);
     const mark = forceExpanded && near ? highlightName : undefined;
     // A document found by its note shows the part of the note that matched.
     const noteText = forceExpanded ? notes?.get(path) : undefined;
     const note = noteText && matchDocumentSearch(searchWords, node.name, noteText).note ? documentNoteExcerpt(noteText, searchWords) : undefined;
-    if (!active && !selected && !contextTarget && !cut && !converting && !mark && !note) return row;
+    if (!active && !selected && !contextTarget && !cut && !converting && !redrawing && !mark && !note) return row;
     return cloneElement(row, {
-      active, selected, contextTarget, cut, converting, highlightName: mark, note,
+      active, selected, contextTarget, cut, converting, redrawing, highlightName: mark, note,
       icon: near ? fileIcon(node.extension) : undefined
     });
-  }), [nodes, plainFiles, activePath, selectedPaths, contextPath, cutPath, convertingPaths, renameControls, forceExpanded, highlightName, searchWords, notes, nearbyFiles, fileIcon, depth]);
+  }), [nodes, plainFiles, activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, forceExpanded, highlightName, searchWords, notes, nearbyFiles, fileIcon, depth]);
 
   // Siblings are sorted with folders first. Wide lists keep their native buttons
   // and tab order while the browser lays out only nearby groups of file rows.
@@ -457,14 +461,14 @@ function TreeFolder({ node, depth, state }: { node: WorkspaceDirectoryNode; dept
   );
 }
 
-const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, selected, contextTarget, cut, converting, highlightName, note, icon }: {
+const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, selected, contextTarget, cut, converting, redrawing, highlightName, note, icon }: {
   path: string; name: string; extension: DocumentKind; note?: string;
-  active?: boolean; selected?: boolean; contextTarget?: boolean; cut?: boolean; converting?: boolean;
+  active?: boolean; selected?: boolean; contextTarget?: boolean; cut?: boolean; converting?: boolean; redrawing?: boolean;
   highlightName?: TreeRowState["highlightName"]; icon?: ReturnType<typeof documentFileIconReference>;
 }) {
   return <button type="button" className={`tree-file source${note ? " has-note" : ""}${active ? " active" : ""}${selected ? " selected" : ""}${contextTarget ? " context-target" : ""}${cut ? " tree-cut" : ""}${converting ? " converting" : ""}`}
-    aria-label={converting ? `${name}，转换中` : name} aria-description={note ? `备注：${note}` : undefined} data-workspace-path={path} data-document-kind={extension} draggable>
-    {converting ? <LoaderCircle size={16} className="tree-file-converting ai-import-spinner" aria-hidden="true" /> : icon}
+    aria-label={converting ? `${name}，转换中` : redrawing ? `${name}，正在重画题图` : name} aria-description={note ? `备注：${note}` : undefined} data-workspace-path={path} data-document-kind={extension} draggable>
+    {converting || redrawing ? <LoaderCircle size={16} className="tree-file-converting ai-import-spinner" aria-hidden="true" /> : icon}
     <span data-overflow-tooltip={name}>{highlightName ? highlightName(name) : name}</span>
     {note ? <small className="tree-file-note" data-overflow-tooltip={`备注：${note}`}>备注：{highlightName ? highlightName(note) : note}</small> : null}
   </button>;

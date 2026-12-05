@@ -670,28 +670,37 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   // Pictures go on being redrawn for a closed document; the window says so, and tells when they are done unless the
   // document is open again, whose tab then tells. Records of a workspace left behind can no longer be written, so what
-  // is drawn for it stops.
-  const figureBackgroundStops = useRef(new Set<() => void>());
+  // is drawn for it stops. The tree shows which closed documents are still being drawn for.
+  const figureBackgroundStops = useRef(new Map<() => void, string>());
+  const [figuresBehind, setFiguresBehind] = useState<readonly string[]>([]);
   useEffect(() => onFigureBackground(event => {
     const root = workspaceRootRef.current?.replaceAll("\\", "/"), path = event.path.replaceAll("\\", "/");
     const inside = Boolean(root && path.startsWith(`${root}/`)), opened = tabsRef.current.some(tab => tab.file.path === event.path);
     const name = withoutDocumentExtension(path.slice(path.lastIndexOf("/") + 1));
     if (event.kind === "left") {
       if (!inside) { event.stop(); return; }
-      figureBackgroundStops.current.add(event.stop);
+      figureBackgroundStops.current.set(event.stop, event.path);
+      setFiguresBehind([...figureBackgroundStops.current.values()]);
       if (!opened) notify(`《${name}》还有 ${event.count} 张题图在后台重画，画好后打开文档核对`);
       return;
     }
-    figureBackgroundStops.current.delete(event.stop);
+    if (figureBackgroundStops.current.delete(event.stop)) setFiguresBehind([...figureBackgroundStops.current.values()]);
     if (!inside || opened) return;
     if (event.drawn) notify(`《${name}》有 ${event.drawn} 张重画图画好了，打开文档核对`);
     else if (event.failed) notify(`《${name}》的题图没有画成，仍是原图`, true);
   }), []);
   useEffect(() => () => {
-    const stops = [...figureBackgroundStops.current];
+    const stops = [...figureBackgroundStops.current.keys()];
     figureBackgroundStops.current.clear();
+    setFiguresBehind([]);
     for (const stop of stops) stop();
   }, [workspace?.root.path]);
+  // Open or closed, a document with pictures being redrawn turns in the tree, as one being converted does.
+  const redrawingTreePaths = useMemo<ReadonlySet<string>>(() => {
+    const paths = new Set(figuresBehind);
+    for (const tab of tabs) if (tab.figures?.running) paths.add(tab.file.path);
+    return paths;
+  }, [figuresBehind, tabs]);
 
   const handleChalkLeeSaved = useCallback((fileId: string, result: WriteDocumentResult, automatic: boolean) => {
     setTabs((current) => current.map((tab) => tab.file.fileId === fileId ? {
@@ -3321,7 +3330,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     fileActions={workspaceContextActions.fileActions}
                     onSelectPath={setTreeSelectedPath} onToggle={toggleDirectory} onOpen={workspaceContextActions.onOpen}
                     onCreate={workspaceContextActions.onCreate} onRefresh={workspaceContextActions.onRefresh}
-                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion} convertingPaths={convertingTreePaths}
+                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }} />
                 </>
               ) : (

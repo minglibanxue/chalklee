@@ -204,4 +204,16 @@ describe("workspace tree converting indicator", () => {
     expect(waitingButton).toContain("document-file-icon");
     expect(waitingButton).not.toContain("tree-file-converting");
   });
+
+  it("spins on documents with pictures being redrawn and says so", () => {
+    const paper = file("期中卷.chalklee");
+    const html = renderToStaticMarkup(createElement(WorkspaceTree, {
+      root: root([paper]), expanded: new Set<string>(), activePath: null, query: "",
+      sort: { field: "name", direction: "ascending" }, revealRequest: null,
+      redrawingPaths: new Set([paper.path]), onToggle: () => undefined, onOpen: () => undefined
+    }));
+    const button = html.match(/<button[^>]*data-workspace-path="\/workspace\/期中卷\.chalklee"[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(button).toContain("ai-import-spinner");
+    expect(button).toContain("aria-label=\"期中卷.chalklee，正在重画题图\"");
+  });
 });
