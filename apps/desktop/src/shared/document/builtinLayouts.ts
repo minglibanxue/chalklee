@@ -165,7 +165,7 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.practice": framed({ border: solid("#9ca3af", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "变式训练") })
     },
     boxStyleRef: "box.quiet",
-    headerFooter: { header: { center: "{title}", style: { fontSizePt: 8.5, color: "#6b7280", letterSpacingEm: .2 } }, footer: { center: "— {page} —", style: { fontSizePt: 8.5, color: "#6b7280" } } },
+    headerFooter: { header: { center: "{title}", style: { fontSizePt: 9, color: "#6b7280", letterSpacingEm: .2 } }, footer: { center: "— {page} —", style: { fontSizePt: 9, color: "#6b7280" } } },
     questionNumbering: numbers(ink)
   },
   {

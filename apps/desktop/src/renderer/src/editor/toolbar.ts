@@ -1,3 +1,7 @@
+import { localFontFallback, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+
+export { localFontFallback, quoteCssFontFamily };
+
 /** Fold from the right so the disclosure absorbs one control at a time. */
 export const CHALKLEE_TOOLBAR_OVERFLOW_ORDER = [
   "alignment",
@@ -126,19 +130,6 @@ export function localFontEntry(raw: string): { family: string; label: string; ch
   if (!family || family.startsWith(".") || family.startsWith("#") || lower.startsWith("katex_") || PRESET_COVERED_LOCAL_FAMILIES.has(lower)) return undefined;
   const label = KNOWN_CHINESE_FONT_LABELS[lower] ?? family;
   return { family, label, chinese: isChineseFontName(family) || isChineseFontName(label) };
-}
-
-/** The generic family behind a local face, for the characters it lacks. */
-export function localFontFallback(name: string): "serif" | "sans-serif" {
-  return /serif|song|kai|fangsong|wenkai|宋|楷|仿/i.test(name) ? "serif" : "sans-serif";
-}
-
-export function quoteCssFontFamily(name: string): string {
-  const cleaned = name.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
-  if (/^[0-9]/.test(cleaned) || /[^A-Za-z0-9\s\u4e00-\u9fff_-]/.test(cleaned)) {
-    return `"${cleaned.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  }
-  return cleaned;
 }
 
 /** Extracts the leading non-Chinese face from a document's default font chain (e.g. Times New Roman or KaTeX_Main). */

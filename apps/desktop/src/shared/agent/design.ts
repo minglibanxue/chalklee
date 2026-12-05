@@ -6,6 +6,18 @@ import { questionCitation } from "../document/citation";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
+import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
+
+export type AgentBodyPatch = {
+  /** Chinese body face (e.g. "宋体", "楷体", "仿宋", "黑体", "微软雅黑", a local font name), or null for default. */
+  chineseFont?: string | null;
+  /** Latin body face (e.g. "Times New Roman", "Computer Modern", a local font name), or null for default. */
+  latinFont?: string | null;
+  fontSizePt?: number;
+  lineHeight?: number;
+  paragraphSpaceAfterPt?: number;
+  color?: string;
+};
 
 export type AgentDesignPatch = {
   design?: { css: string; name?: string } | null;
@@ -14,6 +26,8 @@ export type AgentDesignPatch = {
   /** Rules added after the current CSS, so they win over earlier ones. */
   appendCss?: string;
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
+  /** Document-wide body text appearance (matches “样式 › 正文”), kept in templates and Word export. */
+  body?: AgentBodyPatch;
   /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
   metadata?: { year?: number | null; grade?: number | null; subject?: string | null; note?: string | null; citation?: string | null };
   /** True keeps the questions' citations but leaves them off the paper; false shows them again. */
@@ -84,6 +98,7 @@ export const AGENT_DESIGN_GUIDE = {
   slides: "课件、一页一题、上课投屏用：原文档不动，先 file_copy 复制一份，再用 file_move 改名为“原名（课件）.chalklee”，之后只改这份副本（两份之间的题目不会同步，完成后告诉老师）。在副本上用 page:{size:\"slide\",orientation:\"landscape\",marginsPt 约 30–40pt} 换成 16:9 课件纸张；给默认题目样式（document_style_read 的 questionStyleRef）设 breakBefore:\"page\"，每道题自动另起一页，调整题序后仍然一题一页；正文字号放大到 20–28pt，标题 32pt 以上，行距宽松，配色对比强，投影上看得清。题目太长时会自然延续到下一页。需要的话用 cover 加封面、tableOfContents 加目录。老师点“放映”即可全屏一屏一页。",
   animation: "动画讲解（如“做个动画讲解”“把解题过程做成动画”）：在该题的解析里用 question_update 写入图形 {type:\"graphic\",svg,printSvg,widthPercent,caption}，保留原有解析文字。SVG 根元素写 viewBox（如 0 0 640 360），按解题步骤分段出现：每一步的元素先 opacity=\"0\"，用 <set attributeName=\"opacity\" to=\"1\" begin=\"Ns\" fill=\"freeze\"/> 或 <animate> 依次显示，每步 1.5–3 秒，几何图形可以用 animateTransform、animateMotion 演示移动和旋转；整段动画结束后停在最后一步（fill=\"freeze\"），需要循环时整组 repeatCount=\"indefinite\"。printSvg 是全部步骤都显示的最后一帧，打印、PDF 和 Word 用它。文字用本机字体（PingFang SC、Songti SC），字号不小于 16（按 viewBox 计）；不能写脚本、事件、网址或外部文件。写完用 document_preview 看一眼，屏幕截图只是动画的某一时刻。",
   background: "底纹（如“加个淡淡的底纹”“方格纸背景”）：用 pageDecorations 的 place:\"content\" 画在正文区域、文字下方，铺满正文区域即可，不铺满整张纸；颜色要很淡（如 #000 的 4%–8% 或浅色主题色），线条细，保证文字清楚；完成后提醒老师彩色或深色底纹复印、黑白打印时可能发灰。",
+  body: "整篇正文的字体、字号、行距和段后用 body 设置（对应属性栏“样式 › 正文”，会随模板保存并导出到 Word），不要在 CSS :root 里写正文 font-size/line-height/font-family。chineseFont 写中文字体名（宋体、楷体、仿宋、黑体、微软雅黑或本机字体，null 恢复默认），latinFont 写英文字体名（Times New Roman、Computer Modern 或本机字体，null 恢复默认），fontSizePt 写磅值（小五 9、五号 10.5、小四 12、四号 14、三号 16），lineHeight 写行距倍数（默认约 1.49），paragraphSpaceAfterPt 写段后磅值。老师要求按近视防控国标（GB 40070-2021）排版时按学段设置：小学 1–2 年级楷体、三号 16pt、行距 1.9 倍（行空 ≥ 5mm）；小学 3–4 年级楷体或宋体、四号 14pt、行距 1.85 倍（行空 ≥ 4mm）；五至九年级及高中宋体、小四 12pt、行距 1.75 倍（行空 ≥ 3mm）；页眉页脚等辅文小学不小于五号 10.5pt、初高中不小于小五 9pt。",
   supported: "标准 CSS 规则、渐变、字体、边框、圆角、间距、网格、--design-* 变量；@media all/screen/print。样式自动限制在当前卷面。每份文档独立保存，不随应用主题改变。有彩色底纹时设置 page.printBackground:true，使预览和打印保留底纹。标题内已有字号标记时用 h1 span { font-size:inherit !important; } 统一标题字号。/* chalklee-headings: id */ 与 /* end chalklee-headings */ 之间是老师在“标题样式”中选的标题外观，重新设计标题时见 guide.headings。题号自动跟随卡片内边距；答案解析的左侧留白不足时标签自动进入文字流，避免叠字。盒子（给单道题加框也用盒子）、页眉页脚、标题编号和整体模板分别用 boxStyles／boxStyleRef、headerFooter、headingNumbering、layout 参数设置。装饰：::before、::after 可以用 content 写装饰文字和符号，可以 position:relative/absolute 定位、transform 旋转缩放、overflow 裁切，背景和装饰图案用写在 CSS 里的图片 url(\"data:image/svg+xml,…\")（SVG 用 encodeURIComponent 编码，属性用单引号），如分隔花边、角标、条幅、底纹。",
   constraints: ":root 只设置字体、颜色、行高及变量。纸张尺寸、页边距、分栏使用 page（单位 pt），不使用 CSS @page。正文、题目和公式留在正常流中，装饰不遮挡文字：content 和 float 只用于 ::before、::after、::marker，position 只能 static、relative、absolute，z-index 为 -5 到 3，overflow 只能 visible、hidden、clip；不支持动画、过渡、网址或文件引用、下载字体、CSS 嵌套或反斜杠转义（装饰字符直接写）。字体使用本机字体。分页空隙与编辑控件由应用管理。盒子的填色标题、页眉页脚不受 CSS 影响，颜色用 boxStyles 的 accentColor 和 headerFooter 的 color。彩色样式在黑白打印下也要层次清楚。",
   example: ':root { --design-accent: #1565c0; color: #18253b !important; font-family: "Songti SC", serif !important; }\nh1 { color: var(--design-accent); font-size: 24pt !important; border-bottom: 2pt solid var(--design-accent); padding-bottom: 8pt; }\n[data-chalklee-question] { border: 1pt solid #d8e4f5 !important; border-radius: 8pt; padding: 12pt !important; margin-bottom: 14pt !important; background: #f8fbff; }'
@@ -99,13 +114,54 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
   return [...found];
 }
 
+const ROOT_RULE = /:root\s*\{([^}]*)\}/g;
+const stripRootProperty = (css: string, property: string) => css.replace(ROOT_RULE, (_rule, body: string) =>
+  `:root {${body.replace(new RegExp(`(^|;)\\s*${property}\\s*:[^;]*`, "gi"), "$1").replace(/^\s*;/, "").replace(/;\s*;/g, ";")}}`);
+
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
   const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined;
-  if (patch.design === undefined && !partial && !patch.page && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、metadata、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
+  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout) : structuredClone(document);
   patchAgentLayout(next, patch);
+  if (patch.body) {
+    const body = { ...next.appearance.body };
+    const clearCss: string[] = [];
+    if (patch.body.chineseFont !== undefined || patch.body.latinFont !== undefined) {
+      const chinese = patch.body.chineseFont === undefined ? undefined : parseChalkLeeChineseFontChoice(patch.body.chineseFont);
+      const latin = patch.body.latinFont === undefined ? undefined : parseChalkLeeLatinFontChoice(patch.body.latinFont);
+      body.fontFamilies = chalkLeeDocumentFontFamilies(body.fontFamilies, { ...(chinese !== undefined ? { chinese } : {}), ...(latin !== undefined ? { latin } : {}) });
+      clearCss.push("font-family");
+    }
+    if (patch.body.fontSizePt !== undefined) {
+      if (!Number.isFinite(patch.body.fontSizePt) || patch.body.fontSizePt < 5 || patch.body.fontSizePt > 72) throw new Error("正文字号无效：范围 5–72 磅。");
+      body.fontSizePt = patch.body.fontSizePt;
+      clearCss.push("font-size");
+    }
+    if (patch.body.lineHeight !== undefined) {
+      if (!Number.isFinite(patch.body.lineHeight) || patch.body.lineHeight < .8 || patch.body.lineHeight > 4) throw new Error("正文行距无效：范围 0.8–4 倍。");
+      body.lineHeight = patch.body.lineHeight;
+      clearCss.push("line-height");
+    }
+    if (patch.body.paragraphSpaceAfterPt !== undefined) {
+      if (!Number.isFinite(patch.body.paragraphSpaceAfterPt) || patch.body.paragraphSpaceAfterPt < 0 || patch.body.paragraphSpaceAfterPt > 72) throw new Error("正文段后间距无效：范围 0–72 磅。");
+      if (patch.body.paragraphSpaceAfterPt) body.paragraphSpaceAfterPt = patch.body.paragraphSpaceAfterPt;
+      else delete body.paragraphSpaceAfterPt;
+    }
+    if (patch.body.color !== undefined) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(patch.body.color)) throw new Error("正文颜色无效：请使用 #RRGGBB。");
+      body.color = patch.body.color;
+      clearCss.push("color");
+    }
+    next.appearance.body = body;
+    // Clear matching :root overrides left by an earlier template or CSS edit so the paper shows the new body look.
+    if (next.appearance.design?.css && clearCss.length) {
+      let css = next.appearance.design.css;
+      for (const prop of clearCss) css = stripRootProperty(css, prop);
+      next.appearance.design = { ...next.appearance.design, css };
+    }
+  }
   if (patch.design !== undefined) {
     if (patch.design === null) delete next.appearance.design;
     else { validateChalkLeeDesign(patch.design.css); next.appearance.design = structuredClone(patch.design); }

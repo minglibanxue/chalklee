@@ -47,3 +47,22 @@ describe("cover by ChalkLee AI", () => {
     expect(() => patchAgentDesign(document(), { tableOfContents: { style: "好看一点" } })).toThrow("不是预设名");
   });
 });
+
+describe("body appearance by ChalkLee AI", () => {
+  it("sets body Chinese/Latin faces, size and line height, clears conflicting :root CSS, and resets faces on null", () => {
+    const base = document();
+    base.appearance.design = { name: "橙色", css: ":root { --design-primary: #e8710a; line-height: 1.65 !important; font-size: 11pt; }" };
+    const updated = patchAgentDesign(base, { body: { chineseFont: "楷体", fontSizePt: 16, lineHeight: 1.9, paragraphSpaceAfterPt: 6 } });
+    expect(updated.appearance.body.fontFamilies).toEqual(["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
+    expect(updated.appearance.body).toMatchObject({ fontSizePt: 16, lineHeight: 1.9, paragraphSpaceAfterPt: 6 });
+    expect(updated.appearance.design?.css).toContain("--design-primary: #e8710a");
+    expect(updated.appearance.design?.css).not.toMatch(/line-height|font-size/);
+
+    const withTimes = patchAgentDesign(updated, { body: { latinFont: "Times New Roman", chineseFont: "宋体" } });
+    expect(withTimes.appearance.body.fontFamilies).toEqual(["Times New Roman", "Times", "Songti SC", "STSong", "SimSun", "Noto Serif SC", "serif"]);
+
+    const reset = patchAgentDesign(withTimes, { body: { latinFont: null, chineseFont: null, paragraphSpaceAfterPt: 0 } });
+    expect(reset.appearance.body.fontFamilies).toEqual(["Times New Roman", "Songti SC", "SimSun", "Noto Serif SC", "serif"]);
+    expect(reset.appearance.body.paragraphSpaceAfterPt).toBeUndefined();
+  });
+});

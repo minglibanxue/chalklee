@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
-import { localFontFallback, quoteCssFontFamily } from "./toolbar";
+import {
+  CHALKLEE_COMPUTER_MODERN, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies,
+  chalkLeeDocumentLatinFont, chalkLeeLatinFamily, documentFontParts,
+  type ChalkLeeChineseFont, type ChalkLeeLatinFont
+} from "../../../shared/document/bodyFonts";
+
+export { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, type ChalkLeeChineseFont, type ChalkLeeLatinFont };
 
 /**
  * The default body faces for documents that keep the standard fonts. Stored per computer rather than
@@ -11,8 +17,6 @@ import { localFontFallback, quoteCssFontFamily } from "./toolbar";
  *
  * Besides the named faces, a choice may be the family name of a font this computer has, as the system names it.
  */
-export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
-export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
 
 export const LATIN_FONT_OPTIONS: readonly { value: ChalkLeeLatinFont; label: string; meta?: string }[] = [
   { value: "auto", label: "自动", meta: "有公式时与公式一致" },
@@ -30,72 +34,12 @@ export const CHINESE_FONT_OPTIONS: readonly { value: ChalkLeeChineseFont; label:
 
 const LATIN_STORAGE_KEY = "chalklee.document.latinFont";
 const CHINESE_STORAGE_KEY = "chalklee.document.chineseFont";
-/** Computer Modern Roman with its bold and text italic: the faces formulas use, shipped with the app. */
-const COMPUTER_MODERN = "KaTeX_Main";
+const COMPUTER_MODERN = CHALKLEE_COMPUTER_MODERN;
 const STANDARD_FONTS = CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies;
-const LATIN_FONT_FAMILIES: Record<string, string> = { auto: "Times New Roman", times: "Times New Roman", "computer-modern": COMPUTER_MODERN };
-const CHINESE_FONT_FAMILIES: Record<string, readonly string[]> = {
-  song: STANDARD_FONTS.slice(1),
-  kaiti: ["Kaiti SC", "KaiTi", "STKaiti", "serif"],
-  fangsong: ["STFangsong", "FangSong", "serif"],
-  heiti: ["Heiti SC", "SimHei", "Noto Sans CJK SC", "sans-serif"],
-  yahei: ["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "sans-serif"]
-};
-
-/**
- * A document's own faces, chosen in 正文 and saved with it, Latin ones first and Chinese ones after, as the standard
- * fonts are. A part still as the standard one has (Times New Roman; 宋体 as the standard lists it) is none of the
- * document's own and follows this computer's default for it. A face chosen on purpose that the standard part also
- * names is written so as to differ, and keeps it where this computer's default is another: Times New Roman with
- * Times after it, 宋体 with STSong among its faces.
- */
 const STANDARD_LATIN = STANDARD_FONTS[0];
 const STANDARD_CHINESE = STANDARD_FONTS.slice(1);
-const OWN_TIMES = [STANDARD_LATIN, "Times"];
-const OWN_SONG = ["Songti SC", "STSong", "SimSun", "Noto Serif SC", "serif"];
 const sameList = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((item, index) => item === right[index]);
 const unquoted = (name: string) => name.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\(.)/g, "$1");
-
-function documentFontParts(fontFamilies: readonly string[]) {
-  const ownTimes = fontFamilies[0] === STANDARD_LATIN && fontFamilies[1] === OWN_TIMES[1];
-  const split = ownTimes ? 2 : 1;
-  return { latin: fontFamilies.slice(0, split), chinese: fontFamilies.slice(split), latinFollows: fontFamilies[0] === STANDARD_LATIN && !ownTimes };
-}
-
-/**
- * The fonts a document saves with a face of its own for either part: `null` (默认) for the part to follow this
- * computer's default, a face for it to keep, left out to keep that part as it is.
- */
-export function chalkLeeDocumentFontFamilies(fontFamilies: readonly string[], choice: { latin?: ChalkLeeLatinFont | null; chinese?: ChalkLeeChineseFont | null }): string[] {
-  const parts = documentFontParts(fontFamilies.length ? fontFamilies : STANDARD_FONTS);
-  const latin = choice.latin === undefined ? parts.latin
-    : choice.latin === null || choice.latin === "auto" ? [STANDARD_LATIN]
-    : choice.latin === "times" ? OWN_TIMES : [chalkLeeLatinFamily(choice.latin)];
-  const chinese = choice.chinese === undefined ? parts.chinese
-    : choice.chinese === null ? STANDARD_CHINESE : choice.chinese === "song" ? OWN_SONG : chalkLeeChineseFamilies(choice.chinese);
-  return [...latin, ...chinese];
-}
-
-/** The Latin face a document chose itself, as the choices name it; `null` when it follows this computer's default. */
-export function chalkLeeDocumentLatinFont(fontFamilies: readonly string[]): ChalkLeeLatinFont | null {
-  const parts = documentFontParts(fontFamilies);
-  if (parts.latinFollows) return null;
-  if (parts.latin.length === 2) return "times";
-  const head = unquoted(parts.latin[0] ?? "");
-  return head === COMPUTER_MODERN ? "computer-modern" : head || null;
-}
-
-/**
- * The Chinese face a document chose itself: a named one, the family it names first when it is none of them, or `null`
- * when it chose none and follows this computer's default.
- */
-export function chalkLeeDocumentChineseFont(fontFamilies: readonly string[]): ChalkLeeChineseFont | null {
-  const tail = documentFontParts(fontFamilies).chinese;
-  if (sameList(tail, STANDARD_CHINESE)) return null;
-  if (sameList(tail, OWN_SONG)) return "song";
-  const named = Object.entries(CHINESE_FONT_FAMILIES).find(([, families]) => sameList(tail, families))?.[0];
-  return named ?? (tail[0] ? unquoted(tail[0]) : null);
-}
 
 /** What a face is called: its name among the app's, else its family name. */
 export const chalkLeeChineseFontLabel = (value: ChalkLeeChineseFont) => CHINESE_FONT_OPTIONS.find(option => option.value === value)?.label ?? value;
@@ -105,16 +49,6 @@ export const chalkLeeLatinFontLabel = (value: ChalkLeeLatinFont) => LATIN_FONT_O
 export function chalkLeeShownLatinLabel(shownFamilies: readonly string[]): string {
   const head = unquoted(shownFamilies[0] ?? STANDARD_LATIN);
   return chalkLeeLatinFontLabel(head === COMPUTER_MODERN ? "computer-modern" : head === STANDARD_LATIN ? "times" : head);
-}
-
-/** The Latin face a choice prints in. */
-export function chalkLeeLatinFamily(value: ChalkLeeLatinFont): string {
-  return LATIN_FONT_FAMILIES[value] ?? quoteCssFontFamily(value);
-}
-
-/** The Chinese faces a choice prints in; a face from this computer keeps a generic family behind it. */
-export function chalkLeeChineseFamilies(value: ChalkLeeChineseFont): string[] {
-  return [...(CHINESE_FONT_FAMILIES[value] ?? [quoteCssFontFamily(value), localFontFallback(value)])];
 }
 
 const latinListeners = new Set<() => void>();

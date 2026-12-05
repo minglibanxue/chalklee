@@ -28,17 +28,17 @@ describe("conversion requirements", () => {
   });
 
   it("sets the paper, body text and option layout asked for, within sensible values", () => {
-    expect(parseRequirementPlan({ layout: { pageSize: "B5", fontSizePt: 12, lineHeight: 9, optionLayout: "auto" }, fillAnswers: { analysis: true } }))
-      .toEqual({ layout: { fontSizePt: 12 }, fillAnswers: { analysis: true } });
+    expect(parseRequirementPlan({ layout: { pageSize: "B5", chineseFont: "楷体", latinFont: "Computer Modern", fontSizePt: 12, lineHeight: 9, optionLayout: "auto" }, fillAnswers: { analysis: true } }))
+      .toEqual({ layout: { chineseFont: "楷体", latinFont: "Computer Modern", fontSizePt: 12 }, fillAnswers: { analysis: true } });
     const document = paper({ type: "question", attrs: { id: "q1", kind: "choice", number: { mode: "auto" } }, content: [
       { type: "questionStem", attrs: { id: "s" }, content: [paragraph("p1", text("题"))] },
       { type: "optionGroup", attrs: { id: "o" }, content: [{ type: "option", attrs: { id: "a", label: "A" }, content: [paragraph("p2", text("1"))] }] }
     ] });
-    expect(applyRequirementLayout(document, { pageSize: "A3", orientation: "landscape", fontSizePt: 12, lineHeight: 1.5, optionLayout: "four-column" })).toBe(4);
+    expect(applyRequirementLayout(document, { pageSize: "A3", orientation: "landscape", chineseFont: "楷体", fontSizePt: 16, lineHeight: 1.9, optionLayout: "four-column" })).toBe(5);
     expect(document.appearance.page).toMatchObject({ size: "A3", orientation: "landscape" });
-    expect(document.appearance.body).toMatchObject({ fontSizePt: 12, lineHeight: 1.5 });
+    expect(document.appearance.body).toMatchObject({ fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"], fontSizePt: 16, lineHeight: 1.9 });
     expect((document.content.content[0] as any).content[1].attrs.layout).toBe("four-column");
-    expect(applyRequirementLayout(document, { pageSize: "A3", fontSizePt: 12 })).toBe(0);
+    expect(applyRequirementLayout(document, { pageSize: "A3", chineseFont: "楷体", fontSizePt: 16 })).toBe(0);
   });
 
   it("keeps the original's column width when the paper changes", () => {

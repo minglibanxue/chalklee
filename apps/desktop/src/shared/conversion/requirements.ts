@@ -2,6 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { patchAgentDesign } from "../agent/design";
 import { AGENT_OPTION_LAYOUTS, type AgentOptionLayout } from "../agent/editing";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
+import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
 
 /**
  * The teacher's 转换要求 (the instructions they used to give AI when turning papers into LaTeX), as ChalkLee AI reads
@@ -32,6 +33,8 @@ export interface RequirementPlan {
 export interface RequirementLayout {
   pageSize?: "A4" | "A3" | "Letter";
   orientation?: "portrait" | "landscape";
+  chineseFont?: string;
+  latinFont?: string;
   fontSizePt?: number;
   lineHeight?: number;
   optionLayout?: Exclude<AgentOptionLayout, "auto">;
@@ -127,6 +130,8 @@ function parseLayout(value: unknown): RequirementLayout | undefined {
   const raw = value as Record<string, unknown>, layout: RequirementLayout = {};
   if (raw.pageSize === "A4" || raw.pageSize === "A3" || raw.pageSize === "Letter") layout.pageSize = raw.pageSize;
   if (raw.orientation === "portrait" || raw.orientation === "landscape") layout.orientation = raw.orientation;
+  if (typeof raw.chineseFont === "string" && raw.chineseFont.trim() && raw.chineseFont.trim().length <= 80) layout.chineseFont = raw.chineseFont.trim();
+  if (typeof raw.latinFont === "string" && raw.latinFont.trim() && raw.latinFont.trim().length <= 80) layout.latinFont = raw.latinFont.trim();
   if (typeof raw.fontSizePt === "number" && raw.fontSizePt >= 7 && raw.fontSizePt <= 24) layout.fontSizePt = Math.round(raw.fontSizePt * 2) / 2;
   if (typeof raw.lineHeight === "number" && raw.lineHeight >= 1 && raw.lineHeight <= 3) layout.lineHeight = Math.round(raw.lineHeight * 100) / 100;
   if (typeof raw.optionLayout === "string" && raw.optionLayout !== "auto" && (AGENT_OPTION_LAYOUTS as readonly string[]).includes(raw.optionLayout)) layout.optionLayout = raw.optionLayout as RequirementLayout["optionLayout"];
@@ -150,6 +155,13 @@ export function applyRequirementLayout(document: ChalkLeeDocument, layout: Requi
     } catch { /* A paper whose margins do not fit the new size keeps its own. */ }
   }
   const body = document.appearance.body;
+  if (layout.chineseFont || layout.latinFont) {
+    const nextFonts = chalkLeeDocumentFontFamilies(body.fontFamilies, {
+      ...(layout.chineseFont ? { chinese: parseChalkLeeChineseFontChoice(layout.chineseFont) } : {}),
+      ...(layout.latinFont ? { latin: parseChalkLeeLatinFontChoice(layout.latinFont) } : {})
+    });
+    if (JSON.stringify(nextFonts) !== JSON.stringify(body.fontFamilies)) { body.fontFamilies = nextFonts; changed++; }
+  }
   if (layout.fontSizePt && body.fontSizePt !== layout.fontSizePt) { body.fontSizePt = layout.fontSizePt; changed++; }
   if (layout.lineHeight && body.lineHeight !== layout.lineHeight) { body.lineHeight = layout.lineHeight; changed++; }
   if (layout.optionLayout) {

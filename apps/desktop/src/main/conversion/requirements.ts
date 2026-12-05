@@ -21,7 +21,7 @@ export const REQUIREMENT_PLAN_PROMPT = `老师在设置里写了“转换要求�
 - formulaCommands：公式里把一个命令换成写法等价的另一个，只能在这几组内换：\\frac、\\dfrac、\\tfrac；\\le、\\leq、\\leqslant；\\ge、\\geq、\\geqslant；\\ne、\\neq；\\vec、\\overrightarrow；\\bm、\\boldsymbol；\\text、\\mathrm、\\textrm；\\emptyset、\\varnothing。
 - unitSpacing：要求数值和单位之间留空格时为 true。程序在公式里的数值和 \\mathrm{单位} 之间加空格。
 - instructions：只有逐段阅读才能做到的要求才写，用一两句话写给逐段修改的模型，如“题干、选项和解答中的数字、字母和算式写成行内公式，单位写进公式；题号、年份、分值、页码保持原样”“删去题干末尾的分值，如（5分）”。上面的规则已经做到的不要再写；没有就省略。
-- layout：要求的版式，没提的项省略。pageSize 为 A4、A3 或 Letter；orientation 为 portrait（竖版）或 landscape（横版）；fontSizePt 为正文字号的磅值（五号 10.5、小四 12、四号 14、小五 9）；lineHeight 为行距倍数（1.5 倍行距写 1.5）；optionLayout 为选项排列，inline 排在一行、four-column 一行四个、two-column 一行两个、one-column 每个一行。“能排一行就排一行”是 ChalkLee 的默认做法，不用写。其他版式要求（页边距、字体、题间距、分栏等）写进 notDone。
+- layout：要求的版式，没提的项省略。pageSize 为 A4、A3 或 Letter；orientation 为 portrait（竖版）或 landscape（横版）；chineseFont 为正文中文字体（宋体、楷体、仿宋、黑体、微软雅黑等）；latinFont 为正文英文字体（Times New Roman、Computer Modern 等）；fontSizePt 为正文字号的磅值（五号 10.5、小四 12、四号 14、三号 16、小五 9）；lineHeight 为行距倍数（1.5 倍行距写 1.5）；optionLayout 为选项排列，inline 排在一行、four-column 一行四个、two-column 一行两个、one-column 每个一行。“能排一行就排一行”是 ChalkLee 的默认做法，不用写。要求按近视防控国标（GB 40070-2021）时按学段设：小学 1–2 年级楷体 16pt 行距 1.9，小学 3–4 年级楷体或宋体 14pt 行距 1.85，五至九年级及高中宋体 12pt 行距 1.75。其他版式要求（页边距、题间距、分栏等）写进 notDone。
 - fillAnswers：老师要求补上答案时写 {"analysis":false}，同时要解析时 analysis 为 true。只给原稿没有答案的题补，原稿已有的答案不动，补的答案在文档中标为“答案（AI）”。
 - notDone：做不到或不需要做的要求，requirement 摘老师的原话（简短），reason 写给老师看，一句话、不用术语：
   · 改编题目、出新题、翻译：转换只保留原稿内容，可以转换后让 ChalkLee AI 另外做。
