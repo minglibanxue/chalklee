@@ -360,14 +360,22 @@
   padding: 0; display: block; content-visibility: visible; box-shadow: none; background: transparent;
 }
 .question-card.question-card-placeholder:hover, .question-card.question-card-placeholder:focus-visible { box-shadow: none; }
-.question-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+/*
+ * 文档名在中间，正对按原卷栏宽居中的题目；题号、题型、难度、分值靠左，按钮靠右。两侧等宽时文档名正好居中，
+ * 放不下时两侧保持各自的宽度，文档名缩短并省略。
+ */
+.question-card-head {
+  display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center; gap: 8px;
+  min-width: 0; min-height: 26px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small);
+}
+.question-card-head-start, .question-card-head-end { display: flex; align-items: center; gap: 8px; }
 .question-card-number {
   flex: none; min-width: 24px; height: 20px; padding: 0 5px; box-sizing: border-box; display: inline-grid; place-items: center;
   border-radius: 6px; color: var(--cm-ui-text); background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .question-card-meta { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); white-space: nowrap; }
 .question-card-source {
-  min-width: 0; flex: 0 1 auto; height: 24px; display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; padding: 0 6px;
+  min-width: 0; height: 24px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
 .question-card-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

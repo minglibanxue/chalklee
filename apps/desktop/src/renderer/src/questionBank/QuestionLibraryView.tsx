@@ -725,54 +725,60 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       }}
     >
       {shellLive ? <>
+      {/* The document's name sits over the middle of the question, which is centred at its paper's width; the
+          question's own marks keep to the left and the actions to the right. */}
       <header className="question-card-head">
-        {onPick ? (
-          <button type="button" className={`question-card-pick${picked ? " selected" : ""}`} role="checkbox" aria-checked={picked}
-            aria-label={picked ? "取消选择这道题" : "选择这道题"} title={picked ? "取消选择，Shift 点击连选" : `选择这道题，Shift 点击连选；也可以 ${pickModifierLabel()} 点击卡片`}
-            onMouseDown={event => { if (event.shiftKey) event.preventDefault(); }}
-            onClick={event => onPick(event.shiftKey)}>
-            {picked ? <Check size={11} strokeWidth={3.2} aria-hidden="true" /> : null}
-          </button>
-        ) : null}
-        {item.number ? <span className="question-card-number">{item.number}</span> : null}
-        <QuestionTypeTag type={item.type} />
-        {item.difficulty ? <DifficultyStars difficulty={item.difficulty} /> : null}
-        {item.score != null ? <span className="question-card-meta">{item.score} 分</span> : null}
+        <div className="question-card-head-start">
+          {onPick ? (
+            <button type="button" className={`question-card-pick${picked ? " selected" : ""}`} role="checkbox" aria-checked={picked}
+              aria-label={picked ? "取消选择这道题" : "选择这道题"} title={picked ? "取消选择，Shift 点击连选" : `选择这道题，Shift 点击连选；也可以 ${pickModifierLabel()} 点击卡片`}
+              onMouseDown={event => { if (event.shiftKey) event.preventDefault(); }}
+              onClick={event => onPick(event.shiftKey)}>
+              {picked ? <Check size={11} strokeWidth={3.2} aria-hidden="true" /> : null}
+            </button>
+          ) : null}
+          {item.number ? <span className="question-card-number">{item.number}</span> : null}
+          <QuestionTypeTag type={item.type} />
+          {item.difficulty ? <DifficultyStars difficulty={item.difficulty} /> : null}
+          {item.score != null ? <span className="question-card-meta">{item.score} 分</span> : null}
+        </div>
         <button type="button" className="question-card-source" title={`打开文档并选中这道题\n${item.relativePath}`} onClick={onOpenPaper}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
         </button>
-        {item.duplicates.length ? (
-          <button type="button" className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题，点击查看`} onClick={onShowSources}>
-            另 {item.duplicates.length} 份
-          </button>
-        ) : null}
-        <div className="question-card-actions">
-          {!editing && onAskSimilar ? (
-            <button type="button" className="question-card-similar" title="用 ChalkLee AI 出相似题" aria-label="用 ChalkLee AI 出相似题" onClick={onAskSimilar}>
-              <CopyPlus size={14} />
+        <div className="question-card-head-end">
+          {item.duplicates.length ? (
+            <button type="button" className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题，点击查看`} onClick={onShowSources}>
+              另 {item.duplicates.length} 份
             </button>
           ) : null}
-          {!editing && onOpenWhiteboard ? (
-            <button type="button" className="question-card-whiteboard" title="讲解白板" aria-label="讲解白板" onClick={onOpenWhiteboard}>
-              <Presentation size={14} />
+          <div className="question-card-actions">
+            {!editing && onAskSimilar ? (
+              <button type="button" className="question-card-similar" title="用 ChalkLee AI 出相似题" aria-label="用 ChalkLee AI 出相似题" onClick={onAskSimilar}>
+                <CopyPlus size={14} />
+              </button>
+            ) : null}
+            {!editing && onOpenWhiteboard ? (
+              <button type="button" className="question-card-whiteboard" title="讲解白板" aria-label="讲解白板" onClick={onOpenWhiteboard}>
+                <Presentation size={14} />
+              </button>
+            ) : null}
+            {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>
+              : <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这道题" onClick={() => onEdit(null)}><PenLine size={14} /></button>}
+            {canConfirmAi ? (
+              <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
+                <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>
+              </button>
+            ) : null}
+            <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
+              title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
+              <ShoppingBasket size={15} />
             </button>
-          ) : null}
-          {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>
-            : <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这道题" onClick={() => onEdit(null)}><PenLine size={14} /></button>}
-          {canConfirmAi ? (
-            <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
-              <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>
-            </button>
-          ) : null}
-          <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
-            title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
-            <ShoppingBasket size={15} />
-          </button>
-          {editing ? null : hasSolutions ? (
-            <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>
-              答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
-            </button>
-          ) : <span className="question-card-solutions is-empty" title="这道题没有录入答案与解析">无答案与解析</span>}
+            {editing ? null : hasSolutions ? (
+              <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>
+                答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
+              </button>
+            ) : <span className="question-card-solutions is-empty" title="这道题没有录入答案与解析">无答案与解析</span>}
+          </div>
         </div>
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
