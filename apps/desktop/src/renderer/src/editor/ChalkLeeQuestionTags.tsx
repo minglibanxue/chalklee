@@ -1,10 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { chalkLeeTagSuggestions, type ChalkLeeTagChange } from "./tags";
 import { tagGroupNames } from "../../../shared/questionBank/tagTree";
 
-export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange }: { tags: string[]; isGroup?: boolean; onChange(change: ChalkLeeTagChange): void }) {
+export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon }: {
+  tags: string[];
+  isGroup?: boolean;
+  onChange(change: ChalkLeeTagChange): void;
+  /** Before the name, as a row of the question properties has it. */
+  icon?: ReactNode;
+}) {
   const id = useId();
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
@@ -65,7 +71,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange }: { tags
       .then(tree => setTagGroups(tagGroupNames(tree)), () => undefined);
   };
   return <section className="chalklee-question-tags" aria-label={label}>
-    <header><strong>标签</strong></header>
+    <header>{icon}<strong>标签</strong></header>
     <div className="chalklee-tag-editor">
       {tags.map((tag, index) => <span className="chalklee-tag" key={`${tag}-${index}`}>
         <span title={tag}>{tag}</span>

@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ListOrdered, RectangleHorizontal } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { SettingsSwitch } from "../settings/settingsControls";
 import type { ChalkLeeQuestionFrameChoice } from "./questionFrameStyles";
@@ -67,11 +67,11 @@ export function ChalkLeeQuestionFrames({ gallery, onPick, numbering, open, onOpe
   return (
     <>
       <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => { moved.current = "in"; onOpenChange(true); }}>
-        <span>题框</span><small>{current}</small><ChevronRight size={14} aria-hidden="true" />
+        <RectangleHorizontal size={16} strokeWidth={1.75} aria-hidden="true" /><span>题框</span><small>{current}</small><ChevronRight size={14} aria-hidden="true" />
       </button>
       {numbering ? <div className="chalklee-property-row chalklee-question-frame-numbering" data-on={numbering.on ? "true" : undefined}
         title="这种题框的题从 1 起自己编号，如例1、例2，不占正文的题号">
-        <span>单独编号</span>
+        <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>单独编号</span>
         <SettingsSwitch label="单独编号" checked={numbering.on} onChange={numbering.onChange} />
       </div> : null}
       {/* In sections like the box styles: the document's own frames, then no frame and the preset shapes. */}

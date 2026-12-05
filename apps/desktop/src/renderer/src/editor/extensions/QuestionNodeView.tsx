@@ -5,7 +5,7 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ArrowDown, ArrowUp, Check, Copy, CopyPlus, GripVertical, PanelTop, PenLine, Presentation, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
@@ -538,17 +538,17 @@ function QuestionSettings({
     onRegionToggle(region, false);
   };
   // Present, a part reads as what it says, and can be removed (asking once when it has content); absent, added.
-  const regionRow = (region: "questionAnswer" | "questionAnalysis", name: string, part: ProseMirrorNode | undefined) => {
+  const regionRow = (region: "questionAnswer" | "questionAnalysis", name: string, Icon: LucideIcon, part: ProseMirrorNode | undefined) => {
     const confirming = pendingRegionDelete === region;
     if (!part) return <div className="chalklee-property-row">
-      <span>{name}</span>
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>
       <button type="button" className="chalklee-property-action" title={`添加${name}`} onClick={() => toggleRegion(region, false, false)}>
         <Plus size={12} aria-hidden="true" />添加
       </button>
     </div>;
     const preview = chalkLeeContentPreviewParts(part);
     return <div className="chalklee-property-row chalklee-region-row">
-      <span>{name}</span>
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>
       <ContentPreview parts={preview} empty="未填写" />
       <button type="button" className={`chalklee-property-action danger${confirming ? " confirm" : " icon"}`} title={`删除${name}`} aria-label={confirming ? `确认删除${name}` : `删除${name}`}
         onClick={() => toggleRegion(region, true, preview.length > 0)}>
@@ -576,7 +576,7 @@ function QuestionSettings({
       <section className="chalklee-property-group" aria-label="常用设置">
         <div className="chalklee-property-card">
           {questionType && onTypeChange ? <div className="chalklee-property-row">
-            <span>题型</span>
+            <Shapes size={16} strokeWidth={1.75} aria-hidden="true" /><span>题型</span>
             <AppSelect className="chalklee-property-select" label="题型" menuWidth="fit" menuAlign="end" value={questionType.own ? questionType.shown : ""}
               onChange={value => onTypeChange(value || null)}
               options={[
@@ -585,16 +585,16 @@ function QuestionSettings({
               ]} />
           </div> : null}
           <div className="chalklee-property-row">
-            <span>难度</span>
+            <Gauge size={16} strokeWidth={1.75} aria-hidden="true" /><span>难度</span>
             <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}
             options={[{ value: "", label: "未设置" }, ...CHALKLEE_DIFFICULTIES.map(value => ({ value, label: CHALKLEE_DIFFICULTY_LABELS[value] }))]} />
           </div>
           <div className="chalklee-property-row">
-            <span>分值</span>
+            <Award size={16} strokeWidth={1.75} aria-hidden="true" /><span>分值</span>
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={node.attrs.score ?? ""} placeholder="—"
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
-          <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} />
+          <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         </div>
       </section>
       {/* Answers belong to the question, not to its options: a group of their own, before the options' list. */}
@@ -603,7 +603,7 @@ function QuestionSettings({
         <div className="chalklee-property-card">
           {optionLabels.length ? (
             <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
-              <span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
+              <SquareCheck size={16} strokeWidth={1.75} aria-hidden="true" /><span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
               <span className="chalklee-answer-picker-options">
                 {optionLabels.map((label) => (
                   <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
@@ -612,15 +612,15 @@ function QuestionSettings({
               </span>
             </div>
           ) : null}
-          {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", answerNode) : null}
-          {regionRow("questionAnalysis", "解析", analysisNode)}
+          {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", CircleCheck, answerNode) : null}
+          {regionRow("questionAnalysis", "解析", MessageSquareText, analysisNode)}
         </div>
       </section>
       {optionGroup ? <section className="chalklee-property-group" aria-label="选项">
         <header>选项</header>
         <div className="chalklee-property-card">
           <div className="chalklee-property-row">
-            <span>排列</span>
+            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden="true" /><span>排列</span>
             <AppSelect className="chalklee-property-select" label="选项排列" menuWidth="fit" menuAlign="end" value={optionGroup.attrs.layout ?? "auto"} onChange={onOptionLayoutChange}
               options={[{ value: "auto", label: "自动排列" }, { value: "inline", label: "行内排列" }, { value: "one-column", label: "一行一项" }, { value: "two-column", label: "一行两项" }, { value: "four-column", label: "一行四项" }]} />
           </div>
@@ -643,7 +643,7 @@ function QuestionSettings({
         <header>题号与题框</header>
         <div className="chalklee-property-card">
           <div className="chalklee-property-row">
-            <span>题号</span>
+            <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>题号</span>
             {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
               title="由题框单独编号，可用下面的“单独编号”关闭" options={[{ value: "frame", label: `${framedName}（题框编号）` }]} />
             : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
@@ -654,7 +654,7 @@ function QuestionSettings({
               ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
           </div>
           {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
-            <span>编号</span>
+            <TextCursorInput size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
           </div> : null}
           {frames}

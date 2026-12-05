@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef } from "react";
+import { EyeOff, ListTree } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
   type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
@@ -74,7 +75,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
           <div className="chalklee-property-card">
             <div className="chalklee-property-row">
-              <span>列出标题</span>
+              <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>列出标题</span>
               <AppSelect className="chalklee-property-select" label="目录列出的标题" menuWidth="fit" menuAlign="end"
                 value={String(chalkLeeTocLevels(layout.tableOfContents))} options={TOC_LEVELS}
                 onChange={value => apply(chalkLeeTocTransaction(editor.state, { levels: Number(value) as 1 | 2 | 3 }))} />
@@ -84,7 +85,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         {(element === "header" || element === "footer") && !layout.cover && !layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
           <div className="chalklee-property-card">
             <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
-              <span>首页不显示</span>
+              <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /><span>首页不显示</span>
               <SettingsSwitch label="首页不显示页眉页脚" checked={Boolean(headerFooter.differentFirstPage)}
                 onChange={hidden => apply(chalkLeeRunningFirstPageTransaction(editor.state, hidden))} />
             </div>

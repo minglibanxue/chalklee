@@ -150,16 +150,18 @@
 .chalklee-property-row > .chalklee-property-input > input { padding: 0 26px 0 8px; border: .5px solid var(--cm-ui-border); }
 .chalklee-property-row > .chalklee-property-input > input:only-child { padding-right: 8px; }
 .chalklee-property-card > .chalklee-question-tags { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 4px 0; border-radius: 0; background: transparent; }
-.chalklee-property-card > .chalklee-question-tags > header { display: flex; align-items: center; min-height: 28px; }
+.chalklee-property-card > .chalklee-question-tags > header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.chalklee-property-card > .chalklee-question-tags > header > svg { flex: none; color: var(--cm-ui-subtle); }
 .chalklee-property-card > .chalklee-question-tags > header strong { color: var(--cm-ui-text); font-weight: 400; letter-spacing: 0; }
 .chalklee-option-row { gap: 4px; }
-.chalklee-option-row > strong { display: grid; flex: none; place-items: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 4px; background: var(--cm-ui-fill); color: var(--cm-ui-text); font-size: var(--cm-font-size-small); font-weight: 600; }
+/* The letter takes the place of a row's icon: centred where the 16px icons are, its text starting where their names do. */
+.chalklee-option-row > strong { display: grid; flex: none; place-items: center; width: 20px; height: 20px; margin: 0 2px 0 -2px; border-radius: 4px; background: var(--cm-ui-fill); color: var(--cm-ui-text); font-size: var(--cm-font-size-small); font-weight: 600; }
 .chalklee-option-row > span { color: var(--cm-ui-heading); }
 /* An option, answer or analysis in one line, its formulas drawn at the row's text size. */
 .chalklee-content-preview[data-empty] { color: var(--cm-ui-subtle); }
 .chalklee-content-preview-math .ML__latex { font-size: 1em; }
 /* An answer or analysis there: its name, what it says on the right like any value, and a quiet way to remove it. */
-.chalklee-region-row > span:first-child { flex: none; }
+.chalklee-region-row > span:first-of-type { flex: none; }
 .chalklee-region-row > .chalklee-content-preview { color: var(--cm-ui-heading); text-align: right; }
 .chalklee-property-action.icon { justify-content: center; width: 24px; padding: 0; }
 .chalklee-option-row > button { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); cursor: pointer; }
@@ -168,7 +170,7 @@
 .chalklee-option-add > svg { color: var(--cm-theme-accent-ink); }
 .chalklee-property-link.chalklee-option-add:disabled > svg { color: var(--cm-ui-subtle); }
 .chalklee-property-row.chalklee-answer-picker { flex-wrap: wrap; gap: 4px 8px; padding-block: 4px; }
-.chalklee-answer-picker > span:first-child { flex: 1 0 auto; }
+.chalklee-answer-picker > span:first-of-type { flex: 1 0 auto; }
 .chalklee-property-row > .chalklee-answer-picker-options { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; overflow: visible; }
 .chalklee-answer-picker-options > button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); font-weight: 600; cursor: pointer; }
 .chalklee-answer-picker-options > button[aria-pressed="true"] { border-color: transparent; background: var(--cm-ui-selected-bg); color: var(--cm-ui-selected-fg); box-shadow: var(--cm-ui-selected-shadow); }
