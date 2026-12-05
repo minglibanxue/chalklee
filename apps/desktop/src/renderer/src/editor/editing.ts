@@ -315,7 +315,7 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
     if (node.text !== undefined) next.text = node.text;
     if (node.attrs) {
       const attrs = Object.fromEntries(Object.entries(withUnknownAttrs(node.attrs))
-        .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "src"].includes(key)
+        .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "src"].includes(key)
           && item !== null && item !== undefined
           // A question's note and citation are kept only with words in them.
           && !((key === "note" || key === "citation") && typeof item === "string" && !item.trim())));

@@ -1,11 +1,13 @@
 import type { Editor } from "@tiptap/core";
 import type { ChalkLeeDesign, ChalkLeeQuestionNumbering, ChalkLeeTextAppearance } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, type LucideIcon } from "lucide-react";
+import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, Pilcrow, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
+import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
+import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
 import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
@@ -14,21 +16,22 @@ import { useChalkLeeInspector } from "./inspectorContext";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
-export type ChalkLeeDocumentStylePart = "layout" | "headings" | "numbers" | "solutions";
+export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "numbers" | "solutions";
 
 /**
  * “样式” in the document properties: every look of the whole document in one place, each a row naming the look in use
  * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
  * 模板 sets them all together; the rows after it change one part of it. They are here, and not with a heading or a
  * question, because choosing one changes every heading, question number or answer of the document: what a single
- * heading chooses is its level, in the toolbar. Each page starts, like 模板's, with a line to describe a look to ChalkLee
- * AI, for one the choices do not have.
+ * heading chooses is its level, in the toolbar. Each page of looks starts, like 模板's, with a line to describe a look
+ * to ChalkLee AI, for one the choices do not have; 正文 is three plain settings and needs none.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, onBodyChange, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
   body: ChalkLeeTextAppearance;
+  onBodyChange(patch: ChalkLeeBodyPatch): void;
   /** The whole look, chosen from the layouts. */
   looks?: ChalkLeeDocumentLooks;
   /** Question numbers and answers only matter to a document with questions. */
@@ -46,10 +49,13 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, ha
     {askAssistant ? <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${what}设计一个新样式：${wish}`)} /> : null}
     {choices}
   </div>;
+  const shownSize = chalkLeeShownBody(body, design?.css).fontSizePt;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
+    body: { name: "正文", Icon: Pilcrow, current: shownSize == null ? null : chalkLeeBodyFontSizeLabel(shownSize),
+      choices: () => <ChalkLeeBodyStyles body={body} css={design?.css} onChange={onBodyChange} /> },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
@@ -89,6 +95,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, ha
     <div className="chalklee-property-card">
       {parts.layout ? row("layout") : null}
       {row("headings")}
+      {row("body")}
       {parts.numbers ? row("numbers") : null}
       {parts.solutions ? row("solutions") : null}
     </div>

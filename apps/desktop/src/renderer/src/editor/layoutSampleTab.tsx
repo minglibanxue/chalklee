@@ -39,13 +39,16 @@ export interface ChalkLeeLayoutSavedDetail {
 /** Where the sample's look goes: the layout itself, or for a built-in one a copy named “蓝绿 副本”. Returns where it went. */
 export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sample: ChalkLeeLayoutSample): Promise<{ sample: ChalkLeeLayoutSample; layout: ChalkLeeLayout }> {
   let name = sample.name;
+  const own = await window.chalkLee.listLayouts();
   if (sample.builtIn) {
-    const taken = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...await window.chalkLee.listLayouts()].map(layout => layout.name));
+    const taken = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...own].map(layout => layout.name));
     const base = `${sample.name.slice(0, NAME_LIMIT - 3)} 副本`;
     name = base;
     for (let index = 2; taken.has(name); index++) name = `${base.slice(0, NAME_LIMIT - 4)}（${index}）`;
   }
-  const layout = chalkLeeLayoutFromDocument(document, name);
+  // A template that brought its own body text keeps bringing it, even when set back to the standard one.
+  const keepBody = !sample.builtIn && Boolean(own.find(layout => layout.name === sample.name)?.body);
+  const layout = chalkLeeLayoutFromDocument(document, name, { keepBody });
   await window.chalkLee.saveLayout(layout);
   return { sample: { name, builtIn: false }, layout };
 }

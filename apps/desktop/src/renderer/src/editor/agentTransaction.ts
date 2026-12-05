@@ -28,10 +28,11 @@ export function chalkLeeAgentRunStep(transaction: Transaction, group: string, ru
 export const chalkLeeEndsAgentRun = (transaction: Transaction) => !transaction.getMeta(AGENT_STEP)
   && (isHistoryTransaction(transaction) || transaction.docChanged && transaction.getMeta("addToHistory") !== false);
 
-/** CSS, paper settings and the year and grade form one undoable edit without replacing content. */
+/** CSS, paper settings, body text and the year and grade form one undoable edit without replacing content. */
 export function chalkLeeAgentAppearanceTransaction(state: EditorState, document: ChalkLeeDocument, join = false) {
   return begin(state, join)
     .setDocAttribute("runtimePage", document.appearance.page)
+    .setDocAttribute("runtimeBody", document.appearance.body)
     .setDocAttribute("runtimeDesign", document.appearance.design ?? null)
     .setDocAttribute("runtimeLayout", chalkLeeEditorLayout(document))
     .setDocAttribute("runtimeMetadata", chalkLeePaperSettings(document.metadata));
@@ -57,6 +58,7 @@ export function chalkLeeAgentContentTransaction(state: EditorState, document: Ch
 export function chalkLeeAgentDocumentTransaction(state: EditorState, document: ChalkLeeDocument, prepare: (nodes: JSONContent[]) => JSONContent[], join = false) {
   return chalkLeeAgentContentTransaction(state, document, prepare, join)
     .setDocAttribute("runtimePage", document.appearance.page)
+    .setDocAttribute("runtimeBody", document.appearance.body)
     .setDocAttribute("runtimeDesign", document.appearance.design ?? null)
     .setDocAttribute("runtimeLayout", chalkLeeEditorLayout(document))
     .setDocAttribute("runtimeMetadata", chalkLeePaperSettings(document.metadata));

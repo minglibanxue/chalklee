@@ -16,6 +16,7 @@ export function prepareEditorContent(document: ChalkLeeDocument): JSONContent {
   content.attrs = {
     ...content.attrs,
     runtimePage: document.appearance.page,
+    runtimeBody: document.appearance.body,
     runtimeDesign: document.appearance.design ?? null,
     runtimeRegionStyles: chalkLeeRegionStyles(document),
     runtimeMetadata: chalkLeePaperSettings(document.metadata),

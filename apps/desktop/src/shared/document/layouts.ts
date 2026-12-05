@@ -1,5 +1,5 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
-import { chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeStyleCopy } from "./numbering";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
@@ -28,6 +28,11 @@ export type ChalkLeeLayout = {
   design?: ChalkLeeDesign;
   /** Paper settings the layout brings; settings it leaves out stay as the document has them. */
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeeSpacing> };
+  /**
+   * The body text's size, line height and space after paragraphs, all together; no space after when absent. A layout
+   * without it leaves the document's, as the built-in ones do. Fonts belong to each computer and stay out.
+   */
+  body?: ChalkLeeLayoutBody;
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
   boxStyleRef?: string;
   /** Absent: the plain page-count footer. `{}`: no header or footer. */
@@ -38,6 +43,18 @@ export type ChalkLeeLayout = {
   /** Drawings on the page itself, such as name fields in the left margin. */
   pageDecorations?: ChalkLeePageDecoration[];
 };
+
+export type ChalkLeeLayoutBody = { fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number };
+
+/** The document's body text as a layout keeps it. */
+export function chalkLeeLayoutBodyOf(body: ChalkLeeTextAppearance): ChalkLeeLayoutBody {
+  return { fontSizePt: body.fontSizePt, lineHeight: body.lineHeight, ...(body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: body.paragraphSpaceAfterPt } : {}) };
+}
+
+/** Whether the body text is the application's: then a layout made from the document leaves each document's own. */
+export function chalkLeeStandardBody(body: ChalkLeeTextAppearance): boolean {
+  return sameChalkLeeValue(chalkLeeLayoutBodyOf(body), chalkLeeLayoutBodyOf(CHALKLEE_STANDARD_APPEARANCE.body));
+}
 
 /**
  * A layout as saved before 2026-12-05 also framed questions (例题, 变式训练) with question styles; those are box styles
@@ -58,13 +75,18 @@ export function chalkLeeLayoutFramesAsBoxes(layout: ChalkLeeLayout & { questionS
   return { ...current, ...(Object.keys(boxStyles).length ? { boxStyles } : {}) };
 }
 
-export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string): ChalkLeeLayout {
+/**
+ * The document's look as a layout. Its body text comes along once the document set its own, or always with
+ * `keepBody`, for a layout that brought its own body text and keeps it even when set back to the standard one.
+ */
+export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string, { keepBody = false }: { keepBody?: boolean } = {}): ChalkLeeLayout {
   const { appearance } = document;
   const { background: _background, ...page } = appearance.page;
   return structuredClone({
     name,
     ...(appearance.design ? { design: { ...appearance.design, name } } : {}),
     page,
+    ...(keepBody || !chalkLeeStandardBody(appearance.body) ? { body: chalkLeeLayoutBodyOf(appearance.body) } : {}),
     ...(appearance.boxStyles && Object.keys(appearance.boxStyles).length ? { boxStyles: appearance.boxStyles } : {}),
     ...(appearance.defaults.boxStyleRef ? { boxStyleRef: appearance.defaults.boxStyleRef } : {}),
     ...(appearance.headerFooter ? { headerFooter: appearance.headerFooter } : {}),
@@ -166,6 +188,11 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   else if (layout.name) appearance.design = { name: layout.name, css: "" };
   else delete appearance.design;
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
+  if (layout.body) {
+    const { paragraphSpaceAfterPt: _space, ...body } = appearance.body;
+    appearance.body = { ...body, fontSizePt: layout.body.fontSizePt, lineHeight: layout.body.lineHeight,
+      ...(layout.body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: layout.body.paragraphSpaceAfterPt } : {}) };
+  }
   if (Object.keys(styles).length) appearance.boxStyles = styles;
   else delete appearance.boxStyles;
   if (defaultRef) appearance.defaults.boxStyleRef = defaultRef;

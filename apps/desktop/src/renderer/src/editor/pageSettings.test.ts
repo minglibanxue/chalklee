@@ -8,6 +8,7 @@ import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editi
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeMarginPreset, chalkLeePageSettingsTransaction } from "./pageSettings";
+import { chalkLeeBodySettingsTransaction, chalkLeeShownBody } from "./bodySettings";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
@@ -114,5 +115,47 @@ describe("editable paper properties", () => {
     expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
     expect(state.doc.attrs.runtimePage.background).toEqual(background);
     expect(state.doc.attrs.runtimePage.orientation).toBe("landscape");
+  });
+});
+
+describe("the body text of the whole document", () => {
+  const withBody = (css?: string) => {
+    const { document, state } = setup();
+    const doc = schema.nodeFromJSON({ ...document.content, attrs: { runtimePage: document.appearance.page, runtimeBody: document.appearance.body, runtimeDesign: css ? { name: "橙色", css } : null } });
+    return { document, state: EditorState.create({ schema, doc, plugins: [history()], selection: TextSelection.atStart(doc) }) };
+  };
+
+  it("saves size, line height and space after as one undoable step without touching the content", async () => {
+    let { document, state } = withBody();
+    const original = state.doc;
+    state = state.apply(closeHistory(chalkLeeBodySettingsTransaction(state, { fontSizePt: 12, lineHeight: 1.5, paragraphSpaceAfterPt: 6 })!));
+    expect(state.doc.content.eq(original.content)).toBe(true);
+    const saved = { ...document, appearance: { ...document.appearance, body: state.doc.attrs.runtimeBody }, content: sanitizeChalkLeeEditorJson(state.doc.toJSON()) as ChalkLeeRootNode };
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(saved, []));
+    expect(archive.document.appearance.body).toMatchObject({ fontSizePt: 12, lineHeight: 1.5, paragraphSpaceAfterPt: 6 });
+    expect(JSON.stringify(archive.document.content)).not.toContain("runtimeBody");
+    state = state.apply(chalkLeeBodySettingsTransaction(state, { paragraphSpaceAfterPt: 0 })!);
+    expect(state.doc.attrs.runtimeBody.paragraphSpaceAfterPt).toBeUndefined();
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(original)).toBe(true);
+  });
+
+  it("changes the paper even where the template's CSS set the line height, keeping the rest of it", () => {
+    const css = ":root { --design-primary: #e8710a; line-height: 1.65 !important; }\nh2 { line-height: 1.5; }";
+    let { state } = withBody(css);
+    expect(chalkLeeShownBody(state.doc.attrs.runtimeBody, css).lineHeight).toBe(1.65);
+    state = state.apply(chalkLeeBodySettingsTransaction(state, { lineHeight: 2 })!);
+    const next = state.doc.attrs.runtimeDesign.css as string;
+    expect(chalkLeeShownBody(state.doc.attrs.runtimeBody, next).lineHeight).toBe(2);
+    expect(next).toContain("--design-primary: #e8710a");
+    expect(next).toContain("h2 { line-height: 1.5; }");
+    expect(chalkLeeBodySettingsTransaction(state, { lineHeight: 2 })).toBeNull();
+  });
+
+  it("rejects sizes and line heights no paper can use", () => {
+    const { state } = withBody();
+    for (const fontSizePt of [0, -1, NaN, 200]) expect(chalkLeeBodySettingsTransaction(state, { fontSizePt })).toBeNull();
+    for (const lineHeight of [0, NaN, 10]) expect(chalkLeeBodySettingsTransaction(state, { lineHeight })).toBeNull();
   });
 });

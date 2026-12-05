@@ -23,6 +23,8 @@ export const ChalkLeeDocumentNode = Node.create({
   content: "block*",
   addAttributes: () => ({
     runtimePage: { default: null, rendered: false },
+    /** The body text's fonts, size, line height and paragraph spacing (ChalkLeeTextAppearance). */
+    runtimeBody: { default: null, rendered: false },
     runtimeDesign: { default: null, rendered: false },
     runtimeRegionStyles: { default: null, rendered: false },
     /** The paper's year and grade from document properties (ChalkLeePaperSettings). */

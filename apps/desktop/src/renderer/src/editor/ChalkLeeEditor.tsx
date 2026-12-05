@@ -48,6 +48,7 @@ import { InspectorSubpage } from "./InspectorSubpage";
 import { CHALKLEE_LAYOUT_SAVED_EVENT, LayoutSampleBanner, LayoutSampleContext, saveChalkLeeLayoutSample, type ChalkLeeLayoutSample, type ChalkLeeLayoutSavedDetail } from "./layoutSampleTab";
 import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
+import { chalkLeeBodySettingsTransaction, type ChalkLeeBodyPatch } from "./bodySettings";
 import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
@@ -295,6 +296,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [pendingEditorDraftCount, setPendingEditorDraftCount] = useState(0);
   const initialPristineFocusAppliedRef = useRef(Boolean(initialDormantView));
   const pageAppearanceRef = useRef(archive.document.appearance.page);
+  const bodyAppearanceRef = useRef(archive.document.appearance.body);
   const [paperSettings, setPaperSettings] = useState(() => chalkLeePaperSettings(archive.document.metadata));
   const paperSettingsRef = useRef(paperSettings);
   const designRef = useRef(archive.document.appearance.design);
@@ -417,6 +419,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [outputAction, setOutputAction] = useState<DocumentOutputAction | null>(null);
   const outputOptionsRef = useRef<DocumentOutputOptions | null>(null);
   const [pageAppearance, setPageAppearance] = useState(archive.document.appearance.page);
+  const [bodyAppearance, setBodyAppearance] = useState(archive.document.appearance.body);
   const [recognitionSuggestion, setRecognitionSuggestion] = useState<{
     result: ParsedQuestionBatchResult;
     replacement: JSONContent[];
@@ -437,8 +440,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const chineseFont = useChalkLeeChineseFont();
   const layoutDocument = useMemo<ChalkLeeDocument>(() => chalkLeeShownDocument({
     ...archive.document,
-    appearance: { ...archive.document.appearance, page: pageAppearance }
-  }, latinFont, chineseFont), [archive.document, pageAppearance, latinFont, chineseFont]);
+    appearance: { ...archive.document.appearance, page: pageAppearance, body: bodyAppearance }
+  }, latinFont, chineseFont), [archive.document, pageAppearance, bodyAppearance, latinFont, chineseFont]);
   const editorContent = useMemo(() => {
     // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open. So do boxes
     // titled 例1, 例2…: the box styles that now number them come with the editor's layout.
@@ -506,6 +509,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         archiveRef.current = {
           ...archiveRef.current,
           document: { ...archiveRef.current.document, appearance: { ...archiveRef.current.document.appearance, page: nextPage } }
+        };
+      }
+      const nextBody = nextEditor.state.doc.attrs.runtimeBody as typeof bodyAppearance | null;
+      if (nextBody && nextBody !== bodyAppearanceRef.current) {
+        bodyAppearanceRef.current = nextBody;
+        setBodyAppearance(nextBody);
+        archiveRef.current = {
+          ...archiveRef.current,
+          document: { ...archiveRef.current.document, appearance: { ...archiveRef.current.document.appearance, body: nextBody } }
         };
       }
       trackSampleLook();
@@ -778,6 +790,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if ((proposed.columnCount ?? 1) > chalkLeeColumnLayout(proposed).maxCount) setEditorNotice("栏宽不足，请先减少栏数、缩小栏间距或页边距。");
       return;
     }
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+  }, [editor]);
+  const changeBody = useCallback((patch: ChalkLeeBodyPatch) => {
+    const transaction = editor ? chalkLeeBodySettingsTransaction(editor.state, patch) : null;
+    if (!editor || !transaction) return;
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
@@ -1248,7 +1266,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         document: withChalkLeeEditorLayout({
           ...sessionArchive.document,
           metadata: withChalkLeePaperSettings(sessionArchive.document.metadata, paperSettingsRef.current),
-          appearance: { ...sessionArchive.document.appearance, page: pageAppearanceRef.current, design: designRef.current },
+          appearance: { ...sessionArchive.document.appearance, page: pageAppearanceRef.current, body: bodyAppearanceRef.current, design: designRef.current },
           // Questions inserted while saving keep their source anchors.
           provenance: archiveRef.current.document.provenance
         }, layoutRef.current)
@@ -3320,7 +3338,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
       {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(
-        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
+        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} onBodyChange={changeBody} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
           open={openDocumentStyles} onOpenChange={setOpenDocumentStyles}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}

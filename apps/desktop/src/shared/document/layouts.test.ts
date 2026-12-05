@@ -59,6 +59,26 @@ describe("ChalkLee layouts", () => {
     expect(valid(result)).toEqual([]);
   });
 
+  it("brings a document's own body text to another, and a layout without it leaves each document's", () => {
+    const styled = handout();
+    styled.appearance.body = { ...styled.appearance.body, fontSizePt: 12, lineHeight: 1.8, paragraphSpaceAfterPt: 4 };
+    const layout = chalkLeeLayoutFromDocument(styled, "我的讲义");
+    const other = handout();
+    other.appearance.body = { ...other.appearance.body, fontSizePt: 9, paragraphSpaceAfterPt: 8 };
+    const result = applyChalkLeeLayout(other, layout);
+    expect(result.appearance.body).toEqual({ ...other.appearance.body, fontSizePt: 12, lineHeight: 1.8, paragraphSpaceAfterPt: 4 });
+    expect(valid(result)).toEqual([]);
+    // Fonts belong to each computer and stay the document's.
+    expect(result.appearance.body.fontFamilies).toEqual(other.appearance.body.fontFamilies);
+    expect(applyChalkLeeLayout(other, handoutLayout).appearance.body).toEqual(other.appearance.body);
+    expect(applyChalkLeeLayout(other, chalkLeeLayoutFromDocument(handout(), "标准正文")).appearance.body).toEqual(other.appearance.body);
+    // Set back to the standard body text, a layout that brought its own still brings it.
+    const kept = chalkLeeLayoutFromDocument(handout(), "我的讲义", { keepBody: true });
+    const back = applyChalkLeeLayout(result, kept).appearance.body;
+    expect(back).toEqual({ ...handout().appearance.body, fontFamilies: other.appearance.body.fontFamilies });
+    expect(back.paragraphSpaceAfterPt).toBeUndefined();
+  });
+
   it("returns to the plain exam look and the page-count footer", () => {
     const result = applyChalkLeeLayout(applyChalkLeeLayout(handout(), handoutLayout), CHALKLEE_BUILTIN_LAYOUTS[0]);
     expect(result.appearance.boxStyles).toBeUndefined();

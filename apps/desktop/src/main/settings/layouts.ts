@@ -122,7 +122,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
     appearance: {
       ...(layout.design ? { design: layout.design } : {}),
       page: { size: "A4", orientation: "portrait", background: { type: "solid", color: "#ffffff" }, printBackground: false, ...layout.page, marginsPt: { top: 45, right: 54, bottom: 72, left: 54, ...layout.page?.marginsPt } },
-      body: { fontFamilies: ["serif"], fontSizePt: 10.5, lineHeight: 1.5, color: "#000000" },
+      body: { fontFamilies: ["serif"], fontSizePt: 10.5, lineHeight: 1.5, color: "#000000", ...layout.body },
       defaults: { questionStyleRef: "q", optionStyleRef: "o", answerStyleRef: "a", analysisStyleRef: "n", ...(layout.boxStyleRef ? { boxStyleRef: layout.boxStyleRef } : {}) },
       questionStyles: { q: {} }, optionStyles: { o: { marker: "label", layout: "auto" } }, answerStyles: { a: { label: "答案" } }, analysisStyles: { n: { label: "解析" } },
       ...(layout.boxStyles ? { boxStyles: layout.boxStyles } : {}),
