@@ -297,8 +297,8 @@
 .chalklee-box-style-save:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
 .chalklee-box-style-save > small {
   overflow: hidden;
+  color: var(--cm-theme-accent-ink);
   font-size: var(--cm-font-size-small);
-  font-weight: 600;
   line-height: 1.3;
   text-align: center;
   white-space: nowrap;

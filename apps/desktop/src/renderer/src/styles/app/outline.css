@@ -20,6 +20,13 @@
 .inspector-section-content[hidden] { display: none; }
 /* Previous and next question sit after the number; without a number they keep to the right like other pane actions. */
 .app-shell .inspector-section-detail + .inspector-question-steps { flex: none; margin-left: 2px; }
+/* A narrow pane keeps the two pages and the steps: the question's name, too short to read, goes first, then the icon. */
+.app-shell .inspector-section-heading { container-type: inline-size; }
+@container (max-width: 259px) {
+  .app-shell .inspector-section-detail { display: none; }
+  .app-shell .inspector-section-detail + .inspector-question-steps { margin-left: auto; }
+}
+@container (max-width: 219px) { .app-shell .inspector-section-toggle > svg { display: none; } }
 
 .app-shell .document-outline-tree,
 .app-shell .traditional-outline {
