@@ -6,7 +6,7 @@ import { createChalkLeeArchive } from "@chalklee/format";
 import type { ConversionTask } from "../../shared/conversion/tasks";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { conversionTaskDocument } from "./taskDocument";
+import { conversionTaskDocument, unfinishedConversionDocument } from "./taskDocument";
 
 let root: string, task: ConversionTask, resultBytes: Uint8Array;
 const file = (candidate: string): WorkspaceFileNode => ({ kind: "file", id: `file:${candidate}`, fileId: candidate, path: candidate,
@@ -57,5 +57,41 @@ describe("opening a conversion task's document", () => {
   it("opens the original when a task has not produced a result", async () => {
     task.result = undefined;
     expect((await conversionTaskDocument(task, "result")).path).toBe(task.source.path);
+  });
+});
+
+describe("the document a conversion that did not finish leaves behind", () => {
+  async function save(coverage: "whole" | "partial" | undefined, createdAt: number, sha256 = "source") {
+    const document = createEmptyChalkLeeDocument("卷子");
+    document.metadata.createdAt = new Date(createdAt).toISOString();
+    document.provenance = { method: "import", sources: [{ id: "original", type: "pdf", fileName: "卷子.pdf", sha256, ...(coverage ? { coverage } : {}) }] };
+    await writeFile(task.result!.file.path, await createChalkLeeArchive(document));
+  }
+  beforeEach(() => { Object.assign(task, { status: "stopped", createdAt: 1_000, attempts: [{ attempt: 1, status: "draft", finishedAt: 3_000 }, { attempt: 2, status: "stopped", finishedAt: 4_000 }] }); });
+  it("is the unfinished document this conversion made", async () => {
+    await save("partial", 2_000);
+    expect(await unfinishedConversionDocument(task)).toBe(task.result!.file.path);
+  });
+  it.each([
+    ["one that stands in for the original", "whole" as const, 2_000, false],
+    ["one converted before this conversion", "partial" as const, 500, false],
+    ["one from before a run of this conversion finished, such as pages converted in parts", "partial" as const, 2_000, true]
+  ])("is never %s", async (_case, coverage, createdAt, finishedSince) => {
+    if (finishedSince) task.attempts.unshift({ attempt: 0, status: "completed", finishedAt: 2_500 });
+    await save(coverage, createdAt);
+    expect(await unfinishedConversionDocument(task)).toBeUndefined();
+  });
+  it("is nothing when the document is gone, moved away from the original, or of another original", async () => {
+    await save("partial", 2_000, "another");
+    expect(await unfinishedConversionDocument(task)).toBeUndefined();
+    await save("partial", 2_000);
+    const elsewhere = path.join(root, "别处");
+    await mkdir(elsewhere);
+    await rename(task.result!.file.path, path.join(elsewhere, "卷子.chalklee"));
+    task.result!.file = file(path.join(elsewhere, "卷子.chalklee"));
+    expect(await unfinishedConversionDocument(task)).toBeUndefined();
+    await rm(task.result!.file.path);
+    task.result!.file = file(path.join(root, "卷子.chalklee"));
+    expect(await unfinishedConversionDocument(task)).toBeUndefined();
   });
 });

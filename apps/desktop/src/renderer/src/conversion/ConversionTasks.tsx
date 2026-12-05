@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronRight, Clock3, FileText, ListTodo, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionBatchEndedText, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionBatchEndedText, conversionDeletable, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { useConversionClock, useCopiedFlag } from "./hooks";
@@ -73,8 +73,10 @@ function ConversionBatchCard({ batch, tasks, onBatch }: { batch: ConversionBatch
 }
 
 /** The task list in the right pane, beside the file tree it converts into. */
-export function ConversionTasksPanel({ tasks, onOpenTask, onStop, onResume, onProofread, onSkipProofread, onCopyInstruction, onDismiss, onError, onBatch }: {
+export function ConversionTasksPanel({ tasks, onOpenTask, onStop, onResume, onDelete, onProofread, onSkipProofread, onCopyInstruction, onDismiss, onError, onBatch }: {
   tasks: ConversionTask[];
+  /** Forgets a conversion that did not finish, and the unfinished document it left, as though the original was never converted. */
+  onDelete(task: ConversionTask): void;
   /** Stops, continues or decides proofreading for a whole batch. */
   onBatch(batchId: string, action: ConversionBatchAction): void;
   /** Originals in this workspace still to convert, offered while nothing converts. */
@@ -104,7 +106,9 @@ export function ConversionTasksPanel({ tasks, onOpenTask, onStop, onResume, onPr
     const statusLine = status.join("，");
     const problem = task.status === "draft" || task.status === "failed" && task.phase !== "proofread" ? conversionUnfinished(task).detail : task.status === "interrupted" ? "" : task.error;
     // Actions sit under the text, so a narrow pane still shows the file name and status in full.
-    const actions = isActive ? null
+    // Next to continuing, a conversion that did not finish can also be taken back, as though it never ran.
+    const remove = conversionDeletable(task) ? <button type="button" className="conversion-task-retry is-quiet" aria-label={`删除：${task.source.name}`} onClick={() => onDelete(task)}>删除</button> : null;
+    const continuing = isActive ? null
       : pending ? <>
         <button type="button" className="conversion-task-retry" title="AI 逐页对照原稿找出差异并直接修改" aria-label={`${task.status === "drafted" ? "ChalkLee AI 校对" : "继续校对"}：${task.source.name}`} onClick={() => onProofread(task.id)}>{task.status === "drafted" ? "ChalkLee AI 校对" : "继续校对"}</button>
         <button type="button" className="conversion-task-retry is-quiet" title="直接使用这份初稿，与校对完成后一样" aria-label={`不校对：${task.source.name}`} onClick={() => onSkipProofread(task.id)}>不校对</button>
@@ -112,6 +116,7 @@ export function ConversionTasksPanel({ tasks, onOpenTask, onStop, onResume, onPr
       : task.agent && task.status !== "draft" ? !hasResult ? <button type="button" className="conversion-task-retry" title="粘贴到任意已连接的外部 AI 应用中发送" aria-label={`交给外部 AI 应用：${task.source.name}`} onClick={() => { onCopyInstruction(task).then(() => flashCopied(task.id), error => onError(String(error))); }}>{copiedTask === task.id ? "已复制" : "交给外部 AI 应用"}</button> : null
       : followUp ? <button type="button" className="conversion-task-retry" aria-label={`${followUp.service ? "继续转换" : "继续整理"}：${task.source.name}`} onClick={() => onResume(task.id)}>{followUp.service ? "继续" : "继续整理"}</button>
       : task.status !== "completed" ? <button type="button" className="conversion-task-retry" aria-label={`继续转换：${task.source.name}`} title={task.agent ? "改用 ChalkLee AI 转换" : undefined} onClick={() => onResume(task.id)}>继续</button> : null;
+    const actions = continuing || remove ? <>{continuing}{remove}</> : null;
     return <article key={task.id} className={`conversion-task-row status-${task.status}${activity?.stalled ? " is-stalled" : ""}${isActive ? " is-active" : ""}`}>
       <button type="button" className="conversion-task-file" title={hasResult ? "打开转换后的文档" : "查看原稿"} onClick={() => onOpenTask(task, hasResult ? "result" : "source")}>
         <span className="conversion-task-symbol" aria-hidden="true">{activity?.stalled ? <AlertCircle size={16} /> : conversionIsRunning(task) ? <LoaderCircle size={16} className="ai-import-spinner" /> : task.status === "queued" ? <Clock3 size={16} /> : followUp?.service || ["failed", "interrupted", "draft"].includes(task.status) ? <AlertCircle size={16} /> : ["completed", "drafted"].includes(task.status) ? <Check size={16} /> : <FileText size={16} />}</span>

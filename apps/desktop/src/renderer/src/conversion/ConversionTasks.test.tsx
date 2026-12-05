@@ -9,7 +9,7 @@ import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from 
 let root: Root;
 let initialTasks: ConversionTask[];
 let listener: (tasks: ConversionTask[]) => void;
-const onError = vi.fn(), onFinished = vi.fn(), onDismiss = vi.fn(), onOpenTask = vi.fn(), onProofread = vi.fn(), onSkipProofread = vi.fn(), onBatch = vi.fn();
+const onError = vi.fn(), onFinished = vi.fn(), onDismiss = vi.fn(), onOpenTask = vi.fn(), onProofread = vi.fn(), onSkipProofread = vi.fn(), onBatch = vi.fn(), onDelete = vi.fn();
 const unsubscribe = vi.fn();
 const getConversionTasks = vi.fn(async () => initialTasks);
 const onConversionTasks = vi.fn((next: typeof listener) => { listener = next; return unsubscribe; });
@@ -22,7 +22,7 @@ const task = (id: string, workspaceRoot: string, patch: Partial<ConversionTask> 
 function Tasks({ workspaceRoot }: { workspaceRoot: string | undefined }) {
   const tasks = useConversionTasks(workspaceRoot, onError, onFinished);
   return <><ConversionTasksToggle tasks={tasks} shown onClick={() => {}} />
-    <ConversionTasksPanel tasks={tasks} onOpenTask={onOpenTask} onStop={() => {}} onResume={() => {}} onProofread={onProofread} onSkipProofread={onSkipProofread}
+    <ConversionTasksPanel tasks={tasks} onOpenTask={onOpenTask} onStop={() => {}} onResume={() => {}} onDelete={onDelete} onProofread={onProofread} onSkipProofread={onSkipProofread}
       onCopyInstruction={async () => {}} onDismiss={onDismiss} onError={onError} onBatch={onBatch} /></>;
 }
 async function render(workspaceRoot: string | undefined) { await act(async () => root.render(<Tasks workspaceRoot={workspaceRoot} />)); }
@@ -52,6 +52,9 @@ describe("workspace conversion tasks", () => {
     expect(document.querySelector(".conversion-task-retry")!.textContent).toBe("继续");
     act(() => (document.querySelector(".conversion-task-file") as HTMLElement).click());
     expect(onOpenTask).toHaveBeenCalledWith(initialTasks[0], "result");
+    // Taken back as though never converted, next to continuing.
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="删除：卷.pdf"]')!.click());
+    expect(onDelete).toHaveBeenCalledWith(initialTasks[0]);
     const empty = task("卷", "/current", { status: "draft", result: { ...result(0)!, record: { questionCount: 0, conversion: { units: [{ status: "source-preserved", page: 1 }] } } } as unknown as ConversionTask["result"] });
     emit([empty]);
     act(() => (document.querySelector(".conversion-task-file") as HTMLElement).click());
@@ -65,6 +68,8 @@ describe("workspace conversion tasks", () => {
     expect(text).toContain("转换未完成"); expect(text).toContain("模型的 Key 无法使用"); expect(text).not.toContain("转换完成");
     expect(document.querySelector(".conversion-task-retry")!.textContent).toBe("继续");
     expect(document.querySelector(".conversion-task-retry")!.getAttribute("aria-label")).toBe("继续转换：卷.pdf");
+    // A whole document came out: it stands in for the original, so there is nothing to take back.
+    expect(document.querySelector('[aria-label^="删除"]')).toBeNull();
   });
   it("announces a finished first draft and lets the teacher proofread it or keep it from the list", async () => {
     const draftResult = { file: { ...file("/current/初稿.chalklee"), extension: "chalklee" } } as ConversionTask["result"];

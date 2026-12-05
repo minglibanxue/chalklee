@@ -274,6 +274,10 @@ export interface ChalkLeeDesktopApi {
   reviewConversionFollowUp(id: string, key: string, checked?: boolean): Promise<void>;
   reopenConversionFollowUp(id: string): Promise<void>;
   dismissConversionTasks(workspaceRoot: string): Promise<void>;
+  /** The document a conversion that did not finish left behind, which deleting it takes along; null when there is none. */
+  unfinishedConversionDocument(id: string): Promise<string | null>;
+  /** Forgets a conversion that did not finish, as though the original was never converted. */
+  deleteConversion(id: string): Promise<void>;
   openConversionTask(id: string, target: "source" | "result"): Promise<{ snapshot: WorkspaceSnapshot; file: WorkspaceFileNode }>;
   onConversionTasks(listener: (tasks: ConversionTask[]) => void): () => void;
   /** A click on the system notification of an ended conversion: its task, or null for several. */

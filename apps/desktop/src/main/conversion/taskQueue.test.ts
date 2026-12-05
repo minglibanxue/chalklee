@@ -787,3 +787,39 @@ describe("conversions driven by external agents", () => {
     expect(task.phase).toBeUndefined(); expect(task.batchId).toBeUndefined(); expect(task.unfinishedRuns).toBeUndefined();
   });
 });
+
+describe("deleting a conversion that did not finish", () => {
+  it("forgets a stopped conversion, so converting the original again is a new one", async () => {
+    const { queue, wait, options } = await setup();
+    const task = await queue.enqueue(source("paper")); await wait("paper", "running");
+    await queue.stop(task.id); await wait("paper", "stopped");
+    await queue.remove(task.id);
+    expect(queue.list()).toEqual([]);
+    expect(JSON.parse(await readFile(options.filePath, "utf8"))).toEqual([]);
+    const again = await queue.enqueue(source("paper"));
+    expect(again.id).not.toBe(task.id);
+    expect(again).toMatchObject({ attempt: 1, attempts: [], elapsedMs: 0 });
+  });
+  it("keeps conversions still running or finished", async () => {
+    const { queue, jobs, wait } = await setup();
+    const task = await queue.enqueue(source("paper")); await wait("paper", "running");
+    await expect(queue.remove(task.id)).rejects.toThrow("正在转换");
+    jobs.get("paper")!.resolve(result(queue.list()[0])); await wait("paper", "completed");
+    await expect(queue.remove(task.id)).rejects.toThrow("没有转换完");
+    expect(queue.list()).toHaveLength(1);
+  });
+  it("closes an interrupted agent's session, so it cannot deliver later", async () => {
+    const { options } = await setup();
+    const stopExternal = vi.fn(async () => {});
+    const external = new ConversionTaskQueue({ ...options, filePath: `${options.filePath}.external`, stopExternal });
+    resources.push({ queue: external, directory: path.dirname(options.filePath) }); await external.ready;
+    await external.trackExternal({ kind: "open", sessionId: "s1", agent: "WorkBuddy", ...source("a") });
+    await external.trackExternal({ kind: "cancelled", sessionId: "s1" });
+    const [task] = external.list();
+    expect(task.status).toBe("interrupted");
+    await external.remove(task.id);
+    expect(stopExternal).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "s1" }));
+    await external.trackExternal({ kind: "activity", sessionId: "s1" });
+    expect(external.list()).toEqual([]);
+  });
+});

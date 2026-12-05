@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
+import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
 import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
@@ -388,6 +388,24 @@ export class ConversionTaskQueue {
       else if (action === "proofread" && task.status === "drafted") await this.proofread(task.id, false);
       else if (action === "skip-proofread" && proofreadPending(task)) await this.skipProofread(task.id);
     }
+  }
+  /**
+   * Forgets a conversion that ended before it finished, as though it never ran: converting the original again starts a new
+   * one. An agent's session is closed, so it cannot deliver later. What was recognized stays cached for that new conversion,
+   * and the document it left is the caller's to remove.
+   */
+  async remove(id: string) {
+    await this.ready;
+    const task = this.tasks.find(item => item.id === id);
+    if (!task) return;
+    const check = () => { if (!conversionDeletable(task)) throw new Error(conversionIsActive(task) ? "这份原稿正在转换，请先停止。" : "只能删除没有转换完的任务。"); };
+    check();
+    if (task.agent && task.sessionId) { await this.options.stopExternal?.(task); check(); }
+    const index = this.tasks.indexOf(task);
+    if (index < 0) return;
+    this.tasks.splice(index, 1);
+    try { await this.persist(); } catch (error) { this.tasks.splice(index, 0, task); throw error; }
+    this.changed();
   }
   async dismissEnded(workspaceRoot: string) {
     await this.ready;

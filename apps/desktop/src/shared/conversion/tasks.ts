@@ -100,6 +100,9 @@ export function draftOpening(task: Pick<ConversionTask, "source" | "snapshot" | 
 /** The draft is open to proofreading: just delivered, or a proofread that stopped before it was done. */
 export const proofreadPending = (task: Pick<ConversionTask, "status" | "phase" | "agent">) =>
   !task.agent && (task.status === "drafted" || task.phase === "proofread" && ["stopped", "interrupted", "failed"].includes(task.status));
+/** A conversion that ended before it finished: stopped, interrupted, failed or unfinished. Deleting it leaves the original as if never converted. */
+export const conversionDeletable = (task: Pick<ConversionTask, "status" | "phase" | "agent">) =>
+  ["stopped", "interrupted", "failed", "draft"].includes(task.status) && !proofreadPending(task);
 /** Runs ChalkLee adds by itself after a conversion falls short, before the teacher hears of it. */
 export const AUTO_CONTINUE_LIMIT = 2;
 export interface ConversionUnfinished {

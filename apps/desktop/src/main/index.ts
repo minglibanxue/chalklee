@@ -47,13 +47,13 @@ import { setPdfFigureRenderer } from "./conversion/sharpFigures";
 import { conversionPartRequest, snapshotConversionSource, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
 import { workspacePathContains } from "../shared/workspace/paths";
-import { conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
+import { conversionDeletable, conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
 import { handleDesktop, invokeDesktop } from "./desktopHandlers";
 import { createUnsavedCloseGuard } from "./unsavedClose";
 import { ExternalImportService } from "./conversion/externalSession";
 import { LocalAgentServer } from "./agent/localServer";
 import { DesktopDocumentLinks, resolveDesktopDocumentTarget } from "./workspace/documentLinks";
-import { conversionTaskDocument } from "./conversion/taskDocument";
+import { conversionTaskDocument, unfinishedConversionDocument } from "./conversion/taskDocument";
 import { AgentEditorBridge } from "./agent/editorBridge";
 import type { AgentEditorReply } from "../shared/agent/editing";
 import { readWorkspaceTagTree, writeWorkspaceTagTree } from "./questionBank/questionIndex";
@@ -1012,6 +1012,13 @@ function registerIpc(): void {
   handleDesktop("conversion:acknowledge-unfinished", (_event, id: string) => conversionQueue.acknowledgeUnfinished(id));
   handleDesktop("conversion:review-follow-up", (_event, id: string, key: string, checked?: boolean) => conversionQueue.reviewFollowUp(id, key, checked !== false));
   handleDesktop("conversion:reopen-follow-up", (_event, id: string) => conversionQueue.reopenFollowUp(id));
+  // The document it left is trashed first, by the window, the way the file tree trashes one.
+  handleDesktop("conversion:unfinished-document", async (_event, id: string) => {
+    await conversionQueue.ready;
+    const task = conversionQueue.list().find(item => item.id === id);
+    return task && conversionDeletable(task) ? await unfinishedConversionDocument(task) ?? null : null;
+  });
+  handleDesktop("conversion:delete", (_event, id: string) => conversionQueue.remove(id));
   handleDesktop("conversion:dismiss", (_event, root: string) => {
     if (!workspaceRoot || root !== workspaceRoot) throw new Error("工作区已切换，请在当前工作区重试。");
     return conversionQueue.dismissEnded(root);

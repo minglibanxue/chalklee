@@ -1434,6 +1434,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     await window.chalkLee.resumeConversion(id);
   }
 
+  /**
+   * A conversion that did not finish, taken back: the unfinished document it left goes to the trash first, the way the file
+   * tree trashes one, then the conversion is forgotten and its original shows as never converted.
+   */
+  async function deleteConversion(task: ConversionTask) {
+    const leftover = await window.chalkLee.unfinishedConversionDocument(task.id);
+    if (leftover) {
+      const trash = window.chalkLee.platform === "darwin" ? "废纸篓，可在 Finder 中恢复" : "回收站";
+      const trashed = await mutateTreeEntry(leftover, true, () => window.chalkLee.trashWorkspaceEntry(leftover), () => `未完成的《${leftover.split(/[\\/]/).pop()}》已移到${trash}`);
+      if (!trashed) return;
+    }
+    await window.chalkLee.deleteConversion(task.id);
+  }
+
   async function proofreadConversion(id: string) {
     const settings = await window.chalkLee.getAiSettings();
     if (!settings.ready) { setUpModel(() => void proofreadConversion(id).catch(error => notify(errorMessage(error)))); return; }
@@ -3560,6 +3574,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onOpenTask={(task, target) => { showPlace("documents"); void openConversionTask(task, target); }}
               onStop={id => { void window.chalkLee.stopConversion(id).catch(error => notify(errorMessage(error))); }}
               onResume={id => { void resumeConversion(id).catch(error => notify(errorMessage(error))); }} onError={notify}
+              onDelete={task => { void deleteConversion(task).catch(error => notify(errorMessage(error))); }}
               onProofread={id => { void proofreadConversion(id).catch(error => notify(errorMessage(error))); }}
               onSkipProofread={id => { void skipProofread(id).catch(error => notify(errorMessage(error))); }}
               onDismiss={() => { if (workspace) void window.chalkLee.dismissConversionTasks(workspace.root.path).catch(error => notify(errorMessage(error))); }}

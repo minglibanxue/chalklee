@@ -49,6 +49,8 @@ const api: ChalkLeeDesktopApi = {
   reviewConversionFollowUp: (id, key, checked) => ipcRenderer.invoke("conversion:review-follow-up", id, key, checked),
   reopenConversionFollowUp: id => ipcRenderer.invoke("conversion:reopen-follow-up", id),
   dismissConversionTasks: workspaceRoot => ipcRenderer.invoke("conversion:dismiss", workspaceRoot),
+  unfinishedConversionDocument: id => ipcRenderer.invoke("conversion:unfinished-document", id),
+  deleteConversion: id => ipcRenderer.invoke("conversion:delete", id),
   openConversionTask: (id, target) => ipcRenderer.invoke("conversion:open", id, target),
   onConversionTasks: listener => {
     const handler = (_event: Electron.IpcRendererEvent, tasks: ConversionTask[]) => listener(tasks);

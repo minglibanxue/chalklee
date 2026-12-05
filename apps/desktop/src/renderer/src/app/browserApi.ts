@@ -51,7 +51,7 @@ export function installBrowserApi() {
     reviewConversionFollowUp: (id, key, checked) => invoke("conversion:review-follow-up", id, key, checked),
     reopenConversionFollowUp: id => invoke("conversion:reopen-follow-up", id),
     copyConversionInstruction: (sourcePath, resume) => invoke("conversion:copy-instruction", sourcePath, resume),
-    dismissConversionTasks: workspaceRoot => invoke("conversion:dismiss", workspaceRoot), openConversionTask: (id, target) => invoke("conversion:open", id, target),
+    dismissConversionTasks: workspaceRoot => invoke("conversion:dismiss", workspaceRoot), unfinishedConversionDocument: id => invoke("conversion:unfinished-document", id), deleteConversion: id => invoke("conversion:delete", id), openConversionTask: (id, target) => invoke("conversion:open", id, target),
     onConversionTasks: listener => on("conversion:changed", listener), onConversionReveal: () => () => {},
     onConversionPreparation: () => () => {}, reportConversionPreparation: () => {}, conversionPreparationReady: () => {},
     fetchRemoteImage: async () => ({ ok: false, reason: "浏览器中不能转换原稿。" }),
