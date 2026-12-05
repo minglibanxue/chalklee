@@ -215,8 +215,6 @@
     .app-sidebar-empty button,
     .center-state > button,
     .inspector-primary,
-    .chalklee-question-basket-mark.selected,
-    .question-card-basket.selected,
     .question-basket-insert,
     .rule-conversion-start,
     .source-conversion-actions button.primary,
@@ -240,8 +238,7 @@
 /* Question controls float over the paper's margin: the shared translucent hover fill sits on an opaque
    raised surface, so a page drawing beneath (a name column in the margin) never shows through. */
 @media screen {
-  :root[data-appearance] body :is(.chalklee-question-grip, .chalklee-question-basket-mark, .chalklee-question-add > button):not(:disabled):hover,
-  :root[data-appearance] body .chalklee-question-object-head > .chalklee-question-basket-mark.selected:not(:disabled):hover {
+  :root[data-appearance] body :is(.chalklee-question-grip, .chalklee-question-basket-mark:not(.selected), .chalklee-question-add > button):not(:disabled):hover {
     background: linear-gradient(var(--cm-theme-hover-bg), var(--cm-theme-hover-bg)), var(--cm-ui-surface-raised);
   }
   /* The part delete button turns red on an opaque fill instead of the shared translucent one,

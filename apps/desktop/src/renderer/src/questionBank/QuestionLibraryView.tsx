@@ -66,7 +66,7 @@ const LIST_INSET = 40;
 const CARD_INSET = 38;
 /** The padding around the paper inside a card's body. */
 const BODY_INSET = 24;
-/** What a card holds besides its body, not counting its padding: the head row and, with tags, the foot row. */
+/** What a card holds besides its body, not counting its padding: the head row and, with tags or solutions, the foot row. */
 const CARD_CHROME = 34;
 const CARD_FOOT = 28;
 /**
@@ -693,7 +693,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       aria-label={`${item.type}，${item.documentTitle}${item.number ? ` 第 ${item.number} 题` : ""}`}
       tabIndex={0}
       data-question-key={questionKey(item)}
-      style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + (topics.length ? CARD_FOOT : 0)}px)`,
+      style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + (topics.length || hasSolutions ? CARD_FOOT : 0)}px)`,
         "--question-card-column": `${questionPaperColumnPx(item.paper, item.group) + CARD_COLUMN_SLACK}px`,
         ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}
@@ -773,11 +773,6 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
               title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
               <ShoppingBasket size={15} />
             </button>
-            {editing ? null : hasSolutions ? (
-              <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>
-                答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
-              </button>
-            ) : <span className="question-card-solutions is-empty" title="这道题没有录入答案与解析">无答案与解析</span>}
           </div>
         </div>
       </header>
@@ -793,11 +788,17 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
           {editNote.undoId ? <button type="button" onClick={() => onUndoEdit(editNote.undoId!)}>撤销</button> : null}
         </p>
       ) : null}
-      {/* Untagged questions show nothing here; the tag tree's "未打标签" row gathers them. */}
-      {topics.length ? <footer className="question-card-foot">
+      {/* Untagged questions show no tags here; the tag tree's "未打标签" row gathers them. The answer and analysis open
+          from the foot, under the question they belong to; a question without them shows nothing, as the filter counts them. */}
+      {topics.length || (hasSolutions && !editing) ? <footer className="question-card-foot">
         {topics.map(tag => (
           <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag size={11} aria-hidden="true" />{tag}</button>
         ))}
+        {hasSolutions && !editing ? (
+          <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>
+            答案与解析<ChevronDown size={13} className={solutionsOpen ? "open" : ""} />
+          </button>
+        ) : null}
       </footer> : null}
       </> : null}
     </article>

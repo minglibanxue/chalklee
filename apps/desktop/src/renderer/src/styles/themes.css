@@ -144,7 +144,6 @@ html {
 .center-state > button,
 .inspector-primary,
 .question-basket-insert:not(:disabled),
-.question-card-basket.selected,
 .question-tag-check:is(.checked, .mixed),
 .question-tag-empty > button,
 .source-conversion-actions button.primary,
@@ -563,10 +562,6 @@ html {
 
 :root[data-appearance="dark"] .chalklee-property-card .chalklee-question-tags {
   background: transparent;
-}
-
-:root[data-appearance="dark"] .chalklee-question-basket-mark.selected {
-  color: var(--cm-theme-on-accent);
 }
 
 :root[data-appearance="dark"] .chalklee-paper-miniature {

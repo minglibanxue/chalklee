@@ -66,9 +66,9 @@
   border-radius: 5px; color: var(--cm-theme-accent-ink); background: transparent;
   font-size: var(--cm-font-size-small); font-weight: 500; line-height: 1; white-space: nowrap;
 }
-/* 难度：五颗星点亮几颗，与题卡上的小标签同用中性色；没点亮的用边框色，看得出满档是五颗。 */
+/* 难度：五颗星点亮几颗，与题卡上的小标签同用中性色；没点亮的用边框色，看得出满档是五颗。星很小，点亮的取次要文字色，深色下也与没点亮的分得开。 */
 .difficulty-stars { flex: none; display: inline-flex; align-items: center; gap: 1px; color: var(--cm-ui-border-strong); }
-.difficulty-stars > .lit { color: var(--cm-ui-subtle); }
+.difficulty-stars > .lit { color: var(--cm-ui-muted); }
 :is(.question-library, .question-basket, .workspace-tree, .question-tag-tree) mark { padding: 0 1.5px; border-radius: 3px; color: inherit; background: var(--cm-theme-selection-surface); }
 .question-bank-math.hit { border-radius: 3px; box-shadow: 0 0 0 2px var(--cm-theme-selection-surface); background: var(--cm-theme-selection-surface); }
 .question-bank-math .ML__latex { font-size: 1em; }
@@ -369,10 +369,8 @@
   min-width: 0; min-height: 26px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small);
 }
 .question-card-head-start, .question-card-head-end { display: flex; align-items: center; gap: 8px; }
-.question-card-number {
-  flex: none; min-width: 24px; height: 20px; padding: 0 5px; box-sizing: border-box; display: inline-grid; place-items: center;
-  border-radius: 6px; color: var(--cm-ui-text); background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); font-weight: 600; font-variant-numeric: tabular-nums;
-}
+/* 题号只用粗体数字，不套底：左边紧挨着勾选框，两个方框并排显得重复。 */
+.question-card-number { flex: none; color: var(--cm-ui-text); font-size: var(--cm-font-size-small); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .question-card-meta { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); white-space: nowrap; }
 .question-card-source {
   min-width: 0; height: 24px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px;
@@ -385,12 +383,12 @@
   border: 0; border-radius: 6px; color: var(--cm-ui-subtle); background: transparent; font: inherit; font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
 }
 .question-card-actions { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
-/* The same basket toggle as the paper margin: one icon, a solid theme fill once collected. */
+/* The same basket toggle as the paper margin: one icon, pressed in the shared selected look once collected. */
 .question-card-basket {
   flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0; box-sizing: border-box;
   border: 0; border-radius: 8px; color: var(--cm-ui-muted); background: transparent; cursor: pointer;
 }
-.question-card-basket.selected { border-color: transparent; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); }
+.question-card-basket.selected { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 /* The question keeps its document's column width and sits in the middle of a wider card; the head and tags span it.
    A column as wide as the document's keeps every card from one document on the same left edge. */
 .question-card-body { justify-self: center; width: min(100%, var(--question-card-column, 100%)); box-sizing: border-box; padding: 5px 1px 3px; }
@@ -402,6 +400,7 @@
 .question-card-body .question-bank-options { gap: 3px 20px; }
 .question-card-body .question-bank-options b { color: inherit; font-weight: 400; }
 .question-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.question-card-foot > .question-card-solutions { margin-left: auto; }
 /* Editing on the card: the question sits on a piece of paper, in the paper's own editor. */
 .question-card-confirm {
   flex: none; height: 26px; display: inline-flex; align-items: center; gap: 4px; padding: 0 9px 0 7px; box-sizing: border-box;
@@ -480,8 +479,6 @@
 }
 .question-card-solutions > svg { transition: transform .14s ease; }
 .question-card-solutions > svg.open { transform: rotate(180deg); }
-/* Questions without solutions keep the slot, as plain text, so every card reads the same way. */
-.question-card-solutions.is-empty { color: var(--cm-ui-subtle); cursor: default; }
 .question-library-more {
   align-self: center; min-width: 140px; height: 32px; margin-top: 4px; padding: 0 14px; border: 1px solid var(--cm-ui-border); border-radius: 8px;
   color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface); box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .04); font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
@@ -702,7 +699,7 @@
   .app-shell .app-titlebar .activity-rail-assistant.is-working > svg { animation: none; }
 }
 
-/* Paper margin: the basket toggle sits under the grip with the same frame; a solid theme fill once collected. Screen only. */
+/* Paper margin: the basket toggle sits under the grip with the same frame; the shared selected look once collected. Screen only. */
 .chalklee-question-basket-mark {
   top: 28px;
   cursor: pointer;
@@ -712,8 +709,8 @@
 .chalklee-question-object.is-editing > .chalklee-question-object-head > .chalklee-question-basket-mark,
 .chalklee-question-object:focus-within > .chalklee-question-object-head > .chalklee-question-basket-mark { opacity: 1; }
 .chalklee-question-basket-mark.selected {
-  color: var(--cm-theme-on-accent); border-color: var(--cm-theme-accent-strong);
-  background: var(--cm-theme-accent-strong); box-shadow: 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .14);
+  color: var(--cm-ui-selected-fg); border-color: transparent;
+  background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
 .chalklee-question-object.menu-open > .chalklee-question-object-head > .chalklee-question-basket-mark { opacity: 0; pointer-events: none; }
 #chalklee-print-root .chalklee-question-basket-mark { display: none !important; }
