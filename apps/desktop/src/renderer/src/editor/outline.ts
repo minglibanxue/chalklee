@@ -30,11 +30,16 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
       headings.push(item);
     }
     const isQuestion = node.type.name === "question" || node.type.name === "questionGroup";
+    if (node.type.name === "box") {
+      const content: Array<{ type: string; attrs: typeof node.attrs }> = [];
+      node.forEach(child => { content.push({ type: child.type.name, attrs: child.attrs }); });
+      counter.box({ type: node.type.name, attrs: node.attrs }, content);
+    }
     if (isQuestion) {
       const isGroup = node.type.name === "questionGroup";
       const counted = { type: node.type.name, attrs: node.attrs };
       const index = counter.next(counted) ?? 0;
-      // A question its frame numbers is known by its title, as 例1.
+      // The question a numbered box names is known by the box's title, as 例1.
       const framed = counter.frame(counted);
       const childQuestionIds: string[] = [];
       if (isGroup) node.descendants(child => {

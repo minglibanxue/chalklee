@@ -537,7 +537,6 @@
         "typeName": { "type": "string", "minLength": 1, "maxLength": 20 },
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "styleRef": { "$ref": "#/$defs/id" },
-        "frameLabel": { "type": "string", "maxLength": 120 },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "citation": { "type": "string", "minLength": 1, "maxLength": 40 }
       }
@@ -797,7 +796,7 @@
         }
       ]
     },
-    "questionFrame": {
+    "boxFrame": {
       "type": "object",
       "additionalProperties": false,
       "required": ["label"],
@@ -814,14 +813,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "backgroundColor": { "$ref": "#/$defs/color" },
-        "border": { "$ref": "#/$defs/border" },
-        "borderRadiusPt": { "$ref": "#/$defs/nonNegative" },
-        "paddingPt": { "$ref": "#/$defs/spacing" },
         "gapPt": { "$ref": "#/$defs/nonNegative" },
         "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
         "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
-        "frame": { "$ref": "#/$defs/questionFrame" },
         "breakInside": { "enum": ["auto", "avoid"] },
         "breakBefore": { "enum": ["auto", "page"] }
       }
@@ -837,7 +831,7 @@
         "gapPt": { "$ref": "#/$defs/nonNegative" },
         "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
         "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
-        "frame": { "$ref": "#/$defs/questionFrame" },
+        "frame": { "$ref": "#/$defs/boxFrame" },
         "breakInside": { "enum": ["auto", "avoid"] },
         "breakBefore": { "enum": ["auto", "page"] },
         "name": { "type": "string", "minLength": 1, "maxLength": 40 },

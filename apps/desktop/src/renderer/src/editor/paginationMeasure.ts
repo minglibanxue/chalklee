@@ -801,10 +801,10 @@ function chalkLeeFlowItems(
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node ? [{ from, to: from + node.nodeSize }] : [];
   });
-  // Framed boxes and questions that may break print their padding and border on every page.
-  const frames = Array.from(content.querySelectorAll<HTMLElement>("[data-question-frame]")).flatMap(frame => {
+  // Framed boxes that may break print their padding and border on every page.
+  const frames = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-box[data-question-frame]")).flatMap(frame => {
     if (frame.dataset.paginationKeepTogether === "true" || !frame.getClientRects().length) return [];
-    const pos = chalkLeeNodeStartPosition(editor, frame, frame.matches(".chalklee-box") ? "box" : frame.classList.contains("group") ? "questionGroup" : "question");
+    const pos = chalkLeeNodeStartPosition(editor, frame, "box");
     if (pos == null) return [];
     const style = getComputedStyle(frame);
     const outer = (frame.parentElement?.dataset.frameRoom === "true" ? frame.parentElement : frame).getBoundingClientRect(), rect = frame.getBoundingClientRect();

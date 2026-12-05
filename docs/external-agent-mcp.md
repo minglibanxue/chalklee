@@ -169,11 +169,10 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 
 CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入的 CSS 用到 `.chalklee-` 开头的内部类名时，结果中的 `selectorWarning` 会提醒改写。给题目样式设 `breakBefore: "page"` 可以让每道题另起一页。
 
-### 题框、盒子和图形
+### 盒子和图形
 
-- **题框**：`question_update` 的 `attrs.styleRef` 与 `attrs.frameLabel` 给单道题加带标题的题框，题框样式在 `questionStyles` 中定义。
 - **段落用途**：`content_update` 的 `{id, role}` 标明段落或标题的用途，供 CSS 按 `[data-role]` 设计样式。
-- **盒子**：学习目标、定义、注意等盒子是内容的一部分。`content_insert` 插入 `{"type": "box", "label": "定义", "body": […]}`；`content_update` 用 `{wrap: [ids], label?, style?}` 把正文中相连的段落或题目原样放进盒子，用 `{id, label?, style?}` 修改标题或换成新样式，用 `{id, unwrap: true}` 取消盒子并保留内容。插入题目时 `position: {after: 盒子里某一行的 id}` 即插进盒子。盒子里的题照常编号、进入题库和导出，盒子不能嵌套。
+- **盒子**：学习目标、定义、注意等盒子是内容的一部分。`content_insert` 插入 `{"type": "box", "label": "定义", "body": […]}`；`content_update` 用 `{wrap: [ids], label?, style?}` 把正文中相连的段落或题目原样放进盒子，用 `{id, label?, style?}` 修改标题或换成新样式，用 `{id, unwrap: true}` 取消盒子并保留内容。插入题目时 `position: {after: 盒子里某一行的 id}` 即插进盒子。盒子里的题照常编号、进入题库和导出，盒子不能嵌套。例题也放进盒子：盒子样式设 `frame.numbered: true` 时，同一标题的盒子编为“例1”“例2”，盒子里只有一道题时这道题不占正文题号。
 - **图形**：封面、标题横幅、知识结构图、示意图和分步动画讲解用 `content_insert` 插入 `{"type": "graphic", "svg": "<svg viewBox=…>…</svg>", "printSvg?": "…", "widthPercent?": 60, "caption?": "…"}`，也可以写进 `stem`、`answer`、`analysis`、`material`、盒子的 `body` 等数组，或用 `question_update` 放进题目的解析。SVG 自带的动画在屏幕上播放，打印、PDF 和 Word 使用 `printSvg`，规则见[文档结构](chalklee-format.md#文档结构)。
 - **分页**：需要另起一页时，用 `content_insert` 插入 `{"type": "pageBreak"}`。
 
@@ -199,7 +198,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 - `answers` 和 `analysis` 控制是否导出答案与解析；`solutionPlacement` 默认为 `after-question`，放在每道题后，传入 `end` 时在卷末另页汇总，保留大题标题、题号和小题号。
 - 导出设置不改变文档和编辑区的显示状态。
 
-Word 保留结构化内容、基础文字格式、图片、表格、常见公式、页面设置、盒子（带边框的单元格）、页眉页脚和标题编号，不转换自定义 CSS、题框装饰和图片环绕，分页由 Word 自行决定；无法转换的公式保留原 LaTeX。
+Word 保留结构化内容、基础文字格式、图片、表格、常见公式、页面设置、盒子（带边框的单元格）、页眉页脚和标题编号，不转换自定义 CSS、盒子的 `frame.design` 装饰和图片环绕，分页由 Word 自行决定；无法转换的公式保留原 LaTeX。
 
 ## 转换原稿
 

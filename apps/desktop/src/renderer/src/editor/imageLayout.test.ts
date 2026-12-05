@@ -7,12 +7,13 @@ import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
-const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ...chalkLeeStructuralExtensions]);
+const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
 const p = (text = "", id = "p") => schema.nodes.paragraph.create({ id, textAlign: "right" }, text ? schema.text(text) : undefined);
 const img = (id = "img") => schema.nodes.image.create({ id, assetId: "asset", widthPt: 120, heightPt: 60, caption: "示意图" });
 const q = (id: string) => schema.nodes.question.create({ id }, schema.nodes.questionStem.create({ id: `${id}-stem` }, [p("题干", `${id}-p`), img(`${id}-img`)]));
@@ -110,12 +111,11 @@ describe("image flow and ownership", () => {
     expect(state.doc.eq(paired)).toBe(true);
   });
 
-  it("rejects nonadjacent, same-question and framed pairs; clears copied row references", () => {
+  it("rejects nonadjacent, same-question and boxed pairs; clears copied row references", () => {
     let state = stateFor(q("a"), p("隔开"), q("b"));
     expect(chalkLeePairImagesTransaction(state, "a-img", "b-img")).toBeNull();
     expect(chalkLeePairImagesTransaction(state, "a-img", "a-img")).toBeNull();
-    state = stateFor(q("a"), q("b"));
-    state = state.apply(state.tr.setNodeMarkup(0, undefined, { ...state.doc.firstChild!.attrs, runtimeFrame: { design: "box" } }));
+    state = stateFor(schema.nodes.box.create({ id: "box" }, q("a")), q("b"));
     expect(chalkLeePairImagesTransaction(state, "a-img", "b-img")).toBeNull();
     state = stateFor(q("a"), q("b"));
     state = apply(state, chalkLeePairImagesTransaction(state, "a-img", "b-img"));

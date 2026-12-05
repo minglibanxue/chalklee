@@ -1,5 +1,5 @@
-import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeQuestionStyle, ChalkLeeTableOfContents } from "@chalklee/format";
-import { chalkLeeQuestionAppearance } from "./questionAppearance";
+import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
 export { CHALKLEE_DEFAULT_BOX_STYLE };
@@ -80,8 +80,8 @@ export function chalkLeeBoxAppearance(layout: ChalkLeeEditorLayout | null | unde
 /** Runtime attributes for one box style, also for a style only previewed on a box. */
 export function chalkLeeBoxStyleAppearance(style: ChalkLeeBoxStyle) {
   // A box always has a frame so its title has a place, even when a style only sets a border.
-  const withFrame: ChalkLeeQuestionStyle = style.frame ? style : { ...style, frame: { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain" } };
-  return chalkLeeQuestionAppearance(withFrame);
+  const withFrame: ChalkLeeBoxStyle = style.frame ? style : { ...style, frame: { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain" } };
+  return chalkLeeFrameAppearance(withFrame);
 }
 
 /** The effective title of a box: its own, otherwise its style's. */

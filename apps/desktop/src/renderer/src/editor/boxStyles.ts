@@ -1,7 +1,7 @@
 import { compileChalkLeeBoxStyleCss, type ChalkLeeBoxStyle } from "@chalklee/format";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { createContext, useContext } from "react";
-import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeBoxLabel, chalkLeeBoxStyle, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** A style offered for a box: the name it has, or will have, in the document, and the style itself. */
 export interface ChalkLeeBoxStyleChoice { name: string; style: ChalkLeeBoxStyle }
@@ -37,6 +37,18 @@ function withStyle(layout: ChalkLeeEditorLayout, choice: ChalkLeeBoxStyleChoice)
   return { name, layout: layout.boxStyles[name] ? layout : { ...layout, boxStyles: { ...layout.boxStyles, [name]: structuredClone(choice.style) } } };
 }
 
+/**
+ * What a box takes from the chosen style. A box numbered by its title (例1) stays numbered in the new look and keeps
+ * the title it counts by, as numbering belongs to the boxes as much as to the look.
+ */
+function restyled(layout: ChalkLeeEditorLayout, attrs: Record<string, unknown>, choice: ChalkLeeBoxStyleChoice) {
+  if (!chalkLeeBoxStyle(layout, attrs.styleRef).frame?.numbered || choice.style.frame?.numbered) return { choice, label: attrs.label };
+  const frame = { ...(choice.style.frame ?? { label: "" }), numbered: true };
+  const title = chalkLeeBoxLabel(layout, attrs);
+  const label = typeof attrs.label === "string" || title.trim() === frame.label.trim() ? attrs.label : title;
+  return { choice: { name: `${choice.name}.numbered`, style: { ...structuredClone(choice.style), frame } }, label };
+}
+
 function withoutUnusedPresetCopies(layout: ChalkLeeEditorLayout, used: Set<string>) {
   const unused = Object.keys(layout.boxStyles).filter(name => PRESET_COPY.test(name) && !used.has(name) && name !== layout.boxStyleRef);
   if (!unused.length) return layout;
@@ -54,12 +66,13 @@ export function chalkLeeApplyBoxStyleTransaction(state: EditorState, boxId: stri
   const boxes = boxPositions(state);
   const box = boxes.find(item => item.id === boxId);
   if (!current || !box) return null;
-  const { name, layout: added } = withStyle(current, choice);
+  const node = state.doc.nodeAt(box.position)!;
+  const kept = restyled(current, node.attrs, choice);
+  const { name, layout: added } = withStyle(current, kept.choice);
   if (box.styleRef === name && added === current) return null;
   const used = new Set(boxes.map(item => item.id === boxId ? name : String(item.styleRef ?? "")));
   const layout = withoutUnusedPresetCopies(added, used);
-  const node = state.doc.nodeAt(box.position)!;
-  const transaction = state.tr.setNodeMarkup(box.position, undefined, { ...node.attrs, styleRef: name });
+  const transaction = state.tr.setNodeMarkup(box.position, undefined, { ...node.attrs, styleRef: name, label: kept.label ?? null });
   if (layout !== current) transaction.setDocAttribute("runtimeLayout", layout);
   return transaction.setSelection(NodeSelection.create(transaction.doc, box.position));
 }
@@ -69,13 +82,18 @@ export function chalkLeeApplyBoxStyleToAllTransaction(state: EditorState, choice
   const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const boxes = boxPositions(state);
   if (!current || !boxes.length) return null;
-  const { name, layout: added } = withStyle(current, choice);
-  const layout = withoutUnusedPresetCopies({ ...added, boxStyleRef: name }, new Set([name]));
+  let { name, layout: added } = withStyle(current, choice);
+  const used = new Set([name]);
   const transaction = state.tr;
   for (const box of boxes) {
     const node = transaction.doc.nodeAt(box.position)!;
-    if (node.attrs.styleRef !== name) transaction.setNodeMarkup(box.position, undefined, { ...node.attrs, styleRef: name });
+    const kept = restyled(current, node.attrs, choice);
+    let ref = name;
+    if (kept.choice !== choice) ({ name: ref, layout: added } = withStyle(added, kept.choice));
+    used.add(ref);
+    if (node.attrs.styleRef !== ref || node.attrs.label !== kept.label) transaction.setNodeMarkup(box.position, undefined, { ...node.attrs, styleRef: ref, label: kept.label ?? null });
   }
+  const layout = withoutUnusedPresetCopies({ ...added, boxStyleRef: name }, used);
   transaction.setDocAttribute("runtimeLayout", layout);
   const selected = state.selection instanceof NodeSelection && state.selection.node.type.name === "box" ? state.selection.from : null;
   return selected === null ? transaction : transaction.setSelection(NodeSelection.create(transaction.doc, selected));

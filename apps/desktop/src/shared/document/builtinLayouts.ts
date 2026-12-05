@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxStyle, ChalkLeeHeaderFooter, ChalkLeeQuestionFrame, ChalkLeeQuestionNumbering, ChalkLeeQuestionStyle, ChalkLeeRunningLineStyle } from "@chalklee/format";
+import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeHeaderFooter, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS } from "./headingPresets";
 import type { ChalkLeeLayout } from "./layouts";
 
@@ -8,7 +8,7 @@ const LABEL = `${BOX} > [data-chalklee-frame-label]`;
 const DECO = `${BOX} > [data-chalklee-frame-decoration]`;
 const pad = (top: number, right: number, bottom: number, left: number) => ({ top, right, bottom, left });
 const solid = (color: string, widthPt = .75, style: "solid" | "dashed" | "dotted" = "solid") => ({ style, widthPt, color });
-const frame = (accentColor: string, label = "", extra: Partial<ChalkLeeQuestionFrame> = {}): ChalkLeeQuestionFrame =>
+const frame = (accentColor: string, label = "", extra: Partial<ChalkLeeBoxFrame> = {}): ChalkLeeBoxFrame =>
   ({ label, design: "line", labelPosition: "top-left", labelStyle: "plain", accentColor, ...extra });
 /** A title inside the box's top-left corner rather than on its top edge. */
 const insideLabel = (top: string, left: string, extra = "") =>
@@ -18,8 +18,8 @@ const pillLabel = (color: string, glyph = "") =>
   `${LABEL} { top: -.66em; left: 14pt; transform: none; padding: 1.5pt 10pt 2pt; background: ${color}; border: 1.25pt solid #ffffff; border-radius: 999pt; } ${LABEL} * { color: #ffffff !important; font-size: 9pt !important; font-weight: 700 !important; letter-spacing: .8pt !important; line-height: 1.5 !important; }`
   + (glyph ? ` ${LABEL}::before { content: "${glyph}"; display: inline-block; margin-right: 4pt; font-size: 7pt; vertical-align: .5pt; color: #ffffff; opacity: .85; }` : "");
 const box = (style: ChalkLeeBoxStyle): ChalkLeeBoxStyle => ({ spaceBeforePt: 14, spaceAfterPt: 12, ...style });
-/** A framed question (例题 and the like): kept whole on a page. */
-const framed = (style: ChalkLeeQuestionStyle): ChalkLeeQuestionStyle => ({ spaceBeforePt: 14, spaceAfterPt: 10, gapPt: 6, breakInside: "avoid", ...style });
+/** A box for a question (例题, 变式训练): kept whole on a page. */
+const framed = (style: ChalkLeeBoxStyle): ChalkLeeBoxStyle => ({ spaceBeforePt: 14, spaceAfterPt: 10, breakInside: "avoid", ...style });
 
 const headings = (id: string) => {
   const preset = CHALKLEE_HEADING_PRESETS.find(item => item.id === id)!;
@@ -102,13 +102,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": plainBox("学习目标"),
       "box.knowledge": plainBox("知识要点"),
       "box.note": plainBox("注意", { border: solid(ink, .75, "dashed") }),
-      "box.method": rulesBox(ink, "方法总结")
+      "box.method": rulesBox(ink, "方法总结"),
+      "box.example": framed({ border: solid(ink), borderRadiusPt: 3, paddingPt: pad(15, 14, 10, 14), frame: frame(ink, "例题") }),
+      "box.practice": framed({ border: solid(ink, .75, "dashed"), borderRadiusPt: 3, paddingPt: pad(15, 14, 10, 14), frame: frame(ink, "变式训练") })
     },
     boxStyleRef: "box.plain",
-    questionStyles: {
-      "question.example": framed({ border: solid(ink), borderRadiusPt: 3, paddingPt: pad(15, 14, 10, 14), frame: frame(ink, "例题") }),
-      "question.practice": framed({ border: solid(ink, .75, "dashed"), borderRadiusPt: 3, paddingPt: pad(15, 14, 10, 14), frame: frame(ink, "变式训练") })
-    },
     headerFooter: { header: { left: "{title}", right: "第 {page} 页", rule: true }, footer: {}, color: ink },
     questionNumbering: numbers(ink)
   },
@@ -121,13 +119,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": quietBox("学习目标"),
       "box.knowledge": quietBox("知识要点"),
       "box.note": box({ border: solid("#6b7280", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(25, 16, 11, 16), frame: frame(grey, "注意"), css: insideLabel("8pt", "16pt", "font-size: 10pt; letter-spacing: .06em;") }),
-      "box.method": rulesBox(grey, "方法总结")
+      "box.method": rulesBox(grey, "方法总结"),
+      "box.example": framed({ border: solid("#9ca3af"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "例题") }),
+      "box.practice": framed({ border: solid("#9ca3af", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "变式训练") })
     },
     boxStyleRef: "box.quiet",
-    questionStyles: {
-      "question.example": framed({ border: solid("#9ca3af"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "例题") }),
-      "question.practice": framed({ border: solid("#9ca3af", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "变式训练") })
-    },
     headerFooter: { header: { center: "{title}", style: { fontSizePt: 8.5, color: "#6b7280", letterSpacingEm: .2 } }, footer: { center: "— {page} —", style: { fontSizePt: 8.5, color: "#6b7280" } } },
     questionNumbering: numbers(ink)
   },
@@ -140,13 +136,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": filledBox(blue, "#eef4fb", "学习目标"),
       "box.knowledge": filledBox(blue, "#eef4fb", "知识要点"),
       "box.note": filledBox(orange, "#fff5e9", "注意"),
-      "box.method": filledBox(green, "#eef8f1", "方法总结")
+      "box.method": filledBox(green, "#eef8f1", "方法总结"),
+      "box.example": framed(filledBox(blue, undefined, "例题")),
+      "box.practice": framed(filledBox(green, undefined, "变式训练"))
     },
     boxStyleRef: "box.handout",
-    questionStyles: {
-      "question.example": framed(filledBox(blue, undefined, "例题")),
-      "question.practice": framed(filledBox(green, undefined, "变式训练"))
-    },
     headerFooter: { header: { left: "{title}", right: "第 {page} 页／共 {pages} 页", rule: true }, color: "#374151", ruleColor: "#4b5563" }
   },
   {
@@ -158,13 +152,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": bandBox(navy, "学习目标", "#f7f9fd"),
       "box.knowledge": bandBox(navy, "知识要点", "#f7f9fd"),
       "box.note": bandBox(navyWarm, "注意", "#fff8f3"),
-      "box.method": bandBox(navyTeal, "方法总结", "#f3faf9")
+      "box.method": bandBox(navyTeal, "方法总结", "#f3faf9"),
+      "box.example": framed(filledBox(navy, undefined, "例题", { borderRadiusPt: 3 })),
+      "box.practice": framed(filledBox(navyTeal, undefined, "变式训练", { borderRadiusPt: 3 }))
     },
     boxStyleRef: "box.navy",
-    questionStyles: {
-      "question.example": framed(filledBox(navy, undefined, "例题", { borderRadiusPt: 3 })),
-      "question.practice": framed(filledBox(navyTeal, undefined, "变式训练", { borderRadiusPt: 3 }))
-    },
     headerFooter: running({ color: navy, fontWeight: "bold", rule: { style: "solid", widthPt: 1, color: navy } }),
     questionNumbering: numbers(navy, { style: "plain", frame: true })
   },
@@ -177,13 +169,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": pillBox(amber, "#f3b37a", "#fffaf4", "学习目标", "✦", true),
       "box.knowledge": pillBox(amber, "#f3b37a", "#fffaf4", "知识要点", "✦", true),
       "box.note": pillBox(amberRed, "#efa39d", "#fff6f5", "注意", "!", true),
-      "box.method": pillBox(amberTeal, "#8fd0cf", "#f2fafa", "方法总结", "✦", true)
+      "box.method": pillBox(amberTeal, "#8fd0cf", "#f2fafa", "方法总结", "✦", true),
+      "box.example": framed(filledBox(amber, undefined, "例题", { borderRadiusPt: 8 })),
+      "box.practice": framed(filledBox(amberTeal, undefined, "变式训练", { borderRadiusPt: 8 }))
     },
     boxStyleRef: "box.amber",
-    questionStyles: {
-      "question.example": framed(filledBox(amber, undefined, "例题", { borderRadiusPt: 8 })),
-      "question.practice": framed(filledBox(amberTeal, undefined, "变式训练", { borderRadiusPt: 8 }))
-    },
     headerFooter: running({ color: amber, fontWeight: "bold", rule: { style: "dotted", widthPt: 1.25, color: amber } }),
     questionNumbering: numbers(amber)
   },
@@ -196,13 +186,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": pillBox(leaf, "#a7d8bd", "#f3fbf6", "学习目标", "❀"),
       "box.knowledge": pillBox(leaf, "#a7d8bd", "#f3fbf6", "知识要点", "❀"),
       "box.note": pillBox(leafWarm, "#ebc98f", "#fffaf0", "注意", "!"),
-      "box.method": pillBox(leafTeal, "#9fd3d3", "#f2fafa", "方法总结", "❀")
+      "box.method": pillBox(leafTeal, "#9fd3d3", "#f2fafa", "方法总结", "❀"),
+      "box.example": framed(filledBox(leaf, undefined, "例题", { borderRadiusPt: 8 })),
+      "box.practice": framed(filledBox(leafTeal, undefined, "变式训练", { borderRadiusPt: 8 }))
     },
     boxStyleRef: "box.leaf",
-    questionStyles: {
-      "question.example": framed(filledBox(leaf, undefined, "例题", { borderRadiusPt: 8 })),
-      "question.practice": framed(filledBox(leafTeal, undefined, "变式训练", { borderRadiusPt: 8 }))
-    },
     headerFooter: running({ color: leaf, rule: { style: "solid", widthPt: .75, color: "#7cc3a0" } }),
     questionNumbering: numbers(leaf)
   },
@@ -214,13 +202,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": classicBox(cinnabar, "学习目标"),
       "box.knowledge": classicBox(cinnabar, "知识要点"),
       "box.note": box({ border: solid(cinnabar, .75, "dashed"), borderRadiusPt: 2, paddingPt: pad(16, 16, 11, 16), frame: frame(cinnabar, "注意") }),
-      "box.method": rulesBox(bronze, "方法总结")
+      "box.method": rulesBox(bronze, "方法总结"),
+      "box.example": framed({ border: solid(cinnabar), paddingPt: pad(16, 16, 11, 16), frame: frame(cinnabar, "例题", { design: "double", labelPosition: "top-center" }) }),
+      "box.practice": framed({ border: solid(bronze, .75, "dashed"), paddingPt: pad(15, 14, 10, 14), frame: frame(bronze, "变式训练") })
     },
     boxStyleRef: "box.scroll",
-    questionStyles: {
-      "question.example": framed({ border: solid(cinnabar), paddingPt: pad(16, 16, 11, 16), frame: frame(cinnabar, "例题", { design: "double", labelPosition: "top-center" }) }),
-      "question.practice": framed({ border: solid(bronze, .75, "dashed"), paddingPt: pad(15, 14, 10, 14), frame: frame(bronze, "变式训练") })
-    },
     headerFooter: {
       header: { center: "{title}", style: { color: cinnabar, letterSpacingEm: .3, rule: { style: "double", widthPt: .5, color: cinnabar } } },
       footer: { center: "— {page} —", style: { color: cinnabar } }
@@ -236,13 +222,11 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.goal": tabBox(violet, "#faf8ff", "学习目标"),
       "box.knowledge": tabBox(violet, "#faf8ff", "知识要点"),
       "box.note": tabBox(violetRose, "#fff6f9", "注意"),
-      "box.method": tabBox(violetTeal, "#f3faf9", "方法总结")
+      "box.method": tabBox(violetTeal, "#f3faf9", "方法总结"),
+      "box.example": framed(filledBox(violet, undefined, "例题", { borderRadiusPt: 6 })),
+      "box.practice": framed(filledBox(violetTeal, undefined, "变式训练", { borderRadiusPt: 6 }))
     },
     boxStyleRef: "box.violet",
-    questionStyles: {
-      "question.example": framed(filledBox(violet, undefined, "例题", { borderRadiusPt: 6 })),
-      "question.practice": framed(filledBox(violetTeal, undefined, "变式训练", { borderRadiusPt: 6 }))
-    },
     headerFooter: running({ color: violet, rule: { style: "solid", widthPt: .75, color: "#b3a9e6" } }),
     questionNumbering: numbers(violet)
   }

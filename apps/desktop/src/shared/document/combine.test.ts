@@ -91,14 +91,19 @@ describe("merging ChalkLee", () => {
     await reopened(merged);
   });
 
-  it("brings along the styles a later document's frames use", async () => {
-    const framed = { label: "例题", labelPosition: "top-left" };
-    const first = await source("a.chalklee", [question("q1", "一")]);
-    const second = await source("b.chalklee", [question("q2", "二", { mode: "auto" }, { styleRef: "question.example" })], {}, document => {
-      document.appearance.questionStyles["question.example"] = { ...document.appearance.questionStyles[document.appearance.defaults.questionStyleRef], frame: framed } as never;
+  it("brings along the box styles a later document's boxes use, and the 例 numbers they printed", async () => {
+    const example = { border: { style: "solid" as const, widthPt: .75, color: "#1d4e89" }, frame: { label: "例", numbered: true } };
+    const practice = { border: { style: "dashed" as const, widthPt: .75, color: "#1d4e89" }, frame: { label: "变式训练" } };
+    const box = (id: string, styleRef: string, content: Block[]): Block => ({ type: "box", attrs: { id, styleRef }, content } as Block);
+    const first = await source("a.chalklee", [box("b1", "box.example", [question("q1", "一")])], {}, document => { document.appearance.boxStyles = { "box.example": example }; });
+    const second = await source("b.chalklee", [box("b2", "box.example", [question("q2", "二")]), box("b3", "box.practice", [question("q3", "三")])], {}, document => {
+      document.appearance.boxStyles = { "box.example": example, "box.practice": practice };
     });
     const merged = mergeChalkLeeDocuments([first, second], "合并");
-    expect(merged.document.appearance.questionStyles["question.example"]?.frame).toEqual(framed);
+    expect(merged.document.appearance.boxStyles).toEqual({ "box.example": example, "box.practice": practice });
+    // The second document's 例1 would come out as 例2 after the first's: it is written as it printed, and still counts.
+    const boxes = blocksOf(merged.document).filter(block => block.type === "box");
+    expect(boxes.map(block => block.attrs.label ?? null)).toEqual([null, "例1", null]);
     await reopened(merged);
   });
 

@@ -3,13 +3,13 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { chalkLeeNumberingFrame } from "@chalklee/format";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
 import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberShowsPosition } from "../../../../shared/document/numbering";
 import { chalkLeeQuestionTypeMark } from "../questionTypeMarks";
+import { chalkLeeBoxNamedQuestionIds } from "../boxNumbering";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 
 export function chalkLeeQuestionReorderTransaction(state: EditorState, id: string, targetId: string, after: boolean) {
@@ -167,8 +167,9 @@ export function renumberFixedQuestionsAfterDeletion(
  * of their own, after other questions, continue the paper's numbering.
  */
 export function makeChalkLeeSequentialNumbersAuto(transaction: Transaction, pasted?: { from: number; to: number }) {
-  // Questions their frame numbers (例1) take no place among the paper's numbers.
-  const questions = chalkLeePaperQuestions(transaction.doc).filter(({ node }) => !chalkLeeNumberingFrame({ type: node.type.name, attrs: node.attrs }));
+  // The question a numbered box names (例1) takes no place among the paper's numbers.
+  const named = chalkLeeBoxNamedQuestionIds(transaction.doc);
+  const questions = chalkLeePaperQuestions(transaction.doc).filter(({ node }) => !named.has(String(node.attrs.id)));
   const makeAuto = (items: typeof questions) => {
     for (const { node, position } of items) {
       if (node.attrs.number?.mode === "fixed") transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } }, node.marks);

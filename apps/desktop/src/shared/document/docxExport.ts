@@ -143,7 +143,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const contentWidth = (pageWidth - page.marginsPt.left - page.marginsPt.right - ((page.columnCount ?? 1) - 1) * (page.columnGapPt ?? 24)) / (page.columnCount ?? 1);
   const headingNumber = chalkLeeHeadingNumberer(document.appearance.headingNumbering);
   // Questions are numbered through the whole document, boxes included, as on the paper.
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // A prefix is plain text, or runs already written, such as a question number in its own look.
   const runsOf = (prefix: string | { runs: string }) => typeof prefix === "string" ? run(prefix) : prefix.runs;
   const blocks = async (nodes: readonly ChalkLeeBlockNode[], prefix: string | { runs: string } = "", width = contentWidth): Promise<string> => {
@@ -225,7 +225,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   /** A one-cell table keeps the frame, tint and title of a box editable in Word. */
   const box = async (node: ChalkLeeBoxNode, width: number): Promise<string> => {
     const style = chalkLeeDocumentBoxStyle(document.appearance, node.attrs.styleRef);
-    const label = typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "";
+    // A box its title numbers says its count, as 例1, the title being hidden or shown as on the paper.
+    const numbered = boxes.get(node.attrs.id);
+    const label = numbered ? numbered.title : typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "";
     const accent = style.frame?.accentColor ?? style.border?.color;
     const line = style.border && style.border.style !== "none"
       ? `w:val="${style.border.style === "dashed" ? "dashed" : style.border.style === "dotted" ? "dotted" : "single"}" w:sz="${Math.max(2, Math.round(style.border.widthPt * 8))}" w:color="${color(style.border.color)}"`
@@ -236,18 +238,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const contents = title + await blocks(node.content, "", inner);
     return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents || "<w:p/>"}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
   };
-  const questionStyleOf = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode) => document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
-  const frameTitleMarks = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode) => {
-    const style = questionStyleOf(node), accent = style?.frame?.accentColor ?? style?.border?.color;
-    return [{ type: "bold" as const }, ...(accent ? [{ type: "textStyle" as const, attrs: { color: accent } }] : [])];
-  };
   // Numbers are written and look as on the paper: the document's style, weight, colour and frame.
   const numbering = chalkLeeQuestionNumberLook(document.appearance.questionNumbering);
   // Subquestions of a group that continues the paper's numbers are written as the paper's questions are.
   const number = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, inGroup: boolean, continued: boolean) => {
-    // A question its frame numbers starts with the frame's title and count, as 例1, in the frame's colour.
-    const framed = inGroup ? undefined : frames.get(node.attrs.id);
-    if (framed) return framed.title ? { runs: run(framed.title, frameTitleMarks(node)) + run(" ") } : "";
+    // The question a numbered box names (例1) has its name in the box's title, and no number of its own.
+    if (!inGroup && frames.has(node.attrs.id)) return "";
     if (node.attrs.number.mode === "none" || chalkLeeGroupContinuesNumbers(node)) return "";
     const paperStyle = !inGroup || continued, style = paperStyle ? numbering.style : numbering.subStyle;
     const text = node.attrs.number.mode === "fixed" ? chalkLeeQuestionLabelText(style, node.attrs.number.label) : chalkLeeQuestionNumberText(style, places.get(node.attrs.id) ?? 0);
@@ -307,10 +303,6 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   const question = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width: number, inGroup = false, continued = false): Promise<string> => {
     const parts: string[] = [];
-    // Other frame titles, such as 典例精讲, stand on their own line above the question, as on the paper.
-    const frame = inGroup ? undefined : questionStyleOf(node)?.frame;
-    const title = frame && !frame.numbered ? (typeof node.attrs.frameLabel === "string" ? node.attrs.frameLabel : frame.label).trim() : "";
-    if (title) parts.push(paragraph(run(title, frameTitleMarks(node)), { spaceAfterPt: 2 }, "<w:keepNext/>"));
     for (const part of node.content) {
       if (part.type === "questionStem" || part.type === "questionMaterial") {
         const linkedEmpty = node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length);

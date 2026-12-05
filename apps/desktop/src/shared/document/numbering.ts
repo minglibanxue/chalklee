@@ -1,6 +1,6 @@
-import { chalkLeeNumberingFrame, chalkLeeQuestionCounter, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeQuestionStyle } from "@chalklee/format";
+import { chalkLeeQuestionCounter, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
 
-type NumberedNode = { type?: string; attrs?: Record<string, unknown> };
+type NumberedNode = { type?: string; attrs?: Record<string, unknown>; content?: NumberedNode[] };
 
 /**
  * True when top-level questions, read in order, print exactly 1, 2, 3… and at
@@ -28,35 +28,28 @@ export function chalkLeeNumberShowsPosition(value: unknown, index: number) {
  * stays as written. Returns the same document when nothing changes.
  */
 export function chalkLeeSequentialNumbersAsAuto(original: ChalkLeeDocument): ChalkLeeDocument {
-  const document = chalkLeeFrameTitlesAsNumbers(original);
+  const document = chalkLeeBoxTitlesAsNumbers(original);
   const blocks = (document.content.content ?? []) as NumberedNode[];
-  // Questions their frame numbers (例1, 例2) take no place among the paper's.
-  const questions = blocks.filter(block => (block.type === "question" || block.type === "questionGroup") && !chalkLeeNumberingFrame(block, document.appearance));
+  // Questions in a box count with the paper, except the one a numbered box names (例1).
+  const { frames } = chalkLeeQuestionNumbers(blocks, document.appearance);
+  const isQuestion = (block: NumberedNode) => (block.type === "question" || block.type === "questionGroup") && !frames.has(String(block.attrs?.id ?? ""));
+  const questions = blocks.flatMap(block => block.type === "box" ? (block.content ?? []).filter(isQuestion) : isQuestion(block) ? [block] : []);
   if (!chalkLeeFixedNumbersFollowSequence(questions.map(question => question.attrs?.number))) return document;
+  const automatic = (block: NumberedNode): NumberedNode => questions.includes(block) ? { ...block, attrs: { ...block.attrs, number: { mode: "auto" } } }
+    : block.type === "box" && block.content?.some(child => questions.includes(child)) ? { ...block, content: block.content.map(automatic) } : block;
   return {
     ...document,
-    content: {
-      ...document.content,
-      content: blocks.map(block => questions.includes(block) ? { ...block, attrs: { ...block.attrs, number: { mode: "auto" } } } : block) as ChalkLeeDocument["content"]["content"]
-    }
+    content: { ...document.content, content: blocks.map(automatic) as ChalkLeeDocument["content"]["content"] }
   };
 }
 
-type FramedNode = { type?: string; attrs?: Record<string, unknown>; content?: FramedNode[] };
-
-/** The paper's questions and groups, boxes included, in reading order: those the paper's numbers count. */
-function paperQuestions(blocks: readonly FramedNode[]): FramedNode[] {
-  return blocks.flatMap(block => block.type === "box" ? (block.content ?? []).filter(isQuestionNode)
-    : isQuestionNode(block) ? [block] : []);
-}
-
-const isQuestionNode = (node: FramedNode) => node.type === "question" || node.type === "questionGroup";
+type BoxedNode = { type?: string; attrs?: Record<string, unknown>; content?: BoxedNode[] };
 
 /**
- * A copy of a question style beside the document's, as frames are changed: the ref of an equal style already there,
+ * A copy of a style beside the document's, as a box's numbering is changed: the ref of an equal style already there,
  * else a new ref after `ref`. Styles are only ever added, so earlier versions still find theirs.
  */
-export function chalkLeeQuestionStyleCopy(styles: Readonly<Record<string, ChalkLeeQuestionStyle>>, ref: string, style: ChalkLeeQuestionStyle, name = "numbered") {
+export function chalkLeeStyleCopy<T>(styles: Readonly<Record<string, T>>, ref: string, style: T, name = "numbered") {
   const signature = JSON.stringify(style);
   const existing = Object.entries(styles).find(([, value]) => JSON.stringify(value) === signature);
   if (existing) return { ref: existing[0], added: false };
@@ -68,35 +61,35 @@ export function chalkLeeQuestionStyleCopy(styles: Readonly<Record<string, ChalkL
 const NUMBERED_TITLE = /^(.*?\D)\s*(\d{1,3})$/;
 
 /**
- * Framed questions titled 例1, 例2, 例3… in order, as converted handouts are, are numbered by their frame from here
- * on: the frame takes the title 例 and numbers its questions, so an example added or removed later renumbers the
- * rest, and the examples no longer take places among the paper's numbers. Titles of one word are counted on their
- * own (例 and 变式 apart). A style also used by questions with other titles, or whose numbering the teacher turned
- * off, stays as it is. Returns the same document when nothing changes.
+ * Boxes titled 例1, 例2, 例3… in order, as converted handouts and framed questions of earlier versions are, are
+ * numbered by their title from here on: the style takes the title 例 and numbers its boxes, so an example added or
+ * removed later renumbers the rest, and a box's single question no longer takes a place among the paper's numbers.
+ * Titles of one word are counted on their own (例 and 变式 apart). A style also used by boxes with other titles, or
+ * whose numbering the teacher turned off, stays as it is. Returns the same document when nothing changes.
  */
-export function chalkLeeFrameTitlesAsNumbers(document: ChalkLeeDocument): ChalkLeeDocument {
-  const { questionStyles: styles, defaults } = document.appearance;
-  const questions = paperQuestions((document.content.content ?? []) as FramedNode[]);
-  const refOf = (node: FramedNode) => String(node.attrs?.styleRef ?? defaults.questionStyleRef ?? "");
-  type Entry = { node: FramedNode; ref: string; prefix: string; count: number };
+export function chalkLeeBoxTitlesAsNumbers(document: ChalkLeeDocument): ChalkLeeDocument {
+  const { boxStyles: styles = {}, defaults } = document.appearance;
+  const boxes = ((document.content.content ?? []) as BoxedNode[]).filter(node => node.type === "box");
+  const refOf = (node: BoxedNode) => String(node.attrs?.styleRef ?? defaults.boxStyleRef ?? "");
+  type Entry = { node: BoxedNode; ref: string; prefix: string; count: number };
   const entries: Entry[] = [];
   const refPrefixes = new Map<string, Set<string>>();
-  for (const node of questions) {
+  for (const node of boxes) {
     const ref = refOf(node), frame = styles[ref]?.frame;
-    // A frame whose numbering the teacher turned off keeps its titles as written.
+    // A style whose numbering the teacher turned off keeps its titles as written.
     if (!frame || frame.numbered !== undefined) continue;
-    const title = typeof node.attrs?.frameLabel === "string" ? node.attrs.frameLabel.trim() : null;
+    const title = typeof node.attrs?.label === "string" ? node.attrs.label.trim() : null;
     const match = title === null ? null : NUMBERED_TITLE.exec(title);
     const prefix = match ? match[1].trim() : "";
-    // A question of this style without such a title keeps the style as it is.
+    // A box of this style without such a title keeps the style as it is.
     if (!refPrefixes.has(ref)) refPrefixes.set(ref, new Set());
     refPrefixes.get(ref)!.add(match && prefix ? prefix : "\u0000");
     if (match && prefix) entries.push({ node, ref, prefix, count: Number(match[2]) });
   }
   const byPrefix = new Map<string, Entry[]>();
   for (const entry of entries) byPrefix.set(entry.prefix, [...(byPrefix.get(entry.prefix) ?? []), entry]);
-  const changes = new Map<FramedNode, string>();
-  const nextStyles: Record<string, ChalkLeeQuestionStyle> = { ...styles };
+  const changes = new Map<BoxedNode, string>();
+  const nextStyles: Record<string, ChalkLeeBoxStyle> = { ...styles };
   for (const [prefix, group] of byPrefix) {
     if (!group.every((entry, index) => entry.count === index + 1)) continue;
     const refs = new Set(group.map(entry => entry.ref));
@@ -104,26 +97,31 @@ export function chalkLeeFrameTitlesAsNumbers(document: ChalkLeeDocument): ChalkL
     const renamed = new Map<string, string>();
     for (const ref of refs) {
       const style = styles[ref];
-      const numbered: ChalkLeeQuestionStyle = { ...style, frame: { ...style.frame!, label: prefix, numbered: true } };
-      const copy = chalkLeeQuestionStyleCopy(nextStyles, ref, numbered);
+      const numbered: ChalkLeeBoxStyle = { ...style, frame: { ...style.frame!, label: prefix, numbered: true } };
+      // Only these boxes use the style, so it changes itself and the document keeps listing it once; the default
+      // style is copied, or every box added later would be numbered too.
+      if (ref !== defaults.boxStyleRef) {
+        nextStyles[ref] = numbered;
+        renamed.set(ref, ref);
+        continue;
+      }
+      const copy = chalkLeeStyleCopy(nextStyles, ref, numbered);
       if (copy.added) nextStyles[copy.ref] = numbered;
       renamed.set(ref, copy.ref);
     }
     for (const entry of group) changes.set(entry.node, renamed.get(entry.ref)!);
   }
   if (!changes.size) return document;
-  const rewrite = (node: FramedNode): FramedNode => {
+  const rewrite = (node: BoxedNode): BoxedNode => {
     const ref = changes.get(node);
-    if (ref !== undefined) {
-      const { frameLabel: _title, ...attrs } = node.attrs ?? {};
-      return { ...node, attrs: { ...attrs, styleRef: ref } };
-    }
-    return node.type === "box" && node.content ? { ...node, content: node.content.map(rewrite) } : node;
+    if (ref === undefined) return node;
+    const { label: _title, ...attrs } = node.attrs ?? {};
+    return { ...node, attrs: { ...attrs, styleRef: ref } };
   };
   return {
     ...document,
-    appearance: { ...document.appearance, questionStyles: nextStyles },
-    content: { ...document.content, content: (document.content.content as FramedNode[]).map(rewrite) as ChalkLeeDocument["content"]["content"] }
+    appearance: { ...document.appearance, boxStyles: nextStyles },
+    content: { ...document.content, content: (document.content.content as BoxedNode[]).map(rewrite) as ChalkLeeDocument["content"]["content"] }
   };
 }
 
@@ -215,9 +213,8 @@ export function chalkLeeFixedNumberRunsAfterEdit(before: ChalkLeeDocument, after
   // A blank in a passage shows the number of the question that answers it.
   const blankLabels = new Map<string, string>();
   const relabel = (blocks: NumberedBlock[], key: string): NumberedBlock[] => {
-    const paper = key === "doc";
-    const changes = chalkLeeFixedNumberRunChanges(chalkLeeRunQuestions(previousLists.get(key) ?? [], paper ? before.appearance : undefined), chalkLeeRunQuestions(blocks, paper ? after.appearance : undefined));
-    const questions = blocks.filter(block => isQuestionBlock(block) && !(paper && chalkLeeNumberingFrame(block, after.appearance)));
+    const changes = chalkLeeFixedNumberRunChanges(chalkLeeRunQuestions(previousLists.get(key) ?? []), chalkLeeRunQuestions(blocks));
+    const questions = blocks.filter(isQuestionBlock);
     const labels = new Map(changes.map(({ index, label }) => [questions[index], label]));
     const result = blocks.map(block => {
       let next = block;
@@ -248,12 +245,11 @@ export function chalkLeeFixedNumberRunsAfterEdit(before: ChalkLeeDocument, after
   };
 }
 
-export function chalkLeeRunQuestions(blocks: readonly NumberedBlock[], styles?: ChalkLeeFrameNumberSource): ChalkLeeRunQuestion[] {
+export function chalkLeeRunQuestions(blocks: readonly NumberedBlock[]): ChalkLeeRunQuestion[] {
   const questions: ChalkLeeRunQuestion[] = [];
   let onlyEmptyLines = true;
   for (const block of blocks) {
-    // A question its frame numbers (例1) stands between the paper's numbers without taking one.
-    if (isQuestionBlock(block) && !(styles && chalkLeeNumberingFrame(block, styles))) {
+    if (isQuestionBlock(block)) {
       questions.push({ id: String(block.attrs?.id ?? ""), number: block.attrs?.number, adjacentToPrevious: questions.length > 0 && onlyEmptyLines });
       onlyEmptyLines = true;
     } else if (!(block.type === "paragraph" && !block.content?.length)) {
@@ -278,15 +274,17 @@ function fixedInteger(value: unknown) {
   return number?.mode === "fixed" && /^\d+$/.test(label) ? Number(label) : null;
 }
 
-type PlacedNode = { type?: string; attrs?: { id?: unknown; number?: { mode?: string } | null } | null; content?: PlacedNode[] };
+type PlacedNode = { type?: string; attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown } | null; content?: PlacedNode[] };
 
 /**
  * The number each question and group takes, by id, counted as the paper prints them (see chalkLeeQuestionCounter):
  * the automatic number it shows, or the place a fixed or hidden number stands in. A group that leaves its numbers
- * to its subquestions has none, nor does a question its frame numbers: `frames` has those (例1, 例2).
+ * to its subquestions has none, nor does the question a numbered box names: `frames` has those (例1, 例2), and
+ * `boxes` the numbered boxes themselves.
  */
 export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: ChalkLeeFrameNumberSource) {
   const counter = chalkLeeQuestionCounter(styles), places = new Map<string, number>(), frames = new Map<string, ChalkLeeFrameNumber>();
+  const boxes = new Map<string, ChalkLeeFrameNumber>();
   const visit = (nodes: readonly PlacedNode[], next: (node: PlacedNode) => number | null, paper: boolean) => {
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
@@ -295,7 +293,11 @@ export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: Ch
         const framed = paper ? counter.frame(node) : null;
         if (framed) frames.set(String(node.attrs?.id ?? ""), framed);
       }
-      if (node.type === "box") visit(node.content ?? [], next, paper);
+      if (node.type === "box") {
+        const numbered = counter.box(node, node.content ?? []);
+        if (numbered) boxes.set(String(node.attrs?.id ?? ""), numbered);
+        visit(node.content ?? [], next, paper);
+      }
       if (node.type === "questionGroup") {
         const sub = counter.group(node);
         for (const part of node.content ?? []) if (part.type === "subQuestionList") visit(part.content ?? [], sub, false);
@@ -303,7 +305,7 @@ export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: Ch
     }
   };
   visit(content as PlacedNode[], node => counter.next(node), true);
-  return { places, frames };
+  return { places, frames, boxes };
 }
 
 /** The paper's number of each question and group, by id: see chalkLeeQuestionNumbers. */

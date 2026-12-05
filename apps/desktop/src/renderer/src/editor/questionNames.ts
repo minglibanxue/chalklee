@@ -4,8 +4,8 @@ import { chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter } from "@chalkle
 /**
  * How a teacher names each question and group, by id, from the numbers the paper prints (chalkLeeQuestionCounter):
  * 第 3 题; a group's subquestion 第 4 题第 2 小题; or, in a group that continues the paper's numbers, 第 34 题, the
- * group itself being 第 33–36 题. A question shown without a number is 题目, such a group 题组; one its frame numbers is
- * named by its title, as 例1.
+ * group itself being 第 33–36 题. A question shown without a number is 题目, such a group 题组; the one a box numbered
+ * by its title holds alone is named as the box is, as 例1.
  */
 export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string> {
   const names = new Map<string, string>(), counter = chalkLeeQuestionCounter();
@@ -18,7 +18,12 @@ export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string>
     return number?.mode === "none" || place === null ? null : String(place);
   };
   const visit = (parent: ProseMirrorNode) => parent.forEach(child => {
-    if (child.type.name === "box") visit(child);
+    if (child.type.name === "box") {
+      const content: Array<ReturnType<typeof counted>> = [];
+      child.forEach(inner => { content.push(counted(inner)); });
+      counter.box(counted(child), content);
+      visit(child);
+    }
     else if (child.type.name === "question") {
       const label = shown(child, counter.next(counted(child))), framed = counter.frame(counted(child));
       names.set(String(child.attrs.id), framed ? framed.name : label ? `第 ${label} 题` : "题目");

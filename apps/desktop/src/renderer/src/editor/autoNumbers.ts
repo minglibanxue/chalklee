@@ -21,7 +21,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
       const position = contentStart + offset;
       if (NUMBERED_NODES.has(child.type.name)) {
         const count = next(child);
-        // A question its frame numbers shows 例1 in the frame's title instead of a number of the paper's.
+        // The question a numbered box names (例1) shows no number of the paper's: the box's title says it.
         const framed = paper ? counter.frame(counted(child)) : null;
         if (framed) decorations.push(Decoration.node(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed }));
         // A question reads a group's `continue` as automatic.
@@ -33,7 +33,14 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
         }
       }
       // Questions in a box continue the numbers around it; a group's subquestions count from 1, or on from the paper's.
-      if (child.type.name === "box") visit(child, position + 1, next, paper);
+      if (child.type.name === "box") {
+        const children: Array<ReturnType<typeof counted>> = [];
+        child.forEach(inner => { children.push(counted(inner)); });
+        // A box its title numbers shows its count after the title, as 例1.
+        const numbered = paper ? counter.box(counted(child), children) : null;
+        if (numbered) decorations.push(Decoration.node(position, position + child.nodeSize, { "data-frame-number": String(numbered.count) }, { boxNumber: numbered }));
+        visit(child, position + 1, next, paper);
+      }
       if (child.type.name === "questionGroup") {
         const sub = counter.group(counted(child)), places = new Map<string, number>();
         child.forEach((part, partOffset) => {
@@ -57,9 +64,14 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
   return DecorationSet.create(doc, decorations);
 }
 
-/** For a question its frame numbers, its count and title (例1). */
+/** For the question a numbered box names, the box's count and name (例1). */
 export function chalkLeeFrameNumberOf(decorations: readonly Decoration[]) {
   return decorations.find(decoration => decoration.spec.frameNumber)?.spec.frameNumber as ChalkLeeFrameNumber | undefined;
+}
+
+/** For a box its title numbers, its count and title (例1). */
+export function chalkLeeBoxNumberOf(decorations: readonly Decoration[]) {
+  return decorations.find(decoration => decoration.spec.boxNumber)?.spec.boxNumber as ChalkLeeFrameNumber | undefined;
 }
 
 /** The React wrapper owns its number as well as its frame styles. */

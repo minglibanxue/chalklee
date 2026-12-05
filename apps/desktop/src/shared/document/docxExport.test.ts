@@ -71,15 +71,17 @@ describe("editable Word export", () => {
     expect(result).toContain(String.raw`\end{matrix}\right.`);
   });
 
-  it("writes frame titles as on the paper: 例1 before the stem, other titles above the question", async () => {
+  it("writes the titles of boxes numbered by them as on the paper: 例1, 例2, the question each holds without a number", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
-    document.appearance.questionStyles["numbered"] = { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "例", accentColor: "#1d4e89", numbered: true } };
-    document.appearance.questionStyles["titled"] = { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "典例精讲" } };
-    const framed = (id: string, styleRef: string) => ({ ...question(id), attrs: { ...question(id).attrs, styleRef } });
-    document.content.content.push(framed("a", "numbered"), question("b"), framed("c", "numbered"), framed("d", "titled"));
+    document.appearance.boxStyles = {
+      numbered: { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "例", accentColor: "#1d4e89", numbered: true } },
+      titled: { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "典例精讲" } }
+    };
+    const boxed = (id: string, styleRef: string) => ({ type: "box", attrs: { id: `box_${id}`, styleRef }, content: [question(id)] });
+    document.content.content.push(boxed("a", "numbered") as never, question("b"), boxed("c", "numbered") as never, boxed("d", "titled") as never);
     const model = await parseDocx(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
-    const lines = text(model).split("\n").filter(line => line.includes("选择正确的结果") || line.includes("典例精讲"));
-    expect(lines).toEqual(["例1 选择正确的结果", "1. 选择正确的结果", "例2 选择正确的结果", "典例精讲", "2. 选择正确的结果"]);
+    const lines = text(model).split("\n").filter(line => /选择正确的结果|^例\d|典例精讲/.test(line));
+    expect(lines).toEqual(["例1", "选择正确的结果", "1. 选择正确的结果", "例2", "选择正确的结果", "典例精讲", "2. 选择正确的结果"]);
   });
 
   it("writes a question's note under it as a yellow slip unless it is left out", async () => {

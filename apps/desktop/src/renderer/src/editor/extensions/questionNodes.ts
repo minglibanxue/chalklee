@@ -9,7 +9,6 @@ import { commonIdAttribute } from "./nodes";
 import { chalkLeeSolutionLabel } from "../solutionLabel";
 import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
-import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
@@ -37,13 +36,12 @@ const sameTypeMark = (before: readonly Decoration[], after: readonly Decoration[
 };
 
 const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
-  attrs: ({ node }) => chalkLeeFrameWrapperAttrs(node.attrs),
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
     // Position changes can renumber an unchanged question. Keep React's own
     // number current, including after a content edit resets the outer style.
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
       || chalkLeeAutoNumberValue(oldDecorations) !== chalkLeeAutoNumberValue(newDecorations)
-      || chalkLeeFrameNumberOf(oldDecorations)?.title !== chalkLeeFrameNumberOf(newDecorations)?.title
+      || chalkLeeFrameNumberOf(oldDecorations)?.name !== chalkLeeFrameNumberOf(newDecorations)?.name
       || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
     return true;
   }
@@ -61,8 +59,6 @@ const Question = Node.create({
     number: { default: { mode: "auto" } },
     sourceBlankId: { default: null },
     runtimeAuthoringSource: { default: null, rendered: false },
-    runtimeFrame: { default: null, rendered: false },
-    frameLabel: { default: null, rendered: false },
     score: { default: null },
     difficulty: { default: null },
     typeName: { default: null },
@@ -85,8 +81,6 @@ const QuestionGroup = Node.create({
   defining: true,
   addAttributes: () => ({
     ...commonIdAttribute,
-    runtimeFrame: { default: null, rendered: false },
-    frameLabel: { default: null, rendered: false },
     number: { default: { mode: "auto" } },
     sourceBlankId: { default: null },
     score: { default: null },

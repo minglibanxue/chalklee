@@ -50,7 +50,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   const blocks: Array<Record<string, unknown>> = [];
   // Numbers as the paper prints them: a box's questions continue the document's, a group's subquestions count from 1
   // unless the group continues the paper's numbers.
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The type teachers see, as the question bank names it; subquestions take their group's.
   const course = questionPaperCourse(document, "")?.id ?? null;
   const headings: string[] = [];
@@ -70,6 +70,9 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if (node.type === "box") {
         if (typeof node.attrs.label === "string") entry.label = node.attrs.label;
         if (node.attrs.styleRef) entry.style = node.attrs.styleRef;
+        // Numbered by its title, as 例2: its single question goes by the same name.
+        const numbered = boxes.get(node.attrs.id);
+        if (numbered) entry.number = numbered.name;
       }
       if (isQuestion) {
         entry.number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));

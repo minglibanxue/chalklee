@@ -137,8 +137,6 @@
 .chalklee-box-style-thumb-paper .chalklee-box-content > i:last-child { width: 62%; }
 /* The layout new documents start in: a small neutral tag after its name. */
 .chalklee-layout-default-badge { margin-left: 4px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 .5px var(--cm-ui-border-strong); color: var(--cm-ui-muted); font-weight: 400; }
-/* A question without a frame: the stem lines alone, where a framed one has its border and title. */
-.chalklee-box-style-thumb-paper > .chalklee-question-frame-thumb[data-frame-plain] { border: 0; background: none; padding: 0 24pt; }
 /* Each thumbnail sits in a cell with its "…" menu button, shown while the cell is pointed at or focused. */
 .chalklee-box-style-thumb-cell { position: relative; min-width: 0; display: flex; flex-direction: column; }
 .chalklee-box-style-thumb-more {

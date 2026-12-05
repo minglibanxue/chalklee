@@ -1,9 +1,9 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
-import type { ChalkLeeAppearance, ChalkLeeBoxStyle, ChalkLeeDesign, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeQuestionStyle, ChalkLeeSpacing } from "@chalklee/format";
-import { chalkLeeQuestionStyleCopy } from "./numbering";
+import { chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing } from "@chalklee/format";
+import { chalkLeeStyleCopy } from "./numbering";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
-export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeQuestionStyle = {
+export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeBoxStyle = {
   border: { style: "solid", widthPt: .75, color: "#4b5563" },
   borderRadiusPt: 4,
   paddingPt: { top: 12, right: 14, bottom: 10, left: 14 },
@@ -12,7 +12,7 @@ export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeQuestionStyle = {
   frame: { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain", accentColor: "#374151" }
 };
 
-export function chalkLeeDocumentBoxStyle(appearance: Pick<ChalkLeeAppearance, "boxStyles" | "defaults">, styleRef: string | undefined): ChalkLeeQuestionStyle {
+export function chalkLeeDocumentBoxStyle(appearance: Pick<ChalkLeeAppearance, "boxStyles" | "defaults">, styleRef: string | undefined): ChalkLeeBoxStyle {
   const styles = appearance.boxStyles ?? {};
   return (styleRef ? styles[styleRef] : undefined)
     ?? (appearance.defaults.boxStyleRef ? styles[appearance.defaults.boxStyleRef] : undefined)
@@ -21,7 +21,7 @@ export function chalkLeeDocumentBoxStyle(appearance: Pick<ChalkLeeAppearance, "b
 
 /**
  * A 版式: everything about how a document looks that can move to another document.
- * Content, question frames chosen per question, and the year and grade stay with each document.
+ * Content, and the year and grade stay with each document.
  */
 export type ChalkLeeLayout = {
   name: string;
@@ -30,8 +30,6 @@ export type ChalkLeeLayout = {
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeeSpacing> };
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
   boxStyleRef?: string;
-  /** Framed question styles (例题 and the like); a framed question takes the one with its title. */
-  questionStyles?: Record<string, ChalkLeeQuestionStyle>;
   /** Absent: the plain page-count footer. `{}`: no header or footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   headingNumbering?: ChalkLeeHeadingNumbering;
@@ -41,19 +39,34 @@ export type ChalkLeeLayout = {
   pageDecorations?: ChalkLeePageDecoration[];
 };
 
-const decorated = (style: ChalkLeeQuestionStyle | undefined) => Boolean(style?.frame || style?.border || style?.backgroundColor);
+/**
+ * A layout as saved before 2026-12-05 also framed questions (例题, 变式训练) with question styles; those are box styles
+ * now, `question.example` becoming `box.example` unless the layout already has a box style by that name.
+ */
+export function chalkLeeLayoutFramesAsBoxes(layout: ChalkLeeLayout & { questionStyles?: Record<string, Record<string, unknown>> }): ChalkLeeLayout {
+  const { questionStyles, ...current } = layout;
+  if (!questionStyles) return layout;
+  const boxStyles = { ...(current.boxStyles ?? {}) };
+  for (const [ref, style] of Object.entries(questionStyles)) {
+    const boxStyle = chalkLeeLegacyFrameBoxStyle(style);
+    if (!boxStyle) continue;
+    const base = `box.${ref.replace(/^question\./, "")}`;
+    let target = base;
+    for (let suffix = 2; boxStyles[target] && !sameChalkLeeValue(boxStyles[target], boxStyle); suffix++) target = `${base}.${suffix}`;
+    boxStyles[target] = boxStyle;
+  }
+  return { ...current, ...(Object.keys(boxStyles).length ? { boxStyles } : {}) };
+}
 
 export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string): ChalkLeeLayout {
   const { appearance } = document;
   const { background: _background, ...page } = appearance.page;
-  const frames = Object.fromEntries(Object.entries(appearance.questionStyles).filter(([, style]) => decorated(style)));
   return structuredClone({
     name,
     ...(appearance.design ? { design: { ...appearance.design, name } } : {}),
     page,
     ...(appearance.boxStyles && Object.keys(appearance.boxStyles).length ? { boxStyles: appearance.boxStyles } : {}),
     ...(appearance.defaults.boxStyleRef ? { boxStyleRef: appearance.defaults.boxStyleRef } : {}),
-    ...(Object.keys(frames).length ? { questionStyles: frames } : {}),
     ...(appearance.headerFooter ? { headerFooter: appearance.headerFooter } : {}),
     ...(appearance.headingNumbering ? { headingNumbering: appearance.headingNumbering } : {}),
     ...(appearance.questionNumbering ? { questionNumbering: appearance.questionNumbering } : {}),
@@ -125,24 +138,29 @@ export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromL
 
 /**
  * Give a document another layout as one change. Each box keeps its title and takes the layout's box style with the
- * same title (注意 → 注意), else one whose title means the same (易错提醒 → 注意), otherwise the default box style.
+ * same title (注意 → 注意, 例题 → 例题), else one whose title means the same (易错提醒 → 注意, 典例精讲 → 例题),
+ * otherwise the default box style. Numbering by the title (例1, 例2) belongs to the boxes as much as to the look, so it
+ * stays as it was.
  */
 export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout): ChalkLeeDocument {
   const next = structuredClone(document);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
   const defaultRef = layout.boxStyleRef && styles[layout.boxStyleRef] ? layout.boxStyleRef : undefined;
+  const after = { boxStyles: styles, defaults: { ...next.appearance.defaults, boxStyleRef: defaultRef } };
   for (const node of next.content.content) {
     if (node.type !== "box") continue;
-    const label = typeof node.attrs.label === "string" ? node.attrs.label : chalkLeeDocumentBoxStyle(before, node.attrs.styleRef).frame?.label ?? "";
-    const ref = styleForLabel(styles, label) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
+    const current = chalkLeeDocumentBoxStyle(before, node.attrs.styleRef);
+    const label = typeof node.attrs.label === "string" ? node.attrs.label : current.frame?.label ?? "";
+    let ref = styleForLabel(styles, label) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
+    const numbered = current.frame?.numbered;
+    if (numbered !== undefined && chalkLeeDocumentBoxStyle(after, ref).frame?.numbered !== numbered) ref = numberedCopy(styles, ref ?? defaultRef, numbered);
     if (ref) node.attrs.styleRef = ref;
     else delete node.attrs.styleRef;
     // The title is the teacher's; it stays even when the new style would show another one.
-    const shown = chalkLeeDocumentBoxStyle({ boxStyles: styles, defaults: { ...next.appearance.defaults, boxStyleRef: defaultRef } }, ref).frame?.label ?? "";
+    const shown = chalkLeeDocumentBoxStyle(after, ref).frame?.label ?? "";
     if (typeof node.attrs.label !== "string" && trimmed(shown) !== trimmed(label)) node.attrs.label = label;
   }
-  applyQuestionFrames(next, layout.questionStyles ?? {});
   const appearance = next.appearance;
   if (layout.design?.css.trim()) appearance.design = { ...layout.design, name: layout.name };
   else if (layout.name) appearance.design = { name: layout.name, css: "" };
@@ -164,44 +182,12 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   return next;
 }
 
-/**
- * Framed questions take the layout's frame with the same title (例题 → 例题), else one whose title means the same
- * (典例精讲 → 例题), and keep their own title.
- * The layout's frames are added beside the document's styles, so earlier versions still find theirs.
- */
-function applyQuestionFrames(document: ChalkLeeDocument, frames: Record<string, ChalkLeeQuestionStyle>) {
-  const styles = document.appearance.questionStyles;
-  const added: Record<string, ChalkLeeQuestionStyle> = {};
-  for (const [ref, style] of Object.entries(frames)) {
-    let target = ref;
-    for (let suffix = 2; styles[target] && JSON.stringify(styles[target]) !== JSON.stringify(style); suffix++) target = `${ref}.${suffix}`;
-    styles[target] = structuredClone(style);
-    if (trimmed(style.frame?.label)) added[target] = styles[target];
-  }
-  if (!Object.keys(added).length) return;
-  const visit = (node: any) => {
-    if (node.type === "question" || node.type === "questionGroup") {
-      const current = styles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
-      if (decorated(current)) {
-        const label = typeof node.attrs.frameLabel === "string" ? node.attrs.frameLabel : current.frame?.label ?? "";
-        const ref = styleForLabel(added, label) ?? (current.frame ? styleForLabel(added, current.frame.label) : undefined);
-        if (ref) {
-          // Numbering by the frame (例1, 例2) belongs to the questions as much as to the look, so it stays as it was.
-          const numbered = current.frame?.numbered;
-          node.attrs.styleRef = numbered === undefined || styles[ref].frame?.numbered === numbered ? ref : numberedCopy(styles, ref, numbered);
-          if (typeof node.attrs.frameLabel !== "string" && trimmed(styles[ref].frame?.label) !== trimmed(label)) node.attrs.frameLabel = label;
-        }
-      }
-    }
-    node.content?.forEach(visit);
-  };
-  document.content.content.forEach(visit);
-}
-
-/** A layout frame that numbers its questions, or does not, beside the document's styles. */
-function numberedCopy(styles: Record<string, ChalkLeeQuestionStyle>, ref: string, numbered: boolean) {
-  const style = { ...styles[ref], frame: { ...styles[ref].frame!, numbered } };
-  const copy = chalkLeeQuestionStyleCopy(styles, ref, style, numbered ? "numbered" : "unnumbered");
+/** A layout's box style that numbers its boxes, or does not, beside the layout's styles: the default one when no ref. */
+function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | undefined, numbered: boolean) {
+  const base = ref ? styles[ref] : undefined;
+  const source = base ?? CHALKLEE_DEFAULT_BOX_STYLE;
+  const style: ChalkLeeBoxStyle = { ...structuredClone(source), frame: { ...(source.frame ?? { label: "" }), numbered } };
+  const copy = chalkLeeStyleCopy(styles, ref ?? "box.default", style, numbered ? "numbered" : "unnumbered");
   if (copy.added) styles[copy.ref] = style;
   return copy.ref;
 }

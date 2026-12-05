@@ -52,7 +52,8 @@ const Frame = Type.Object({
   design: Type.Optional(Type.Union(["line", "ribbon", "fold", "dashed", "rail", "double", "band"].map(value => Type.Literal(value)), { description: "造型：line 素线、ribbon 书签、fold 折角、dashed 信笺、band 题头、double 双线" })),
   labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
   labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
-  accentColor: Type.Optional(Color)
+  accentColor: Type.Optional(Color),
+  numbered: Type.Optional(Type.Boolean({ description: "true：这种盒子按标题单独编号（例1、例2），标题写“例”即可；只装一道题的盒子就是这道题的名称，这道题不占正文题号；false：老师关掉了单独编号" }))
 }, strict);
 const BoxStyle = Type.Object({
   backgroundColor: Type.Optional(Color),
@@ -60,6 +61,7 @@ const BoxStyle = Type.Object({
   borderRadiusPt: Type.Optional(Type.Number({ minimum: 0, maximum: 24 })),
   paddingPt: Type.Optional(Spacing),
   spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
+  breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")], { description: "avoid：盒子尽量不跨页（如例题）" })),
   frame: Type.Optional(Frame),
   name: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "老师看到的样式名，如“方格纸”“课堂小提示”" })),
   css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的盒子的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个盒子的装饰层，可用 ::before、::after）或盒子里的内容；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
@@ -247,8 +249,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             Type.Object({ mode: Type.Literal("fixed"), label: Type.String({ minLength: 1, maxLength: 80 }) }, strict),
             Type.Object({ mode: Type.Literal("continue") }, strict)
           ])),
-          styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题框样式名（questionStyles 中带 frame 的样式，如例题框）；null 恢复文档默认的无框样式" })),
-          frameLabel: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()], { description: "这道题题框上的标题，如“典例精讲”；题框单独编号（frame.numbered）时序号自动接在标题后，不要写成“例1”；null 用样式自带的标题，\"\" 隐藏标题" })),
+          styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。给题加框（如例题框）用 content_update 的 wrap 放进盒子" })),
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" }))
         }, strict))
@@ -329,7 +330,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子与题框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 删除；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、纸张设置、盒子样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份和年级，或整体套用版式，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 删除；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示。先 document_style_read 并传入 expectedRevision。小改动（字号、行距、题间距、颜色等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
@@ -357,13 +358,13 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
       boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
         Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设盒子样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
-        Type.Null()]), { description: "按名称新增或替换盒子样式，null 删除未使用的样式；再用 content_update 的 {id:盒子id, style} 给盒子换上" })),
-      questionStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([Type.Object({ ...BoxStyle.properties,
-        frame: Type.Optional(Type.Object({ ...Frame.properties,
-          numbered: Type.Optional(Type.Boolean({ description: "true：用这个题框的题按标题单独编号（例1、例2），不占正文题号，标题写“例”即可；false：老师关掉了单独编号" })) }, strict)),
-        gapPt: Type.Optional(Type.Number({ minimum: 0 })), breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")])),
+        Type.Null()]), { description: "按名称新增或替换盒子样式，null 删除未使用的样式；再用 content_update 的 {id:盒子id, style} 给盒子换上。例题、变式训练等给一道题加框也用盒子" })),
+      questionStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([Type.Object({
+        gapPt: Type.Optional(Type.Number({ minimum: 0 })),
+        spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
+        breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")])),
         breakBefore: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("page")], { description: "page：用这个样式的每道题另起一页（课件一页一题）" })) }, strict), Type.Null()]),
-        { description: "按名称新增或替换题目样式，带 frame 的就是题框（如例题框），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
+        { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
       boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的盒子使用的样式名" })),
       headerFooter: Type.Optional(Type.Union([Type.Object({
         header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),

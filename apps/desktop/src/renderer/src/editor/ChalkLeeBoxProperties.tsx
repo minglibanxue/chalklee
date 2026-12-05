@@ -1,14 +1,16 @@
-import type { ChalkLeeBoxStyle } from "@chalklee/format";
+import { chalkLeeFrameNumberTitle, type ChalkLeeBoxStyle } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { ArrowUp, BookmarkPlus, Ellipsis, LayoutGrid, PencilLine, Plus, Trash2 } from "lucide-react";
+import { ArrowUp, BookmarkPlus, Ellipsis, LayoutGrid, ListOrdered, PencilLine, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BOX_PRESET_GROUPS, CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../shared/document/boxPresets";
 import { CHALKLEE_BOX_STYLE_NAME_LIMIT } from "../../../shared/document/boxStyleCheck";
 import { chalkLeeSavedBoxStyleName, type SavedBoxStyle } from "../../../shared/document/savedBoxStyle";
 import { AppContextMenu, type AppContextMenuItem } from "../ui/AppContextMenu";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
+import { SettingsSwitch } from "../settings/settingsControls";
+import { chalkLeeBoxNumbering, chalkLeeBoxNumberingTransaction } from "./boxNumbering";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleTransaction, chalkLeeBoxStylesCss, type ChalkLeeBoxStyleChoice } from "./boxStyles";
 import { findChalkLeeBox } from "./extensions/boxNodes";
 import { useChalkLeeInspector } from "./inspectorContext";
@@ -30,7 +32,8 @@ export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle) {
   return style.name ?? CHALKLEE_BOX_PRESETS.find(preset => chalkLeeBoxPresetStyleName(preset.id) === name)?.name ?? (style.frame?.label || name);
 }
 
-type Thumb = { key: string; title: string; choice: ChalkLeeBoxStyleChoice; current: boolean; saved?: SavedBoxStyle };
+/** `shown` is what the thumbnail reads, as 例1 for a numbered style; `title` is the style's name, renamed and saved. */
+type Thumb = { key: string; title: string; shown: string; choice: ChalkLeeBoxStyleChoice; current: boolean; saved?: SavedBoxStyle };
 
 /** A small box drawn with the same markup and CSS as on the paper, with grey lines for its content. */
 function BoxStylePaper({ styleKey, title, style }: { styleKey: string; title: string; style: ChalkLeeBoxStyle }) {
@@ -58,7 +61,7 @@ function BoxStyleThumb({ thumb, renaming, onPick, onPreview, onMenu, onRename }:
 }) {
   return (
     <div className="chalklee-box-style-thumb-cell">
-      <button type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.title}
+      <button type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.shown}
         onMouseEnter={() => onPreview(thumb.choice.style)} onMouseLeave={() => onPreview(null)}
         onFocus={() => onPreview(thumb.choice.style)} onBlur={() => onPreview(null)}
         onClick={() => { onPreview(null); onPick(); }}
@@ -69,8 +72,8 @@ function BoxStyleThumb({ thumb, renaming, onPick, onPreview, onMenu, onRename }:
           const rect = event.currentTarget.getBoundingClientRect();
           onMenu(rect.left, rect.bottom);
         }}>
-        <BoxStylePaper styleKey={thumb.key} title={thumb.title} style={thumb.choice.style} />
-        {renaming ? null : <small>{thumb.title}</small>}
+        <BoxStylePaper styleKey={thumb.key} title={thumb.shown} style={thumb.choice.style} />
+        {renaming ? null : <small>{thumb.shown}</small>}
       </button>
       {renaming ? <input className="chalklee-box-style-rename" aria-label="样式名称" autoFocus defaultValue={thumb.title} maxLength={CHALKLEE_BOX_STYLE_NAME_LIMIT}
         onFocus={(event) => event.currentTarget.select()}
@@ -79,7 +82,7 @@ function BoxStyleThumb({ thumb, renaming, onPick, onPreview, onMenu, onRename }:
           if (event.key === "Enter") { event.preventDefault(); onRename(event.currentTarget.value); }
           else if (event.key === "Escape") { event.preventDefault(); onRename(null); }
         }} /> : null}
-      <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${thumb.title}的操作`} title="更多操作"
+      <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${thumb.shown}的操作`} title="更多操作"
         onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onMenu(rect.left, rect.bottom + 2); }}>
         <Ellipsis size={12} />
       </button>
@@ -153,8 +156,9 @@ function useSavedBoxStyles() {
 }
 
 /**
- * The selected box's style: described to ChalkLee AI, or chosen from this document, 我的样式 and the presets.
- * Its title is edited on the paper. Results show in the editor's notice.
+ * The selected box's style: described to ChalkLee AI, or chosen from this document, 我的样式 and the presets; for a box
+ * holding questions, whether it is numbered by its title (例1). Its title is edited on the paper. Results show in the
+ * editor's notice.
  */
 export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   editor: Editor; boxId: string;
@@ -179,7 +183,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   const groups = useMemo(() => {
     let index = 0;
     const thumb = (choice: ChalkLeeBoxStyleChoice, title: string, savedStyle?: SavedBoxStyle): Thumb =>
-      ({ key: `thumb-${index++}`, title, choice, current: choice.name === currentName, saved: savedStyle });
+      ({ key: `thumb-${index++}`, title, shown: choice.style.frame?.numbered ? chalkLeeFrameNumberTitle(title, 1) : title, choice, current: choice.name === currentName, saved: savedStyle });
     // Newest first: a style just saved takes the place of 保存当前.
     const mine = [...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name, item));
     // The document's own set, from its layout or ChalkLee AI: copies of presets and 我的样式 show in their groups.
@@ -216,6 +220,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   const isSaved = (style: ChalkLeeBoxStyle | undefined) => (saved ?? []).some(item => sameStyle(item.style, style));
   const currentTitle = currentName && currentStyle ? chalkLeeBoxStyleTitle(currentName, currentStyle) : "";
   const canSaveCurrent = Boolean(library && currentStyle && !isSaved(currentStyle));
+  const numbering = editor.isEditable ? chalkLeeBoxNumbering(editor.state, boxId) : null;
   const mineGroups = groups.filter(group => group.kind === "mine" && (group.thumbs.length || canSaveCurrent));
   const sections = [
     ...groups.filter(group => group.kind === "document").map(group => ({ title: group.title, groups: [group] })),
@@ -245,6 +250,12 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
     <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label="盒子样式"
       onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
       {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给这个盒子设计一个新样式：${wish}`)} /> : null}
+      {numbering ? <div className="chalklee-property-card chalklee-box-numbering">
+        <div className="chalklee-property-row" title="同一种盒子按标题从 1 起编号，如例1、例2；只装一道题时就是这道题的名称，不占正文题号">
+          <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>单独编号</span>
+          <SettingsSwitch label="单独编号" checked={numbering.on} onChange={on => apply(chalkLeeBoxNumberingTransaction(editor.state, boxId, on))} />
+        </div>
+      </div> : null}
       <div className={GALLERY}>
         {galleryCss ? <style>{galleryCss}</style> : null}
         {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
@@ -268,7 +279,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
           </section>
         ))}
       </div>
-      {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.thumb.title}的操作`} items={menuItems(menu.thumb)} onClose={() => setMenu(null)} /> : null}
+      {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.thumb.shown}的操作`} items={menuItems(menu.thumb)} onClose={() => setMenu(null)} /> : null}
     </div>
   );
 }

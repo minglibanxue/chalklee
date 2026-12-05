@@ -2,7 +2,7 @@ import { Extension, type JSONContent } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { chalkLeeNumberingFrame } from "@chalklee/format";
+import { chalkLeeBoxNamedQuestionIds } from "./boxNumbering";
 import { chalkLeeFixedNumberRunChanges } from "../../../shared/document/numbering";
 import { chalkLeeFixedQuestionBlankLabels } from "./editing";
 
@@ -52,14 +52,15 @@ type ListedQuestion = { id: string; number: unknown; adjacentToPrevious: boolean
 /** The paper's questions, boxes included (key "doc"), and each group's subquestions (key: the list's id). */
 function questionLists(doc: ProseMirrorNode) {
   const lists = new Map<string, ListedQuestion[]>();
+  const named = chalkLeeBoxNamedQuestionIds(doc);
   const collect = (container: ProseMirrorNode, key: string, contentStart: number) => {
     const questions: ListedQuestion[] = [];
     let onlyEmptyLines = true;
     const walk = (parent: ProseMirrorNode, start: number) => parent.forEach((node, offset) => {
       const position = start + offset;
       if (node.type.name === "question" || node.type.name === "questionGroup") {
-        // A question its frame numbers (例1) stands between the paper's numbers without taking one.
-        if (key === "doc" && chalkLeeNumberingFrame({ type: node.type.name, attrs: node.attrs })) onlyEmptyLines = false;
+        // The question a numbered box names (例1) stands between the paper's numbers without taking one.
+        if (key === "doc" && named.has(String(node.attrs.id))) onlyEmptyLines = false;
         else {
           questions.push({ id: String(node.attrs.id ?? ""), number: node.attrs.number, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, node, position });
           onlyEmptyLines = true;

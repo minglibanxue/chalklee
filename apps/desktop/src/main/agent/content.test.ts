@@ -405,15 +405,15 @@ describe("agent boxes in handouts", () => {
     expect(block.attrs.role).toBe("byline");
   });
 
-  it("frames one question as an example with its own title", () => {
-    const styled = patchAgentDesign(sample(), { questionStyles: { "question.example": { border: { style: "solid", widthPt: 1, color: "#1D4F91" }, frame: { label: "例题", labelStyle: "filled" } } } });
-    const document = patchAgentQuestions(styled, [{ questionId: "q2", patch: { attrs: { styleRef: "question.example", frameLabel: "例1" } } }]);
-    const framed = document.content.content.find(node => node.attrs.id === "q2") as any;
-    expect(framed.attrs).toMatchObject({ styleRef: "question.example", frameLabel: "例1" });
+  it("frames one question as an example in a box numbered by its title", () => {
+    const styled = patchAgentDesign(sample(), { boxStyles: { "box.example": { border: { style: "solid", widthPt: 1, color: "#1D4F91" }, frame: { label: "例", labelStyle: "filled", numbered: true } } } });
+    const { document } = updateAgentBlocks(styled, [{ wrap: ["q2"], style: "box.example" }]);
     expect(() => assertImportDocument(document)).not.toThrow();
-    expect(() => patchAgentDesign(document, { questionStyles: { "question.example": null } })).toThrow(/仍在使用/);
-    const plain = patchAgentQuestions(document, [{ questionId: "q2", patch: { attrs: { styleRef: null, frameLabel: null } } }]);
-    expect((plain.content.content.find(node => node.attrs.id === "q2") as any).attrs.styleRef).toBeUndefined();
+    // The box is 例1, and so is the question it holds, which takes no place among the paper's numbers.
+    const outline = agentDocumentOutline(document).blocks as Array<Record<string, unknown>>;
+    expect(outline.find(block => block.type === "box")).toMatchObject({ style: "box.example", number: "例1" });
+    expect(outline.find(block => block.id === "q2")).toMatchObject({ number: "例1" });
+    expect(() => patchAgentDesign(document, { boxStyles: { "box.example": null } })).toThrow(/仍在使用/);
   });
 
   it("draws on the page itself, and checks what it draws", () => {

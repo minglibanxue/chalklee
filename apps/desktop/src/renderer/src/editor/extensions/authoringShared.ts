@@ -120,7 +120,12 @@ export function chalkLeeExpectedTopLevelQuestionNumber(doc: ProseMirrorNode, bef
   const take = (place: number | null) => { if (place !== null) last = place; };
   const visit = (node: ProseMirrorNode) => {
     const counted = { type: node.type.name, attrs: node.attrs };
-    if (node.type.name === "box") node.forEach(visit);
+    if (node.type.name === "box") {
+      const content: Array<{ type: string; attrs: typeof node.attrs }> = [];
+      node.forEach(child => { content.push({ type: child.type.name, attrs: child.attrs }); });
+      counter.box(counted, content);
+      node.forEach(visit);
+    }
     if (node.type.name !== "question" && node.type.name !== "questionGroup") return;
     take(counter.next(counted));
     if (!chalkLeeGroupContinuesNumbers(counted)) return;

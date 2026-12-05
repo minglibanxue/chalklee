@@ -91,8 +91,6 @@ import { chalkLeeInsertBoxTransaction, findChalkLeeBox, selectedChalkLeeBox } fr
 import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart } from "./ChalkLeeDocumentStyles";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
-import { ChalkLeeQuestionFrames } from "./ChalkLeeQuestionFrames";
-import { chalkLeeCurrentQuestionStyle, chalkLeeQuestionFrameGallery, chalkLeeQuestionFrameNumberingChange, chalkLeeQuestionFramePick } from "./questionFrameStyles";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import type { ChalkLeeHeadingLevelLook } from "../../../shared/document/headingPresets";
 import { chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
@@ -395,15 +393,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     appearance: { ...archive.document.appearance, page: pageAppearance }
   }, latinFont, chineseFont), [archive.document, pageAppearance, latinFont, chineseFont]);
   const editorContent = useMemo(() => {
-    // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open. So do frames
-    // titled 例1, 例2…: the styles that now number them join the document's, which only ever adds styles.
-    const numbered = chalkLeeSequentialNumbersAsAuto(archive.document);
-    const styles = numbered.appearance.questionStyles;
-    if (styles !== archive.document.appearance.questionStyles) {
-      const current = archiveRef.current.document;
-      archiveRef.current = { ...archiveRef.current, document: { ...current, appearance: { ...current.appearance, questionStyles: { ...styles, ...current.appearance.questionStyles } } } };
-    }
-    return prepareEditorContent(numbered);
+    // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open. So do boxes
+    // titled 例1, 例2…: the box styles that now number them come with the editor's layout.
+    return prepareEditorContent(chalkLeeSequentialNumbersAsAuto(archive.document));
   }, [archive.document]);
   useEffect(() => { modifiedAtRef.current = modifiedAt; }, [modifiedAt]);
 
@@ -719,20 +711,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     revealQuestion(id);
   }, [editor, revealQuestion]);
 
-  // A frame's definition joins the document's question styles; the old ones stay for undo.
-  const applyFrameStyleChange = (result: { transaction: Transaction; document: ChalkLeeDocument } | null) => {
-    if (!result || !editor) return;
-    archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document,
-      appearance: { ...archiveRef.current.document.appearance, questionStyles: result.document.appearance.questionStyles } } };
-    editor.view.dispatch(closeHistory(result.transaction));
-    editor.view.dispatch(closeHistory(editor.state.tr));
-  };
-  /** “单独编号” for a framed question of the paper; a group's subquestions are numbered by their group. */
-  const questionFrameNumbering = (context: NonNullable<typeof questionContext>) => {
-    const frame = chalkLeeCurrentQuestionStyle(archiveRef.current.document, context.node)?.frame;
-    if (!frame || !editor || !["doc", "box"].includes(editor.state.doc.resolve(context.position).parent.type.name)) return undefined;
-    return { on: Boolean(frame.numbered), onChange: (on: boolean) => applyFrameStyleChange(chalkLeeQuestionFrameNumberingChange(editor.state, archiveRef.current.document, context.id, on)) };
-  };
   const changePage = useCallback((patch: ChalkLeePagePatch) => {
     if (!editor) return;
     const transaction = chalkLeePageSettingsTransaction(editor.state, patch);
@@ -884,9 +862,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setEditorNotice(`已是“${chosen.name}”版式`);
       return;
     }
-    // Framed questions find their styles in the document; the old ones stay for undo.
-    archiveRef.current = { ...archiveRef.current, document: { ...archiveRef.current.document,
-      appearance: { ...archiveRef.current.document.appearance, questionStyles: next.appearance.questionStyles } } };
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
     setEditorNotice(chalkLeeCurrentLayoutName(before) === chosen.name ? `已恢复“${chosen.name}”版式的样子，可撤销` : `已换成“${chosen.name}”版式，可撤销恢复`);
@@ -907,12 +882,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     : questionId ? { kind: "question", id: questionId, label: null }
     : selectedBoxId ? { kind: "box", id: selectedBoxId } : null;
   const [heldSubject, setHeldSubject] = useState<ChalkLeeInspectorSubject | null>(null);
-  // Which of the document's looks has its page open, and whether the question's frames have: kept while moving from
-  // question to question, so frames can be chosen for one after another. Selecting a box or a header leaves them.
+  // Which of the document's looks has its page open.
   const [openDocumentStyles, setOpenDocumentStyles] = useState<ChalkLeeDocumentStylePart | null>(null);
-  const [questionFramesOpen, setQuestionFramesOpen] = useState(false);
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
-  if (questionFramesOpen && paperSubject && paperSubject.kind !== "question") setQuestionFramesOpen(false);
   // Gone from the paper (deleted, undone, turned off), it is no longer shown.
   const subjectQuestion = useMemo(() => heldSubject?.kind !== "question" || !editorDoc ? null
     : heldSubject.id === questionContext?.id ? questionContext : findChalkLeeQuestionContext(editorDoc, heldSubject.id), [heldSubject, editorDoc, questionContext]);
@@ -2926,9 +2898,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           editor={editor}
           context={subjectQuestion}
           typeCourse={typeCourse}
-          frames={editor.isEditable ? <ChalkLeeQuestionFrames gallery={chalkLeeQuestionFrameGallery(archiveRef.current.document, subjectQuestion.node, editor.state.doc)}
-            onPick={choice => applyFrameStyleChange(chalkLeeQuestionFramePick(editor.state, archiveRef.current.document, subjectQuestion.id, choice))}
-            numbering={questionFrameNumbering(subjectQuestion)} open={questionFramesOpen} onOpenChange={setQuestionFramesOpen} /> : null}
         />
       ) : null}
       {active && editor && subjectPaperElement && inspector.host && inspector.propertiesVisible ? inspectorPortal(

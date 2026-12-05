@@ -76,9 +76,10 @@ export function splitBlocks(document: ChalkLeeDocument): SplitBlock[] {
       const stem = block.type === "questionGroup" ? block.content?.find(child => child.type === "questionMaterial") : block.content?.find(child => child.type === "questionStem");
       result.push({ id, kind: "question", text: short(`${label ? `${label}. ` : ""}${plain(stem)}`), questions: 1, ...(label ? { numbers: [label, label] as [string, string] } : {}) });
     } else {
+      const boxNumber = block.type === "box" ? counter.box(block, block.content ?? []) : null;
       const inner = block.type === "box" ? (block.content ?? []).filter(isQuestion) : [];
       const labels = inner.map(numberOf).filter(Boolean);
-      const text = block.type === "image" ? "图片" : block.type === "table" ? "表格" : block.type === "graphic" ? "图形" : block.type === "box" ? `${String(block.attrs?.label ?? "") || "盒子"}` : short(plain(block)) || "公式";
+      const text = block.type === "image" ? "图片" : block.type === "table" ? "表格" : block.type === "graphic" ? "图形" : block.type === "box" ? boxNumber?.name || String(block.attrs?.label ?? "") || "盒子" : short(plain(block)) || "公式";
       result.push({ id, kind: "content", text, questions: inner.length, ...(labels.length ? { numbers: [labels[0], labels.at(-1)!] as [string, string] } : {}) });
     }
   });

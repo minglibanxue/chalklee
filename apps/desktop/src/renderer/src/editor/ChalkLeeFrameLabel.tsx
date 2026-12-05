@@ -1,23 +1,11 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory, redo, undo } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeQuestionFrame } from "@chalklee/format";
+import type { ChalkLeeBoxFrame } from "@chalklee/format";
 import { useEffect, useRef } from "react";
-import { chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext } from "./editorContext";
-import { resolveChalkLeeQuestionFrame } from "./questionAppearance";
 
 export function normalizeChalkLeeFrameLabel(value: string) {
   return Array.from(value.replace(/[\r\n\t\u2028\u2029]+/g, " ")).slice(0, 120).join("");
-}
-
-/** Resolve the owner again because a question may have moved since the title received focus. */
-export function chalkLeeFrameLabelTransaction(state: EditorState, questionId: string, value: string) {
-  const context = findChalkLeeQuestionContext(state.doc, questionId);
-  if (!context) return null;
-  const frame = resolveChalkLeeQuestionFrame(context.node.attrs.runtimeFrame, context.node.attrs.frameLabel);
-  const label = normalizeChalkLeeFrameLabel(value);
-  if (!frame || label === frame.label) return null;
-  return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, frameLabel: label });
 }
 
 /** Keep the browser's caret when a title is normalized or restored by document undo/redo. */
@@ -40,29 +28,11 @@ function syncLabelText(element: HTMLElement, value: string) {
   }
 }
 
-/** The caret goes back into the question body when its title is done. */
-function questionBodyTransaction(state: EditorState, questionId: string) {
-  const context = findChalkLeeQuestionContext(state.doc, questionId);
-  return context && chalkLeeQuestionRegionTransaction(state, questionId,
-    context.node.type.name === "questionGroup" ? "questionMaterial" : "questionStem");
-}
-
-export function ChalkLeeQuestionFrameLabel({ editor, questionId, frame, count }: {
-  editor: Editor;
-  questionId: string;
-  frame: ChalkLeeQuestionFrame;
-  /** The count a numbering frame prints after the title, as the 1 of 例1. */
-  count?: string;
-}) {
-  return <ChalkLeeFrameLabel editor={editor} frame={frame} count={count}
-    labelTransaction={(state, value) => chalkLeeFrameLabelTransaction(state, questionId, value)}
-    bodyTransaction={state => questionBodyTransaction(state, questionId)} />;
-}
-
-/** A printed title on a frame, edited where it is printed. Questions and boxes keep the title in their own node. */
+/** A box's printed title, edited where it is printed; the box keeps it in its own node. */
 export function ChalkLeeFrameLabel({ editor, frame, count, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
   editor: Editor;
-  frame: ChalkLeeQuestionFrame;
+  frame: ChalkLeeBoxFrame;
+  /** The count a numbered box prints after its title, as the 1 of 例1. */
   count?: string;
   labelTransaction(state: EditorState, value: string): Transaction | null;
   bodyTransaction(state: EditorState): Transaction | null;

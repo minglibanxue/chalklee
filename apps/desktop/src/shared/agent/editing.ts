@@ -31,10 +31,8 @@ export interface AgentQuestionPatch {
     /** null or an empty list clears them. */
     tags?: string[] | null;
     number?: { mode: "auto" | "none" } | { mode: "fixed"; label: string };
-    /** A question style from appearance.questionStyles, such as a framed 例题; null returns to the document's default. */
+    /** A question style from appearance.questionStyles, for its spacing and page breaks; null returns to the document's default. */
     styleRef?: string | null;
-    /** This question's frame title; null shows the style's own title, "" hides it. */
-    frameLabel?: string | null;
     /** The teacher's note under a whole question; null or blank removes it. */
     note?: string | null;
     /** Where a whole question comes from, as 2018 蛟川二模, printed after its number; null or blank removes it. */

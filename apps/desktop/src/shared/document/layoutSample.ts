@@ -1,10 +1,10 @@
 import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeQuestionContentBlock, ChalkLeeQuestionNode } from "@chalklee/format";
-import { applyChalkLeeLayout, chalkLeeLabelKind, type ChalkLeeLayout } from "./layouts";
+import { applyChalkLeeLayout, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 
 /**
  * A sample paper for designing a layout: every kind of content a layout gives a look to — headings of each level,
- * body text, the five kinds of boxes, framed examples and practice, choice, fill-in and worked questions, answers and
+ * body text, the kinds of boxes, examples and practice in boxes, choice, fill-in and worked questions, answers and
  * analyses, a question group, a table and formulas — in that layout. The teacher restyles it with the same panels as
  * any paper, and the look goes back into the layout; the words are only there to show it.
  */
@@ -16,7 +16,7 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     type: "paragraph" as const, attrs: { id: createId() }, content: content.map(part => typeof part === "string" ? text(part) : part)
   });
   const heading = (level: number, value: string): ChalkLeeBlockNode => ({ type: "heading", attrs: { id: createId(), level }, content: [text(value)] } as ChalkLeeBlockNode);
-  const box = (label: string, ...content: ChalkLeeQuestionContentBlock[]): ChalkLeeBlockNode => ({ type: "box", attrs: { id: createId(), label }, content });
+  const box = (label: string, ...content: Array<ChalkLeeQuestionContentBlock | ChalkLeeQuestionNode>): ChalkLeeBlockNode => ({ type: "box", attrs: { id: createId(), label }, content });
   const region = (type: "questionAnswer" | "questionAnalysis", ...content: Array<string | ChalkLeeInlineNode>) => ({ type, attrs: { id: createId() }, content: [paragraph(...content)] });
   const question = (stem: ChalkLeeQuestionContentBlock[], ...rest: unknown[]): ChalkLeeQuestionNode => ({
     type: "question", attrs: { id: createId(), number: { mode: "auto" } },
@@ -45,8 +45,8 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     paragraph("二次根式加减时，先把各个二次根式化成最简二次根式，再把被开方数相同的二次根式合并．例如 ", math("\\sqrt{8}+\\sqrt{2}=2\\sqrt{2}+\\sqrt{2}=3\\sqrt{2}"), "．"),
     box("注意", paragraph("被开方数不同的二次根式不能合并，如 ", math("\\sqrt{2}+\\sqrt{3}"), " 不能写成 ", math("\\sqrt{5}"), "．")),
     heading(2, "二、典例精讲"),
-    example,
-    variant,
+    box("例题", example),
+    box("变式训练", variant),
     box("方法总结", paragraph("一化：化成最简二次根式；二找：找出同类二次根式；三合并：合并同类二次根式．")),
     heading(2, "三、随堂练习"),
     question([paragraph("下列二次根式中，与 ", math("\\sqrt{2}"), " 是同类二次根式的是（　　）")],
@@ -80,16 +80,5 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     } as ChalkLeeBlockNode,
     paragraph()
   ];
-  const document = applyChalkLeeLayout({ ...base, content: { type: "doc", content } }, layout);
-  // The layout's frames, now the paper's, if it has any: its 例题 frame on the example, its 变式训练 frame on the next question.
-  const frames = Object.entries(document.appearance.questionStyles).filter(([, style]) => style.frame || style.border || style.backgroundColor);
-  const frame = (kind: string, fallback: number) => (frames.find(([, style]) => chalkLeeLabelKind(style.frame?.label) === kind) ?? frames[fallback])?.[0];
-  const exampleRef = frame("example", 0);
-  const variantRef = frame("practice", 1);
-  for (const node of document.content.content) {
-    if (node.type !== "question") continue;
-    if (node.attrs.id === example.attrs.id && exampleRef) node.attrs.styleRef = exampleRef;
-    if (node.attrs.id === variant.attrs.id && variantRef && variantRef !== exampleRef) node.attrs.styleRef = variantRef;
-  }
-  return document;
+  return applyChalkLeeLayout({ ...base, content: { type: "doc", content } }, layout);
 }

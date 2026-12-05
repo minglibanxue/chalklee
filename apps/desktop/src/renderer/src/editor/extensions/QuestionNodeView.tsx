@@ -15,12 +15,10 @@ import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeFrameNumberTitle, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, type ChalkLeeQuestionFrame } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue } from "@chalklee/format";
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
-import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
-import { ChalkLeeQuestionFrameLabel } from "../ChalkLeeQuestionFrameLabel";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
@@ -103,13 +101,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   };
   const outsideGapPosition = position === false ? null : questionOutsideGapPosition(editor, position, node.nodeSize);
   const isGroup = node.type.name === "questionGroup";
-  const frame = resolveChalkLeeQuestionFrame(node.attrs.runtimeFrame as ChalkLeeQuestionFrame | null, node.attrs.frameLabel);
-  // A question its frame numbers has its number in the frame's title (例1) and none before the stem.
+  // The question a numbered box names has its name in the box's title (例1) and no number before the stem.
   const frameNumber = chalkLeeFrameNumberOf(decorations);
   const typeMark = chalkLeeQuestionTypeMarkOf(decorations);
   const numberMode = frameNumber ? "none" : questionNumberMode(node.attrs.number, node.type.name === "questionGroup");
   const questionLabel = frameNumber ? frameNumber.name : formatQuestionLabel(node.attrs.number, isGroup);
-  const frameCount = frame && frameNumber?.title ? chalkLeeFrameNumberTitle(frame.label, frameNumber.count).slice(frame.label.trim().length) : "";
   const fixedNumber = numberMode === "fixed" && node.attrs.number && typeof node.attrs.number === "object"
     ? String((node.attrs.number as { label?: unknown }).label ?? "")
     : "";
@@ -194,7 +190,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [addPreview, setAddPreview] = useState<number | null>(null);
   useEffect(() => { if (!offering) setAddPreview(null); }, [offering]);
   const previewAdd = (part: (typeof missingParts)[number][0] | "note") => {
-    setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part, Boolean(frame),
+    setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       part !== "optionGroup" && part !== "note" && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
   };
   const addNote = () => {
@@ -237,8 +233,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-question-role={typeMark?.role ?? undefined}
       data-question-type={typeMark?.type ?? undefined}
       data-question-number-mode={numberMode}
-      data-question-frame={frame ? (frame.labelPosition ?? "top-left") : undefined}
-      data-frame-design={frame?.design}
       data-stem-empty={stemEmpty ? "true" : "false"}
       data-source-blank={hasSourceBlank ? "true" : "false"}
       data-inline-number={ownsSourceBlank ? "true" : "false"}
@@ -248,9 +242,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-number-large={(fixedValue ?? autoValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
     >
-      {frame?.design ? <span className="chalklee-frame-decoration" aria-hidden="true" contentEditable={false} /> : null}
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
-      {frame ? <ChalkLeeQuestionFrameLabel editor={editor} questionId={String(node.attrs.id)} frame={frame} count={frameCount} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -424,21 +416,22 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, frames, typeCourse = null }: {
+export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
   /** The paper's stage and subject (初中物理), which decides the types offered. */
   typeCourse?: string | null;
-  /** “题框”, last: the frame is this question's own, unlike the looks of the whole document. */
-  frames?: React.ReactNode;
 }) {
   const withQuestion = (action: (position: number, node: ProseMirrorNode) => void) => {
     const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
     if (current) action(current.position, current.node);
   };
-  // A question of the paper whose frame numbers it (例1) takes its number from the frame.
-  const paperLevel = ["doc", "box"].includes(editor.state.doc.resolve(Math.min(context.position, editor.state.doc.content.size)).parent.type.name);
-  const framedName = paperLevel && chalkLeeNumberingFrame({ type: context.node.type.name, attrs: context.node.attrs }) ? context.label : undefined;
+  const parent = editor.state.doc.resolve(Math.min(context.position, editor.state.doc.content.size)).parent;
+  const paperLevel = ["doc", "box"].includes(parent.type.name);
+  // The question a box numbered by its title holds alone is named by the box (例1).
+  let boxQuestions = 0;
+  if (parent.type.name === "box") parent.forEach(child => { if (["question", "questionGroup"].includes(child.type.name)) boxQuestions++; });
+  const framedName = boxQuestions === 1 && chalkLeeNumberingFrame({ type: "box", attrs: parent.attrs }) ? context.label : undefined;
   const isGroup = context.node.type.name === "questionGroup";
   // Subquestions take their group's type, as the question bank lists them.
   const questionType = paperLevel ? chalkLeeQuestionTypeChoice(editor.state.doc, context.position, context.node, typeCourse) : undefined;
@@ -470,13 +463,12 @@ export function ChalkLeeQuestionProperties({ editor, context, frames, typeCourse
     onOptionMove={(index, direction) => withQuestion(position => moveQuestionOption(editor, position, index, direction))}
     onOptionDelete={index => withQuestion(position => deleteQuestionOption(editor, position, index))}
     onReturnToEditor={() => editor.view.focus()}
-    frames={frames}
   />;
 }
 
 /**
  * The question's own settings, in the same titled cards as the document properties: number, difficulty, score and
- * tags; its options; its answer and analysis; its frame. The looks of every question of the document are in the
+ * tags; its options; its answer and analysis; its number. The looks of every question of the document are in the
  * document properties' “样式”.
  */
 function QuestionSettings({
@@ -496,11 +488,10 @@ function QuestionSettings({
   questionType,
   onTypeChange,
   onCitationChange,
-  role,
-  frames
+  role
 }: {
   ownerNodeId: string;
-  /** For a question its frame numbers, its name (例1): the number row only says so. */
+  /** For the question a numbered box names, its name (例1): the number row only says so. */
   framedName?: string;
   node: NodeViewProps["node"];
   isGroup: boolean;
@@ -520,7 +511,6 @@ function QuestionSettings({
   onCitationChange?(citation: string | null): void;
   /** What the question's type means for answering, as a 多选题 taking several letters. */
   role: QuestionTypeRole | null;
-  frames?: React.ReactNode;
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
   const number = node.attrs.number && typeof node.attrs.number === "object"
@@ -652,14 +642,14 @@ function QuestionSettings({
           </button>
         </div>
       </section> : null}
-      {/* How the question shows on the paper, seldom changed: its number, and the frame that may number it instead. */}
-      <section className="chalklee-property-group" aria-label="题号与题框">
-        <header>题号与题框</header>
+      {/* How the question shows on the paper, seldom changed: its number, or the box that names it instead. */}
+      <section className="chalklee-property-group" aria-label="题号">
+        <header>题号</header>
         <div className="chalklee-property-card">
           <div className="chalklee-property-row">
             <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>题号</span>
             {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
-              title="由题框单独编号，可用下面的“单独编号”关闭" options={[{ value: "frame", label: `${framedName}（题框编号）` }]} />
+              title="由所在盒子按标题编号，可在盒子属性中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（盒子编号）` }]} />
             : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
               const mode = value as "auto" | "fixed" | "none" | "continue";
               onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
@@ -671,7 +661,6 @@ function QuestionSettings({
             <TextCursorInput size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
           </div> : null}
-          {frames}
         </div>
       </section>
     </div>
@@ -717,7 +706,7 @@ function questionNumberMode(number: unknown, isGroup: boolean): "auto" | "fixed"
  * after the stem or the last option, an answer before the analysis, otherwise the end of the question.
  * Answers kept elsewhere (at the end of the paper, or in a group's summary) have no preview.
  */
-function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis" | "note", framed: boolean, solutionElsewhere: boolean) {
+function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis" | "note", solutionElsewhere: boolean) {
   const content = question?.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react]");
   if (!question || !content || solutionElsewhere || question.parentElement?.closest(".chalklee-question-object")) return null;
   const box = question.getBoundingClientRect();
@@ -733,7 +722,5 @@ function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup"
   const analysis = part === "questionAnswer" ? own.find(child => child.dataset.chalkleeRegion === "analysis") : undefined;
   const before = analysis ?? summary;
   if (before) return offset(before.getBoundingClientRect().top) - 4;
-  // A framed question's first answer or analysis sits below its border.
-  if (framed && !own.some(child => child.dataset.chalkleeRegion === "answer" || child.dataset.chalkleeRegion === "analysis")) return Math.round(question.offsetHeight) + 4;
   return below(own.at(-1));
 }

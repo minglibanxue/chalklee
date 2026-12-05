@@ -82,7 +82,7 @@ describe("ChalkLee stored appearance", () => {
     expect((await documentJson(await createChalkLeeArchive(document))).appearance).toEqual({});
     document.appearance.page.marginsPt = { ...document.appearance.page.marginsPt, top: 30 };
     document.appearance.answerStyles["answer.standard"].label = "参考答案";
-    document.appearance.questionStyles["question.box"] = { border: { style: "solid", widthPt: 0.5, color: "#333333" } };
+    document.appearance.questionStyles["question.box"] = { gapPt: 9, breakInside: "avoid" };
     const bytes = await createChalkLeeArchive(document);
     expect((await documentJson(bytes)).appearance).toEqual({
       page: { marginsPt: { top: 30, right: 54, bottom: 72, left: 54 } },

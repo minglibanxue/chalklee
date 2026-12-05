@@ -32,7 +32,6 @@
 .chalklee-question-pick > svg { grid-area: 1 / 1; position: relative; }
 .chalklee-question-pick:hover::before { border-color: var(--cm-theme-accent); }
 .chalklee-question-pick.selected::before { border-color: transparent; background: var(--cm-theme-accent-strong); }
-[data-question-frame] > .chalklee-question-object-head > .chalklee-question-pick { left: calc(-40px - var(--chalklee-question-padding-left)); }
 .chalklee-question-object.is-picking > .chalklee-question-object-head > .chalklee-question-grip { top: 28px; }
 
 /* A ticked question reads as selected on the page, like selected text: a pale theme wash over its whole area. */

@@ -37,15 +37,21 @@ function paperQuestions(blocks: readonly Node[]): Node[] {
 
 const subQuestions = (group: Node): Node[] => group.content?.find(child => child.type === "subQuestionList")?.content ?? [];
 
-/** What every question prints, as the paper counts them: its number and, for 例1-style frames, its title. */
+/** What every question and box prints, as the paper counts them: its number and, for boxes numbered by their title, as 例1, that. */
 function printedNumbers(blocks: readonly Node[], styles: ChalkLeeFrameNumberSource): Map<Node, Printed> {
   const counter = chalkLeeQuestionCounter(styles);
   const printed = new Map<Node, Printed>();
-  for (const question of paperQuestions(blocks)) {
+  const count = (question: Node) => {
     printed.set(question, { place: counter.next(question), frame: counter.frame(question) });
-    if (question.type !== "questionGroup") continue;
+    if (question.type !== "questionGroup") return;
     const next = counter.group(question);
     for (const sub of subQuestions(question)) printed.set(sub, { place: next(), frame: null });
+  };
+  for (const block of blocks) {
+    if (block.type === "box") {
+      printed.set(block, { place: null, frame: counter.box(block, block.content ?? []) });
+      (block.content ?? []).filter(isQuestion).forEach(count);
+    } else if (isQuestion(block)) count(block);
   }
   return printed;
 }
@@ -62,8 +68,8 @@ function keepPrintedNumbers(blocks: readonly Node[], styles: ChalkLeeFrameNumber
     const number = node.attrs.number as { mode?: string } | undefined;
     const automatic = !number || number.mode === "auto";
     if (automatic && was.place !== null && now.place !== was.place) node.attrs.number = { mode: "fixed", label: String(was.place) };
-    // A title that names its number (例3) is printed as written and still counts.
-    if (was.frame && now.frame && was.frame.title && was.frame.name !== now.frame.name) node.attrs.frameLabel = was.frame.name;
+    // A box's title that names its number (例3) is printed as written and still counts.
+    if (node.type === "box" && was.frame && now.frame && was.frame.title && was.frame.name !== now.frame.name) node.attrs.label = was.frame.name;
   }
 }
 

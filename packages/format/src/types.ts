@@ -65,9 +65,10 @@ export type ChalkLeeBlockNode =
   | ChalkLeeQuestionGroupNode;
 
 /**
- * A titled, framed block in a handout, such as 学习目标, 定义, 注意 or 随堂练习.
- * It holds ordinary content and questions, but no headings or other boxes, and is not numbered itself:
- * questions in it are numbered with the rest of the document. Its look comes from `appearance.boxStyles`.
+ * A titled, framed block in a handout, such as 学习目标, 定义, 注意, 例题 or 随堂练习: the only kind of frame, a
+ * single question framed being a box holding it. It holds ordinary content and questions, but no headings or other
+ * boxes. Questions in it are numbered with the rest of the document, unless its style numbers it by its title
+ * (`frame.numbered`, 例1). Its look comes from `appearance.boxStyles`.
  */
 export type ChalkLeeBoxNode = {
   type: "box";
@@ -348,9 +349,8 @@ export type ChalkLeeQuestionAttrs = {
   /** The type teachers call it, as 实验探究题; omitted, it follows the section heading, then the question's shape. */
   typeName?: string;
   tags?: string[];
+  /** A question style for its spacing and page breaks; frames are boxes. */
   styleRef?: string;
-  /** Per-question frame title; omit to inherit the style label, use "" to hide it. */
-  frameLabel?: string;
   /**
    * The teacher's note on this copy of the question, such as how a class did on it: plain text shown under the question,
    * printed and exported only when asked for. Not part of what the question says, so it stays with the copy.
@@ -451,7 +451,7 @@ export type ChalkLeeAppearance = {
   optionStyles: Record<string, ChalkLeeOptionStyle>;
   answerStyles: Record<string, ChalkLeeRegionStyle>;
   analysisStyles: Record<string, ChalkLeeRegionStyle>;
-  /** Frames for boxes, in the same shape as question frames. */
+  /** How boxes look: frame, title and surface, and whether they are numbered by their title (例1). */
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
   /** True: the questions' citations are kept but not printed, shown or exported. */
   hideCitations?: boolean;
@@ -636,41 +636,42 @@ export type ChalkLeeTextAppearance = {
   paragraphSpaceAfterPt?: number;
 };
 
+/** How questions of a style are spaced and kept on pages. Questions are not framed: a framed question is in a box. */
 export type ChalkLeeQuestionStyle = {
-  backgroundColor?: string;
-  border?: ChalkLeeBorder;
-  borderRadiusPt?: number;
-  paddingPt?: ChalkLeeSpacing;
   gapPt?: number;
   spaceBeforePt?: number;
   spaceAfterPt?: number;
-  frame?: ChalkLeeQuestionFrame;
   breakInside?: "auto" | "avoid";
   /** `page`: each question of this style starts a new page, as on slides. Subquestions follow their group. */
   breakBefore?: "auto" | "page";
 };
 
 /**
- * A box style: the question-style fields plus optional decoration CSS for boxes of this style. Every selector
+ * A box style: its frame, surface and spacing, plus optional decoration CSS for boxes of this style. Every selector
  * starts with `[data-chalklee-box]`; see `compileChalkLeeBoxStyleCss`.
  */
 export type ChalkLeeBoxStyle = ChalkLeeQuestionStyle & {
+  backgroundColor?: string;
+  border?: ChalkLeeBorder;
+  borderRadiusPt?: number;
+  paddingPt?: ChalkLeeSpacing;
+  frame?: ChalkLeeBoxFrame;
   /** What teachers call it, such as 方格纸; the map key stays the style's reference. */
   name?: string;
   css?: string;
 };
 
-/** Optional printed label on a question border; the question content stays editable. */
-export type ChalkLeeQuestionFrame = {
+/** A box's printed title on its border and how the border is drawn; the content stays editable. */
+export type ChalkLeeBoxFrame = {
   label: string;
   design?: "line" | "ribbon" | "fold" | "dashed" | "rail" | "double" | "band";
   labelPosition?: "top-left" | "top-center" | "left";
   labelStyle?: "plain" | "filled";
   accentColor?: string;
   /**
-   * Questions with this frame are numbered by it: the title shows each one's count among questions with the same
-   * title (例1, 例2), and they take no place among the paper's numbers. `false` says the teacher turned that off, so
-   * titles written with their number (例1, 例2) stay as written.
+   * Boxes of this style are numbered by their title: each shows its count among numbered boxes with the same title
+   * (例1, 例2). A box holding a single question names it so, the question taking no place among the paper's numbers.
+   * `false` says the teacher turned that off, so titles written with their number (例1, 例2) stay as written.
    */
   numbered?: boolean;
 };

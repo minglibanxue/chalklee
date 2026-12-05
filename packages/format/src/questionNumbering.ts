@@ -1,4 +1,4 @@
-import type { ChalkLeeQuestionFrame, ChalkLeeQuestionNumbering, ChalkLeeQuestionStyle } from "./types";
+import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeQuestionNumbering } from "./types";
 
 export type ChalkLeeQuestionNumberStyle = NonNullable<ChalkLeeQuestionNumbering["style"]>;
 
@@ -78,29 +78,31 @@ export function chalkLeeQuestionLabelText(style: ChalkLeeQuestionNumberStyle, la
 
 type CountedNode = {
   type?: string;
-  attrs?: { number?: { mode?: string } | null; styleRef?: unknown; frameLabel?: unknown; runtimeFrame?: unknown } | null;
+  attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown; runtimeFrame?: unknown } | null;
 };
 
 /** A question group whose subquestions take the paper's numbers: it shows no number and takes none itself. */
 export const chalkLeeGroupContinuesNumbers = (node: CountedNode) => node.type === "questionGroup" && node.attrs?.number?.mode === "continue";
 
-/** A document's question styles, enough to tell which questions their frame numbers. */
+/** A document's box styles, enough to tell which boxes their title numbers. */
 export type ChalkLeeFrameNumberSource = {
-  questionStyles?: Readonly<Record<string, ChalkLeeQuestionStyle | undefined>>;
-  defaults?: { questionStyleRef?: string };
+  boxStyles?: Readonly<Record<string, ChalkLeeBoxStyle | undefined>>;
+  defaults?: { boxStyleRef?: string };
 };
 
 /**
- * The frame that numbers a question or group by itself (`frame.numbered`), or null. Editor nodes carry their frame as
- * resolved from the style; a stored document's are found through its styles.
+ * The frame that numbers a box by its title (`frame.numbered`), or null. Editor boxes carry their frame as resolved
+ * from the style; a stored document's are found through its styles.
  */
-export function chalkLeeNumberingFrame(node: CountedNode, styles?: ChalkLeeFrameNumberSource): ChalkLeeQuestionFrame | null {
-  if (node.type !== "question" && node.type !== "questionGroup") return null;
+export function chalkLeeNumberingFrame(node: CountedNode, styles?: ChalkLeeFrameNumberSource): ChalkLeeBoxFrame | null {
+  if (node.type !== "box") return null;
   const attrs = node.attrs ?? {};
-  const frame = "runtimeFrame" in attrs ? attrs.runtimeFrame as ChalkLeeQuestionFrame | null | undefined
-    : styles?.questionStyles?.[String(attrs.styleRef ?? styles.defaults?.questionStyleRef ?? "")]?.frame;
+  const frame = "runtimeFrame" in attrs ? attrs.runtimeFrame as ChalkLeeBoxFrame | null | undefined
+    : styles?.boxStyles?.[String(attrs.styleRef ?? styles.defaults?.boxStyleRef ?? "")]?.frame;
   return frame?.numbered ? frame : null;
 }
+
+const isQuestion = (node: CountedNode) => node.type === "question" || node.type === "questionGroup";
 
 /** True when a frame title is written with its number, as 例1 is: it is printed as written. */
 export const chalkLeeFrameTitleHasNumber = (title: string) => /\d\s*$/.test(title);
@@ -112,12 +114,12 @@ export function chalkLeeFrameNumberTitle(title: string, count: number): string {
   return `${text}${/[A-Za-z]$/.test(text) ? " " : ""}${count}`;
 }
 
-/** A question its frame numbers: its count among questions with the same title, and what is printed and said. */
+/** A box its title numbers: its count among boxes with the same title, and what is printed and said of it and of the question it holds. */
 export type ChalkLeeFrameNumber = {
   count: number;
   /** The printed title, empty when the question hides it. */
   title: string;
-  /** How the question is named, as 例2, even with its title hidden. */
+  /** How the box and its question are named, as 例2, even with its title hidden. */
   name: string;
 };
 
@@ -125,27 +127,39 @@ export type ChalkLeeFrameNumber = {
  * Counts question numbers as the paper prints them, for every place that shows or names them (screen, print, Word,
  * ChalkLee AI): questions and groups in order, those in a box with the rest, every question taking a place whether
  * its number is shown or not. A group's subquestions count from 1, or on from the paper's numbers when the group
- * continues them. A question whose frame numbers it (例1, 例2) takes no place among the paper's: questions count by
- * their frame title instead, each title on its own.
+ * continues them. A box its title numbers (例1, 例2) counts among boxes with the same title, each title on its own;
+ * holding a single question, it names it so, and the question takes no place among the paper's. Call `box` for each
+ * box before counting what is in it.
  */
 export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
   let paper = 0;
   const titles = new Map<string, number>();
+  // The single question of the numbered box last counted, which it names.
+  let boxed: { id: string; number: ChalkLeeFrameNumber } | null = null;
+  const named = (node: CountedNode) => boxed !== null && isQuestion(node) && String(node.attrs?.id ?? "") === boxed.id;
   return {
-    /** The place of a question or group outside a group; null for a group that leaves its numbers to its subquestions or a question its frame numbers. */
-    next(node: CountedNode): number | null {
-      return chalkLeeGroupContinuesNumbers(node) || chalkLeeNumberingFrame(node, styles) ? null : ++paper;
-    },
-    /** For a question outside a group that its frame numbers, its number; null for others. Call once for each, in order. */
-    frame(node: CountedNode): ChalkLeeFrameNumber | null {
+    /** A box, before what is in it: its number when its title numbers it, else null. */
+    box(node: CountedNode, content: readonly CountedNode[] = []): ChalkLeeFrameNumber | null {
+      boxed = null;
       const frame = chalkLeeNumberingFrame(node, styles);
       if (!frame) return null;
-      const own = typeof node.attrs?.frameLabel === "string" ? node.attrs.frameLabel.trim() : null;
+      const own = typeof node.attrs?.label === "string" ? node.attrs.label.trim() : null;
       const label = own || frame.label.trim();
       const count = (titles.get(label) ?? 0) + 1;
       titles.set(label, count);
       const name = chalkLeeFrameNumberTitle(label, count);
-      return { count, title: own === "" ? "" : name, name };
+      const number = { count, title: own === "" ? "" : name, name };
+      const questions = content.filter(isQuestion);
+      if (questions.length === 1) boxed = { id: String(questions[0].attrs?.id ?? ""), number };
+      return number;
+    },
+    /** The place of a question or group outside a group; null for a group that leaves its numbers to its subquestions or the question a numbered box names. */
+    next(node: CountedNode): number | null {
+      return chalkLeeGroupContinuesNumbers(node) || named(node) ? null : ++paper;
+    },
+    /** For the question a numbered box names (例1), the box's number; null for others. */
+    frame(node: CountedNode): ChalkLeeFrameNumber | null {
+      return named(node) ? boxed!.number : null;
     },
     /** Counts a group's subquestions. */
     group(node: CountedNode): () => number {

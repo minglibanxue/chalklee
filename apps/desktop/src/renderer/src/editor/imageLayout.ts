@@ -96,7 +96,7 @@ export function chalkLeePairCandidates(doc: PMNode): ChalkLeePairImage[] {
   const names = chalkLeeQuestionNames(doc);
   doc.forEach((question, questionPos, index) => {
     if (question.type.name !== "question") return;
-    if (question.attrs.runtimeFrame || question.attrs.sourceBlankId) return;
+    if (question.attrs.sourceBlankId) return;
     const stem = question.firstChild;
     if (stem?.type.name !== "questionStem") return;
     const label = question.attrs.number?.mode === "none" ? "" : names.get(String(question.attrs.id)) ?? "";

@@ -6,15 +6,16 @@ import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeQuestionFrame } from "@chalklee/format";
+import { chalkLeeFrameNumberTitle, type ChalkLeeBoxFrame } from "@chalklee/format";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
-import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "../ChalkLeeQuestionFrameLabel";
+import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "../ChalkLeeFrameLabel";
 import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "../layoutAppearance";
 import { useChalkLeeBoxStylePreview } from "../boxStyles";
 import { commonIdAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
+import { chalkLeeBoxNumberOf } from "../autoNumbers";
 
 /** Blocks that can go into a box; headings and other boxes stay outside. */
 const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"]);
@@ -58,15 +59,20 @@ function chalkLeeBoxStopEvent({ event }: { event: Event }) {
   return !event.type.startsWith("drag") && event.type !== "drop";
 }
 
-function BoxNodeView({ editor, node, getPos, selected }: NodeViewProps) {
+function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewProps) {
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const id = String(node.attrs.id);
   // While the pointer is on a style's thumbnail, this box shows that style; nothing is written.
   const preview = useChalkLeeBoxStylePreview()?.[id];
   const previewed = preview ? chalkLeeBoxStyleAppearance(preview.style) : null;
-  const runtimeFrame = (previewed?.runtimeFrame ?? node.attrs.runtimeFrame) as ChalkLeeQuestionFrame | null;
+  const runtimeFrame = (previewed?.runtimeFrame ?? node.attrs.runtimeFrame) as ChalkLeeBoxFrame | null;
   const ownLabel = typeof node.attrs.label === "string" ? node.attrs.label : null;
-  const frame: ChalkLeeQuestionFrame = { ...(runtimeFrame ?? { label: "" }), label: previewed ? preview!.label ?? ownLabel ?? runtimeFrame?.label ?? "" : chalkLeeBoxLabel(layout, node.attrs) };
+  // Numbered by its title, the box prints its count after it (例1); a title that names its number is printed as written.
+  // Another look keeps the numbering and the title it counts by, so a preview shows the same title and count.
+  const boxNumber = chalkLeeBoxNumberOf(decorations as never);
+  const frame: ChalkLeeBoxFrame = { ...(runtimeFrame ?? { label: "" }), label: previewed && !boxNumber ? preview!.label ?? ownLabel ?? runtimeFrame?.label ?? ""
+    : previewed ? preview!.label ?? chalkLeeBoxLabel(layout, node.attrs) : chalkLeeBoxLabel(layout, node.attrs) };
+  const count = boxNumber?.title ? chalkLeeFrameNumberTitle(frame.label, boxNumber.count).slice(frame.label.trim().length) : "";
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
   const inspector = useChalkLeePropertiesToggle();
@@ -125,7 +131,7 @@ function BoxNodeView({ editor, node, getPos, selected }: NodeViewProps) {
     >
       {/* A box always has the decoration layer, so a style's own CSS can draw on it. */}
       <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} />
-      <ChalkLeeFrameLabel editor={editor} frame={frame}
+      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count}
         labelTransaction={(state, value) => chalkLeeBoxLabelTransaction(state, id, value)}
         bodyTransaction={state => chalkLeeBoxBodyTransaction(state, id)}
         focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />

@@ -406,10 +406,8 @@
   cursor: pointer;
 }
 
-/* While the pointer is on the delete button, the part it removes is marked. Answers and analyses of a
-   framed question paint the page color over the frame, so the mark takes precedence there too. */
-.chalklee-editor-content [data-delete-preview="true"],
-.chalklee-editor-content .chalklee-question-object[data-question-frame] > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region][data-delete-preview="true"] {
+/* While the pointer is on the delete button, the part it removes is marked. */
+.chalklee-editor-content [data-delete-preview="true"] {
   outline: 0.5px solid var(--cm-ui-danger-border);
   outline-offset: 2px;
   border-radius: 3px;
@@ -439,7 +437,7 @@
   print-color-adjust: exact;
 }
 
-.chalklee-question-object:is([data-question-frame], [data-inline-number="true"], [data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-note {
+.chalklee-question-object:is([data-inline-number="true"], [data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-note {
   margin-left: 0;
 }
 

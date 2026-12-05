@@ -211,7 +211,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 文档可以带可选的 `appearance.design: { name?: string, css: string }`。CSS 保存在归档的 `document.json` 中，只有这一份，最多 100,000 个字符。没有这个字段的文档保持原来的样子。可编辑的内容仍是文档树和资源，HTML 由编辑器生成，不作为替代的内容树保存。
 
-渲染时解析 CSS，并把选择器的作用范围限制在本编辑器的内容之内。`:root` 指这份文档的纸张，可以设置字体排印和 `--design-*` 变量。应用界面、其他文档、编辑控件、已填充的题框标题和分页占位都不受影响。打印副本保留同一份限定范围的样式，并优先于打印的默认样式。纸张尺寸通过 `appearance.page` 设置，不通过 CSS。
+渲染时解析 CSS，并把选择器的作用范围限制在本编辑器的内容之内。`:root` 指这份文档的纸张，可以设置字体排印和 `--design-*` 变量。应用界面、其他文档、编辑控件、已填充的盒子标题和分页占位都不受影响。打印副本保留同一份限定范围的样式，并优先于打印的默认样式。纸张尺寸通过 `appearance.page` 设置，不通过 CSS。
 
 装饰可以使用：`::before`、`::after` 和 `::marker` 上的生成文字与浮动，`position: relative | absolute`，-5 到 3 的 `z-index`，变换，`overflow: hidden | clip`，以及以 `data:image/…` URL 写进 CSS 的图片（SVG、PNG、JPEG、GIF 或 WebP）。网络和文件引用、字体下载、fixed 或 sticky 定位、动画、过渡、转义和嵌套都会被拒绝。
 
@@ -232,8 +232,8 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 | `[data-chalklee-subquestions]`、`[data-chalklee-solution]` | 题组的小题列表；汇总在文末的答案和解析 |
 | `[data-chalklee-options]`、`[data-chalklee-option]`、`[data-chalklee-option-label]` | 选项组、单个选项、选项标号 |
 | `[data-chalklee-box]`、`[data-box-style="…"]` | 盒子，以及按样式名选择盒子 |
-| `[data-chalklee-frame-label]` | 盒子或题框的标题 |
-| `[data-chalklee-frame-number]` | 题框单独编号时标题后的序号，如“例1”的“1” |
+| `[data-chalklee-frame-label]` | 盒子的标题 |
+| `[data-chalklee-frame-number]` | 盒子单独编号时标题后的序号，如“例1”的“1” |
 | `[data-chalklee-frame-decoration]` | 盒子的装饰层，覆盖整个盒子 |
 | `[data-chalklee-table]`、`[data-chalklee-image]`、`[data-chalklee-image-caption]` | 表格、图片和图注 |
 | `[data-chalklee-inline-math]`、`[data-chalklee-block-math]` | 行内公式和独立公式 |
@@ -243,9 +243,27 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 ## 题目样式
 
-`appearance.questionStyles` 用于讲义中按需添加的题目装饰。`question` 和 `questionGroup` 通过 `attrs.styleRef` 选择样式；装饰不会插入可编辑的题干、选项、答案或解析中。
+`appearance.questionStyles` 调整题目的间距和分页。`question` 和 `questionGroup` 通过 `attrs.styleRef` 选择样式，没有时用 `appearance.defaults.questionStyleRef`。
 
-`question.attrs.frameLabel` 和 `questionGroup.attrs.frameLabel` 只为这一道题覆盖题框标题，最多 120 个字符。省略时沿用样式的标题，空字符串隐藏标题但保留边框。修改单道题的标题不会改动共用的样式。
+```json
+{ "spaceBeforePt": 15, "spaceAfterPt": 22, "gapPt": 9, "breakInside": "avoid", "breakBefore": "page" }
+```
+
+`spaceBeforePt` 和 `spaceAfterPt` 是题目外的间距，`gapPt` 是题目内部各区域之间的间距，单位都是磅。`breakInside: "avoid"` 尽量不让题目跨页，`breakBefore: "page"` 让题目另起一页。题目本身不带边框和标题，要框起来或加“例题”等标题时放进[盒子](#盒子)。
+
+ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边距和 `frame`，题目和题组可以用 `attrs.frameLabel` 改写自己的标题。应用读入这样的文档时，把正文中每道带边框的题放进一个只装这道题的盒子：样式复制到 `boxStyles`（`question.example` 成为 `box.example`），`frameLabel` 成为盒子的 `label`，样子、标题和编号都与原来相同；盒子里的题去掉自己的边框。下次保存时按新的写法保存。
+
+`runtimeFrame`、`runtimeStyle` 等运行时的显示属性不保存在文档中。一个样式被多个节点共用时，若只想改其中一个，应另建一个样式定义，并更新该节点的 `styleRef`。
+
+## 盒子
+
+`box` 是顶层块，在印出的标题下框住一段内容，如讲义中的“学习目标”“定义”“注意”“例题”。它可以包含段落、独立公式、表格、图片、图形、答题线、题目和题组；标题和其他盒子放在盒子外面。盒子不是题目，盒子里的题目照常编号、进入题库和导出；只装一道题的盒子可以按标题单独编号，见下文的 `frame.numbered`。
+
+```json
+{ "type": "box", "attrs": { "id": "box_1", "styleRef": "box.note", "label": "注意" }, "content": [ { "type": "paragraph", "attrs": { "id": "p_1" } } ] }
+```
+
+`appearance.boxStyles` 把样式名映射到盒子的样子：
 
 ```json
 {
@@ -255,7 +273,6 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
   "paddingPt": { "top": 12, "right": 16, "bottom": 14, "left": 16 },
   "spaceBeforePt": 15,
   "spaceAfterPt": 22,
-  "gapPt": 9,
   "breakInside": "avoid",
   "frame": {
     "label": "随堂练习",
@@ -266,23 +283,13 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 }
 ```
 
-`frame` 可选。`labelPosition` 默认为 `top-left`，也支持 `top-center` 和 `left`；`labelStyle` 默认为 `plain`，也可以用 `filled`。`accentColor` 缺省时取边框颜色。标题为空时隐藏标题但不去掉边框，标题最多 120 个字符。`spaceBeforePt` 和 `spaceAfterPt` 是题目外的间距，`gapPt` 是题目内部各区域之间的间距，单位都是磅。
+`spaceBeforePt` 和 `spaceAfterPt` 是盒子外的间距，单位是磅；`breakInside: "avoid"` 尽量不让盒子跨页。另有两个可选字段：`name` 是老师看到的样式名称，如“方格纸”，最多 40 个字符；`css` 是该样式盒子的装饰，最多 20,000 个字符。
 
-可选的 `frame.design` 选择 `line`、`ribbon`、`fold`、`dashed`、`rail`、`double` 或 `band` 装饰，省略时保持原来的题框样子。装饰与颜色、边框样式和宽度、圆角及标题位置相互独立，由样式数据生成，不添加到可编辑内容中。
+`frame` 可选。`labelPosition` 默认为 `top-left`，也支持 `top-center` 和 `left`；`labelStyle` 默认为 `plain`，也可以用 `filled`。`accentColor` 缺省时取边框颜色。标题为空时隐藏标题但不去掉边框，标题最多 120 个字符。
 
-`frame.numbered` 为 `true` 时，用这个题框的题由题框单独编号：标题后接这道题在同一标题的题中的序号，如“例1”“例2”“变式1”，标题以拉丁字母结尾时中间加一个空格（“Example 1”）。同一标题按这道题自己的 `frameLabel` 计数，没有时按样式的标题；这道题自己的标题已以数字结尾时照原样显示，仍占一个序号；空标题隐藏标题，也占一个序号。这些题不占正文的题号，题干前不显示题号，正文和盒子中的其他题照常编号。只对正文和盒子中的题生效，题组的小题仍按题组编号。`false` 表示老师关掉了单独编号，与省略时显示相同，但应用打开文档时不再把“例1”“例2”这样的标题改成题框编号。
+可选的 `frame.design` 选择 `line`、`ribbon`、`fold`、`dashed`、`rail`、`double` 或 `band` 装饰，省略时为普通边框。装饰与颜色、边框样式和宽度、圆角及标题位置相互独立，由样式数据生成，不添加到可编辑内容中。
 
-`runtimeFrame`、`runtimeStyle` 等运行时的显示属性不保存在文档中。一个样式被多个节点共用时，若只想改其中一个，应另建一个样式定义，并更新该节点的 `styleRef`。
-
-## 盒子
-
-`box` 是顶层块，在印出的标题下框住一段内容，如讲义中的“学习目标”“定义”“注意”。它可以包含段落、独立公式、表格、图片、图形、答题线、题目和题组；标题和其他盒子放在盒子外面。盒子本身不编号，也不是题目；盒子里的题目照常编号、进入题库和导出。
-
-```json
-{ "type": "box", "attrs": { "id": "box_1", "styleRef": "box.note", "label": "注意" }, "content": [ { "type": "paragraph", "attrs": { "id": "p_1" } } ] }
-```
-
-`appearance.boxStyles` 把样式名映射到与 `questionStyles` 相同的结构（边框、背景、圆角、内边距、间距和 `frame`），另有两个可选字段：`name` 是老师看到的样式名称，如“方格纸”，最多 40 个字符；`css` 是该样式盒子的装饰，最多 20,000 个字符。
+`frame.numbered` 为 `true` 时，这种样式的盒子按标题单独编号：标题后接这个盒子在同一标题的盒子中的序号，如“例1”“例2”“变式1”，标题以拉丁字母结尾时中间加一个空格（“Example 1”）。同一标题按盒子自己的 `label` 计数，没有时按样式的标题；盒子自己的标题已以数字结尾时照原样显示，仍占一个序号；空标题隐藏标题，也占一个序号。盒子里只有一道题或一个题组时，这道题就叫“例1”：不占正文的题号，题干前不显示题号，答案附录中也用这个名称；装着几道题的盒子里的题照常编号。`false` 表示老师关掉了单独编号，与省略时显示相同，但应用打开文档时不再把“例1”“例2”这样的标题改成单独编号。
 
 盒子使用自己的 `styleRef`，没有时用 `appearance.defaults.boxStyleRef`，再没有时用应用的普通边框。尚未定义的 `styleRef` 会保留，在加入同名样式（例如套用版式）之前按默认样式显示。`attrs.label` 是盒子自己的标题，省略时显示样式的 `frame.label`，`""` 隐藏标题。修改盒子的标题不会改动它的样式。
 
@@ -401,7 +408,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 新增字段沿用以下约定，已有字段保持原样：
 
 - 长度、间距和字号以磅为单位，字段名以 `Pt` 结尾；比例写成 0–1 的小数。已有的 `widthPercent`（10–100）和锚点的 `box`（0–1000）是例外。
-- `label` 只指印出的标号，如选项字母、题号和空的标号；标题用 `title`。已有的 `frame.label`、`frameLabel`、盒子的 `attrs.label` 和答案解析样式的 `label` 表示标题，保持原名。
+- `label` 只指印出的标号，如选项字母、题号和空的标号；标题用 `title`。已有的 `frame.label`、盒子的 `attrs.label` 和答案解析样式的 `label` 表示标题，保持原名。
 - 开关省略时为关闭，只写 `true`；需要区分“关掉了”和“没设置过”时才写 `false`，如 `frame.numbered`。
 - 省略表示使用标准样式或不显示，并在说明中写清。空对象 `{}` 不表示另一种含义，已有的 `headerFooter: {}` 和 `cover: {}` 是例外。
 - 引用打包资源的字段一律叫 `assetId`，读取方据此保留它引用的资源。

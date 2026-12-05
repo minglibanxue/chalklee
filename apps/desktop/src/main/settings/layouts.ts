@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeePageDecorationIssues, chalkLeeSchemaErrors, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
-import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
 
 export const MAX_SAVED_LAYOUTS = 40;
 const NAME_LIMIT = 40;
@@ -19,7 +19,9 @@ export class LayoutLibrary {
     if (!this.items) {
       try {
         const value = JSON.parse(await readFile(this.file, "utf8"));
-        this.items = Array.isArray(value?.layouts) ? value.layouts.filter(isLayout).slice(0, MAX_SAVED_LAYOUTS) : [];
+        // Layouts saved before frames became boxes read with their 例题 and 变式训练 as box styles.
+        this.items = Array.isArray(value?.layouts) ? value.layouts.map((item: unknown) => item && typeof item === "object" ? chalkLeeLayoutFramesAsBoxes(item as ChalkLeeLayout) : item)
+          .filter(isLayout).slice(0, MAX_SAVED_LAYOUTS) : [];
         this.defaultName = typeof value?.defaultName === "string" ? value.defaultName : null;
       } catch { this.items = []; }
     }

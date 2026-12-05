@@ -780,8 +780,8 @@ export class AgentWorkspaceService {
       const source = await this.run(() => this.currentDocument(layout.from));
       resolved = chalkLeeLayoutFromDocument(source.document, chalkLeeLayoutName(source.document) ?? path.basename(source.info.path).replace(/\.chalklee$/i, ""));
     }
-    // A new layout can give boxes and framed questions other styles, and a changed question style redraws its
-    // questions: the edit then covers the content as well as the look.
+    // A new layout can give boxes other styles, and a changed question style respaces its questions: the edit then
+    // covers the content as well as the look.
     const content = Boolean(resolved || patch.questionStyles);
     const changed = Object.keys(patch).length || resolved
       ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}) }), [], content ? "document" : "appearance")

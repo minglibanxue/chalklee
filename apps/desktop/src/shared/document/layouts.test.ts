@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
 const box = (id: string, attrs: Partial<ChalkLeeBoxNode["attrs"]>, line: string): ChalkLeeBoxNode => ({ type: "box", attrs: { id, ...attrs }, content: [text(`${id}_p`, line)] });
@@ -81,24 +81,32 @@ describe("ChalkLee layouts", () => {
     expect(Array.from({ length: 12 }, () => tens(1)).slice(9)).toEqual(["十、", "十一、", "十二、"]);
   });
 
-  it("gives framed questions the layout's frame with the same title, and leaves plain questions alone", () => {
+  it("gives a box numbered by its title (例1) the layout's 例题 style, still numbered and titled as before", () => {
     const document = handout();
-    document.appearance.questionStyles["mine.example"] = { border: { style: "solid", widthPt: 1, color: "#000000" }, frame: { label: "例题" } };
-    const question = (id: string, attrs: Record<string, unknown> = {}) => ({ type: "question" as const, attrs: { id, number: { mode: "auto" as const }, ...attrs },
+    document.appearance.boxStyles = { "mine.example": { border: { style: "solid", widthPt: 1, color: "#000000" }, frame: { label: "例", numbered: true } } };
+    const question = (id: string) => ({ type: "question" as const, attrs: { id, number: { mode: "auto" as const } },
       content: [{ type: "questionStem" as const, attrs: { id: `${id}_stem` }, content: [text(`${id}_p`, "解方程")] }] }) as ChalkLeeQuestionNode;
-    document.content.content.push(question("framed", { styleRef: "mine.example", frameLabel: "例1" }), question("plain"));
+    document.content.content.push({ type: "box", attrs: { id: "example", styleRef: "mine.example" }, content: [question("q")] });
     const after = applyChalkLeeLayout(document, handoutLayout);
-    const [framed, plain] = after.content.content.slice(-2) as any[];
-    expect(framed.attrs).toMatchObject({ styleRef: "question.example", frameLabel: "例1" });
-    expect(plain.attrs.styleRef).toBeUndefined();
-    // The document keeps its own style for earlier versions and undo.
-    expect(after.appearance.questionStyles["mine.example"]).toBeDefined();
+    const example = after.content.content.at(-1) as ChalkLeeBoxNode;
+    const style = after.appearance.boxStyles![example.attrs.styleRef!];
+    // The layout's 例题 look, numbered as the box was; its title stays 例, so it still prints 例1.
+    expect(style).toMatchObject({ ...handoutLayout.boxStyles!["box.example"], frame: { ...handoutLayout.boxStyles!["box.example"].frame, numbered: true } });
+    expect(example.attrs.label).toBe("例");
     expect(valid(after)).toEqual([]);
-    const carried = chalkLeeLayoutFromDocument(after, "带题框");
-    expect(Object.keys(carried.questionStyles ?? {})).toContain("question.example");
-    expect(Object.keys(carried.questionStyles ?? {})).not.toContain(after.appearance.defaults.questionStyleRef);
   });
-  it("finds a box or framed question the style whose title means the same", () => {
+
+  it("reads a layout saved with framed question styles, as before 2026-12-05, with them as box styles", () => {
+    const frame = { label: "例题", accentColor: "#1d4e89" };
+    const saved = { name: "旧版式", boxStyles: { "box.note": { frame: { label: "注意" } } },
+      questionStyles: { "question.example": { border: { style: "solid", widthPt: 1, color: "#1d4e89" }, gapPt: 6, spaceBeforePt: 14, frame }, "question.exam": { gapPt: 0 } } };
+    expect(chalkLeeLayoutFramesAsBoxes(saved as never)).toEqual({ name: "旧版式", boxStyles: {
+      "box.note": { frame: { label: "注意" } },
+      "box.example": { border: { style: "solid", widthPt: 1, color: "#1d4e89" }, spaceBeforePt: 14, frame }
+    } });
+  });
+
+  it("finds a box the style whose title means the same", () => {
     let next = 0;
     const document = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
     document.content.content.push(box("warn", { label: "易错提醒" }, "开方要非负"), box("tips", { label: "解题技巧" }, "先化简"), box("odd", { label: "阅读材料" }, "一段材料"));

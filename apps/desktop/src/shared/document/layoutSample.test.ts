@@ -17,18 +17,16 @@ describe("a layout's sample paper", () => {
       const back = chalkLeeLayoutFromDocument(chalkLeeLayoutSampleDocument(layout), layout.name);
       expect(back.design?.css ?? "", layout.name).toBe(layout.design?.css ?? "");
       expect(back.boxStyles ?? {}, layout.name).toEqual(layout.boxStyles ?? {});
-      expect(back.questionStyles ?? {}, layout.name).toEqual(layout.questionStyles ?? {});
       expect(back.headerFooter, layout.name).toEqual(layout.headerFooter);
       expect(back.questionNumbering, layout.name).toEqual(layout.questionNumbering);
       expect(back.page, layout.name).toMatchObject(layout.page ?? {});
     }
   });
 
-  it("frames its example and practice question with the layout's frames", () => {
-    const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => Object.keys(item.questionStyles ?? {}).length >= 2)!;
+  it("puts its example and practice in the layout's 例题 and 变式训练 boxes", () => {
+    const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.boxStyles?.["box.example"] && item.boxStyles["box.practice"])!;
     const document = chalkLeeLayoutSampleDocument(layout);
-    const framed = document.content.content.filter(node => node.type === "question" && node.attrs.styleRef).map(node => node.type === "question" ? node.attrs.styleRef : null);
-    expect(framed).toHaveLength(2);
-    expect(new Set(framed).size).toBe(2);
+    const boxes = document.content.content.filter(node => node.type === "box" && node.content.some(child => child.type === "question"));
+    expect(boxes.map(node => node.type === "box" ? node.attrs.styleRef : null)).toEqual(["box.example", "box.practice"]);
   });
 });

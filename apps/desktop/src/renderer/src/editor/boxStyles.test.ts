@@ -60,6 +60,21 @@ describe("choosing a box style", () => {
     expect(after.selection instanceof NodeSelection && after.selection.node.attrs.id).toBe("b");
   });
 
+  it("keeps a box numbered by its title (例1) numbered under that title in another look, one box or all", () => {
+    const example = { frame: { label: "例", numbered: true } };
+    const before = state([box("a", { styleRef: "box.example" }), box("b", { styleRef: "box.example" }), box("c", { styleRef: "box.note" })],
+      layout({ "box.example": example, "box.note": { frame: { label: "注意" } } }));
+    const one = before.apply(chalkLeeApplyBoxStyleTransaction(before, "a", preset("grid"))!);
+    expect(refs(one)).toEqual(["box.preset-grid.numbered", "box.example", "box.note"]);
+    expect(styles(one)["box.preset-grid.numbered"]).toEqual({ ...preset("grid").style, frame: { ...preset("grid").style.frame, numbered: true } });
+    expect(one.doc.firstChild!.attrs.label).toBe("例");
+    const all = before.apply(chalkLeeApplyBoxStyleToAllTransaction(before, preset("grid"))!);
+    expect(refs(all)).toEqual(["box.preset-grid.numbered", "box.preset-grid.numbered", "box.preset-grid"]);
+    expect(all.doc.content.content.map(node => node.attrs.label)).toEqual(["例", "例", null]);
+    expect((all.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.preset-grid");
+    expect(Object.keys(styles(all)).sort()).toEqual(["box.example", "box.note", "box.preset-grid", "box.preset-grid.numbered"]);
+  });
+
   it("keeps a box selected whole from being replaced by pasted text", () => {
     const addPlugins = ChalkLeeBoxKeyboardExtension.config.addProseMirrorPlugins as unknown as (this: unknown) => Plugin[];
     const plugin = addPlugins.call({})[0];

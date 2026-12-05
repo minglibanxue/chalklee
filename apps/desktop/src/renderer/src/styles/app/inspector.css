@@ -361,11 +361,6 @@
     font-weight: 700;
   }
 
-  #chalklee-print-root [data-question-frame] > .chalklee-question-object-head > span {
-    font-size: 1em;
-    font-weight: 400;
-  }
-
   #chalklee-print-root .chalklee-question-frame-label { outline: none !important; cursor: default; }
   #chalklee-print-root .chalklee-question-frame-label[data-label-empty="true"] { display: none !important; }
 

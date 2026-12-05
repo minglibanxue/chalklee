@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxStyle, ChalkLeeQuestionFrame } from "@chalklee/format";
+import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle } from "@chalklee/format";
 
 export type ChalkLeeBoxPresetGroup = "简洁" | "讲义" | "趣味" | "特别用途";
 
@@ -22,7 +22,7 @@ const DECO = `${BOX} > [data-chalklee-frame-decoration]`;
 const svg = (body: string, width = 24, height = width) =>
   `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}' width='${width}' height='${height}'>${body}</svg>`)}")`;
 const pad = (top: number, right: number, bottom: number, left: number) => ({ top, right, bottom, left });
-const frame = (accentColor: string, extra: Partial<ChalkLeeQuestionFrame> = {}): ChalkLeeQuestionFrame =>
+const frame = (accentColor: string, extra: Partial<ChalkLeeBoxFrame> = {}): ChalkLeeBoxFrame =>
   ({ label: "", design: "line", labelPosition: "top-left", labelStyle: "plain", accentColor, ...extra });
 const solid = (color: string, widthPt = .75, style: "solid" | "dashed" | "dotted" = "solid") => ({ style, widthPt, color });
 /** A title inside the box's top-left corner rather than on its top edge. */

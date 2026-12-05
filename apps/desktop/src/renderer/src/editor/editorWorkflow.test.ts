@@ -209,13 +209,13 @@ describe("ChalkLee editor workflow", () => {
     expect(Object.keys(merged.assets)).toEqual(["old", "saved", "new"]);
   });
 
-  it("keeps frame definitions made while an earlier save is in flight", () => {
+  it("keeps question styles made while an earlier save is in flight", () => {
     const canonical = archive([], {});
-    canonical.document.appearance.questionStyles = { saved: { frame: { label: "已保存" } } };
+    canonical.document.appearance.questionStyles = { saved: { gapPt: 4 } };
     const live = archive([], {});
     live.document.appearance.questionStyles = {
       ...canonical.document.appearance.questionStyles,
-      pending: { frame: { label: "保存期间新选的样式" } }
+      pending: { gapPt: 8, breakBefore: "page" }
     };
     const merged = mergeChalkLeeSessionResources(canonical, live);
     expect(merged.document.appearance.questionStyles).toEqual(live.document.appearance.questionStyles);
