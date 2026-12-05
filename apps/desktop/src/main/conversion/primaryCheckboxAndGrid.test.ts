@@ -52,6 +52,12 @@ describe("primary-school checkbox options and borderless grids", () => {
     ]);
   });
 
+  it("never reads a range carried over to the start of a line as a question number", () => {
+    expect(importQuestionAnchors("9 ~ 14 组数据未列出）。")).toEqual([]);
+    expect(importQuestionAnchors("3 至 5 题为一组")).toEqual([]);
+    expect(importQuestionAnchors("9 如图，求面积")).toHaveLength(1);
+  });
+
   it("never misreads numeric checkbox choices like '16 □' as question numbers", () => {
     expect(importQuestionAnchors("16 □")).toEqual([]);
     expect(importQuestionAnchors("16 [□]")).toEqual([]);

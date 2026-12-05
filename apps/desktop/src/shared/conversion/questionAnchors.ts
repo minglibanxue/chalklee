@@ -10,6 +10,8 @@ export function importQuestionAnchors(text: string): RegExpMatchArray[] {
       const rest = text.slice(match.index! + match[0].length).split(/\r?\n/, 1)[0].trim();
       // "1 9 9 3" on a line of its own is a row of a sum written out, not question 1.
       if (/^\d(?:\s+\d)*$/.test(rest) && /^\s*\d\s/.test(match[0])) return false;
+      // "9 ~ 14 组数据未列出" carried over to a line of its own is a range in a sentence.
+      if (/^[~～—–\-至到]\s*\d/.test(rest)) return false;
       return !/^(?:[□☐◻◽]|\[[□○]\]|\$\\(?:square|Box)\$|\\(?:square|Box))(?:\s|$)/.test(rest);
     });
 }
@@ -95,3 +97,8 @@ export function importOptionAnchors(text: string): RegExpMatchArray[] {
     return anchors.length === 1 && (anchor[0].includes("\n") || !text.slice(text.lastIndexOf("\n", anchor.index!) + 1, anchor.index!).trim());
   });
 }
+
+/** A caption that only names the question a figure belongs to, e.g. “第6题图”, or “题1图” in primary-school papers. */
+export const QUESTION_CAPTION = /^[（(【]?\s*(?:第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?|题\s*(\d{1,3})\s*图)\s*[）)】]?$/;
+/** The question number a caption such as “第6题图” or “题1图” names. */
+export const questionCaptionNumber = (text: string) => { const match = text.match(QUESTION_CAPTION); return match ? match[1] ?? match[2] : undefined; };

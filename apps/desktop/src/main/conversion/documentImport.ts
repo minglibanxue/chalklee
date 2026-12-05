@@ -14,6 +14,7 @@ import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKinds, readChalkLeeArchive } 
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { MAX_IMPORT_UNITS } from "../../shared/conversion/parts";
 import type { ImportExecutionOptions, ImportHistory, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
+import { modelPdfText } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
@@ -714,7 +715,7 @@ export async function importStagedSingleDocument(rootPath: string, input: Prepar
     formulas.unresolved += formulaResult.unresolved;
     notices.push(...formulaResult.notices.map(message => ({ message })));
     const prompt = JSON.stringify({ label: unit.label, page: unit.page, questionCatalog, continuationTarget: context ? { type: answerContinuation ? "answerEntry" : context.type, attrs: context.attrs } : null, previousEnd: context ? JSON.stringify(context, (key, value) => key === "id" ? undefined : value).slice(-12000) : null, ...(unit.nativeReferences ? { sources: wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers) } : { blocks: unit.blocks }), textLayer: unit.text, images: unit.images.map(({ id, widthPt, heightPt, pageBounds, role }) => ({ id, widthPt, heightPt, pageBounds, role })) }, (key, value) => key === "id" && typeof value === "string" && value.startsWith("node_") ? undefined : value);
-    const fingerprint = `${unit.id}-${hash(prompt + JSON.stringify(unit.images) + JSON.stringify(unit.pdfText ?? null))}`;
+    const fingerprint = `${unit.id}-${hash(prompt + JSON.stringify(unit.images) + JSON.stringify(modelPdfText(unit.pdfText) ?? null))}`;
     const cacheFile = path.join(cacheDirectory, `${fingerprint}-${hash(credentials.structureModel || credentials.model)}.json`);
     let cached: string | undefined;
     try { cached = await readFile(cacheFile, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -799,7 +800,7 @@ export async function importStagedSingleDocument(rootPath: string, input: Prepar
           }
           if (!nativeDecision) {
             if (unit.pdfText?.candidate) {
-              const decisionFile = path.join(cacheDirectory, `${visualFingerprint}-${hash(JSON.stringify(unit.pdfText))}-native-check.json`);
+              const decisionFile = path.join(cacheDirectory, `${visualFingerprint}-${hash(JSON.stringify(modelPdfText(unit.pdfText)))}-native-check.json`);
               try {
                 const saved = JSON.parse(await readFile(decisionFile, "utf8"));
                 if (typeof saved.useNative === "boolean" && typeof saved.reason === "string") nativeDecision = saved;

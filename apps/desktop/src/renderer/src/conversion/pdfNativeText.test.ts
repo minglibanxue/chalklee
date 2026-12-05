@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("pdfjs-dist", () => ({ OPS: {} }));
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
-import { extractPdfNativeText, type PdfNativeGeometry } from "./pdfNativeText";
+import { extractPdfNativeText, readPdfPageByRules, type PdfNativeGeometry } from "./pdfNativeText";
 import { wordSourceText } from "../../../shared/conversion/wordSource";
 
 const geometry: PdfNativeGeometry = { transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800, rules: [], invisibleText: false, fullPageImage: false };
@@ -33,7 +33,7 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(arrows.lines.slice(2).map(line => line.text)).toEqual(["A．煤 $\\xrightarrow{\\text{干馏}}$ 煤油", "Zn $\\xrightleftharpoons[\\text{充电}]{\\text{放电}}$ $\\mathrm{Zn}^{2+}$"]);
     // An arrow line that goes to recognition for a fraction on it takes its conditions along, in the text and the picture.
     const withFraction = extract([...body, ...[200, 220, 240, 260].map(top => item("另一行完整的正文内容。", 50, top, 110)),
-      item("A．煤", 50, 140, 26), item("→", 78, 140, 9), item("煤油", 93, 140, 20), small("干馏", 75, 128, 14), item("1", 120, 135, 5), item("3", 120, 148, 5)], { rules: [[119, 138, 7, 0]] });
+      item("A．煤", 50, 140, 26), item("→", 78, 140, 9), item("煤油", 93, 140, 20), small("干馏", 75, 128, 14), item("1", 114, 135, 5), item("3", 114, 147, 5)]);
     const strip = withFraction.regions?.find(region => region.text.includes("煤油"));
     expect(strip?.text).toContain("干馏");
     expect(strip!.box[1]).toBeLessThan((128 - 7) / 800 * 1000);
@@ -42,11 +42,11 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(value).toMatchObject({ candidate: false, reason: "有 1 处公式需要看图识别", regions: [{ ref: "pdf_1_formula_1", text: expect.stringContaining("14"), box: expect.any(Array) }] });
     expect(value.lines.map(line => [line.ref, line.text])).toEqual([["pdf_1_line_1", expect.any(String)], ["pdf_1_line_2", expect.any(String)],
       ["pdf_1_line_3", "第一行正文"], ["pdf_1_formula_1", "14 C的衰变\n6"], ["pdf_1_line_5", "第三行正文"]]);
-    // The strip owns a fraction bar inside it; it is not an unhandled rule.
+    // A fraction printed with its bar is settled by the bar: the halves stand centred over and under it.
     const prose = [200, 220, 240, 260].map(top => item("另一行完整的正文内容。", 50, top, 110));
     const fraction = extract([...body, ...prose, item("x=", 50, 160, 10), item("1", 63, 155, 5), item("3", 63, 168, 5), item("，下一句", 72, 160, 40)], { rules: [[62, 158, 7, 0]] });
-    expect(fraction).toMatchObject({ candidate: false, regions: [{ text: "x= 1 ，下一句\n3" }] });
-    expect(fraction.reason).toContain("公式");
+    expect(fraction).toMatchObject({ candidate: true });
+    expect(fraction.lines.find(line => line.text.startsWith("x="))?.text).toBe("x= $\\dfrac{1}{3}$，下一句");
     // A full-size fraction whose bar is a drawn path: numerator and denominator stacked against the line.
     const stacked = extract([...body, ...prose, item("B．调为总匝数的", 50, 160, 80), item("1", 131, 153, 5), item("3", 131, 165, 5)]);
     expect(stacked).toMatchObject({ candidate: false, regions: [{ text: "1\nB．调为总匝数的 3" }] });
@@ -103,6 +103,22 @@ describe("native PDF text eligibility and source extraction", () => {
       "a separate indented paragraph remains a separate source even when it begins lowercase."
     ]);
     expect(value.blocks).toHaveLength(value.lines.length);
+  });
+  it("joins the lines of a paragraph the page wrapped when converting by rules, but not across a question or a short line", () => {
+    const read = readPdfPageByRules({ items: [
+      item("5.某部门要在一条笔直的东西方向的马路边植树，准备利用运输车将树苗从集中存放点 M 处运", 50, 80, 510),
+      item("送到 A、B、C、D 四个发放点，发放点 A、B、C、D 与存放点 M 的方位如图所示．在四个发", 50, 100, 510),
+      item("放点中，与集中存放点 M 距离最近的是（ ）.", 50, 120, 250),
+      item("6.将一副常规三角尺（厚度不计）如图摆放，使 AB 边与 CD 边互相平行，则∠1 等于（ ）．", 50, 140, 510),
+      item("材料一：农业是国民经济的基础，粮食安全关系到千家万户，也关系到社会的稳定。", 50, 160, 460),
+      item("材料二：近年来各地推广新的种植方式，产量有了明显的提高。", 50, 180, 340)
+    ] }, geometry, 1);
+    expect(read?.lines.map(line => line.text)).toEqual([
+      "5.某部门要在一条笔直的东西方向的马路边植树，准备利用运输车将树苗从集中存放点 M 处运送到 A、B、C、D 四个发放点，发放点 A、B、C、D 与存放点 M 的方位如图所示．在四个发放点中，与集中存放点 M 距离最近的是（ ）.",
+      "6.将一副常规三角尺（厚度不计）如图摆放，使 AB 边与 CD 边互相平行，则∠1 等于（ ）．",
+      "材料一：农业是国民经济的基础，粮食安全关系到千家万户，也关系到社会的稳定。",
+      "材料二：近年来各地推广新的种植方式，产量有了明显的提高。"
+    ]);
   });
   it("keeps each long printed writing rule as one editable answer line without underscore wrapping", () => {
     const value = extract([...body, item("_".repeat(92), 50, 120, 480), item("_".repeat(51), 50, 140, 266), item("Short blank ____ stays inline.", 50, 160)]);
@@ -177,6 +193,7 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(value.candidate).toBe(true);
     expect(value.omittedMargins).toHaveLength(2);
     expect(value.lines).toHaveLength(2);
+    expect(extract([...body, item("第1 页 | 共11 页", 250, 780, 80)]).omittedMargins).toHaveLength(1);
   });
   it("inserts extracted figures by their source position and leaves them for the independent visual check", () => {
     const original = { id: "pdf_image_1_1", dataUrl: "data:image/png;base64,YQ==", widthPt: 100, heightPt: 60, pageBounds: [700, 95, 160, 75] as [number, number, number, number] };

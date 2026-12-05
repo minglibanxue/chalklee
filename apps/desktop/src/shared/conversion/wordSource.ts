@@ -486,6 +486,17 @@ export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBloc
 }
 
 /**
+ * Whether a paragraph ends with this line though the line runs to the edge of the page: a stem ends at its answer
+ * bracket, a source ("——《…》") ends what it cites, and after a full stop or a closing mark a label ("材料一：",
+ * "问题：") opens something new.
+ */
+export function paragraphEndsAt(line: string, next: string): boolean {
+  const before = line.trim(), after = next.trim();
+  return /[（(]\s*[)）]\s*[.．。]?$/.test(before) || /^[—―─]{1,2}/.test(before)
+    || /[。．.！？!?》」”）)]$/.test(before) && /^[^\s，。、；：:]{1,6}[：:]/.test(after);
+}
+
+/**
  * Rejoins English lines a PDF-to-Word conversion left as separate paragraphs:
  * a line breaking off mid-sentence (after a word or comma) followed by one
  * starting in lower case. Anything less certain is left to the agent's join.

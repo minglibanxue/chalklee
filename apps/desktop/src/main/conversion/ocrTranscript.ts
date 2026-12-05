@@ -1,7 +1,9 @@
 import type { OcrBox, OcrLayout, OcrReference } from "./ocrReference";
 import { placeTranscriptFigure, prefixMaskFits, type ImportTranscript, type TranscriptFigure } from "./transcript";
 import { stripDistributorPromo } from "../../shared/conversion/promo";
-import { importOptionAnchors } from "../../shared/conversion/questionAnchors";
+import { importOptionAnchors, QUESTION_CAPTION, questionCaptionNumber } from "../../shared/conversion/questionAnchors";
+
+export { QUESTION_CAPTION, questionCaptionNumber };
 
 // Running headers, footers, page numbers, margin logos and seals repeat on every page; text printed in the side margin
 // (a newspaper's or workbook's vertical slogan strip) is no part of the questions either.
@@ -10,10 +12,6 @@ const FIGURES = new Set(["image", "chart"]);
 const TITLES = new Set(["doc_title", "paragraph_title"]);
 // These stay in a block of their own instead of joining the row beside them.
 const STANDALONE = new Set(["table", "display_formula", "figure_title", ...TITLES]);
-/** A caption that only names the question a figure belongs to, e.g. “第6题图”, or “题1图” in primary-school papers. */
-export const QUESTION_CAPTION = /^[（(【]?\s*(?:第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?|题\s*(\d{1,3})\s*图)\s*[）)】]?$/;
-/** The question number a caption such as “第6题图” or “题1图” names. */
-export const questionCaptionNumber = (text: string) => { const match = text.match(QUESTION_CAPTION); return match ? match[1] ?? match[2] : undefined; };
 /** An option letter printed alone, e.g. “A.” or “(B)”, before its figure. */
 const OPTION_LABEL = /^[（(]?([A-Ha-hＡ-Ｈ])[)）]?[.．、]?$/;
 /** A standalone checkbox printed beside a figure option in primary-school papers. */

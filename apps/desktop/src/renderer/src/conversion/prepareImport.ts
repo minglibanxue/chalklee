@@ -7,7 +7,7 @@ import { pendingRemoteImages, remoteImageWarnings, resolveRemoteImages, type Fet
 import { MAX_PART_PAGES, pageRangeProblem } from "../../../shared/conversion/parts";
 import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
-import { extractPdfNativeText, pdfNativeGeometry } from "./pdfNativeText";
+import { extractPdfNativeText, pdfNativeGeometry, readPdfPageByRules } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { clipPdfPageBounds, detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { measurePdfColumns, pdfDocumentColumnCount, type PdfPageColumns } from "../../../shared/conversion/pdfColumns";
@@ -167,7 +167,11 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           // A page without them is converted as ever.
           const drawings = scanned ? [] : await extractPdfDrawings(page, pageNumber, { pixels, width: canvas.width, height: canvas.height, scale: viewport.scale, steps }, signal)
             .catch(error => { signal.throwIfAborted(); console.warn("[conversion] 没有取到矢量题图：", error); return []; });
-          const pdfText = extractPdfNativeText(text, geometry, pageNumber, images.filter(image => image.id !== `page_${pageNumber}`));
+          const figures = images.filter(image => image.id !== `page_${pageNumber}`);
+          const pdfText = extractPdfNativeText(text, geometry, pageNumber, figures);
+          // Converting by rules reads the page apart, keeping figures and whatever the text layer cannot hold as printed.
+          const byRules = scanned ? undefined : readPdfPageByRules(text, geometry, pageNumber, figures);
+          if (byRules) pdfText.local = byRules;
           result.units.push({
             id: `page_${pageNumber}`, label: `${entry.name}第 ${entry.pageNumber} 页`, page: pageNumber, blocks: [],
             text: text.items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "").join(""),

@@ -5,6 +5,7 @@ import type { ImportImage, ImportProgress, ImportResult, ImportUnit, ImportUnitR
 import type { RuleLine, RulePreview } from "../../shared/conversion/markerRules";
 import { compileSplitRules, isConfiguredNonQuestion } from "../../shared/conversion/splitRules";
 import { stripDistributorPromoBlocks } from "../../shared/conversion/promo";
+import { paragraphEndsAt, tidyWordInlines, wordSourceText } from "../../shared/conversion/wordSource";
 import { newAutonomousDraft } from "./autonomous/state";
 import { makeDocument, readImportRetryHistory, saveImportDocument } from "./documentImport";
 import { preserveImportPage } from "./draft";
@@ -12,26 +13,77 @@ import { readConversionSource } from "./originals";
 import { assignPdfSourceRoles } from "./pdfReferenceSource";
 import { compileUnfinishedReferenceDraft, referenceSourceEntries } from "./referenceDraft";
 import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
-import { cropImportImage } from "./review";
+import { cropImportFigure } from "./sharpFigures";
 
+/** How the rules read a page's text layer: apart from a conversion's reading where the page has one, with its figures
+ * and whatever the layer cannot hold cut from the page. */
+const ruleLayer = (unit: ImportUnit) => unit.pdfText?.local ?? (unit.pdfText && (unit.pdfText.candidate || unit.pdfText.regions?.length) ? unit.pdfText : undefined);
 /** A page whose words the rules read from its text layer: every word exact, or all but formulas it cannot hold. */
-const readable = (unit: ImportUnit) => !!unit.pdfText && (unit.pdfText.candidate || !!unit.pdfText.regions?.length);
+const readable = (unit: ImportUnit) => !!ruleLayer(unit)?.blocks.length;
 
 /**
- * A page's blocks from its text layer. A formula the text layer cannot hold is cut from the page as printed, so nothing
- * is guessed: ChalkLee AI can recognize it later.
+ * A page's blocks from its text layer. A formula the text layer cannot hold, and a figure with its labels, is cut from
+ * the page as printed, so nothing is guessed: ChalkLee AI can recognize it later. Saving draws each cut again from the
+ * PDF at print resolution.
  */
 function textLayerBlocks(unit: ImportUnit, page: ImportImage, crop: boolean): Pick<ImportUnit, "blocks" | "images"> {
-  const regions = new Map(unit.pdfText!.regions?.map(region => [region.ref, region]) ?? []);
+  const layer = ruleLayer(unit)!;
+  const regions = new Map(layer.regions?.map(region => [region.ref, region]) ?? []);
   const strips: ImportImage[] = [];
-  const blocks = unit.pdfText!.blocks.map((block): ChalkLeeBlockNode => {
+  const blocks = layer.blocks.map((block): ChalkLeeBlockNode => {
     const region = regions.get(String(block.attrs?.id));
     if (!region) return block;
     const id = `${region.ref}_image`, widthPt = region.box[2] / 1000 * page.widthPt, heightPt = region.box[3] / 1000 * page.heightPt;
-    strips.push({ id, dataUrl: crop ? cropImportImage(page.dataUrl, region.box) : page.dataUrl, widthPt, heightPt });
+    strips.push({ id, dataUrl: crop ? cropImportFigure(unit, page, region.box).dataUrl : page.dataUrl, widthPt, heightPt, ...("question" in region && region.question ? { questionNumber: region.question } : {}) });
     return { type: "image", attrs: { id, assetId: id, widthPt, heightPt } };
   });
   return { blocks: stripDistributorPromoBlocks(blocks), images: [...unit.images, ...strips] };
+}
+
+/**
+ * A paragraph the page break cut in two, its last line on one page run to the edge of its column and the rest starting
+ * the next page at the left edge, is one paragraph again, unless where it breaks is where a paragraph ends.
+ */
+function joinParagraphsAcrossPages(units: ImportUnit[], read: ImportUnit[]): void {
+  for (let index = 1; index < units.length; index++) {
+    const before = units[index - 1], after = units[index];
+    if (!read[index - 1].pdfText?.local?.runsOver || !read[index].pdfText?.local?.opensFlush || !before.nativeReferences || !after.nativeReferences) continue;
+    const last = before.blocks.at(-1), first = after.blocks[0];
+    if (last?.type !== "paragraph" || first?.type !== "paragraph") continue;
+    const end = wordSourceText(last).trimEnd(), start = wordSourceText(first).trimStart();
+    if (paragraphEndsAt(end, start)) continue;
+    const space = /[A-Za-z0-9,.;:!?)]$/.test(end) && /^[A-Za-z0-9(]/.test(start);
+    before.blocks = [...before.blocks.slice(0, -1), { ...last, content: tidyWordInlines([...last.content ?? [], ...space ? [{ type: "text" as const, text: " " }] : [], ...first.content ?? []]) }];
+    after.blocks = after.blocks.slice(1);
+  }
+}
+
+const QUESTION_START = /^\s*\d{1,3}\s*[.．、](?!\d)/;
+// What ends a question's stem: another question, an option, a part, a section, a solution.
+const STEM_END = /^\s*(?:\d{1,3}\s*[.．、](?!\d)|[（(]?[A-H][)）]?\s*[.．、]|[（(][A-H][)）]|[（(]\d{1,2}[)）]|[一二三四五六七八九十]+\s*[、.．]|【|(?:答案|解析|解|证明)\s*[:：])/;
+
+/**
+ * A figure whose caption names its question ("第5题图"), printed in a row of figures after a later question or on
+ * another page, goes to that question, after its stem and before its options: read where it is printed it would stand
+ * among another question's options. The question so numbered nearest to the figure takes it; with none, it stays.
+ */
+function placeCaptionedFigures(units: ImportUnit[]) {
+  const owners = units.flatMap(unit => unit.images.flatMap(image => image.questionNumber ? [[image.id, image.questionNumber] as const] : []));
+  for (const [assetId, number] of owners) {
+    const blocks = units.flatMap(unit => unit.blocks);
+    const from = blocks.findIndex(block => block.type === "image" && block.attrs.assetId === assetId);
+    const starts = blocks.flatMap((block, at) => block.type === "paragraph" && QUESTION_START.test(wordSourceText(block)) && wordSourceText(block).match(/\d+/)![0] === number ? [at] : []);
+    if (from < 0 || !starts.length) continue;
+    const head = starts.reduce((best, at) => Math.abs(at - from) < Math.abs(best - from) ? at : best);
+    let last = head;
+    while (last + 1 < blocks.length && last + 1 !== from && blocks[last + 1].type !== "heading" && !STEM_END.test(wordSourceText(blocks[last + 1]))) last++;
+    if (last === from - 1) continue;
+    const figure = blocks[from], after = blocks[last];
+    const source = units.find(unit => unit.blocks.includes(figure))!;
+    source.blocks = source.blocks.filter(block => block !== figure);
+    const target = units.find(unit => unit.blocks.includes(after))!;
+    target.blocks = [...target.blocks.slice(0, target.blocks.indexOf(after) + 1), figure, ...target.blocks.slice(target.blocks.indexOf(after) + 1)];
+  }
 }
 
 /** Nothing here asks a model: the record names the rules, and no tags or 转换要求 are applied afterwards. */
@@ -55,6 +107,8 @@ function pdfPagesByText(input: PreparedImport, crop = true): { units: ImportUnit
     const preserved = preserveImportPage(unit, page);
     return { ...unit, nativeReferences: true, blocks: preserved.blocks, images: [{ ...page, id: preserved.asset.id }] };
   });
+  joinParagraphsAcrossPages(units, input.units);
+  placeCaptionedFigures(units);
   if (kept.length < units.length) assignPdfSourceRoles(units, compileSplitRules(input.splitRules!));
   return { units, kept };
 }
@@ -93,21 +147,25 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
   const compiled = compileSplitRules(input.splitRules!);
   const doubts = new Map<string, string>();
   for (const doubt of filled.doubts) doubts.set(doubt.ref, doubts.has(doubt.ref) ? `${doubts.get(doubt.ref)}；${doubt.reason}` : doubt.reason);
+  // A figure taken to its question on another page is still printed where it was cut from.
+  const cut = new Map(input.units.flatMap(unit => (ruleLayer(unit)?.regions ?? []).map(region => [`${region.ref}_image` as string, { page: unit.page, box: region.box }] as const)));
   const entries = new Map<string, ReturnType<typeof referenceSourceEntries>>();
   for (const entry of referenceSourceEntries(input)) entries.set(entry.unitId, [...entries.get(entry.unitId) ?? [], entry]);
   const lines = input.units.flatMap((unit): RuleLine[] => {
     if (unit.page && kept.includes(unit.page)) return [{ text: `第 ${unit.page} 页`, kind: "kept", doubt: KEPT_PAGE, page: unit.page }];
     // Formulas the text layer cannot hold are kept as pictures cut from the page; the rest are figures.
-    const formulas = new Set(unit.pdfText?.regions?.map(region => `${region.ref}_image`));
-    const boxes = new Map<string, [number, number, number, number]>([...unit.pdfText?.lines.map(line => [line.ref, line.box] as const) ?? [], ...unit.pdfText?.regions?.map(region => [`${region.ref}_image`, region.box] as const) ?? []]);
+    const layer = ruleLayer(unit);
+    const formulas = new Set(layer?.regions?.filter(region => !("figure" in region && region.figure)).map(region => `${region.ref}_image`));
+    const tables = new Set(input.units.flatMap(other => ruleLayer(other)?.regions?.filter(region => "table" in region && region.table).map(region => `${region.ref}_image`) ?? []));
+    const boxes = new Map<string, [number, number, number, number]>([...layer?.lines.map(line => [line.ref, line.box] as const) ?? [], ...layer?.regions?.map(region => [`${region.ref}_image`, region.box] as const) ?? []]);
     return (entries.get(unit.id) ?? []).flatMap((entry): RuleLine[] => {
-      const text = entry.text.replace(/\[图片 ([^\]]*)\]/g, (_, id: string) => formulas.has(id) ? "［公式］" : "［图片］").split("\n").map(line => line.trim()).filter(Boolean).join(" ");
+      const text = entry.text.replace(/\[图片 ([^\]]*)\]/g, (_, id: string) => formulas.has(id) ? "［公式］" : tables.has(id) ? "［表格］" : "［图片］").split("\n").map(line => line.trim()).filter(Boolean).join(" ");
       if (!text) return [];
       const part = filled.parts.get(entry.ref);
       const kind = part?.part === "section" ? "heading" : part ? part.part : entry.role === "heading" ? "heading" : isConfiguredNonQuestion(text, compiled) ? "ignore" : "paragraph";
-      const box = boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$/, ""));
+      const box = cut.get(entry.ref)?.box ?? boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$/, "")), page = cut.get(entry.ref)?.page ?? unit.page;
       return [{ text, kind, ...(part?.part === "question" ? { label: part.label } : {}), ...(doubts.has(entry.ref) ? { doubt: doubts.get(entry.ref) } : {}),
-        ...(unit.page ? { page: unit.page } : {}), ...(box ? { box } : {}) }];
+        ...(page ? { page } : {}), ...(box ? { box } : {}) }];
     });
   });
   return { lines, questions: filled.organized.length };

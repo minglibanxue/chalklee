@@ -171,4 +171,48 @@ describe("converting by rules", () => {
     expect(plain.lines.slice(1, 6).map(line => line.kind)).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "paragraph"]);
     expect(plain.lines.filter(line => line.doubt)).not.toHaveLength(0);
   });
+
+  const blank = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+  const text = (id: string, words: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: words }] });
+  const figure = (id: string) => ({ type: "paragraph" as const, attrs: { id }, content: [] });
+  const unit = (page: number, blocks: any[], regions: { ref: string; text: string; box: [number, number, number, number]; figure?: boolean; question?: string }[] = [], edges: { runsOver?: boolean; opensFlush?: boolean } = {}) => ({
+    id: `page_${page}`, label: `第 ${page} 页`, page, blocks: [], images: [{ id: `page_${page}`, dataUrl: blank, widthPt: 595, heightPt: 842 }],
+    pdfText: { candidate: false, reason: "", blocks: [], lines: [], omittedMargins: [], local: { reason: "", blocks,
+      lines: blocks.map((block, at) => ({ ref: block.attrs.id, text: block.content[0]?.text ?? "", box: [80, 100 + at * 40, 800, 30] as [number, number, number, number] })), regions, ...edges } }
+  });
+  const options = (page: number, at: number) => ["A．一", "B．二", "C．三", "D．四"].map((words, index) => text(`p${page}_${at}_${index}`, words));
+  const twoPages = (first: any, second: any) => ({ sourcePath: "/tmp/卷.pdf", sourceHash: "0".repeat(64), page: importAppearance().page, warnings: [], splitRules: compileMarkerRules({ version: 1, rules: [] }), units: [first, second] });
+
+  it("joins a stem the page break cut in two, but not a source line and the label opening the next page", () => {
+    const read = (end: string, start: string) => {
+      const preview = previewRuleConversion(twoPages(unit(1, [text("a", "1. 计算下列各题"), text("b", end)], [], { runsOver: true }),
+        unit(2, [text("c", start), ...options(2, 1)], [], { opensFlush: true })) as any);
+      if (!("lines" in preview)) throw new Error("not read");
+      return preview.lines.map(line => line.text);
+    };
+    expect(read("8. 如图所示，将一个大正方形中剪掉两个小正方形，若剪掉的面积分别为 49 和 121，", "则剩余（阴影）部分的面积为（ ）．").slice(1, 2))
+      .toEqual(["8. 如图所示，将一个大正方形中剪掉两个小正方形，若剪掉的面积分别为 49 和 121，则剩余（阴影）部分的面积为（ ）．"]);
+    expect(read("——（美）布莱恩·蒂尔尼《西欧中世纪史》", "问题：根据材料，概括中世纪西欧城市兴起的原因。").slice(1, 3))
+      .toEqual(["——（美）布莱恩·蒂尔尼《西欧中世纪史》", "问题：根据材料，概括中世纪西欧城市兴起的原因。"]);
+  });
+
+  it("takes a figure captioned with its question to that question, from a row of figures on the next page, before its options", () => {
+    const input = {
+      sourcePath: "/tmp/卷.pdf", sourceHash: "0".repeat(64), page: importAppearance().page, warnings: [], splitRules: compileMarkerRules({ version: 1, rules: [] }), units: [
+        unit(1, [text("p1_1", "1. 如图，求∠1 的度数（  ）"), ...options(1, 1), text("p1_2", "2. 下列计算正确的是（  ）"), ...options(1, 2)]),
+        unit(2, [text("p2_3", "3. 如图，阴影部分的面积为（  ）"), ...options(2, 3), figure("pdf_2_figure_1"), figure("pdf_2_figure_2"), text("p2_4", "4. 估计 7 的平方根在（  ）"), ...options(2, 4)], [
+          { ref: "pdf_2_figure_1", text: "", box: [100, 420, 200, 120], figure: true, question: "1" },
+          { ref: "pdf_2_figure_2", text: "", box: [400, 420, 200, 120], figure: true, question: "3" }])]
+    };
+    const preview = previewRuleConversion(input as any);
+    if (!("lines" in preview)) throw new Error("not read");
+    expect(preview.lines.map(line => [line.kind, line.text.slice(0, 2)])).toEqual([
+      ["question", "1."], ["stem", "［图"], ["option", "A．"], ["option", "B．"], ["option", "C．"], ["option", "D．"],
+      ["question", "2."], ["option", "A．"], ["option", "B．"], ["option", "C．"], ["option", "D．"],
+      ["question", "3."], ["stem", "［图"], ["option", "A．"], ["option", "B．"], ["option", "C．"], ["option", "D．"],
+      ["question", "4."], ["option", "A．"], ["option", "B．"], ["option", "C．"], ["option", "D．"]]);
+    expect(preview.questions).toBe(4);
+    // The figure is still found where it is printed.
+    expect(preview.lines[1]).toMatchObject({ page: 2, box: [100, 420, 200, 120] });
+  });
 });
