@@ -10,6 +10,7 @@ import type { QuestionBankResult, QuestionSnapshot } from "../../../shared/quest
 import type { QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "../../../shared/questionBank/contentEdit";
 import { chalkLeeQuestionNumberPaperAttributes } from "../editor/autoNumbers";
 import { ChalkLeeMathEditingHost } from "../editor/ChalkLeeMathEditor";
+import { ChalkLeeQuestionNoteKeeperContext, type ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { sanitizeChalkLeeEditorJson } from "../editor/editing";
 import { prepareEditorContent } from "../editor/editorContent";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, selectedChalkLeeQuestionContext } from "../editor/editorContext";
@@ -90,6 +91,8 @@ export interface QuestionCardPaperProps {
   highlight: QuestionBankHighlight;
   /** Where the teacher double-clicked, for the caret. */
   caret: { x: number; y: number } | null;
+  /** Writes a note changed on the card to the question's document; the card's paper itself never changes. */
+  noteKeeper?: ChalkLeeQuestionNoteKeeper | null;
   onClose(result: QuestionContentSaveResult | null): void;
 }
 
@@ -102,7 +105,7 @@ export function QuestionCardPaper(props: QuestionCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
 }
 
-function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, solutionsFromSearch, highlight, caret, onClose }: QuestionCardPaperProps) {
+function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, solutionsFromSearch, highlight, caret, noteKeeper = null, onClose }: QuestionCardPaperProps) {
   const questionId = snapshot.location.questionId;
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<QuestionForEdit | null>(null);
@@ -341,7 +344,10 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
             {look.labelCss ? <style data-chalklee-design-layout="">{look.labelCss}</style> : null}
             <ChalkLeeImagePictureEditingContext.Provider value={false}>
               <ChalkLeeImageDisplayContext.Provider value={displayUrls}>
-                <EditorContent className="chalklee-editor-surface" editor={editor} />
+                {/* The note is written on the card while reading; editing the question hides it. */}
+                <ChalkLeeQuestionNoteKeeperContext.Provider value={editing ? null : noteKeeper}>
+                  <EditorContent className="chalklee-editor-surface" editor={editor} />
+                </ChalkLeeQuestionNoteKeeperContext.Provider>
               </ChalkLeeImageDisplayContext.Provider>
             </ChalkLeeImagePictureEditingContext.Provider>
           </article>

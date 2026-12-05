@@ -2,6 +2,7 @@ import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrder
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
 import { QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
+import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
 import { normalizeChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
 import { AppSelect } from "../ui/AppSelect";
@@ -78,6 +79,8 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
   const [difficulty, setDifficulty] = useState(question.difficulty ?? "");
   const [score, setScore] = useState(question.score == null ? "" : String(question.score));
   const [saving, setSaving] = useState(false);
+  // While the note is being written, the line under the rows says which document keeps it.
+  const [noteFocused, setNoteFocused] = useState(false);
   // What the last edit did when it reached beyond one paper, and its undo; or what undoing it did.
   const [outcome, setOutcome] = useState<(QuestionAttributeSaveResult & { previous: QuestionValues }) | { undone: QuestionAttributeUndoResult } | null>(null);
   // Every document holding the question, the one shown first; tags and difficulty apply to all of them.
@@ -105,6 +108,7 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
     finally { setSaving(false); }
   };
   const note = saving ? "正在保存到文档…"
+    : noteFocused && sources.length > 1 ? `备注只记在《${question.documentTitle}》中的这道题上`
     : !outcome ? "修改直接保存到文档；文档已打开时可在其中撤销。"
     : "undone" in outcome ? (!outcome.undone.kept.length ? "已撤销这次修改"
       : `${outcome.undone.restored ? "已撤销，" : ""}${paperNames(outcome.undone.kept)}之后又改过，保留了新的修改`)
@@ -126,7 +130,8 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
   return (
     <div className="chalklee-question-settings chalklee-question-settings-panel question-library-settings" role="group" aria-label="题目属性" aria-busy={saving}>
       {/* The same rows as the question's properties in its document, the type only shown: it changes there. */}
-      <section className="chalklee-property-group" aria-label="常用设置">
+      <section className="chalklee-property-group" aria-label="常用设置"
+        onFocus={event => setNoteFocused(Boolean((event.target as HTMLElement).closest("[data-chalklee-note]")))} onBlur={() => setNoteFocused(false)}>
         <div className="chalklee-property-card">
           <div className="chalklee-property-row chalklee-property-count" title="题型在文档中修改">
             <Shapes size={16} strokeWidth={1.75} aria-hidden="true" /><span>题型</span><small>{question.type}</small>
@@ -152,6 +157,8 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
               onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /><small>分</small></span>
           </div>
           <ChalkLeeQuestionTags tags={tags} isGroup={question.group} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+          {/* The note belongs to the copy shown, as on its paper; the other copies keep their own. */}
+          <ChalkLeeDocumentNote note={question.note ?? null} keepWhileTyping={false} onChange={value => void save({ note: value }, () => undefined)} />
         </div>
       </section>
       <p className="question-library-note" aria-live="polite">

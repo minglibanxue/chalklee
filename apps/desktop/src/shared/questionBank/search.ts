@@ -338,6 +338,8 @@ export interface QuestionAttributePatch {
   tags?: string[] | null;
   difficulty?: QuestionDifficulty | null;
   score?: number | null;
+  /** The teacher's note on the copy shown; null removes it. */
+  note?: string | null;
 }
 
 /** IPC input is untrusted: only these attributes, tags trimmed and unique, an empty list clearing them. */
@@ -357,6 +359,10 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
   if ("score" in value) {
     if (value.score !== null && (typeof value.score !== "number" || !Number.isFinite(value.score) || value.score < 0 || value.score > 1000)) throw new Error("分值需在 0 到 1000 之间。");
     patch.score = value.score as number | null;
+  }
+  if ("note" in value) {
+    if (value.note !== null && typeof value.note !== "string") throw new Error("备注格式无效。");
+    patch.note = questionNote(value.note);
   }
   if (!Object.keys(patch).length) throw new Error("没有要修改的属性。");
   return patch;
@@ -1331,7 +1337,7 @@ export type QuestionCopyEdit = { path: string; questionId: string } & ({ set: Qu
 
 /**
  * A library edit to one question across its copies (the first is the one edited), so the
- * question reads as set. Score belongs to each paper and stays with the edited copy.
+ * question reads as set. Score and note belong to each paper and stay with the edited copy.
  */
 export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, "path" | "questionId" | "tags">>, patch: QuestionAttributePatch): QuestionCopyEdit[] {
   const [edited, ...others] = copies;
@@ -1345,7 +1351,7 @@ export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, 
 }
 
 /** The library attributes a question holds; an absent one is null. */
-export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null }
+export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null }
 
 export function questionAttributeValues(attrs: Record<string, unknown> | undefined): QuestionAttributeValues {
   const tags = Array.isArray(attrs?.tags) ? attrs.tags.filter((tag): tag is string => typeof tag === "string" && tag.length > 0) : [];
@@ -1353,7 +1359,8 @@ export function questionAttributeValues(attrs: Record<string, unknown> | undefin
   return {
     tags: tags.length ? tags : null,
     difficulty: isChalkLeeDifficulty(difficulty) ? difficulty : null,
-    score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null
+    score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
+    note: questionNote(attrs?.note)
   };
 }
 

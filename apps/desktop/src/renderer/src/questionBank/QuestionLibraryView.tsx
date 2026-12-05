@@ -17,6 +17,7 @@ import {
 } from "./QuestionBankContent";
 import type { QuestionContentSaveResult } from "../../../shared/questionBank/contentEdit";
 import { questionPaperColumnPx } from "../../../shared/questionBank/paperSize";
+import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
 import { flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight } from "./questionCardFold";
@@ -59,6 +60,8 @@ export interface QuestionLibraryViewProps {
   /** ⌘A: ticks every listed card. */
   onPickMany?(items: readonly QuestionBankResult[]): void;
   onClearPicks?(): void;
+  /** Writes the note of the copy a card shows to its document; null removes it. */
+  onSaveNote?(item: QuestionBankResult, note: string | null): Promise<void>;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -77,7 +80,7 @@ const CARD_COLUMN_SLACK = 4;
 const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -509,6 +512,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       onOpenWhiteboard={onOpenWhiteboard ? () => onOpenWhiteboard(item) : undefined}
                       onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
                       onKeyDown={event => onCardKeyDown(event, item)}
+                      onSaveNote={onSaveNote ? note => onSaveNote(item, note) : undefined}
                     />
                   );
                 })}
@@ -554,7 +558,7 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
@@ -589,8 +593,17 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   onOpenWhiteboard?(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
+  onSaveNote?(note: string | null): Promise<void>;
 }) {
   const ref = useRef<HTMLElement>(null);
+  // The note on the card writes to the copy shown; going into it selects the card, so its properties show.
+  const noteActions = useRef({ onSaveNote, onSelect, selected });
+  noteActions.current = { onSaveNote, onSelect, selected };
+  const savesNotes = Boolean(onSaveNote);
+  const noteKeeper = useMemo<ChalkLeeQuestionNoteKeeper | null>(() => savesNotes ? {
+    save: (_questionId, note) => noteActions.current.onSaveNote!(note),
+    focus: () => { if (!noteActions.current.selected) noteActions.current.onSelect(); }
+  } : null, [savesNotes]);
   const snapshot = useSyncExternalStore(useCallback((changed: () => void) => snapshots.subscribe(item, changed), [snapshots, item]), () => snapshots.get(item));
   // Each card can still toggle its own answers and analysis; the global display switch, a search hit only in solutions, or the "AI 写的" review list opens them by default.
   const foundInSolutions = useMemo(() => hitsOnlyInSolutions(item, highlight), [item, highlight]);
@@ -719,7 +732,8 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false); }}
       onKeyDown={onKeyDown}
       onDoubleClick={event => {
-        if (editing || (event.target as HTMLElement).closest("button, header, footer")) return;
+        // Double-clicking a word in the note selects it there, without opening the question for editing.
+        if (editing || (event.target as HTMLElement).closest("button, header, footer, [data-chalklee-question-note]")) return;
         window.getSelection()?.removeAllRanges();
         onEdit({ x: event.clientX, y: event.clientY });
       }}
@@ -778,7 +792,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
         {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} solutionsFromSearch={solutionsAutoOpened}
-          highlight={highlight} caret={editCaret} onClose={onEditClose} />
+          highlight={highlight} caret={editCaret} noteKeeper={noteKeeper} onClose={onEditClose} />
           : !showsText ? null : editing ? <p className="question-card-edit-note is-error" role="alert"><span>{(snapshot as Error).message}</span><button type="button" onClick={() => onEditClose(null)}>关闭</button></p>
           : <IndexedQuestionText item={item} highlight={highlight} showSolutions={{ answer: solutionsOpen, analysis: solutionsOpen }} formatFormulas />}
       </div>

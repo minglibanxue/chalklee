@@ -174,9 +174,14 @@ const NOTE_PAUSE_MS = 800;
  * The teacher's own note on the document, such as which school set the paper, when and how the class did;
  * searching the file tree or the question bank finds the document by it. Named like any other row, its text under
  * the name; without one, the row offers to add it. Each kept note is one undoable step of the document; ⌘Z while
- * typing undoes the typing.
+ * typing undoes the typing. The question bank's note on a question is the same row, kept only when the teacher
+ * leaves it (`keepWhileTyping` false), since each keep there writes the document's file.
  */
-function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChange?(note: string | null): void }) {
+export function ChalkLeeDocumentNote({ note, onChange, keepWhileTyping = true }: {
+  note: string | null;
+  onChange?(note: string | null): void;
+  keepWhileTyping?: boolean;
+}) {
   const [draft, setDraft] = useState(note ?? "");
   // Open while the teacher types in it, so clearing the text does not take the box away; “添加” opens it empty.
   const [open, setOpen] = useState(false);
@@ -221,11 +226,11 @@ function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChang
       onFocus={() => { typingRef.current = true; setOpen(true); }}
       onBlur={() => { typingRef.current = false; setOpen(false); keep(); edit(keptRef.current ?? ""); }}
       onCompositionStart={() => { composingRef.current = true; window.clearTimeout(pauseRef.current); }}
-      onCompositionEnd={() => { composingRef.current = false; pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS); }}
+      onCompositionEnd={() => { composingRef.current = false; if (keepWhileTyping) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS); }}
       onChange={event => {
         edit(event.target.value);
         window.clearTimeout(pauseRef.current);
-        if (!composingRef.current) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS);
+        if (!composingRef.current && keepWhileTyping) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS);
       }} /> : null}
   </div>;
 }

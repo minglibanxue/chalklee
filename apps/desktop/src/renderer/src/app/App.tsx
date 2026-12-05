@@ -2240,7 +2240,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       const result = await window.chalkLee.updateQuestionAttributes(question.path, question.questionId, attrs);
       library.select(current => current && questionKeyOf(current) === questionKeyOf(question)
-        ? { ...current, ...(attrs.tags !== undefined ? { tags: attrs.tags ?? [] } : {}), ...(attrs.difficulty !== undefined ? { difficulty: attrs.difficulty } : {}), ...(attrs.score !== undefined ? { score: attrs.score } : {}) }
+        ? { ...current, ...(attrs.tags !== undefined ? { tags: attrs.tags ?? [] } : {}), ...(attrs.difficulty !== undefined ? { difficulty: attrs.difficulty } : {}), ...(attrs.score !== undefined ? { score: attrs.score } : {}), ...(attrs.note !== undefined ? { note: attrs.note ?? undefined } : {}) }
         : current);
       return result;
     } catch (error) {
@@ -3325,6 +3325,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onToggleTagSidebar={() => { if (sidebarVisible) setSidebarOpen(false); else { setSidebarOpen(true); if (inspectorNarrow) setInspectorOpen(false); } }}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
+                onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
             {libraryPlace ? pickBar : null}

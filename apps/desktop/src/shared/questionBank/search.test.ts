@@ -13,6 +13,7 @@ import {
   questionPaperContext,
   questionPaperGrades,
   questionPaperYears,
+  normalizeQuestionAttributePatch,
   questionAttributeValues,
   questionCopies,
   questionCopyEdits,
@@ -453,13 +454,18 @@ describe("question bank search", () => {
       { path: "/w/丙.chalklee", questionId: "c", removeTags: ["压轴"], difficulty: "medium" }
     ]);
     // Each copy is brought in line from what it holds when written, unsaved changes in an open paper included.
-    expect(questionCopyPatch(edits[1], { tags: ["函数", "压轴", "刚加的"], difficulty: "hard", score: 4 })).toEqual({ tags: ["函数", "刚加的"], difficulty: "medium" });
-    expect(questionCopyPatch(edits[2], { tags: null, difficulty: null, score: null })).toEqual({});
-    expect(questionCopyPatch(questionCopyEdits(copies, { tags: null })[1], { tags: ["压轴"], difficulty: null, score: null })).toEqual({ tags: null });
-    // Adding a tag or changing the score touches only the edited paper.
+    expect(questionCopyPatch(edits[1], { tags: ["函数", "压轴", "刚加的"], difficulty: "hard", score: 4, note: null })).toEqual({ tags: ["函数", "刚加的"], difficulty: "medium" });
+    expect(questionCopyPatch(edits[2], { tags: null, difficulty: null, score: null, note: null })).toEqual({});
+    expect(questionCopyPatch(questionCopyEdits(copies, { tags: null })[1], { tags: ["压轴"], difficulty: null, score: null, note: null })).toEqual({ tags: null });
+    // Adding a tag, changing the score or the note touches only the edited paper.
     expect(questionCopyEdits(copies, { tags: ["函数", "易错", "压轴", "新"] })).toHaveLength(1);
     expect(questionCopyEdits(copies, { score: 3 })).toHaveLength(1);
-    expect(questionAttributeValues({ tags: ["函数", ""], difficulty: "extreme", score: 3 })).toEqual({ tags: ["函数"], difficulty: null, score: 3 });
+    expect(questionCopyEdits(copies, { note: "3 班错得多" })).toEqual([{ path: "/w/甲.chalklee", questionId: "a", set: { note: "3 班错得多" } }]);
+    expect(questionAttributeValues({ tags: ["函数", ""], difficulty: "extreme", score: 3, note: "  讲过 " })).toEqual({ tags: ["函数"], difficulty: null, score: 3, note: "讲过" });
+    // A note from the window is kept as the paper keeps it; a blank one removes the note.
+    expect(normalizeQuestionAttributePatch({ note: " 3 班错得多 \n" })).toEqual({ note: "3 班错得多" });
+    expect(normalizeQuestionAttributePatch({ note: "  " })).toEqual({ note: null });
+    expect(() => normalizeQuestionAttributePatch({ note: 3 })).toThrow("备注格式无效。");
 
     const change = (edit: { path: string; questionId: string }) => ({ path: edit.path, questionId: edit.questionId, before: { difficulty: "easy" as const }, after: { difficulty: null } });
     const saved = await saveQuestionCopies(copies, { difficulty: null }, async edit => edit.questionId === "c" ? null : change(edit));
