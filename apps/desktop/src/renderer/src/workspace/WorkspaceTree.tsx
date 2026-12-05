@@ -466,7 +466,7 @@ const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, s
     aria-label={converting ? `${name}，转换中` : name} aria-description={note ? `备注：${note}` : undefined} data-workspace-path={path} data-document-kind={extension} draggable>
     {converting ? <LoaderCircle size={16} className="tree-file-converting ai-import-spinner" aria-hidden="true" /> : icon}
     <span data-overflow-tooltip={name}>{highlightName ? highlightName(name) : name}</span>
-    {note ? <small className="tree-file-note" data-overflow-tooltip={note}>{highlightName ? highlightName(note) : note}</small> : null}
+    {note ? <small className="tree-file-note" data-overflow-tooltip={`备注：${note}`}>备注：{highlightName ? highlightName(note) : note}</small> : null}
   </button>;
 });
 

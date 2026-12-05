@@ -141,7 +141,8 @@ describe("workspace tree filter highlight", () => {
     const html = render(root([paper, file("实验中学课表.pdf")]), "实验中学 期中", notes);
     expect(html).toContain("<mark>期中</mark>数学.chalklee");
     const note = html.match(/<small class="tree-file-note"[^>]*>([\s\S]*?)<\/small>/)?.[1] ?? "";
-    expect(note).toBe("…难，第 21 题超纲。 <mark>实验中学</mark> 初三（2）班均分 78");
+    expect(note).toBe("备注：…题超纲。 <mark>实验中学</mark> 初三（2）班均分 78");
+    expect(render(root([paper]), "备注 区统考", new Map([[paper.path, "备注区统考"]]))).toContain(">备注：<mark>备注</mark><mark>区统考</mark></small>");
     expect(html).not.toContain("课表");
     expect(render(root([paper]), "期中", notes)).not.toContain("tree-file-note");
     expect(render(root([paper]), "实验中学")).not.toContain("期中数学");

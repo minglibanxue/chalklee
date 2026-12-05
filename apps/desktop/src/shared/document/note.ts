@@ -28,10 +28,13 @@ export function matchDocumentSearch(words: readonly string[], name: string, note
 /** The words of a file search, lower-cased; a search is the words it is typed with, in any order. */
 export const documentSearchWords = (query: string) => query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
 
-/** One line of the note around the first word found, for a search result. */
-export function documentNoteExcerpt(note: string, words: readonly string[], before = 12): string {
+/**
+ * One line of the note around the first word found, for a search result. Only a few characters lead up to the
+ * word, so it still shows after the “备注：” label in a narrow sidebar.
+ */
+export function documentNoteExcerpt(note: string, words: readonly string[], before = 6): string {
   const flat = note.replace(/\s+/g, " ").trim();
   const lower = flat.toLocaleLowerCase();
   const first = words.map(word => lower.indexOf(word)).filter(index => index >= 0).sort((left, right) => left - right)[0] ?? 0;
-  return first > before ? `…${flat.slice(first - before)}` : flat;
+  return first > before ? `…${flat.slice(first - before).trimStart()}` : flat;
 }
