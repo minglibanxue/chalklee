@@ -422,8 +422,12 @@
 .question-card:focus-within :is(.question-card-edit, .question-card-similar, .question-card-whiteboard),
 .question-card.selected :is(.question-card-edit, .question-card-similar, .question-card-whiteboard) { opacity: 1; }
 .question-card-sheet { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-/* The same sheet for reading and editing, so nothing moves when a question opens. */
-.question-card-page { position: relative; width: calc(100% + 20px); margin-inline: -10px; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; background: var(--cm-document-paper-bg); }
+/* The same sheet for reading and editing, so nothing moves when a question opens. A hairline shows where the
+   question's paper ends, so the room either side reads as the card around a clipping, not as blank paper. */
+.question-card-page {
+  position: relative; width: calc(100% + 20px); margin-inline: -10px; box-sizing: border-box; padding: 8px 10px;
+  border-radius: 6px; background: var(--cm-document-paper-bg); box-shadow: 0 0 0 0.5px var(--cm-ui-border);
+}
 /* Room under a long question for its 展开本题／收起 button. */
 .question-card-page:has(> .question-card-unfold) { padding-bottom: 38px; }
 /* A long question shows one stretch of itself, faded where more continues. */
@@ -438,7 +442,6 @@
   border: 0.5px solid var(--cm-ui-border); border-radius: 6px; color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
 .question-card-page[data-ready="false"] { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
-.question-card.editing .question-card-page { box-shadow: inset 0 0 0 0.5px var(--cm-ui-border); }
 /* Lines break where they do on the page: the document's column, less the number column a card leaves out. */
 .chalklee-paper.question-card-paper { --question-card-text-width: var(--chalklee-column-width); width: var(--question-card-text-width); margin: 0; }
 .chalklee-paper.question-card-paper:has(.chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group):not([data-inline-number="true"])) { --question-card-text-width: calc(var(--chalklee-column-width) - var(--chalklee-number-slot, 18pt)); }
