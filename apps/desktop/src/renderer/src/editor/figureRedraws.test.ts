@@ -8,7 +8,7 @@ import type { FigureAgentLook, FigureAgentRequest } from "../../../shared/redraw
 import type { FigureRedrawRequest, FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
 import { chalkLeeExtensions } from "./editorSchema";
 import { figureFromSource } from "../../../main/redraw/figureRedraw";
-import { answerFigures, figureContextText, figureQuestionText, findFigure, FigureRedraws } from "./figureRedraws";
+import { answerFigures, figureContextText, figureName, figureQuestionText, findFigure, FigureRedraws } from "./figureRedraws";
 
 const schema = getSchema(chalkLeeExtensions);
 const drawn = (mark: string): ChalkLeeImageRedraw => ({ tikz: `\\draw ${mark};`, svg: `<svg width="4" height="3" viewBox="0 0 4 3"><path d="${mark}"/></svg>` });
@@ -34,7 +34,9 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
   const png = vi.fn(async (source: string, _least: number, _most: number, mark?: unknown) => ({ dataUrl: `png:${source.slice(0, 10)}${mark ? ":marked" : ""}`, width: 400, height: 300 }));
   const difference = vi.fn(async (): Promise<string | null> => "png:difference");
   const notify = vi.fn();
-  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify);
+  /** Whether the teacher can see the pictures. */
+  const sight = { on: true };
+  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on });
   const asked = async () => { await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0)); return requests.shift()!; };
   const current = (id = "figure") => findFigure(view.state.doc, id)?.node.attrs.redraw as ChalkLeeImageRedraw | null;
   const type = (text: string) => view.dispatch(view.state.tr.insertText(text, 1));
@@ -52,7 +54,7 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
     await running;
   };
   const run = (command: typeof undo) => command(view.state, view.dispatch);
-  return { view, editor, api, check, notify, redraws, asked, current, type, revise, redrawAnew, run, saved, text: () => view.state.doc.textContent };
+  return { view, editor, api, check, notify, redraws, sight, asked, current, type, revise, redrawAnew, run, saved, text: () => view.state.doc.textContent };
 }
 
 describe("redrawing a picture", () => {
@@ -76,6 +78,40 @@ describe("redrawing a picture", () => {
     expect([text(), current()]).toEqual(["新写的正文", null]);
     run(redo);
     expect(current()).toEqual(drawn("M0"));
+  });
+
+  it("waits to be checked when the teacher no longer looks at the picture, or is checking another one", async () => {
+    const { view, redraws, sight, asked, current } = setup(null, [], ["b"]), before = view.state.doc;
+    const running = redraws.redraw("figure");
+    const { finish } = await asked();
+    expect(redraws.activity()).toEqual({ running: 1, pending: 0 });
+    sight.on = false;
+    finish(done(drawn("M0")));
+    await running;
+    expect(view.state.doc).toBe(before);
+    expect([current(), redraws.status("figure"), redraws.openId, redraws.activity()]).toEqual([null, "review", null, { running: 0, pending: 1 }]);
+    expect(redraws.use("figure")).toBe(true);
+    expect([current(), redraws.activity()]).toEqual([drawn("M0"), { running: 0, pending: 0 }]);
+
+    sight.on = true;
+    redraws.open("figure");
+    const other = redraws.redraw("b");
+    (await asked()).finish(done(drawn("B")));
+    await other;
+    expect([current("b"), redraws.status("b"), redraws.openId]).toEqual([null, "review", "figure"]);
+  });
+
+  it("says which picture could not be drawn when the teacher no longer looks at it", async () => {
+    const { redraws, sight, asked, notify } = setup();
+    const running = redraws.redraw("figure");
+    const { finish } = await asked();
+    sight.on = false;
+    finish({ status: "unsupported", kind: "照片" });
+    await running;
+    expect(notify).toHaveBeenCalledWith("这张图（照片）不容易画准，图没有变。需要的话可以点图上的“仍然重画”");
+    const question = (id: string, ...content: unknown[]) => ({ type: "question", attrs: { id }, content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content }] });
+    const doc = schema.nodeFromJSON({ type: "doc", content: [question("q1", paragraph("p1", "如图"), image("first")), image("loose")] });
+    expect([figureName(doc, "first"), figureName(doc, "loose")]).toEqual(["第 1 题的图", "这张图"]);
   });
 
   it("leaves the selection where it is", async () => {

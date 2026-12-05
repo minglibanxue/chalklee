@@ -8,6 +8,7 @@ import { figureAlignment, figureDifference, type FigureAlignment } from "../../.
 import { earlierChanges, earlierStep, figureStatus, keptStep, laterStep, pendingStep, shownStep, type FigureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
 import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
+import { chalkLeeQuestionNames } from "./questionNames";
 
 /** What a picture's redrawing is doing, for its toolbar and the panel beside it. */
 export interface FigureRedrawState {
@@ -55,6 +56,29 @@ export function findFigure(doc: ProseMirrorNode, imageId: string): { node: Prose
     return !found;
   });
   return found;
+}
+
+/** Whether a picture shows inside `area`, at least 40px of it or all of a smaller one, while the window can be seen. */
+export function figureInSight(root: ParentNode, imageId: string, area: Element | null | undefined): boolean {
+  if (document.visibilityState !== "visible" || !area) return false;
+  const picture = root.querySelector(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"]`)?.getBoundingClientRect(), frame = area.getBoundingClientRect();
+  if (!picture?.width || !picture.height) return false;
+  const across = Math.min(picture.right, frame.right) - Math.max(picture.left, frame.left), down = Math.min(picture.bottom, frame.bottom) - Math.max(picture.top, frame.top);
+  return across > 0 && down >= Math.min(picture.height, 40);
+}
+
+/** How a picture is told apart for a teacher who is not looking at it: by the question it is in, when that has a number. */
+export function figureName(doc: ProseMirrorNode, imageId: string): string {
+  const found = findFigure(doc, imageId);
+  if (!found) return "这张图";
+  const at = doc.resolve(found.position);
+  for (let depth = at.depth; depth > 0; depth--) {
+    const node = at.node(depth);
+    if (node.type.name !== "question" && node.type.name !== "questionGroup") continue;
+    const name = chalkLeeQuestionNames(doc).get(String(node.attrs.id));
+    return name && name !== "题目" && name !== "题组" ? `${name}的图` : "这张图";
+  }
+  return "这张图";
 }
 
 /** How much of a question is told to say which one it is. */
@@ -210,6 +234,8 @@ export function figureContextText(doc: ProseMirrorNode, imageId: string): string
 
 /** How far drawing the pictures of the document has come. */
 export interface FigureBatch { total: number; done: number; running: boolean }
+/** What the pictures of a document are doing, for the tab it is open in. */
+export interface FigureActivity { running: number; pending: number }
 
 /** How often a new drawing is compared with its original before the teacher sees it. */
 const CHECKS = 1;
@@ -242,6 +268,8 @@ export class FigureRedraws {
   private detached = false;
   /** Whether all the pictures of the paper can be drawn together, from a list of them. */
   readonly batches: boolean;
+  /** Whether the teacher can see the picture on the page now. */
+  private readonly seen: (imageId: string) => boolean;
 
   constructor(
     private readonly editor: Editor,
@@ -249,8 +277,8 @@ export class FigureRedraws {
     private readonly pictures: FigurePictures,
     private readonly original: (assetId: string) => string | undefined,
     private readonly notify: (message: string) => void,
-    options: { batches?: boolean } = {}
-  ) { this.batches = options.batches ?? true; }
+    options: { batches?: boolean; seen?: (imageId: string) => boolean } = {}
+  ) { this.batches = options.batches ?? true; this.seen = options.seen ?? (() => true); }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   state = (imageId: string): FigureRedrawState => this.states.get(imageId) ?? IDLE;
@@ -323,6 +351,13 @@ export class FigureRedraws {
 
   /** How many drawings wait to be used. */
   align(original: string, redraw: ChalkLeeImageRedraw): Promise<FigureAlignment | null> { return this.pictures.align(original, chalkLeeGraphicPicture(redraw.svg)); }
+
+  /** How many pictures are being drawn or wait in line, and how many drawings wait to be used. Only pictures with a record can wait. */
+  activity(): FigureActivity {
+    let pending = 0;
+    for (const [id, { steps }] of this.states) if (steps.length && this.status(id) === "review") pending++;
+    return { running: this.runs.size + this.queue.length, pending };
+  }
 
   /** How many could not be drawn and were not drawn since. */
   failedCount(): number { return figureIds(this.editor.state.doc).filter(id => this.status(id) === "failed").length; }
@@ -576,6 +611,8 @@ export class FigureRedraws {
     // With a drawing there is a panel beside the picture, where its problem belongs, and a list when others are drawn as
     // well; a first drawing on its own has neither yet. A paper let go of has no one to tell: the record says it.
     const problem = (reason: string) => { if (this.detached) return; if (base || !place) this.update(imageId, { problem: reason }); else this.notify(reason); };
+    // Told away from the picture, the reason says which one it is.
+    const named = () => this.watched(imageId) ? null : figureName(this.editor.state.doc, imageId);
     const from = () => {
       try { return before ? this.stepOf(imageId, assetId, before) : this.look(imageId)?.shown?.id ?? null; }
       catch { return null; /* The paper let go of may be gone. */ }
@@ -593,9 +630,10 @@ export class FigureRedraws {
       if (result.status !== "done") {
         record();
         if (result.status === "unsupported") this.update(imageId, { declined: assetId });
-        problem(result.status === "unsupported" ? `这张图（${result.kind}）不容易画准，图没有变。需要的话可以点“仍然重画”`
+        const name = named();
+        problem(result.status === "unsupported" ? `${name ?? "这张图"}（${result.kind}）不容易画准，图没有变。需要的话可以点${name ? "图上的" : ""}“仍然重画”`
           : kind === "revise" ? "这次没有改成，图没有变，可以换个说法再试"
-          : base ? "这次没有画成，图没有变，可以再试一次" : "题图重画失败，已保留原图，可以再试一次");
+          : base ? "这次没有画成，图没有变，可以再试一次" : `${name ?? "题图"}重画失败，已保留原图，可以再试一次`);
         return result.status === "unsupported" ? "declined" : "failed";
       }
       const redraw = kind === "redraw" ? await this.checked(imageId, run, request, result.redraw) : result.redraw;
@@ -606,6 +644,9 @@ export class FigureRedraws {
         record(redraw);
         return "done";
       }
+      // A first drawing goes on the page only while the teacher still looks at its picture. Otherwise it waits to be
+      // checked, as those of the whole document do, so nothing unseen goes on the page and it is found from the notice.
+      if (place && before === null && !this.watched(imageId)) place = false;
       if (place) await this.editable();
       if (this.disposed) return "stopped";
       const now = findFigure(this.editor.state.doc, imageId);
@@ -617,10 +658,10 @@ export class FigureRedraws {
       this.update(imageId, { declined: null });
       this.given.set(imageId, record(redraw).id);
       if (base) this.update(imageId, { change: { svg: redraw.svg, shown: result.changed, text: kind === "revise" ? "已修改，请对照原图" : "已重新画，请对照原图" } });
-      if (kind === "redraw" && use) this.open(imageId);
+      if (kind === "redraw" && use && place) this.open(imageId);
       return "done";
     } catch (error) {
-      if (!this.disposed) problem(`${kind === "redraw" ? "题图重画失败" : "没有改成"}：${errorText(error)}`);
+      if (!this.disposed) problem(`${kind === "redraw" ? `${named() ?? "题图"}重画失败` : "没有改成"}：${errorText(error)}`);
       return "error";
     } finally {
       this.runs.delete(imageId);
@@ -664,6 +705,11 @@ export class FigureRedraws {
   redo(imageId: string): void {
     const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null }, later = laterStep(steps, shown);
     if (later) this.show(imageId, later, later.said ? `已重做${quoted(later.said)}` : "已换回重新画的图");
+  }
+
+  /** Whether the teacher looks at the picture, and opening its comparison takes none away from another. */
+  private watched(imageId: string): boolean {
+    return !this.list && (this.openId === null || this.openId === imageId) && this.seen(imageId);
   }
 
   private free(imageId: string): boolean { return !this.runs.has(imageId) && !this.disposed && this.editor.isEditable; }

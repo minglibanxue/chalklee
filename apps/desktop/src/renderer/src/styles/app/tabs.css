@@ -83,7 +83,7 @@
 }
 
 /* While the close button shows, the title fades out before it instead of running under it. */
-.app-shell .unified-document-tab.active:not(.dirty) .unified-tab-target,
+.app-shell .unified-document-tab.active:not(.dirty, .has-review) .unified-tab-target,
 .app-shell .unified-document-tab:hover .unified-tab-target,
 .app-shell .unified-document-tab:has(:focus-visible) .unified-tab-target {
   mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent calc(100% - 20px));
@@ -109,6 +109,12 @@
 .app-shell .unified-document-tab small {
   color: var(--cm-ui-warning);
   font-size: var(--cm-font-size-small);
+}
+
+/* Drawings waiting to be checked are something to do, not a warning; pictures being redrawn spin like a converting file. */
+.app-shell .unified-document-tab .unified-tab-target small.is-review,
+.app-shell .unified-document-tab > .unified-tab-working {
+  color: var(--cm-theme-accent-ink);
 }
 
 .app-shell .unified-document-tab.secondary::after {
@@ -619,4 +625,13 @@
 
 .app-shell .unified-document-tab.dirty:hover::after {
   display: none;
+}
+
+/* Like an unsaved tab, one with drawings to check keeps its label in sight and offers closing on hover. */
+.app-shell .unified-document-tab.has-review .unified-tab-close {
+  display: none;
+}
+
+.app-shell .unified-document-tab.has-review:hover .unified-tab-close {
+  display: grid;
 }

@@ -75,7 +75,7 @@ import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, typ
 import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
-import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figurePictures, FigureRedraws } from "./figureRedraws";
+import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity } from "./figureRedraws";
 import { FigureBatch } from "./FigureBatch";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
@@ -145,6 +145,8 @@ interface ChalkLeeEditorProps {
   onError(message: string): void;
   onDirtyChange(dirty: boolean): void;
   onSaved(result: WriteDocumentResult, automatic: boolean): void;
+  /** How many pictures are being redrawn and how many drawings wait to be checked, for the document's tab. */
+  onFigureActivity?(activity: FigureActivity): void;
 }
 
 const CHALKLEE_WHEEL_IDLE_MS = 180;
@@ -229,7 +231,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   onOutline,
   onError,
   onDirtyChange,
-  onSaved
+  onSaved,
+  onFigureActivity
 }: ChalkLeeEditorProps & { editableArchive: EditableChalkLeeArchive }) {
   const { archive } = editableArchive;
   const archiveRef = useRef(archive);
@@ -1016,11 +1019,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_ACTIVE_QUESTION_EVENT, { detail: { id: questionId } }));
   }, [editor, questionId]);
 
+  // A notice that comes while the document is in the background waits until it can be read.
   useEffect(() => {
-    if (!editorNotice || /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice)) return;
+    if (!editorNotice || !active || /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice)) return;
     const timer = window.setTimeout(() => setEditorNotice(null), 6000);
     return () => window.clearTimeout(timer);
-  }, [editorNotice]);
+  }, [editorNotice, active]);
 
   useLayoutEffect(() => {
     // The paper stays hidden until its first layout, and hidden content cannot take focus.
@@ -1362,6 +1366,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // A document that is renamed while it is open goes on under its new path.
   const redrawFilePathRef = useRef(filePath);
   redrawFilePathRef.current = filePath;
+  const redrawActiveRef = useRef(active);
+  redrawActiveRef.current = active;
   useEffect(() => {
     // A paper set out for printing or export has no bridge to the app, and nothing to redraw with.
     const bridge: Partial<typeof window.chalkLee> = window.chalkLee ?? {};
@@ -1372,11 +1378,41 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       readSteps: imageId => readFigureSteps(redrawFilePathRef.current, archiveRef.current.document.id, imageId),
       recorded: () => figuresWithSteps(archiveRef.current.document.id),
       addStep: (imageId, step) => addFigureStep(redrawFilePathRef.current, archiveRef.current.document.id, imageId, step)
-    }, figurePictures, imageDisplayUrls.getAsset, setEditorNotice);
+    }, figurePictures, imageDisplayUrls.getAsset, setEditorNotice, {
+      // A picture the teacher has left behind, in another tab or out of view, is not looked at when its drawing comes.
+      seen: imageId => redrawActiveRef.current && figureInSight(editor.view.dom, imageId, scrollerRef.current)
+    });
     setFigureRedraws(redraws);
     void redraws.restore();
     return () => { redraws.dispose(); setFigureRedraws(null); };
   }, [editor, imageDisplayUrls]);
+
+  // The tab tells which documents have pictures being redrawn or drawings to check, wherever the teacher is.
+  const figureActivityRef = useRef(onFigureActivity);
+  figureActivityRef.current = onFigureActivity;
+  useEffect(() => {
+    if (!editor || !figureRedraws) return;
+    // Told at once, so a tab opened again does not keep what it had before.
+    let last: FigureActivity = { running: -1, pending: -1 }, timer = 0;
+    const report = () => {
+      const now = figureRedraws.activity();
+      if (now.running === last.running && now.pending === last.pending) return;
+      last = now;
+      figureActivityRef.current?.(now);
+    };
+    const later = () => { if (!timer) timer = window.setTimeout(() => { timer = 0; report(); }, 200); };
+    // Undoing in the document can take a drawing off the page, to wait again.
+    const follow = ({ transaction }: { transaction: Transaction }) => { if (transaction.docChanged) later(); };
+    // Told at once, so a paper that has just started redrawing is not taken for an idle one, as by a directory click.
+    const off = figureRedraws.subscribe(report);
+    editor.on("transaction", follow);
+    report();
+    return () => {
+      off(); editor.off("transaction", follow); window.clearTimeout(timer);
+      // Put to sleep, the document still has what waits; what ran is stopped.
+      if (last.running > 0) figureActivityRef.current?.({ running: 0, pending: last.pending });
+    };
+  }, [editor, figureRedraws]);
 
   useEffect(() => {
     if (!editor || !assistantBinding) return;
@@ -2516,6 +2552,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || editor.isDestroyed || !paginationReadyRef.current || revisionRef.current !== 0 || dirtyRef.current || savingRef.current
       || fileOperationPausedRef.current || pendingEditorDraftsRef.current.size || editor.view.composing
       || editor.can().undo() || editor.can().redo() || insertingImage || exportingPdf || exportingDocx || exportingMd || printing || outputAction
+      // Sleeping closes the editor, which would stop the pictures being redrawn.
+      || figureRedraws?.busy()
       || recognitionSuggestion || findRequest || selectedPaperElement || paperStylePreview || boxStylePreview
       || chalkLeeSearchHighlightKey.getState(editor.state)?.find().length) return null;
     return { zoom: zoomRef.current, zoomMode, scrollTop: lastViewportScroll.current.top, scrollLeft: lastViewportScroll.current.left,

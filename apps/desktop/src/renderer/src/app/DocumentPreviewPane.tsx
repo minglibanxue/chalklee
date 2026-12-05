@@ -9,6 +9,7 @@ import { mergePreviewState, outlinesEqual, previewStatesEqual } from "../viewers
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
 import { type OpenTab, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE } from "./tabs";
 import { createPaperAgentConnection, type DormantPaperView } from "../editor/dormantPaper";
+import type { FigureActivity } from "../editor/figureRedraws";
 import { LoadingState, ErrorState } from "./viewStates";
 import { afterNextPaint } from "./afterNextPaint";
 
@@ -49,7 +50,7 @@ export function prepareDocumentViewer(kind: DocumentKind) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
@@ -62,6 +63,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   onRetry(file: WorkspaceFileNode): void;
   onDirtyChange(fileId: string, dirty: boolean): void;
   onSaved(fileId: string, result: WriteDocumentResult, automatic: boolean): void;
+  onFigureActivity?(fileId: string, activity: FigureActivity): void;
 }) {
   const [sleeping, setSleeping] = useState(false);
   const dormantView = useRef<DormantPaperView>();
@@ -95,6 +97,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   }, []);
   const handleDirtyChange = useCallback((dirty: boolean) => onDirtyChange(tab.file.fileId, dirty), [onDirtyChange, tab.file.fileId]);
   const handleSaved = useCallback((result: WriteDocumentResult, automatic: boolean) => onSaved(tab.file.fileId, result, automatic), [onSaved, tab.file.fileId]);
+  const handleFigureActivity = useCallback((activity: FigureActivity) => onFigureActivity?.(tab.file.fileId, activity), [onFigureActivity, tab.file.fileId]);
   const handlePaperLike = useCallback((paper: boolean) => onMarkdownPaper?.(tab.file.path, paper), [onMarkdownPaper, tab.file.path]);
 
   // Only a real change reaches the app. React can hand back an equal state as a new object on every render while an
@@ -190,6 +193,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             onError={handleViewerError}
             onDirtyChange={handleDirtyChange}
             onSaved={handleSaved}
+            onFigureActivity={handleFigureActivity}
           />
         ) : isMarkdownKind(tab.file.extension) ? (
           <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} conversion={markdownConversion} onPaperLike={handlePaperLike}

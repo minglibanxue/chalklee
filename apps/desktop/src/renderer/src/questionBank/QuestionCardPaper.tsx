@@ -20,7 +20,7 @@ import { CHALKLEE_ACTIVE_QUESTION_EVENT, selectedChalkLeeQuestionContext } from 
 import { chalkLeeExtensions } from "../editor/editorSchema";
 import { caretInOption, croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "../editor/figureEditing";
 import { FigureRedrawPanel } from "../editor/FigureRedrawPanel";
-import { ChalkLeeFigureRedrawsContext, figurePictures, FigureRedraws } from "../editor/figureRedraws";
+import { ChalkLeeFigureRedrawsContext, figureInSight, figurePictures, FigureRedraws } from "../editor/figureRedraws";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT } from "../editor/imagePairs";
 import { chalkLeeImageFiles, readChalkLeeImageFile, type ChalkLeeImageData } from "../editor/imageFiles";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, chalkLeeImageClipboardExtension, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
@@ -358,6 +358,8 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const [redraws, setRedraws] = useState<FigureRedraws | null>(null);
   const redrawsRef = useRef(redraws);
   redrawsRef.current = redraws;
+  const redrawActiveRef = useRef(active);
+  redrawActiveRef.current = active;
   useEffect(() => {
     const bridge: Partial<typeof window.chalkLee> = window.chalkLee ?? {};
     const { redrawFigure, cancelFigureRedraw, readFigureSteps, figuresWithSteps, addFigureStep } = bridge;
@@ -368,7 +370,11 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
       readSteps: imageId => readFigureSteps(path, documentId, imageId),
       recorded: () => figuresWithSteps(documentId),
       addStep: (imageId, step) => addFigureStep(path, documentId, imageId, step)
-    }, figurePictures, displayUrls.getAsset, setNotice, { batches: false });
+    }, figurePictures, displayUrls.getAsset, setNotice, {
+      batches: false,
+      // Scrolled away from, or the library left, the card does not show the drawing unseen: it waits to be checked.
+      seen: imageId => redrawActiveRef.current && figureInSight(editor.view.dom, imageId, editor.view.dom.closest(".question-library-list") ?? document.documentElement)
+    });
     setRedraws(next);
     void next.restore();
     // Done with the card while a picture is drawn, the drawing goes on and waits to be checked next time.

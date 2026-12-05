@@ -2,6 +2,7 @@ import type { EditableChalkLeeArchive } from "@chalklee/format";
 import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WriteDocumentResult } from "../../../shared/contracts";
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
 import type { ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
+import type { FigureActivity } from "../editor/figureRedraws";
 
 /** What fills the middle and right panes. */
 export type WorkspacePlace = "documents" | "library" | "plugins";
@@ -21,6 +22,8 @@ export interface OpenTab {
   stale: boolean;
   missing: boolean;
   dirty: boolean;
+  /** Pictures of the document being redrawn, and drawings waiting to be checked, as its editor last told. */
+  figures?: FigureActivity;
   loadRevision: number;
   /** A layout's sample paper: in memory only, saved back into the layout. */
   layoutSample?: ChalkLeeLayoutSample;

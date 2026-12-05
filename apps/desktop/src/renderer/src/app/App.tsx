@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
@@ -84,6 +84,7 @@ import { findWorkspaceDirectoryTrail, findWorkspaceNode } from "../workspace/bre
 import { createQuestionPaper } from "../editor/questionInsertion";
 import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
 import type { ThemeColor, ThemeMode } from "../theme/themes";
+import type { FigureActivity } from "../editor/figureRedraws";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
@@ -182,6 +183,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // 文档 and 题库 are places: they fill the left pane, the middle and the inspector. The assistant, the basket and the
   // conversion tasks are switches that take the whole right pane in either place.
   const [place, setPlace] = useState<WorkspacePlace>("documents");
+  const placeRef = useRef(place);
+  placeRef.current = place;
   const [rightPanel, setRightPanel] = useState<RightPanel>("inspector");
   const [inspectorExplicitOpen, setInspectorExplicitOpen] = useState(false);
   const [inspectorNarrow, setInspectorNarrow] = useState(() => window.matchMedia(INSPECTOR_COLLAPSE_MEDIA).matches);
@@ -642,6 +645,23 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (index < 0 || current[index].dirty === dirty) return current;
       const next = current.slice();
       next[index] = { ...current[index], dirty };
+      return next;
+    });
+  }, []);
+
+  const handleFigureActivity = useCallback((fileId: string, figures: FigureActivity) => {
+    const tab = tabsRef.current.find(item => item.file.fileId === fileId), before = tab?.figures;
+    // Done while the teacher is in another document or place, it is told as a finished conversion is; the tab and the
+    // document's own notice tell the rest.
+    if (tab && before?.running && !figures.running && !(activeTabIdRef.current === fileId && placeRef.current === "documents")) {
+      const name = withoutDocumentExtension(tab.file.name), drawn = figures.pending > before.pending;
+      notify(drawn ? `《${name}》有 ${figures.pending} 张重画图待核对` : `《${name}》的题图没有画成，仍是原图`, !drawn);
+    }
+    setTabs(current => {
+      const index = current.findIndex(tab => tab.file.fileId === fileId), now = current[index]?.figures;
+      if (index < 0 || (now?.running ?? 0) === figures.running && (now?.pending ?? 0) === figures.pending) return current;
+      const next = current.slice();
+      next[index] = { ...current[index], figures };
       return next;
     });
   }, []);
@@ -1859,7 +1879,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const current = tabsRef.current.find(tab => tab.file.fileId === activeTabIdRef.current);
     const request = ++replaceTabRequestRef.current;
     setReplacingTab(null);
-    if (newTab || !current || tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
+    // A paper still redrawing pictures stays open beside the new one: closing it would stop them.
+    if (newTab || !current || current.figures?.running || tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
     if (fileMutationRef.current) { notify("请等待当前文件操作完成"); return; }
     setTreeSelectedPath(file.path);
     // Saving the paper and taking its editor down hold up the window for a long one: the spinner is shown over it first.
@@ -3069,7 +3090,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     ref={active ? activeTabElementRef : undefined}
                     key={tab.viewId}
                     data-tab-id={tab.viewId}
-                    className={`unified-document-tab ${current ? "active" : "secondary"}${tab.stale ? " stale" : ""}${tab.dirty ? " dirty" : ""}${tabReorder.preview?.id === tab.viewId ? " is-dragging" : ""}`}
+                    className={`unified-document-tab ${current ? "active" : "secondary"}${tab.stale ? " stale" : ""}${tab.dirty ? " dirty" : ""}${tab.figures?.pending ? " has-review" : ""}${tabReorder.preview?.id === tab.viewId ? " is-dragging" : ""}`}
                     style={tabReorder.preview?.id === tab.viewId ? { transform: `translateX(${tabReorder.preview.offset}px)` } : undefined}
                     role="tab"
                     aria-selected={current}
@@ -3084,11 +3105,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                       closeTab(tab.file.fileId);
                     }}
                   >
-                    <DocumentFileIcon kind={tab.file.extension} />
-                    <button type="button" className="unified-tab-target" onClick={() => activateTab(tab.file.fileId)}>
+                    {/* Wherever the teacher is, the tab tells which document is redrawing pictures and has drawings to check. */}
+                    {tab.figures?.running ? <LoaderCircle size={16} className="unified-tab-working ai-import-spinner" aria-hidden="true" /> : <DocumentFileIcon kind={tab.file.extension} />}
+                    <button type="button" className="unified-tab-target" onClick={() => activateTab(tab.file.fileId)}
+                      title={tab.figures?.running ? `正在重画 ${tab.figures.running} 张题图` : undefined}>
                       <span data-overflow-tooltip={displayName}>{displayName}</span>
                       {tab.missing ? <small>不可用</small> : null}
                       {tab.dirty ? <small>未保存</small> : null}
+                      {tab.figures?.pending ? <small className="is-review" title={`${tab.figures.pending} 张重画图待核对`}>待核对</small> : null}
                     </button>
                     <button type="button" className="unified-tab-close" title={`关闭 ${displayName}`} aria-label={`关闭 ${displayName}`} onClick={() => closeTab(tab.file.fileId)}><X size={12} /></button>
                   </div>
@@ -3425,6 +3449,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         onRetry={readTab}
                         onDirtyChange={handleChalkLeeDirtyChange}
                         onSaved={handleChalkLeeSaved}
+                        onFigureActivity={handleFigureActivity}
                       />
                     ))}
                     {replacingTab ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}

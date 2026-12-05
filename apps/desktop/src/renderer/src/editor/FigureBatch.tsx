@@ -13,9 +13,11 @@ export function FigureBatch({ editor, redraws, original }: { editor: Editor; red
   const progress = useSyncExternalStore(redraws.subscribe, redraws.batch), listed = useSyncExternalStore(redraws.subscribe, redraws.listed);
   const opened = useSyncExternalStore(redraws.subscribe, redraws.opened), left = useSyncExternalStore(redraws.subscribe, () => redraws.pendingCount());
   const failed = useSyncExternalStore(redraws.subscribe, () => redraws.failedCount());
-  // Put away, it comes back with the next pictures to be drawn. What waits is still marked on the pictures.
+  // Put away, it comes back with the next pictures to be drawn, or one more drawing to check. What waits is still marked on the pictures.
   const [hidden, setHidden] = useState(false), running = Boolean(progress?.running);
+  const lastLeft = useRef(left);
   useEffect(() => { if (running) setHidden(false); }, [running]);
+  useEffect(() => { if (left > lastLeft.current) setHidden(false); lastLeft.current = left; }, [left]);
   return <>
     {running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
       {running ? <LoaderCircle size={14} className="figure-redraw-spinner" /> : <span className="chalklee-editor-status-dot" aria-hidden="true" />}
