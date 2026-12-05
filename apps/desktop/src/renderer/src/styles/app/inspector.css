@@ -80,10 +80,14 @@
 .chalklee-document-overview .chalklee-property-row { position: relative; }
 .chalklee-document-overview .chalklee-property-row::before { content: ""; position: absolute; top: 0; right: 0; left: 0; border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-document-overview .chalklee-property-link::before { right: 10px; left: 10px; }
-/* The note: a row whose free text grows with it, up to about eight lines; it reads as a field while the teacher types. */
-.chalklee-property-row.chalklee-document-note { align-items: flex-start; }
-.chalklee-document-note > svg { margin-top: 10px; }
-.chalklee-document-note textarea { display: block; flex: 1; min-width: 0; min-height: 28px; max-height: 154px; box-sizing: border-box; margin: 4px -6px; padding: 5px 6px; border: 0; border-radius: 6px; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); line-height: 18px; overflow-wrap: anywhere; }
+/* The note: named like the rows above it, its free text under the name and in line with it, growing up to about eight
+   lines; it reads as a field under the pointer and while the teacher types. */
+.chalklee-property-row.chalklee-document-note { flex-direction: column; align-items: stretch; gap: 0; }
+.chalklee-document-note-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; }
+.chalklee-document-note-head > svg { flex: none; color: var(--cm-ui-subtle); }
+.chalklee-document-note-head > span { flex: 1; min-width: 0; }
+/* The text starts where the name does: past the 16px icon and 8px gap, less the field's own 6px inset. */
+.chalklee-document-note textarea { display: block; min-width: 0; min-height: 28px; max-height: 154px; box-sizing: border-box; margin: -6px -6px 6px 18px; padding: 5px 6px; border: 0; border-radius: 6px; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); line-height: 18px; overflow-wrap: anywhere; }
 .chalklee-document-note textarea::placeholder { color: var(--cm-ui-subtle); }
 .chalklee-document-note textarea:focus { background: var(--cm-ui-surface); box-shadow: inset 0 0 0 .5px var(--cm-theme-selection-border), 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .18); }
 .chalklee-margin-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-bottom: 10px; scroll-margin-block: 6px; }

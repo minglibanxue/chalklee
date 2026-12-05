@@ -1,5 +1,5 @@
-import { Book, Calendar, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, TableOfContents, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Book, Calendar, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, TableOfContents, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { SettingsSwitch } from "../settings/settingsControls";
@@ -113,11 +113,15 @@ const NOTE_PAUSE_MS = 800;
 
 /**
  * The teacher's own note on the document, such as which school set the paper, when and how the class did;
- * searching the file tree or the question bank finds the document by it. Each kept note is one undoable step
- * of the document; ⌘Z while typing undoes the typing.
+ * searching the file tree or the question bank finds the document by it. Named like any other row, its text under
+ * the name; without one, the row offers to add it. Each kept note is one undoable step of the document; ⌘Z while
+ * typing undoes the typing.
  */
 function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChange?(note: string | null): void }) {
   const [draft, setDraft] = useState(note ?? "");
+  // Open while the teacher types in it, so clearing the text does not take the box away; “添加” opens it empty.
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const draftRef = useRef(draft);
   const keptRef = useRef(note);
   const typingRef = useRef(false);
@@ -142,19 +146,28 @@ function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChang
     // The document may already be closed; its last typing was kept when the box lost focus.
     try { keep(); } catch { /* nothing left to keep it in */ }
   }, []);
+  useLayoutEffect(() => { if (open) field.current?.focus(); }, [open]);
+  // Left empty, the row offers to add again.
+  const shown = Boolean(draft) || open;
   return <div className="chalklee-property-row chalklee-document-note">
-    <NotebookPen size={16} strokeWidth={1.75} aria-hidden="true" />
-    <textarea aria-label="备注" placeholder="添加备注" rows={1} maxLength={CHALKLEE_NOTE_MAX_LENGTH} value={draft} disabled={!onChange}
+    <div className="chalklee-document-note-head">
+      <NotebookPen size={16} strokeWidth={1.75} aria-hidden="true" />
+      <span>备注</span>
+      {!shown && onChange ? <button type="button" className="chalklee-property-action" title="添加备注" onClick={() => setOpen(true)}>
+        <Plus size={12} aria-hidden="true" />添加
+      </button> : null}
+    </div>
+    {shown ? <textarea ref={field} aria-label="备注" rows={1} maxLength={CHALKLEE_NOTE_MAX_LENGTH} value={draft} disabled={!onChange}
       data-chalklee-note="" spellCheck={false}
-      onFocus={() => { typingRef.current = true; }}
-      onBlur={() => { typingRef.current = false; keep(); edit(keptRef.current ?? ""); }}
+      onFocus={() => { typingRef.current = true; setOpen(true); }}
+      onBlur={() => { typingRef.current = false; setOpen(false); keep(); edit(keptRef.current ?? ""); }}
       onCompositionStart={() => { composingRef.current = true; window.clearTimeout(pauseRef.current); }}
       onCompositionEnd={() => { composingRef.current = false; pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS); }}
       onChange={event => {
         edit(event.target.value);
         window.clearTimeout(pauseRef.current);
         if (!composingRef.current) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS);
-      }} />
+      }} /> : null}
   </div>;
 }
 

@@ -54,6 +54,9 @@
     }
   }
 
+  /* The document's note reads as text until the pointer is over it. */
+  :root[data-appearance] .chalklee-document-note textarea:not(:focus, :disabled):hover { background: var(--cm-theme-hover-bg); }
+
   /* A header or footer on the paper shows it can be selected; selected, it keeps its outline only. */
   :root[data-appearance] .chalklee-running-line[data-selectable="true"]:not([data-selected="true"]):hover {
     background: var(--cm-theme-hover-bg);
