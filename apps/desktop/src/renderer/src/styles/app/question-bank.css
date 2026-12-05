@@ -401,6 +401,8 @@
 .question-card-body .question-bank-options b { color: inherit; font-weight: 400; }
 .question-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .question-card-foot > .question-card-solutions { margin-left: auto; }
+/* A question without them says so in the same place, as plain light text, so every card can be read the same way. */
+.question-card-solutions.is-empty { color: var(--cm-ui-subtle); cursor: default; }
 /* Editing on the card: the question sits on a piece of paper, in the paper's own editor. */
 .question-card-confirm {
   flex: none; height: 26px; display: inline-flex; align-items: center; gap: 4px; padding: 0 9px 0 7px; box-sizing: border-box;
