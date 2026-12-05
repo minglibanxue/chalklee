@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
 import { Schema } from "@tiptap/pm/model";
-import { inSourceSight, questionParts, sourceFocus, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
+import { inSourceSight, questionParts, sourceFocus, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
 
 const at = (nodeId: string, page: number, box?: [number, number, number, number]): ChalkLeeSourceAnchor => ({ nodeId, sourceId: "original", locator: { kind: "pdf", page, ...(box ? { box } : {}) } });
 const anchors = [at("question", 3), at("question", 4), at("stem", 3, [100, 700, 800, 60]), at("tail", 4, [100, 80, 800, 40]), at("choiceA", 4, [100, 130, 380, 30]), at("choiceB", 4, [520, 130, 380, 30]), at("next", 4, [100, 300, 800, 60])];
@@ -38,6 +38,20 @@ describe("the block printed at a point of the original", () => {
     const pagesOnly = [at("q1", 7), at("p1", 7), at("q2", 7)];
     expect(sourceNodeAt(pagesOnly, { page: 7, x: 500, y: 900 }, ["q1", "p1", "q2"])?.nodeId).toBe("q1");
     expect(sourceNodeAt(pagesOnly, { page: 8, x: 500, y: 500 }, ["q1", "p1", "q2"])).toBeUndefined();
+  });
+});
+
+describe("the blocks printed in an area framed on the original", () => {
+  it("takes the blocks mostly inside it, over each page it covers, and not one it only grazes", () => {
+    // Page 4 from just above the tail to just below choice B, and the top of page 5.
+    const found = sourceNodesWithin([...anchors, at("over", 5, [100, 40, 800, 60])], [{ page: 4, box: [90, 70, 820, 100] }, { page: 5, box: [0, 0, 1000, 120] }]);
+    expect(found).toEqual({ ids: ["tail", "choiceA", "choiceB", "over"], unplaced: false });
+    expect(sourceNodesWithin(anchors, [{ page: 4, box: [90, 70, 820, 70] }]).ids).toEqual(["tail"]);
+  });
+
+  it("tells where the conversion knew no places on a framed page, but not where the frame only missed them", () => {
+    expect(sourceNodesWithin([...anchors, at("scan", 6)], [{ page: 6, box: [0, 0, 1000, 500] }])).toEqual({ ids: [], unplaced: true });
+    expect(sourceNodesWithin(anchors, [{ page: 3, box: [0, 0, 1000, 500] }])).toEqual({ ids: [], unplaced: false });
   });
 });
 

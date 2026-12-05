@@ -414,7 +414,16 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
           : { top, bottom: top + pageRect.height };
       },
       captureRect,
-      captureNeedsCleanViewport: false
+      captureNeedsCleanViewport: false,
+      sourceRectParts: rect => Array.from(viewerElement.querySelectorAll<HTMLElement>(".page[data-page-number]")).flatMap(element => {
+        const page = element.getBoundingClientRect(), frame = container.getBoundingClientRect();
+        // Only what can be seen of each page: the frame is drawn over the visible original.
+        const left = Math.max(rect.left, page.left, frame.left), right = Math.min(rect.left + rect.width, page.right, frame.right);
+        const top = Math.max(rect.top, page.top, frame.top), bottom = Math.min(rect.top + rect.height, page.bottom, frame.bottom);
+        if (right <= left || bottom <= top || !page.width || !page.height) return [];
+        const across = (value: number) => Math.round(value / page.width * 1000), down = (value: number) => Math.round(value / page.height * 1000);
+        return [{ page: Number(element.dataset.pageNumber), box: [across(left - page.left), down(top - page.top), across(right - left), down(bottom - top)] as SourceBox }];
+      })
     };
 
     const handlePagesInit = () => {

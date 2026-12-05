@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, Palette, PanelLeft, PanelRight, Scissors, Search, Settings, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
@@ -3431,11 +3431,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     className="source-beside-capture-trigger"
                     aria-pressed={sourceCaptureActive}
                     disabled={sourceBeside.tab.loading || Boolean(sourceBeside.tab.error) || (besideRuntime?.state.pageCount ?? 0) === 0}
-                    title="从原稿框选截图，替换选中图片或插入到光标处"
+                    title={sourceBeside.tab.file.extension === "pdf" ? "在原稿上框选：把框里的材料和题目合成一道题，或截图插入文档" : "从原稿框选截图，替换选中图片或插入到光标处"}
                     onClick={() => setSourceCaptureActive(active => !active)}
                   >
-                    <Scissors size={14} aria-hidden="true" />
-                    <span>截图</span>
+                    <SquareDashedMousePointer size={14} aria-hidden="true" />
+                    <span>框选</span>
                   </button>
                 ) : null}
                 <button type="button" title="关闭原稿" aria-label="关闭原稿" onClick={() => closeSourceBeside()}><X size={15} aria-hidden="true" /></button>
@@ -3455,6 +3455,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 <SourceCaptureOverlay
                   sourceController={besideRuntime?.controller ?? null}
                   documentController={viewerController}
+                  sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside.tab.file.fileId)?.[0]}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />

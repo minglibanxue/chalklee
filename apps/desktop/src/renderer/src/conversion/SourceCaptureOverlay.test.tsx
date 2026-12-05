@@ -118,6 +118,47 @@ describe("SourceCaptureOverlay", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("offers to make the material and questions framed on a PDF one question, and does so on Enter", async () => {
+    const parts = [{ page: 2, box: [100, 200, 800, 300] as [number, number, number, number] }];
+    const sourceRectParts = vi.fn(() => parts);
+    const captureRect = vi.fn(async () => fakePng());
+    const sourceMergeOffer = vi.fn(() => ({ names: "材料和第 7–11 题" }));
+    const mergeSourceQuestions = vi.fn(() => true);
+    const onClose = vi.fn();
+    act(() => {
+      root.render(
+        <SourceCaptureOverlay
+          sourceController={baseController({ captureRect, sourceRectParts })}
+          documentController={baseController({ imageCaptureTarget: (): ImageCaptureTarget => ({ mode: "insert", label: "插入到光标处" }), sourceMergeOffer, mergeSourceQuestions })}
+          sourceId="original"
+          onClose={onClose}
+          onNotice={vi.fn()}
+        />
+      );
+    });
+    const overlay = host.querySelector<HTMLElement>(".source-capture-overlay")!;
+    overlay.getBoundingClientRect = () => ({
+      left: 100, top: 100, right: 540, bottom: 700, width: 440, height: 600, x: 100, y: 100, toJSON: () => ({})
+    });
+    expect(host.querySelector(".source-capture-hint")?.textContent).toContain("一道题");
+    dragOverlay(overlay, 120, 140, 420, 520);
+
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>(".source-capture-bar button")];
+    expect(buttons.map(button => button.textContent)).toEqual(["合成一道题", "插入截图", "复制", "去白边", "取消"]);
+    expect(buttons[0].className).toBe("primary");
+    expect(buttons[0].title).toContain("材料和第 7–11 题");
+    expect(sourceRectParts).toHaveBeenCalledWith({ left: 120, top: 140, width: 300, height: 380 });
+    expect(sourceMergeOffer).toHaveBeenCalledWith(parts, "original");
+
+    await act(async () => {
+      window.dispatchEvent(keyEvent("Enter"));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(mergeSourceQuestions).toHaveBeenCalledWith(parts, "original");
+    expect(captureRect).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("hides the overlay before Word capturePage and copies to clipboard when target is copy", async () => {
     let wasHiddenDuringCapture = false;
     const copyImagePng = vi.fn(async () => undefined);

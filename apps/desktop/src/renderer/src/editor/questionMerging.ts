@@ -126,3 +126,34 @@ export function chalkLeeSplitQuestionGroupTransaction(state: EditorState, positi
   const at = position + blocks.slice(0, Math.max(0, firstQuestion)).reduce((size, block) => size + block.nodeSize, 0);
   return transaction.setSelection(TextSelection.near(transaction.doc.resolve(at + 1))).scrollIntoView();
 }
+
+/**
+ * 合成一道题 for blocks found elsewhere, as those framed on the original: the plan for the selection from the first of
+ * them to the last, and what it would put together, as "材料和第 7–11 题". Null when they hold nothing to put together.
+ */
+export function chalkLeeMergeQuestionsForNodes(state: EditorState, ids: readonly string[]): { plan: { reason: string } | { transaction: Transaction }; names: string } | null {
+  const wanted = new Set(ids);
+  let from = -1, to = -1;
+  state.doc.descendants((node, position) => {
+    if (typeof node.attrs.id !== "string" || !wanted.has(node.attrs.id)) return true;
+    if (from < 0 || position < from) from = position;
+    to = Math.max(to, position + node.nodeSize);
+    return false;
+  });
+  if (from < 0) return null;
+  const start = Selection.findFrom(state.doc.resolve(from), 1, true), end = Selection.findFrom(state.doc.resolve(to), -1, true);
+  if (!start || !end || end.to < start.from) return null;
+  const selected = state.apply(state.tr.setSelection(TextSelection.create(state.doc, start.from, end.to)));
+  const range = chalkLeeQuestionMergeRange(selected);
+  const plan = chalkLeeMergeQuestionsPlan(selected);
+  if (!range || !plan) return null;
+  const names = chalkLeeQuestionNames(state.doc);
+  const listed = range.blocks.filter(block => QUESTIONS.has(block.type.name)).map(block => names.get(String(block.attrs.id)) ?? "");
+  const first = listed[0] ?? "", last = listed[listed.length - 1] ?? "";
+  const numbered = /^第 .+ 题$/;
+  const span = listed.length > 1 && numbered.test(first) && numbered.test(last)
+    ? `${first.replace(/(?:–\S+)? 题$/, "")}–${last.replace(/^第 (?:\S+–)?/, "")}`
+    : listed.length === 1 ? first : "这几道题";
+  const material = !QUESTIONS.has(range.blocks[0].type.name);
+  return { plan, names: material ? `材料和${span}` : span };
+}

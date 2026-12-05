@@ -49,11 +49,13 @@ function waitTwoAnimationFrames(): Promise<void> {
 export interface SourceCaptureOverlayProps {
   sourceController: PreviewController | null;
   documentController: PreviewController | null;
+  /** Which of the document's originals is framed, of the paper and the answer file converted with it. */
+  sourceId?: string;
   onClose(): void;
   onNotice(message: string, alert?: boolean): void;
 }
 
-export function SourceCaptureOverlay({ sourceController, documentController, onClose, onNotice }: SourceCaptureOverlayProps) {
+export function SourceCaptureOverlay({ sourceController, documentController, sourceId, onClose, onNotice }: SourceCaptureOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<CaptureBox | null>(null);
@@ -63,6 +65,20 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
   const [barSize, setBarSize] = useState({ width: 220, height: 34 });
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [target, setTarget] = useState<ImageCaptureTarget>(() => documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET);
+
+  // Material and questions printed in the box can be made one question of, as they are in the document.
+  const [mergeOffer, setMergeOffer] = useState<{ names: string; reason?: string } | null>(null);
+  const framedParts = useCallback((currentBox: CaptureBox) => {
+    const el = overlayRef.current;
+    if (!el || !sourceController?.sourceRectParts) return [];
+    const origin = el.getBoundingClientRect();
+    return sourceController.sourceRectParts({ left: origin.left + currentBox.left, top: origin.top + currentBox.top, width: currentBox.width, height: currentBox.height });
+  }, [sourceController]);
+  useEffect(() => {
+    if (!box || dragging || busy) { if (!box || dragging) setMergeOffer(null); return; }
+    const parts = framedParts(box);
+    setMergeOffer(parts.length ? documentController?.sourceMergeOffer?.(parts, sourceId) ?? null : null);
+  }, [box, busy, documentController, dragging, framedParts, sourceId]);
 
   const drawRef = useRef<{ kind: "draw"; startX: number; startY: number; hadBox: boolean } | { kind: "adjust"; edge: CaptureHandleEdge; startX: number; startY: number; startBox: CaptureBox } | null>(null);
 
@@ -159,6 +175,12 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
     }
   }, [box, busy, captureCurrentBox, documentController, onClose, onNotice]);
 
+  const handleMerge = useCallback(() => {
+    if (!box || busy || !mergeOffer || mergeOffer.reason) return;
+    if (documentController?.mergeSourceQuestions?.(framedParts(box), sourceId)) onClose();
+    else onNotice("框里的内容不能合成一道题", true);
+  }, [box, busy, documentController, framedParts, mergeOffer, onClose, onNotice, sourceId]);
+
   const handleTrim = useCallback(async () => {
     const el = overlayRef.current;
     if (!box || busy || !el) return;
@@ -198,12 +220,13 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
         if (typingInField) return;
         event.preventDefault();
         event.stopPropagation();
-        void handleConfirm("primary");
+        if (mergeOffer && !mergeOffer.reason) handleMerge();
+        else void handleConfirm("primary");
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [box, busy, documentController, handleConfirm, onClose]);
+  }, [box, busy, documentController, handleConfirm, handleMerge, mergeOffer, onClose]);
 
   const handleBackdropPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || busy) return;
@@ -276,7 +299,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
       className={`source-capture-overlay${box ? " has-box" : ""}${hidingForCapture ? " is-capturing" : ""}`}
       tabIndex={-1}
       role="region"
-      aria-label="原稿截图框选"
+      aria-label="原稿框选"
       onPointerDown={handleBackdropPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
@@ -284,7 +307,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
       onWheel={handleWheel}
     >
       {!box ? (
-        <div className="source-capture-hint" aria-live="polite">拖动框选原稿中的图，Esc 退出</div>
+        <div className="source-capture-hint" aria-live="polite">{sourceController?.sourceRectParts ? "框出原稿中的一道题或一张图，Esc 退出" : "拖动框选原稿中的图，Esc 退出"}</div>
       ) : null}
       {box ? (
         <div
@@ -315,8 +338,15 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
           style={{ left: barPos.left, top: barPos.top }}
           onPointerDown={event => event.stopPropagation()}
         >
-          <button type="button" className="primary" disabled={busy} onClick={() => void handleConfirm("primary")}>
-            {target.label}
+          {mergeOffer ? (
+            <button type="button" className="primary" disabled={busy || Boolean(mergeOffer.reason)}
+              title={mergeOffer.reason ?? `把框里的${mergeOffer.names}合成一道题，题号不变，可撤销`} onClick={handleMerge}>
+              合成一道题
+            </button>
+          ) : null}
+          <button type="button" className={mergeOffer ? undefined : "primary"} disabled={busy} onClick={() => void handleConfirm("primary")}>
+            {/* Beside 合成一道题, said to be about a picture. */}
+            {mergeOffer ? { insert: "插入截图", replace: target.label, copy: "复制截图" }[target.mode] : target.label}
           </button>
           {target.mode !== "copy" ? (
             <button type="button" disabled={busy} onClick={() => void handleConfirm("copy")}>复制</button>

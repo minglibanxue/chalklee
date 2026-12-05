@@ -8,7 +8,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
-import { chalkLeeCanSplitGroupNode, chalkLeeMergeQuestionsPlan, chalkLeeQuestionMergeRange, chalkLeeSplitQuestionGroupTransaction } from "./questionMerging";
+import { chalkLeeCanSplitGroupNode, chalkLeeMergeQuestionsForNodes, chalkLeeMergeQuestionsPlan, chalkLeeQuestionMergeRange, chalkLeeSplitQuestionGroupTransaction } from "./questionMerging";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -91,6 +91,18 @@ describe("合成一道题 from a selection", () => {
     const plan = chalkLeeMergeQuestionsPlan(select(withParts, at(withParts.doc, "第9题"), at(withParts.doc, "答(2)", true)));
     expect(plan).toEqual({ reason: "第 10 题有自己的小题，不能再并进一道题" });
     expect(chalkLeeCanSplitGroupNode(withParts.doc.lastChild!)).toBe(false);
+  });
+});
+
+describe("合成一道题 from blocks framed on the original", () => {
+  it("puts together what lies from the first block to the last, leaving the heading out, and names the questions", () => {
+    const current = state(paper());
+    // Printed in the frame: the heading, the material's first paragraph and a line of question 8's stem.
+    const found = chalkLeeMergeQuestionsForNodes(current, ["h", "flow", "q8-p"])!;
+    expect(found.names).toBe("材料和第 7–8 题");
+    if (!("transaction" in found.plan)) throw new Error(found.plan.reason);
+    expect(outline(current.applyTransaction(found.plan.transaction).state.doc)).toEqual(["q6", "h", "group[7,8]", "q9"]);
+    expect(chalkLeeMergeQuestionsForNodes(current, ["q7-p"])).toBeNull();
   });
 });
 

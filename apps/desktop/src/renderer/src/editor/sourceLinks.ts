@@ -43,6 +43,27 @@ export function sourceNodeAt(anchors: readonly ChalkLeeSourceAnchor[], point: { 
 
 /** A question's area on one page of a PDF original, over one of its columns, in thousandths of the page. */
 export interface SourceRegionPart { page: number; box: SourceBox }
+
+/**
+ * The blocks printed mostly inside an area the teacher framed on a PDF original, over one page or more: those with at
+ * least half of their place in it. `unplaced` when a framed page has blocks but the conversion knew none of their places
+ * on it, as on a scan read without OCR, which no frame can find.
+ */
+export function sourceNodesWithin(anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string): { ids: string[]; unplaced: boolean } {
+  const ids = new Set<string>();
+  const places = pdfPlaces(anchors).filter(place => !sourceId || place.sourceId === sourceId);
+  const unplaced = parts.some(({ page }) => places.some(place => place.page === page) && !places.some(place => place.page === page && place.box));
+  for (const place of places) {
+    for (const { page, box: [left, top, width, height] } of parts) {
+      if (page !== place.page || !place.box) continue;
+      const [x, y, w, h] = place.box;
+      const overlap = Math.max(0, Math.min(x + w, left + width) - Math.max(x, left)) * Math.max(0, Math.min(y + h, top + height) - Math.max(y, top));
+      const inside = w * h > 0 ? overlap >= w * h / 2 : x >= left && x <= left + width && y >= top && y <= top + height;
+      if (inside) ids.add(place.nodeId);
+    }
+  }
+  return { ids: [...ids], unplaced };
+}
 /**
  * Where a question, or its answer, is printed on a PDF original: its area on each page and column it runs over. `several`
  * when more than one of its blocks says where, so the block the teacher is at is marked within it.

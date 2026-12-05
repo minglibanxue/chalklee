@@ -1,4 +1,4 @@
-import type { QuestionPart, SourceBox, SourcePlace, SourceQuestionRegion } from "../editor/sourceLinks";
+import type { QuestionPart, SourceBox, SourcePlace, SourceQuestionRegion, SourceRegionPart } from "../editor/sourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLinks";
 
@@ -164,10 +164,19 @@ export interface PreviewController {
   captureRect?(rect: SourceCaptureRect): Promise<SourceCapturedImage | null>;
   /** True when `captureRect` snapshots the window pixels and needs selection overlays hidden first. */
   captureNeedsCleanViewport?: boolean;
+  /** PDF originals: where a viewport rectangle lies on the pages it covers, in thousandths of each page. */
+  sourceRectParts?(rect: SourceCaptureRect): SourceRegionPart[];
   /** ChalkLee editors only: where a screenshot captured from the side-by-side original will land. */
   imageCaptureTarget?(): ImageCaptureTarget;
   /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
   applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
+  /**
+   * ChalkLee editors only: 合成一道题 for an area framed on a PDF original, over the blocks printed in it: the questions it
+   * would put together (as "材料和第 7–11 题") or why it cannot; null when the area holds no material and questions.
+   */
+  sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; reason?: string } | null;
+  /** ChalkLee editors only: put the material and questions printed in the framed area together; false when it cannot. */
+  mergeSourceQuestions?(parts: SourceRegionPart[], sourceId?: string): boolean;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
   sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null;
   /** ChalkLee editors only: told the original's place of each block the caret moves into while comparing; null stops it. */
