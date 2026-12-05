@@ -1,7 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_QUESTION_CONTENT_BLOCKS, chalkLeeCanSplitGroup, chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup,
+  CHALKLEE_QUESTION_CONTENT_BLOCKS, chalkLeeCanSplitGroup, chalkLeeFrameQuestion, chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup,
   type ChalkLeeGroupingBlock
 } from "../../../shared/document/questionGrouping";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
@@ -127,33 +127,70 @@ export function chalkLeeSplitQuestionGroupTransaction(state: EditorState, positi
   return transaction.setSelection(TextSelection.near(transaction.doc.resolve(at + 1))).scrollIntoView();
 }
 
-/**
- * 合成一道题 for blocks found elsewhere, as those framed on the original: the plan for the selection from the first of
- * them to the last, and what it would put together, as "材料和第 7–11 题". Null when they hold nothing to put together.
- */
-export function chalkLeeMergeQuestionsForNodes(state: EditorState, ids: readonly string[]): { plan: { reason: string } | { transaction: Transaction }; names: string } | null {
-  const wanted = new Set(ids);
-  let from = -1, to = -1;
-  state.doc.descendants((node, position) => {
-    if (typeof node.attrs.id !== "string" || !wanted.has(node.attrs.id)) return true;
-    if (from < 0 || position < from) from = position;
-    to = Math.max(to, position + node.nodeSize);
-    return false;
-  });
-  if (from < 0) return null;
-  const start = Selection.findFrom(state.doc.resolve(from), 1, true), end = Selection.findFrom(state.doc.resolve(to), -1, true);
-  if (!start || !end || end.to < start.from) return null;
-  const selected = state.apply(state.tr.setSelection(TextSelection.create(state.doc, start.from, end.to)));
-  const range = chalkLeeQuestionMergeRange(selected);
-  const plan = chalkLeeMergeQuestionsPlan(selected);
-  if (!range || !plan) return null;
-  const names = chalkLeeQuestionNames(state.doc);
-  const listed = range.blocks.filter(block => QUESTIONS.has(block.type.name)).map(block => names.get(String(block.attrs.id)) ?? "");
+/** "第 7 题" … "第 11 题" read as "第 7–11 题"; one as itself; others as "这几道题". */
+function spanName(listed: readonly string[]) {
   const first = listed[0] ?? "", last = listed[listed.length - 1] ?? "";
   const numbered = /^第 .+ 题$/;
-  const span = listed.length > 1 && numbered.test(first) && numbered.test(last)
+  return listed.length > 1 && numbered.test(first) && numbered.test(last)
     ? `${first.replace(/(?:–\S+)? 题$/, "")}–${last.replace(/^第 (?:\S+–)?/, "")}`
     : listed.length === 1 ? first : "这几道题";
-  const material = !QUESTIONS.has(range.blocks[0].type.name);
-  return { plan, names: material ? `材料和${span}` : span };
+}
+
+export interface ChalkLeeFramePlan {
+  plan: { reason: string } | { transaction: Transaction };
+  /** What it puts together, as "材料和第 7–11 题", "第 13 题和后面的内容", "这几段". */
+  names: string;
+  /** The questions and groups it takes in. */
+  questions: string[];
+}
+
+/**
+ * A question framed on the original, over the blocks printed in the frame (see chalkLeeFrameQuestion): in the body or one
+ * box, the blocks from the first of them to the last; headings at either end, as a section's title framed with its first
+ * question, stay out. Null when they make nothing new, as one question framed alone.
+ */
+export function chalkLeeFrameQuestionPlan(state: EditorState, ids: readonly string[]): ChalkLeeFramePlan | null {
+  const wanted = new Set(ids);
+  // Each framed block's place among the blocks of the body, or of the box it is in.
+  const places: { box: number; index: number }[] = [];
+  const holds = (node: ProseMirrorNode) => {
+    let found = typeof node.attrs.id === "string" && wanted.has(node.attrs.id);
+    if (!found) node.descendants(child => { if (!found && typeof child.attrs.id === "string" && wanted.has(child.attrs.id)) found = true; return !found; });
+    return found;
+  };
+  state.doc.forEach((node, _offset, index) => {
+    if (node.type.name === "box") node.forEach((inner, _innerOffset, innerIndex) => { if (holds(inner)) places.push({ box: index, index: innerIndex }); });
+    else if (holds(node)) places.push({ box: -1, index });
+  });
+  if (!places.length) return null;
+  const box = places[0].box;
+  if (places.some(place => place.box !== box)) return { plan: { reason: "框里的内容有的在盒子里、有的不在，不能合成一道题" }, names: "这些内容", questions: [] };
+  const parent = box < 0 ? state.doc : state.doc.child(box);
+  let from = Math.min(...places.map(place => place.index)), to = Math.max(...places.map(place => place.index));
+  const outside = (node: ProseMirrorNode) => node.type.name === "heading" || isEmptyLine(node);
+  while (from <= to && outside(parent.child(from))) from++;
+  while (to >= from && outside(parent.child(to))) to--;
+  if (to < from) return null;
+  const blocks = Array.from({ length: to - from + 1 }, (_, index) => parent.child(from + index));
+  const names = chalkLeeQuestionNames(state.doc);
+  const questions = blocks.filter(block => QUESTIONS.has(block.type.name)).map(block => String(block.attrs.id));
+  const listed = spanName(questions.map(id => names.get(id) ?? ""));
+  const first = blocks.findIndex(block => QUESTIONS.has(block.type.name)), last = blocks.findLastIndex(block => QUESTIONS.has(block.type.name));
+  const named = first < 0 ? "这几段" : `${first > 0 ? "材料和" : ""}${listed}${last < blocks.length - 1 ? "和后面的内容" : ""}`;
+  const result = chalkLeeFrameQuestion(blocks.map(saved), { createId: newId, label: block => names.get(String(block.attrs?.id)) ?? null });
+  if (!result) return null;
+  if ("reason" in result) return { plan: result, names: named, questions };
+  // In a box, its content starts one past where the box does.
+  let start = box < 0 ? 0 : 1;
+  for (let child = 0; child < box; child++) start += state.doc.child(child).nodeSize;
+  for (let child = 0; child < from; child++) start += parent.child(child).nodeSize;
+  const end = start + blocks.reduce((sum, block) => sum + block.nodeSize, 0);
+  let made: ProseMirrorNode;
+  try {
+    made = editorNode(state, result.question, idsOutside(state.doc, start, end));
+  } catch {
+    return { plan: { reason: "这些内容不能合成一道题" }, names: named, questions };
+  }
+  const transaction = state.tr.replaceWith(start, end, made);
+  return { plan: { transaction: transaction.setSelection(TextSelection.near(transaction.doc.resolve(start + 1))).scrollIntoView() }, names: named, questions };
 }

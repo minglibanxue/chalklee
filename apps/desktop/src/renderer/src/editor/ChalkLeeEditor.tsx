@@ -16,7 +16,7 @@ import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMe
 import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
-import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, ZoomPoint } from "../viewers/types";
+import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceQuestionFrame, ZoomPoint } from "../viewers/types";
 import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
@@ -51,7 +51,7 @@ import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
-import { chalkLeeMergeQuestionsForNodes } from "./questionMerging";
+import { chalkLeeCanSplitGroupNode, chalkLeeFrameQuestionPlan, chalkLeeSplitQuestionGroupTransaction } from "./questionMerging";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
@@ -86,7 +86,7 @@ import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeNodeHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
-import { inSourceSight, questionParts, sourceInsertionAfter, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
+import { answerNodeIds, inSourceSight, questionPartOf, questionParts, sourceInsertionAfter, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
 import { documentTextBlocks } from "./wordSourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
@@ -2580,6 +2580,37 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return () => { editor.off("selectionUpdate", tell); editor.off("focus", tell); };
   }, [editor]);
 
+  // Correcting questions on the original: each question and group framed where it is printed, told again as the document
+  // changes, a frame late at most.
+  const questionFramesListenerRef = useRef<{ sourceId: string; listener: (frames: SourceQuestionFrame[]) => void } | null>(null);
+  const questionFrames = useCallback((sourceId: string): SourceQuestionFrame[] => {
+    if (!editor || editor.isDestroyed) return [];
+    const { doc } = editor.state, anchors = archiveRef.current.document.provenance?.anchors ?? [], names = chalkLeeQuestionNames(doc);
+    const frames: SourceQuestionFrame[] = [];
+    const visit = (parent: ProseMirrorNode) => parent.forEach(node => {
+      if (node.type.name === "box") { visit(node); return; }
+      if (node.type.name !== "question" && node.type.name !== "questionGroup") return;
+      const id = String(node.attrs.id), region = sourceQuestionRegion(anchors, questionPartOf(node), sourceId);
+      if (region) frames.push({ id, name: names.get(id) ?? "", parts: region.parts, splittable: chalkLeeCanSplitGroupNode(node) });
+    });
+    visit(doc);
+    return frames;
+  }, [editor]);
+  useEffect(() => {
+    if (!editor) return;
+    let pending = 0;
+    const tell = () => {
+      if (!questionFramesListenerRef.current || pending) return;
+      pending = window.requestAnimationFrame(() => {
+        pending = 0;
+        const wanted = questionFramesListenerRef.current;
+        if (wanted && !editor.isDestroyed) wanted.listener(questionFrames(wanted.sourceId));
+      });
+    };
+    editor.on("update", tell);
+    return () => { editor.off("update", tell); window.cancelAnimationFrame(pending); };
+  }, [editor, questionFrames]);
+
   const sourcePlace = useCallback((): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null => {
     if (!editor || editor.isDestroyed || !editorFocusedRef.current) return null;
     const { selection } = editor.state;
@@ -2625,7 +2656,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || editor.isDestroyed || !editor.isEditable) return null;
     const within = sourceNodesWithin(archiveRef.current.document.provenance?.anchors ?? [], parts, sourceId);
     if (!within.ids.length) return within.unplaced ? { reason: "这一页转换时没有记下各段的位置，请在文档里选中材料和题目后合成" } : null;
-    return chalkLeeMergeQuestionsForNodes(editor.state, within.ids);
+    // Answers printed at the back say nothing of where their questions are; framing a page of them is no question.
+    const answers = answerNodeIds(editor.state.doc);
+    return chalkLeeFrameQuestionPlan(editor.state, within.ids.filter(id => !answers.has(id)));
   }, [editor]);
 
   /**
@@ -2676,19 +2709,34 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     sourceMergeOffer: (parts, sourceId) => {
       const found = sourceMerge(parts, sourceId);
       if (!found) return null;
-      return "reason" in found ? { names: "", reason: found.reason } : { names: found.names, ...("reason" in found.plan ? { reason: found.plan.reason } : {}) };
+      return "reason" in found ? { names: "", reason: found.reason } : { names: found.names, questions: found.questions, ...("reason" in found.plan ? { reason: found.plan.reason } : {}) };
     },
     mergeSourceQuestions: (parts, sourceId) => {
       const found = sourceMerge(parts, sourceId);
-      if (!editor || !found || "reason" in found || !("transaction" in found.plan)) return false;
+      if (!editor || !found || "reason" in found || !("transaction" in found.plan)) return null;
       editor.view.dispatch(closeHistory(found.plan.transaction));
       editor.view.dispatch(closeHistory(editor.state.tr));
       editor.view.focus();
       // The press on the original left the paper; the question just made is the one being worked on.
-      const merged = selectedChalkLeeQuestionContext(editor.state)?.id;
+      const merged = selectedChalkLeeQuestionContext(editor.state)?.id ?? null;
       if (merged) editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: merged } }));
       dispatchChalkLeeFreeAuthoringStatus(editor.view, "questions-merged");
+      return merged;
+    },
+    splitSourceQuestion: id => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return false;
+      const position = findChalkLeeConversionPlace(editor.state.doc, { nodeId: id });
+      const transaction = position === null ? null : chalkLeeSplitQuestionGroupTransaction(editor.state, position);
+      if (!transaction) return false;
+      editor.view.dispatch(closeHistory(transaction));
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      editor.view.focus();
+      dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
       return true;
+    },
+    setQuestionFramesListener: (sourceId, listener) => {
+      questionFramesListenerRef.current = listener ? { sourceId, listener } : null;
+      if (listener) listener(questionFrames(sourceId));
     },
     sourceRecognizeOffer: (parts, sourceId) => {
       const found = sourceRecognize(parts, sourceId);
@@ -2949,7 +2997,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, revealQuestion, sourceMerge, sourcePlace, sourceRecognize, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, editor, figureRedraws, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, questionFrames, revealQuestion, sourceMerge, sourcePlace, sourceRecognize, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

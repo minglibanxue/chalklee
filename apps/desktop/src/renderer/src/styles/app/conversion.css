@@ -212,6 +212,10 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* Framing on a PDF original draws on its pages; the hint stands over them as it does over the screenshot overlay. */
+.unified-document-content > .source-capture-hint {
+  z-index: 24;
+}
 .source-capture-hint {
   position: absolute;
   top: 12px;

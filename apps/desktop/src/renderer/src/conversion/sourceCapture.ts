@@ -162,3 +162,17 @@ export function captureBarPosition(
   else top = clamp(box.top + box.height - barHeight - margin, margin, Math.max(margin, containerHeight - barHeight - margin));
   return { left, top };
 }
+
+/** A screenshot put on the clipboard, for pasting into a document. */
+export async function writePngToClipboard(bytes: Uint8Array): Promise<void> {
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  if (window.chalkLee?.copyImagePng) {
+    await window.chalkLee.copyImagePng(buffer);
+    return;
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([buffer], { type: "image/png" }) })]);
+    return;
+  }
+  throw new Error("当前环境不支持复制图片到剪贴板。");
+}

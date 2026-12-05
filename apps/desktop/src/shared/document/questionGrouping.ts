@@ -161,6 +161,55 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
   return { group };
 }
 
+/** "12." "12．" "12、" printed at the start of paragraphs framed as a question: its number. */
+const PRINTED_NUMBER = /^\s*(\d{1,3})\s*[.．、]\s*/;
+
+export type ChalkLeeFrameResult = { question: ChalkLeeGroupingBlock } | { reason: string };
+
+/**
+ * A question framed on the original: what the frame holds becomes one question. Material and questions are put together
+ * as 合成一道题 does them; what is framed after the last question, as its figure printed below the options or the rest of
+ * its stem the conversion left apart, goes at the end of that question's stem (in a group, the last subquestion's);
+ * paragraphs alone, a question the conversion read as text, become a question numbered as printed at their start. Null
+ * when the frame holds one question and nothing else, which it already is.
+ */
+export function chalkLeeFrameQuestion(blocks: readonly ChalkLeeGroupingBlock[], options: ChalkLeeGroupingOptions): ChalkLeeFrameResult | null {
+  const content = trimmed(blocks);
+  if (!content.length) return null;
+  const other = content.find(block => !isQuestion(block) && !CHALKLEE_QUESTION_CONTENT_BLOCKS.has(block.type));
+  if (other) return { reason: other.type === "heading" ? "标题不能放进题目，请只框材料和题目" : "框里有不能放进题目的部分" };
+  const last = content.findLastIndex(isQuestion);
+  if (last < 0) {
+    const stem = content.map(block => structuredClone(block));
+    const lead = stem[0], text = lead.type === "paragraph" ? lead.content?.[0] : undefined;
+    const number = text?.type === "text" && typeof text.text === "string" ? PRINTED_NUMBER.exec(text.text) : null;
+    if (number) {
+      text!.text = (text!.text as string).slice(number[0].length);
+      if (!text!.text) lead.content!.shift();
+    }
+    return { question: { type: "question", attrs: { id: options.createId(), number: number ? { mode: "fixed", label: number[1] } : { mode: "none" } },
+      content: [{ type: "questionStem", attrs: { id: options.createId() }, content: stem }] } };
+  }
+  const run = content.slice(0, last + 1), after = trimmed(content.slice(last + 1)).map(block => structuredClone(block));
+  let question: ChalkLeeGroupingBlock;
+  if (run.length === 1) {
+    if (!after.length) return null;
+    question = structuredClone(run[0]);
+  } else {
+    const merged = chalkLeeMergeQuestions(run, options);
+    if ("reason" in merged) return merged;
+    question = merged.group;
+  }
+  if (after.length) {
+    const target = question.type === "questionGroup" ? partOf(question, "subQuestionList")?.content?.at(-1) : question;
+    const stem = target && partOf(target, "questionStem");
+    if (!stem) return { reason: "框里题目后面的内容放不进这道题" };
+    const own = stem.content ?? [];
+    stem.content = [...(own.every(isEmptyLine) ? [] : own), ...after];
+  }
+  return { question };
+}
+
 /** A new group of `questions` under `material`, their notes passed on to it. */
 function makeGroup(questions: ChalkLeeGroupingBlock[], material: ChalkLeeGroupingBlock[], createId: () => string, label: (block: ChalkLeeGroupingBlock) => string): ChalkLeeGroupingBlock {
   const notes: string[] = [];

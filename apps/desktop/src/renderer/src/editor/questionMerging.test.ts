@@ -8,7 +8,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
-import { chalkLeeCanSplitGroupNode, chalkLeeMergeQuestionsForNodes, chalkLeeMergeQuestionsPlan, chalkLeeQuestionMergeRange, chalkLeeSplitQuestionGroupTransaction } from "./questionMerging";
+import { chalkLeeCanSplitGroupNode, chalkLeeFrameQuestionPlan, chalkLeeMergeQuestionsPlan, chalkLeeQuestionMergeRange, chalkLeeSplitQuestionGroupTransaction } from "./questionMerging";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -94,15 +94,35 @@ describe("合成一道题 from a selection", () => {
   });
 });
 
-describe("合成一道题 from blocks framed on the original", () => {
-  it("puts together what lies from the first block to the last, leaving the heading out, and names the questions", () => {
+describe("a question framed on the original", () => {
+  const apply = (current: EditorState, found: ReturnType<typeof chalkLeeFrameQuestionPlan>) => {
+    if (!found || !("transaction" in found.plan)) throw new Error(found && "reason" in found.plan ? found.plan.reason : "nothing to do");
+    return current.applyTransaction(found.plan.transaction).state.doc;
+  };
+
+  it("puts together what lies from the first block framed to the last, leaving the heading out, and names the questions", () => {
     const current = state(paper());
     // Printed in the frame: the heading, the material's first paragraph and a line of question 8's stem.
-    const found = chalkLeeMergeQuestionsForNodes(current, ["h", "flow", "q8-p"])!;
+    const found = chalkLeeFrameQuestionPlan(current, ["h", "flow", "q8-p"])!;
     expect(found.names).toBe("材料和第 7–8 题");
-    if (!("transaction" in found.plan)) throw new Error(found.plan.reason);
-    expect(outline(current.applyTransaction(found.plan.transaction).state.doc)).toEqual(["q6", "h", "group[7,8]", "q9"]);
-    expect(chalkLeeMergeQuestionsForNodes(current, ["q7-p"])).toBeNull();
+    expect(found.questions).toEqual(["q7", "q8"]);
+    expect(outline(apply(current, found))).toEqual(["q6", "h", "group[7,8]", "q9"]);
+    expect(chalkLeeFrameQuestionPlan(current, ["q7-p"])).toBeNull();
+  });
+
+  it("gives a question what the conversion left after it, and makes paragraphs framed alone a question", () => {
+    const current = state([question("q6", "6"), paragraph("figure", "（第6题图）"), paragraph("lead", "7．小球从静止释放"), paragraph("rest", "求落地时间"), question("q8", "8")]);
+    const six = chalkLeeFrameQuestionPlan(current, ["q6-p", "figure"])!;
+    expect(six.names).toBe("第 6 题和后面的内容");
+    const doc = apply(current, six);
+    expect(outline(doc)).toEqual(["q6", "lead", "rest", "q8"]);
+    expect(doc.firstChild!.firstChild!.textContent).toBe("第6题题干（第6题图）");
+    const seven = chalkLeeFrameQuestionPlan(current, ["lead", "rest"])!;
+    expect(seven.names).toBe("这几段");
+    const made = apply(current, seven).child(2);
+    expect(made.type.name).toBe("question");
+    expect(made.attrs.number).toEqual({ mode: "fixed", label: "7" });
+    expect(made.textContent).toBe("小球从静止释放求落地时间");
   });
 });
 

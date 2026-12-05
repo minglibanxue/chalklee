@@ -139,6 +139,15 @@ export type ImageCaptureTarget =
 /** A click on a page of a PDF original, in thousandths of the page's width and height. */
 export interface SourcePoint { page: number; x: number; y: number }
 
+/** An element laid over one page of a PDF original, as large as the page. */
+export interface SourceFrameLayer { page: number; element: HTMLElement }
+
+/**
+ * A question or group of a document framed where it is printed on a PDF original: its name as numbered (第 7 题, 第 7–11 题,
+ * 例 1), its area on each page and column it runs down, and whether 拆开 can take it apart.
+ */
+export interface SourceQuestionFrame { id: string; name: string; parts: SourceRegionPart[]; splittable: boolean }
+
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
   zoomOut(anchor?: ZoomPoint): void;
@@ -165,19 +174,25 @@ export interface PreviewController {
   captureRect?(rect: SourceCaptureRect): Promise<SourceCapturedImage | null>;
   /** True when `captureRect` snapshots the window pixels and needs selection overlays hidden first. */
   captureNeedsCleanViewport?: boolean;
-  /** PDF originals: where a viewport rectangle lies on the pages it covers, in thousandths of each page. */
-  sourceRectParts?(rect: SourceCaptureRect): SourceRegionPart[];
   /** ChalkLee editors only: where a screenshot captured from the side-by-side original will land. */
   imageCaptureTarget?(): ImageCaptureTarget;
   /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
   applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
   /**
-   * ChalkLee editors only: 合成一道题 for an area framed on a PDF original, over the blocks printed in it: the questions it
-   * would put together (as "材料和第 7–11 题") or why it cannot; null when the area holds no material and questions.
+   * ChalkLee editors only: 合成一道题 for an area framed on a PDF original, over the blocks printed in it (not counting
+   * answers printed at the back): what it would put together (as "材料和第 7–11 题") and the questions it takes in, or why
+   * it cannot; null when the area holds nothing to make one question of, as a question framed alone.
    */
-  sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; reason?: string } | null;
-  /** ChalkLee editors only: put the material and questions printed in the framed area together; false when it cannot. */
-  mergeSourceQuestions?(parts: SourceRegionPart[], sourceId?: string): boolean;
+  sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; questions?: string[]; reason?: string } | null;
+  /** ChalkLee editors only: make what is printed in the framed area one question; its id, or null when it cannot. */
+  mergeSourceQuestions?(parts: SourceRegionPart[], sourceId?: string): string | null;
+  /** ChalkLee editors only: 拆开 this group, as its menu does; false when it cannot be taken apart. */
+  splitSourceQuestion?(id: string): boolean;
+  /**
+   * ChalkLee editors only: told each question and group printed on this original, framed where it is printed, now and
+   * each time the document changes; null stops it.
+   */
+  setQuestionFramesListener?(sourceId: string, listener: ((frames: SourceQuestionFrame[]) => void) | null): void;
   /**
    * ChalkLee editors with ChalkLee AI at hand: for an area framed on the original that the document lacks, where the
    * questions recognized in it would go (as "第 7 题后面") or why they cannot; null when the document has what it holds.
@@ -227,6 +242,12 @@ export interface PreviewController {
   sourceRegionSpan?(place: { page: number; box?: SourceBox }): { top: number; bottom: number } | undefined;
   /** PDF originals only: told where the teacher clicks a page, in thousandths of the page; null stops it. */
   setSourcePointListener?(listener: ((point: SourcePoint) => void) | null): void;
+  /**
+   * PDF originals only: an element over each page, kept there while pages are drawn again, for framing questions on;
+   * told the elements as the pages appear. The marks of the place the document is at give way meanwhile. The returned
+   * function takes them away.
+   */
+  sourceFrameLayers?(listener: (layers: SourceFrameLayer[]) => void): () => void;
   /** A pristine paper can recreate its view from the unchanged archive. */
   captureDormantView?(): DormantPaperView | null;
   /** ChalkLee editors only: select a question, mark the search terms in it and bring the first match into view. */

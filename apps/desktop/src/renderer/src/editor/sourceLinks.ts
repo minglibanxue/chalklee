@@ -107,15 +107,29 @@ export interface QuestionPart { ids: string[]; answer: boolean }
 export function questionParts(doc: ProseMirrorNode, position: number, selected?: ProseMirrorNode | null): QuestionPart[] {
   const $position = doc.resolve(position), nodes = selected ? [selected] : [];
   for (let depth = $position.depth; depth >= 1; depth--) nodes.push($position.node(depth));
-  return nodes.filter(node => ANSWER_PARTS.has(node.type.name) || QUESTIONS.has(node.type.name)).map(part => {
-    const ids: string[] = [], answer = ANSWER_PARTS.has(part.type.name);
-    const take = (node: ProseMirrorNode) => {
-      if (typeof node.attrs?.id === "string" && node.attrs.id) ids.push(node.attrs.id);
-      node.forEach(child => { if (answer || !ANSWER_PARTS.has(child.type.name)) take(child); });
-    };
-    take(part);
-    return { ids, answer };
+  return nodes.filter(node => ANSWER_PARTS.has(node.type.name) || QUESTIONS.has(node.type.name)).map(questionPartOf);
+}
+
+/** A question, sub-question or group without its answers, analyses and solutions; or one of those alone. */
+export function questionPartOf(part: ProseMirrorNode): QuestionPart {
+  const ids: string[] = [], answer = ANSWER_PARTS.has(part.type.name);
+  const take = (node: ProseMirrorNode) => {
+    if (typeof node.attrs?.id === "string" && node.attrs.id) ids.push(node.attrs.id);
+    node.forEach(child => { if (answer || !ANSWER_PARTS.has(child.type.name)) take(child); });
+  };
+  take(part);
+  return { ids, answer };
+}
+
+/** The ids of what the answers, analyses and solutions of a document hold, which an original often prints at its back. */
+export function answerNodeIds(doc: ProseMirrorNode): Set<string> {
+  const ids = new Set<string>();
+  doc.descendants(node => {
+    if (!ANSWER_PARTS.has(node.type.name)) return true;
+    for (const id of questionPartOf(node).ids) ids.add(id);
+    return false;
   });
+  return ids;
 }
 
 /** Blocks printed this near above or below a question, in thousandths of the page, tell how wide its column is. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeCanSplitGroup, chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "./questionGrouping";
+import { chalkLeeCanSplitGroup, chalkLeeFrameQuestion, chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "./questionGrouping";
 
 const paragraph = (id: string, text = ""): ChalkLeeGroupingBlock => ({ type: "paragraph", attrs: { id }, ...(text ? { content: [{ type: "text", text }] } : {}) });
 const heading = (id: string, text: string): ChalkLeeGroupingBlock => ({ type: "heading", attrs: { id, level: 2 }, content: [{ type: "text", text }] });
@@ -77,6 +77,47 @@ describe("合成一道题", () => {
     const shared = group("g", { mode: "continue" }, [paragraph("m", "短文")], [question("q36", "36")],
       [{ type: "optionGroup", attrs: { id: "o" }, content: [{ type: "option", attrs: { id: "oa", label: "A" }, content: [paragraph("oa-p", "句子")] }] }]);
     expect(chalkLeeMergeQuestions([shared, question("q41", "41")], options)).toMatchObject({ reason: expect.stringContaining("共用选项") });
+  });
+});
+
+describe("a question framed on the original", () => {
+  const framed = (blocks: ChalkLeeGroupingBlock[]) => {
+    const result = chalkLeeFrameQuestion(blocks, options);
+    if (!result || "reason" in result) throw new Error(result?.reason ?? "nothing to do");
+    return result.question;
+  };
+  const figure = (id: string): ChalkLeeGroupingBlock => ({ type: "image", attrs: { id, assetId: id } });
+
+  it("puts material and questions together as 合成一道题 does", () => {
+    const group = framed([paragraph("flow", "流程"), question("q7", "7"), question("q8", "8")]);
+    expect(ids(part(group, "questionMaterial").content)).toEqual(["flow"]);
+    expect(ids(part(group, "subQuestionList").content)).toEqual(["q7", "q8"]);
+  });
+
+  it("gives what is framed after the last question, as its figure left out of it, to that question's stem", () => {
+    const one = framed([question("q13", "13"), figure("cart"), paragraph("caption", "第13题图"), paragraph("blank")]);
+    expect(one.attrs?.id).toBe("q13");
+    expect(ids(part(one, "questionStem").content)).toEqual(["q13-p", "cart", "caption"]);
+    // In a group, the figure printed after its last subquestion is that subquestion's.
+    const group = framed([paragraph("scene", "情境"), question("q5", "5"), question("q6", "6"), figure("orbit")]);
+    expect(ids(part(part(group, "subQuestionList").content![1], "questionStem").content)).toEqual(["q6-p", "orbit"]);
+  });
+
+  it("makes paragraphs alone a question numbered as printed at their start, or without a number", () => {
+    const twelve = framed([paragraph("lead", "12．如图所示，小球从静止释放"), figure("ball"), paragraph("choices", "A．1 m  B．2 m")]);
+    expect(twelve.type).toBe("question");
+    expect(twelve.attrs?.number).toEqual({ mode: "fixed", label: "12" });
+    const stem = part(twelve, "questionStem").content!;
+    expect(ids(stem)).toEqual(["lead", "ball", "choices"]);
+    expect(stem[0].content).toEqual([{ type: "text", text: "如图所示，小球从静止释放" }]);
+    expect(framed([paragraph("loose", "如图所示")]).attrs?.number).toEqual({ mode: "none" });
+  });
+
+  it("does nothing with one question framed alone, and says why it cannot", () => {
+    expect(chalkLeeFrameQuestion([paragraph("blank"), question("q7", "7")], options)).toBeNull();
+    expect(chalkLeeFrameQuestion([question("q7", "7"), heading("h", "二、实验题"), question("q8", "8")], options)).toEqual({ reason: "标题不能放进题目，请只框材料和题目" });
+    const parts = group("g8", { mode: "fixed", label: "8" }, [paragraph("m")], [question("s1", "(1)"), question("s2", "(2)")]);
+    expect(chalkLeeFrameQuestion([question("q7", "7"), parts], options)).toEqual({ reason: "第 8 题有自己的小题，不能再并进一道题" });
   });
 });
 

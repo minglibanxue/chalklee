@@ -3,7 +3,7 @@ import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-d
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EventBus, PDFLinkService, PDFViewer as PdfJsViewer, RenderingStates, ScrollMode, SpreadMode, type PDFPageView } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
-import type { OutlineItem, PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, ZoomPoint } from "./types";
+import type { OutlineItem, PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, SourceFrameLayer, ViewerCallbacks, ZoomPoint } from "./types";
 import { intersectWithPage } from "../conversion/sourceCapture";
 import { nearestZoomPage, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "./zoomAnchor";
 import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
@@ -293,6 +293,30 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     container.addEventListener("pointerdown", handlePointerDown);
     container.addEventListener("pointerup", handlePointerUp);
 
+    // Framing questions on the original: an element over each page, put back whenever pdf.js clears a page to draw it again.
+    let frameLayers: Map<number, HTMLElement> | null = null;
+    let frameListener: ((layers: SourceFrameLayer[]) => void) | null = null;
+    const frameObserver = new MutationObserver(() => attachFrameLayers());
+    const attachFrameLayers = () => {
+      if (!frameLayers) return;
+      let added = false;
+      for (let index = 0; index < pdfViewer.pagesCount; index++) {
+        const view = pdfViewer.getPageView(index) as PDFPageView | undefined;
+        if (!view?.div) continue;
+        let layer = frameLayers.get(index + 1);
+        if (!layer) {
+          layer = Object.assign(document.createElement("div"), { className: "pdf-frame-layer" });
+          frameLayers.set(index + 1, layer);
+          frameObserver.observe(view.div, { childList: true });
+          added = true;
+        }
+        if (layer.parentElement !== view.div) view.div.append(layer);
+      }
+      if (added) frameListener?.([...frameLayers].map(([page, element]) => ({ page, element })));
+    };
+    const handleFramePagesInit = () => attachFrameLayers();
+    eventBus.on("pagesinit", handleFramePagesInit);
+
     let observedWidth = container.clientWidth;
     const scrollbars = attachOverlayScrollbars(container, viewerElement, scrollbarX, scrollbarY, {
       cornerPx: PDF_SCROLLBAR_CORNER_PX,
@@ -405,6 +429,19 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         markSourcePlace();
       },
       setSourcePointListener: listener => { pointListener = listener; },
+      sourceFrameLayers: listener => {
+        frameListener = listener;
+        frameLayers = new Map();
+        viewerElement.classList.add("is-framing");
+        attachFrameLayers();
+        return () => {
+          viewerElement.classList.remove("is-framing");
+          frameObserver.disconnect();
+          for (const layer of frameLayers?.values() ?? []) layer.remove();
+          frameLayers = null;
+          frameListener = null;
+        };
+      },
       sourceRegionSpan: place => {
         const view = pdfViewer.getPageView(place.page - 1) as PDFPageView | undefined;
         if (!view?.div) return undefined;
@@ -414,16 +451,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
           : { top, bottom: top + pageRect.height };
       },
       captureRect,
-      captureNeedsCleanViewport: false,
-      sourceRectParts: rect => Array.from(viewerElement.querySelectorAll<HTMLElement>(".page[data-page-number]")).flatMap(element => {
-        const page = element.getBoundingClientRect(), frame = container.getBoundingClientRect();
-        // Only what can be seen of each page: the frame is drawn over the visible original.
-        const left = Math.max(rect.left, page.left, frame.left), right = Math.min(rect.left + rect.width, page.right, frame.right);
-        const top = Math.max(rect.top, page.top, frame.top), bottom = Math.min(rect.top + rect.height, page.bottom, frame.bottom);
-        if (right <= left || bottom <= top || !page.width || !page.height) return [];
-        const across = (value: number) => Math.round(value / page.width * 1000), down = (value: number) => Math.round(value / page.height * 1000);
-        return [{ page: Number(element.dataset.pageNumber), box: [across(left - page.left), down(top - page.top), across(right - left), down(bottom - top)] as SourceBox }];
-      })
+      captureNeedsCleanViewport: false
     };
 
     const handlePagesInit = () => {
@@ -505,6 +533,11 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       container.removeEventListener("pointerdown", handlePointerDown);
       container.removeEventListener("pointerup", handlePointerUp);
       eventBus.off("pagerendered", handlePageRendered);
+      eventBus.off("pagesinit", handleFramePagesInit);
+      frameObserver.disconnect();
+      for (const layer of frameLayers?.values() ?? []) layer.remove();
+      frameLayers = null;
+      frameListener = null;
       for (const marker of sourceMarkers) marker.remove();
       pointListener = null;
       scrollbars.dispose();

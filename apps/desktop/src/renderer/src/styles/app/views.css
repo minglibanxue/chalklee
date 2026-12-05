@@ -421,6 +421,90 @@
   box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .1);
 }
 
+/* Correcting questions on the original: each question framed where it is printed and numbered as in the document, on a
+   layer over each page to draw on; the marks of the caret's place give way meanwhile. */
+.pdf-viewer-container .is-framing :is(.pdf-source-place, .pdf-source-question) {
+  display: none;
+}
+.pdf-viewer-container .pdf-frame-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+}
+.pdf-viewer-container .pdf-frame-surface {
+  position: absolute;
+  inset: 0;
+  outline: none;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.pdf-viewer-container .pdf-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+.pdf-viewer-container .pdf-frame.is-question {
+  box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .45);
+}
+.pdf-viewer-container .pdf-frame.is-question.is-hovered {
+  background: rgb(var(--cm-theme-accent-rgb) / .06);
+}
+.pdf-viewer-container .pdf-frame.is-question.is-taken {
+  background: rgb(var(--cm-theme-accent-rgb) / .1);
+}
+.pdf-viewer-container .pdf-frame:is(.is-question.is-selected, .is-draft) {
+  background: rgb(var(--cm-theme-accent-rgb) / .06);
+  box-shadow: 0 0 0 1.5px var(--cm-theme-accent-strong);
+}
+.pdf-viewer-container .pdf-frame.is-draft {
+  cursor: move;
+}
+.pdf-viewer-container .pdf-frame.is-drawing {
+  background: rgb(var(--cm-theme-accent-rgb) / .08);
+  outline: 1.5px dashed var(--cm-theme-accent-strong);
+  pointer-events: none;
+}
+.pdf-viewer-container .pdf-frame-number {
+  position: absolute;
+  top: -1px;
+  right: calc(100% + 5px);
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(var(--cm-theme-accent-rgb) / .12);
+  color: var(--cm-theme-accent-strong);
+  font: 600 var(--cm-font-size-small)/18px var(--cm-ui-font);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pdf-viewer-container .pdf-frame:is(.is-selected, .is-hovered, .is-taken) .pdf-frame-number {
+  background: var(--cm-theme-accent-strong);
+  color: var(--cm-theme-on-accent);
+}
+.pdf-viewer-container .pdf-frame-number.is-inside {
+  top: 3px;
+  left: 3px;
+  right: auto;
+}
+.pdf-viewer-container .pdf-frame-tools {
+  right: -1.5px;
+  bottom: calc(100% + 6px);
+  cursor: default;
+}
+.pdf-viewer-container .pdf-frame-tools.is-below {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.pdf-viewer-container .pdf-frame-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .pdf-viewer-container::-webkit-scrollbar {
   display: none;
   width: 0;

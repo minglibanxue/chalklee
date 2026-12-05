@@ -59,6 +59,7 @@ import { setConversionMethod } from "../conversion/conversionMethod";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
+import { SourceQuestionFrames } from "../conversion/SourceQuestionFrames";
 import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
 import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
@@ -1568,7 +1569,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         return span ? [{ doc: block.y, source: span.top, page: block.page, boxed: !!block.box, answer: block.answer }] : [];
       }) })
       : null;
-    document.setSourcePlaceListener(place => {
+    // Framing questions on the original shows every question at once; the caret's place gives way meanwhile.
+    if (!sourceCaptureActive) document.setSourcePlaceListener(place => {
       const file = activeSourceOriginals.get(place.sourceId);
       if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
       else {
@@ -3441,7 +3443,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     className="source-beside-capture-trigger"
                     aria-pressed={sourceCaptureActive}
                     disabled={sourceBeside.tab.loading || Boolean(sourceBeside.tab.error) || (besideRuntime?.state.pageCount ?? 0) === 0}
-                    title={sourceBeside.tab.file.extension === "pdf" ? "在原稿上框选：把框里的材料和题目合成一道题，或截图插入文档" : "从原稿框选截图，替换选中图片或插入到光标处"}
+                    title={sourceBeside.tab.file.extension === "pdf" ? "在原稿上看每道题的范围，框选修正，或截图插入文档" : "从原稿框选截图，替换选中图片或插入到光标处"}
                     onClick={() => setSourceCaptureActive(active => !active)}
                   >
                     <SquareDashedMousePointer size={14} aria-hidden="true" />
@@ -3461,11 +3463,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 </div>
               </section>
               <DocumentViewControls file={sourceBeside.tab.file} state={besideRuntime?.state ?? DEFAULT_PREVIEW_STATE} controller={besideRuntime?.controller ?? null} />
-              {sourceCaptureActive ? (
+              {sourceCaptureActive && besidePdf?.sourceFrameLayers ? (
+                <SourceQuestionFrames
+                  sourceController={besidePdf}
+                  documentController={viewerController}
+                  sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside.tab.file.fileId)?.[0]}
+                  onClose={() => setSourceCaptureActive(false)}
+                  onNotice={(message, alert) => notify(message, alert)}
+                />
+              ) : sourceCaptureActive ? (
                 <SourceCaptureOverlay
                   sourceController={besideRuntime?.controller ?? null}
                   documentController={viewerController}
-                  sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside.tab.file.fileId)?.[0]}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
