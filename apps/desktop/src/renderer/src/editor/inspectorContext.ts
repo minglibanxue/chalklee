@@ -64,7 +64,22 @@ export function sameChalkLeeInspectorSubject(a: ChalkLeeInspectorSubject | null 
   return b.kind === "paperElement" && a.element === b.element;
 }
 
-/** Selection updates properties without switching the right pane's current content or the properties' page. */
+/**
+ * Whether the teacher selected something on the paper between two targets from the same editor: another question,
+ * box, cover, contents, header or footer, or the caret back into a question. An editor's first target is no selection,
+ * so opening a document whose caret rests in a question selects nothing, and renumbering does not either.
+ */
+export function chalkLeeSelectionMade(previous: ChalkLeeInspectorTarget | null, next: ChalkLeeInspectorTarget | null) {
+  if (!previous || !next || previous.owner !== next.owner || previous.filePath !== next.filePath) return false;
+  if (next.questionId && next.questionId !== previous.questionId) return true;
+  return Boolean(next.subject) && subjectIdentity(next.subject) !== subjectIdentity(previous.subject);
+}
+
+function subjectIdentity(subject: ChalkLeeInspectorSubject | null | undefined) {
+  return !subject ? null : subject.kind === "paperElement" ? `paperElement:${subject.element}` : `${subject.kind}:${subject.id}`;
+}
+
+/** Selection updates properties without switching the right pane's current content. */
 export const ChalkLeeInspectorContext = createContext<{
   /** Where the selected thing's properties go, on the selection page. */
   host: HTMLDivElement | null;

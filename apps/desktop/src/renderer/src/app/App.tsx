@@ -72,7 +72,7 @@ import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext } from "../editor/layoutSampleTab";
-import { activeChalkLeeInspectorTarget, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, inspectorCrowdsDocument, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
@@ -191,10 +191,24 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const set = (page: ChalkLeeInspectorPage) => (host: HTMLDivElement | null) => setSubpageHostsState(current => current[page] === host ? current : { ...current, [page]: host });
     return { document: set("document"), selection: set("selection") };
   }, []);
-  // The properties' page, chosen by the teacher and kept across documents; the paper's "属性" and "样式" open the selection page.
+  // The properties' page, kept across documents; the paper's "属性" and "样式" open the selection page. Until the teacher
+  // chooses the document page or works on it, selecting on the paper turns to the selection page, so the properties of
+  // a question show where the teacher looks for them; once chosen, the document page stays while the teacher selects on.
   const [inspectorPage, setInspectorPage] = useState<ChalkLeeInspectorPage>("document");
+  const documentPageKept = useRef(false);
+  const chooseInspectorPage = useCallback((page: ChalkLeeInspectorPage) => {
+    documentPageKept.current = page === "document";
+    setInspectorPage(page);
+  }, []);
+  const keepDocumentPage = useCallback(() => { documentPageKept.current = true; }, []);
   const [importControlsHost, setImportControlsHost] = useState<HTMLDivElement | null>(null);
   const [publishedInspectorTarget, setPublishedInspectorTarget] = useState<ChalkLeeInspectorTarget | null>(null);
+  const previousInspectorTarget = useRef<ChalkLeeInspectorTarget | null>(null);
+  useEffect(() => {
+    const previous = previousInspectorTarget.current;
+    previousInspectorTarget.current = publishedInspectorTarget;
+    if (!documentPageKept.current && chalkLeeSelectionMade(previous, publishedInspectorTarget)) setInspectorPage("selection");
+  }, [publishedInspectorTarget]);
   const updateInspectorTarget = useCallback((target: ChalkLeeInspectorTarget) => {
     setPublishedInspectorTarget(current => updateChalkLeeInspectorTarget(current, target));
   }, []);
@@ -202,11 +216,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setPublishedInspectorTarget(current => current?.owner === owner ? null : current);
   }, []);
   const showQuestionProperties = useCallback(() => {
-    setInspectorPage("selection");
+    chooseInspectorPage("selection");
     setRightPanel("inspector");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
-  }, []);
+  }, [chooseInspectorPage]);
   useEffect(() => {
     const media = window.matchMedia(INSPECTOR_COLLAPSE_MEDIA);
     const update = () => setInspectorNarrow(media.matches);
@@ -3479,7 +3493,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
-          page={inspectorPage} onPageChange={setInspectorPage}
+          page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} onImportControlsHostChange={setImportControlsHost}
           conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
         {basketShown ? (

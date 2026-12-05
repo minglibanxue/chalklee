@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeChalkLeeInspectorTarget, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "./inspectorContext";
+import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, updateChalkLeeInspectorTarget, type ChalkLeeInspectorTarget } from "./inspectorContext";
 
 const target: ChalkLeeInspectorTarget = {
   owner: {} as HTMLElement, filePath: "/lesson.chalklee", questionId: "q1", questionLabel: "第 1 题",
@@ -30,5 +30,21 @@ describe("contextual inspector state", () => {
     expect(activeChalkLeeInspectorTarget(body, body.filePath, "chalklee")).toBe(body);
     expect(updateChalkLeeInspectorTarget(body, { ...body })).toBe(body);
     expect(body.page).toBe(target.page);
+  });
+
+  it("tells a selection on the paper from the editor's first target and renumbering", () => {
+    const shown = { ...target, subject: { kind: "question" as const, id: "q1", label: "1" } };
+    const body = { ...shown, questionId: null, questionLabel: null };
+    expect(chalkLeeSelectionMade(null, shown)).toBe(false);
+    expect(chalkLeeSelectionMade({ ...shown, owner: {} as HTMLElement }, shown)).toBe(false);
+    expect(chalkLeeSelectionMade(shown, body)).toBe(false);
+    expect(chalkLeeSelectionMade(body, shown)).toBe(true);
+    expect(chalkLeeSelectionMade(shown, { ...shown, subject: { ...shown.subject, label: "2" } })).toBe(false);
+    expect(chalkLeeSelectionMade(shown, { ...shown, questionId: "q2", subject: { kind: "question", id: "q2", label: "2" } })).toBe(true);
+    expect(chalkLeeSelectionMade(body, { ...body, subject: { kind: "box", id: "b1" } })).toBe(true);
+    const header = { ...body, subject: { kind: "paperElement" as const, element: "header" as const } };
+    expect(chalkLeeSelectionMade(header, { ...header })).toBe(false);
+    expect(chalkLeeSelectionMade(header, { ...header, subject: { kind: "paperElement", element: "footer" } })).toBe(true);
+    expect(chalkLeeSelectionMade(shown, { ...body, subject: null })).toBe(false);
   });
 });

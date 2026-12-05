@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
@@ -26,6 +26,8 @@ interface InspectorProps {
   /** Which page a ChalkLee shows: its own properties, or those of the thing selected on its paper. */
   page?: ChalkLeeInspectorPage;
   onPageChange?(page: ChalkLeeInspectorPage): void;
+  /** The teacher clicked or typed on a ChalkLee's document page, so it is the page wanted. */
+  onDocumentPageUse?(): void;
   /** The file's path within the workspace, whose folders may name the paper's year and grade. */
   relativePath?: string | null;
   /** The paper's outline, in order; question properties step through its questions. */
@@ -38,13 +40,12 @@ interface InspectorProps {
 }
 
 /**
- * The right pane's properties. A ChalkLee has two pages, switched only by the teacher: the document's, and the selected
- * question's, box's, cover's, contents', header's or footer's. Moving the caret about the paper changes what the second
- * page shows, never which page is open, so the document's properties stay put while the teacher types. A row that
- * opens many choices, such as the document's heading looks, opens them on a page of their own over its page, with a
- * way back to the row.
+ * The right pane's properties. A ChalkLee has two pages: the document's, and the selected question's, box's, cover's,
+ * contents', header's or footer's. Selecting on the paper turns to the second page only until the teacher chooses or
+ * works on the document's, which then stays put while the teacher selects and types. A row that opens many choices,
+ * such as the document's heading looks, opens them on a page of their own over its page, with a way back to the row.
  */
-export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, relativePath, outline, onOutline, onImportControlsHostChange, conversions, onOpenFile }: InspectorProps) {
+export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onImportControlsHostChange, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
@@ -56,18 +57,32 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
   const subject = target?.subject ?? null;
   const shownPage: ChalkLeeInspectorPage = paged ? page : "document";
   const steps = shownPage === "selection" && subject?.kind === "question" ? questionSteps(outline, subject.id) : null;
-  // Each page keeps its own place; going back to one finds it where it was left.
+  // Each page keeps its own place, also when a selection turns the page; going back finds it where it was left.
   const scrollers = useRef<Record<ChalkLeeInspectorPage, HTMLElement | null>>({ document: null, selection: null });
   const scrollTops = useRef<Record<ChalkLeeInspectorPage, number>>({ document: 0, selection: 0 });
-  const choosePage = (next: ChalkLeeInspectorPage) => {
-    if (next === shownPage) return;
-    scrollTops.current[shownPage] = scrollers.current[shownPage]?.scrollTop ?? 0;
-    onPageChange?.(next);
-  };
+  useEffect(() => {
+    const stops = (["document", "selection"] as const).map(name => {
+      const scroller = scrollers.current[name];
+      const keep = () => { if (scroller && !scroller.closest("[hidden]")) scrollTops.current[name] = scroller.scrollTop; };
+      scroller?.addEventListener("scroll", keep, { passive: true });
+      return () => scroller?.removeEventListener("scroll", keep);
+    });
+    return () => stops.forEach(stop => stop());
+  }, [paged]);
+  const choosePage = (next: ChalkLeeInspectorPage) => { if (next !== shownPage) onPageChange?.(next); };
   useLayoutEffect(() => {
     const scroller = scrollers.current[shownPage];
     if (scroller && scroller.scrollTop !== scrollTops.current[shownPage]) scroller.scrollTop = scrollTops.current[shownPage];
   }, [shownPage]);
+  const documentPage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = documentPage.current;
+    if (!element || !paged || !onDocumentPageUse) return;
+    const use = () => onDocumentPageUse();
+    element.addEventListener("pointerdown", use, true);
+    element.addEventListener("keydown", use, true);
+    return () => { element.removeEventListener("pointerdown", use, true); element.removeEventListener("keydown", use, true); };
+  }, [paged, onDocumentPageUse]);
   const selectionAvailable = Boolean(subject) || shownPage === "selection";
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -106,7 +121,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
             </SidebarOverlayScrollArea>
             <div ref={questionInspector.setSubpageHosts?.selection} className="inspector-subpage-host" />
           </div> : null}
-          <div className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
+          <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost}
