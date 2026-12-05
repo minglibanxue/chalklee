@@ -40,7 +40,8 @@ export interface ImagePictures { attachment?: AgentImageSources["attachment"]; o
 export interface TagChange { questionId: string; before: string[]; after: string[] }
 /** A block edit as the tools receive it: a replacement in the concise content format, or words to change. */
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
-  | { wrap: string[]; label?: string; style?: string } | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null };
+  | { wrap: string[]; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
+  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }
 
 export interface AgentWorkspaceOptions {

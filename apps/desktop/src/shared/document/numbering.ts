@@ -146,7 +146,12 @@ export function chalkLeeFixedNumberRunChanges(
   before: readonly Pick<ChalkLeeRunQuestion, "id" | "number">[],
   after: readonly ChalkLeeRunQuestion[],
   /** Questions moved by the edit: they leave their run and join the one at their new place. */
-  moved: ReadonlySet<string> = new Set()
+  moved: ReadonlySet<string> = new Set(),
+  /**
+   * Questions in a group that continues the paper's numbers: one put into such a group (合成一道题) still takes the
+   * paper's number it had, so it has not left its run.
+   */
+  continuing: ReadonlySet<string> = new Set()
 ): Array<{ index: number; label: string }> {
   type Run = { start: number };
   const runOf = new Map<string, Run>();
@@ -163,7 +168,7 @@ export function chalkLeeFixedNumberRunChanges(
   const afterIds = new Set(after.map(question => question.id));
   const affected = new Set<Run>();
   for (const question of before) {
-    const leftRun = afterIds.has(question.id) && !moved.has(question.id) ? undefined : runOf.get(question.id);
+    const leftRun = (afterIds.has(question.id) || continuing.has(question.id)) && !moved.has(question.id) ? undefined : runOf.get(question.id);
     if (leftRun) affected.add(leftRun);
   }
   const member = after.map(question => moved.has(question.id) ? undefined : runOf.get(question.id));
@@ -210,10 +215,11 @@ export function chalkLeeFixedNumberRunsAfterEdit(before: ChalkLeeDocument, after
     for (const block of blocks) if (block.type === "questionGroup") for (const child of block.content ?? []) if (child.type === "subQuestionList") collect(child.content ?? [], String(child.attrs?.id ?? ""));
   };
   collect((before.content.content ?? []) as NumberedBlock[], "doc");
+  const continuing = chalkLeeContinuingQuestionIds((after.content.content ?? []) as NumberedBlock[]);
   // A blank in a passage shows the number of the question that answers it.
   const blankLabels = new Map<string, string>();
   const relabel = (blocks: NumberedBlock[], key: string): NumberedBlock[] => {
-    const changes = chalkLeeFixedNumberRunChanges(chalkLeeRunQuestions(previousLists.get(key) ?? []), chalkLeeRunQuestions(blocks));
+    const changes = chalkLeeFixedNumberRunChanges(chalkLeeRunQuestions(previousLists.get(key) ?? []), chalkLeeRunQuestions(blocks), undefined, continuing);
     const questions = blocks.filter(isQuestionBlock);
     const labels = new Map(changes.map(({ index, label }) => [questions[index], label]));
     const result = blocks.map(block => {
@@ -243,6 +249,20 @@ export function chalkLeeFixedNumberRunsAfterEdit(before: ChalkLeeDocument, after
     ...after,
     content: { ...after.content, content: (blankLabels.size ? relabeled.map(withBlankLabels) : relabeled) as ChalkLeeDocument["content"]["content"] }
   };
+}
+
+/** The subquestions of groups that continue the paper's numbers, in the body or a box. */
+function chalkLeeContinuingQuestionIds(blocks: readonly NumberedBlock[]): Set<string> {
+  const ids = new Set<string>();
+  const visit = (nodes: readonly NumberedBlock[]) => {
+    for (const block of nodes) {
+      if (block.type === "box") visit(block.content ?? []);
+      if (block.type !== "questionGroup" || (block.attrs?.number as { mode?: string } | undefined)?.mode !== "continue") continue;
+      for (const part of block.content ?? []) if (part.type === "subQuestionList") for (const question of part.content ?? []) ids.add(String(question.attrs?.id ?? ""));
+    }
+  };
+  visit(blocks);
+  return ids;
 }
 
 export function chalkLeeRunQuestions(blocks: readonly NumberedBlock[]): ChalkLeeRunQuestion[] {

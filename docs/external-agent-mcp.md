@@ -173,6 +173,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 - **段落用途**：`content_update` 的 `{id, role}` 标明段落或标题的用途，供 CSS 按 `[data-role]` 设计样式。
 - **盒子**：学习目标、定义、注意等盒子是内容的一部分。`content_insert` 插入 `{"type": "box", "label": "定义", "body": […]}`；`content_update` 用 `{wrap: [ids], label?, style?}` 把正文中相连的段落或题目原样放进盒子，用 `{id, label?, style?}` 修改标题或换成新样式，用 `{id, unwrap: true}` 取消盒子并保留内容。插入题目时 `position: {after: 盒子里某一行的 id}` 即插进盒子。盒子里的题照常编号、进入题库和导出，盒子不能嵌套。例题也放进盒子：盒子样式设 `frame.numbered: true` 时，同一标题的盒子编为“例1”“例2”，盒子里只有一道题时这道题不占正文题号。
+- **一道题的范围**：几道题共用一段材料（如上海卷大题下的情境材料和接着编号的第 7～11 题）却被分成了单独的题时，`content_update` 用 `{merge: [材料和题目的 ids]}` 把正文中相连的材料和后面的题合成一道题：材料成为题组的材料，小题保留原来的题号（题组 `number` 为 `continue`）。用 `{id: 题组id, split: true}` 拆开这样的题组，材料留在原处，小题变回单独的题，题号不变。带 (1)(2) 小问的题和共用选项的题组不能再并进别的题，也不能拆开。
 - **图形**：封面、标题横幅、知识结构图、示意图和分步动画讲解用 `content_insert` 插入 `{"type": "graphic", "svg": "<svg viewBox=…>…</svg>", "printSvg?": "…", "widthPercent?": 60, "caption?": "…"}`，也可以写进 `stem`、`answer`、`analysis`、`material`、盒子的 `body` 等数组，或用 `question_update` 放进题目的解析。SVG 自带的动画在屏幕上播放，打印、PDF 和 Word 使用 `printSvg`，规则见[文档结构](chalklee-format.md#文档结构)。
 - **分页**：需要另起一页时，用 `content_insert` 插入 `{"type": "pageBreak"}`。
 

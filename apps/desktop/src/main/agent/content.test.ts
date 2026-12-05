@@ -11,6 +11,7 @@ import type { AgentEditorBridge } from "./editorBridge";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { agentDocumentOutline, agentDocumentText, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks } from "../../shared/agent/documentEditing";
 import { agentQuestionInventory, patchAgentQuestions } from "../../shared/agent/editing";
+import { chalkLeeFixedNumberRunsAfterEdit } from "../../shared/document/numbering";
 import { patchAgentDesign } from "../../shared/agent/design";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
@@ -381,6 +382,24 @@ describe("agent boxes in handouts", () => {
     expect(() => insertAgentBlocks(wrapped, [{ type: "heading", attrs: { id: "x", level: 2 } }], { after: "goal_1" })).toThrow(/盒子里只能放/);
     const emptied = removeAgentNodes(inserted, ["goal_1", "goal_3"]);
     expect(emptied.content.content.some(node => node.type === "box")).toBe(false);
+  });
+
+  it("merges material and the questions after it into one question, numbers kept, and splits it again", () => {
+    const before = sample();
+    // 二、磷酸亚铁锂: a heading, the material, then questions 4 and 5 on it, and question 6 after them.
+    before.content.content.splice(5, 0, { type: "heading", attrs: { id: "h2", level: 2 }, content: [{ type: "text", text: "二、磷酸亚铁锂" }] },
+      paragraph("flow", "流程如下图所示"), question("q4", "4"), question("q5", "5"), question("q6", "6"));
+    const merged = chalkLeeFixedNumberRunsAfterEdit(before, updateAgentBlocks(before, [{ merge: ["flow", "q4", "q5"] }]).document);
+    const group = merged.content.content.find(node => node.type === "questionGroup" && node.attrs.number.mode === "continue") as any;
+    expect(group.content[0].content.map((node: any) => node.attrs.id)).toEqual(["flow"]);
+    expect(group.content[1].content.map((node: any) => [node.attrs.id, node.attrs.number.label])).toEqual([["q4", "4"], ["q5", "5"]]);
+    expect(agentQuestionInventory(merged).find(item => item.id === "q6")?.number).toBe("6");
+    expect(() => assertImportDocument(merged)).not.toThrow();
+    const split = updateAgentBlocks(merged, [{ id: String(group.attrs.id), split: true }]).document;
+    expect(split.content.content).toEqual(before.content.content);
+    expect(() => updateAgentBlocks(before, [{ merge: ["h2", "q4"] }])).toThrow(/前后相连|标题/);
+    expect(() => updateAgentBlocks(before, [{ merge: ["q2", "g1"] }])).toThrow(/自己的小题/);
+    expect(() => updateAgentBlocks(before, [{ id: "g1", split: true }])).toThrow(/不能拆开/);
   });
 
   it("reads a box in the concise format, with its formula and table", () => {

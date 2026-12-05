@@ -5,7 +5,7 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
@@ -19,6 +19,7 @@ import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
+import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
@@ -131,6 +132,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // A question on the page itself can go into a box; one in a box can come out. Subquestions stay in their group.
   const canPutInBox = actionsOpen && position !== false && !!editor.schema.nodes.box && editor.state.doc.resolve(position).depth === 0;
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
+  // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
+  const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -350,6 +353,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               <SquareCheck size={14} /><span>多选</span>
             </button>
           ) : null}
+          {canSplit ? <button type="button" title="拆成单独的题，材料留在原处，题号不变" aria-label="拆开" onClick={run(() => withPosition(value => {
+            const transaction = chalkLeeSplitQuestionGroupTransaction(editor.state, value);
+            if (!transaction) return;
+            editor.view.dispatch(closeHistory(transaction));
+            editor.view.dispatch(closeHistory(editor.state.tr));
+            dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
+          }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
           {canPutInBox ?<button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
             const transaction = chalkLeePutQuestionInBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);

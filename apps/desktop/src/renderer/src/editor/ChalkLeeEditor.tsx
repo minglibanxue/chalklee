@@ -46,6 +46,7 @@ import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
 import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
+import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -972,7 +973,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "analysis-preserved": "已保留原解析；可在新段继续补充",
         "question-unwrapped": "已退出题目结构；可继续退格修改题号",
         "question-deleted": "已删除整道题；可撤销恢复",
-        "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`
+        "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
+        "questions-merged": "已合成一道题；可撤销",
+        "group-split": "已拆成单独的题；可撤销"
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
@@ -3530,6 +3533,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor ? <ChalkLeeLineInsertMenu editor={editor} active={active} imageBusy={insertingImage} onInsert={executeInsertCommand}
           onInsertTable={(rows, columns, target) => insertTable(rows, columns, target)} /> : null}
         {editor ? <ChalkLeePartDeleteButton editor={editor} active={active} /> : null}
+        {editor ? <ChalkLeeQuestionMergeButton editor={editor} active={active} /> : null}
         <div ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />
       </div>

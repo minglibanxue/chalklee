@@ -14,11 +14,12 @@ import { chalkLeeFixedQuestionBlankLabels } from "./editing";
  */
 export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set()) {
   const before = questionLists(previousDoc);
-  let changed = false;
+  let changed = false, continuing: Set<string> | null = null;
   for (const [container, questions] of questionLists(transaction.doc)) {
     const previous = before.get(container) ?? [];
     if (!moved.size && previous.length === questions.length && previous.every((question, index) => question.id === questions[index].id)) continue;
-    for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved)) {
+    continuing ??= continuingQuestionIds(transaction.doc);
+    for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved, continuing)) {
       const { node, position } = questions[index];
       transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { ...node.attrs.number, mode: "fixed", label } }, node.marks);
       changed = true;
@@ -45,6 +46,18 @@ export function syncChalkLeeFixedQuestionBlankLabels(transaction: Transaction) {
       transaction.setNodeMarkup(position, undefined, { ...node.attrs, label }, node.marks);
     }
   });
+}
+
+/** The subquestions of groups that continue the paper's numbers, which take the paper's numbers. */
+function continuingQuestionIds(doc: ProseMirrorNode) {
+  const ids = new Set<string>();
+  doc.descendants(node => {
+    if (node.type.name === "questionGroup" && node.attrs.number?.mode === "continue") {
+      node.forEach(part => { if (part.type.name === "subQuestionList") part.forEach(question => { ids.add(String(question.attrs.id ?? "")); }); });
+    }
+    return node.type.name === "box";
+  });
+  return ids;
 }
 
 type ListedQuestion = { id: string; number: unknown; adjacentToPrevious: boolean; node: ProseMirrorNode; position: number };

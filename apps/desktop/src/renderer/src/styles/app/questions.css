@@ -173,6 +173,11 @@
 .chalklee-question-add > button > svg { flex: none; color: var(--cm-ui-muted); }
 .chalklee-question-add > button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
 
+/* 合成一道题, beside material and questions selected on the paper: the same look, placed by the editor in the margin. */
+.chalklee-question-merge { z-index: 24; }
+.chalklee-question-merge > button:disabled { color: var(--cm-ui-muted); cursor: default; }
+@media print { .chalklee-question-merge { display: none !important; } }
+
 /* Where the part under the pointer will be added. */
 .chalklee-question-add-preview {
   position: absolute;

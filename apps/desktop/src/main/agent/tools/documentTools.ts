@@ -278,7 +278,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_update", label: "修改内容", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。盒子：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个盒子（讲义中的学习目标、定义、注意等），{id:盒子id, label?, style?} 改盒子标题或样式（null 恢复默认），{id:盒子id, unwrap:true} 取消盒子、内容留在原位。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。id 来自 document_outline。已打开的文档实时更新且可撤销。`,
+    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。盒子：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个盒子（讲义中的学习目标、定义、注意等），{id:盒子id, label?, style?} 改盒子标题或样式（null 恢复默认），{id:盒子id, unwrap:true} 取消盒子、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。id 来自 document_outline。已打开的文档实时更新且可撤销。`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       edits: Type.Array(Type.Union([
@@ -286,6 +286,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ id: Type.Optional(Type.String({ minLength: 1 })), find: Type.String({ minLength: 1, maxLength: 2000 }), replace: Type.String({ maxLength: 2000 }) }, strict),
         Type.Object({ wrap: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100, description: "正文中前后相连的段落、公式、表格、图片、图形或题目的 id，放进同一个盒子（如“随堂练习”框住几道题），原有内容和格式不变，题号照常连续" }),
           label: Type.Optional(Type.String({ maxLength: 120 })), style: Type.Optional(Type.String({ description: "盒子样式名" })) }, strict),
+        Type.Object({ merge: Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 100, description: "正文中前后相连的材料和题目的 id（材料在前，以题目结尾），合成一道题；只有一段材料加一道题组时，材料并入该题组的材料" }) }, strict),
+        Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "盒子的 id" }), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
           style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "取消盒子，内容留在原位" })),
           role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })) }, strict)
@@ -293,7 +295,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }, strict),
     execute: async ({ path: candidate, edits, expectedRevision }, host) => {
       const updated = await host.documents.updateContent(candidate, edits as never, expectedRevision, pictureSources(host));
-      const first = edits.map(edit => "id" in edit ? edit.id : "wrap" in edit ? edit.wrap[0] : undefined).find(Boolean);
+      const first = edits.map(edit => "id" in edit ? edit.id : "wrap" in edit ? edit.wrap[0] : "merge" in edit ? edit.merge[0] : undefined).find(Boolean);
       return output(written(host, updated, { replaced: updated.replaced }), { documents: [documentRef(updated.path, first)] });
     }
   }),

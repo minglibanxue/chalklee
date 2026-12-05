@@ -3,6 +3,7 @@ import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
+import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
 export type AgentContentPosition = { after: string } | { before: string } | { at: "start" | "end" };
@@ -233,9 +234,12 @@ export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[
 /**
  * Replace a heading, paragraph or table, or change words inside any block (a question too, or the whole document without an id).
  * Boxes: wrap blocks that follow one another into a box, change a box's title or style, or unwrap it and keep its content.
+ * Questions: merge material and the questions after it into one question, or split such a question again.
  */
 export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: string; find: string; replace: string }
   | { wrap: string[]; label?: string; style?: string }
+  | { merge: string[] }
+  | { id: string; split: true }
   | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
@@ -248,6 +252,16 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
   for (const edit of edits) {
     if ("wrap" in edit) {
       wrapAgentBox(next, edit);
+      replaced++;
+      continue;
+    }
+    if ("merge" in edit) {
+      mergeAgentQuestions(next, edit.merge);
+      replaced++;
+      continue;
+    }
+    if ("split" in edit) {
+      splitAgentQuestion(next, edit.id);
       replaced++;
       continue;
     }
@@ -345,6 +359,47 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?
   if (typeof edit.label === "string") box.attrs.label = edit.label.slice(0, 120);
   if (edit.style) box.attrs.styleRef = edit.style;
   nodes.splice(first, last - first + 1, box);
+}
+
+const agentId = () => `node_${crypto.randomUUID()}`;
+
+/** How the paper names a question, as 第 7 题, from the numbers it prints. */
+function agentQuestionLabels(document: ChalkLeeDocument) {
+  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  return (block: ChalkLeeGroupingBlock) => {
+    const id = String(block.attrs?.id ?? ""), number = block.attrs?.number as { mode?: string; label?: string } | undefined;
+    const label = frames.get(id)?.name ?? (number?.mode === "fixed" ? number.label?.trim() : number?.mode === "none" ? "" : places.has(id) ? String(places.get(id)) : "");
+    return label ? (frames.has(id) ? label : `第 ${label.replace(/^[（(]\s*(.+?)\s*[)）]$/, "$1").replace(/(.)[.．、]$/, "$1")} 题`) : null;
+  };
+}
+
+/** 合成一道题: the listed material and questions, one after another in the body or a box, become one question. */
+function mergeAgentQuestions(document: ChalkLeeDocument, listed: readonly string[]) {
+  const ids = [...new Set(listed)];
+  if (ids.length < 2) throw new Error("merge 需要至少两个 id：材料和题目，或几道题。");
+  const places = ids.map(id => locate(document, id));
+  const container = places[0].container;
+  if (container.kind === "group" || places.some(place => place.container.nodes !== container.nodes)) {
+    throw new Error("要合成的材料和题目须在正文（或同一个盒子）的同一层，不能是题组里的小题；请重新读取文档结构。");
+  }
+  const indexes = places.map(place => place.index).sort((a, b) => a - b);
+  const first = indexes[0], last = indexes[indexes.length - 1];
+  for (let index = first; index <= last; index++) {
+    const node = container.nodes[index];
+    if (indexes.includes(index) || node.type === "paragraph" && !(node.content ?? []).length) continue;
+    throw new Error(`要合成的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 merge 中。`);
+  }
+  const result = chalkLeeMergeQuestions(container.nodes.slice(first, last + 1), { createId: agentId, label: agentQuestionLabels(document) });
+  if ("reason" in result) throw new Error(`不能合成：${result.reason}。`);
+  container.nodes.splice(first, last - first + 1, result.group);
+}
+
+/** 拆开: a question made of material and questions numbered on from the paper goes back to them. */
+function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
+  const { container, index } = locate(document, id);
+  const result = chalkLeeSplitQuestionGroup(container.nodes[index], { createId: agentId });
+  if ("reason" in result) throw new Error(`不能拆开：${result.reason}。`);
+  container.nodes.splice(index, 1, ...result.blocks);
 }
 
 function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }) {
