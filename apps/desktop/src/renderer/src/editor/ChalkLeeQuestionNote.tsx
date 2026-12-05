@@ -48,10 +48,13 @@ export function chalkLeeQuestionNoteTransaction(state: EditorState, questionId: 
   return state.tr.setNodeMarkup(position, undefined, { ...node.attrs, note });
 }
 
+/** The caret goes into the question only when it is elsewhere; inside the question it stays where the teacher left it. */
 function questionBodyTransaction(state: EditorState, questionId: string) {
   const position = questionPosition(state.doc, questionId);
   const node = position === null ? null : state.doc.nodeAt(position);
-  return node ? chalkLeeQuestionRegionTransaction(state, questionId, node.type.name === "questionGroup" ? "questionMaterial" : "questionStem") : null;
+  if (position === null || !node) return null;
+  if (state.selection.from > position && state.selection.to < position + node.nodeSize) return null;
+  return chalkLeeQuestionRegionTransaction(state, questionId, node.type.name === "questionGroup" ? "questionMaterial" : "questionStem");
 }
 
 /**
@@ -80,9 +83,11 @@ export function ChalkLeeQuestionNote({ editor, questionId, note, autoFocus, onCl
     if (autoFocus && editor.isEditable) textRef.current?.focus();
   }, [autoFocus, editor]);
   // Undone back to before it was written, the note goes while it has the caret; the caret goes back to the paper.
+  // Only once the note has really left the page: React's development check unmounts and mounts it again in place.
   useLayoutEffect(() => () => {
     const element = textRef.current;
-    if (element && element === element.ownerDocument.activeElement) queueMicrotask(() => { if (!editor.isDestroyed) editor.view.focus(); });
+    if (!element || element !== element.ownerDocument.activeElement) return;
+    queueMicrotask(() => { if (!element.isConnected && !editor.isDestroyed) editor.view.focus(); });
   }, [editor]);
 
   const keep = (value: string | null) => {
