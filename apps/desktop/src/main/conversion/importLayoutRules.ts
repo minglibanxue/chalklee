@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { chalkLeeMergeQuestions, type ChalkLeeGroupingBlock } from "../../shared/document/questionGrouping";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
@@ -120,14 +120,27 @@ const plainText = (node: Node): string => node.text ?? (node.content ?? []).map(
 const pictured = (node: Node): boolean => ["image", "imageInline", "graphic", "table"].includes(node.type) || (node.content ?? []).some(pictured);
 const emptyLine = (node: Node) => node.type === "paragraph" && !hasText(node) && !pictured(node);
 const MATERIAL_BLOCKS = new Set(["paragraph", "image", "graphic", "blockMath", "table"]);
+const isQuestion = (block: Node) => block.type === "question" || block.type === "questionGroup";
+/**
+ * Blocks that set the scene of the questions after them: a passage, or a figure, with nothing about how to answer and no
+ * label leading into exercises. `passage`: one that sets another scene after questions, which a figure or a line alone
+ * there would not, as it may be the question's before it.
+ */
+function setsScene(material: readonly Node[], passage = false) {
+  const lines = material.map(block => plainText(block).trim()).filter(Boolean), words = lines.join("").length;
+  return material.length > 0 && material.every(block => MATERIAL_BLOCKS.has(block.type)) && !lines.some(line => INSTRUCTIONS.test(line) || EXPLANATION.test(line))
+    && !EXERCISE_LABEL.test(lines.at(-1) ?? "") && (words >= 30 || !passage && material.some(pictured));
+}
 
 /**
  * Some papers (Shanghai's among them) are made of parts each named for a theme, "一、光" or "二、磷酸亚铁锂":
  * under the title a passage or a figure sets the scene, and the questions numbered on after it are all about it.
  * The passage and those questions are one question, as a teacher picks them for a new paper together; they become a
- * group whose questions keep the paper's numbers. It is done only where the paper has two such parts or more, and
- * only for a part that holds nothing but the material and questions numbered one after another; a part with a
- * question in parts of its own besides is left as it is, since one question cannot hold another with parts.
+ * group whose questions keep the paper's numbers. A part may set another scene further on, as "二、磷酸亚铁锂" a
+ * battery's after its process's: each passage and the questions after it are one question. It is done only where the
+ * paper has two such parts or more, and only for a part that holds nothing but scenes and questions numbered one after
+ * another; a scene with a question in parts of its own besides is left as it is, since one question cannot hold another
+ * with parts.
  */
 export function groupImportThemedSections(document: ChalkLeeDocument) {
   const blocks = document.content.content as unknown as Node[];
@@ -138,14 +151,12 @@ export function groupImportThemedSections(document: ChalkLeeDocument) {
     const title = blocks[index].type === "heading" ? plainText(blocks[index]).normalize("NFKC") : "";
     const [, ordinal, theme] = title.match(THEMED_SECTION) ?? [];
     // A theme is said in Chinese words: "光" after its number, two characters or more without one; not "A" over a passage.
-    if (!theme || theme.length > 20 || NO_THEME.test(theme) || INSTRUCTIONS.test(title) || (theme.match(/\p{Script=Han}/gu)?.length ?? 0) < (ordinal ? 1 : 2)) continue;
+    // Its score after it, "（本大题共16分）", says nothing of how to answer.
+    if (!theme || theme.length > 20 || NO_THEME.test(theme) || INSTRUCTIONS.test(title.replace(/[（(][^（）()]*[）)]\s*$/, "")) || (theme.match(/\p{Script=Han}/gu)?.length ?? 0) < (ordinal ? 1 : 2)) continue;
     let end = index + 1;
     while (end < blocks.length && blocks[end].type !== "heading") end++;
     const first = blocks.findIndex((block, at) => at > index && at < end && (block.type === "question" || block.type === "questionGroup"));
-    const material = blocks.slice(index + 1, first < 0 ? end : first).filter(block => !emptyLine(block));
-    const lines = material.map(block => plainText(block).trim()).filter(Boolean);
-    if (!material.length || material.some(block => !MATERIAL_BLOCKS.has(block.type)) || lines.some(line => INSTRUCTIONS.test(line) || EXPLANATION.test(line))
-      || EXERCISE_LABEL.test(lines.at(-1) ?? "") || !material.some(pictured) && lines.join("").length < 30) continue;
+    if (!setsScene(blocks.slice(index + 1, first < 0 ? end : first).filter(block => !emptyLine(block)))) continue;
     parts.push({ material: index + 1, end: first < 0 ? -1 : end });
     index = end - 1;
   }
@@ -154,35 +165,48 @@ export function groupImportThemedSections(document: ChalkLeeDocument) {
   for (const { material, end } of parts.reverse()) {
     if (end < 0) continue;
     const run = blocks.slice(material, end).filter(block => !emptyLine(block));
-    const first = run.findIndex(block => block.type === "question" || block.type === "questionGroup");
-    const questions = run.slice(first);
-    if (questions.some(block => block.type !== "question" && block.type !== "questionGroup")) continue;
-    // The questions run on from one number to the next; a single one is put together only where it has parts.
-    const numbers = questions.flatMap(block => block.type === "question" ? [paperNumber(block.attrs?.number)]
+    // Each scene and the questions after it, up to the next scene.
+    const scenes: Node[][] = [];
+    for (const block of run) {
+      const last = scenes.at(-1);
+      if (!last || !isQuestion(block) && isQuestion(last.at(-1)!)) scenes.push([block]);
+      else last.push(block);
+    }
+    if (scenes.slice(1).some(scene => !setsScene(scene.filter(block => !isQuestion(block)), true))) continue;
+    // The questions run on from one number to the next over the part; a single one of a scene is put together only where it has parts.
+    const numbersOf = (questions: Node[]) => questions.flatMap(block => block.type === "question" ? [paperNumber(block.attrs?.number)]
       : block.attrs?.number?.mode === "continue" ? subquestions(block).map(question => paperNumber(question.attrs?.number)) : []);
+    const numbers = numbersOf(run.filter(isQuestion));
     if (numbers.some((number, at) => number === undefined || at > 0 && number !== numbers[at - 1]! + 1)) continue;
-    if (numbers.length < 2 && !(questions[0]?.type === "questionGroup" && questions[0].attrs?.number?.mode === "fixed")) continue;
-    const result = chalkLeeMergeQuestions(run as ChalkLeeGroupingBlock[], { createId: () => `node_${randomUUID()}` });
-    if ("reason" in result) continue;
-    const group = result.group as Node;
-    blocks.splice(material, end - material, group);
-    // The new question, its material and its list of questions were printed where what they hold was.
-    if (!anchors) continue;
-    const copy = (from: readonly Node[], to: string | undefined) => {
-      if (!to) return;
-      const ids = new Set(from.map(block => block.attrs?.id)), seen = new Set(anchors.filter(anchor => anchor.nodeId === to).map(anchor => JSON.stringify(anchor)));
-      anchors.push(...anchors.filter(anchor => ids.has(anchor.nodeId) && !anchor.locator.note).flatMap(anchor => {
-        const copied = { ...anchor, nodeId: to }, key = JSON.stringify(copied);
-        if (seen.has(key)) return [];
-        seen.add(key);
-        return [copied];
-      }));
-    };
-    const region = (type: string) => group.content?.find(part => part.type === type)?.attrs?.id;
-    copy(run, group.attrs?.id);
-    copy(run.slice(0, first), region("questionMaterial"));
-    copy(questions, region("subQuestionList"));
+    const made = scenes.map(scene => {
+      const questions = scene.filter(isQuestion);
+      if (numbersOf(questions).length < 2 && !(questions[0]?.type === "questionGroup" && questions[0].attrs?.number?.mode === "fixed")) return undefined;
+      const result = chalkLeeMergeQuestions(scene as ChalkLeeGroupingBlock[], { createId: () => `node_${randomUUID()}` });
+      return "reason" in result ? undefined : result.group as Node;
+    });
+    if (!made.some(Boolean)) continue;
+    blocks.splice(material, end - material, ...scenes.flatMap((scene, at) => made[at] ? [made[at]!] : scene));
+    if (anchors) scenes.forEach((scene, at) => { if (made[at]) placeGroup(anchors, made[at]!, scene); });
   }
+}
+
+/** Where a question made of a scene is printed: the new question, its material and its list of questions where what they hold was. */
+function placeGroup(anchors: ChalkLeeSourceAnchor[], group: Node, scene: Node[]) {
+  const first = scene.findIndex(isQuestion);
+  const copy = (from: readonly Node[], to: string | undefined) => {
+    if (!to) return;
+    const ids = new Set(from.map(block => block.attrs?.id)), seen = new Set(anchors.filter(anchor => anchor.nodeId === to).map(anchor => JSON.stringify(anchor)));
+    anchors.push(...anchors.filter(anchor => ids.has(anchor.nodeId) && !anchor.locator.note).flatMap(anchor => {
+      const copied = { ...anchor, nodeId: to }, key = JSON.stringify(copied);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [copied];
+    }));
+  };
+  const region = (type: string) => group.content?.find(part => part.type === type)?.attrs?.id;
+  copy(scene, group.attrs?.id);
+  copy(scene.slice(0, first), region("questionMaterial"));
+  copy(scene.slice(first), region("subQuestionList"));
 }
 
 /** Structure the printed paper shows but a recognizer can lose; applied to every converted document. */

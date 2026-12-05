@@ -90,6 +90,34 @@ describe("structure restored after conversion", () => {
     expect(anchors.filter(anchor => anchor.nodeId === light.content[0].attrs.id).map(anchor => anchor.locator.box)).toEqual([[80, 100, 840, 60]]);
   });
 
+  it("makes each scene of a themed part one question with the questions after it, as a battery's after a process's", () => {
+    const heading = (title: string) => ({ type: "heading", attrs: { id: `h_${title}`, level: 2 }, content: [{ type: "text", text: title }] });
+    const battery = "磷酸铁锂电池放电时的工作原理示意图如下，电解质为一种能传导锂离子的高分子材料，隔膜只允许锂离子通过，电池反应式为";
+    const paper = (...second: any[]) => ({
+      content: { type: "doc", content: blocks(
+        heading("一、草酸亚铁（本大题共20分）"), text("草酸亚铁晶体是一种淡黄色粉末，常用作照相显影剂，实验室可用如下装置制备并检验其组成。"), question("1"), question("2"),
+        heading("二、磷酸亚铁锂（本大题共16分）"), text("磷酸铁可用来制备锂离子电池的电极材料，工业上以硫铁矿为原料，流程如下图所示："), image("flow"), text("已知：Ksp"),
+        question("7"), question("8"), question("9"), question("10"), question("11"), ...second,
+        heading("三、尿素（本大题共19分）"), text("尿素是一种重要的氮肥。工业上以二氧化碳和氨为原料合成尿素，反应过程中的能量变化如下图："), image("energy"), question("14"), question("15")) },
+      provenance: { sources: [], anchors: [{ nodeId: `p_${battery}`, sourceId: "original", locator: { kind: "pdf", page: 2, box: [80, 600, 840, 60] } }] }
+    }) as any;
+    const document = paper(text(battery), formula("\\ce{Li_xC6}"), image("battery"), question("12"), question("13"));
+    groupImportThemedSections(document);
+    const blocksNow = document.content.content as any[];
+    expect(blocksNow.map(node => node.type)).toEqual(["heading", "questionGroup", "heading", "questionGroup", "questionGroup", "heading", "questionGroup"]);
+    const [process, cell] = [blocksNow[3], blocksNow[4]];
+    expect(process.content[0].content.map((block: any) => block.attrs.id)).toEqual(["p_磷酸铁可用来制备锂离子电池的电极材料，工业上以硫铁矿为原料，流程如下图所示：", "p_flow", "p_已知：Ksp"]);
+    expect(process.content[1].content.map((question: any) => question.attrs.number.label)).toEqual(["7", "8", "9", "10", "11"]);
+    expect(cell.content[0].content.map((block: any) => block.attrs.id)).toEqual([`p_${battery}`, "p_\\ce{Li_xC6}", "p_battery"]);
+    expect(cell.content[1].content.map((question: any) => question.attrs.number.label)).toEqual(["12", "13"]);
+    expect(document.provenance.anchors.filter((anchor: any) => anchor.nodeId === cell.attrs.id).map((anchor: any) => anchor.locator.box)).toEqual([[80, 600, 840, 60]]);
+    // A figure alone after a question may be that question's: the part is left as it is.
+    const figure = paper(image("q11figure"), question("12"), question("13"));
+    groupImportThemedSections(figure);
+    expect((figure.content.content as any[]).map(node => node.type)).toEqual(["heading", "questionGroup", "heading", "paragraph", "paragraph", "paragraph",
+      "question", "question", "question", "question", "question", "paragraph", "question", "question", "heading", "questionGroup"]);
+  });
+
   it("leaves parts named for a kind of question, a lone themed part and a part with more than its scene and questions", () => {
     const heading = (title: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: title }] });
     const intro = (subject: string) => text(`${subject}是一种最常见的运动，例如电动机转子、车轮、皮带轮等都做这种运动。`);
