@@ -33,8 +33,10 @@ export function ImportDialog({ title, children, className = "", initialFocus, on
 /** ChalkLee keeps no copy of an original, so it is gone for good once changed or removed. */
 const SOURCE_GONE = "原稿已改动或不在工作区";
 
-export function SingleImportControls({ host, file, disabled, history, historyError, placesLeft = 0, onOpenSource, onShowPlaces, onStart }: {
+export function SingleImportControls({ host, file, disabled, history, historyError, placesLeft = 0, recordRequests = 0, onOpenSource, onShowPlaces, onStart }: {
   host: HTMLElement | null;
+  /** Counts the requests to show the conversion record from elsewhere, as the version history's first conversion. */
+  recordRequests?: number;
   file: WorkspaceFileNode;
   disabled: boolean;
   history: ImportHistory | null;
@@ -48,6 +50,13 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Only a request made after this document opened shows the record.
+  const seenRequests = useRef(recordRequests);
+  useEffect(() => {
+    if (recordRequests === seenRequests.current) return;
+    seenRequests.current = recordRequests;
+    setHistoryOpen(true);
+  }, [recordRequests]);
   const displayedError = error || historyError && messageOf(new Error(historyError)) || "";
   const convert = async () => {
     if (!history?.source || busy || disabled) return;
@@ -89,10 +98,11 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
           <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" /><span>待核对</span>
           <small>{placesLeft} 处</small><ChevronRight size={14} aria-hidden="true" />
         </button> : null}
-        <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => setHistoryOpen(true)}>
+        {/* A finished conversion's record is part of the version history; an unfinished one stays in sight, to go on with. */}
+        {history.record.conversion?.status === "draft" || service ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => setHistoryOpen(true)}>
           <FileClock size={16} strokeWidth={1.75} aria-hidden="true" /><span>转换记录</span>
-          <small>{`${history.record.conversion?.status === "draft" || service ? "转换未完成" : "已转换"}，${history.record.questionCount} 道题`}</small><ChevronRight size={14} aria-hidden="true" />
-        </button>
+          <small>{`转换未完成，${history.record.questionCount} 道题`}</small><ChevronRight size={14} aria-hidden="true" />
+        </button> : null}
       </> : null}
     </>, host) : null}
     {historyOpen && history ? <ImportDialog title="转换记录" onClose={() => setHistoryOpen(false)}>

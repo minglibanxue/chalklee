@@ -421,6 +421,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [rulesPoint, setRulesPoint] = useState<RulePanelPoint>();
   const rulesPointSeq = useRef(0);
   const importHistory = useImportHistory(activeTab?.file ?? null, fileMutationBusy);
+  // Asks the open document's conversion controls to show its record, from the version history.
+  const [conversionRecordRequests, setConversionRecordRequests] = useState(0);
   const sourceConversion = activeTab ? conversionForFile(conversionTasks, activeTab.file.path) : undefined;
   // A conversion speaks for the original as it was converted: once the file has changed since, its banner offers to convert
   // again. Only a copy kept under .chalklee/sources by older versions is shown as it was, whatever its time.
@@ -3552,8 +3554,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {!documentOnly && workspace && activeTab && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={versionsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
         relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}
-        onCopied={file => void openVersionCopy(file)} onRestore={versionId => restoreDocumentVersion(activeTab, versionId)} /> : null}
-      {!documentOnly && activeTab?.file.extension === "chalklee" ? <SingleImportControls key={activeTab.file.path} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={conversionHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
+        onCopied={file => void openVersionCopy(file)} onRestore={versionId => restoreDocumentVersion(activeTab, versionId)}
+        onShowConversionRecord={activeTab.file.extension === "chalklee" && importHistory?.history ? () => setConversionRecordRequests(value => value + 1) : undefined} /> : null}
+      {!documentOnly && activeTab?.file.extension === "chalklee" ? <SingleImportControls key={activeTab.file.path} recordRequests={conversionRecordRequests} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={conversionHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
         // Only the matching file beside this document is its live original; otherwise use the kept copy.
         const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
         // Beside the document, as the toolbar's 对比原稿 opens it.

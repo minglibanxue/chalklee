@@ -1,5 +1,5 @@
 import { isMarkdownKind } from "../../../shared/document/kinds";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, History } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
@@ -34,7 +34,7 @@ export function versionGroups(versions: readonly DocumentVersion[], now = Date.n
  * The paper's automatic versions, in the document properties: kept before edits by the assistant or an agent,
  * every while during editing and before a restore, with no saving or committing to learn.
  */
-export function DocumentVersionsControls({ host, visible, file, relativePath, disabled, onCopied, onRestore }: {
+export function DocumentVersionsControls({ host, visible, file, relativePath, disabled, onCopied, onRestore, onShowConversionRecord }: {
   host: HTMLElement | null; file: WorkspaceFileNode;
   visible: boolean;
   /** The document's workspace path, to tell versions saved under another name (a copy shares the history). */
@@ -43,6 +43,8 @@ export function DocumentVersionsControls({ host, visible, file, relativePath, di
   onCopied(file: WorkspaceFileNode): void;
   /** Saves the open editor, puts the version back and reloads the document. */
   onRestore(versionId: string): Promise<void>;
+  /** For a converted document: its conversion record, reached from the first conversion. */
+  onShowConversionRecord?(): void;
 }) {
   const [history, setHistory] = useState<DocumentVersions | null>(null);
   const [open, setOpen] = useState(false);
@@ -74,20 +76,22 @@ export function DocumentVersionsControls({ host, visible, file, relativePath, di
   };
   const copy = (id: string) => act(id, async () => { onCopied(await window.chalkLee.copyDocumentVersion(file.path, id)); setOpen(false); });
   const restore = (id: string) => act(id, async () => { await onRestore(id); setConfirming(null); setOpen(false); setRefresh(value => value + 1); });
-  const row = (id: string, time: number, label: string, detail: string) => <li key={id}>
+  const showRecord = onShowConversionRecord ? () => { setOpen(false); setConfirming(null); onShowConversionRecord(); } : undefined;
+  const row = (id: string, time: number, label: string, detail: string, record?: ReactNode) => <li key={id}>
     <span><strong>{clock(time)}</strong> {label}{detail ? <small> · {detail}</small> : null}</span>
     {confirming === id ? <span className="document-version-confirm">
       <small>恢复到这个版本？当前内容会先保存为一个版本</small>
       <button type="button" onClick={() => setConfirming(null)}>取消</button>
       <button type="button" className="primary" disabled={busy !== null} onClick={() => void restore(id)}>恢复</button>
     </span> : <span className="document-version-actions">
+      {record}
       <button type="button" disabled={busy !== null} onClick={() => void copy(id)}>另存为副本</button>
       {!isMarkdownKind(file.extension) ? <button type="button" disabled={busy !== null || disabled} title={disabled ? "文档正在打开或已有更新，请稍后" : undefined} onClick={() => setConfirming(id)}>恢复</button> : null}
     </span>}
   </li>;
   return <>
     {/* A row of the card its host is in: a ChalkLee's overview, or the version card of a page or note. */}
-    {createPortal(<button type="button" className="chalklee-property-row chalklee-property-link" disabled={!count} title={count ? `${count} 个版本` : undefined} onClick={() => { setOpen(true); setRefresh(value => value + 1); }}>
+    {createPortal(<button type="button" className="chalklee-property-row chalklee-property-link" disabled={!count && !showRecord} title={count ? `${count} 个版本` : undefined} onClick={() => { setOpen(true); setRefresh(value => value + 1); }}>
       <History size={16} strokeWidth={1.75} aria-hidden="true" /><span>版本历史</span><small>{summary}</small><ChevronRight size={14} aria-hidden="true" />
     </button>, host)}
     {open && history ? <ImportDialog title="版本历史" onClose={() => { setOpen(false); setConfirming(null); }}>
@@ -98,8 +102,12 @@ export function DocumentVersionsControls({ host, visible, file, relativePath, di
         {group.versions.map(version => row(version.id, version.createdAt, version.label,
           [version.file !== relativePath ? `来自《${version.file.split("/").pop()!.replace(/\.(chalklee|html?)$/i, "")}》` : "", version.questionCount ? `${version.questionCount} 道题` : ""].filter(Boolean).join(" · ")))}
       </ul></section>)}
+      {/* The conversion the document began with, and its record: the original, what was asked and what to check. */}
       {history.initial ? <section><h3>首次转换 · {versionDay(history.initial.createdAt)}</h3><ul className="ai-import-notices document-version-list">
-        {row("initial", history.initial.createdAt, "转换生成", [history.initial.model, history.initial.questionCount !== undefined ? `${history.initial.questionCount} 道题` : ""].filter(Boolean).join(" · "))}
+        {row("initial", history.initial.createdAt, "转换生成", [history.initial.model, history.initial.questionCount !== undefined ? `${history.initial.questionCount} 道题` : ""].filter(Boolean).join(" · "),
+          showRecord ? <button type="button" onClick={showRecord}>转换记录</button> : null)}
+      </ul></section> : showRecord ? <section><h3>首次转换</h3><ul className="ai-import-notices document-version-list">
+        <li><span>由原稿转换生成</span><span className="document-version-actions"><button type="button" onClick={showRecord}>转换记录</button></span></li>
       </ul></section> : null}
       {error ? <div className="ai-import-message error" role="alert">{error}</div> : null}
     </ImportDialog> : null}

@@ -31,13 +31,23 @@ describe("conversion review presentation", () => {
     expect(originalButton?.getAttribute("title")).toBe("原稿.docx");
     act(() => originalButton!.click());
     expect(onOpenSource).toHaveBeenCalledWith(value.source);
-    expect(host.textContent).toContain("已转换，46 道题");
+    // A finished conversion's record is reached from the version history, not a row of its own.
+    expect(host.textContent).not.toContain("转换记录");
     expect(host.textContent).not.toContain("待核对");
-    act(() => Array.from(host.querySelectorAll("button")).find(button => button.textContent?.startsWith("转换记录"))!.click());
+    expect(document.querySelector(".ai-import-dialog")).toBeNull();
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} recordRequests={1} onStart={vi.fn()} onOpenSource={onOpenSource} />));
     const sections = Array.from(document.querySelectorAll(".ai-import-dialog section"));
     expect(sections).toHaveLength(1);
     expect(sections[0].querySelector("h3")?.textContent).toBe("转换提醒");
     expect(Array.from(sections[0].querySelectorAll("li span")).map(item => item.textContent)).toEqual(["第2题公式不清", "第2题选项不清", "页眉页脚保留在原稿中"]);
+  });
+  it("keeps an unfinished conversion's record in sight, and shows no record for a request made before the document opened", () => {
+    const value = history();
+    const draft: ImportHistory = { ...value, record: { ...value.record, conversion: { status: "draft", strategy: "autonomous-v1", calls: [] } as unknown as NonNullable<ImportHistory["record"]["conversion"]> } };
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={draft} recordRequests={3} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    expect(document.querySelector(".ai-import-dialog")).toBeNull();
+    const row = Array.from(host.querySelectorAll("button")).find(button => button.textContent?.startsWith("转换记录"));
+    expect(row?.querySelector("small")?.textContent).toBe("转换未完成，46 道题");
   });
   it("ignores an old document's late history response after switching files", async () => {
     const reads = new Map<string, (value: ImportHistory) => void>();
