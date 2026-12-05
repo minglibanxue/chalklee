@@ -13,7 +13,8 @@ export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string>
   // The number a question shows: its own label, its place, or none.
   const shown = (node: ProseMirrorNode, place: number | null) => {
     const number = node.attrs.number as { mode?: string; label?: string } | null;
-    if (number?.mode === "fixed" && number.label?.trim()) return number.label.trim();
+    // A number typed as it prints, (1) or 3., reads 第 1 小题, 第 3 题.
+    if (number?.mode === "fixed" && number.label?.trim()) return number.label.trim().replace(/^[（(]\s*(.+?)\s*[)）]$/, "$1").replace(/(.)[.．、]$/, "$1");
     return number?.mode === "none" || place === null ? null : String(place);
   };
   const visit = (parent: ProseMirrorNode) => parent.forEach(child => {

@@ -138,6 +138,16 @@ describe("ChalkLee editing context and region navigation", () => {
     expect(selectedChalkLeeQuestionContext(state)).toMatchObject({ id: "group", region: "questionMaterial", label: "第 1 题" });
   });
 
+  it("names a subquestion numbered as it prints, (2), without its brackets", () => {
+    const group = createQuestionGroupTemplate();
+    group.attrs = { ...group.attrs, id: "group", number: { mode: "fixed", label: "15." } };
+    const child = group.content?.find((node) => node.type === "subQuestionList")?.content?.[0];
+    child!.attrs = { ...child!.attrs, id: "nested", number: { mode: "fixed", label: "（2）" } };
+    let state = stateFor([group]);
+    state = state.apply(chalkLeeQuestionRegionTransaction(state, "nested", "questionStem")!);
+    expect(selectedChalkLeeQuestionContext(state)?.label).toBe("第 15 题第 2 小题");
+  });
+
   it("resolves fixed numbers and moved questions by stable id, and fails safely after deletion", () => {
     const fixed = question("fixed");
     fixed.attrs = { ...fixed.attrs, number: { mode: "fixed", label: "21" } };
