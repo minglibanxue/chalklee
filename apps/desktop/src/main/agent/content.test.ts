@@ -277,7 +277,7 @@ describe("AgentWorkspaceService content edits", () => {
     const renderPdf = vi.fn(async () => new TextEncoder().encode("%PDF-new"));
     const exporting = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, renderPdf });
     const exported = await exporting.exportDocument("期中试卷.chalklee", { answers: false, analysis: false });
-    expect(renderPdf).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: false, analysis: false });
+    expect(renderPdf).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: false, analysis: false, notes: false });
     expect(exported.path).toBe(path.join(root, "期中试卷（学生版）（2）.pdf"));
     expect(await readFile(path.join(root, "期中试卷（学生版）.pdf"), "utf8")).toBe("%PDF-existing");
     expect(await readFile(exported.path, "utf8")).toBe("%PDF-new");
@@ -303,7 +303,7 @@ describe("AgentWorkspaceService content edits", () => {
     expect(await readFile(path.join(root, "期中试卷.docx"), "utf8")).toBe("original Word");
     expect(await readFile(path.join(root, "期中试卷（2）.docx"), "utf8")).toBe("earlier export");
     expect((await readChalkLeeArchive(await readFile(path.join(root, "期中试卷.chalklee")))).document).toEqual(disk);
-    expect(renderDocx).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: true, analysis: false, solutionPlacement: "end" });
+    expect(renderDocx).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: true, analysis: false, solutionPlacement: "end", notes: false });
   });
 
   it("reads originals: PDF pages through the renderer and a DOCX's paragraphs", async () => {

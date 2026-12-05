@@ -92,6 +92,7 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
   if (options.answers !== undefined) clone.classList.toggle("hide-answers", !options.answers);
   if (options.analysis !== undefined) clone.classList.toggle("hide-analysis", !options.analysis);
   if (options.answerSpace !== undefined) clone.classList.toggle("hide-answer-space", !options.answerSpace);
+  if (options.notes !== undefined) clone.classList.toggle("hide-notes", !options.notes);
   const designLayout = clone.querySelector<HTMLStyleElement>("style[data-chalklee-design-layout]");
   if (designLayout && paper.dataset.chalkleeDesign) designLayout.textContent = chalkLeeDesignLayoutCss(paper, paper.dataset.chalkleeDesign);
   // Apply pagination hints only to the detached print copy. Preserve its DOM

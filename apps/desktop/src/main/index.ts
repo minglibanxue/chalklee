@@ -1514,7 +1514,7 @@ function registerIpc(): void {
       await writeFileAtomically(destination, pdf);
       if (!studentCopy || !archive) return { canceled: false, filePath: destination, byteLength: pdf.byteLength } as const;
       // The student version goes beside it under a free name, never over an existing file.
-      const student = await renderChalkLeePdf(archive, { ...request.view, answers: false, analysis: false, answerSpace: true, studentCopy: false }, assistantPreviews.signal);
+      const student = await renderChalkLeePdf(archive, { ...request.view, answers: false, analysis: false, answerSpace: true, notes: false, studentCopy: false }, assistantPreviews.signal);
       if (student.byteLength < 5 || student.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("学生版 PDF 生成结果无效，请重试。");
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
       const studentPath = await availablePdfExportPath(path.dirname(destination), studentExportName(destination));
@@ -1551,7 +1551,7 @@ function registerIpc(): void {
     await writeFileAtomically(destination, bytes);
     if (!studentCopy) return { canceled: false, filePath: destination, byteLength: bytes.byteLength } as const;
     // The student version goes beside it under a free name, never over an existing file.
-    const student = await renderChalkLeeDocx(archive, { ...request, answers: false, analysis: false, answerSpace: true, studentCopy: false });
+    const student = await renderChalkLeeDocx(archive, { ...request, answers: false, analysis: false, answerSpace: true, notes: false, studentCopy: false });
     if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
     const studentPath = await availableExportPath(path.dirname(destination), studentExportName(destination), "docx");
     await assertNotChalkLeeOriginal(sourcePath, studentPath);

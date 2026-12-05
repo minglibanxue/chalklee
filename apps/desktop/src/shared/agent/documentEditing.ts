@@ -79,6 +79,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
         if (node.attrs.difficulty) entry.difficulty = node.attrs.difficulty;
         if (node.attrs.tags?.length) entry.tags = node.attrs.tags;
+        if (typeof node.attrs.note === "string" && node.attrs.note) entry.note = node.attrs.note.length > textLimit ? `${node.attrs.note.slice(0, textLimit)}…` : node.attrs.note;
         // The editor keeps empty answer and analysis rows; only written ones count.
         const regions = node.content.filter((region: any) => region.type === "optionGroup" ? region.content?.length : filled(region)).map((region: any) => region.type);
         entry.has = ["optionGroup", "questionAnswer", "questionAnalysis"].filter(type => regions.includes(type)).map(type => ({ optionGroup: "options", questionAnswer: "answer", questionAnalysis: "analysis" })[type]);

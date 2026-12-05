@@ -10,6 +10,7 @@ export interface DormantPaperView {
   showAnalysis: boolean;
   /** Absent from a view captured before the paper had the switch. */
   showAnswerSpace?: boolean;
+  showNotes?: boolean;
   selection: unknown;
   caretPlaced: boolean;
   editorFocused: boolean;

@@ -446,7 +446,10 @@
 .question-card-paper .chalklee-question-grip, .question-card-paper .chalklee-question-basket-mark, .question-card-paper .chalklee-question-object-actions, .question-card-paper .chalklee-question-add-preview, .question-card-paper .chalklee-question-outside-gap-target, .question-card-paper .ProseMirror-gapcursor { display: none; }
 /* The paper offers missing parts in its margin; a card has none, so they sit in a row under the question. */
 .question-card-paper .chalklee-question-object-head { position: static; }
-.question-card-paper .chalklee-question-object.is-editing:has(> .chalklee-question-object-head .chalklee-question-add) { padding-bottom: 30px; }
+.question-card-paper .chalklee-question-object.is-editing:has(> .chalklee-question-object-head .chalklee-question-add > button:not(.chalklee-question-add-note)) { padding-bottom: 30px; }
+/* A note belongs to the question's copy in its document; a card edits what the question says, so it offers none. */
+.question-card-paper .chalklee-question-add-note,
+.question-card-paper .chalklee-question-add:not(:has(> button:not(.chalklee-question-add-note))) { display: none; }
 .question-card-paper .chalklee-question-add { top: auto; bottom: 0; left: 0; flex-direction: row; padding: 1px; border-radius: 6px; box-shadow: none; }
 /* The card's own selected border already marks what is being edited. */
 .question-card-paper .chalklee-question-object, .question-card-paper .chalklee-question-object.is-editing, .question-card-paper .chalklee-question-object.selected { outline: none; box-shadow: none; }

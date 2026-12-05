@@ -75,6 +75,15 @@ describe("workspace question bank index", () => {
     expect(reopened.documentNotes()).toEqual([{ path: paper, note: "实验中学 2024 秋季期中，均分 78" }]);
   });
 
+  it("finds a question by the teacher's note on it", async () => {
+    const noted = { ...question("q6", "相似三角形的判定"), attrs: { id: "q6", number: { mode: "auto" }, note: "3 班错得多，讲评时多讲对应边" } };
+    await writePaper(path.join(root, "初三", "讲评.chalklee"), [noted, question("q7", "圆周角定理")]);
+    const index = await openIndex();
+    const found = index.search({ query: "讲评时多讲" }).items;
+    expect(found.map(item => item.questionId)).toEqual(["q6"]);
+    expect(found[0].note).toBe("3 班错得多，讲评时多讲对应边");
+  });
+
   it.each([true, false])("opens a copied workspace with existing cache=%s and returns paths in the copy", async keepCache => {
     const fixedTime = new Date(Date.UTC(2026, 0, 1));
     for (const file of ["初三/函数卷.chalklee", "高三/数列卷.chalklee"]) await utimes(path.join(root, file), fixedTime, fixedTime);

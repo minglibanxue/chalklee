@@ -67,7 +67,8 @@ const Question = Node.create({
     difficulty: { default: null },
     typeName: { default: null },
     tags: { default: null },
-    styleRef: { default: null }
+    styleRef: { default: null },
+    note: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-question": "", "data-node-id": node.attrs.id }, 0],
@@ -91,7 +92,8 @@ const QuestionGroup = Node.create({
     difficulty: { default: null },
     typeName: { default: null },
     tags: { default: null },
-    styleRef: { default: null }
+    styleRef: { default: null },
+    note: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question-group]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-question-group": "", "data-node-id": node.attrs.id }, 0],

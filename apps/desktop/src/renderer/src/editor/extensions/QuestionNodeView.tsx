@@ -21,6 +21,7 @@ import { resolveChalkLeeQuestionFrame } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { ChalkLeeQuestionFrameLabel } from "../ChalkLeeQuestionFrameLabel";
+import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
@@ -179,6 +180,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     : !solutions.content.content.some(child => child.type.name === part) && !(part === "questionAnswer" && answeredByParts(solutions))) : [];
   // An answer ChalkLee AI wrote says “答案（AI）” until the teacher, working on this question, says it is right.
   const aiToCheck = offering && chalkLeeAiSolutionPositions(editor.state.doc, String(node.attrs.id)).length > 0;
+  // A whole question can carry the teacher's note, a slip under it; a group's note speaks for its subquestions.
+  const hasNote = typeof node.attrs.note === "string" && node.attrs.note.length > 0;
+  const [noteOpen, setNoteOpen] = useState(false);
+  useEffect(() => { if (hasNote) setNoteOpen(false); }, [hasNote]);
+  const noteOffered = offering && !hasNote && !noteOpen && position !== false && !isNestedQuestion(editor, position);
   const nextOption = String.fromCharCode(65 + optionCount);
   // The label says what is added ("选项 A–D", "选项 E"), so the buttons need no tooltip.
   const addLabel = (part: (typeof missingParts)[number][0], label: string) => part !== "optionGroup" ? label
@@ -186,9 +192,15 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
   useEffect(() => { if (!offering) setAddPreview(null); }, [offering]);
-  const previewAdd = (part: (typeof missingParts)[number][0]) => {
+  const previewAdd = (part: (typeof missingParts)[number][0] | "note") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part, Boolean(frame),
-      part !== "optionGroup" && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
+      part !== "optionGroup" && part !== "note" && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
+  };
+  const addNote = () => {
+    setAddPreview(null);
+    setNoteOpen(true);
+    // Notes hidden on the paper show again, so the new one is seen as it is written.
+    editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_QUESTION_NOTE_OPEN_EVENT));
   };
   const addPart = (part: (typeof missingParts)[number][0]) => {
     setAddPreview(null);
@@ -308,7 +320,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
         ><ShoppingBasket size={13} strokeWidth={2.2} /></button> : null}
-        {missingParts.length || aiToCheck ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
+        {missingParts.length || aiToCheck || noteOffered ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (
             <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
@@ -316,6 +328,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
               onClick={run(() => addPart(part))}><Plus size={13} strokeWidth={2.2} /><span>{addLabel(part, label)}</span></button>
           ))}
+          {noteOffered ? <button type="button" className="chalklee-question-add-note" aria-label="添加备注"
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
+            onClick={run(addNote)}><Plus size={13} strokeWidth={2.2} /><span>备注</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
@@ -381,6 +397,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       </div>
       {addPreview !== null ? <span className="chalklee-question-add-preview" style={{ top: addPreview }} aria-hidden="true" contentEditable={false} /> : null}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
+      {hasNote || noteOpen ? <ChalkLeeQuestionNote editor={editor} questionId={String(node.attrs.id)} note={hasNote ? String(node.attrs.note) : null}
+        autoFocus={noteOpen && !hasNote} onClose={() => setNoteOpen(false)} /> : null}
       {outsideGapPosition !== null ? (
         <span
           className="chalklee-question-outside-gap-target"
@@ -685,7 +703,7 @@ function questionNumberMode(number: unknown, isGroup: boolean): "auto" | "fixed"
  * after the stem or the last option, an answer before the analysis, otherwise the end of the question.
  * Answers kept elsewhere (at the end of the paper, or in a group's summary) have no preview.
  */
-function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis", framed: boolean, solutionElsewhere: boolean) {
+function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis" | "note", framed: boolean, solutionElsewhere: boolean) {
   const content = question?.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react]");
   if (!question || !content || solutionElsewhere || question.parentElement?.closest(".chalklee-question-object")) return null;
   const box = question.getBoundingClientRect();
@@ -696,6 +714,8 @@ function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup"
   const own = visible.filter(child => !child.classList.contains("chalklee-group-solution"));
   const below = (element: HTMLElement | undefined) => element ? offset(element.getBoundingClientRect().bottom) + 4 : null;
   if (part === "optionGroup") return below(own.find(child => child.querySelector("[data-chalklee-options]")) ?? own[0]);
+  // A note goes under everything the question shows, its answers included.
+  if (part === "note") return below(visible.at(-1));
   const analysis = part === "questionAnswer" ? own.find(child => child.dataset.chalkleeRegion === "analysis") : undefined;
   const before = analysis ?? summary;
   if (before) return offset(before.getBoundingClientRect().top) - 4;

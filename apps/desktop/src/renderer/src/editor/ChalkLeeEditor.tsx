@@ -52,6 +52,7 @@ import { setChalkLeeQuestionTypeCourse } from "./questionTypeMarks";
 import { ChalkLeeCoverLayer } from "./ChalkLeeCover";
 import { ChalkLeeTableOfContentsLayer } from "./ChalkLeeTableOfContents";
 import { chalkLeeEditorTocEntries } from "./tableOfContents";
+import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, chalkLeeDocumentHasQuestionNotes } from "./ChalkLeeQuestionNote";
 import { chalkLeePaperLead, chalkLeePaperSettings, chalkLeePaperSettingsTransaction, withChalkLeePaperSettings, type ChalkLeePaperSettings } from "./paperSettings";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeToolbarOverflowSlot, focusChalkLeeOverflowControl, useChalkLeeToolbarOverflow } from "./ChalkLeeToolbarOverflow";
@@ -123,7 +124,7 @@ interface ChalkLeeEditorProps {
   modifiedAt: number | null;
   active: boolean;
   showToolbar?: boolean;
-  initialSolutionVisibility?: Pick<DocumentOutputOptions, "answers" | "analysis" | "answerSpace">;
+  initialSolutionVisibility?: Pick<DocumentOutputOptions, "answers" | "analysis" | "answerSpace" | "notes">;
   initialDormantView?: DormantPaperView;
   agentConnection?: PaperAgentConnection;
   banner?: ReactNode;
@@ -296,6 +297,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [showAnswers, setShowAnswers] = useState(initialDormantView?.showAnswers ?? initialSolutionVisibility?.answers !== false);
   const [showAnalysis, setShowAnalysis] = useState(initialDormantView?.showAnalysis ?? initialSolutionVisibility?.analysis !== false);
   const [showAnswerSpace, setShowAnswerSpace] = useState(initialDormantView?.showAnswerSpace ?? initialSolutionVisibility?.answerSpace !== false);
+  const [showNotes, setShowNotes] = useState(initialDormantView?.showNotes ?? initialSolutionVisibility?.notes !== false);
   const [zoom, setZoom] = useState(initialDormantView?.zoom ?? 100);
   const zoomScheduler = useMemo(() => createChalkLeeFrameTaskScheduler(
     window.requestAnimationFrame.bind(window),
@@ -743,6 +745,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const selectedPaperElement = paperElement && (paperElement === "toc" ? paperElements.tableOfContents : paperElements[paperElement]) ? paperElement : null;
   const selectCover = useCallback(() => setPaperElement("cover"), []);
   const selectToc = useCallback(() => setPaperElement("toc"), []);
+  // The note switch shows only on a paper whose questions have notes.
+  const hasQuestionNotes = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasQuestionNotes(editorDoc)), [editorDoc]);
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const show = () => setShowNotes(true);
+    dom.addEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
+    return () => dom.removeEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
+  }, [editor]);
   const tocEntries = useMemo(() => editorDoc ? chalkLeeEditorTocEntries(editorDoc, layout) : [], [editorDoc, layout]);
   const frontPages = chalkLeeFrontPageCount({ page: pageAppearance, cover: layout.cover, tableOfContents: layout.tableOfContents }, tocEntries.length);
   // A contents entry clicked on the paper puts the caret at the start of its heading.
@@ -2233,7 +2244,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     paginationSchedulerRef.current?.schedule();
-  }, [showAnalysis, showAnswers, showAnswerSpace, reflowPagination]);
+  }, [showAnalysis, showAnswers, showAnswerSpace, showNotes, reflowPagination]);
 
   // An inherited variable on the paper invalidates every formula/text descendant
   // on every zoom frame. Only floating menus need inverse scaling;
@@ -2445,7 +2456,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       || recognitionSuggestion || findRequest || selectedPaperElement || paperStylePreview || boxStylePreview
       || chalkLeeSearchHighlightKey.getState(editor.state)?.find().length) return null;
     return { zoom: zoomRef.current, zoomMode, scrollTop: lastViewportScroll.current.top, scrollLeft: lastViewportScroll.current.left,
-      showAnswers, showAnalysis, showAnswerSpace, selection: editor.state.selection.toJSON(), caretPlaced, editorFocused: editorFocusedRef.current };
+      showAnswers, showAnalysis, showAnswerSpace, showNotes, selection: editor.state.selection.toJSON(), caretPlaced, editorFocused: editorFocusedRef.current };
   };
   const imageCaptureTarget = useCallback((): ImageCaptureTarget => {
     if (!editor || editor.isDestroyed) return { mode: "copy", label: "复制" };
@@ -2651,6 +2662,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setAnswersVisible: setShowAnswers,
     setAnalysisVisible: setShowAnalysis,
     setAnswerSpaceVisible: setShowAnswerSpace,
+    setNotesVisible: setShowNotes,
     goToPage: (requestedPage) => {
       const scroller = scrollerRef.current;
       const paper = paperRef.current;
@@ -2751,8 +2763,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [controller, editor, onController]);
 
   useLayoutEffect(() => {
-    if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0, showAnswers, showAnalysis, showAnswerSpace });
-  }, [active, onState, pageMetrics, paginationReady, showAnalysis, showAnswers, showAnswerSpace, zoom, zoomMode]);
+    if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0, showAnswers, showAnalysis, showAnswerSpace,
+      showNotes: hasQuestionNotes ? showNotes : undefined });
+  }, [active, onState, pageMetrics, paginationReady, showAnalysis, showAnswers, showAnswerSpace, showNotes, hasQuestionNotes, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -2823,7 +2836,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   return (
     <section className="chalklee-editor-pane">
       {outputAction ? <DocumentOutputDialog action={outputAction}
-        initialOptions={outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, answerSpace: showAnswerSpace, solutionPlacement: "after-question" }}
+        initialOptions={{ notes: showNotes, ...outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, answerSpace: showAnswerSpace, solutionPlacement: "after-question" } }}
+        withNotes={hasQuestionNotes}
         note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 只保留内容和基础样式，完整外观请导出 PDF。" : null}
         onClose={() => setOutputAction(null)} onConfirm={options => {
           outputOptionsRef.current = options;
@@ -3395,7 +3409,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             <article
               ref={paperRef}
               data-chalklee-design={designScope}
-              className={`chalklee-paper${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}`}
+              className={`chalklee-paper${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}`}
               style={{
                 ...page,
                 ...questionNumberPaper.style,

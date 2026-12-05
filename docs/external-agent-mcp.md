@@ -110,6 +110,8 @@ npm run mcp:config
 
 `question_update`、`content_insert` 和 `document_create` 写入的答案和解析带 `origin: "ai"`，显示为“答案（AI）”“解析（AI）”，老师核对后去掉；照老师给出或原稿印的答案填写、挪动时加 `given: true`，不标。
 
+`question_update` 的 `attrs.note` 是老师写在整道题或题组下方的备注，纯文字，`null` 删除；小题不能单独加。`document_questions` 的 `attrs` 和 `question_search` 的结果带着备注。
+
 `question_insert` 插入独立的题目副本，不改变来源文档。`content_insert`、`content_update` 和 `question_update` 中的图片可以写成 `{"type": "image", "path": "本机图片的绝对路径"}`（PNG 或 JPG），也可以用 `path` 加 `page` 裁取资料文件夹中 PDF 原稿的某一页。
 
 ### Markdown
@@ -189,7 +191,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 导出
 
-`document_export` 把 PDF 或 Word 保存到文档所在的文件夹，重名不覆盖。
+`document_export` 把 PDF 或 Word 保存到文档所在的文件夹，重名不覆盖。题目备注默认不导出，`notes: true` 时带上。
 
 - `format` 默认为 `pdf`，传入 `docx` 导出可编辑的 Word 文档。
 - `answers` 和 `analysis` 控制是否导出答案与解析；`solutionPlacement` 默认为 `after-question`，放在每道题后，传入 `end` 时在卷末另页汇总，保留大题标题、题号和小题号。

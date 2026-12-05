@@ -7,6 +7,7 @@
  */
 import { chalkLeeQuestionPlaces } from "./numbering";
 import { outputSolutionEntries, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
+import { questionNote } from "./note";
 import type { ChalkLeeArchive, ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeQuestionNode, ChalkLeeQuestionGroupNode } from "@chalklee/format";
 
 export interface MdExportOptions extends DocumentOutputOptions {
@@ -117,6 +118,9 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
       else if (part.type === "subQuestionList") for (const child of part.content) output.push(...question(child as Question, depth + 1));
     }
     if (!atEnd) output.push(...solutions(node, depth));
+    // The teacher's note on a whole question, set apart as a quotation.
+    const note = depth === 0 && options.notes !== false ? questionNote(node.attrs.note) : null;
+    if (note) output.push(note.split(/\r?\n/).map((line, index) => `> ${index ? "" : "**备注：** "}${escapeText(line)}`.trimEnd()).join("\n"));
     return output;
   };
 

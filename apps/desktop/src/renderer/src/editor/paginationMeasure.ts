@@ -7,7 +7,7 @@ import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { setChalkLeeColumnPageBreaks, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
-import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeQuestionStartsTogether } from "./pagination";
+import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
 import { chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
 const PAGINATION_TEXT_EXCLUSIONS = [
@@ -780,7 +780,16 @@ function chalkLeeFlowItems(
     const start = pos != null && rect ? { pos, top: (rect.top - contentTop - gapHeightAbove(rect.top)) / scale } : undefined;
     return [{ from, to: from + node.nodeSize, ...(start ? { start } : {}) }];
   });
-  const lines = keepChalkLeeQuestionOpeningsTogether(mergeChalkLeeFlowLines(items), openings, contentHeight);
+  const notes = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-note")).flatMap(note => {
+    const question = note.parentElement;
+    if (!question?.matches(".chalklee-question-object") || !note.getClientRects().length) return [];
+    const from = chalkLeeNodeStartPosition(editor, question, question.classList.contains("group") ? "questionGroup" : "question");
+    const node = from == null ? undefined : editor.state.doc.nodeAt(from);
+    if (from == null || !node) return [];
+    const rect = note.getBoundingClientRect();
+    return [{ from, to: from + node.nodeSize, top: (rect.top - contentTop - gapHeightAbove(rect.top)) / scale, bottom: (rect.bottom - contentTop - gapHeightAbove(rect.bottom)) / scale }];
+  });
+  const lines = keepChalkLeeNotesWithQuestions(keepChalkLeeQuestionOpeningsTogether(mergeChalkLeeFlowLines(items), openings, contentHeight), notes);
   const headings = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")).flatMap(element => {
     if (!element.getClientRects().length || element.closest("[data-pagination-keep-together='true']")) return [];
     const from = chalkLeeNodeStartPosition(editor, element);

@@ -229,7 +229,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_update", label: "修改题目", surfaces: BOTH, kind: "destructive",
-    description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 score、difficulty（easy/fairly-easy/medium/hard/very-hard）、typeName（老师看到的题型名称，如“实验探究题”“单词拼写”“多选题”，null 时改回按所在大题标题和题目结构自动确定）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
+    description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 score、difficulty（easy/fairly-easy/medium/hard/very-hard）、typeName（老师看到的题型名称，如“实验探究题”“单词拼写”“多选题”，null 时改回按所在大题标题和题目结构自动确定）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除；note 是老师写在整道题下方的备注（纯文字），只在老师要求时写。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       edits: Type.Array(Type.Object({ questionId: Type.String({ minLength: 1 }), patch: Type.Object({
@@ -248,7 +248,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             Type.Object({ mode: Type.Literal("continue") }, strict)
           ])),
           styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题框样式名（questionStyles 中带 frame 的样式，如例题框）；null 恢复文档默认的无框样式" })),
-          frameLabel: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()], { description: "这道题题框上的标题，如“典例精讲”；题框单独编号（frame.numbered）时序号自动接在标题后，不要写成“例1”；null 用样式自带的标题，\"\" 隐藏标题" }))
+          frameLabel: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()], { description: "这道题题框上的标题，如“典例精讲”；题框单独编号（frame.numbered）时序号自动接在标题后，不要写成“例1”；null 用样式自带的标题，\"\" 隐藏标题" })),
+          note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
@@ -511,16 +512,17 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write",
-    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），默认留出，教师版不需要时设为 false。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
+    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），默认留出，教师版不需要时设为 false。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),
       format: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx")], { default: "pdf" })),
       solutionPlacement: Type.Optional(Type.Union([Type.Literal("after-question"), Type.Literal("end")], { default: "after-question", description: "答案与解析放在每道题后，或在试卷末尾另页汇总" })),
       answerSpace: Type.Optional(Type.Boolean({ default: true, description: "留出作答区" })),
+      notes: Type.Optional(Type.Boolean({ default: false, description: "带上题目备注" })),
       name: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "导出文件名，不含扩展名" }))
     }, strict),
-    execute: async ({ path: candidate, answers, analysis, answerSpace, name, format, solutionPlacement }, host) => {
-      const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, name, format, solutionPlacement });
+    execute: async ({ path: candidate, answers, analysis, answerSpace, notes, name, format, solutionPlacement }, host) => {
+      const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, notes: notes ?? false, name, format, solutionPlacement });
       return output({ exported: relative(host.root, exported.path), from: relative(host.root, exported.source), kb: Math.max(1, Math.round(exported.bytes / 1024)) },
         { documents: [documentRef(exported.path)], summary: `已导出 ${format === "docx" ? "Word" : "PDF"}` });
     }

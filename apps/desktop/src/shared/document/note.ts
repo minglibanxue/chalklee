@@ -10,6 +10,9 @@ export function documentNote(value: unknown): string | null {
   return note || null;
 }
 
+/** A question's note is kept the same way, on its own question. */
+export const questionNote = documentNote;
+
 /**
  * Whether every word of a file search is in the file's name or its note, and the note when it holds any of
  * them, to show why the file was found.

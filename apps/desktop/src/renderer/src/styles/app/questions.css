@@ -429,3 +429,86 @@
 }
 
 @media print { .chalklee-part-delete { display: none; } }
+
+/* 题目备注：贴在题目下方的浅黄便签条，只写文字。与答案解析框同样从题干文字处起排；
+   “备注”开关关掉时不显示，打印和导出按导出选项。删除按钮在指向或编辑时出现，2px 圆角 + 2px 间距 = 4px。 */
+.chalklee-question-note {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 0 var(--chalklee-number-slot, 18pt);
+  padding: 3px 24px 3px 8px;
+  color: var(--cm-document-paper-ink);
+  font-size: .9em;
+  line-height: 1.5;
+  border-radius: 4px;
+  background: var(--cm-document-paper-note-bg);
+  box-shadow: inset 0 0 0 .5px var(--cm-document-paper-note-border);
+  break-inside: avoid;
+  break-before: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.chalklee-question-object:is([data-question-frame], [data-inline-number="true"], [data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-note {
+  margin-left: 0;
+}
+
+.chalklee-question-note:focus-within {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
+  outline-offset: 1px;
+}
+
+.chalklee-question-note-label {
+  flex: none;
+  color: var(--cm-document-paper-note-label);
+  font-weight: 600;
+  user-select: none;
+  cursor: text;
+}
+
+.chalklee-question-note-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 1lh;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+
+.chalklee-question-note-text::placeholder { color: var(--chalklee-placeholder-color); }
+
+.chalklee-question-note-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--cm-document-paper-note-label);
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.chalklee-question-note:hover > .chalklee-question-note-remove,
+.chalklee-question-note:focus-within > .chalklee-question-note-remove { opacity: 1; }
+
+.chalklee-paper.hide-notes .chalklee-question-note { display: none !important; }
+#chalklee-print-root .chalklee-question-note-remove { display: none !important; }
+@media print { .chalklee-question-note-remove { display: none !important; } }

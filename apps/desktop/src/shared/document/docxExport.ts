@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
+import { questionNote } from "./note";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
@@ -287,6 +288,17 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const line = 'w:val="single" w:sz="4" w:color="CDCED6"';
     return `<w:tbl><w:tblPr><w:tblW w:w="${twips(frameWidth)}" w:type="dxa"/><w:tblInd w:w="${twips(indent)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(frameWidth)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(frameWidth)}" w:type="dxa"/></w:tcPr>${contents}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
   };
+  // The teacher's note, a pale yellow slip under the question that starts where the stem's text does, as on the paper.
+  const noteFrame = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width: number) => {
+    const note = questionNote(node.attrs.note);
+    if (!note) return "";
+    const indent = Math.min(chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering), width / 4);
+    const padding = { top: 3, right: 6, bottom: 3, left: 6 }, frameWidth = width - indent;
+    const label = run("备注：", [{ type: "bold" as const }, { type: "textStyle" as const, attrs: { color: "#9e6c00" } }]);
+    const contents = note.split(/\r?\n/).map((text, index) => paragraph((index ? "" : label) + run(text))).join("");
+    const line = 'w:val="single" w:sz="4" w:color="E4C767"';
+    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(frameWidth)}" w:type="dxa"/><w:tblInd w:w="${twips(indent)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(frameWidth)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(frameWidth)}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="FFFAB8"/></w:tcPr>${contents}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
+  };
   const question = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width: number, inGroup = false, continued = false): Promise<string> => {
     const parts: string[] = [];
     // Other frame titles, such as 典例精讲, stand on their own line above the question, as on the paper.
@@ -325,6 +337,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       }
     }
     if (!inGroup && options.solutionPlacement !== "end") parts.push(await solutionFrame(node, width));
+    if (!inGroup && options.notes !== false) parts.push(noteFrame(node, width));
     return parts.join("");
   };
   let content = await blocks(document.content.content);

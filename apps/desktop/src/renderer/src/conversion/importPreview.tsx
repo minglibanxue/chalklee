@@ -72,6 +72,7 @@ export function startImportPreview() {
       // The same toggles as the toolbar, so an exported student copy paginates without answers.
       if (view.answers === false) current.setAnswersVisible?.(false);
       if (view.analysis === false) current.setAnalysisVisible?.(false);
+      if (view.notes === false) current.setNotesVisible?.(false);
       await document.fonts.ready;
       await Promise.all([...document.querySelectorAll<HTMLImageElement>(".chalklee-editor img")].map(image => image.decode().catch(() => undefined)));
       await pause(700);

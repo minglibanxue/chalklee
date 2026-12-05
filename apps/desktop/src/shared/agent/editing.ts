@@ -1,4 +1,5 @@
 import { chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
+import { questionNote } from "../document/note";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -33,6 +34,8 @@ export interface AgentQuestionPatch {
     styleRef?: string | null;
     /** This question's frame title; null shows the style's own title, "" hides it. */
     frameLabel?: string | null;
+    /** The teacher's note under a whole question; null or blank removes it. */
+    note?: string | null;
   };
 }
 export interface AgentQuestionEdit { questionId: string; patch: AgentQuestionPatch }
@@ -208,9 +211,12 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     if (matches.length !== 1) throw new Error(`题目 ${questionId} 不存在或 ID 不唯一，请重新读取题目。`);
     if (!Object.keys(patch).length) throw new Error("请提供要修改的题目内容或属性。");
     const question = matches[0].node;
+    // A note speaks for a whole question; a group's speaks for its subquestions.
+    if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
     if (patch.attrs) for (const [key, value] of Object.entries(patch.attrs)) {
-      if (value === null) delete (question.attrs as any)[key];
-      else (question.attrs as any)[key] = structuredClone(value);
+      const kept = key === "note" ? questionNote(value) : value;
+      if (kept === null) delete (question.attrs as any)[key];
+      else (question.attrs as any)[key] = structuredClone(kept);
     }
     const regions: any[] = question.content;
     const region = (type: string, content: any[], required = false) => {

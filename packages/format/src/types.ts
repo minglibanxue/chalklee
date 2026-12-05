@@ -19,7 +19,7 @@ export type ChalkLeeDocument = {
   provenance?: ChalkLeeProvenance;
 };
 
-/** Longest note a document keeps, in characters. */
+/** Longest note a document or question keeps, in characters. */
 export const CHALKLEE_NOTE_MAX_LENGTH = 2000;
 
 export type ChalkLeeMetadata = {
@@ -343,6 +343,11 @@ export type ChalkLeeQuestionAttrs = {
   styleRef?: string;
   /** Per-question frame title; omit to inherit the style label, use "" to hide it. */
   frameLabel?: string;
+  /**
+   * The teacher's note on this copy of the question, such as how a class did on it: plain text shown under the question,
+   * printed and exported only when asked for. Not part of what the question says, so it stays with the copy.
+   */
+  note?: string;
 };
 
 /**

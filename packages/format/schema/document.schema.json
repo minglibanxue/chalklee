@@ -536,7 +536,8 @@
         "typeName": { "type": "string", "minLength": 1, "maxLength": 20 },
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "styleRef": { "$ref": "#/$defs/id" },
-        "frameLabel": { "type": "string", "maxLength": 120 }
+        "frameLabel": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "minLength": 1, "maxLength": 2000 }
       }
     },
     "regionAttrs": {

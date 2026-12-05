@@ -372,7 +372,7 @@ export class AgentWorkspaceService {
       const inventory = agentQuestionInventory(current.document);
       if (options.questionIds?.some(id => !inventory.some(question => question.id === id))) throw new Error("题目 ID 不存在，请重新读取题目列表。");
       const matched = inventory.filter(question => (!options.questionIds || options.questionIds.includes(question.id))
-        && (!options.query || `${question.number} ${question.section} ${question.text} ${question.node.attrs.tags?.join(" ") ?? ""}`.toLocaleLowerCase().includes(options.query.toLocaleLowerCase())));
+        && (!options.query || `${question.number} ${question.section} ${question.text} ${question.node.attrs.tags?.join(" ") ?? ""} ${question.node.attrs.note ?? ""}`.toLocaleLowerCase().includes(options.query.toLocaleLowerCase())));
       const listed = matched.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 100));
       const figures = options.images ? this.questionPictures(current, inventory, listed) : undefined;
       return { path: current.info.path, revision: current.revision, source: current.source,
@@ -858,7 +858,7 @@ export class AgentWorkspaceService {
       const assets = current.assets?.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: new Uint8Array(Buffer.from(asset.dataBase64, "base64")) }))
         ?? current.archive.manifest.assets.map(asset => ({ ...asset, data: current.archive.assets[asset.id] }));
       const bytes = await render(await createChalkLeeArchive(current.document, assets), { answers: options.answers, analysis: options.analysis,
-        ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}), ...(options.answerSpace === false ? { answerSpace: false } : {}) });
+        ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}), ...(options.answerSpace === false ? { answerSpace: false } : {}), notes: options.notes === true });
       const base = path.basename(current.info.path, path.extname(current.info.path));
       const suffix = options.answers && options.analysis ? EXPORT_SUFFIX : !options.answers && !options.analysis ? "（学生版）" : options.answers ? "（无解析）" : "（无答案）";
       const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx)$/i, ""), "directory");

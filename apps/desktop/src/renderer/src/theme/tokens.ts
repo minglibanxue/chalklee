@@ -1,4 +1,4 @@
-import { amber, amberDark, crimson, crimsonDark, grass, grassDark, green, greenDark, indigo, indigoDark, red, redDark, slateA, slateDarkA, teal, tealDark, tomato, tomatoDark, orange, orangeDark, violet, violetDark, whiteA } from "@radix-ui/colors";
+import { amber, amberDark, crimson, crimsonDark, grass, grassDark, green, greenDark, indigo, indigoDark, red, redDark, slateA, slateDarkA, teal, tealDark, tomato, tomatoDark, orange, orangeDark, violet, violetDark, whiteA, yellow } from "@radix-ui/colors";
 import {
   getNeutralScale,
   getTintSteps,
@@ -135,6 +135,10 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-document-paper-flag-bg": amber.amber3,
     "--cm-document-paper-flag-border": amber.amber7,
     "--cm-document-paper-flag-ink": amber.amber11,
+    // A teacher's note under a question is a pale yellow slip, apart from the amber of review flags.
+    "--cm-document-paper-note-bg": yellow.yellow3,
+    "--cm-document-paper-note-border": yellow.yellow7,
+    "--cm-document-paper-note-label": yellow.yellow11,
     "--cm-folder-icon-front": light ? folder.amber8 : folder.amber11,
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,
     "--cm-pdf-icon-accent": light ? pdf.red9 : pdf.red11,

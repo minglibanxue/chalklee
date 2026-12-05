@@ -82,6 +82,19 @@ describe("editable Word export", () => {
     expect(lines).toEqual(["例1 选择正确的结果", "1. 选择正确的结果", "例2 选择正确的结果", "典例精讲", "2. 选择正确的结果"]);
   });
 
+  it("writes a question's note under it as a yellow slip unless it is left out", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const noted = question("q1");
+    noted.attrs.note = "3 班错得多\n讲评时多讲符号";
+    document.content.content.push(noted);
+    const archived = await archive(document);
+    const body = async (options: Parameters<typeof createChalkLeeDocx>[1]) => (await JSZip.loadAsync(await createChalkLeeDocx(archived, options, reader))).file("word/document.xml")!.async("string");
+    const withNote = await body({});
+    expect(XMLValidator.validate(withNote)).toBe(true);
+    expect(withNote).toMatch(/推理过程乙.*w:fill="FFFAB8".*备注：.*3 班错得多.*讲评时多讲符号/s);
+    expect(await body({ notes: false })).not.toContain("备注");
+  });
+
   it("keeps a heading made normal not bold in Word", async () => {
     const document = createEmptyChalkLeeDocument("标题");
     document.content.content = [{ type: "heading", attrs: { id: "title", level: 1 }, content: [

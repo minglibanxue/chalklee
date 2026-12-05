@@ -200,6 +200,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
             subQuestions: item.subQuestionCount || undefined, answer: item.answer ? clip(item.answer, 60) : undefined, images: item.imageCount || undefined,
             ...(state.missingAnswer ? { missingAnswer: true } : {}), ...(state.missingAnalysis ? { missingAnalysis: true } : {}), ...(state.ai ? { aiSolution: true } : {}),
             score: item.score ?? undefined, difficulty: item.difficulty ? QUESTION_DIFFICULTY_LABELS[item.difficulty] : undefined, tags: item.tags.length ? item.tags : undefined,
+            note: item.note ? clip(item.note, 60) : undefined,
             years: item.years.length ? item.years : undefined, grades: item.grades.length ? item.grades : undefined, copies: item.duplicates.length || undefined
           };
         }),

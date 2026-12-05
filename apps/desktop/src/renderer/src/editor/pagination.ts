@@ -297,6 +297,27 @@ export function keepChalkLeeFrameEdges(items: ChalkLeePaginationFlowItem[], fram
   });
 }
 
+/**
+ * A teacher's note sits under its question outside the question's text, so no line of its own can start a page.
+ * The question's last line before it reaches down to the note's foot: the note never hangs past the page, and
+ * when it does not fit it moves to the next page with that line rather than standing alone.
+ */
+export function keepChalkLeeNotesWithQuestions(
+  items: ChalkLeePaginationFlowItem[], notes: ReadonlyArray<{ from: number; to: number; top: number; bottom: number }>
+): ChalkLeePaginationFlowItem[] {
+  if (!notes.length) return items;
+  const result = items.map(item => ({ ...item }));
+  for (const note of notes) {
+    let last: ChalkLeePaginationFlowItem | undefined;
+    for (const item of result) {
+      if (item.pos < note.from || item.pos >= note.to || item.bottom > note.top + .5) continue;
+      if (!last || item.bottom > last.bottom) last = item;
+    }
+    if (last) last.bottom = Math.max(last.bottom, note.bottom);
+  }
+  return result;
+}
+
 export type ChalkLeePaginationBreak = {
   pos: number;
   startPx: number;

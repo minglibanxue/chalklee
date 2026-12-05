@@ -7,6 +7,8 @@ export interface DocumentOutputOptions {
   solutionPlacement?: "after-question" | "end";
   /** Room left to write in, as blank rows and the empty rows of ruled lines; shown unless false. */
   answerSpace?: boolean;
+  /** The teacher's notes under questions; included unless false, and never in a student version. */
+  notes?: boolean;
   /** Exporting only: a student version without answers and analysis, with room to write in, is saved beside this one. */
   studentCopy?: boolean;
 }

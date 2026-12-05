@@ -28,6 +28,16 @@ describe("Markdown export", () => {
     expect(result.markdown).toContain("**【解析】** 推理过程乙");
   });
 
+  it("writes a question's note as a quotation unless it is left out", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const noted = question();
+    noted.attrs.note = "3 班错得多\n讲评时多讲*符号*";
+    document.content.content.push(noted);
+    const archived = await archive(document);
+    expect(createChalkLeeMarkdown(archived).markdown).toContain("**【解析】** 推理过程乙\n\n> **备注：** 3 班错得多\n> 讲评时多讲\\*符号\\*");
+    expect(createChalkLeeMarkdown(archived, { notes: false }).markdown).not.toContain("备注");
+  });
+
   it("writes images locally and references them with relative paths", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.content.content.push({ type: "image", attrs: { id: "img1", assetId: "picture", alt: "配图" } });
