@@ -1507,16 +1507,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /**
    * A conversion that did not finish, taken back: the unfinished document it left goes to the trash first, the way the file
-   * tree trashes one, then the conversion is forgotten and its original shows as never converted.
+   * tree trashes one, then the conversion is forgotten and its original shows as never converted. ChalkLee AI and external
+   * agents delete one through here too. Null when the workspace changed before the document was trashed.
    */
-  async function deleteConversion(task: ConversionTask) {
-    const leftover = await window.chalkLee.unfinishedConversionDocument(task.id);
+  async function deleteConversion(id: string): Promise<{ trashed: string | null } | null> {
+    const leftover = await window.chalkLee.unfinishedConversionDocument(id);
     if (leftover) {
       const trash = window.chalkLee.platform === "darwin" ? "废纸篓，可在 Finder 中恢复" : "回收站";
       const trashed = await mutateTreeEntry(leftover, true, () => window.chalkLee.trashWorkspaceEntry(leftover), () => `未完成的《${leftover.split(/[\\/]/).pop()}》已移到${trash}`);
-      if (!trashed) return;
+      if (!trashed) return null;
     }
-    await window.chalkLee.deleteConversion(task.id);
+    await window.chalkLee.deleteConversion(id);
+    return { trashed: leftover };
   }
 
   async function proofreadConversion(id: string) {
@@ -2969,6 +2971,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       await setOriginalConversionNeeded(action.path, action.needed);
       return { needed: action.needed };
     }
+    if (action.action === "conversion-delete") {
+      const removed = await deleteConversion(action.id);
+      if (!removed) throw new Error("工作区已切换，转换没有删除。");
+      return removed;
+    }
     if (action.action === "version") {
       // The same steps as the version list in document properties: save first, keep the current content as a version, reload.
       if (action.operation === "list") return window.chalkLee.listDocumentVersions(action.path);
@@ -3680,7 +3687,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onOpenTask={(task, target) => { showPlace("documents"); void openConversionTask(task, target); }}
               onStop={id => { void window.chalkLee.stopConversion(id).catch(error => notify(errorMessage(error))); }}
               onResume={id => { void resumeConversion(id).catch(error => notify(errorMessage(error))); }} onError={notify}
-              onDelete={task => { void deleteConversion(task).catch(error => notify(errorMessage(error))); }}
+              onDelete={task => { void deleteConversion(task.id).catch(error => notify(errorMessage(error))); }}
               onProofread={id => { void proofreadConversion(id).catch(error => notify(errorMessage(error))); }}
               onSkipProofread={id => { void skipProofread(id).catch(error => notify(errorMessage(error))); }}
               onDismiss={() => { if (workspace) void window.chalkLee.dismissConversionTasks(workspace.root.path).catch(error => notify(errorMessage(error))); }}

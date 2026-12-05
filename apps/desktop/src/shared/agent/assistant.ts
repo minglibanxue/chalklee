@@ -228,6 +228,7 @@ export type AssistantUiAction =
   | { action: "combine"; operation: "split"; path: string; parts: WorkspaceSplitPart[] }
   | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }> }
   | { action: "conversion-mark"; path: string; needed: boolean }
+  | { action: "conversion-delete"; id: string }
   | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; afterQuestionId?: string }
   | { action: "version"; operation: "list" | "copy" | "restore"; path: string; versionId?: string }
   | { action: "figures"; path: string; request: FigureAgentRequest }

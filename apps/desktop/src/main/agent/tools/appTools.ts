@@ -333,13 +333,13 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_tasks", label: "转换任务", surfaces: BOTH, kind: "destructive",
-    description: "查看和操作 PDF/DOC/DOCX/LaTeX/Markdown 转换任务，与右上角转换任务中的按钮相同。新转换直接交付，不主动询问或安排独立校对。list 查看状态与结果文档：draft 表示转换未完成（对老师只说“转换未完成”，不说草稿），error 说明还差什么，可以 resume；completed 且 error 写着“请检查”或“保留为原图”时文档已可用，老师要继续整理时用 paths 点名这份再 resume；旧版 drafted 表示整卷初稿已完成，等待选择 ChalkLee AI 校对或不校对；phase 为 proofread 时是在校对初稿。stop 停止转换或校对（已整理的部分保留，之后可以继续）；resume 让停止、中断或未完成的任务从停下处接着转换或校对；proofread 用 ChalkLee AI 逐页对照原稿校对初稿，直接修正同一份 ChalkLee（老师改过的题保留并标为待核对，修改前的内容存为版本）；skip-proofread 不校对，保留初稿作为结果。paths 传原稿、转换结果或文件夹，省略时作用于工作区中所有适用的任务（不包括外部 AI 应用的会话）。not-needed 把原稿标为不需要转换（课本等只用来阅读的资料：不计入待转换份数，转换文件夹时跳过，单独点名时仍可转换），needed 取消这个标记；两者都要传 paths，文件夹作用于其中全部原稿，已有转换结果或正在转换的不标。",
+    description: "查看和操作 PDF/DOC/DOCX/LaTeX/Markdown 转换任务，与右上角转换任务中的按钮相同。新转换直接交付，不主动询问或安排独立校对。list 查看状态与结果文档：draft 表示转换未完成（对老师只说“转换未完成”，不说草稿），error 说明还差什么，可以 resume；completed 且 error 写着“请检查”或“保留为原图”时文档已可用，老师要继续整理时用 paths 点名这份再 resume；旧版 drafted 表示整卷初稿已完成，等待选择 ChalkLee AI 校对或不校对；phase 为 proofread 时是在校对初稿。stop 停止转换或校对（已整理的部分保留，之后可以继续）；resume 让停止、中断或未完成的任务从停下处接着转换或校对；proofread 用 ChalkLee AI 逐页对照原稿校对初稿，直接修正同一份 ChalkLee（老师改过的题保留并标为待核对，修改前的内容存为版本）；skip-proofread 不校对，保留初稿作为结果。paths 传原稿、转换结果或文件夹，省略时作用于工作区中所有适用的任务（不包括外部 AI 应用的会话）。not-needed 把原稿标为不需要转换（课本等只用来阅读的资料：不计入待转换份数，转换文件夹时跳过，单独点名时仍可转换），needed 取消这个标记；两者都要传 paths，文件夹作用于其中全部原稿，已有转换结果或正在转换的不标。delete 删除停止、中断、失败或未完成的转换（正在转换的先 stop）：这次转换新建的未完成文档移到废纸篓，原稿回到没转换过的样子，之后再转换会重新开始，已识别的页面不用重新识别；之前转好的结果和分批已转的部分保留；要传 paths。",
     notes: {
-      assistant: "继续或校对多份会先请用户在卡片上确认。",
-      mcp: "resume、proofread 会用 ChalkLee 设置中的模型额度，这里不能用：请老师在 ChalkLee 右上角转换任务中操作，或用 conversion_open 自己转换。"
+      assistant: "继续或校对多份、删除转换会先请用户在卡片上确认。",
+      mcp: "resume、proofread 会用 ChalkLee 设置中的模型额度，这里不能用：请老师在 ChalkLee 右上角转换任务中操作，或用 conversion_open 自己转换。delete 前先在对话中说明要删哪些，老师同意后再调用。"
     },
     parameters: Type.Object({
-      action: Type.Optional(Type.Union([Type.Literal("list"), Type.Literal("stop"), Type.Literal("resume"), Type.Literal("proofread"), Type.Literal("skip-proofread"), Type.Literal("not-needed"), Type.Literal("needed")], { default: "list" })),
+      action: Type.Optional(Type.Union([Type.Literal("list"), Type.Literal("stop"), Type.Literal("resume"), Type.Literal("proofread"), Type.Literal("skip-proofread"), Type.Literal("delete"), Type.Literal("not-needed"), Type.Literal("needed")], { default: "list" })),
       paths: Type.Optional(Type.Array(PathParam, { minItems: 1, maxItems: 200 }))
     }, strict),
     confirm: async ({ action, paths }, host) => !action || action === "list" || action === "not-needed" || action === "needed" ? null
@@ -357,8 +357,8 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       if (host.surface === "mcp" && (action === "resume" || action === "proofread")) throw new Error("继续转换和校对会用 ChalkLee 设置中的模型额度，请老师在 ChalkLee 右上角转换任务中操作，或用 conversion_open 自己转换。");
       const plan = await planConversionAction(host, { action, paths });
       const result = await runConversionAction(host, plan);
-      const verb = ({ stop: "已停止", resume: "已继续", proofread: "已开始校对", "skip-proofread": "已保留初稿" })[action];
-      const results = plan.tasks.flatMap(task => action !== "stop" && task.result ? [documentRef(task.result.file.path)] : []);
+      const verb = ({ stop: "已停止", resume: "已继续", proofread: "已开始校对", "skip-proofread": "已保留初稿", delete: "已删除" })[action];
+      const results = plan.tasks.flatMap(task => action !== "stop" && action !== "delete" && task.result ? [documentRef(task.result.file.path)] : []);
       return output(result, { summary: result.done.length ? `${verb} ${result.done.length} 份` : "没有适用的转换任务", ...(results.length === 1 ? { documents: results } : {}) });
     }
   }),

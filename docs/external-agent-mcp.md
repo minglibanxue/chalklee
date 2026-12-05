@@ -145,7 +145,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 - 整理目录先调用 `file_organize` 并设置 `preview: true`，把方案交给用户确认后再执行；结果中的 `organizeId` 可通过 `file_organize({undo: organizeId})` 撤销。
 - 标签改名或合并先调用 `question_tags({action: "edit", preview: true, ...})`，确认后再执行；结果中的 `tagEditId` 可通过 `question_tags({action: "undo", undo: tagEditId})` 撤销。
 - `plugins` 的 `install` 由用户在 ChalkLee 的确认框中批准，客户端不能代为批准。
-- `conversion_tasks` 可以查看和停止 ChalkLee 自己的转换、标记“不需要转换”的原稿。继续转换和校对会使用应用设置中的模型额度，只能由老师在界面上操作；外部客户端自己转换时用 `conversion_open`。
+- `conversion_tasks` 可以查看和停止 ChalkLee 自己的转换、标记“不需要转换”的原稿。继续转换和校对会使用应用设置中的模型额度，只能由老师在界面上操作；外部客户端自己转换时用 `conversion_open`。`delete` 删除停止、中断、失败或未完成的转换，要传 `paths`：这次转换新建的未完成文档移到系统废纸篓，原稿回到没转换过的状态，执行前先向用户说明。
 
 ## 排版与导出
 

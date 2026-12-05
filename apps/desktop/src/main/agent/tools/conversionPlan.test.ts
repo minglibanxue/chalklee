@@ -206,6 +206,26 @@ describe("acting on conversion tasks from the assistant", () => {
     await expect(manage.execute(toolArguments(manage, { action: "not-needed", paths: ["高一/期中/数学.chalklee"] }), host)).rejects.toThrow("不是 PDF、DOC、DOCX 或 LaTeX 原稿");
   });
 
+  it("deletes only named conversions that did not finish, after a card, through the window's 删除", async () => {
+    const removed: string[] = [];
+    host.app!.ui = vi.fn(async (action: { action: string; id: string }) => {
+      removed.push(`${action.action} ${action.id}`);
+      return { trashed: action.id === "a" ? path.join(root, "高一/讲义.chalklee") : null };
+    }) as never;
+    tasks = [task("a", "高一/讲义.pdf", "draft"), task("b", "高一/期中/物理.docx", "failed"), task("c", "高一/期中/化学.pdf", "running"), task("d", "其他.pdf", "completed")];
+    // Trashing documents needs them named; a folder names everything in it.
+    await expect(manage.execute(toolArguments(manage, { action: "delete" }), host)).rejects.toThrow("paths");
+    const args = toolArguments(manage, { action: "delete", paths: ["高一", "其他.pdf"] });
+    expect(await manage.confirm!(args, host)).toMatchObject({ title: "删除 2 个没转完的转换", action: "删除", tone: "danger", lines: ["高一/讲义.pdf", "高一/期中/物理.docx"] });
+    expect((await manage.execute(args, host)).value).toEqual({
+      done: ["高一/讲义.pdf", "高一/期中/物理.docx"], trashed: ["高一/讲义.chalklee"], skipped: [{ source: "其他.pdf", reason: "不是没转完的转换" }]
+    });
+    expect(removed).toEqual(["conversion-delete a", "conversion-delete b"]);
+    expect(actions).toEqual([]);
+    // One named conversion is confirmed too, since a document goes to the trash.
+    expect(await manage.confirm!(toolArguments(manage, { action: "delete", paths: ["高一/讲义.pdf"] }), host)).toMatchObject({ title: "删除 1 个没转完的转换" });
+  });
+
   it("leaves continuing and proofreading to the teacher's own model when an external agent asks", async () => {
     tasks = [task("a", "高一/讲义.pdf", "stopped")];
     const external = { ...host, surface: "mcp" } as ToolHost;

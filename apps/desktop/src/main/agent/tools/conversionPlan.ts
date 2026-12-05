@@ -2,7 +2,7 @@ import { canSkipConversion, isConvertibleKind, isOriginalKind } from "../../../s
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
-import { conversionFollowUp, conversionIsActive, conversionIsRunning, proofreadPending, type ConversionBatchAction, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionDeletable, conversionFollowUp, conversionIsActive, conversionIsRunning, proofreadPending, type ConversionBatchAction, type ConversionTask } from "../../../shared/conversion/tasks";
 import { pageRangeProblem, pageRangesText } from "../../../shared/conversion/parts";
 import type { ConversionPartRequest } from "../../../shared/conversion/tasks";
 import { relative, requireApp, type ToolConfirmation, type ToolHost } from "./toolKit";
@@ -151,14 +151,17 @@ export async function startConversions(host: ToolHost, plan: ConversionPlan) {
 export const partProgress = (root: string, file: WorkspaceFileNode) => file.partConversion
   ? { result: relative(root, file.partConversion.path), convertedPages: pageRangesText(file.partConversion.parts), pageCount: file.partConversion.count } : undefined;
 
-export interface ConversionActionRequest { action: ConversionBatchAction; paths?: string[] }
-export interface ConversionActionPlan { action: ConversionBatchAction; tasks: ConversionTask[]; skipped: Array<{ source: string; reason: string }> }
+/** The task list's buttons: the batch ones, and 删除 on a conversion that did not finish. */
+export type ConversionToolAction = ConversionBatchAction | "delete";
+export interface ConversionActionRequest { action: ConversionToolAction; paths?: string[] }
+export interface ConversionActionPlan { action: ConversionToolAction; tasks: ConversionTask[]; skipped: Array<{ source: string; reason: string }> }
 
-const ACTION_REASON: Record<ConversionBatchAction, string> = {
-  stop: "没有在转换或校对", resume: "没有停下或未完成", proofread: "没有待校对的初稿", "skip-proofread": "没有待决定的初稿"
+const ACTION_REASON: Record<ConversionToolAction, string> = {
+  stop: "没有在转换或校对", resume: "没有停下或未完成", proofread: "没有待校对的初稿", "skip-proofread": "没有待决定的初稿", delete: "不是没转完的转换"
 };
 /** `named`: this one document was asked for; a delivered conversion with places to check is continued only then. */
-const eligible = (task: ConversionTask, action: ConversionBatchAction, named = false) => action === "stop" ? conversionIsActive(task) && task.status !== "stopping" && task.status !== "saving"
+const eligible = (task: ConversionTask, action: ConversionToolAction, named = false) => action === "stop" ? conversionIsActive(task) && task.status !== "stopping" && task.status !== "saving"
+  : action === "delete" ? conversionDeletable(task)
   : conversionIsActive(task) ? false
   : action === "resume" ? ["stopped", "interrupted", "failed", "draft"].includes(task.status) || named && !!conversionFollowUp(task)
   : proofreadPending(task) && Boolean(task.result);
@@ -169,6 +172,8 @@ const eligible = (task: ConversionTask, action: ConversionBatchAction, named = f
  * to them as the batch card does.
  */
 export async function planConversionAction(host: ToolHost, request: ConversionActionRequest): Promise<ConversionActionPlan> {
+  // Deleting trashes documents, so it acts only on what was named (a folder names everything in it).
+  if (request.action === "delete" && !request.paths?.length) throw new Error("删除转换要用 paths 指定原稿、转换结果或文件夹。");
   const tasks = requireApp(host).conversions().filter(task => task.workspaceRoot === host.root && !task.dismissed);
   const plan: ConversionActionPlan = { action: request.action, tasks: [], skipped: [] };
   if (!request.paths?.length) {
@@ -194,6 +199,16 @@ export async function planConversionAction(host: ToolHost, request: ConversionAc
 
 /** Continuing or proofreading several spends the model quota, so they are confirmed on one card like starting several. */
 export function conversionActionConfirmation(host: ToolHost, plan: ConversionActionPlan): ToolConfirmation | null {
+  if (plan.action === "delete") {
+    if (!plan.tasks.length) return null;
+    const sources = plan.tasks.map(task => relative(host.root, task.source.path));
+    return {
+      title: `删除 ${plan.tasks.length} 个没转完的转换`,
+      detail: `这些转换新建的未完成文档会移到${process.platform === "darwin" ? "废纸篓" : "回收站"}，原稿保留；之后再转换会重新开始，已识别的页面不用重新识别。`,
+      lines: sources.length > 40 ? [...sources.slice(0, 40), `……另有 ${sources.length - 40} 份`] : sources,
+      action: "删除", tone: "danger"
+    };
+  }
   if (plan.tasks.length < 2 || (plan.action !== "resume" && plan.action !== "proofread")) return null;
   const verb = plan.action === "proofread" ? "校对" : "继续转换";
   const lines = plan.tasks.map(task => relative(host.root, plan.action === "proofread" && task.result ? task.result.file.path : task.source.path));
@@ -209,18 +224,22 @@ export function conversionActionConfirmation(host: ToolHost, plan: ConversionAct
 
 export async function runConversionAction(host: ToolHost, plan: ConversionActionPlan) {
   const app = requireApp(host);
-  const done: string[] = [], failed: Array<{ source: string; error: string }> = [];
+  const done: string[] = [], trashed: string[] = [], failed: Array<{ source: string; error: string }> = [];
   for (const task of plan.tasks) {
     try {
-      await app.conversionAction(task.id, plan.action);
+      // The window deletes one as its 删除 button does, trashing the unfinished document the way the file tree would.
+      if (plan.action === "delete") {
+        const removed = await app.ui<{ trashed: string | null }>({ action: "conversion-delete", id: task.id });
+        if (removed.trashed) trashed.push(relative(host.root, removed.trashed));
+      } else await app.conversionAction(task.id, plan.action);
       done.push(relative(host.root, task.source.path));
     } catch (error) {
       // Without a usable model nothing continues, so the first failure says why instead of a list of the same error.
-      if (!done.length && plan.action !== "stop" && plan.action !== "skip-proofread") throw error;
+      if (!done.length && (plan.action === "resume" || plan.action === "proofread")) throw error;
       failed.push({ source: relative(host.root, task.source.path), error: error instanceof Error ? error.message : "未能完成" });
     }
   }
-  return { done, ...(plan.skipped.length ? { skipped: plan.skipped } : {}), ...(failed.length ? { failed } : {}) };
+  return { done, ...(trashed.length ? { trashed } : {}), ...(plan.skipped.length ? { skipped: plan.skipped } : {}), ...(failed.length ? { failed } : {}) };
 }
 
 /**
