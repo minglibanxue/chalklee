@@ -2756,6 +2756,36 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return true;
     },
     scrollElement: () => scrollerRef.current,
+    selectQuestionInView: () => {
+      const scroller = scrollerRef.current;
+      if (!editor || !scroller) return false;
+      const view = scroller.getBoundingClientRect();
+      const questions = (scope: ParentNode) => Array.from(scope.querySelectorAll<HTMLElement>(".chalklee-question-object[data-node-id]"))
+        .filter(element => element.getClientRects().length);
+      const shown = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); return Math.min(rect.bottom, view.bottom) - Math.max(rect.top, view.top); };
+      // Showing at least half of itself, or filling half the view: not just the end of one scrolled past.
+      const inView = (element: HTMLElement) => shown(element) >= Math.min(element.getBoundingClientRect().height, view.height) / 2;
+      // The topmost question in view; one begun above the view, as a passage, gives way to its own question in view.
+      let chosen = questions(scroller).find(inView);
+      while (chosen && chosen.getBoundingClientRect().top < view.top) {
+        const inner = questions(chosen).find(inView);
+        if (!inner) break;
+        chosen = inner;
+      }
+      // Two long questions each showing a part of itself: the one showing more.
+      chosen ??= questions(scroller).filter(element => shown(element) > 0).sort((a, b) => shown(b) - shown(a))[0];
+      // None in view, as over a long passage: the next one down the paper, else the last above.
+      const all = chosen ? [] : questions(scroller);
+      const away = chosen ? undefined : all.find(element => element.getBoundingClientRect().top >= view.bottom) ?? all.at(-1);
+      const id = (chosen ?? away)?.dataset.nodeId;
+      const question = id ? findChalkLeeQuestionContext(editor.state.doc, id) : null;
+      if (!id || !question) return false;
+      flushChalkLeePendingEditorDrafts(editor);
+      editor.chain().setNodeSelection(question.position).run();
+      editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id } }));
+      away?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return true;
+    },
     goToOutline: (target) => {
       if (typeof target !== "string") return;
       if (editor && findChalkLeeQuestionContext(editor.state.doc, target)) {

@@ -33,6 +33,8 @@ interface InspectorProps {
   /** The paper's outline, in order; question properties step through its questions. */
   outline: OutlineItem[];
   onOutline(item: OutlineItem): void;
+  /** With nothing selected yet, selects the question the teacher is looking at on the paper; false when there is none. */
+  onSelectQuestion?(): boolean;
   /**
    * Where the app puts rows of the document's properties: a ChalkLee's original and conversion record and its version
    * history go in its overview card; a page's or note's version history in a card of its own.
@@ -49,7 +51,7 @@ interface InspectorProps {
  * works on the document's, which then stays put while the teacher selects and types. A row that opens many choices,
  * such as the document's heading looks, opens them on a page of their own over its page, with a way back to the row.
  */
-export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, rowHosts, conversions, onOpenFile }: InspectorProps) {
+export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelectQuestion, rowHosts, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
@@ -87,13 +89,18 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
     element.addEventListener("keydown", use, true);
     return () => { element.removeEventListener("pointerdown", use, true); element.removeEventListener("keydown", use, true); };
   }, [paged, onDocumentPageUse]);
-  const selectionAvailable = Boolean(subject) || shownPage === "selection";
+  // A paper with questions offers their page before anything is selected: opening it selects the question in view.
+  const selectionAvailable = Boolean(subject) || shownPage === "selection" || Boolean(target?.questionStats?.total && onSelectQuestion);
+  const openPage = (next: ChalkLeeInspectorPage) => {
+    if (next === "selection" && !subject) onSelectQuestion?.();
+    choosePage(next);
+  };
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
     const next = shownPage === "document" ? "selection" : "document";
     if (next === "selection" && !selectionAvailable) return;
-    choosePage(next);
+    openPage(next);
     event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-page="${next}"]`)?.focus();
   };
 
@@ -108,7 +115,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
                 tabIndex={shownPage === "document" ? 0 : -1} onClick={() => choosePage("document")} onKeyDown={onTabKey}>文档</button>
               <button type="button" role="tab" data-page="selection" id={`${id}-selection-tab`} aria-controls={`${id}-selection`} aria-selected={shownPage === "selection"}
                 tabIndex={shownPage === "selection" ? 0 : -1} disabled={!selectionAvailable} title={selectionAvailable ? undefined : "在纸上选中题目、盒子或页眉页脚后可用"}
-                onClick={() => choosePage("selection")} onKeyDown={onTabKey}>{subjectName(subject)}</button>
+                onClick={() => openPage("selection")} onKeyDown={onTabKey}>{subjectName(subject)}</button>
             </span> : <span className="inspector-section-title">文档属性</span>}
             {steps && subject?.kind === "question" && subject.label ? <span className="inspector-section-detail" aria-live="polite">{subject.label}</span> : null}
             {steps ? <span className="sidebar-pane-actions inspector-question-steps">

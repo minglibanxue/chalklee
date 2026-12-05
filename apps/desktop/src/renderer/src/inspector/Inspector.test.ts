@@ -65,8 +65,13 @@ describe("contextual properties presentation", () => {
     expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="版面"]')).not.toBeNull();
   });
 
-  it("names the selection page after what is selected and offers it only once something is", () => {
+  it("names the selection page after what is selected and offers it once something is, or while the paper has questions", () => {
     expect(tabs(render(null))).toEqual([["文档", "true", false], ["题目", "false", true]]);
+    // Before anything is selected, a paper with questions offers their page, which selects the one in view.
+    const withQuestions = renderToStaticMarkup(createElement(Inspector, { file, outline: [], onOutline: () => undefined, onSelectQuestion: () => true,
+      inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId: null, questionLabel: null, subject: null, page, changePage: () => undefined,
+        paper: { year: null, grade: null, note: null }, paperLead: "期中考试", questionStats: { total: 3, withAnswer: 3, withAnalysis: 3, withoutAnswer: 0, withoutAnalysis: 0, ids: ["q1", "q2", "q3"], withoutAnswerIds: [], withoutAnalysisIds: [] } } }));
+    expect(tabs(withQuestions)[1]).toEqual(["题目", "false", false]);
     expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "box", id: "b1" } }))[1]).toEqual(["盒子", "false", false]);
     expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "paperElement", element: "header" } }))[1]).toEqual(["页眉", "false", false]);
     // Left on the selection page when the selected thing is gone, it says what to do and stays reachable.

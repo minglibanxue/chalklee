@@ -155,6 +155,9 @@ export interface PreviewController {
    * counting from 0 (the first time when printed fewer times); false when they are not in the document. */
   goToText?(text: string, occurrence?: number): boolean;
   goToOutline(target: unknown): void;
+  /** ChalkLee editors only: select the question the teacher is looking at, the topmost in view, leaving focus where it
+   * is; false when the paper has no question. */
+  selectQuestionInView?(): boolean;
   /** The viewer's scroll area (ChalkLee outline rail and source capture wheel forwarding). */
   scrollElement?(): HTMLElement | null;
   /** PDF and Word originals: capture a viewport rectangle from the rendered source page as PNG. */
