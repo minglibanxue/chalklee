@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeePageDecorationIssues, chalkLeeSchemaErrors, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
-import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
 
 export const MAX_SAVED_LAYOUTS = 40;
 const NAME_LIMIT = 40;
@@ -10,8 +10,6 @@ const NAME_LIMIT = 40;
 /** Layouts the teacher saved from a document, shared by every workspace. Built-in ones come first. */
 export class LayoutLibrary {
   private items: ChalkLeeLayout[] | null = null;
-  /** The layout new documents start in, built-in or saved; null for the standard look. */
-  private defaultName: string | null = null;
   private writes: Promise<unknown> = Promise.resolve();
   constructor(private readonly file: string) {}
 
@@ -19,10 +17,10 @@ export class LayoutLibrary {
     if (!this.items) {
       try {
         const value = JSON.parse(await readFile(this.file, "utf8"));
-        // Layouts saved before frames became boxes read with their 例题 and 变式训练 as box styles.
+        // Layouts saved before frames became boxes read with their 例题 and 变式训练 as box styles. A file from before
+        // 2026-12-05 may name a layout for new documents; there is no such layout now and the name is dropped.
         this.items = Array.isArray(value?.layouts) ? value.layouts.map((item: unknown) => item && typeof item === "object" ? chalkLeeLayoutFramesAsBoxes(item as ChalkLeeLayout) : item)
           .filter(isLayout).slice(0, MAX_SAVED_LAYOUTS) : [];
-        this.defaultName = typeof value?.defaultName === "string" ? value.defaultName : null;
       } catch { this.items = []; }
     }
     return structuredClone(this.items!);
@@ -41,27 +39,12 @@ export class LayoutLibrary {
     return layout;
   }
 
-  /** The layout new documents start in, when the teacher chose one and it still exists. */
-  async defaultLayout(): Promise<ChalkLeeLayout | null> {
-    await this.saved();
-    return this.defaultName ? this.find(this.defaultName) : null;
-  }
-
-  /** New documents start in this layout from now on; null goes back to the standard look. */
-  async setDefault(name: string | null): Promise<ChalkLeeLayout | null> {
-    const items = await this.saved();
-    if (name !== null && !(await this.find(name))) throw new Error("找不到这个模板，可能已被删除。");
-    this.defaultName = name;
-    await this.write(items);
-    return this.defaultLayout();
-  }
-
   /** Saving under an existing name of the teacher's replaces it; built-in names stay the app's. */
   async save(layout: ChalkLeeLayout): Promise<ChalkLeeLayout[]> {
     const name = layout.name.replace(/\s+/g, " ").trim();
     if (!name) throw new Error("请给模板起一个名字。");
     if (name.length > NAME_LIMIT) throw new Error(`模板名称不超过 ${NAME_LIMIT} 个字。`);
-    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name)) throw new Error(`“${name}”是内置模板的名称，请换一个名字。`);
+    if (reserved(name)) throw new Error(`“${name}”是内置模板的名称，请换一个名字。`);
     const entry = { ...structuredClone(layout), name };
     if (!isLayout(entry)) throw new Error("这份文档的模板无法保存，请检查样式后重试。");
     const items = await this.saved();
@@ -77,20 +60,18 @@ export class LayoutLibrary {
     const wanted = next.replace(/\s+/g, " ").trim();
     if (!wanted) throw new Error("请给模板起一个名字。");
     if (wanted.length > NAME_LIMIT) throw new Error(`模板名称不超过 ${NAME_LIMIT} 个字。`);
-    if (CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === wanted)) throw new Error(`“${wanted}”是内置模板的名称，请换一个名字。`);
+    if (reserved(wanted)) throw new Error(`“${wanted}”是内置模板的名称，请换一个名字。`);
     const items = await this.saved();
     if (wanted !== name && items.some(item => item.name === wanted)) throw new Error(`已有名为“${wanted}”的模板。`);
     const index = items.findIndex(item => item.name === name);
     if (index < 0) throw new Error("找不到这个模板，可能已被删除。");
     items[index] = { ...items[index], name: wanted, ...(items[index].design ? { design: { ...items[index].design!, name: wanted } } : {}) };
-    if (this.defaultName === name) this.defaultName = wanted;
     return this.write(items);
   }
 
   /** Forget one of the teacher's layouts; documents that used it keep their look. */
   async delete(name: string): Promise<ChalkLeeLayout[]> {
     const items = await this.saved();
-    if (this.defaultName === name && !CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name)) this.defaultName = null;
     return this.write(items.filter(item => item.name !== name));
   }
 
@@ -99,13 +80,16 @@ export class LayoutLibrary {
     const write = this.writes.then(async () => {
       await mkdir(path.dirname(this.file), { recursive: true });
       const temporary = `${this.file}.${randomUUID()}.next`;
-      await writeFile(temporary, JSON.stringify({ version: 1, layouts: items, ...(this.defaultName ? { defaultName: this.defaultName } : {}) }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ version: 1, layouts: items }), { mode: 0o600 });
       await rename(temporary, this.file);
     });
     this.writes = write.catch(() => undefined);
     return write.then(() => structuredClone(items));
   }
 }
+
+/** Built-in names stay the app's, and so does 标准, what documents that took the plain look before still call it. */
+const reserved = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name) || CHALKLEE_RESERVED_LAYOUT_NAMES.includes(name);
 
 /** A saved layout is checked as the appearance of a minimal document would be. */
 function isLayout(value: unknown): value is ChalkLeeLayout {

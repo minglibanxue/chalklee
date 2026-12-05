@@ -1,7 +1,7 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CopyPlus, Ellipsis, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -116,11 +116,9 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const [saved, setSaved] = useState<ChalkLeeLayout[] | null>(null);
   const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [defaultName, setDefaultName] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     library?.listLayouts?.().then(items => { if (current) setSaved(items); }).catch(() => { if (current) setSaved(null); });
-    library?.defaultLayout?.().then(layout => { if (current) setDefaultName(layout?.name ?? null); }).catch(() => undefined);
     return () => { current = false; };
   }, [library]);
   // Nothing stays previewed once the gallery is gone.
@@ -163,20 +161,15 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const remove = (layout: ChalkLeeLayout) => library?.deleteLayout(layout.name)
     .then(items => {
       setSaved(items);
-      if (defaultName === layout.name) setDefaultName(null);
       looks.notice(`已从我的模板删除“${layout.name}”，用过它的文档不受影响`);
     }).catch(fail("删除"));
-  // New documents, from the file tree, the question basket or ChalkLee AI, start in the default layout.
-  const makeDefault = (layout: ChalkLeeLayout | null) => library?.setDefaultLayout?.(layout?.name ?? null)
-    .then(next => {
-      setDefaultName(next?.name ?? null);
-      looks.notice(next ? `以后新建的文档默认用“${next.name}”模板` : "以后新建的文档用标准样子");
-    }).catch(fail("设置默认模板"));
   const openMenu = (layout: ChalkLeeLayout, own: boolean, x: number, y: number) => setMenu({ layout, own, x, y });
 
   const tile = ({ layout, saved: own }: Tile) => {
     const current = looks.current === layout.name;
     const edited = current && changed;
+    // The teacher's own can be edited, renamed and deleted; a built-in one copied to edit, except 无, which has nothing to copy.
+    const hasMenu = own || (Boolean(looks.editSample) && layout.name !== CHALKLEE_NO_LAYOUT);
     return (
       <div key={`${own ? "mine" : "builtin"}-${layout.name}`} className="chalklee-box-style-thumb-cell chalklee-layout-thumb-cell">
         <button type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current}
@@ -184,11 +177,10 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           onMouseEnter={() => hover.enter(layout)} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(layout)} onBlur={hover.leave}
           onClick={() => { hover.cancel(); looks.apply(layout); }}
-          onContextMenu={library || own || looks.editSample ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
+          onContextMenu={hasMenu ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
           <ChalkLeeLookSheet layout={layout} body={looks.body} />
           {renaming === layout.name ? null : <small>{layout.name}
-            {edited ? <span className="chalklee-layout-default-badge">已修改</span> : null}
-            {defaultName === layout.name ? <span className="chalklee-layout-default-badge" title="新建的文档默认用这套模板">默认</span> : null}</small>}
+            {edited ? <span className="chalklee-layout-default-badge">已修改</span> : null}</small>}
         </button>
         {own && renaming === layout.name ? <input className="chalklee-box-style-rename" aria-label="模板名称" autoFocus defaultValue={layout.name} maxLength={NAME_LIMIT}
           onFocus={(event) => event.currentTarget.select()}
@@ -197,7 +189,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
             if (event.key === "Enter") { event.preventDefault(); rename(layout, event.currentTarget.value); }
             else if (event.key === "Escape") { event.preventDefault(); rename(layout, null); }
           }} /> : null}
-        {own || library || looks.editSample ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
+        {hasMenu ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
           onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openMenu(layout, own, rect.left, rect.bottom + 2); }}>
           <Ellipsis size={12} />
         </button> : null}
@@ -234,9 +226,6 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
         ...(looks.editSample ? [menu.own
           ? { value: "sample", label: "编辑", icon: <PencilRuler size={14} />, onSelect: () => looks.editSample?.(menu.layout, false) }
           : { value: "sample", label: "复制并编辑", icon: <CopyPlus size={14} />, onSelect: () => looks.editSample?.(menu.layout, true) }] : []),
-        ...(library ? [defaultName === menu.layout.name
-          ? { value: "undefault", label: "取消新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(null) }
-          : { value: "default", label: "设为新文档默认", icon: <FilePlus2 size={14} />, onSelect: () => void makeDefault(menu.layout) }] : []),
         ...(menu.own ? [
           { value: "rename", label: "改名", icon: <PencilLine size={14} />, onSelect: () => setRenaming(menu.layout.name) },
           { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
