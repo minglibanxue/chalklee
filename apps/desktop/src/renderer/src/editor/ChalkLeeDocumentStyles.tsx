@@ -5,10 +5,12 @@ import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, type LucideIc
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
+import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
+import { useChalkLeeInspector } from "./inspectorContext";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -19,7 +21,8 @@ export type ChalkLeeDocumentStylePart = "layout" | "headings" | "numbers" | "sol
  * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
  * 模板 sets them all together; the rows after it change one part of it. They are here, and not with a heading or a
  * question, because choosing one changes every heading, question number or answer of the document: what a single
- * heading chooses is its level, in the toolbar.
+ * heading chooses is its level, in the toolbar. Each page starts, like 模板's, with a line to describe a look to ChalkLee
+ * AI, for one the choices do not have.
  */
 export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice }: {
   editor: Editor;
@@ -37,14 +40,21 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, looks, ha
   onNumberingPreview(numbering: ChalkLeeQuestionNumbering | null): void;
   onNotice(text: string): void;
 }) {
+  // No ChalkLee AI on a template's sample paper: its properties come without it.
+  const { askAssistant } = useChalkLeeInspector();
+  const withAsk = (what: string, choices: ReactNode) => <div className="chalklee-look-choices">
+    {askAssistant ? <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${what}设计一个新样式：${wish}`)} /> : null}
+    {choices}
+  </div>;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
-      choices: () => <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} /> },
+      choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     ...(hasQuestions ? {
-      numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering)?.name,
-        choices: () => <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} onPreview={onNumberingPreview} /> },
-      solutions: { name: "答案解析", Icon: CircleCheck, current: chalkLeeCurrentSolutionPreset(design?.css)?.name, choices: () => <ChalkLeeSolutionStyles editor={editor} /> }
+      numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
+        choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
+      solutions: { name: "答案解析", Icon: CircleCheck, current: chalkLeeCurrentSolutionPreset(design?.css)?.name,
+        choices: () => withAsk("答案和解析", <ChalkLeeSolutionStyles editor={editor} />) }
     } : {})
   };
   const shown = open && parts[open] ? open : null;

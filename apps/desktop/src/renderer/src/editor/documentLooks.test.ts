@@ -23,6 +23,16 @@ describe("heading presets", () => {
   it("are all valid document CSS", () => {
     for (const preset of CHALKLEE_HEADING_PRESETS) expect(() => compileChalkLeeDesign(chalkLeeDesignWithHeadingPreset("", preset), "scope")).not.toThrow();
   });
+
+  it("give way, as a whole, to the block ChalkLee AI designs headings in, which is none of them", () => {
+    const custom = `p { color: #333; }\n/* chalklee-headings: custom */\nh2 { color: #ad5700; }\nh2 em { background: #ffefd6; }\n/* end chalklee-headings */`;
+    expect(chalkLeeCurrentHeadingPreset(custom)).toBeNull();
+    const band = chalkLeeDesignWithHeadingPreset(custom, CHALKLEE_HEADING_PRESETS[2]);
+    expect(band).not.toContain("#ad5700");
+    expect(band).not.toContain("#ffefd6");
+    expect(band).toContain("p { color: #333; }");
+    expect(chalkLeeCurrentHeadingPreset(band)?.id).toBe(CHALKLEE_HEADING_PRESETS[2].id);
+  });
 });
 
 describe("one heading's formatting for every heading of its level", () => {

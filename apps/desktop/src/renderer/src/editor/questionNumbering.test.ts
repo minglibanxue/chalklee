@@ -4,6 +4,7 @@ import { history, undo } from "@tiptap/pm/history";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -11,8 +12,8 @@ import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode]);
 
-function state(layout: ChalkLeeEditorLayout) {
-  const doc = schema.nodes.doc.create({ runtimeLayout: layout }, schema.nodes.paragraph.create({ id: "p" }));
+function state(layout: ChalkLeeEditorLayout, runtimeDesign: { css: string } | null = null) {
+  const doc = schema.nodes.doc.create({ runtimeLayout: layout, runtimeDesign }, schema.nodes.paragraph.create({ id: "p" }));
   return EditorState.create({ doc, plugins: [history()] });
 }
 
@@ -32,6 +33,16 @@ describe("question numbering in the editor", () => {
     // Back to the standard look, the document stores nothing.
     const standard = after.apply(chalkLeeQuestionNumberingTransaction(after, {})!);
     expect(withChalkLeeEditorLayout(saved, standard.doc.attrs.runtimeLayout).appearance.questionNumbering).toBeUndefined();
+  });
+
+  it("takes off the decoration ChalkLee AI gave the numbers when a preset is chosen, and only that", () => {
+    const css = ":root { --design-primary: #ad5700; --design-number-background: #ffefd6; --design-number-radius: 3pt; }\nh2 { color: #ad5700; }";
+    const designed = state({ boxStyles: {}, questionNumbering: { style: "plain", frame: true } }, { css });
+    expect(chalkLeeCurrentQuestionNumberingPreset(designed.doc.attrs.runtimeLayout.questionNumbering, css)).toBeNull();
+    const chosen = designed.apply(chalkLeeQuestionNumberingTransaction(designed, { style: "plain", frame: true })!);
+    expect(chosen.doc.attrs.runtimeDesign.css).toBe(":root { --design-primary: #ad5700; }\nh2 { color: #ad5700; }");
+    expect(chalkLeeCurrentQuestionNumberingPreset(chosen.doc.attrs.runtimeLayout.questionNumbering, chosen.doc.attrs.runtimeDesign.css)?.name).toBe("方框");
+    expect(chalkLeeQuestionNumberingTransaction(chosen, { style: "plain", frame: true })).toBeNull();
   });
 
   it("tells the paper how to write its numbers, the standard bold deep blue 1. when nothing is set", () => {

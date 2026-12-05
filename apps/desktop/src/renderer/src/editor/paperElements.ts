@@ -2,7 +2,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
-  type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
+  chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -111,12 +111,25 @@ export function chalkLeeRunningStyleTransaction(state: EditorState, place: "head
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: { ...headerFooter, [place]: next } });
 }
 
-/** One undoable step that numbers every question of the document another way. */
+/**
+ * One undoable step that numbers every question of the document another way. The --design-number-* variables
+ * ChalkLee AI decorated the numbers with go too, so the chosen look shows as it is.
+ */
 export function chalkLeeQuestionNumberingTransaction(state: EditorState, numbering: ChalkLeeQuestionNumbering) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  if (!layout || JSON.stringify(layout.questionNumbering ?? {}) === JSON.stringify(numbering)) return null;
-  const { questionNumbering: _questionNumbering, ...rest } = layout;
-  return state.tr.setDocAttribute("runtimeLayout", Object.keys(numbering).length ? { ...rest, questionNumbering: { ...numbering } } : rest);
+  if (!layout) return null;
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const css = chalkLeeDesignWithoutVariables(design?.css ?? "", "--design-number-");
+  const sameNumbers = JSON.stringify(layout.questionNumbering ?? {}) === JSON.stringify(numbering);
+  const sameCss = css === (design?.css ?? "");
+  if (sameNumbers && sameCss) return null;
+  const transaction = state.tr;
+  if (!sameNumbers) {
+    const { questionNumbering: _questionNumbering, ...rest } = layout;
+    transaction.setDocAttribute("runtimeLayout", Object.keys(numbering).length ? { ...rest, questionNumbering: { ...numbering } } : rest);
+  }
+  if (!sameCss) transaction.setDocAttribute("runtimeDesign", css.trim() || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  return transaction;
 }
 
 /** One undoable step that hides the header and footer on the first page, or shows them there again. */

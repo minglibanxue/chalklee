@@ -1,4 +1,4 @@
-import postcss, { type Declaration, type Rule } from "postcss";
+import postcss, { type Container, type Declaration, type Root, type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
 
@@ -251,6 +251,33 @@ export function chalkLeeDesignWithHeadings(css: string | undefined, headings: { 
   let rest = sheet.toString().trim();
   if (headings) rest = `${rest ? `${rest}\n` : ""}/* chalklee-headings: ${headings.id} */\n${headings.css.trim()}\n/* ${HEADINGS_CLOSE} */`;
   return rest;
+}
+
+/**
+ * The document CSS without the custom properties whose names start with the prefix, such as `--design-number-`, and
+ * without the rules and at-rules that leaves empty; everything else, comments included, stays as written. A preset
+ * that takes over a part of the look uses it, so variables set for that part earlier do not show through the preset.
+ */
+export function chalkLeeDesignWithoutVariables(css: string | undefined, prefix: string): string {
+  const text = css ?? "";
+  if (!text.includes(prefix)) return text;
+  let sheet: Root;
+  try { sheet = postcss.parse(text); }
+  catch { return text; }
+  let changed = false;
+  sheet.walkDecls(declaration => {
+    if (!declaration.prop.startsWith(prefix)) return;
+    declaration.remove();
+    changed = true;
+  });
+  if (!changed) return text;
+  const prune = (container: Container) => container.each(child => {
+    if (child.type !== "rule" && child.type !== "atrule") return;
+    if (child.nodes) prune(child);
+    if (child.nodes && !child.nodes.length) child.remove();
+  });
+  prune(sheet);
+  return sheet.toString();
 }
 
 /** Drop the selectors whose subject is a heading; the rule goes when none is left. */

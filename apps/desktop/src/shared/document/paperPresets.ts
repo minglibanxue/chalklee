@@ -143,7 +143,9 @@ export function chalkLeeQuestionNumberingPresetByName(name: string) {
 const numberingLook = (numbering: ChalkLeeQuestionNumbering | undefined) => JSON.stringify(chalkLeeQuestionNumberLook(numbering));
 
 /** The preset the numbers look like, judged by how they are drawn rather than how the setting is written. */
-export function chalkLeeCurrentQuestionNumberingPreset(numbering: ChalkLeeQuestionNumbering | null | undefined) {
+export function chalkLeeCurrentQuestionNumberingPreset(numbering: ChalkLeeQuestionNumbering | null | undefined, css?: string) {
+  // Numbers ChalkLee AI decorated with the --design-number-* variables are none of the presets.
+  if (css?.includes("--design-number-")) return null;
   const look = numberingLook(numbering ?? undefined);
   return CHALKLEE_QUESTION_NUMBERING_PRESETS.find(preset => numberingLook(preset.numbering) === look) ?? null;
 }

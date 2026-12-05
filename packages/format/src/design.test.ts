@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, validateChalkLeeDesign } from "./design";
+import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeDesignWithoutVariables, validateChalkLeeDesign } from "./design";
 
 describe("heading looks in document CSS", () => {
   const css = `:root { --design-primary: #123456; }
@@ -30,5 +30,20 @@ h1 span { font-size: inherit !important; }
     expect(chalkLeeDesignHeadingsId(none)).toBeNull();
     expect(none).not.toMatch(/border-left|chalklee-headings/);
     expect(chalkLeeDesignWithHeadings(undefined, null)).toBe("");
+  });
+});
+
+describe("variables taken out of document CSS", () => {
+  it("drops one part's variables and the rules left empty, and keeps everything else", () => {
+    const css = `:root { --design-primary: #ad5700; --design-number-color: #123; }
+/* end chalklee-headings */
+[data-chalklee-subquestions] { --design-number-radius: 2pt; }
+h1 { color: red; }
+@media print { :root { --design-number-color: #000; } }`;
+    expect(chalkLeeDesignWithoutVariables(css, "--design-number-")).toBe(`:root { --design-primary: #ad5700; }
+/* end chalklee-headings */
+h1 { color: red; }`);
+    expect(chalkLeeDesignWithoutVariables(css, "--design-solution-")).toBe(css);
+    expect(chalkLeeDesignWithoutVariables(":root { --design-number-color: red", "--design-number-")).toBe(":root { --design-number-color: red");
   });
 });

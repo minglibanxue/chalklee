@@ -1,3 +1,5 @@
+import { chalkLeeDesignWithoutVariables } from "@chalklee/format";
+
 /**
  * A look for every answer and analysis of a document, shipped with the app. It only sets the `--design-solution-*`
  * variables the paper draws answers and analyses with, written into the document CSS as a marked block, so it travels
@@ -54,9 +56,12 @@ export function chalkLeeCurrentSolutionPreset(css: string | undefined): ChalkLee
   return /--design-solution-|data-chalklee-region="(answer|analysis)"/.test(text) ? null : CHALKLEE_SOLUTION_PRESETS[0];
 }
 
-/** The document CSS with a preset in place of the answers' and analyses' look. */
+/**
+ * The document CSS with a preset in place of the answers' and analyses' look: the marked block goes, and so do answer
+ * variables ChalkLee AI set outside it, or they would still show through the preset.
+ */
 export function chalkLeeDesignWithSolutionPreset(css: string | undefined, preset: ChalkLeeSolutionPreset): string {
-  const rest = (css ?? "").replace(OPEN, "").trim();
+  const rest = chalkLeeDesignWithoutVariables((css ?? "").replace(OPEN, ""), "--design-solution-").trim();
   const own = chalkLeeSolutionPresetCss(preset);
   if (!own) return rest;
   return `${rest ? `${rest}\n` : ""}/* chalklee-solutions: ${preset.id} */\n${own}\n/* end chalklee-solutions */`;

@@ -10,16 +10,18 @@ import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
  * “题号” in the document properties' “样式”: the presets for every question number of the document. Pointing at one
  * shows it on the paper; choosing it is one undoable step.
  */
-export function ChalkLeeQuestionNumberingStyles({ editor, numbering, onPreview }: {
+export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPreview }: {
   editor: Editor;
   numbering: ChalkLeeQuestionNumbering | undefined;
+  /** The document CSS: numbers ChalkLee AI decorated in it are none of the presets. */
+  css: string | undefined;
   onPreview(numbering: ChalkLeeQuestionNumbering | null): void;
 }) {
   // Nothing stays previewed once the properties are gone.
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current(null), []);
-  const current = chalkLeeCurrentQuestionNumberingPreset(numbering)?.id;
+  const current = chalkLeeCurrentQuestionNumberingPreset(numbering, css)?.id;
   const pick = (next: ChalkLeeQuestionNumbering) => {
     const transaction = chalkLeeQuestionNumberingTransaction(editor.state, next);
     if (!transaction) return;
