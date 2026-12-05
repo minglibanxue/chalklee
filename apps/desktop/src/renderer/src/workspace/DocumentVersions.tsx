@@ -86,14 +86,10 @@ export function DocumentVersionsControls({ host, visible, file, relativePath, di
     </span>}
   </li>;
   return <>
-    {createPortal(<section className="chalklee-property-group document-versions-properties" aria-label="版本">
-      <header>版本</header>
-      <div className="chalklee-property-card">
-        <button type="button" className="chalklee-property-row chalklee-property-link" disabled={!count} title={count ? `${count} 个版本` : undefined} onClick={() => { setOpen(true); setRefresh(value => value + 1); }}>
-          <History size={16} strokeWidth={1.75} aria-hidden="true" /><span>版本历史</span><small>{summary}</small><ChevronRight size={14} aria-hidden="true" />
-        </button>
-      </div>
-    </section>, host)}
+    {/* A row of the card its host is in: a ChalkLee's overview, or the version card of a page or note. */}
+    {createPortal(<button type="button" className="chalklee-property-row chalklee-property-link" disabled={!count} title={count ? `${count} 个版本` : undefined} onClick={() => { setOpen(true); setRefresh(value => value + 1); }}>
+      <History size={16} strokeWidth={1.75} aria-hidden="true" /><span>版本历史</span><small>{summary}</small><ChevronRight size={14} aria-hidden="true" />
+    </button>, host)}
     {open && history ? <ImportDialog title="版本历史" onClose={() => { setOpen(false); setConfirming(null); }}>
       <p>{file.extension === "chalklee"
         ? "编辑中每隔一段时间、AI 修改前和恢复前都会自动保存一版，不需要手动保存。另存为副本会在旁边新建一份 ChalkLee，原文档不变。"

@@ -1,4 +1,3 @@
-.inspector-import-host:empty { display: none; }
 .ai-import-dialog button.primary { background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); border-color: transparent; }
 .ai-import-dialog button:disabled { opacity: .5; cursor: default; }
 .ai-import-spinner { animation: ai-import-spin 1s linear infinite; }

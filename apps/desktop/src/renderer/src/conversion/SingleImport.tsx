@@ -67,36 +67,34 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   // The answer file converted with the paper, by the id its places carry: joined_1 is the first.
   const answerFile = (sourceId?: string) => sourceId?.startsWith("joined_") ? history?.joined?.[Number(sourceId.slice(7)) - 1] ?? undefined : undefined;
   return <>
-    {host ? createPortal(<section className={`chalklee-property-group ai-conversion-properties${displayedError ? " has-error" : ""}`} aria-label="转换">
-      <header>转换</header>
-      <div className="chalklee-property-card">
-        {busy || displayedError || !history ? <div className="chalklee-property-row ai-conversion-status" aria-live="polite">
-          {busy ? <LoaderCircle className="ai-import-spinner" size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
-          <span>{displayedError || (busy ? "正在处理…" : "转换记录不可用")}</span>
-        </div> : null}
-        {history ? <>
-          {origin ? <button type="button" className="chalklee-property-row chalklee-property-link" title={note ? `由《${origin.name}》转换` : origin.name} onClick={() => onOpenSource(origin)}>
-            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{note ? "打开 Markdown" : "原稿"}</span>
-            {note ? (!history.source ? <small>转换后改过</small> : null) : <small>{origin.name}</small>}<ChevronRight size={14} aria-hidden="true" />
-          </button> : <div className="chalklee-property-row ai-conversion-status">
-            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{gone}</span>
-          </div>}
-          {history.joined?.map((answers, index) => answers ? <button key={answers.path} type="button" className="chalklee-property-row chalklee-property-link" title={answers.name} onClick={() => onOpenSource(answers)}>
-            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿</span><small>{answers.name}</small><ChevronRight size={14} aria-hidden="true" />
-          </button> : <div key={index} className="chalklee-property-row ai-conversion-status">
-            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿不在原处</span>
-          </div>)}
-          {placesLeft ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onShowPlaces}>
-            <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" /><span>待核对</span>
-            <small>{placesLeft} 处</small><ChevronRight size={14} aria-hidden="true" />
-          </button> : null}
-          <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => setHistoryOpen(true)}>
-            <FileClock size={16} strokeWidth={1.75} aria-hidden="true" /><span>转换记录</span>
-            <small>{`${history.record.conversion?.status === "draft" || service ? "转换未完成" : "已转换"}，${history.record.questionCount} 道题`}</small><ChevronRight size={14} aria-hidden="true" />
-          </button>
-        </> : null}
-      </div>
-    </section>, host) : null}
+    {/* Rows of the document's overview card, after its question counts. */}
+    {host ? createPortal(<>
+      {busy || displayedError || !history ? <div className={`chalklee-property-row ai-conversion-status${displayedError ? " has-error" : ""}`} aria-live="polite">
+        {busy ? <LoaderCircle className="ai-import-spinner" size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
+        <span>{displayedError || (busy ? "正在处理…" : "转换记录不可用")}</span>
+      </div> : null}
+      {history ? <>
+        {origin ? <button type="button" className="chalklee-property-row chalklee-property-link" title={note ? `由《${origin.name}》转换` : origin.name} onClick={() => onOpenSource(origin)}>
+          <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{note ? "打开 Markdown" : "原稿"}</span>
+          {note ? (!history.source ? <small>转换后改过</small> : null) : <small>{origin.name}</small>}<ChevronRight size={14} aria-hidden="true" />
+        </button> : <div className="chalklee-property-row ai-conversion-status">
+          <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{gone}</span>
+        </div>}
+        {history.joined?.map((answers, index) => answers ? <button key={answers.path} type="button" className="chalklee-property-row chalklee-property-link" title={answers.name} onClick={() => onOpenSource(answers)}>
+          <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿</span><small>{answers.name}</small><ChevronRight size={14} aria-hidden="true" />
+        </button> : <div key={index} className="chalklee-property-row ai-conversion-status">
+          <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿不在原处</span>
+        </div>)}
+        {placesLeft ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onShowPlaces}>
+          <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" /><span>待核对</span>
+          <small>{placesLeft} 处</small><ChevronRight size={14} aria-hidden="true" />
+        </button> : null}
+        <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => setHistoryOpen(true)}>
+          <FileClock size={16} strokeWidth={1.75} aria-hidden="true" /><span>转换记录</span>
+          <small>{`${history.record.conversion?.status === "draft" || service ? "转换未完成" : "已转换"}，${history.record.questionCount} 道题`}</small><ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </> : null}
+    </>, host) : null}
     {historyOpen && history ? <ImportDialog title="转换记录" onClose={() => setHistoryOpen(false)}>
       <p>{history.record.sourceName}{history.record.joined?.length ? `和答案《${history.record.joined.map(entry => entry.sourceName).join("》《")}》` : ""}</p>
       {history.record.conversion?.status === "draft" ? <><p>{history.record.conversion.strategy === "autonomous-v1" ? "转换还没完成，进度已保留。继续转换的结果会写回这份文档，你改过的内容保留。" : `有 ${history.record.conversion.units?.filter(unit => unit.status === "source-preserved").length ?? 0} 页保留为原稿图像，还没转好。继续转换会复用已完成的部分，结果写回这份文档。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></>

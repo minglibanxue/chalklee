@@ -201,7 +201,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setInspectorPage(page);
   }, []);
   const keepDocumentPage = useCallback(() => { documentPageKept.current = true; }, []);
-  const [importControlsHost, setImportControlsHost] = useState<HTMLDivElement | null>(null);
+  // Where the version history and the conversion's rows go in the document's properties.
+  const [versionsHost, setVersionsHost] = useState<HTMLDivElement | null>(null);
+  const [conversionHost, setConversionHost] = useState<HTMLDivElement | null>(null);
+  const propertyRowHosts = useMemo(() => ({ versions: setVersionsHost, conversion: setConversionHost }), []);
   const [publishedInspectorTarget, setPublishedInspectorTarget] = useState<ChalkLeeInspectorTarget | null>(null);
   const previousInspectorTarget = useRef<ChalkLeeInspectorTarget | null>(null);
   useEffect(() => {
@@ -3494,7 +3497,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
-          relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} onImportControlsHostChange={setImportControlsHost}
+          relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} rowHosts={propertyRowHosts}
           conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
         {basketShown ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
@@ -3537,11 +3540,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       </section>
       {unsavedCloseDialog}
       {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} converting={convertingPaths(conversionTasks)} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
-      {!documentOnly && workspace && activeTab && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={importControlsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
+      {!documentOnly && workspace && activeTab && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={versionsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
         relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}
         onCopied={file => void openVersionCopy(file)} onRestore={versionId => restoreDocumentVersion(activeTab, versionId)} /> : null}
-      {!documentOnly && activeTab?.file.extension === "chalklee" ? <SingleImportControls key={activeTab.file.path} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={importControlsHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
+      {!documentOnly && activeTab?.file.extension === "chalklee" ? <SingleImportControls key={activeTab.file.path} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={conversionHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
         // Only the matching file beside this document is its live original; otherwise use the kept copy.
         const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
         // Beside the document, as the toolbar's 对比原稿 opens it.

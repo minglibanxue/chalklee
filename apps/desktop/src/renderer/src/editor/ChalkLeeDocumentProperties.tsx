@@ -1,4 +1,4 @@
-import { Book, ChevronRight, CircleCheck, ListOrdered, MessageSquareText, PanelBottom, PanelTop, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, Calendar, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -12,7 +12,7 @@ import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperE
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, paper, detected, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, stylesHost, rowHosts, paper, detected, onPaperChange }: {
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
   /** The questions and which have answers and analyses, with a way to go to those without. */
@@ -24,6 +24,8 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
   /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
+  /** Where the app puts its own rows of the overview: the original and conversion record, and the version history. */
+  rowHosts?: { conversion(host: HTMLDivElement | null): void; versions(host: HTMLDivElement | null): void };
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
   detected?: { years: number[]; grades: number[] };
@@ -36,17 +38,23 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
         <div className="chalklee-property-row chalklee-skill-use"><span>用途</span><p>{skill.description || "未写用途"}</p></div>
       </div>
     </section> : null}
-    {/* What is used most comes first: the questions' counts at a glance, then how the paper prints and looks; the
-        note and the question bank's year and grade, mostly left as they are, come last. */}
-    {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
+    {/* The document at a glance, in one card: what its questions lack, where it came from and its versions, its year
+        and grade, and the teacher's note. Then its looks; the paper, set once for most documents, comes last. */}
+    <section className="chalklee-property-group" aria-label="概况">
+      <div className="chalklee-property-card chalklee-document-overview">
+        {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
+        {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
+        {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
+        {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
+        {paper ? <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} /> : null}
+      </div>
+    </section>
+    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
+    {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
     <section className="chalklee-property-group" aria-label="纸张设置">
       <header>纸张</header>
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
     </section>
-    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
-    {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
-    {paper ? <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} /> : null}
-    {paper && detected ? <ChalkLeePaperContext paper={paper} detected={detected} onChange={onPaperChange} /> : null}
   </div>;
 }
 
@@ -62,16 +70,13 @@ function ChalkLeeQuestionCounts({ stats, onReveal }: { stats: ChalkLeeQuestionSt
     : <div className="chalklee-property-row chalklee-property-count">
       <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span><small>{missing ? `${missing} 道没有` : "都有"}</small>
     </div>;
-  return <section className="chalklee-property-group" aria-label="题目">
-    <header>题目</header>
-    <div className="chalklee-property-card">
-      <div className="chalklee-property-row chalklee-property-count">
-        <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>总数</span><small>{stats.total} 道</small>
-      </div>
-      {lack("answer", "答案", CircleCheck, stats.withoutAnswer)}
-      {lack("analysis", "解析", MessageSquareText, stats.withoutAnalysis)}
+  return <>
+    <div className="chalklee-property-row chalklee-property-count">
+      <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>题目</span><small>{stats.total} 道</small>
     </div>
-  </section>;
+    {lack("answer", "答案", CircleCheck, stats.withoutAnswer)}
+    {lack("analysis", "解析", MessageSquareText, stats.withoutAnalysis)}
+  </>;
 }
 
 /**
@@ -131,22 +136,20 @@ function ChalkLeeDocumentNote({ note, onChange }: { note: string | null; onChang
     // The document may already be closed; its last typing was kept when the box lost focus.
     try { keep(); } catch { /* nothing left to keep it in */ }
   }, []);
-  return <section className="chalklee-property-group" aria-label="备注">
-    <header>备注</header>
-    <div className="chalklee-property-card chalklee-document-note">
-      <textarea aria-label="备注" placeholder="添加备注" rows={1} maxLength={CHALKLEE_NOTE_MAX_LENGTH} value={draft} disabled={!onChange}
-        data-chalklee-note="" spellCheck={false}
-        onFocus={() => { typingRef.current = true; }}
-        onBlur={() => { typingRef.current = false; keep(); edit(keptRef.current ?? ""); }}
-        onCompositionStart={() => { composingRef.current = true; window.clearTimeout(pauseRef.current); }}
-        onCompositionEnd={() => { composingRef.current = false; pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS); }}
-        onChange={event => {
-          edit(event.target.value);
-          window.clearTimeout(pauseRef.current);
-          if (!composingRef.current) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS);
-        }} />
-    </div>
-  </section>;
+  return <div className="chalklee-property-row chalklee-document-note">
+    <NotebookPen size={16} strokeWidth={1.75} aria-hidden="true" />
+    <textarea aria-label="备注" placeholder="添加备注" rows={1} maxLength={CHALKLEE_NOTE_MAX_LENGTH} value={draft} disabled={!onChange}
+      data-chalklee-note="" spellCheck={false}
+      onFocus={() => { typingRef.current = true; }}
+      onBlur={() => { typingRef.current = false; keep(); edit(keptRef.current ?? ""); }}
+      onCompositionStart={() => { composingRef.current = true; window.clearTimeout(pauseRef.current); }}
+      onCompositionEnd={() => { composingRef.current = false; pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS); }}
+      onChange={event => {
+        edit(event.target.value);
+        window.clearTimeout(pauseRef.current);
+        if (!composingRef.current) pauseRef.current = window.setTimeout(keep, NOTE_PAUSE_MS);
+      }} />
+  </div>;
 }
 
 /** Year and grade for question search: read from the paper until the teacher sets them here. */
@@ -158,24 +161,21 @@ function ChalkLeePaperContext({ paper, detected, onChange }: {
   const latest = new Date().getFullYear() + 1;
   const years = Array.from({ length: latest - 1990 + 1 }, (_, index) => latest - index);
   const auto = (values: string[], none: string) => values.length ? `${values.join("/")}（自动）` : none;
-  return <section className="chalklee-property-group" aria-label="年份与年级">
-    <header>题库</header>
-    <div className="chalklee-property-card">
-      <div className="chalklee-property-row">
-        <span>年份</span>
-        <AppSelect className="chalklee-property-select" label="年份" menuWidth="fit" menuAlign="end" value={paper.year == null ? AUTO : String(paper.year)} disabled={!onChange}
-          title="用于题库的年份筛选；自动时从文档标题、文件名和文件夹识别"
-          options={[{ value: AUTO, label: auto(detected.years.map(String), "未识别") }, ...years.map(year => ({ value: String(year), label: String(year) }))]}
-          onChange={value => onChange?.({ year: value === AUTO ? null : Number(value) })} />
-      </div>
-      <div className="chalklee-property-row">
-        <span>年级</span>
-        <AppSelect className="chalklee-property-select" label="年级" menuWidth="fit" menuAlign="end" value={paper.grade == null ? AUTO : String(paper.grade)} disabled={!onChange}
-          title="用于题库的年级筛选；自动时从文档标题、文件名和文件夹识别"
-          options={[{ value: AUTO, label: auto(detected.grades.map(questionGradeLabel), "未识别") },
-            ...QUESTION_GRADES.map(grade => ({ value: String(grade.value), label: grade.label, group: grade.stage }))]}
-          onChange={value => onChange?.({ grade: value === AUTO ? null : Number(value) })} />
-      </div>
+  return <>
+    <div className="chalklee-property-row">
+      <Calendar size={16} strokeWidth={1.75} aria-hidden="true" /><span>年份</span>
+      <AppSelect className="chalklee-property-select" label="年份" menuWidth="fit" menuAlign="end" value={paper.year == null ? AUTO : String(paper.year)} disabled={!onChange}
+        title="用于题库的年份筛选；自动时从文档标题、文件名和文件夹识别"
+        options={[{ value: AUTO, label: auto(detected.years.map(String), "未识别") }, ...years.map(year => ({ value: String(year), label: String(year) }))]}
+        onChange={value => onChange?.({ year: value === AUTO ? null : Number(value) })} />
     </div>
-  </section>;
+    <div className="chalklee-property-row">
+      <GraduationCap size={16} strokeWidth={1.75} aria-hidden="true" /><span>年级</span>
+      <AppSelect className="chalklee-property-select" label="年级" menuWidth="fit" menuAlign="end" value={paper.grade == null ? AUTO : String(paper.grade)} disabled={!onChange}
+        title="用于题库的年级筛选；自动时从文档标题、文件名和文件夹识别"
+        options={[{ value: AUTO, label: auto(detected.grades.map(questionGradeLabel), "未识别") },
+          ...QUESTION_GRADES.map(grade => ({ value: String(grade.value), label: grade.label, group: grade.stage }))]}
+        onChange={value => onChange?.({ grade: value === AUTO ? null : Number(value) })} />
+    </div>
+  </>;
 }

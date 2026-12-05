@@ -34,7 +34,9 @@
 .workspace-inspector .document-properties-tab { padding: 8px 12px 12px; }
 /* Document properties: titled groups of light cards; each row puts its name on the left and its value on the right. */
 .chalklee-document-settings { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.inspector-import-host { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+/* A page's or note's version history, under its file overview. */
+.inspector-versions { margin-top: 16px; }
+.inspector-versions:has(> .chalklee-property-card:empty) { display: none; }
 .chalklee-property-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .chalklee-property-group > header { padding-inline: 10px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 600; line-height: 18px; }
 .chalklee-property-card { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 10px; background: var(--cm-ui-surface-soft); color: var(--cm-ui-text); }
@@ -67,11 +69,21 @@
 .chalklee-skill-use { align-items: baseline; gap: 12px; padding-block: 9px; }
 .chalklee-skill-use > span { flex: none; }
 .chalklee-skill-use > p { flex: 1; min-width: 0; margin: 0; color: var(--cm-ui-heading); line-height: 18px; overflow-wrap: anywhere; }
-/* The note is free text filling its card; the card reads as a field while the teacher types in it. */
-.chalklee-document-note { padding: 0; }
-.chalklee-document-note textarea { display: block; width: 100%; min-height: 36px; max-height: 162px; box-sizing: border-box; margin: 0; padding: 9px 10px; border: 0; border-radius: inherit; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); line-height: 18px; overflow-wrap: anywhere; }
+/* The document at a glance: rows from its properties and from the app (conversion, versions), whose hosts take no box.
+   Every row draws its divider above it, and the card clips away the first one, whichever row comes first. */
+.chalklee-property-group:has(> .chalklee-document-overview:not(:has(.chalklee-property-row))) { display: none; }
+.chalklee-property-card.chalklee-document-overview { clip-path: inset(.5px 0 0 round 10px); }
+.chalklee-document-overview > * + * { border-top: 0; }
+.chalklee-property-rows-host { display: contents; }
+.chalklee-document-overview .chalklee-property-row { position: relative; }
+.chalklee-document-overview .chalklee-property-row::before { content: ""; position: absolute; top: 0; right: 0; left: 0; border-top: .5px solid var(--cm-ui-divider); }
+.chalklee-document-overview .chalklee-property-link::before { right: 10px; left: 10px; }
+/* The note: a row whose free text grows with it, up to about eight lines; it reads as a field while the teacher types. */
+.chalklee-property-row.chalklee-document-note { align-items: flex-start; }
+.chalklee-document-note > svg { margin-top: 10px; }
+.chalklee-document-note textarea { display: block; flex: 1; min-width: 0; min-height: 28px; max-height: 154px; box-sizing: border-box; margin: 4px -6px; padding: 5px 6px; border: 0; border-radius: 6px; outline: 0; resize: none; field-sizing: content; background: transparent; color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); line-height: 18px; overflow-wrap: anywhere; }
 .chalklee-document-note textarea::placeholder { color: var(--cm-ui-subtle); }
-.chalklee-document-note:focus-within { background: var(--cm-ui-surface); box-shadow: inset 0 0 0 .5px var(--cm-theme-selection-border), 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .18); }
+.chalklee-document-note textarea:focus { background: var(--cm-ui-surface); box-shadow: inset 0 0 0 .5px var(--cm-theme-selection-border), 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .18); }
 .chalklee-margin-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-bottom: 10px; scroll-margin-block: 6px; }
 .chalklee-margin-settings { container-type: inline-size; }
 .chalklee-margin-inputs > label { display: grid; grid-template-columns: 1em minmax(0, 1fr); align-items: center; gap: 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
@@ -151,7 +163,7 @@
 .chalklee-property-action.confirm { color: var(--cm-ui-danger); }
 .chalklee-property-action:focus-visible, .chalklee-option-row > button:focus-visible, .chalklee-answer-picker-options > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 0; }
 .ai-conversion-status { color: var(--cm-ui-muted); }
-.ai-conversion-properties.has-error .ai-conversion-status { color: var(--cm-ui-text); }
+.ai-conversion-status.has-error { color: var(--cm-ui-text); }
 .source-file-properties { display: flex; flex-direction: column; gap: 14px; min-width: 0; color: var(--cm-ui-text); }
 .source-file-overview { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border-radius: 10px; background: var(--cm-ui-surface-soft); }
 .source-file-overview-icon { display: grid; place-items: center; flex: none; width: 36px; height: 40px; border-radius: 8px; background: var(--cm-ui-surface); box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }

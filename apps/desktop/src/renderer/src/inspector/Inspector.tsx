@@ -33,7 +33,11 @@ interface InspectorProps {
   /** The paper's outline, in order; question properties step through its questions. */
   outline: OutlineItem[];
   onOutline(item: OutlineItem): void;
-  onImportControlsHostChange?(host: HTMLDivElement | null): void;
+  /**
+   * Where the app puts rows of the document's properties: a ChalkLee's original and conversion record and its version
+   * history go in its overview card; a page's or note's version history in a card of its own.
+   */
+  rowHosts?: { conversion(host: HTMLDivElement | null): void; versions(host: HTMLDivElement | null): void };
   /** What a Markdown note was converted to, the ones made before it was last edited marked. */
   conversions?: Array<{ file: WorkspaceFileNode; edited: boolean }>;
   onOpenFile?(file: WorkspaceFileNode): void;
@@ -45,7 +49,7 @@ interface InspectorProps {
  * works on the document's, which then stays put while the teacher selects and types. A row that opens many choices,
  * such as the document's heading looks, opens them on a page of their own over its page, with a way back to the row.
  */
-export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onImportControlsHostChange, conversions, onOpenFile }: InspectorProps) {
+export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, rowHosts, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
@@ -124,11 +128,14 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
           <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={paged ? "tabpanel" : undefined} aria-labelledby={paged ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost}
+                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
                 paper={file && isLayoutSamplePath(file.path) ? undefined : target.paper} detected={detectedPaper} onPaperChange={target.changePaper} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
-              {file ? <div ref={onImportControlsHostChange} className="inspector-import-host" /> : null}
+              {file && !isChalkLee ? <section className="chalklee-property-group inspector-versions" aria-label="版本">
+                <header>版本</header>
+                <div ref={rowHosts?.versions} className="chalklee-property-card" />
+              </section> : null}
             </SidebarOverlayScrollArea>
             {paged ? <div ref={questionInspector.setSubpageHosts?.document} className="inspector-subpage-host" /> : null}
           </div>
