@@ -350,7 +350,7 @@
 
 /* 框的开头：离选项近、离下一题远，看得出属于哪道题。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"],
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"]:not([data-chalklee-region="answer"] + *):not([data-chalklee-region="answer"] + .chalklee-page-gap + *),
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"]:not([data-chalklee-region="answer"] + :where([data-chalklee-region="analysis"])):not([data-chalklee-region="answer"] + .chalklee-page-gap + :where([data-chalklee-region="analysis"])),
 .chalklee-paper.hide-answers .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"] {
   --chalklee-solution-pad: 6px;
   --chalklee-solution-edge-top: .5px;
@@ -1103,7 +1103,7 @@
   box-shadow: inset 0 0 0 .5px var(--chalklee-solution-rule);
 }
 .chalklee-solution-thumb > span:first-child { border-radius: 3px 3px 0 0; }
-.chalklee-solution-thumb > span + span { margin-top: -3px; border-radius: 0 0 3px 3px; box-shadow: inset .5px 0 0 var(--chalklee-solution-rule), inset -.5px 0 0 var(--chalklee-solution-rule), inset 0 -.5px 0 var(--chalklee-solution-rule); }
+.chalklee-solution-thumb > span:where(:not(:first-child)) { margin-top: -3px; border-radius: 0 0 3px 3px; box-shadow: inset .5px 0 0 var(--chalklee-solution-rule), inset -.5px 0 0 var(--chalklee-solution-rule), inset 0 -.5px 0 var(--chalklee-solution-rule); }
 .chalklee-solution-thumb b {
   flex: none; padding: var(--design-solution-label-padding, 0 .34em 0 .4em);
   border: .5px solid var(--chalklee-solution-divider);

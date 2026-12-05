@@ -22,7 +22,8 @@
 .chalklee-property-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .chalklee-property-group > header { padding-inline: 10px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 600; line-height: 18px; }
 .chalklee-property-card { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 10px; background: var(--cm-ui-surface-soft); color: var(--cm-ui-text); }
-.chalklee-property-card > * + * { border-top: .5px solid var(--cm-ui-divider); }
+/* Not `* + *`: with a universal sibling selector, adding an element anywhere restyles all of an open document, over 0.1 s for a book. */
+.chalklee-property-card > :where(:not(:first-child)) { border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-property-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; box-sizing: border-box; font-size: var(--cm-font-size-small); }
 .chalklee-property-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chalklee-property-row > svg { flex: none; color: var(--cm-ui-subtle); }
@@ -57,7 +58,7 @@
    Every row draws its divider above it, and the card clips away the first one, whichever row comes first. */
 .chalklee-property-group:has(> .chalklee-document-overview:not(:has(.chalklee-property-row))) { display: none; }
 .chalklee-property-card.chalklee-document-overview { clip-path: inset(.5px 0 0 round 10px); }
-.chalklee-document-overview > * + * { border-top: 0; }
+.chalklee-document-overview > :where(:not(:first-child)) { border-top: 0; }
 .chalklee-property-rows-host { display: contents; }
 .chalklee-document-overview .chalklee-property-row { position: relative; }
 .chalklee-document-overview .chalklee-property-row::before { content: ""; position: absolute; top: 0; right: 0; left: 0; border-top: .5px solid var(--cm-ui-divider); }
@@ -92,8 +93,8 @@
 .chalklee-property-link:last-child { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
 .chalklee-property-link > span { flex: 1 0 auto; }
 /* The row's own fill reaches the card edges; its divider stays inset like the others. */
-.chalklee-property-card > * + .chalklee-property-link { position: relative; }
-.chalklee-property-card > * + .chalklee-property-link::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); }
+.chalklee-property-card > .chalklee-property-link:where(:not(:first-child)) { position: relative; }
+.chalklee-property-card > .chalklee-property-link:where(:not(:first-child))::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-property-link > small { flex: 0 1 auto; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .chalklee-property-link:disabled { cursor: default; }
 .chalklee-property-link:disabled > :is(span, small, svg:last-child) { color: var(--cm-ui-subtle); }

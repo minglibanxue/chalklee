@@ -391,7 +391,7 @@
   line-height: 1;
 }
 
-.app-shell:not(.document-only-shell) .workspace-view-controls > * + *::before {
+.app-shell:not(.document-only-shell) .workspace-view-controls > :where(:not(:first-child))::before {
   content: "";
   width: .5px;
   height: 12px;
