@@ -557,12 +557,11 @@ html {
 
 :root[data-appearance="dark"] .chalklee-paper-overview,
 :root[data-appearance="dark"] .source-file-overview,
-:root[data-appearance="dark"] .chalklee-question-essential,
 :root[data-appearance="dark"] .chalklee-question-tags {
   background: var(--cm-neutral-step-3);
 }
 
-:root[data-appearance="dark"] :is(.chalklee-question-essential, .chalklee-property-card) .chalklee-question-tags {
+:root[data-appearance="dark"] .chalklee-property-card .chalklee-question-tags {
   background: transparent;
 }
 

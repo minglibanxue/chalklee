@@ -113,13 +113,13 @@ describe("QuestionLibraryInspector sources list", () => {
     render(question);
 
     expect(document.querySelector(".question-library-source > header > small")?.textContent).toBe("5 份文档");
-    expect(sourceRows().map(row => row.querySelector("strong")?.textContent)).toEqual([
+    expect(sourceRows().map(row => row.querySelector("span")?.textContent)).toEqual([
       "九年级数学试卷 1",
       "九年级数学试卷 2",
       "九年级数学试卷 3"
     ]);
-    expect(sourceRows()[1].querySelector(".question-library-source-number")?.textContent).toBe("第 5 题");
-    expect(sourceRows()[1].querySelector(".question-library-source-detail")?.textContent).toBe("从题库插入");
+    // One line each, the title then where in the document; a copy says it was inserted from the library.
+    expect(sourceRows()[1].querySelector("small")?.textContent).toBe("第 5 题，从题库插入");
     expect(moreButton()?.textContent).toBe("展开其余 2 份");
 
     act(() => moreButton()!.click());

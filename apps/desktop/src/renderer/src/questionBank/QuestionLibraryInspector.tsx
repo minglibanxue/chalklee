@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
 import { QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
@@ -66,6 +66,8 @@ export function QuestionLibraryInspector({ width, hidden, question, expandSource
 }
 
 const paperNames = (names: readonly string[]) => names.map(name => `《${name}》`).join("、");
+// A section heading as plain words, its formulas without their delimiters, as “每小题 3 分”.
+const plainSection = (section: string) => section.replace(/\$([^$]*)\$/g, "$1").trim();
 
 function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   question: QuestionBankResult;
@@ -123,63 +125,63 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
 
   return (
     <div className="chalklee-question-settings chalklee-question-settings-panel question-library-settings" role="group" aria-label="题目属性" aria-busy={saving}>
-      <section className="chalklee-property-group question-library-source" aria-label="来源">
-        <header>
-          <span>来源</span>
-          {sources.length > 1 ? <small>{sources.length} 份文档</small> : null}
-        </header>
-        <div className="question-library-source-card">
-          <ul>
-            {visibleSources.map(source => {
-              const detail = source.copied ? "从题库插入" : source.section;
-              return (
-                <li key={`${source.path}\u0000${source.questionId}`}>
-                  <button type="button" className="question-library-source-row" title={`打开文档并选中这道题\n${source.relativePath}`} onClick={() => onOpenPaper(source)}>
-                    <strong>{source.documentTitle}</strong>
-                    {source.number || detail ? (
-                      <small className="question-library-source-meta">
-                        {source.number ? <span className="question-library-source-number">第 {source.number} 题</span> : null}
-                        {detail ? <span className="question-library-source-detail">{detail}</span> : null}
-                      </small>
-                    ) : null}
-                    <ArrowUpRight size={14} aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {hiddenSources ? (
-            <button type="button" className="question-library-source-more" aria-expanded={sourcesExpanded} onClick={onToggleSources}>
-              <span>{sourcesExpanded ? "收起" : `展开其余 ${hiddenSources} 份`}</span>
-              {sourcesExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
-            </button>
-          ) : null}
+      {/* The same rows as the question's properties in its document, the type only shown: it changes there. */}
+      <section className="chalklee-property-group" aria-label="常用设置">
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row chalklee-property-count" title="题型在文档中修改">
+            <Shapes size={16} strokeWidth={1.75} aria-hidden="true" /><span>题型</span><small>{question.type}</small>
+          </div>
+          {question.subQuestionCount ? <div className="chalklee-property-row chalklee-property-count">
+            <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>小题</span><small>{question.subQuestionCount} 道</small>
+          </div> : null}
+          <div className="chalklee-property-row">
+            <Gauge size={16} strokeWidth={1.75} aria-hidden="true" /><span>难度</span>
+            <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={difficulty} disabled={saving}
+              onChange={value => {
+                if (value === difficulty) return;
+                const previous = difficulty;
+                setDifficulty(value);
+                void save({ difficulty: (value || null) as QuestionAttributePatch["difficulty"] }, () => setDifficulty(previous));
+              }}
+              options={[{ value: "", label: "未设置" }, ...CHALKLEE_DIFFICULTIES.map(value => ({ value, label: QUESTION_DIFFICULTY_LABELS[value] }))]} />
+          </div>
+          <div className="chalklee-property-row">
+            <Award size={16} strokeWidth={1.75} aria-hidden="true" /><span>分值</span>
+            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={score} placeholder="—" disabled={saving}
+              onChange={event => setScore(event.target.value)} onBlur={commitScore}
+              onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /><small>分</small></span>
+          </div>
+          <ChalkLeeQuestionTags tags={tags} isGroup={question.group} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         </div>
-      </section>
-      <section className="chalklee-property-section chalklee-question-essential" aria-label="常用设置">
-        <div className="chalklee-question-settings-row">
-          <label><span>题型</span><span className="question-library-readonly" title="题型在文档中修改">{question.type}</span></label>
-          <label><span>小题</span><span className="question-library-readonly">{question.subQuestionCount ? `${question.subQuestionCount} 道` : "无"}</span></label>
-        </div>
-        <div className="chalklee-question-settings-row">
-          <label><span>难度</span><AppSelect label="题目难度" value={difficulty} disabled={saving}
-            onChange={value => {
-              if (value === difficulty) return;
-              const previous = difficulty;
-              setDifficulty(value);
-              void save({ difficulty: (value || null) as QuestionAttributePatch["difficulty"] }, () => setDifficulty(previous));
-            }}
-            options={[{ value: "", label: "未设置" }, ...CHALKLEE_DIFFICULTIES.map(value => ({ value, label: QUESTION_DIFFICULTY_LABELS[value] }))]} /></label>
-          <label><span>分值</span><span className="chalklee-score-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={score} placeholder="—" disabled={saving}
-            onChange={event => setScore(event.target.value)} onBlur={commitScore}
-            onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /><span>分</span></span></label>
-        </div>
-        <ChalkLeeQuestionTags tags={tags} isGroup={question.group} onChange={changeTags} />
       </section>
       <p className="question-library-note" aria-live="polite">
         {note}
         {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
       </p>
+      {/* Where the question is, each document a row like the document's original: opening it selects the question. */}
+      <section className="chalklee-property-group question-library-source" aria-label="来源">
+        <header>
+          <span>来源</span>
+          {sources.length > 1 ? <small>{sources.length} 份文档</small> : null}
+        </header>
+        <div className="chalklee-property-card">
+          {visibleSources.map(source => {
+            const section = source.copied ? "" : plainSection(source.section);
+            const where = [source.number ? `第 ${source.number} 题` : "", source.copied ? "从题库插入" : ""].filter(Boolean).join("，");
+            return <button key={`${source.path}\u0000${source.questionId}`} type="button" className="chalklee-property-row chalklee-property-link question-library-source-row"
+              title={[`打开文档并选中这道题`, source.relativePath, section].filter(Boolean).join("\n")} onClick={() => onOpenPaper(source)}>
+              <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{source.documentTitle}</span>
+              {where ? <small>{where}</small> : null}<ArrowUpRight size={14} aria-hidden="true" />
+            </button>;
+          })}
+          {hiddenSources ? (
+            <button type="button" className="chalklee-property-row chalklee-property-link question-library-source-more" aria-expanded={sourcesExpanded} onClick={onToggleSources}>
+              <span>{sourcesExpanded ? "收起" : `展开其余 ${hiddenSources} 份`}</span>
+              {sourcesExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+            </button>
+          ) : null}
+        </div>
+      </section>
     </div>
   );
 }

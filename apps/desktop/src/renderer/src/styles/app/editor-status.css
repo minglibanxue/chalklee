@@ -47,6 +47,4 @@
 .chalklee-editor-status button:hover { background: var(--cm-theme-hover-bg); }
 
 .chalklee-question-settings-panel { gap: 12px; }
-.chalklee-question-settings-panel .chalklee-question-settings-row { gap: 8px; }
 .chalklee-question-settings-panel label { flex: initial; gap: 4px; }
-.chalklee-question-settings-panel .chalklee-question-settings-row > label { flex: 1; }

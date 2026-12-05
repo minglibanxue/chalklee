@@ -479,53 +479,18 @@
 /* Library right pane: the chosen question's source and editable properties. */
 .question-library-inspector { display: flex; flex-direction: column; min-height: 0; }
 .question-library-inspector .question-library-properties { flex: 1 1 auto; min-height: 0; }
-.question-library-settings { gap: 14px; }
-.question-library-settings .chalklee-question-essential { padding: 10px; border-radius: 10px; }
-/* Source list matches the document inspector's titled soft card with inset hairline dividers. */
-.question-library-settings .question-library-source > header {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  padding-inline: 10px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 600; line-height: 18px;
-}
-.question-library-settings .question-library-source > header > small {
-  flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 400; font-variant-numeric: tabular-nums;
-}
-.question-library-source-card { border-radius: 10px; background: var(--cm-ui-surface-soft); overflow: hidden; }
-.question-library-source-card > ul { margin: 0; padding: 0; list-style: none; }
-.question-library-source-card li { position: relative; }
-.question-library-source-card li + li::before,
-.question-library-source-more::before {
-  content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); pointer-events: none;
-}
-.question-library-source-row {
-  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 3px; padding: 9px 10px; box-sizing: border-box;
-  border: 0; border-radius: 0; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer;
-}
-.question-library-source-card li:first-child > .question-library-source-row { border-top-left-radius: 10px; border-top-right-radius: 10px; }
-.question-library-source-card > ul:last-child > li:last-child > .question-library-source-row,
-.question-library-source-more { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
-.question-library-source-row > strong { grid-column: 1; color: var(--cm-ui-heading); font-size: var(--cm-font-size-body); font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
-.question-library-source-meta {
-  grid-column: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0;
-  font-size: var(--cm-font-size-small); line-height: 1.4;
-}
-.question-library-source-number { flex: none; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; }
-.question-library-source-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cm-ui-subtle); }
-.question-library-source-row > svg { grid-column: 2; grid-row: 1 / span 2; color: var(--cm-ui-subtle); }
-.question-library-source-row:is(:hover, :focus-visible) > svg { color: var(--cm-theme-hover-fg); }
-.question-library-source-more {
-  position: relative; width: 100%; height: 32px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; box-sizing: border-box;
-  border: 0; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
-}
-.question-library-source-card :is(.question-library-source-row, .question-library-source-more):focus-visible {
-  outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px;
-}
-.question-library-inspector .chalklee-tag { border-color: var(--cm-ui-border); }
-.question-library-inspector :is(.chalklee-question-settings-panel input, .chalklee-question-settings-panel select, .chalklee-tag-editor > input, .app-select > .app-select-trigger) { border-color: var(--cm-ui-border); }
-.question-library-readonly {
-  height: 28px; display: flex; align-items: center; padding: 0 9px; box-sizing: border-box;
-  border: 1px solid transparent; border-radius: 6px; color: var(--cm-ui-muted); background: var(--cm-ui-surface-soft); font-size: var(--cm-font-size-small);
-}
-.question-library-note { margin: 0; padding: 0 2px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1.55; }
+/* The question's properties look as they do in its document: the same groups, cards and rows. */
+.chalklee-question-settings.question-library-settings { gap: 16px; }
+.question-library-settings .question-library-source > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.question-library-settings .question-library-source > header > small { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* The type, only shown, ends where the difficulty's value does, before its chevron. */
+.question-library-settings .chalklee-property-count > small { padding-right: 17px; }
+/* A document's title gives way, cut short, to where in it the question is. */
+.question-library-source-row > span { flex: 1 1 auto; }
+.question-library-source-row > small { flex: none; }
+.question-library-source-more { padding-left: 34px; }
+.question-library-source-more > span { color: var(--cm-ui-muted); }
+.question-library-note { margin: -8px 0 0; padding: 0 10px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1.55; }
 .question-library-undo {
   height: 20px; margin-left: 4px; padding: 0 4px; border: 0; border-radius: 4px;
   color: var(--cm-theme-accent-ink); background: transparent; font: inherit; font-weight: 500; cursor: pointer;

@@ -322,18 +322,6 @@
 }
 
 .chalklee-question-settings-scroll { overscroll-behavior: contain; }
-.chalklee-property-section { display: flex; flex-direction: column; gap: 8px; }
-.chalklee-question-essential {
-  padding: 8px;
-  border-radius: 8px;
-  background: var(--cm-ui-surface-soft);
-}
-.chalklee-question-essential .chalklee-question-tags {
-  padding: 8px 0 0;
-  border-top: 1px solid var(--cm-ui-divider);
-  border-radius: 0;
-  background: transparent;
-}
 .chalklee-question-settings header {
   display: flex;
   align-items: center;

@@ -5,27 +5,9 @@
   border: .5px solid var(--cm-ui-border); border-radius: 6px;
   background: var(--cm-ui-surface-soft); font-size: var(--cm-font-size-small);
 }
-.workspace-inspector .chalklee-question-essential .app-select > .app-select-trigger { background: var(--cm-ui-surface); padding-inline: 6px; gap: 4px; }
 .workspace-inspector .chalklee-question-settings .app-select-trigger:hover:not(:disabled),
 .workspace-inspector .chalklee-question-settings .app-select-trigger[aria-expanded="true"] { background: var(--cm-theme-hover-bg); }
-.chalklee-question-essential .chalklee-question-settings-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
-  gap: 8px;
-}
-.chalklee-question-essential .chalklee-question-settings-row > label {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.chalklee-question-essential .chalklee-question-settings-row > label > span:first-child { white-space: nowrap; }
 .chalklee-question-settings-panel input, .chalklee-question-settings-panel select { border-color: var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); }
-.chalklee-score-input { position: relative; flex: none; width: 100%; }
-.chalklee-score-input input { padding-right: 27px; }
-.chalklee-score-input > span { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); pointer-events: none; }
-.chalklee-score-input input::-webkit-inner-spin-button { appearance: none; }
 /* Sections of the style panels read like the document properties' groups: a caption above, no divider between. */
 .chalklee-inspector-section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .chalklee-inspector-section > header { display: flex; align-items: center; justify-content: space-between; min-height: 18px; gap: 10px; padding-inline: 10px; }
