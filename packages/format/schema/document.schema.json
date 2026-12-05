@@ -806,7 +806,9 @@
         "labelPosition": { "enum": ["top-left", "top-center", "left"] },
         "labelStyle": { "enum": ["plain", "filled"] },
         "accentColor": { "$ref": "#/$defs/color" },
-        "numbered": { "type": "boolean" }
+        "numbered": { "type": "boolean" },
+        "numberStyle": { "enum": ["arabic", "chinese", "sub"] },
+        "numberBrackets": { "type": "boolean" }
       }
     },
     "questionStyle": {

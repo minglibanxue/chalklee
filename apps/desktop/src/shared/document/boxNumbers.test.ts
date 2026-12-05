@@ -60,10 +60,44 @@ describe("boxes numbered by their title", () => {
     const counter = chalkLeeQuestionCounter({ boxStyles: { n: numbered } });
     const node = (label?: string) => ({ type: "box", attrs: { styleRef: "n", label } });
     expect(counter.box(node("例7"))?.title).toBe("例7");
-    expect(counter.box(node(""))).toEqual({ count: 1, title: "", name: "例1" });
+    expect(counter.box(node(""))).toEqual({ count: 1, title: "", name: "例1", number: "1", brackets: false });
     expect(counter.box(node())?.title).toBe("例2");
     const english = chalkLeeQuestionCounter({ boxStyles: { n: { frame: { label: "Example", numbered: true } } } });
     expect(english.box(node())?.title).toBe("Example 1");
+  });
+
+  it("write their number as their style says: 【例1】, 题型一, and 变式1-1 after the box they follow", () => {
+    const styles = {
+      "box.example": { frame: { label: "例", numbered: true, numberBrackets: true } },
+      "box.variant": { frame: { label: "变式", numbered: true, numberStyle: "sub", numberBrackets: true } },
+      "box.type": { frame: { label: "题型", numbered: true, numberStyle: "chinese" } }
+    } satisfies Record<string, ChalkLeeBoxStyle>;
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = styles;
+    document.content.content = [
+      box("v0", "box.variant", null, [question("q0", { mode: "auto" })]),
+      box("t1", "box.type", null, text("内容1")),
+      box("e1", "box.example", null, [question("q1", { mode: "auto" })]),
+      box("v1", "box.variant", null, [question("q2", { mode: "auto" })]),
+      box("v2", "box.variant", null, [question("q3", { mode: "auto" })]),
+      box("e2", "box.example", null, [question("q4", { mode: "auto" })]),
+      box("v3", "box.variant", null, [question("q5", { mode: "auto" })]),
+      box("t2", "box.type", null, text("内容2")),
+      box("e3", "box.example", "例9", [question("q6", { mode: "auto" })]),
+      box("t3", "box.type", "题型三", text("内容3"))
+    ] as never;
+    const { boxes, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+    expect([...boxes.values()].map(number => number.title)).toEqual(["【变式1】", "题型一", "【例1】", "【变式1-1】", "【变式1-2】", "【例2】", "【变式2-1】", "题型二", "【例9】", "题型三"]);
+    // A box is named without its brackets, and a title written with its number prints nothing after it.
+    expect(frames.get("q2")?.name).toBe("变式1-1");
+    expect([...boxes.values()].map(number => number.number)).toEqual(["1", "一", "1", "1-1", "1-2", "2", "2-1", "二", "", ""]);
+    expect(valid(document)).toEqual([]);
+  });
+
+  it("count in Chinese past ten", () => {
+    const counter = chalkLeeQuestionCounter({ boxStyles: { n: { frame: { label: "题型", numbered: true, numberStyle: "chinese" } } } });
+    const titles = Array.from({ length: 21 }, () => counter.box({ type: "box", attrs: { styleRef: "n" } })?.title);
+    expect([titles[9], titles[10], titles[19], titles[20]]).toEqual(["题型十", "题型十一", "题型二十", "题型二十一"]);
   });
 
   it("name their question by their title in the appendix of solutions and for ChalkLee AI", () => {

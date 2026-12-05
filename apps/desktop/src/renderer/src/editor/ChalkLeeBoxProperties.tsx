@@ -1,20 +1,22 @@
-import { chalkLeeFrameNumberTitle, type ChalkLeeBoxStyle } from "@chalklee/format";
+import { chalkLeeFrameNumberSample, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { ArrowUp, BookmarkPlus, Ellipsis, LayoutGrid, ListOrdered, PencilLine, Plus, Trash2 } from "lucide-react";
+import { ArrowUp, BookmarkPlus, CircleCheck, Ellipsis, Hash, LayoutGrid, ListOrdered, PencilLine, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BOX_PRESET_GROUPS, CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../shared/document/boxPresets";
 import { CHALKLEE_BOX_STYLE_NAME_LIMIT } from "../../../shared/document/boxStyleCheck";
 import { chalkLeeSavedBoxStyleName, type SavedBoxStyle } from "../../../shared/document/savedBoxStyle";
+import { CHALKLEE_SOLUTION_PRESETS, chalkLeeBoxSolutionPreset } from "../../../shared/document/solutionPresets";
 import { AppContextMenu, type AppContextMenuItem } from "../ui/AppContextMenu";
+import { AppSelect } from "../ui/AppSelect";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { SettingsSwitch } from "../settings/settingsControls";
-import { chalkLeeBoxNumbering, chalkLeeBoxNumberingTransaction } from "./boxNumbering";
+import { chalkLeeBoxNumberFormatTransaction, chalkLeeBoxNumbering, chalkLeeBoxNumberingTransaction, chalkLeeBoxSolutionsTransaction, chalkLeeBoxTitleWord, type ChalkLeeBoxNumberFormat } from "./boxNumbering";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleTransaction, chalkLeeBoxStylesCss, type ChalkLeeBoxStyleChoice } from "./boxStyles";
 import { findChalkLeeBox } from "./extensions/boxNodes";
 import { useChalkLeeInspector } from "./inspectorContext";
-import { chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const GALLERY = "chalklee-box-style-gallery";
 const CURRENT_KEY = "thumb-current";
@@ -31,6 +33,19 @@ const savedChoice = (saved: SavedBoxStyle): ChalkLeeBoxStyleChoice => ({ name: c
 export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle) {
   return style.name ?? CHALKLEE_BOX_PRESETS.find(preset => chalkLeeBoxPresetStyleName(preset.id) === name)?.name ?? (style.frame?.label || name);
 }
+
+/** The ways a numbered box writes its number, as the 编号 row offers them. */
+const NUMBER_FORMATS: ReadonlyArray<{ value: string; format: ChalkLeeBoxNumberFormat }> = [
+  { value: "arabic", format: {} },
+  { value: "arabic-brackets", format: { numberBrackets: true } },
+  { value: "chinese", format: { numberStyle: "chinese" } },
+  { value: "chinese-brackets", format: { numberStyle: "chinese", numberBrackets: true } },
+  { value: "sub", format: { numberStyle: "sub" } },
+  { value: "sub-brackets", format: { numberStyle: "sub", numberBrackets: true } }
+];
+const numberFormatValue = (frame: ChalkLeeBoxFrame | undefined) =>
+  `${frame?.numberStyle && frame.numberStyle !== "arabic" ? frame.numberStyle : "arabic"}${frame?.numberBrackets ? "-brackets" : ""}`;
+const FOLLOW_DOCUMENT = "document", CUSTOM = "custom";
 
 /** `shown` is what the thumbnail reads, as 例1 for a numbered style; `title` is the style's name, renamed and saved. */
 type Thumb = { key: string; title: string; shown: string; choice: ChalkLeeBoxStyleChoice; current: boolean; saved?: SavedBoxStyle };
@@ -183,7 +198,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   const groups = useMemo(() => {
     let index = 0;
     const thumb = (choice: ChalkLeeBoxStyleChoice, title: string, savedStyle?: SavedBoxStyle): Thumb =>
-      ({ key: `thumb-${index++}`, title, shown: choice.style.frame?.numbered ? chalkLeeFrameNumberTitle(title, 1) : title, choice, current: choice.name === currentName, saved: savedStyle });
+      ({ key: `thumb-${index++}`, title, shown: choice.style.frame?.numbered ? chalkLeeFrameNumberSample(title, choice.style.frame) : title, choice, current: choice.name === currentName, saved: savedStyle });
     // Newest first: a style just saved takes the place of 保存当前.
     const mine = [...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name, item));
     // The document's own set, from its layout or ChalkLee AI: copies of presets and 我的样式 show in their groups.
@@ -221,6 +236,15 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   const currentTitle = currentName && currentStyle ? chalkLeeBoxStyleTitle(currentName, currentStyle) : "";
   const canSaveCurrent = Boolean(library && currentStyle && !isSaved(currentStyle));
   const numbering = editor.isEditable ? chalkLeeBoxNumbering(editor.state, boxId) : null;
+  // The 编号 row reads as the box's own title would (变式1-1), and the 答案解析 row is for boxes holding questions.
+  const word = chalkLeeBoxTitleWord(chalkLeeBoxLabel(layout, box.node.attrs)) || currentStyle?.frame?.label || "例";
+  const solutions = chalkLeeBoxSolutionPreset(currentStyle?.css);
+  const solutionsValue = solutions === "document" ? FOLLOW_DOCUMENT : solutions?.id ?? CUSTOM;
+  const solutionOptions = [
+    { value: FOLLOW_DOCUMENT, label: "跟随全文" },
+    ...(solutions === null ? [{ value: CUSTOM, label: "自定义", disabled: true }] : []),
+    ...CHALKLEE_SOLUTION_PRESETS.map(preset => ({ value: preset.id, label: preset.name }))
+  ];
   const mineGroups = groups.filter(group => group.kind === "mine" && (group.thumbs.length || canSaveCurrent));
   const sections = [
     ...groups.filter(group => group.kind === "document").map(group => ({ title: group.title, groups: [group] })),
@@ -255,6 +279,18 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
           <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>单独编号</span>
           <SettingsSwitch label="单独编号" checked={numbering.on} onChange={on => apply(chalkLeeBoxNumberingTransaction(editor.state, boxId, on))} />
         </div>
+        {numbering.on ? <div className="chalklee-property-row" title="1-1 接着前一个单独编号的盒子编，如例1后的变式1-1、变式1-2">
+          <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
+          <AppSelect className="chalklee-property-select" label="编号" menuWidth="fit" menuAlign="end" value={numberFormatValue(currentStyle?.frame)}
+            options={NUMBER_FORMATS.map(({ value, format }) => ({ value, label: chalkLeeFrameNumberSample(word, format) }))}
+            onChange={value => apply(chalkLeeBoxNumberFormatTransaction(editor.state, boxId, NUMBER_FORMATS.find(item => item.value === value)?.format ?? {}))} />
+        </div> : null}
+        {numbering.questions || solutions !== "document" ? <div className="chalklee-property-row" title="这种盒子里题目的答案和解析">
+          <CircleCheck size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案解析</span>
+          <AppSelect className="chalklee-property-select" label="答案解析" menuWidth="fit" menuAlign="end" value={solutionsValue} options={solutionOptions}
+            onChange={value => value !== CUSTOM && apply(chalkLeeBoxSolutionsTransaction(editor.state, boxId,
+              value === FOLLOW_DOCUMENT ? null : CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === value) ?? null))} />
+        </div> : null}
       </div> : null}
       <div className={GALLERY}>
         {galleryCss ? <style>{galleryCss}</style> : null}

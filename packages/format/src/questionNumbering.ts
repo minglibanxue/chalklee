@@ -104,36 +104,66 @@ export function chalkLeeNumberingFrame(node: CountedNode, styles?: ChalkLeeFrame
 
 const isQuestion = (node: CountedNode) => node.type === "question" || node.type === "questionGroup";
 
-/** True when a frame title is written with its number, as 例1 is: it is printed as written. */
-export const chalkLeeFrameTitleHasNumber = (title: string) => /\d\s*$/.test(title);
+const CHINESE_DIGITS = "〇一二三四五六七八九";
 
-/** A frame title followed by its count: 例1, 变式2, Example 3. */
-export function chalkLeeFrameNumberTitle(title: string, count: number): string {
+/** 1 to 99 in Chinese numerals, as 题型十二 is counted; other counts stay in digits. */
+export function chalkLeeChineseNumber(value: number): string {
+  if (!Number.isInteger(value) || value < 1 || value > 99) return String(value);
+  const tens = Math.floor(value / 10), ones = value % 10;
+  return `${tens > 1 ? CHINESE_DIGITS[tens] : ""}${tens ? "十" : ""}${ones ? CHINESE_DIGITS[ones] : ""}`;
+}
+
+type FrameNumberStyle = ChalkLeeBoxFrame["numberStyle"];
+
+/**
+ * True when a frame title is written with its number, as 例1 and 变式1-1 are, or 题型三 where boxes are counted in
+ * Chinese: it is printed as written.
+ */
+export const chalkLeeFrameTitleHasNumber = (title: string, numberStyle?: FrameNumberStyle) =>
+  /\d\s*$/.test(title) || numberStyle === "chinese" && /[一二三四五六七八九十]\s*$/.test(title);
+
+/** A frame title followed by its number: 例1, 变式2, Example 3; 题型一 when counted in Chinese; 变式1-1 when given so. */
+export function chalkLeeFrameNumberTitle(title: string, number: number | string, numberStyle?: FrameNumberStyle): string {
   const text = title.trim();
-  if (chalkLeeFrameTitleHasNumber(text)) return text;
-  return `${text}${/[A-Za-z]$/.test(text) ? " " : ""}${count}`;
+  if (chalkLeeFrameTitleHasNumber(text, numberStyle)) return text;
+  const written = typeof number === "number" && numberStyle === "chinese" ? chalkLeeChineseNumber(number) : String(number);
+  return `${text}${/[A-Za-z]$/.test(text) ? " " : ""}${written}`;
+}
+
+/** How the first box of a numbered style reads, as its thumbnail shows it: 例1, 【例1】, 例一 or 变式1-1. */
+export function chalkLeeFrameNumberSample(title: string, frame: Pick<ChalkLeeBoxFrame, "numberStyle" | "numberBrackets">): string {
+  const name = chalkLeeFrameNumberTitle(title, frame.numberStyle === "sub" ? "1-1" : 1, frame.numberStyle);
+  return frame.numberBrackets ? `【${name}】` : name;
 }
 
 /** A box its title numbers: its count among boxes with the same title, and what is printed and said of it and of the question it holds. */
 export type ChalkLeeFrameNumber = {
+  /** Among boxes with the same title; for a `sub` style, since the box it follows. */
   count: number;
-  /** The printed title, empty when the question hides it. */
+  /** The printed title, as 例2 or 【例2】; empty when the question hides it. */
   title: string;
   /** How the box and its question are named, as 例2, even with its title hidden. */
   name: string;
+  /** What is printed after the title as written: its number (2, 二, 1-2), or nothing when the title writes its own. */
+  number: string;
+  /** Whether the title and number are printed in 【】. */
+  brackets: boolean;
 };
 
 /**
  * Counts question numbers as the paper prints them, for every place that shows or names them (screen, print, Word,
  * ChalkLee AI): questions and groups in order, those in a box with the rest, every question taking a place whether
  * its number is shown or not. A group's subquestions count from 1, or on from the paper's numbers when the group
- * continues them. A box its title numbers (例1, 例2) counts among boxes with the same title, each title on its own;
- * holding a single question, it names it so, and the question takes no place among the paper's. Call `box` for each
- * box before counting what is in it.
+ * continues them. A box its title numbers (例1, 例2) counts among boxes with the same title, each title on its own, or
+ * in a `sub` style after the box it follows (变式1-1); holding a single question, it names it so, and the question
+ * takes no place among the paper's. Call `box` for each box before counting what is in it.
  */
 export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
   let paper = 0;
   const titles = new Map<string, number>();
+  // The last box numbered by its title in a way other than `sub`, which `sub` boxes count after (变式1-1, 变式1-2).
+  let lead: { count: number } | null = null;
+  const subs = new Map<string, { lead: { count: number } | null; count: number }>();
   // The single question of the numbered box last counted, which it names.
   let boxed: { id: string; number: ChalkLeeFrameNumber } | null = null;
   const named = (node: CountedNode) => boxed !== null && isQuestion(node) && String(node.attrs?.id ?? "") === boxed.id;
@@ -145,10 +175,22 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
       if (!frame) return null;
       const own = typeof node.attrs?.label === "string" ? node.attrs.label.trim() : null;
       const label = own || frame.label.trim();
-      const count = (titles.get(label) ?? 0) + 1;
-      titles.set(label, count);
-      const name = chalkLeeFrameNumberTitle(label, count);
-      const number = { count, title: own === "" ? "" : name, name };
+      const style = frame.numberStyle;
+      let count: number, written: string;
+      if (style === "sub") {
+        const last = subs.get(label);
+        count = last && last.lead === lead ? last.count + 1 : 1;
+        subs.set(label, { lead, count });
+        written = lead ? `${lead.count}-${count}` : String(count);
+      } else {
+        count = (titles.get(label) ?? 0) + 1;
+        titles.set(label, count);
+        written = style === "chinese" ? chalkLeeChineseNumber(count) : String(count);
+        lead = { count };
+      }
+      const name = chalkLeeFrameNumberTitle(label, written, style);
+      const brackets = Boolean(frame.numberBrackets);
+      const number = { count, title: own === "" ? "" : brackets ? `【${name}】` : name, name, number: chalkLeeFrameTitleHasNumber(label, style) ? "" : written, brackets };
       const questions = content.filter(isQuestion);
       if (questions.length === 1) boxed = { id: String(questions[0].attrs?.id ?? ""), number };
       return number;

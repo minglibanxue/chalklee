@@ -293,9 +293,11 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 
 `frame.numbered` 为 `true` 时，这种样式的盒子按标题单独编号：标题后接这个盒子在同一标题的盒子中的序号，如“例1”“例2”“变式1”，标题以拉丁字母结尾时中间加一个空格（“Example 1”）。同一标题按盒子自己的 `label` 计数，没有时按样式的标题；盒子自己的标题已以数字结尾时照原样显示，仍占一个序号；空标题隐藏标题，也占一个序号。盒子里只有一道题或一个题组时，这道题就叫“例1”：不占正文的题号，题干前不显示题号，答案附录中也用这个名称；装着几道题的盒子里的题照常编号。`false` 表示老师关掉了单独编号，与省略时显示相同，但应用打开文档时不再把“例1”“例2”这样的标题改成单独编号。
 
+可选的 `frame.numberStyle` 决定单独编号的写法：省略或 `arabic` 写成“例1”；`chinese` 用汉字计数，写成“题型一”，标题已以汉字数字结尾时照原样显示；`sub` 接着前一个单独编号的盒子编，写成“变式1-1”“变式1-2”，前一个盒子指它之前最近的、编号方式不是 `sub` 的单独编号盒子，它的序号换了，`sub` 盒子就从 1 重新数，前面没有这样的盒子时写成“变式1”。`frame.numberBrackets` 为 `true` 时标题和编号印在【】里，如“【例1】”；答案附录和 ChalkLee AI 仍用不带括号的名称。不认识这两个字段的旧版本按“例1”显示。
+
 盒子使用自己的 `styleRef`，没有时用 `appearance.defaults.boxStyleRef`，再没有时用应用的普通边框。尚未定义的 `styleRef` 会保留，在加入同名样式（例如套用模板）之前按默认样式显示。`attrs.label` 是盒子自己的标题，省略时显示样式的 `frame.label`，`""` 隐藏标题。修改盒子的标题不会改动它的样式。
 
-盒子样式的 `css` 只作用于使用该样式的盒子，在纸张和打印副本上都生效。每个选择器都以盒子本身 `[data-chalklee-box]` 开头，之后可以接 `> [data-chalklee-frame-label]`（标题）、`> [data-chalklee-frame-decoration]`（覆盖整个盒子的装饰层，用于绘制装饰及其 `::before`、`::after`）或盒子里的内容。规则与[文档 CSS](#文档-css) 相同：图片只能用 `data:image/…` URL，不允许网络或文件引用、动画、转义、嵌套和 `:root`，生成文字只能用在 `::before`、`::after` 和 `::marker` 上。`border`、`padding` 等字段直接写在盒子元素上，CSS 要替换它们需要加 `!important`。盒子样式的 CSS 违反这些规则时文档不会被保存；导出 Word 时保留边框和背景，不带 CSS。
+盒子样式的 `css` 只作用于使用该样式的盒子，在纸张和打印副本上都生效。每个选择器都以盒子本身 `[data-chalklee-box]` 开头，之后可以接 `> [data-chalklee-frame-label]`（标题）、`> [data-chalklee-frame-decoration]`（覆盖整个盒子的装饰层，用于绘制装饰及其 `::before`、`::after`）或盒子里的内容。规则与[文档 CSS](#文档-css) 相同：图片只能用 `data:image/…` URL，不允许网络或文件引用、动画、转义、嵌套和 `:root`，生成文字只能用在 `::before`、`::after` 和 `::marker` 上。`border`、`padding` 等字段直接写在盒子元素上，CSS 要替换它们需要加 `!important`。盒子里题目的答案和解析要与全文不同时，在 `[data-chalklee-box]` 上设置与文档 CSS 相同的 `--design-solution-*` 变量；应用选用的样子写在 `/* chalklee-solutions: <id> */` 与 `/* end chalklee-solutions */` 之间，并把没有用到的变量设为 `initial`，免得透出全文的样子。盒子样式的 CSS 违反这些规则时文档不会被保存；导出 Word 时保留边框和背景，不带 CSS。
 
 ```json
 "box.grid": { "name": "方格纸", "border": { "style": "solid", "widthPt": 0.75, "color": "#7aa7c7" },

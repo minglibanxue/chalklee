@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { compileChalkLeeDesign } from "@chalklee/format";
+import { compileChalkLeeBoxStyleCss, compileChalkLeeDesign } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeDesignWithHeadingPreset } from "./headingPresets";
-import { CHALKLEE_SOLUTION_PRESETS, chalkLeeCurrentSolutionPreset, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
+import { CHALKLEE_SOLUTION_PRESETS, chalkLeeBoxCssWithSolutionPreset, chalkLeeBoxSolutionPreset, chalkLeeCurrentSolutionPreset, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 describe("answer and analysis looks", () => {
   it("are all valid document CSS", () => {
@@ -38,5 +38,32 @@ describe("answer and analysis looks", () => {
 
   it("are not claimed for answers a document designs itself", () => {
     expect(chalkLeeCurrentSolutionPreset("[data-chalklee-region=\"answer\"] { color: #0d74ce; }")).toBeNull();
+  });
+});
+
+describe("answer and analysis looks of a box style", () => {
+  const decoration = "[data-chalklee-box] > [data-chalklee-frame-label] { letter-spacing: .1em; }";
+
+  it("are valid box CSS that leave the box's decoration as it is", () => {
+    for (const preset of CHALKLEE_SOLUTION_PRESETS) {
+      const css = chalkLeeBoxCssWithSolutionPreset(decoration, preset);
+      expect(() => compileChalkLeeBoxStyleCss(css, "box.example", ".paper")).not.toThrow();
+      expect(chalkLeeBoxSolutionPreset(css)).toBe(preset);
+      expect(chalkLeeBoxCssWithSolutionPreset(css, null)).toBe(decoration);
+    }
+    expect(chalkLeeBoxSolutionPreset(decoration)).toBe("document");
+  });
+
+  it("put back the application's look for what a preset leaves out, so the document's preset does not show through", () => {
+    const tint = chalkLeeBoxCssWithSolutionPreset("", CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === "tint")!);
+    expect(tint).toContain("--design-solution-background: var(--design-soft, #f1f7fd);");
+    expect(tint).toContain("--design-solution-label-background: initial;");
+    expect(tint.match(/chalklee-solutions:/g)).toHaveLength(1);
+  });
+
+  it("take the place of a look ChalkLee AI designed for the box", () => {
+    const custom = "[data-chalklee-box] { --design-solution-color: #ad5700; }";
+    expect(chalkLeeBoxSolutionPreset(custom)).toBeNull();
+    expect(chalkLeeBoxCssWithSolutionPreset(custom, null)).toBe("");
   });
 });

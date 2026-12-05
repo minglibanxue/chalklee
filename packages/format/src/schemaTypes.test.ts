@@ -45,6 +45,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("boxFrame", "design"), every<Defined<Format.ChalkLeeBoxFrame["design"]>>()(["line", "ribbon", "fold", "dashed", "rail", "double", "band"])],
     [allowed("boxFrame", "labelPosition"), every<Defined<Format.ChalkLeeBoxFrame["labelPosition"]>>()(["top-left", "top-center", "left"])],
     [allowed("boxFrame", "labelStyle"), every<Defined<Format.ChalkLeeBoxFrame["labelStyle"]>>()(["plain", "filled"])],
+    [allowed("boxFrame", "numberStyle"), every<Defined<Format.ChalkLeeBoxFrame["numberStyle"]>>()(["arabic", "chinese", "sub"])],
     [allowed("optionStyle", "marker"), every<Format.ChalkLeeOptionStyle["marker"]>()(["label", "circle", "square", "square-after", "none"])],
     [allowed("border", "style"), every<Format.ChalkLeeBorder["style"]>()(["none", "solid", "dashed", "dotted"])],
     [allowed("paint", "type"), every<Format.ChalkLeePaint["type"]>()(["solid", "image"])],

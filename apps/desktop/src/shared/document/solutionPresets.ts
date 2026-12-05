@@ -66,3 +66,35 @@ export function chalkLeeDesignWithSolutionPreset(css: string | undefined, preset
   if (!own) return rest;
   return `${rest ? `${rest}\n` : ""}/* chalklee-solutions: ${preset.id} */\n${own}\n/* end chalklee-solutions */`;
 }
+
+/** Every variable a preset may set, so a box's preset can put back what the document's would show through. */
+const SOLUTION_VARIABLES = [
+  "--design-solution-color", "--design-solution-analysis-color", "--design-solution-text", "--design-solution-divider",
+  "--design-solution-background", "--design-solution-border", "--design-solution-label-background",
+  "--design-solution-label-text", "--design-solution-label-radius", "--design-solution-label-padding"
+];
+
+/**
+ * The look of answers and analyses a box style gives the questions in its boxes: `"document"` when they look as in the
+ * rest of the document, a preset, or null when its CSS sets their variables otherwise (ChalkLee AI). Rules that only
+ * place answers in the box, as a badge box's do, leave the look to the document.
+ */
+export function chalkLeeBoxSolutionPreset(css: string | undefined): ChalkLeeSolutionPreset | "document" | null {
+  const text = css ?? "";
+  const id = [...text.matchAll(OPEN)].at(-1)?.[1];
+  if (id) return CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === id) ?? null;
+  return text.includes("--design-solution-") ? null : "document";
+}
+
+/**
+ * A box style's CSS with a preset for the answers and analyses in its boxes, or with none so they look as in the rest
+ * of the document. The preset sets its variables on the box, and puts back the application's look for the variables
+ * it leaves out, so nothing of the document's own preset shows through (标准 is the application's look throughout).
+ * Answer variables set outside the marked block go, as for the document.
+ */
+export function chalkLeeBoxCssWithSolutionPreset(css: string | undefined, preset: ChalkLeeSolutionPreset | null): string {
+  const rest = chalkLeeDesignWithoutVariables((css ?? "").replace(OPEN, ""), "--design-solution-").trim();
+  if (!preset) return rest;
+  const declarations = SOLUTION_VARIABLES.map(name => `  ${name}: ${preset.variables[name] ?? "initial"};`);
+  return `${rest ? `${rest}\n` : ""}/* chalklee-solutions: ${preset.id} */\n[data-chalklee-box] {\n${declarations.join("\n")}\n}\n/* end chalklee-solutions */`;
+}

@@ -29,11 +29,13 @@ function syncLabelText(element: HTMLElement, value: string) {
 }
 
 /** A box's printed title, edited where it is printed; the box keeps it in its own node. */
-export function ChalkLeeFrameLabel({ editor, frame, count, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
+export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
   editor: Editor;
   frame: ChalkLeeBoxFrame;
   /** The count a numbered box prints after its title, as the 1 of 例1. */
   count?: string;
+  /** Whether a numbered box prints its title and count in 【】. */
+  brackets?: boolean;
   labelTransaction(state: EditorState, value: string): Transaction | null;
   bodyTransaction(state: EditorState): Transaction | null;
   /** What the editor's selection becomes while the title is edited; the body by default. */
@@ -112,6 +114,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, labelTransaction, bod
       }
     }}
   >
+    {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="open">【</span> : null}
     <span
       ref={textRef}
       className="chalklee-question-frame-label-text"
@@ -138,5 +141,6 @@ export function ChalkLeeFrameLabel({ editor, frame, count, labelTransaction, bod
       onInput={event => { event.stopPropagation(); persist(); }}
     >{initialLabel.current}</span>
     {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
+    {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
   </span>;
 }

@@ -8,7 +8,8 @@ import { createQuestionTemplate } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction } from "./extensions/boxNodes";
-import { chalkLeeBoxNamedQuestionIds, chalkLeeBoxNumbering, chalkLeeBoxNumberingTransaction } from "./boxNumbering";
+import { CHALKLEE_SOLUTION_PRESETS, chalkLeeBoxSolutionPreset } from "../../../shared/document/solutionPresets";
+import { chalkLeeBoxNamedQuestionIds, chalkLeeBoxNumberFormatTransaction, chalkLeeBoxNumbering, chalkLeeBoxNumberingTransaction, chalkLeeBoxSolutionsTransaction } from "./boxNumbering";
 import { chalkLeeBoxAppearance, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
@@ -31,7 +32,7 @@ function handoutState(titles: Array<string | null>, style: ChalkLeeBoxStyle = ex
   return EditorState.create({ schema, doc, plugins: [history()] });
 }
 /** A change as the editor makes it: boxes then show their new style. */
-const applied = (state: EditorState, transaction: ReturnType<typeof chalkLeeBoxNumberingTransaction>) => {
+const applied = (state: EditorState, transaction: ReturnType<typeof chalkLeeBoxNumberingTransaction> | ReturnType<typeof chalkLeeBoxSolutionsTransaction>) => {
   const next = state.apply(closeHistory(transaction!));
   const restyled = chalkLeeBoxStyleTransaction(next);
   return restyled ? next.apply(restyled) : next;
@@ -61,7 +62,7 @@ describe("单独编号 for a box", () => {
   it("numbers the boxes of its style and title from 1, taking titles written with their number, in one undoable step", () => {
     const initial = handoutState(["例1", "例2", "例3"]);
     expect(printed(initial)).toEqual(["例1", "1", "例2", "2", "例3", "3", "注意", "4"]);
-    expect(chalkLeeBoxNumbering(initial, "b2")).toEqual({ on: false });
+    expect(chalkLeeBoxNumbering(initial, "b2")).toEqual({ on: false, questions: 1 });
     const state = applied(initial, chalkLeeBoxNumberingTransaction(initial, "b2", true));
     // Each example is named by its box and takes no number; the 注意 box of the same style is left alone.
     expect(printed(state)).toEqual(["例1", "(例1)", "例2", "(例2)", "例3", "(例3)", "注意", "1"]);
@@ -70,7 +71,7 @@ describe("单独编号 for a box", () => {
     expect(layout.boxStyles[state.doc.firstChild!.attrs.styleRef].frame).toMatchObject({ label: "例", numbered: true });
     expect(state.doc.child(3).attrs.styleRef).toBe("box.example");
     expect(chalkLeeBoxNamedQuestionIds(state.doc)).toEqual(new Set(["e1", "e2", "e3"]));
-    expect(chalkLeeBoxNumbering(state, "b1")).toEqual({ on: true });
+    expect(chalkLeeBoxNumbering(state, "b1")).toEqual({ on: true, questions: 1 });
     // Taking the second example out renumbers the third.
     const second = state.doc.firstChild!.nodeSize;
     const removed = state.apply(state.tr.delete(second, second + state.doc.child(1).nodeSize));
@@ -108,7 +109,47 @@ describe("单独编号 for a box", () => {
   it("is offered for a box holding questions or numbered, not for other boxes", () => {
     const state = handoutState(["例1"], note);
     expect(chalkLeeBoxNumbering(state, "tip")).toBeNull();
-    expect(chalkLeeBoxNumbering(state, "b1")).toEqual({ on: false });
+    expect(chalkLeeBoxNumbering(state, "b1")).toEqual({ on: false, questions: 1 });
     expect(chalkLeeBoxNumberingTransaction(state, "missing", true)).toBeNull();
+  });
+});
+
+describe("编号 and 答案解析 of a box's style", () => {
+  const styleOf = (state: EditorState, index: number) => (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[state.doc.child(index).attrs.styleRef];
+
+  it("write the number of the boxes with its title another way, in one undoable step", () => {
+    const initial = handoutState(["例1", "例2"]);
+    const numbered = applied(initial, chalkLeeBoxNumberingTransaction(initial, "b1", true));
+    const bracketed = applied(numbered, chalkLeeBoxNumberFormatTransaction(numbered, "b2", { numberBrackets: true }));
+    expect(printed(bracketed)).toEqual(["【例1】", "(例1)", "【例2】", "(例2)", "注意", "1"]);
+    // The numbered style is the examples' own, so it changes in place; the 注意 box keeps its style.
+    expect(bracketed.doc.child(0).attrs.styleRef).toBe(numbered.doc.child(0).attrs.styleRef);
+    expect(styleOf(bracketed, 2)).toEqual(example);
+    const chinese = applied(bracketed, chalkLeeBoxNumberFormatTransaction(bracketed, "b1", { numberStyle: "chinese" }));
+    expect(printed(chinese).slice(0, 3)).toEqual(["例一", "(例一)", "例二"]);
+    expect(styleOf(chinese, 0).frame).toEqual({ ...example.frame, label: "例", numbered: true, numberStyle: "chinese" });
+    // Back to 例1, the style is as numbering left it.
+    const plain = applied(chinese, chalkLeeBoxNumberFormatTransaction(chinese, "b1", {}));
+    expect(styleOf(plain, 0)).toEqual(styleOf(numbered, 0));
+    expect(chalkLeeBoxNumberFormatTransaction(plain, "b1", {})).toBeNull();
+    let undone = bracketed;
+    undo(undone, transaction => { undone = undone.apply(transaction); });
+    expect(printed(undone)).toEqual(printed(numbered));
+  });
+
+  it("is not written for a box its title does not number", () => {
+    const initial = handoutState(["例1"]);
+    expect(chalkLeeBoxNumberFormatTransaction(initial, "b1", { numberBrackets: true })).toBeNull();
+  });
+
+  it("give the questions in the boxes with its title their own answers and analyses, the other boxes of the style keeping theirs", () => {
+    const initial = handoutState(["例1", "例2"]);
+    const red = applied(initial, chalkLeeBoxSolutionsTransaction(initial, "b1", CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === "red")!));
+    expect([0, 1].map(index => chalkLeeBoxSolutionPreset(styleOf(red, index).css))).toEqual([expect.objectContaining({ id: "red" }), expect.objectContaining({ id: "red" })]);
+    expect(styleOf(red, 2)).toEqual(example);
+    // Following the document again, the boxes are back on the style they shared.
+    const back = applied(red, chalkLeeBoxSolutionsTransaction(red, "b2", null));
+    expect([0, 1, 2].map(index => back.doc.child(index).attrs.styleRef)).toEqual(["box.example", "box.example", "box.example"]);
+    expect(chalkLeeBoxSolutionsTransaction(back, "b1", null)).toBeNull();
   });
 });

@@ -676,6 +676,14 @@ export type ChalkLeeBoxFrame = {
    * `false` says the teacher turned that off, so titles written with their number (例1, 例2) stay as written.
    */
   numbered?: boolean;
+  /**
+   * How a numbered box writes its number after its title: `arabic` 例1 (the default); `chinese` 题型一; `sub` 变式1-1,
+   * the count of the last box before it numbered by another title (one not `sub` itself), then this box's count
+   * since that box.
+   */
+  numberStyle?: "arabic" | "chinese" | "sub";
+  /** A numbered box prints its title and number in 【】, as 【例1】. */
+  numberBrackets?: boolean;
 };
 
 export type ChalkLeeOptionStyle = {

@@ -53,7 +53,9 @@ const Frame = Type.Object({
   labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
   labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
   accentColor: Type.Optional(Color),
-  numbered: Type.Optional(Type.Boolean({ description: "true：这种盒子按标题单独编号（例1、例2），标题写“例”即可；只装一道题的盒子就是这道题的名称，这道题不占正文题号；false：老师关掉了单独编号" }))
+  numbered: Type.Optional(Type.Boolean({ description: "true：这种盒子按标题单独编号（例1、例2），标题写“例”即可；只装一道题的盒子就是这道题的名称，这道题不占正文题号；false：老师关掉了单独编号" })),
+  numberStyle: Type.Optional(Type.Union(["arabic", "chinese", "sub"].map(value => Type.Literal(value)), { description: "单独编号的写法：arabic 例1（默认）；chinese 题型一；sub 变式1-1，接着前一个单独编号的盒子编（例1 后的变式1-1、变式1-2）" })),
+  numberBrackets: Type.Optional(Type.Boolean({ description: "true：单独编号的标题和编号印在【】里，如【例1】" }))
 }, strict);
 const BoxStyle = Type.Object({
   backgroundColor: Type.Optional(Color),
@@ -64,7 +66,7 @@ const BoxStyle = Type.Object({
   breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")], { description: "avoid：盒子尽量不跨页（如例题）" })),
   frame: Type.Optional(Frame),
   name: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "老师看到的样式名，如“方格纸”“课堂小提示”" })),
-  css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的盒子的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个盒子的装饰层，可用 ::before、::after）或盒子里的内容；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
+  css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的盒子的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个盒子的装饰层，可用 ::before、::after）或盒子里的内容；这种盒子里题目的答案解析要与全文不同时，在 [data-chalklee-box] 上设 --design-solution-* 变量；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
 }, strict);
 const RunningLineStyle = Type.Object({
   fontSizePt: Type.Optional(Type.Number({ minimum: 6, maximum: 24 })), color: Type.Optional(Color),

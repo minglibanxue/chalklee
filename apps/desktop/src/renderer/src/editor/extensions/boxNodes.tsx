@@ -72,7 +72,9 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const boxNumber = chalkLeeBoxNumberOf(decorations as never);
   const frame: ChalkLeeBoxFrame = { ...(runtimeFrame ?? { label: "" }), label: previewed && !boxNumber ? preview!.label ?? ownLabel ?? runtimeFrame?.label ?? ""
     : previewed ? preview!.label ?? chalkLeeBoxLabel(layout, node.attrs) : chalkLeeBoxLabel(layout, node.attrs) };
-  const count = boxNumber?.title ? chalkLeeFrameNumberTitle(frame.label, boxNumber.count).slice(frame.label.trim().length) : "";
+  const count = boxNumber?.title ? chalkLeeFrameNumberTitle(frame.label, boxNumber.number, runtimeFrame?.numberStyle).slice(frame.label.trim().length) : "";
+  // 【例1】: the brackets go around the title as written and its number.
+  const brackets = Boolean(boxNumber?.title && boxNumber.brackets);
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
   const inspector = useChalkLeePropertiesToggle();
@@ -131,7 +133,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     >
       {/* A box always has the decoration layer, so a style's own CSS can draw on it. */}
       <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} />
-      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count}
+      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets}
         labelTransaction={(state, value) => chalkLeeBoxLabelTransaction(state, id, value)}
         bodyTransaction={state => chalkLeeBoxBodyTransaction(state, id)}
         focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />

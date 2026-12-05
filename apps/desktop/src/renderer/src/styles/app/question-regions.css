@@ -229,8 +229,9 @@
 }
 
 /* 文档 CSS 用 --design-solution-* 变量重新设计答案与解析（见 shared/document/solutionPresets.ts），缺省时是这里的样子：
-   标签用模板的主色（与标题、题号一致），没有模板时是蓝色。 */
+   标签用模板的主色（与标题、题号一致），没有模板时是蓝色。盒子样式可以给盒子里的题另设这些变量，所以盒子上再算一次。 */
 .chalklee-paper,
+.chalklee-box,
 .chalklee-solution-thumb {
   --chalklee-solution-accent: var(--design-solution-color, var(--design-primary, #0d74ce));
   --chalklee-solution-analysis-label: var(--design-solution-analysis-color, var(--chalklee-solution-accent));
@@ -1091,7 +1092,8 @@
 }
 .chalklee-paper .chalklee-editor-content [data-frame-room="true"]:has(> [data-pagination-keep-together="true"]) { break-inside: avoid; }
 /* The count a numbered box prints after its title, as the 1 of 例1; a Latin title keeps its space. */
-.chalklee-question-frame-number { white-space: pre; vertical-align: top; user-select: none; }
+.chalklee-question-frame-number,
+.chalklee-question-frame-bracket { white-space: pre; vertical-align: top; user-select: none; }
 
 /* 答案解析样式的缩略图：一道题的答案和解析，标签与纸面上同样取 --design-solution-* 变量，正文画成灰线。 */
 .chalklee-solution-thumb { display: grid; gap: 3px; width: 100%; padding: 6px 7px; font-size: 7px; }
