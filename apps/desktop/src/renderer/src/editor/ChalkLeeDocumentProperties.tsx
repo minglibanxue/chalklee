@@ -1,11 +1,12 @@
-import { Book, Calendar, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, Calendar, ChevronDown, ChevronRight, CircleCheck, GraduationCap, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { QUESTION_GRADES, questionGradeLabel } from "../../../shared/questionBank/search";
 import { AppSelect } from "../ui/AppSelect";
-import { ChalkLeePaperProperties } from "./ChalkLeePaperProperties";
+import { ChalkLeePaperProperties, chalkLeePaperSummary } from "./ChalkLeePaperProperties";
+import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
@@ -38,9 +39,9 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
         <div className="chalklee-property-row chalklee-skill-use"><span>用途</span><p>{skill.description || "未写用途"}</p></div>
       </div>
     </section> : null}
-    {/* The document at a glance, in one untitled card of what ChalkLee keeps track of: what its questions lack, where it
-        came from and its versions. Then what the teacher fills in and keeps up, its year, grade and note; then its
-        looks; the paper, set once for most documents, comes last. */}
+    {/* The document at a glance, in one untitled card of what ChalkLee keeps track of: its questions, what they lack
+        folded under them, where it came from and its versions. Then what the teacher fills in and keeps up, its year,
+        grade and note; then its looks, and the page's layout with the paper, set once for most documents, a row of it. */}
     <section className="chalklee-property-group" aria-label="概况">
       <div className="chalklee-property-card chalklee-document-overview">
         {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
@@ -56,37 +57,86 @@ export function ChalkLeeDocumentProperties({ skill, questions, onRevealQuestionW
       </div>
     </section> : null}
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
-    {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
-    <section className="chalklee-property-group" aria-label="纸张设置">
-      <header>纸张</header>
-      <ChalkLeePaperProperties page={page} onChange={onPageChange} />
-    </section>
+    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange} />
   </div>;
 }
 
+/** Whether the answers and analyses show under the question count, kept for the next document and the next run. */
+const COUNTS_OPEN_KEY = "chalklee.inspector.question-counts-open";
+
 /**
  * How many questions the document has, and how many still lack an answer or analysis, as before printing the
- * teacher's version or after a conversion. Each lack goes to those questions one by one.
+ * teacher's version or after a conversion. The lacks fold under the count, which names them in short; opened, each
+ * goes to those questions one by one.
  */
 function ChalkLeeQuestionCounts({ stats, onReveal }: { stats: ChalkLeeQuestionStats; onReveal?(region: "answer" | "analysis"): void }) {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(COUNTS_OPEN_KEY) === "true"; } catch { return false; } });
+  const toggle = () => {
+    try { localStorage.setItem(COUNTS_OPEN_KEY, String(!open)); } catch { /* kept for this document only */ }
+    setOpen(!open);
+  };
+  const lacking = [stats.withoutAnswer ? "答案" : "", stats.withoutAnalysis ? "解析" : ""].filter(Boolean);
   const lack = (region: "answer" | "analysis", label: string, Icon: LucideIcon, missing: number) => missing && onReveal
-    ? <button type="button" className="chalklee-property-row chalklee-property-link" title={`转到下一道没有${label}的题`} onClick={() => onReveal(region)}>
+    ? <button type="button" className="chalklee-property-row chalklee-property-link chalklee-property-subrow" title={`转到下一道没有${label}的题`} onClick={() => onReveal(region)}>
       <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span><small>{missing} 道没有</small><ChevronRight size={14} aria-hidden="true" />
     </button>
-    : <div className="chalklee-property-row chalklee-property-count">
+    : <div className="chalklee-property-row chalklee-property-count chalklee-property-subrow">
       <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span><small>{missing ? `${missing} 道没有` : "都有"}</small>
     </div>;
   return <>
-    <div className="chalklee-property-row chalklee-property-count">
-      <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>题目</span><small>{stats.total} 道</small>
-    </div>
-    {lack("answer", "答案", CircleCheck, stats.withoutAnswer)}
-    {lack("analysis", "解析", MessageSquareText, stats.withoutAnalysis)}
+    <button type="button" className="chalklee-property-row chalklee-property-link chalklee-question-counts" aria-expanded={open}
+      title={open ? "收起答案、解析" : "看哪些题没有答案、解析"} onClick={toggle}>
+      <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>题目</span>
+      <small>{`${stats.total} 道${lacking.length ? `，缺${lacking.join("和")}` : ""}`}</small><ChevronDown size={14} aria-hidden="true" />
+    </button>
+    {open ? <>
+      {lack("answer", "答案", CircleCheck, stats.withoutAnswer)}
+      {lack("analysis", "解析", MessageSquareText, stats.withoutAnalysis)}
+    </> : null}
   </>;
 }
 
 /**
- * Common parts of a paper, added in their standard look. Their style is set by selecting them on the paper.
+ * “版面”: the paper, a row naming its size and orientation that opens its settings on a page of their own, set once
+ * for most documents; then the common parts of a paper, turned on and off.
+ */
+function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange }: {
+  page: ChalkLeePageAppearance;
+  onPageChange?(patch: ChalkLeePagePatch): void;
+  elements?: ChalkLeePaperElements;
+  onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
+}) {
+  const [paperOpen, setPaperOpen] = useState(false);
+  const row = useRef<HTMLButtonElement>(null);
+  const subpage = useRef<HTMLDivElement>(null);
+  // Where keyboard focus goes once the page has changed: into the paper's page, or back to its row.
+  const moved = useRef<"in" | "back" | null>(null);
+  useLayoutEffect(() => {
+    const to = moved.current;
+    moved.current = null;
+    if (to === "in") arriveAtSubpage(subpage.current);
+    else if (to === "back") row.current?.focus({ preventScroll: true });
+  }, [paperOpen]);
+  const back = () => {
+    if (subpage.current?.contains(document.activeElement)) moved.current = "back";
+    setPaperOpen(false);
+  };
+  return <section className="chalklee-property-group" aria-label="版面">
+    <header>版面</header>
+    <div className="chalklee-property-card">
+      <button ref={row} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => { moved.current = "in"; setPaperOpen(true); }}>
+        <RectangleVertical size={16} strokeWidth={1.75} aria-hidden="true" /><span>纸张</span><small>{chalkLeePaperSummary(page)}</small><ChevronRight size={14} aria-hidden="true" />
+      </button>
+      {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} /> : null}
+    </div>
+    {paperOpen ? <InspectorSubpage ref={subpage} page="document" title="纸张" onBack={back}>
+      <ChalkLeePaperProperties page={page} onChange={onPageChange} />
+    </InspectorSubpage> : null}
+  </section>;
+}
+
+/**
+ * Common parts of a paper, added in their standard look, rows of “版面”. Their style is set by selecting them on the paper.
  */
 function ChalkLeePaperElementSwitches({ elements, onChange }: {
   elements: ChalkLeePaperElements;
@@ -97,15 +147,12 @@ function ChalkLeePaperElementSwitches({ elements, onChange }: {
     <span>{label}</span>
     <SettingsSwitch label={label} checked={checked} disabled={!onChange} onChange={value => onChange?.(patch(value))} />
   </div>;
-  return <section className="chalklee-property-group" aria-label="版面">
-    <header>版面</header>
-    <div className="chalklee-property-card">
-      {row("封面", Book, Boolean(elements.cover), on => ({ cover: on ? {} : null }))}
-      {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
-      {row("页眉", PanelTop, elements.header, header => ({ header }))}
-      {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
-    </div>
-  </section>;
+  return <>
+    {row("封面", Book, Boolean(elements.cover), on => ({ cover: on ? {} : null }))}
+    {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
+    {row("页眉", PanelTop, elements.header, header => ({ header }))}
+    {row("页脚", PanelBottom, elements.footer, footer => ({ footer }))}
+  </>;
 }
 
 /** How long typing pauses before the note is kept, so a window closed right after typing still saves it. */

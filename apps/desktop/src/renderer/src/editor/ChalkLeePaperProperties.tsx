@@ -6,6 +6,13 @@ import { AppSelect } from "../ui/AppSelect";
 
 const mm = (pt: number) => Math.round(pt * 254 / 72) / 10;
 const columnLabels = ["单栏", "双栏", "三栏", "四栏", "五栏", "六栏", "七栏", "八栏", "九栏", "十栏", "十一栏", "十二栏"];
+const sizeLabels: Record<ChalkLeePageAppearance["size"], string> = { A4: "A4", A3: "A3", Letter: "Letter", slide: "课件 16:9", custom: "自定义" };
+
+/** The paper in a few words for its row, as “A4 纵向” or “A3 横向 双栏”: its size, orientation, and columns when more than one. */
+export function chalkLeePaperSummary(page: ChalkLeePageAppearance) {
+  const columns = chalkLeeColumnLayout(page).count;
+  return [sizeLabels[page.size] ?? page.size, page.orientation === "landscape" ? "横向" : "纵向", columns > 1 ? columnLabels[columns - 1] : ""].filter(Boolean).join(" ");
+}
 export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePageAppearance; onChange?(patch: ChalkLeePagePatch): void }) {
   const [customMargins, setCustomMargins] = useState(false);
   const marginInputsRef = useRef<HTMLDivElement>(null);

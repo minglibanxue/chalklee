@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { Inspector, questionSteps } from "./Inspector";
+import { ChalkLeePaperProperties } from "../editor/ChalkLeePaperProperties";
 import { parseHTML } from "linkedom";
 import type { OutlineItem } from "../viewers/types";
 import type { ChalkLeeInspectorPage, ChalkLeeInspectorSubject } from "../editor/inspectorContext";
@@ -46,7 +47,7 @@ describe("contextual properties presentation", () => {
     const html = render("q2");
     expect(tabs(html)).toEqual([["文档", "true", false], ["题目", "false", false]]);
     // The document's properties show; the question's number and steps belong to its own page.
-    expect(html).toContain("纸张设置");
+    expect(html).toContain('aria-label="版面"');
     expect(html).not.toContain('aria-label="上一题"');
     expect(html).not.toContain("data-outline-id");
   });
@@ -61,7 +62,7 @@ describe("contextual properties presentation", () => {
     expect(html).not.toContain("第 2 题 · 属性");
     expect(html).not.toContain('role="dialog"');
     // The document's page stays mounted behind it, keeping its place.
-    expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="纸张设置"]')).not.toBeNull();
+    expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="版面"]')).not.toBeNull();
   });
 
   it("names the selection page after what is selected and offers it only once something is", () => {
@@ -76,9 +77,13 @@ describe("contextual properties presentation", () => {
 
   it("keeps paper inside document properties without subject or document tag controls", () => {
     const html = render(null);
-    for (const value of ["纸张设置", "纸张属性", "A4", "纵向", "210 × 297 mm", "页边距", 'aria-label="上页边距（毫米）"', 'value="12.7"', 'value="16.9"']) expect(html).toContain(value);
-    expect(html).toContain('role="combobox" aria-label="纸张方向"');
-    expect(html).not.toContain('aria-label="纸张底色"');
+    // A row of 版面 naming the paper, its settings on a page of their own.
+    expect(html).toContain("<span>纸张</span><small>A4 纵向</small>");
+    expect(html).not.toContain("210 × 297 mm");
+    const settings = renderToStaticMarkup(createElement(ChalkLeePaperProperties, { page, onChange: () => undefined }));
+    for (const value of ["纸张属性", "A4", "纵向", "210 × 297 mm", "页边距", 'aria-label="上页边距（毫米）"', 'value="12.7"', 'value="16.9"']) expect(settings).toContain(value);
+    expect(settings).toContain('role="combobox" aria-label="纸张方向"');
+    expect(settings).not.toContain('aria-label="纸张底色"');
     expect(html).not.toContain("题目边框");
     expect(html).not.toContain('role="switch"');
     expect(html).not.toContain('aria-label="文档学科"');
