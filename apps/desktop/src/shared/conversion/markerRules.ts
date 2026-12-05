@@ -5,6 +5,7 @@
  * reads an original with these markers on top of the built-in reading, without a model.
  */
 
+import { chineseNumber } from "./answerSource";
 import type { SplitRules } from "./splitRules";
 
 export type MarkerKind = "question" | "answer" | "analysis" | "ignore";
@@ -138,6 +139,11 @@ const BRACKET_MARKER = /^[【\[［〔][^】\]］〕\s]{1,8}[】\]］〕]/;
  * number of its own has to end it, so "共3道" is no label.
  */
 const NUMBERED_MARKER = /^([^\d\s【\[［〔(（.．、,，:：;；]{1,8}?)[ \t]?(\d{1,3}|[一二三四五六七八九十]{1,3})([.．、:：)）题]|(?=[ \t])|(?=[-－—]\d)|$)/;
+/** The number a label counts with, "例3．" 3, "材料二：" 2; none for a bracket or a word. */
+export function markerNumber(marker: string): number | undefined {
+  const match = marker.trim().match(NUMBERED_MARKER);
+  return match ? chineseNumber(match[2]) : undefined;
+}
 /** A word and its colon, "点拨：", "解：". */
 const WORD_MARKER = /^(?![A-Za-z][:：])[^\s\d:：，,。；;（(]{1,6}[:：]/;
 

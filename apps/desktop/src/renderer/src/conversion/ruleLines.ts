@@ -1,4 +1,6 @@
-import { markerExample, markerFromLine, markerRuleFromExample, MARKER_KINDS, type MarkerKind, type RuleLine } from "../../../shared/conversion/markerRules";
+import { markerExample, markerFromLine, markerNumber, markerRuleFromExample, MARKER_KINDS, type MarkerKind, type RuleLine } from "../../../shared/conversion/markerRules";
+import { importExampleNumber } from "../../../shared/conversion/questionAnchors";
+import { wordAnalysisLabel, wordAnswerLabel } from "../../../shared/conversion/wordSource";
 
 export type MarkerRow = { id: string; kind: MarkerKind; text: string };
 
@@ -9,7 +11,7 @@ const squash = (text: string) => text.replace(/\s+/g, "");
  * picture is not printed as its placeholder. Nothing for a line that is only such things.
  */
 export function locateTextOf(line: RuleLine): string {
-  const runs = line.text.split(/［(?:图片|公式)］|\$[^$]*\$/).map(run => run.trim()).filter(run => squash(run).length >= 2);
+  const runs = line.text.split(/［(?:图片|公式|表格)］|\$[^$]*\$/).map(run => run.trim()).filter(run => squash(run).length >= 2);
   return runs[0]?.slice(0, 40) ?? "";
 }
 
@@ -55,7 +57,37 @@ export function markLine(rows: readonly MarkerRow[], marker: string, kind: Marke
   return rows.length >= 32 ? [...rows] : [...rows, { id, kind, text: marker }];
 }
 
-const PLACEHOLDERS = /^(?:［(?:图片|公式)］\s*)+/;
+/**
+ * Markers lines of the original begin with again and again that nothing reads yet ("辨1", "【考点】"), each once by its
+ * pattern, the most frequent first: offered to be set from the panel with a single choice, as from one of the lines. A
+ * line inside a question offers only a bracketed label: "已知：" there is the question's own words. Labels the
+ * program reads by itself (【答案】, 【解析】, 例1) are not offered.
+ */
+export function markerSuggestions(lines: readonly RuleLine[], rows: readonly MarkerRow[], limit = 6): { marker: string; kinds: MarkerKind[]; count: number }[] {
+  const keyOf = (kind: MarkerKind, text: string) => { const rule = markerRuleFromExample(kind, text); return rule && markerExample(rule); };
+  const written = new Set(rows.flatMap(row => keyOf(row.kind, row.text) ?? []));
+  const found = new Map<string, { marker: string; kinds: MarkerKind[]; count: number; numbers: number[] }>();
+  for (const line of lines) {
+    if (line.kind !== "paragraph" && line.kind !== "stem") continue;
+    const marking = lineMarker(line);
+    if (!marking || line.kind === "stem" && !/^[【\[［〔]/.test(marking.marker)) continue;
+    // What the program reads by itself is not offered: left as text, it is where it cannot go, not what it is.
+    if (wordAnswerLabel.test(marking.marker) || wordAnalysisLabel.test(marking.marker) || importExampleNumber(marking.marker)) continue;
+    const key = keyOf(marking.kinds[0], marking.marker);
+    if (!key || written.has(key)) continue;
+    const entry = found.get(key) ?? { marker: marking.marker, kinds: marking.kinds, count: 0, numbers: [] };
+    entry.count++;
+    const number = markerNumber(marking.marker);
+    if (number !== undefined) entry.numbers.push(number);
+    found.set(key, entry);
+  }
+  // A label counts on, "例1" then "例2"; the same words with any number ("本部分共 15 题", "本部分共 5 题") are no label.
+  const counts = ({ numbers }: { numbers: number[] }) => !numbers.length || numbers.some((number, at) => numbers.slice(at + 1).includes(number + 1));
+  return [...found.values()].filter(entry => entry.count >= 2 && counts(entry)).sort((a, b) => b.count - a.count).slice(0, limit)
+    .map(({ marker, kinds, count }) => ({ marker, kinds, count }));
+}
+
+const PLACEHOLDERS = /^(?:［(?:图片|公式|表格)］\s*)+/;
 
 /**
  * What a line can be marked by, and as what: the marker it begins with, as any of the four; a short line read as a
@@ -65,7 +97,7 @@ const PLACEHOLDERS = /^(?:［(?:图片|公式)］\s*)+/;
 export function lineMarker(line: RuleLine): { marker: string; kinds: MarkerKind[] } | undefined {
   const text = line.text.replace(PLACEHOLDERS, "");
   const printed = markerFromLine(text);
-  const title = line.kind === "question" && !/［(?:图片|公式)］|\$/.test(text) && squash(text).length <= 20 && squash(text).replace(/^[\d.．、]+/, "").length >= 3 ? text.trim() : "";
+  const title = line.kind === "question" && !/［(?:图片|公式|表格)］|\$/.test(text) && squash(text).length <= 20 && squash(text).replace(/^[\d.．、]+/, "").length >= 3 ? text.trim() : "";
   const words = printed ?? title;
   if (squash(words).length < 2) return undefined;
   const kinds = MARKER_KINDS.filter(kind => (printed || kind === "ignore") && !!markerRuleFromExample(kind, words));

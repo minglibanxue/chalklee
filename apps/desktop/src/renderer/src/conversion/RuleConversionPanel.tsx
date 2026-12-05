@@ -4,7 +4,7 @@ import { MARKER_KIND_LABELS, MARKER_KINDS, markerExample, markerRuleFromExample,
 import { AppSelect } from "../ui/AppSelect";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { QuestionBankText } from "../questionBank/QuestionBankContent";
-import { lineAtPoint, lineMarker, locateTextOf, markLine, occurrenceBefore, type MarkerRow } from "./ruleLines";
+import { lineAtPoint, lineMarker, locateTextOf, markerSuggestions, markLine, occurrenceBefore, type MarkerRow } from "./ruleLines";
 
 const KIND_OPTIONS = MARKER_KINDS.map(kind => ({ value: kind, label: MARKER_KIND_LABELS[kind] }));
 const NO_HIGHLIGHT = { words: [], tokens: [] };
@@ -103,6 +103,8 @@ export function RuleConversionPanel({ sourcePath, modifiedAt, point, onLocate, o
 
   const lines = preview && "lines" in preview ? preview.lines : [];
   const doubts = useMemo(() => lines.flatMap((line, index) => line.doubt ? [index] : []), [lines]);
+  // What the original begins lines with again and again that nothing reads yet, to be set without writing it out.
+  const suggestions = useMemo(() => rows ? markerSuggestions(lines, rows) : [], [lines, rows]);
   // A new reading keeps the line in view if it is still there; the list may have changed around it.
   useEffect(() => { setCurrent(index => index < lines.length ? index : -1); }, [lines]);
 
@@ -174,6 +176,13 @@ export function RuleConversionPanel({ sourcePath, modifiedAt, point, onLocate, o
           </div>;
         })}
       </div>
+      {suggestions.length ? <div className="rule-marker-suggestions" role="group" aria-label="原稿里常见的开头">
+        <span>原稿里常见</span>
+        <div>{suggestions.map(item => <AppSelect key={item.marker} className="rule-marker-suggestion" label={`“${item.marker}”开头的是`} title={`原稿里有 ${item.count} 行以“${item.marker}”开头，选它的用途`}
+          value="" placeholder={item.marker} valueLabel={item.marker} menuWidth="fit" disabled={(rows?.length ?? 32) >= 32}
+          options={KIND_OPTIONS.filter(option => item.kinds.includes(option.value)).map(option => ({ ...option, group: `“${item.marker}”开头的是` }))}
+          onChange={kind => setRows(value => value ? markLine(value, item.marker, kind as MarkerKind, freshId()) : value)} />)}</div>
+      </div> : null}
       <button type="button" className="rule-marker-add" disabled={!rows || rows.length >= 32}
         onClick={() => { focusLast.current = true; setRows(value => [...(value ?? []), { id: freshId(), kind: "question", text: "" }]); }}><Plus size={14} aria-hidden="true" />添加标记</button>
     </div>

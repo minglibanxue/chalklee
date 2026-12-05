@@ -46,7 +46,7 @@ export const isImportScoringSection = (text: string): boolean => /^(?:参考)?(?
 
 const DIGITS = "零一二三四五六七八九";
 /** 三 → 3, 十二 → 12, 二十四 → 24. */
-function chineseNumber(text: string): number | undefined {
+export function chineseNumber(text: string): number | undefined {
   if (/^\d+$/.test(text)) return Number(text);
   const match = text.replace(/〇/g, "零").match(/^(?:([一二三四五六七八九])百零?)?(?:([一二三四五六七八九])?(十))?([一二三四五六七八九])?$/);
   if (!match || !text) return undefined;

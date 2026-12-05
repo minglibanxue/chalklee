@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RuleLine } from "../../../shared/conversion/markerRules";
-import { lineAtPoint, lineMarker, locateTextOf, markLine, occurrenceBefore } from "./ruleLines";
+import { lineAtPoint, lineMarker, locateTextOf, markerSuggestions, markLine, occurrenceBefore } from "./ruleLines";
 
 const line = (text: string, more: Partial<RuleLine> = {}): RuleLine => ({ text, kind: "paragraph", ...more });
 
@@ -48,5 +48,14 @@ describe("the lines of an original read by rules", () => {
     expect(lineMarker(line("［图片］ 第1~2题图"))).toBeUndefined();
     expect(lineMarker(line("［图片］"))).toBeUndefined();
     expect(lineMarker(line("下列说法正确的是（  ）"))).toBeUndefined();
+  });
+  it("offers the openings an original repeats that nothing reads yet, most often first, and not those already written", () => {
+    const lines = [line("辨1 下列说法正确的是"), line("辨2 判断正误"), line("拓1 请写出过程"), line("辨3 选出错误的一项"), line("拓2 求面积"),
+      line("【考点】三角形", { kind: "stem" }), line("【考点】全等", { kind: "stem" }), line("已知：AB=AC", { kind: "stem" }), line("已知：BD=CD", { kind: "stem" }),
+      line("例1 求值", { kind: "question" }), line("例2 化简", { kind: "question" }), line("【点拨】一次出现"),
+      line("【解析】左出来的", { kind: "stem" }), line("【解析】又一个", { kind: "stem" }),
+      line("本部分共 15 题，每题 3 分"), line("本部分共 5 题，共 55 分")];
+    expect(markerSuggestions(lines, []).map(item => [item.marker, item.count])).toEqual([["辨1", 3], ["拓1", 2], ["【考点】", 2]]);
+    expect(markerSuggestions(lines, [{ id: "a", kind: "question", text: "辨1" }]).map(item => item.marker)).toEqual(["拓1", "【考点】"]);
   });
 });
