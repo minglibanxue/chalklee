@@ -27,7 +27,7 @@ function useBesideFigure(panelRef: RefObject<HTMLElement | null>, editor: Editor
     if (!panel) return;
     const place = () => {
       const figure = editor.view.dom.querySelector(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"] img`);
-      const area = figure?.closest(".chalklee-editor-scroll")?.getBoundingClientRect(), anchor = figure?.getBoundingClientRect();
+      const area = figure?.closest(".chalklee-editor-scroll, .question-library-list")?.getBoundingClientRect(), anchor = figure?.getBoundingClientRect();
       if (!figure || !anchor) return;
       const top = Math.max(0, area?.top ?? 0) + EDGE, bottom = Math.min(window.innerHeight, area?.bottom ?? window.innerHeight) - EDGE;
       const left = Math.max(0, area?.left ?? 0) + EDGE, right = Math.min(window.innerWidth, area?.right ?? window.innerWidth) - EDGE;

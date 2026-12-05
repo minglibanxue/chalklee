@@ -697,6 +697,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
     || (!item.writing && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
   const canConfirmAi = !editing && reviewAi && Boolean(item.solutionState?.ai);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return (
     <article
       ref={ref}
@@ -752,9 +753,12 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
             </button>
           ) : null}
           {item.number ? <span className="question-card-number">{item.number}</span> : null}
-          <QuestionTypeTag type={item.type} />
-          {item.difficulty ? <DifficultyStars difficulty={item.difficulty} /> : null}
-          {item.score != null ? <span className="question-card-meta">{item.score} 分</span> : null}
+          {/* Editing, the head holds the paper's toolbar instead, so the question stays where it was. */}
+          {editing ? <div ref={setToolbarHost} className="question-card-tools" /> : <>
+            <QuestionTypeTag type={item.type} />
+            {item.difficulty ? <DifficultyStars difficulty={item.difficulty} /> : null}
+            {item.score != null ? <span className="question-card-meta">{item.score} 分</span> : null}
+          </>}
         </div>
         <button type="button" className="question-card-source" title={`打开文档并选中这道题\n${item.relativePath}`} onClick={onOpenPaper}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
@@ -792,7 +796,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
         {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} solutionsFromSearch={solutionsAutoOpened}
-          highlight={highlight} caret={editCaret} noteKeeper={noteKeeper} onClose={onEditClose} />
+          highlight={highlight} caret={editCaret} noteKeeper={noteKeeper} toolbarHost={editing ? toolbarHost : null} onClose={onEditClose} />
           : !showsText ? null : editing ? <p className="question-card-edit-note is-error" role="alert"><span>{(snapshot as Error).message}</span><button type="button" onClick={() => onEditClose(null)}>关闭</button></p>
           : <IndexedQuestionText item={item} highlight={highlight} showSolutions={{ answer: solutionsOpen, analysis: solutionsOpen }} formatFormulas />}
       </div>

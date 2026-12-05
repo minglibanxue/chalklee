@@ -7,7 +7,7 @@ import type { ConversionBatchAction, ConversionPreparationReply, ConversionPrepa
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
-import type { QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
+import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
@@ -461,8 +461,11 @@ export interface ChalkLeeDesktopApi {
   undoQuestionAttributes(undoId: string): Promise<QuestionAttributeUndoResult>;
   /** A question as its document holds it now, unsaved edits included, for editing on its library card. */
   readQuestionForEdit(path: string, questionId: string): Promise<QuestionForEdit>;
-  /** Saves a card's edit to its document and to the copies that read the same; `before` is what was opened. */
-  saveQuestionContent(path: string, questionId: string, before: QuestionContentNode, after: QuestionContentNode): Promise<QuestionContentSaveResult>;
+  /**
+   * Saves a card's edit to its document and to the copies that read the same; `before` is what was opened. `pictures`
+   * are the ones made on the card (cropped, replaced or put in), which the documents do not have yet.
+   */
+  saveQuestionContent(path: string, questionId: string, before: QuestionContentNode, after: QuestionContentNode, pictures?: QuestionCardPicture[]): Promise<QuestionContentSaveResult>;
   /** Clears `origin: "ai"` on the question's answers/analyses and on matching copies, returning an undo id. */
   confirmQuestionAiSolutions(path: string, questionId: string): Promise<QuestionContentSaveResult>;
   undoQuestionContent(undoId: string): Promise<QuestionAttributeUndoResult>;

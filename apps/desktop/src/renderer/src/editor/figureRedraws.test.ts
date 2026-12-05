@@ -178,6 +178,40 @@ describe("redrawing a picture", () => {
     expect(closed.api.cancel).toHaveBeenCalledWith(request.id);
     expect([closed.current(), closed.notify.mock.calls.length]).toEqual([null, 0]);
   });
+
+  it("goes on when let go of, and keeps the drawing waiting in the record without touching the paper", async () => {
+    const { redraws, asked, current, api, notify, saved, check } = setup();
+    const running = redraws.redraw("figure");
+    const { finish } = await asked();
+    expect(redraws.busy()).toBe(true);
+    redraws.detach();
+    expect(api.cancel).not.toHaveBeenCalled();
+    check.mockImplementationOnce(async () => done(drawn("M1")));
+    finish(done(drawn("M0")));
+    await running;
+    // The checked drawing waits for the teacher, to be offered the next time the question is opened.
+    expect(saved.at(-1)).toMatchObject({ kind: "draw", redraw: drawn("M1"), waits: true });
+    expect([current(), redraws.openId, notify.mock.calls.length]).toEqual([null, null, 0]);
+    expect(redraws.busy()).toBe(false);
+    // Once nothing runs, it is closed: nothing more is drawn for it.
+    expect(redraws.canDraw("figure")).toBe(false);
+  });
+
+  it("keeps what did not work out in the record when let go of, and closes at once with nothing running", async () => {
+    const { redraws, asked, notify, saved } = setup();
+    const running = redraws.redraw("figure");
+    const { finish } = await asked();
+    redraws.detach();
+    finish({ status: "failed" });
+    await running;
+    expect(saved.at(-1)).toMatchObject({ kind: "draw" });
+    expect(saved.at(-1)!.redraw).toBeUndefined();
+    expect(notify).not.toHaveBeenCalled();
+
+    const idle = setup();
+    idle.redraws.detach();
+    expect(idle.redraws.canDraw("figure")).toBe(false);
+  });
 });
 
 describe("comparing a new drawing with its original", () => {

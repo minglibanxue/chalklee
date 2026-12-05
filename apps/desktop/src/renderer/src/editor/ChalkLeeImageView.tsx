@@ -278,7 +278,8 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     const toolbar = toolsRef.current;
     const figure = imageRef.current?.closest<HTMLElement>("[data-chalklee-image]");
     if (!editable || !toolbar || !figure) return;
-    const scroller = figure.closest<HTMLElement>(".chalklee-editor-scroll");
+    // On a library card the list is the area the card scrolls in.
+    const scroller = figure.closest<HTMLElement>(".chalklee-editor-scroll, .question-library-list");
     const paper = figure.closest<HTMLElement>(".chalklee-paper");
     const refresh = () => {
       const figureRect = figure.getBoundingClientRect();
@@ -394,7 +395,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             editor.view.focus();
             void redraws.redraw(imageId);
           }}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
-        {loaded && redraws && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
+        {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
         {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
         <button type="button" className="icon danger" title="删除图片" aria-label="删除图片" onClick={deleteNode}><Trash2 size={12} /></button>
       </span> : null}

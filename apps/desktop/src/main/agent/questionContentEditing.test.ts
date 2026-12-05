@@ -245,3 +245,73 @@ describe("redrawn pictures", () => {
     expect(await redrawOf("甲", "a")).toEqual(redrawn("4"));
   });
 });
+
+describe("pictures changed on the card", () => {
+  const original = { id: "page_1_figure_1", path: "assets/page_1_figure_1.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) };
+  async function writeFigure(name: string, id: string, widthPt = 120) {
+    const document: ChalkLeeDocument = createEmptyChalkLeeDocument(name), node = question(id);
+    node.content[0].content!.push({ type: "image", attrs: { id: `${id}_figure`, assetId: original.id, widthPt } } as never);
+    document.content.content = [node];
+    await writeFile(fileOf(name), await createChalkLeeArchive(document, [original]));
+  }
+  const figureOf = (node: QuestionContentNode) => node.content!.find(child => child.type === "questionStem")!.content!.find(child => child.type === "image");
+  const pictureIn = async (name: string, id: string) => {
+    const archive = await readChalkLeeArchive(await readFile(fileOf(name)));
+    const figure = figureOf(archive.document.content.content.find(node => (node as ChalkLeeQuestionNode).attrs?.id === id) as QuestionContentNode);
+    return figure ? archive.assets[String(figure.attrs!.assetId)] : null;
+  };
+  const withPicture = (node: QuestionContentNode, assetId: string | null, widthPt?: number) => {
+    const next = structuredClone(node), stem = next.content!.find(child => child.type === "questionStem")!;
+    if (assetId) Object.assign(figureOf(next)!.attrs!, { assetId, ...(widthPt ? { widthPt } : {}) });
+    else stem.content = stem.content!.filter(child => child.type !== "image");
+    return next;
+  };
+  const cropped = { id: `asset_${crypto.randomUUID()}`, mediaType: "image/png", data: new Uint8Array([9, 8, 7, 6]) };
+
+  it("saves a picture made on the card to its document and to the copies, and undo brings the old one back", async () => {
+    await writeFigure("甲", "a"); await writeFigure("乙", "b", 200);
+    const copies = [at("甲", "a"), at("乙", "b")];
+    const loaded = await service.readQuestionForEdit(fileOf("甲"), "a", copies);
+    // Cropped to its left half, the picture keeps its scale: half as wide.
+    const result = await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withPicture(loaded.node, cropped.id, 60) }, copies, [cropped]);
+    expect(result).toMatchObject({ different: [], failed: [], error: null });
+    expect(result.changes).toHaveLength(2);
+    expect(await pictureIn("甲", "a")).toEqual(cropped.data);
+    expect(await pictureIn("乙", "b")).toEqual(cropped.data);
+    // The copy keeps its own size for the picture, changed as much as the edited one.
+    expect(figureOf(await saved("乙", "b") as QuestionContentNode)!.attrs).toMatchObject({ id: "b_figure", widthPt: 100 });
+    for (const change of [...result.changes].reverse()) expect(await service.restoreQuestionContent(change)).toMatchObject({ kept: false, saved: true });
+    expect(await pictureIn("甲", "a")).toEqual(original.data);
+    expect(await pictureIn("乙", "b")).toEqual(original.data);
+  });
+
+  it("deletes a picture in the copies too, and puts it back on undo", async () => {
+    await writeFigure("甲", "a"); await writeFigure("乙", "b");
+    const copies = [at("甲", "a"), at("乙", "b")];
+    const loaded = await service.readQuestionForEdit(fileOf("甲"), "a", copies);
+    const { changes, different } = await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withPicture(loaded.node, null) }, copies);
+    expect(different).toEqual([]);
+    expect([await pictureIn("甲", "a"), await pictureIn("乙", "b")]).toEqual([null, null]);
+    expect((await readChalkLeeArchive(await readFile(fileOf("甲")))).assets[original.id]).toBeUndefined();
+    for (const change of [...changes].reverse()) expect(await service.restoreQuestionContent(change)).toMatchObject({ kept: false, saved: true });
+    expect([await pictureIn("甲", "a"), await pictureIn("乙", "b")]).toEqual([original.data, original.data]);
+  });
+
+  it("does not reuse an id a copy already has for another picture", async () => {
+    await writeFigure("甲", "a");
+    const other = { ...cropped, id: `asset_${crypto.randomUUID()}`, data: new Uint8Array([5, 5, 5]) };
+    // The copy's document holds a different picture under the id the card made.
+    const document: ChalkLeeDocument = createEmptyChalkLeeDocument("乙"), node = question("b");
+    node.content[0].content!.push({ type: "image", attrs: { id: "b_figure", assetId: original.id } } as never);
+    document.content.content = [node, { type: "paragraph", attrs: { id: "tail" }, content: [] } as never];
+    (document.content.content[1] as { content: unknown[] }).content = [{ type: "imageInline", attrs: { id: "tail_figure", assetId: other.id } }];
+    await writeFile(fileOf("乙"), await createChalkLeeArchive(document, [original, { ...other, path: `assets/${other.id}.png` }]));
+    const copies = [at("甲", "a"), at("乙", "b")];
+    const loaded = await service.readQuestionForEdit(fileOf("甲"), "a", copies);
+    const made = { ...cropped, id: other.id };
+    await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withPicture(loaded.node, made.id) }, copies, [made]);
+    expect(await pictureIn("乙", "b")).toEqual(made.data);
+    const archive = await readChalkLeeArchive(await readFile(fileOf("乙")));
+    expect(archive.assets[other.id]).toEqual(other.data);
+  });
+});

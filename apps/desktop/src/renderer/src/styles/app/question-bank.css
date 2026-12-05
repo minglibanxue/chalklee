@@ -751,3 +751,18 @@
 .document-version-list li small { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 .document-version-list li > :is(.document-version-actions, .document-version-confirm) { display: inline-flex; flex: none; align-items: center; gap: 6px; }
 .document-version-confirm small { max-width: 220px; line-height: 1.5; }
+/* Editing on the card: the head holds the paper's toolbar in place of the question's marks, so the question does not
+   move, and stays in sight above a long question together with “完成”. */
+.question-card.editing .question-card-head {
+  position: sticky; top: 0; z-index: 6; display: flex; background: var(--cm-ui-selected-bg);
+}
+.question-card.editing .question-card-head-start { flex: 0 1 auto; min-width: 0; }
+.question-card.editing .question-card-source { flex: 0 1 auto; margin-left: auto; }
+.question-card.editing .question-card-head-end { flex: none; }
+.question-card-tools { min-width: 0; display: flex; }
+.chalklee-editor-toolbar.question-card-toolbar {
+  --chalklee-toolbar-h: 26px; --chalklee-toolbar-radius: 6px;
+  z-index: auto; min-width: 0; min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px;
+  padding: 0; border: 0; background: transparent;
+}
+.question-card-toolbar .chalklee-toolbar-separator { margin: 0 3px; }

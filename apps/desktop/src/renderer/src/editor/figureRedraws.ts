@@ -238,14 +238,19 @@ export class FigureRedraws {
   /** Whether the service failed while the pictures were drawn. */
   private broke = false;
   private list = false;
+  /** Let go of the paper while pictures were still being drawn: they go on, and wait for the teacher. */
+  private detached = false;
+  /** Whether all the pictures of the paper can be drawn together, from a list of them. */
+  readonly batches: boolean;
 
   constructor(
     private readonly editor: Editor,
     private readonly api: FigureRedrawApi,
     private readonly pictures: FigurePictures,
     private readonly original: (assetId: string) => string | undefined,
-    private readonly notify: (message: string) => void
-  ) {}
+    private readonly notify: (message: string) => void,
+    options: { batches?: boolean } = {}
+  ) { this.batches = options.batches ?? true; }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   state = (imageId: string): FigureRedrawState => this.states.get(imageId) ?? IDLE;
@@ -561,16 +566,20 @@ export class FigureRedraws {
     const start = findFigure(this.editor.state.doc, imageId)?.node, source = start && this.original(String(start.attrs.assetId ?? ""));
     if (this.runs.has(imageId) || this.disposed) return "stopped";
     // What is on the page is only ever replaced by what was drawn to take its place.
-    const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null, base = before ?? this.drawing(imageId)?.redraw ?? null, place = use || before !== null;
+    const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null, base = before ?? this.drawing(imageId)?.redraw ?? null;
+    let place = use || before !== null;
     if (!start || !source || kind === "revise" && !base) { this.notify("找不到这张图片，请重新选择后再试"); return "failed"; }
     const run = { id: crypto.randomUUID(), stopped: false };
     this.runs.set(imageId, run);
     this.update(imageId, { running: kind, problem: null, change: null });
     const assetId = String(start.attrs.assetId);
     // With a drawing there is a panel beside the picture, where its problem belongs, and a list when others are drawn as
-    // well; a first drawing on its own has neither yet.
-    const problem = (reason: string) => { if (base || !place) this.update(imageId, { problem: reason }); else this.notify(reason); };
-    const from = () => before ? this.stepOf(imageId, assetId, before) : this.look(imageId)?.shown?.id ?? null;
+    // well; a first drawing on its own has neither yet. A paper let go of has no one to tell: the record says it.
+    const problem = (reason: string) => { if (this.detached) return; if (base || !place) this.update(imageId, { problem: reason }); else this.notify(reason); };
+    const from = () => {
+      try { return before ? this.stepOf(imageId, assetId, before) : this.look(imageId)?.shown?.id ?? null; }
+      catch { return null; /* The paper let go of may be gone. */ }
+    };
     const record = (redraw?: ChalkLeeImageRedraw) => this.record(imageId, {
       assetId, kind: kind === "redraw" ? "draw" : "revise", from: from(), ...(said === undefined ? {} : { said }), ...(redraw ? { redraw, ...(place ? {} : { waits: true as const }) } : {})
     });
@@ -591,6 +600,12 @@ export class FigureRedraws {
       }
       const redraw = kind === "redraw" ? await this.checked(imageId, run, request, result.redraw) : result.redraw;
       if (run.stopped) return "stopped";
+      if (this.detached) {
+        // The paper is gone: the drawing waits for the teacher instead of taking the picture's place.
+        place = false;
+        record(redraw);
+        return "done";
+      }
       if (place) await this.editable();
       if (this.disposed) return "stopped";
       const now = findFigure(this.editor.state.doc, imageId);
@@ -609,7 +624,8 @@ export class FigureRedraws {
       return "error";
     } finally {
       this.runs.delete(imageId);
-      if (!this.disposed) this.update(imageId, { running: null });
+      if (this.detached) { if (!this.runs.size) this.dispose(); }
+      else if (!this.disposed) this.update(imageId, { running: null });
     }
   }
 
@@ -676,6 +692,22 @@ export class FigureRedraws {
       if (waited >= 30_000) throw new Error("文档现在不能修改");
       await new Promise(resolve => setTimeout(resolve, 200));
     }
+  }
+
+  /** Whether a picture is being drawn or waits to be. */
+  busy(): boolean { return this.runs.size > 0 || this.queue.length > 0; }
+
+  /**
+   * Lets go of the paper, as when a library card is done with. Unlike closing a document, what is being drawn goes on,
+   * as it is paid for: it waits in the picture's record and is offered for checking the next time. Nothing more is put
+   * on this paper.
+   */
+  detach(): void {
+    if (!this.runs.size) { this.dispose(); return; }
+    this.detached = true;
+    this.queue = [];
+    this.openId = null;
+    this.listeners.clear();
   }
 
   /** Closing the document stops what is running, so nothing is drawn for nobody. */

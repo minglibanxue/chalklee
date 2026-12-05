@@ -1,35 +1,42 @@
 import { Extension, type Editor, type JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument } from "@chalklee/format";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { QuestionBankResult, QuestionSnapshot } from "../../../shared/questionBank/search";
-import type { QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "../../../shared/questionBank/contentEdit";
+import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "../../../shared/questionBank/contentEdit";
 import { chalkLeeQuestionNumberPaperAttributes } from "../editor/autoNumbers";
+import { blockInsertionLocationLabel, captureEditorBlockInsertionBookmark, insertContentsAt, resolveEditorBlockInsertionBookmark } from "../editor/blockInsertion";
+import type { ChalkLeeCropRect } from "../editor/ChalkLeeImageCrop";
 import { ChalkLeeMathEditingHost } from "../editor/ChalkLeeMathEditor";
 import { ChalkLeeQuestionNoteKeeperContext, type ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { sanitizeChalkLeeEditorJson } from "../editor/editing";
 import { prepareEditorContent } from "../editor/editorContent";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, selectedChalkLeeQuestionContext } from "../editor/editorContext";
 import { chalkLeeExtensions } from "../editor/editorSchema";
-import { chalkLeeImageFiles } from "../editor/imageFiles";
+import { caretInOption, croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "../editor/figureEditing";
+import { FigureRedrawPanel } from "../editor/FigureRedrawPanel";
+import { ChalkLeeFigureRedrawsContext, figurePictures, FigureRedraws } from "../editor/figureRedraws";
+import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT } from "../editor/imagePairs";
+import { chalkLeeImageFiles, readChalkLeeImageFile, type ChalkLeeImageData } from "../editor/imageFiles";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, chalkLeeImageClipboardExtension, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
 import { flushChalkLeePendingEditorDrafts } from "../editor/mathEditing";
 import { chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "../editor/searchHighlight";
 import { holdQuestionCardEdit } from "./questionCardEdits";
+import { QuestionCardToolbar } from "./QuestionCardToolbar";
 import { QUESTION_CARD_FOLD_HEIGHT, foldedWindowTop, questionCardFolds, rememberQuestionPaperHeight } from "./questionCardFold";
 import { useQuestionCardLook } from "./questionCardLook";
 import type { QuestionBankHighlight } from "./questionPresentation";
 
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(reason);
-const PICTURE_NOTE = "卡片上不能添加图片，请到文档中插入";
 type CardAsset = { mediaType: string; data: Uint8Array };
 
-/** Only this question changes here, and only with the pictures it already has. */
+/** Only this question changes here, and only with pictures the card holds: its own and those put in on it. */
 const cardGuard = (questionId: string, assets: ReadonlyMap<string, CardAsset>) => Extension.create({
   name: "questionCardGuard",
   addProseMirrorPlugins: () => [new Plugin({
@@ -93,6 +100,8 @@ export interface QuestionCardPaperProps {
   caret: { x: number; y: number } | null;
   /** Writes a note changed on the card to the question's document; the card's paper itself never changes. */
   noteKeeper?: ChalkLeeQuestionNoteKeeper | null;
+  /** The place in the card's head for the editing toolbar. */
+  toolbarHost?: HTMLElement | null;
   onClose(result: QuestionContentSaveResult | null): void;
 }
 
@@ -105,7 +114,7 @@ export function QuestionCardPaper(props: QuestionCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
 }
 
-function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, solutionsFromSearch, highlight, caret, noteKeeper = null, onClose }: QuestionCardPaperProps) {
+function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, solutionsFromSearch, highlight, caret, noteKeeper = null, toolbarHost, onClose }: QuestionCardPaperProps) {
   const questionId = snapshot.location.questionId;
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<QuestionForEdit | null>(null);
@@ -136,11 +145,21 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
 
   const [assets] = useState(() => new Map<string, CardAsset>());
   for (const asset of snapshot.assets) if (!assets.has(asset.id)) assets.set(asset.id, { mediaType: asset.mediaType, data: new Uint8Array(asset.data) });
+  // Pictures cropped, replaced or put in on this card, which its documents do not have yet: saving brings them along.
+  const [made] = useState(() => new Set<string>());
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readAsset), cardGuard(questionId, assets)], [assets, questionId, readAsset]);
   const content = useMemo(() => cardContent(snapshot.document, questionId, item.number), [snapshot, questionId, item.number]);
-  const refuseImages = (files: File[]) => { if (!files.length) return false; setNotice(PICTURE_NOTE); return true; };
+  const addPicture = useCallback((image: ChalkLeeImageData) => {
+    const id = `asset_${crypto.randomUUID()}`;
+    assets.set(id, { mediaType: image.mediaType, data: image.data });
+    made.add(id);
+    return id;
+  }, [assets, made]);
+  // Pasted or dropped pictures go in as on the paper; the files are read before anything else happens.
+  const pasteFilesRef = useRef<(files: File[]) => void>(() => {});
+  const takeFiles = (files: File[]) => { if (!files.length) return false; pasteFilesRef.current(files); return true; };
   const editor = useEditor({
     immediatelyRender: false,
     editable: false,
@@ -157,8 +176,8 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
       attributes: { class: "chalklee-editor-content", spellcheck: "true", "aria-label": "题目内容" },
       // Read-only, the browser selects text itself so it can be copied; the editor takes over once editing.
       handleDOMEvents: { mousedown: view => !view.editable },
-      handleDrop: (_view, event) => { if (!refuseImages(chalkLeeImageFiles(event.dataTransfer))) return false; event.preventDefault(); return true; },
-      handlePaste: (_view, event) => { if (!refuseImages(chalkLeeImageFiles(event.clipboardData))) return false; event.preventDefault(); return true; }
+      handleDrop: (view, event) => { if (!view.editable || !takeFiles(chalkLeeImageFiles(event.dataTransfer))) return false; event.preventDefault(); return true; },
+      handlePaste: (view, event) => { if (!view.editable || !takeFiles(chalkLeeImageFiles(event.clipboardData))) return false; event.preventDefault(); return true; }
     }
   });
 
@@ -269,7 +288,104 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     return () => { editor.off("selectionUpdate", publish); };
   }, [editor, loaded, questionId]);
 
+  // Pictures as on the paper: put in at the caret, replaced, cropped. They stay on the card until it is saved.
+  const revisionRef = useRef(0);
+  useEffect(() => {
+    if (!editor) return;
+    const count = () => { revisionRef.current++; };
+    editor.on("update", count);
+    return () => { editor.off("update", count); };
+  }, [editor]);
+  const [readingPicture, setReadingPicture] = useState(false);
+  const insertPictures = useCallback((images: ChalkLeeImageData[], bookmark: ReturnType<typeof captureEditorBlockInsertionBookmark>) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    for (const image of images) {
+      const resolution = resolveEditorBlockInsertionBookmark(editor, bookmark, revisionRef.current);
+      if (!resolution.ok) { setNotice("图片未插入：原光标位置已失效，请重新选择位置后再试"); return; }
+      insertContentsAt(editor, resolution.destination.position, [newFigure(addPicture(image), image)], 0, "node");
+      setNotice(`已在${blockInsertionLocationLabel(resolution.destination)}插入图片，并已选中`);
+      // Each picture goes after the one before it, which is left selected.
+      bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current);
+    }
+  }, [editor, addPicture]);
+  pasteFilesRef.current = files => {
+    if (!editor) return;
+    const { selection } = editor.state;
+    const replacing = selection instanceof NodeSelection && ["image", "imageInline"].includes(selection.node.type.name) ? String(selection.node.attrs.id) : null;
+    const bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current), small = caretInOption(editor);
+    void Promise.all(files.map(file => readChalkLeeImageFile(file, small ? 100 : 300))).then(images => {
+      if (editor.isDestroyed || !editor.isEditable) return;
+      if (replacing) {
+        if (replaceFigureAsset(editor, replacing, addPicture(images[0]), images[0].widthPt)) setNotice("已替换图片，大小和排版保持不变，可撤销");
+      } else insertPictures(images, bookmark);
+    }).catch(reason => setNotice(`图片插入失败：${errorText(reason)}`));
+  };
+  const chooseInsertedPicture = useCallback(() => {
+    if (!editor || readingPicture) return;
+    const bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current);
+    setReadingPicture(true);
+    window.chalkLee.chooseChalkLeeImage().then(result => {
+      if (!result.canceled) insertPictures([{ fileName: result.fileName, mediaType: result.mediaType, data: new Uint8Array(result.data) }], bookmark);
+    }).catch(reason => setNotice(`图片插入失败：${errorText(reason)}`)).finally(() => setReadingPicture(false));
+  }, [editor, insertPictures, readingPicture]);
+  useEffect(() => {
+    if (!editor || !loaded) return;
+    const dom = editor.view.dom;
+    const replace = (event: Event) => {
+      const { nodeId } = (event as CustomEvent<{ nodeId: string }>).detail;
+      void window.chalkLee.chooseChalkLeeImage().then(result => {
+        if (result.canceled || editor.isDestroyed) return;
+        if (replaceFigureAsset(editor, nodeId, addPicture({ fileName: result.fileName, mediaType: result.mediaType, data: new Uint8Array(result.data) }))) setNotice("已替换图片，大小和排版保持不变，可撤销");
+      }).catch(reason => setNotice(`图片替换失败：${errorText(reason)}`));
+    };
+    const crop = (event: Event) => {
+      const { nodeId, rect } = (event as CustomEvent<{ nodeId: string; rect: ChalkLeeCropRect }>).detail;
+      const node = figurePosition(editor.state.doc, nodeId)?.node, picture = node ? assets.get(String(node.attrs.assetId ?? "")) : undefined;
+      if (!node || !picture) { setNotice("图片裁剪失败：找不到原图"); return; }
+      void croppedFigure(node, picture.data, picture.mediaType, rect).then(image => {
+        if (!editor.isDestroyed && replaceFigureAsset(editor, nodeId, addPicture(image), image.widthPt)) setNotice("已裁剪图片，可撤销");
+      }).catch(reason => setNotice(`图片裁剪失败：${errorText(reason)}`));
+    };
+    dom.addEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
+    dom.addEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+    return () => {
+      dom.removeEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
+      dom.removeEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+    };
+  }, [editor, loaded, assets, addPicture]);
+
+  // ChalkLee AI redraws a picture here as on the paper, with what was done to it kept in its document's record.
+  const [redraws, setRedraws] = useState<FigureRedraws | null>(null);
+  const redrawsRef = useRef(redraws);
+  redrawsRef.current = redraws;
+  useEffect(() => {
+    const bridge: Partial<typeof window.chalkLee> = window.chalkLee ?? {};
+    const { redrawFigure, cancelFigureRedraw, readFigureSteps, figuresWithSteps, addFigureStep } = bridge;
+    if (!editor || !loaded || !redrawFigure || !cancelFigureRedraw || !readFigureSteps || !figuresWithSteps || !addFigureStep) return;
+    const { path, document: { id: documentId } } = loaded;
+    const next = new FigureRedraws(editor, {
+      redraw: redrawFigure, cancel: cancelFigureRedraw,
+      readSteps: imageId => readFigureSteps(path, documentId, imageId),
+      recorded: () => figuresWithSteps(documentId),
+      addStep: (imageId, step) => addFigureStep(path, documentId, imageId, step)
+    }, figurePictures, displayUrls.getAsset, setNotice, { batches: false });
+    setRedraws(next);
+    void next.restore();
+    // Done with the card while a picture is drawn, the drawing goes on and waits to be checked next time.
+    return () => { next.detach(); setRedraws(null); };
+  }, [editor, loaded, displayUrls]);
+
   const unchanged = () => !latestRef.current || JSON.stringify(latestRef.current) === initialRef.current;
+  /** The pictures made on the card that what is saved shows. */
+  const madePictures = (node: QuestionContentNode): QuestionCardPicture[] => {
+    const shown = new Set<string>();
+    const collect = (part: QuestionContentNode) => { if (part.attrs?.assetId) shown.add(String(part.attrs.assetId)); part.content?.forEach(collect); };
+    collect(node);
+    return [...made].filter(id => shown.has(id)).map(id => {
+      const { mediaType, data } = assets.get(id)!;
+      return { id, mediaType, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer };
+    });
+  };
   const commit = useCallback((): Promise<boolean> => {
     if (savingRef.current) return savingRef.current;
     const opened = loadedRef.current;
@@ -280,7 +396,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     }
     if (unchanged()) { closedRef.current = true; onCloseRef.current(null); return Promise.resolve(true); }
     setSaving(true);
-    const save = window.chalkLee.saveQuestionContent(opened.path, opened.questionId, opened.node, latestRef.current!)
+    const save = window.chalkLee.saveQuestionContent(opened.path, opened.questionId, opened.node, latestRef.current!, madePictures(latestRef.current!))
       .then(result => { closedRef.current = true; onCloseRef.current(result); return true; })
       .catch(reason => { setError(`未能保存：${errorText(reason)}`); return false; })
       .finally(() => { savingRef.current = null; setSaving(false); });
@@ -304,7 +420,9 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     if (!loaded) return;
     const leave = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (shellRef.current?.contains(target) || target?.closest?.(".chalklee-math-editor, [class*='ML__'], math-field, .question-card-done")) return;
+      if (shellRef.current?.contains(target) || target?.closest?.(".chalklee-math-editor, [class*='ML__'], math-field, .question-card-done, .question-card-toolbar, .figure-redraw-panel")) return;
+      // While a picture is drawn the card stays open, so the drawing can take its place and be checked beside it.
+      if (redrawsRef.current?.busy()) return;
       void commitRef.current();
     };
     document.addEventListener("pointerdown", leave, true);
@@ -315,7 +433,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     const opened = loadedRef.current;
     if (closedRef.current || !opened || savingRef.current || unchanged()) return;
     closedRef.current = true;
-    void window.chalkLee.saveQuestionContent(opened.path, opened.questionId, opened.node, latestRef.current!)
+    void window.chalkLee.saveQuestionContent(opened.path, opened.questionId, opened.node, latestRef.current!, madePictures(latestRef.current!))
       .then(result => onCloseRef.current(result))
       .catch(reason => onCloseRef.current({ papers: 0, undoId: null, different: [], failed: [opened.path.split(/[\\/]/).pop()!.replace(/\.chalklee$/i, "")], error: errorText(reason) }));
   }, []);
@@ -336,17 +454,20 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
         void commitRef.current();
       } : undefined}>
       {editor && loaded ? <ChalkLeeMathEditingHost editor={editor} active={active} onSave={() => void commitRef.current()} onNotice={setNotice} /> : null}
+      {editor && loaded && toolbarHost ? createPortal(<QuestionCardToolbar editor={editor} imageBusy={readingPicture} onInsertImage={chooseInsertedPicture} onNotice={setNotice} />, toolbarHost) : null}
       <div ref={pageRef} className="question-card-page" data-ready={ready ? "true" : "false"}>
         <div className="question-card-window" data-fold={fade} style={folded ? { height: QUESTION_CARD_FOLD_HEIGHT } : undefined}>
           <article ref={paperRef} {...numbering.attributes} data-chalklee-design={look.scope} data-zoom={look.scale}
             style={{ ...look.style, ...numbering.style, ...(windowTop ? { marginTop: -windowTop } : null) } as CSSProperties}
             className={`chalklee-paper question-card-paper${editing ? " hide-notes" : " hide-answer-space"}${editing || showSolutions ? "" : " hide-answers hide-analysis"}`}>
             {look.labelCss ? <style data-chalklee-design-layout="">{look.labelCss}</style> : null}
-            <ChalkLeeImagePictureEditingContext.Provider value={false}>
+            <ChalkLeeImagePictureEditingContext.Provider value={Boolean(loaded)}>
               <ChalkLeeImageDisplayContext.Provider value={displayUrls}>
                 {/* The note is written on the card while reading; editing the question hides it. */}
                 <ChalkLeeQuestionNoteKeeperContext.Provider value={editing ? null : noteKeeper}>
-                  <EditorContent className="chalklee-editor-surface" editor={editor} />
+                  <ChalkLeeFigureRedrawsContext.Provider value={redraws}>
+                    <EditorContent className="chalklee-editor-surface" editor={editor} />
+                  </ChalkLeeFigureRedrawsContext.Provider>
                 </ChalkLeeQuestionNoteKeeperContext.Provider>
               </ChalkLeeImageDisplayContext.Provider>
             </ChalkLeeImagePictureEditingContext.Provider>
@@ -365,6 +486,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
           {folded ? <>展开本题{hits.length > 1 ? `（共 ${hits.length} 处）` : ""}<ChevronDown size={13} aria-hidden="true" /></> : <>收起<ChevronUp size={13} aria-hidden="true" /></>}
         </button>
       ) : null}
+      {editor && redraws && active ? <FigureRedrawPanel editor={editor} redraws={redraws} original={displayUrls.getAsset} /> : null}
       {hint ? (
         <p className={`question-card-edit-note${error ? " is-error" : ""}`} role={error ? "alert" : undefined} aria-live="polite">
           <span>{hint}</span>

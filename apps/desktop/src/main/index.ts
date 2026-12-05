@@ -1368,6 +1368,19 @@ function registerIpc(): void {
   }));
   // Content edited on a library card: the same path again, reaching only the copies that read the same.
   const libraryContentUndo = new Map<string, QuestionContentChange[]>();
+  /** Pictures made on a card: new ids, picture kinds a document can hold, each at most 20 MB. */
+  const questionCardPictures = (value: unknown) => {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value) || value.length > 100) throw new Error("图片无效，请重新打开编辑。");
+    return value.map(picture => {
+      const { id, mediaType, data } = (picture ?? {}) as Record<string, unknown>;
+      const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data instanceof Uint8Array ? data : null;
+      if (typeof id !== "string" || !/^asset_[0-9a-f-]{36}$/.test(id) || typeof mediaType !== "string" || !/^image\/(png|jpeg|gif|webp)$/.test(mediaType) || !bytes?.byteLength || bytes.byteLength > 20 * 1024 * 1024) {
+        throw new Error("图片无效，请重新打开编辑。");
+      }
+      return { id, mediaType, data: bytes };
+    });
+  };
   const questionEditTarget = (filePath: unknown, questionId: unknown) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     if (typeof filePath !== "string" || typeof questionId !== "string") throw new Error("请选择要修改的题目。");
@@ -1378,17 +1391,18 @@ function registerIpc(): void {
     const copies = await questionBank.copies(target.filePath, target.questionId);
     return libraryDocuments(target.root).readQuestionForEdit(target.filePath, target.questionId, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })));
   });
-  handleDesktop("question-bank:update-content", (_event, filePath: unknown, questionId: unknown, before: unknown, after: unknown) => queueLibraryEdit(async (): Promise<QuestionContentSaveResult> => {
+  handleDesktop("question-bank:update-content", (_event, filePath: unknown, questionId: unknown, before: unknown, after: unknown, pictures: unknown) => queueLibraryEdit(async (): Promise<QuestionContentSaveResult> => {
     const target = questionEditTarget(filePath, questionId);
     const isQuestion = (node: unknown): node is QuestionContentNode => {
       const value = node as QuestionContentNode | null;
       return Boolean(value) && (value!.type === "question" || value!.type === "questionGroup") && value!.attrs?.id === target.questionId && Array.isArray(value!.content);
     };
     if (!isQuestion(before) || !isQuestion(after)) throw new Error("题目内容无效，请重新打开编辑。");
+    const added = questionCardPictures(pictures);
     const copies = await questionBank.copies(target.filePath, target.questionId);
     const written = new Set<string>();
     try {
-      const saved = await libraryDocuments(target.root).saveQuestionContent({ path: target.filePath, questionId: target.questionId, before, after }, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })));
+      const saved = await libraryDocuments(target.root).saveQuestionContent({ path: target.filePath, questionId: target.questionId, before, after }, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })), added);
       saved.changes.forEach(change => written.add(change.path));
       let undoId: string | null = null;
       if (saved.changes.length) {

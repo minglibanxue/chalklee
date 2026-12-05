@@ -112,7 +112,7 @@ export function installBrowserApi() {
     updateQuestionAttributes: (file, questionId, attrs) => invoke("question-bank:update-question", file, questionId, attrs),
     undoQuestionAttributes: undoId => invoke("question-bank:undo-question-edit", undoId),
     readQuestionForEdit: (file, questionId) => invoke("question-bank:read-for-edit", file, questionId),
-    saveQuestionContent: (file, questionId, before, after) => invoke("question-bank:update-content", file, questionId, before, after),
+    saveQuestionContent: (file, questionId, before, after, pictures) => invoke("question-bank:update-content", file, questionId, before, after, pictures),
     confirmQuestionAiSolutions: (file, questionId) => invoke("question-bank:confirm-ai-solutions", file, questionId),
     undoQuestionContent: undoId => invoke("question-bank:undo-content-edit", undoId),
     readQuestionTagTree: () => invoke("question-tags:read"), writeQuestionTagTree: tree => invoke("question-tags:write", tree),

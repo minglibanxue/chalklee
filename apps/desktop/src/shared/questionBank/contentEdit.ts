@@ -25,8 +25,31 @@ export interface QuestionForEdit {
   syncPapers: number;
 }
 
-/** One document's question before and after a library edit, so the edit can be put back. */
-export interface QuestionContentChange { path: string; questionId: string; before: QuestionContentNode; after: QuestionContentNode }
+/** A picture made on a library card, sent to be saved with the edit. */
+export interface QuestionCardPicture { id: string; mediaType: string; data: ArrayBuffer }
+
+/** A picture's bytes, for a document that does not hold it yet. */
+export interface QuestionPicture { id: string; path: string; mediaType: string; data: Uint8Array }
+
+/**
+ * One document's question before and after a library edit, so the edit can be put back. `pictures` are the ones the
+ * edit took out of the question, which saving leaves out of the document: undoing brings them back.
+ */
+export interface QuestionContentChange { path: string; questionId: string; before: QuestionContentNode; after: QuestionContentNode; pictures?: QuestionPicture[] }
+
+/** The pictures a question shows, by asset id. */
+export function questionAssetIds(node: QuestionContentNode): Set<string> {
+  const ids = new Set<string>();
+  const collect = (part: QuestionContentNode) => { if (part.attrs?.assetId) ids.add(String(part.attrs.assetId)); part.content?.forEach(collect); };
+  collect(node);
+  return ids;
+}
+
+/** Where a picture is kept inside a document, by its kind. */
+export function questionPicturePath(id: string, mediaType: string): string {
+  const extension = mediaType === "image/jpeg" ? "jpg" : mediaType === "image/svg+xml" ? "svg" : mediaType === "image/webp" ? "webp" : mediaType === "image/gif" ? "gif" : "png";
+  return `assets/${id}.${extension}`;
+}
 
 /** A content edit saved: documents changed, its undo, copies left alone because they read differently, and any failure. */
 export interface QuestionContentSaveResult { papers: number; undoId: string | null; different: string[]; failed: string[]; error: string | null }
@@ -109,7 +132,9 @@ export function editedQuestionNode(current: QuestionContentNode, after: Question
  * The same edit on another document's copy, or null when that copy reads differently from what
  * was edited. Stem, options and subquestions change only on a copy where they all read the same;
  * an answer or analysis only where that part read the same. Parts that stay keep the copy's own
- * ids, alignment and fonts, and `partial` says some part was left as it was.
+ * ids, alignment and fonts, and `partial` says some part was left as it was. `pictures` are the
+ * edited question's pictures the copy's document does not have yet (by their id in the edited
+ * document, and the id they take in the copy's): they must be added to it with the copy.
  */
 export function questionCopyWithEdit(
   before: QuestionContentNode,
@@ -118,13 +143,14 @@ export function questionCopyWithEdit(
   sourceHashes: QuestionAssetHashes,
   copyHashes: QuestionAssetHashes,
   createId: () => string = () => `node_${crypto.randomUUID()}`
-): { node: QuestionContentNode; partial: boolean } | null {
+): { node: QuestionContentNode; partial: boolean; pictures: Array<{ source: string; id: string }> } | null {
   if (questionFaceKey(before, sourceHashes) !== questionFaceKey(copy, copyHashes)) return null;
   const assetsByHash = new Map([...copyHashes].map(([id, hash]) => [hash, id]));
   const originals = new Map<string, QuestionContentNode>();
   const remember = (node: QuestionContentNode) => { if (node.attrs?.id) originals.set(String(node.attrs.id), node); node.content?.forEach(remember); };
   remember(before);
-  let partial = false, missingPicture = false;
+  let partial = false;
+  const added = new Map<string, string>();
 
   const pairIds = (left: QuestionContentNode | undefined, right: QuestionContentNode | undefined, pairs = new Map<string, QuestionContentNode>()) => {
     if (!left || !right) return pairs;
@@ -152,13 +178,23 @@ export function questionCopyWithEdit(
           if (node.attrs.redraw) attrs.redraw = node.attrs.redraw;
           else delete attrs.redraw;
         }
+        // Another picture, as when cropped, keeps the copy's own size but changes it as much as the edited one changed.
+        if (original && original.assetId !== node.attrs.assetId) {
+          const was = Number(original.widthPt), now = Number(node.attrs.widthPt), own = Number(attrs.widthPt);
+          if (was > 0 && now > 0 && own > 0) attrs.widthPt = Math.round(own * now / was * 10) / 10;
+          if (node.attrs.heightPt == null) delete attrs.heightPt;
+        }
         next.attrs = attrs;
       } else next.attrs = { ...node.attrs, ...(node.attrs.id ? { id: createId() } : {}) };
       if (next.attrs.assetId) {
-        const hash = sourceHashes.get(String(next.attrs.assetId));
+        const source = String(next.attrs.assetId), hash = sourceHashes.get(source);
         const local = hash ? assetsByHash.get(hash) : undefined;
         if (local) next.attrs.assetId = local;
-        else missingPicture = true;
+        else {
+          // A picture new to this document keeps its id, unless the document already uses that id for another.
+          if (!added.has(source)) added.set(source, copyHashes.has(source) ? `asset_${crypto.randomUUID()}` : source);
+          next.attrs.assetId = added.get(source);
+        }
       }
     }
     if (node.content) next.content = node.content.map(child => carry(child, targets));
@@ -184,7 +220,7 @@ export function questionCopyWithEdit(
   });
 
   const node = merge(before, after, copy);
-  return missingPicture ? null : { node, partial };
+  return { node, partial, pictures: [...added].map(([source, id]) => ({ source, id })) };
 }
 
 /**
