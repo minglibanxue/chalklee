@@ -962,7 +962,10 @@ function syncQuestionPaginationLayout(content: HTMLElement, scale: number, conte
     const authoredHeight = Math.max(0, rect.height - (gapHeights.get(question) ?? 0)) / safeScale;
     // Long questions and solutions can continue on the next page. Keep a
     // short solution intact and let its label follow its opening lines otherwise.
-    const keepHeight = question.matches(".chalklee-group-solution") ? contentHeight / 3 : contentHeight / 2;
+    // A box longer than a quarter page continues too, rather than leave up to half a page blank: the questions in it
+    // keep their own rules, and its title stays with its first lines.
+    const keepHeight = question.matches(".chalklee-group-solution") ? contentHeight / 3
+      : question.matches(".chalklee-box") ? contentHeight / 4 : contentHeight / 2;
     return { question, ...chalkLeeQuestionHeightHints(question, authoredHeight, keepHeight) };
   });
   let layoutChanged = false;
