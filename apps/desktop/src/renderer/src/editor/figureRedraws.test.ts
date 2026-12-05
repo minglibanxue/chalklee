@@ -306,6 +306,23 @@ describe("redrawing on after the document is closed", () => {
     heard.stop();
   });
 
+  it("lists the pictures drawn one by one, here or for the closed copy, but not those of a whole-document redraw", async () => {
+    const saved: FigureStep[] = [];
+    const closed = setup(null, saved, ["b"], { paper: PAPER });
+    const running = closed.redraws.redraw("figure");
+    const { finish } = await closed.asked();
+    expect(closed.redraws.drawingNow()).toEqual(["figure"]);
+    closed.redraws.detach();
+    const opened = setup(null, saved, ["b"], { paper: PAPER });
+    opened.redraws.drawAll(["b"]);
+    expect(opened.redraws.drawingNow()).toEqual(["figure"]);
+    opened.redraws.stopAll();
+    finish(done(drawn("M0")));
+    await running;
+    expect(opened.redraws.drawingNow()).toEqual([]);
+    opened.redraws.dispose();
+  });
+
   it("is given up when the window says so, as when the workspace changes", async () => {
     const heard = listen();
     const closed = setup(null, [], [], { paper: PAPER });

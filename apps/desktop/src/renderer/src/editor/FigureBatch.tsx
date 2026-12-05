@@ -1,15 +1,45 @@
 import type { Editor } from "@tiptap/core";
 import { LoaderCircle, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
 import type { FigureStatus } from "../../../shared/redraw/figureHistory";
-import { figureIds, findFigure, type FigureRedraws } from "./figureRedraws";
+import { figureIds, figureInSight, figureName, findFigure, type FigureRedraws } from "./figureRedraws";
 
 const STATUS: Record<FigureStatus, string> = { none: "", running: "正在重画", review: "待核对", used: "已采用", original: "已保留原图", failed: "没有画成" };
 
+/**
+ * Whether none of the pictures can be seen in the scrolled paper. Seen as when a drawing comes: a picture out of sight
+ * then waits to be checked, so the notice shows exactly while that would happen.
+ */
+function useOutOfSight(editor: Editor, scroller: RefObject<HTMLElement | null>, ids: string): boolean {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!ids) { setAway(false); return; }
+    const pictures = ids.split(" ");
+    let frame = 0;
+    const check = () => { frame = 0; setAway(!pictures.some(id => figureInSight(editor.view.dom, id, scroller.current))); };
+    const later = () => { if (!frame) frame = window.requestAnimationFrame(check); };
+    check();
+    document.addEventListener("scroll", later, true);
+    document.addEventListener("visibilitychange", later);
+    window.addEventListener("resize", later);
+    editor.on("update", later);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("scroll", later, true);
+      document.removeEventListener("visibilitychange", later);
+      window.removeEventListener("resize", later);
+      editor.off("update", later);
+    };
+  }, [editor, scroller, ids]);
+  return away;
+}
+
 /** How far drawing the pictures of the document has come, and the list to choose them from. */
-export function FigureBatch({ editor, redraws, original }: { editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined }) {
+export function FigureBatch({ editor, redraws, original, scroller }: {
+  editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined; scroller: RefObject<HTMLElement | null>;
+}) {
   const progress = useSyncExternalStore(redraws.subscribe, redraws.batch), listed = useSyncExternalStore(redraws.subscribe, redraws.listed);
   const opened = useSyncExternalStore(redraws.subscribe, redraws.opened), left = useSyncExternalStore(redraws.subscribe, () => redraws.pendingCount());
   const failed = useSyncExternalStore(redraws.subscribe, () => redraws.failedCount());
@@ -18,6 +48,24 @@ export function FigureBatch({ editor, redraws, original }: { editor: Editor; red
   const lastLeft = useRef(left);
   useEffect(() => { if (running) setHidden(false); }, [running]);
   useEffect(() => { if (left > lastLeft.current) setHidden(false); lastLeft.current = left; }, [left]);
+  // A picture drawn on its own while the teacher has scrolled away from it is found again from here.
+  const drawing = useSyncExternalStore(redraws.subscribe, () => redraws.drawingNow().join(" "));
+  const away = useOutOfSight(editor, scroller, running ? "" : drawing);
+  if (!running && drawing && away) {
+    const ids = drawing.split(" "), [first] = ids, name = figureName(editor.state.doc, first);
+    const verb = ids.length === 1 && redraws.state(first).running === "revise" ? "修改" : "重画";
+    const what = ids.length > 1 ? `正在重画 ${ids.length} 张题图` : `正在${verb}${name === "这张图" ? "一张题图" : name}`;
+    return <>
+      <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
+        <LoaderCircle size={14} className="figure-redraw-spinner" />
+        <span>{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
+        <button type="button" onClick={() => redraws.reveal(first)}>查看</button>
+        {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
+        <button type="button" onClick={() => { for (const id of ids) redraws.stop(id); }}>停止</button>
+      </div>
+      {listed ? <FigureList editor={editor} redraws={redraws} original={original} /> : null}
+    </>;
+  }
   return <>
     {running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
       {running ? <LoaderCircle size={14} className="figure-redraw-spinner" /> : <span className="chalklee-editor-status-dot" aria-hidden="true" />}

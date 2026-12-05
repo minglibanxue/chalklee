@@ -430,6 +430,9 @@ export class FigureRedraws {
     return { running, pending };
   }
 
+  /** The pictures being drawn or changed one by one, here or for a closed copy of the document, in the order of the document. */
+  drawingNow(): string[] { return figureIds(this.doc()).filter(id => this.state(id).running && !this.batched.has(id)); }
+
   /** How many could not be drawn and were not drawn since. */
   failedCount(): number { return figureIds(this.doc()).filter(id => this.status(id) === "failed").length; }
   pendingCount(): number { return figureIds(this.doc()).filter(id => this.status(id) === "review").length; }

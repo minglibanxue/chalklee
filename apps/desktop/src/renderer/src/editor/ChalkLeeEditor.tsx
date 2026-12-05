@@ -3834,7 +3834,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
-      {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
+      {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} scroller={scrollerRef} /> : null}
       {recognitionSuggestion ? (
         <div className="chalklee-recognition-prompt" role="status">
           <span className="chalklee-recognition-icon"><ListPlus size={15} /></span>
