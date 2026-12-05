@@ -663,6 +663,22 @@ describe("whole-document autonomous import", () => {
     const issues = assessAutonomousDraft(input, draft, compileAutonomousDraft(input, template, draft));
     expect(issues.filter(issue => issue.includes("留在了题外"))).toEqual([expect.stringContaining("第18题留在了题外")]);
   });
+  it("asks about a printed question put into the material of the questions after it", () => {
+    const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
+    input.units = [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
+      paragraph("source_1", "10. 应控制pH的范围为____。"), paragraph("source_2", "11. 请写出由FePO4制备LiFePO4的化学方程式："),
+      paragraph("source_3", "磷酸铁锂电池放电时的工作原理示意图如下，电解质为一种能传导锂离子的高分子材料。"), paragraph("source_4", "12. 放电时，N极电极反应式为____。"),
+      paragraph("source_5", "13. 阅读材料，完成下列要求。"), paragraph("source_6", "（1）合成聚乙烯的单体分子是____。")] }];
+    const draft = newAutonomousDraft();
+    const template = makeDocument("test", input, "source.docx");
+    const group = (material: string[], questions: unknown[], number = "") => ({ type: "questionGroup", number, kind: "composite", material: material.map(ref => ({ ref })), questions });
+    draft.fragments = [{ ...fragment("all", 0, "part_1", [{ type: "question", number: "10", kind: "fill-blank", stem: [{ ref: "source_1", stripPrefix: "10." }] },
+      group(["source_2", "source_3"], [{ type: "question", number: "12", kind: "fill-blank", stem: [{ ref: "source_4", stripPrefix: "12." }] }]),
+      // A question with parts that prints its number over them, as the material of a group numbered for it, is no mistake.
+      group(["source_5"], [{ type: "question", number: "(1)", kind: "fill-blank", stem: [{ ref: "source_6" }] }], "13")]), warnings: [], continuesPrevious: false }];
+    const issues = assessAutonomousDraft(input, draft, compileAutonomousDraft(input, template, draft));
+    expect(issues.filter(issue => issue.includes("放进了题组的材料"))).toEqual([expect.stringContaining("第11题放进了题组的材料：source_2")]);
+  });
   it("accepts a named crop beginning with page_ and preserves source preparation warnings", () => {
     input.warnings = ["原稿页边存在模糊内容"];
     const draft = newAutonomousDraft();

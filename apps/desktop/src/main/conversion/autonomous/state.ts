@@ -321,6 +321,24 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
     strandedNumbers.add(printed);
     issues.push(`第${printed}题留在了题外：${entry.ref}（“${entry.text.slice(0, 24)}”）印着题号，却不在任何题目里。整理成第${printed}题，有共用材料或小问时整理为题组；确属原稿说明时保持原样再次 finish。`);
   }
+  // A printed question put into the material of the questions after it ("11. 请写出……" before the passage of 12–13): a
+  // group's material is no question, so it is as left out as a loose line, only harder to see.
+  const materialRefs = new Set<string>();
+  const collectMaterial = (value: any, inMaterial: boolean): void => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) { value.forEach(child => collectMaterial(child, inMaterial)); return; }
+    if (inMaterial && typeof value.ref === "string") materialRefs.add(value.ref);
+    if (value.type === "questionGroup") { collectMaterial(value.material, true); collectMaterial(value.questions, false); return; }
+    if (value.type === "question") return;
+    Object.values(value).forEach(child => collectMaterial(child, inMaterial));
+  };
+  draft.fragments.forEach(fragment => collectMaterial(autonomousFragmentBlocks(fragment), false));
+  for (const unit of input.units.filter(unit => unit.nativeReferences)) for (const entry of wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers)) {
+    const printed = importPunctuatedQuestionStart(entry.text);
+    if (!materialRefs.has(entry.ref) || entry.role !== "body" || !printed || organizedNumbers.has(printed) || !organizedNumbers.has(String(Number(printed) - 1)) || strandedNumbers.has(printed)) continue;
+    strandedNumbers.add(printed);
+    issues.push(`第${printed}题放进了题组的材料：${entry.ref}（“${entry.text.slice(0, 24)}”）印着题号，材料却不是题目。整理成第${printed}题，放在原稿中它所在的位置（前一个题组的 questions 末尾，或单独成题）；它自己带小问时，题组的 number 写 ${printed}。`);
+  }
   // "41. A. fantasy" followed by "B. ...": a number with its options is a question wherever it stands, even when the
   // questions before it could not be built, as when the blanks of a passage are missing from the original.
   const insideQuestions = new Set<string>(), placedRefs = new Set<string>();
