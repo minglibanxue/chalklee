@@ -109,7 +109,8 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
       keep: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^chk_[0-9a-f]{8}$" }), reason: Type.String({ minLength: 6, maxLength: 300 }) }, strict), { maxItems: 200 })),
       tags: Type.Optional(Type.Object({ revision: Type.Optional(Type.Integer({ minimum: 0 })), tags: Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 3 })),
         groups: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 12 }))),
-        types: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 20 }))), difficulty: Type.Optional(Type.Record(Type.String(), AGENT_DIFFICULTY)) }, strict)) }, strict),
+        types: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 20 }))), difficulty: Type.Optional(Type.Record(Type.String(), AGENT_DIFFICULTY)),
+        course: Type.Optional(Type.String({ maxLength: 20, description: "tagging.course 为 null 时，从 tagging.courses 中选出的学段学科" })) }, strict)) }, strict),
     execute: async ({ sessionId, agentName, draft, tags, keep, document, checks }, host) => {
       const { service } = requireExternal(host);
       if (!document && checks?.length) throw new Error("checks 只用于随 document 交付的整份文档；按步骤转换时，待核对的地方由程序检查后列出。");

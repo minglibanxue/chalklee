@@ -6,6 +6,7 @@ import { readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import type { QuestionTagTree } from "../../shared/questionBank/tagTree";
 import { questionPaperCourse, questionPaperTypeCourse } from "../../shared/questionBank/search";
+import { PRESET_COURSES as ALL_COURSES } from "../../shared/questionBank/tagPresets/presetCourses";
 
 const runImportAgent = vi.hoisted(() => vi.fn());
 vi.mock("./model", () => ({ runImportAgent, IMPORT_PROMPT_VERSION: "test", PDF_IMPORT_SYSTEM_PROMPT: "pdf" }));
@@ -19,7 +20,7 @@ vi.mock("../../shared/questionBank/tagPresets/tagPresets", () => ({
   loadPresetCourse: async () => ({ knowledge: [["数与式", [["实数", ["平方根", "立方根"]], "代数式"]], ["函数", ["一次函数", "反比例函数"]]], textbooks: [] })
 }));
 
-const { applyExternalConversionTags, conversionTaggingRequest, parseTaggingReply, placeConversionTags, setConversionTagStore, startEarlyTagging, tagCleaner, tagConvertedQuestions } = await import("./tagging");
+const { applyExternalConversionTags, conversionTaggingRequest, COURSE_PROMPT, parseTaggingReply, placeConversionTags, setConversionTagStore, startEarlyTagging, tagCleaner, tagConvertedQuestions } = await import("./tagging");
 const { makeDocument, saveImportDocument } = await import("./documentImport");
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -65,6 +66,13 @@ describe("conversion course", () => {
   it("gives none when the subject or stage is unclear", () => {
     expect(questionPaperCourse(paper("七年级期中试卷", []), "期中.pdf")).toBeNull();
     expect(questionPaperCourse(paper("数学练习", []), "练习.pdf")).toBeNull();
+  });
+
+  it("takes the stage from a subject set on the paper when its text names none", () => {
+    const document = paper("函数-1-一次函数", []);
+    document.metadata.subject = "初中数学";
+    expect(questionPaperCourse(document, "函数.docx")?.id).toBe("初中数学");
+    expect(questionPaperTypeCourse(document, "函数.docx")).toBe("初中数学");
   });
 
   it("takes the subject set on the paper over what it names, and offers a subject's types when the stage is unclear", () => {
@@ -172,7 +180,7 @@ describe("tagging converted questions", () => {
     expect(sizes.sort((a, b) => b - a)).toEqual([8, 8, 8, 8, 8, 7]);
     // A short paper is not split into requests that are mostly overhead.
     sizes.length = 0;
-    await tagConvertedQuestions("/w", paper("练习", Array.from({ length: 12 }, (_, i) => question(`p${i}`, "求平方根"))), "练习.doc", credentials, new AbortController().signal);
+    await tagConvertedQuestions("/w", paper("九年级数学练习", Array.from({ length: 12 }, (_, i) => question(`p${i}`, "求平方根"))), "练习.doc", credentials, new AbortController().signal);
     expect(sizes.sort((a, b) => b - a)).toEqual([5, 5, 2]);
   });
 
@@ -350,6 +358,84 @@ describe("tagging converted questions", () => {
   it("asks nothing for a paper without questions", async () => {
     memoryStore({ groups: [], tags: [] });
     expect(await tagConvertedQuestions("/w", paper("数学", []), "a.pdf", credentials, new AbortController().signal)).toBeNull();
+    expect(runImportAgent).not.toHaveBeenCalled();
+  });
+});
+
+describe("a paper that does not name its course", () => {
+  const judging = (course: unknown, reply: (batch: any[]) => object) => runImportAgent.mockImplementation(async (_credentials, input, _images, _signal, prompt) =>
+    JSON.stringify(prompt === COURSE_PROMPT ? { course } : reply(JSON.parse(input).questions)));
+  const coursesAsked = () => runImportAgent.mock.calls.filter(call => call[4] === COURSE_PROMPT).map(call => JSON.parse(call[1]).courses);
+
+  it("is asked about once, gets the course as its subject, and its new tags go as deep as their paths lead", async () => {
+    const state = memoryStore({ groups: [], tags: [] });
+    judging("初中数学", batch => ({
+      tags: { [batch[0].id]: ["一次函数图象性质", "根式估算"], [batch[1].id]: ["实数比较"] },
+      // A level left out, one the preset does not have, and a path without the subject.
+      groups: { 一次函数图象性质: ["初中数学", "知识点", "一次函数"], 根式估算: ["初中数学", "知识点", "数与式", "实数", "估算专题"], 实数比较: ["实数"] }
+    }));
+    const document = paper("函数-1-一次函数", [question("q1", "一次函数 y=2x+1 的图象经过哪些象限"), question("q2", "比较 √5 与 2 的大小")]);
+    const tagging = await tagConvertedQuestions("/w", document, "函数-1-一次函数.docx", credentials, new AbortController().signal);
+    expect(coursesAsked()).toEqual([ALL_COURSES.map(course => course.id)]);
+    const request = runImportAgent.mock.calls.find(call => call[4] !== COURSE_PROMPT)!;
+    expect(JSON.parse(request[1])).toMatchObject({ course: "初中数学", knowledgePoints: [{ 数与式: [{ 实数: ["平方根", "立方根"] }, "代数式"] }, { 函数: ["一次函数", "反比例函数"] }] });
+    expect(document.metadata.subject).toBe("初中数学");
+    expect(tagging).toMatchObject({ course: "初中数学", tagged: 2 });
+    await placeConversionTags("/w", tagging!);
+    expect(state.tree.groups.map(names)).toEqual([["初中数学", [["知识点", [["函数", ["一次函数图象性质"]], ["数与式", [["实数", ["根式估算", "实数比较"]]]]]]]]]);
+    expect(state.tree.tags).toEqual([]);
+  });
+
+  it("is asked about among the courses of the stage or subject it names", async () => {
+    memoryStore({ groups: [], tags: [] });
+    judging(null, () => ({ tags: {} }));
+    await tagConvertedQuestions("/w", paper("七年级期中试卷", [question("q1", "填空")]), "期中.pdf", credentials, new AbortController().signal);
+    await tagConvertedQuestions("/w", paper("数学练习", [question("q1", "求值")]), "练习.pdf", credentials, new AbortController().signal);
+    expect(coursesAsked()).toEqual([ALL_COURSES.filter(course => course.stage === "初中").map(course => course.id), ["小学数学", "初中数学", "高中数学"]]);
+    // Questions from throughout a long paper, whatever it opens with.
+    runImportAgent.mockClear();
+    await tagConvertedQuestions("/w", paper("同步练习册", Array.from({ length: 34 }, (_, i) => question(`q${i}`, `第${i + 1}题`))), "同步练习册.pdf", credentials, new AbortController().signal);
+    const shown = JSON.parse(runImportAgent.mock.calls.find(call => call[4] === COURSE_PROMPT)![1]).questions;
+    expect([shown.length, shown[0], shown[11]]).toEqual([12, "第1题", "第34题"]);
+  });
+
+  it("is tagged as before when its course cannot be told, its tags kept in the groups their paths lead to", async () => {
+    const own = { id: "own", name: "我的专题", children: [{ id: "fn", name: "函数专题", children: [] }] };
+    const state = memoryStore({ groups: [own, { id: "c", name: "初中数学", children: [{ id: "k", name: "知识点", children: [] }] }], tags: [] });
+    judging("大学数学", batch => ({ tags: { [batch[0].id]: ["一次函数进阶", "函数综合", "题型归纳"] },
+      groups: { 一次函数进阶: ["我的专题", "函数专题", "进阶"], 函数综合: ["初中数学", "知识点", "函数"], 题型归纳: ["初中数学", "专题"] } }));
+    const document = paper("专题练习", [question("q1", "一次函数综合")]);
+    const tagging = await tagConvertedQuestions("/w", document, "专题.docx", credentials, new AbortController().signal);
+    expect(document.metadata.subject).toBeUndefined();
+    expect(tagging).toMatchObject({ course: null, tagged: 1 });
+    await placeConversionTags("/w", tagging!);
+    // Not into a subject's own group by itself: that one stays out of the tree.
+    expect(state.tree.groups.map(names)).toEqual([["我的专题", [["函数专题", ["一次函数进阶"]]]], ["初中数学", [["知识点", ["函数综合"]]]]]);
+  });
+
+  it("is asked about once when the paper was tagged while it was organized", async () => {
+    memoryStore({ groups: [], tags: [] });
+    judging("初中数学", batch => ({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) }));
+    const texts = ["求 4 的平方根", "求 9 的平方根"];
+    const early = startEarlyTagging("/w", paper("第03讲", texts.map((text, i) => question(`early_${i}`, text))), "第03讲.md", credentials, new AbortController().signal);
+    await early.replies;
+    const final = paper("第03讲", texts.map((text, i) => question(`final_${i}`, text)));
+    const result = await tagConvertedQuestions("/w", final, "第03讲.md", credentials, new AbortController().signal, early);
+    expect(coursesAsked()).toHaveLength(1);
+    expect(final.metadata.subject).toBe("初中数学");
+    expect(result).toMatchObject({ course: "初中数学", early: 2, presetTags: ["平方根"] });
+  });
+
+  it("is judged by an external agent, which names the course with its tags", async () => {
+    const state = memoryStore({ groups: [], tags: [] });
+    const document = paper("第03讲", [question("q1", "解不等式 2x-1>3")]);
+    const request = await conversionTaggingRequest("/fixed", document, "第03讲.md");
+    expect(request).toMatchObject({ course: null, courses: ALL_COURSES.map(course => course.id) });
+    expect(request!.instructions).toContain("course 为 null");
+    const result = await applyExternalConversionTags("/fixed", document, "第03讲.md", { course: "初中数学", tags: { question_1: ["不等式的解法"] }, groups: { 不等式的解法: ["初中数学", "知识点", "实数"] } });
+    expect(document.metadata.subject).toBe("初中数学");
+    await placeConversionTags("/fixed", result!);
+    expect(state.tree.groups.map(names)).toEqual([["初中数学", [["知识点", [["数与式", [["实数", ["不等式的解法"]]]]]]]]]);
     expect(runImportAgent).not.toHaveBeenCalled();
   });
 });

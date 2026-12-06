@@ -897,6 +897,14 @@ export function questionPaperCourse(document: Pick<ChalkLeeDocument, "metadata" 
   return questionCourseFrom(questionPaperOpening(document), document.metadata.title ?? "", document.metadata.grade, relativePath, document.metadata.subject);
 }
 
+/** The preset courses a paper may be: those of the stage and the subject it names, every course when it names neither. */
+export function questionPaperCourseChoices(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): PresetCourse[] {
+  const opening = questionPaperOpening(document), title = document.metadata.title ?? "", subject = document.metadata.subject;
+  const stage = questionStageFrom(opening, title, document.metadata.grade, relativePath) ?? subjectStage(subject);
+  const named = (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
+  return PRESET_COURSES.filter(course => (!stage || course.stage === stage) && (!named || course.subject === questionStageSubject(named, course.stage)));
+}
+
 /** The course whose question types the paper offers, as `questionTypeCourseFrom` gives it. */
 export function questionPaperTypeCourse(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): string | null {
   return questionTypeCourseFrom(questionPaperOpening(document), document.metadata.title ?? "", document.metadata.grade, relativePath, document.metadata.subject);
@@ -931,12 +939,16 @@ export function questionStageFrom(opening: string, title: string, grade: number 
   return stage;
 }
 
+/** The stage a subject set on the paper names (初中数学, 高二数学), for a paper whose text names none. */
+const subjectStage = (subject: string | null | undefined) => subject ? questionStageFrom("", "", undefined, subject) : undefined;
+
 /**
  * The same from text already read: the lines before the first question, the title, a grade set on the paper and its
- * path. A subject set on the paper (`subject`, as 数学 or 高二数学) outweighs what the text names.
+ * path. A subject set on the paper (`subject`, as 数学 or 高二数学) outweighs what the text names; the stage it names
+ * counts where the text names none.
  */
 export function questionCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string, subject?: string | null): PresetCourse | null {
-  const stage = questionStageFrom(opening, title, grade, relativePath);
+  const stage = questionStageFrom(opening, title, grade, relativePath) ?? subjectStage(subject);
   const named = (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
   if (!stage || !named) return null;
   return PRESET_COURSES.find(course => course.stage === stage && course.subject === questionStageSubject(named, stage)) ?? null;
