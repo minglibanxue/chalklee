@@ -196,14 +196,14 @@
   }
 
   /* Controls that already rest on the grey fill step up one alpha shade. */
-  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet):hover:not(:disabled) {
+  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet, .figure-notice-secondary):hover:not(:disabled) {
     background: var(--cm-ui-fill-hover);
   }
 
   :root[data-appearance] .chalklee-toolbar-combo { border-radius: var(--chalklee-toolbar-radius); }
 
   /* Solid fills step from Radix 9 to 10 on hover. */
-  :root[data-appearance] body :is(.question-pick-bar .question-pick-primary, .start-page-primary, .first-run-tip-next, .assistant-similar-submit, .assistant-similar-action.primary, .source-capture-bar button.primary, .frame-send-bar button.primary, .figure-redraw-use, .figure-batch .is-primary, .chalklee-template-box-creator-actions > button.primary):hover:not(:disabled) {
+  :root[data-appearance] body :is(.question-pick-bar .question-pick-primary, .start-page-primary, .first-run-tip-next, .assistant-similar-submit, .assistant-similar-action.primary, .source-capture-bar button.primary, .frame-send-bar button.primary, .figure-redraw-use, .figure-batch .is-primary, .figure-notice-primary, .chalklee-template-box-creator-actions > button.primary):hover:not(:disabled) {
     color: var(--cm-theme-on-accent);
     background: var(--cm-theme-step-10);
   }

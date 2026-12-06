@@ -1,5 +1,7 @@
+import { Check, TriangleAlert, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { externalConnectionOf, type ExternalConnection } from "../conversion/SourceConversionBanner";
+import { RailSectionIcon } from "../ui/RailSectionIcon";
 import type { FigureHandOff } from "./figureRedraws";
 
 /** What the window lends a paper to hand pictures to an AI app outside ChalkLee. */
@@ -24,7 +26,7 @@ const EXTERNAL = "外部 AI 应用";
  * one. The connection is looked at first, as what is pasted could not get through while it is off. Renders the words
  * and the buttons, for the notice or the note they stand in.
  */
-export function FigureHandOffOffer({ handOff, api, offer }: { handOff: FigureHandOff; api: FigureHandOffApi; offer: string }) {
+export function FigureHandOffOffer({ handOff, api, offer, onDismiss }: { handOff: FigureHandOff; api: FigureHandOffApi; offer: string; onDismiss?: () => void }) {
   const [stage, setStage] = useState<Stage>("offered");
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -54,16 +56,25 @@ export function FigureHandOffOffer({ handOff, api, offer }: { handOff: FigureHan
     : stage === "copied" ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，${changing ? "改好后在这里对照" : many ? "画好后逐张核对" : "画好后在图上核对"}`
     : stage === "error" ? "没能复制，请重试"
     : offer;
+  const icon = stage === "copied" ? <Check size={14} className="figure-notice-icon is-success" aria-hidden="true" />
+    : stage === "off" || stage === "failed" || stage === "error" ? <TriangleAlert size={14} className="figure-notice-icon is-warning" aria-hidden="true" />
+    : <span className="figure-notice-icon" aria-hidden="true"><RailSectionIcon section="ai" size={15} /></span>;
   return <>
-    <span>{text}</span>
-    {stage === "offered" || stage === "error" ? <>
-      <button type="button" disabled={busy} onClick={handOn}>交给{EXTERNAL}</button>
-      {api.addModel ? <button type="button" onClick={api.addModel}>打开设置</button> : null}
-    </> : stage === "off" ? <button type="button" disabled={busy} onClick={enable}>打开连接并复制</button>
-      : stage === "failed" ? <>
-        <button type="button" disabled={busy} onClick={() => void copy()}>仍然复制</button>
-        {api.setUp ? <button type="button" onClick={api.setUp}>查看原因</button> : null}
-      </> : api.setUp ? <button type="button" onClick={api.setUp}>如何接入</button> : null}
+    <span className="figure-notice-lead">
+      {icon}
+      <span className="figure-notice-text">{text}</span>
+    </span>
+    <span className="figure-notice-actions">
+      {stage === "offered" || stage === "error" ? <>
+        <button type="button" className="figure-notice-primary" disabled={busy} onClick={handOn}>交给{EXTERNAL}</button>
+        {api.addModel ? <button type="button" className="figure-notice-secondary" onClick={api.addModel}>打开设置</button> : null}
+      </> : stage === "off" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={enable}>打开连接并复制</button>
+        : stage === "failed" ? <>
+          <button type="button" className="figure-notice-primary" disabled={busy} onClick={() => void copy()}>仍然复制</button>
+          {api.setUp ? <button type="button" className="figure-notice-secondary" onClick={api.setUp}>查看原因</button> : null}
+        </> : api.setUp ? <button type="button" className="figure-notice-secondary" onClick={api.setUp}>如何接入</button> : null}
+      {onDismiss ? <button type="button" className="figure-notice-close" aria-label="关闭提示" onClick={onDismiss}><X size={14} /></button> : null}
+    </span>
   </>;
 }
 

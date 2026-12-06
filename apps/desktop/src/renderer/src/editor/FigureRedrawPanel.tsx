@@ -197,9 +197,9 @@ function Panel({ imageId, editor, redraws, original }: { imageId: string; editor
       {missing.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />题干提到点 {missing.join("、")}，图中没有标出，请对照原图</p> : null}
       {letters?.doubtful ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />有的线可能没有画出来，请对照原图</p> : null}
       {letters?.covered.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />字母 {letters.covered.join("、")} 压在线上，旁边没有合适的空处</p> : null}
-      {state.handOff && handOff ? <p className="figure-redraw-note figure-redraw-hand-off" role="status">
+      {state.handOff && handOff ? <div className="figure-redraw-note figure-redraw-hand-off" role="status">
         <FigureHandOffOffer handOff={state.handOff} api={handOff} offer={figureHandOffText(state.handOff)} />
-      </p>
+      </div>
         : state.problem ? <p className="figure-redraw-note problem" role="alert">{state.problem}</p>
         : change && !busy ? <p className="figure-redraw-note" role="status"><span>{change.text}</span></p> : null}
       <div className="figure-redraw-ask">

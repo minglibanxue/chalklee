@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObj
 import { createPortal } from "react-dom";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
 import type { FigureStatus } from "../../../shared/redraw/figureHistory";
+import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { figureIds, figureInSight, figureName, figureQuestion, findFigure, type FigureRedraws } from "./figureRedraws";
 import { chalkLeeQuestionNames } from "./questionNames";
 
@@ -73,21 +74,30 @@ export function FigureBatch({ editor, redraws, scroller }: { editor: Editor; red
       redraws.reveal(target);
     };
     return <div className="chalklee-editor-status figure-batch-status" data-state="notice" data-phase="running" role="status">
-      <LoaderCircle size={14} className="figure-redraw-spinner" />
-      <span className="figure-redraw-status-text">{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
-      <button type="button" onClick={revealNext}>{multiple ? "下一张" : "查看"}</button>
-      {multiple && redraws.batches ? <button type="button" onClick={() => redraws.openList()}>查看全部</button> : null}
-      {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
-      <button type="button" onClick={() => { for (const id of ids) redraws.stop(id); }}>停止</button>
+      <span className="figure-notice-lead">
+        <LoaderCircle size={14} className="figure-redraw-spinner" />
+        <span className="figure-redraw-status-text">{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
+      </span>
+      <span className="figure-notice-actions">
+        <button type="button" className="figure-notice-secondary" onClick={revealNext}>{multiple ? "下一张" : "查看"}</button>
+        {multiple && redraws.batches ? <button type="button" className="figure-notice-secondary" onClick={() => redraws.openList()}>查看全部</button> : null}
+        {left && !opened ? <button type="button" className="figure-notice-primary" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
+        <button type="button" className="figure-notice-secondary" onClick={() => { for (const id of ids) redraws.stop(id); }}>停止</button>
+      </span>
     </div>;
   }
   return running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" data-phase={running ? "running" : "review"} role="status">
-      {running ? <LoaderCircle size={14} className="figure-redraw-spinner" /> : <span className="chalklee-editor-status-dot" aria-hidden="true" />}
-      <span className={running ? "figure-redraw-status-text" : undefined}>{progress && running ? `正在重画题图，已完成 ${progress.done}/${progress.total}${left ? `，${left} 张待核对` : ""}` : `${left} 张重画图待核对，采用之前文档里仍是原图${failed ? `；另有 ${failed} 张没有画成` : ""}`}</span>
-      {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
-      <button type="button" onClick={() => redraws.openList()}>查看全部</button>
-      {running ? <button type="button" onClick={() => redraws.stopAll()}>停止</button>
-        : <button type="button" className="figure-batch-hide" aria-label="关闭提示" title="关闭提示，图片上仍会标出待核对" onClick={() => setHidden(true)}><X size={14} /></button>}
+      <span className="figure-notice-lead">
+        {running ? <LoaderCircle size={14} className="figure-redraw-spinner" />
+          : <span className="figure-notice-icon" aria-hidden="true"><RailSectionIcon section="ai" size={15} /></span>}
+        <span className={running ? "figure-redraw-status-text" : "figure-notice-text"}>{progress && running ? `正在重画题图，已完成 ${progress.done}/${progress.total}${left ? `，${left} 张待核对` : ""}` : `${left} 张重画图待核对，采用之前文档里仍是原图${failed ? `；另有 ${failed} 张没有画成` : ""}`}</span>
+      </span>
+      <span className="figure-notice-actions">
+        {left && !opened ? <button type="button" className="figure-notice-primary" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
+        <button type="button" className="figure-notice-secondary" onClick={() => redraws.openList()}>查看全部</button>
+        {running ? <button type="button" className="figure-notice-secondary" onClick={() => redraws.stopAll()}>停止</button>
+          : <button type="button" className="figure-notice-close" aria-label="关闭提示" title="关闭提示，图片上仍会标出待核对" onClick={() => setHidden(true)}><X size={14} /></button>}
+      </span>
     </div> : null;
 }
 

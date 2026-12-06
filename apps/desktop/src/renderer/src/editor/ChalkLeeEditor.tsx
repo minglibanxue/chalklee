@@ -4390,10 +4390,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {banner ?? null}
       {/* Notices stand one above the other, so one that waits for the teacher does not cover another. */}
       <div className="chalklee-editor-notices">
-      {!saveFailed && !editorNotice && figureHandOff && figureHandOffApi ? <div className="chalklee-editor-status" data-state="notice" role="status" aria-live="polite" aria-atomic="true">
-        <span className="chalklee-editor-status-dot" aria-hidden="true" />
-        <FigureHandOffOffer handOff={figureHandOff} api={figureHandOffApi} offer={figureHandOffText(figureHandOff)} />
-        <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setFigureHandOff(null)}><X size={13} /></button>
+      {!saveFailed && !editorNotice && figureHandOff && figureHandOffApi ? <div className="chalklee-editor-status figure-hand-off-bar" data-state="notice" role="status" aria-live="polite" aria-atomic="true">
+        <FigureHandOffOffer handOff={figureHandOff} api={figureHandOffApi} offer={figureHandOffText(figureHandOff)} onDismiss={() => setFigureHandOff(null)} />
       </div> : null}
       {saveFailed || editorNotice ? <div className="chalklee-editor-status" data-state={saveFailed || noticeHasError ? "error" : "notice"} role="status" aria-live={saveFailed || noticeHasError ? "assertive" : "polite"} aria-atomic="true">
         <span className="chalklee-editor-status-dot" aria-hidden="true" />
