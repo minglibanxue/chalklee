@@ -141,6 +141,8 @@
 .chalklee-property-row > .chalklee-property-input > input:only-child { padding-right: 8px; }
 /* As wide as a select may be: 2026 哈尔滨69中七下期中（自动） reads whole. */
 .chalklee-property-row > .chalklee-property-input.chalklee-citation-input { flex: 0 1 72%; }
+/* In a narrow pane the citation gives way, not its name. */
+.chalklee-property-row > span:has(+ .chalklee-citation-input) { flex: 1 0 auto; }
 .chalklee-citation-input > input { text-overflow: ellipsis; }
 .chalklee-property-card > .chalklee-question-tags { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 4px 0; border-radius: 0; background: transparent; }
 .chalklee-property-card > .chalklee-question-tags > header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
