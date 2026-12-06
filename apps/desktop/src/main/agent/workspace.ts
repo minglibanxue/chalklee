@@ -494,11 +494,15 @@ export class AgentWorkspaceService {
     let removed: Array<{ id: string; type: string; label: string }> = [];
     return this.updateDocument(candidate, expectedRevision, document => {
       const outline = agentDocumentOutline(document, 40).blocks;
+      const pictures = new Set<string>();
+      const visit = (node: any) => { if (["image", "imageInline", "graphic"].includes(node.type) && node.attrs?.id) pictures.add(node.attrs.id); node.content?.forEach(visit); };
+      visit(document.content);
       removed = [...new Set(ids)].map(id => {
         const entry = outline.find(block => block.id === id);
         const text = String(entry?.text ?? "").trim();
         const label = entry?.type === "question" || entry?.type === "questionGroup" ? (entry.number ? chalkLeeQuestionNumberName(String(entry.number)) : "一道题")
-          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”盒子` : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”` : "空行";
+          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”盒子` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
+          : pictures.has(id) ? "一张图片" : "空行";
         return { id, type: String(entry?.type ?? "paragraph"), label };
       });
       return removeAgentNodes(document, ids);

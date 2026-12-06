@@ -94,6 +94,24 @@ describe("agent document structure editing", () => {
     expect(() => removeAgentNodes(sample(), ["missing"])).toThrow("找不到内容");
   });
 
+  it("lists a line of pictures only, and deletes or moves it by the id of any picture on it", () => {
+    const document = sample();
+    const row = { type: "paragraph", attrs: { id: "row" }, content: [{ type: "imageInline", attrs: { id: "fig1", assetId: "a" } }, { type: "text", text: " " }, { type: "imageInline", attrs: { id: "fig2", assetId: "b" } }] };
+    document.content.content.push(row as any);
+    expect(agentDocumentOutline(document).blocks.at(-1)).toMatchObject({ id: "row", type: "paragraph", text: "[图片]" });
+    expect(ids(removeAgentNodes(document, ["fig2"]))).not.toContain("row");
+    expect(ids(moveAgentNodes(document, ["fig1"], { before: "h1" })).slice(0, 3)).toEqual(["title", "row", "h1"]);
+    // Among words, or in a question, the picture goes alone and what held it stays.
+    const worded = sample();
+    (worded.content.content[1] as any).content.push({ type: "imageInline", attrs: { id: "fig3", assetId: "c" } });
+    const kept = removeAgentNodes(worded, ["fig3"]);
+    expect(ids(kept)).toContain("h1");
+    expect(JSON.stringify(kept)).not.toContain("fig3");
+    const asked = sample();
+    (asked.content.content[2] as any).content[0].content = [{ type: "image", attrs: { id: "fig4", assetId: "d" } }];
+    expect((removeAgentNodes(asked, ["fig4"]).content.content[2] as any).content[0].content).toEqual([{ type: "paragraph" }]);
+  });
+
   it("replaces a heading or note in place and changes words anywhere without touching formulas", () => {
     const document = sample();
     (document.content.content[1] as any).attrs.textAlign = "center";

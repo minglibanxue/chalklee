@@ -43,6 +43,35 @@ function locate(document: ChalkLeeDocument, id: string) {
   throw new Error(`找不到内容 ${id}，请重新读取文档结构。`);
 }
 
+const PICTURES = ["image", "imageInline", "graphic"];
+const onlyPictures = (node: any) => (node.content ?? []).some((child: any) => PICTURES.includes(child.type))
+  && (node.content ?? []).every((child: any) => PICTURES.includes(child.type) || child.type === "hardBreak" || child.type === "text" && !child.text?.trim());
+
+/**
+ * A picture by its own id, as figure_redraw gives it: where it is, and the line of the body it stands in when that line
+ * holds pictures only, so that a row of pictures left on a line of its own goes, or moves, by any of their ids.
+ */
+function findPicture(document: ChalkLeeDocument, id: string) {
+  let found: { parent: any; index: number; line?: string } | undefined;
+  const lines = new Map<any, string>();
+  for (const container of containers(document)) for (const node of container.nodes) if (node.type === "paragraph" && onlyPictures(node)) lines.set(node, node.attrs?.id);
+  const visit = (node: any) => {
+    (node.content ?? []).forEach((child: any, index: number) => {
+      if (found) return;
+      if (PICTURES.includes(child.type) && child.attrs?.id === id) found = { parent: node, index, line: lines.get(node) };
+      else visit(child);
+    });
+  };
+  visit(document.content);
+  return found;
+}
+
+/** The id of the body's block a picture's id stands for, where its line holds only pictures; otherwise the id itself. */
+function blockId(document: ChalkLeeDocument, id: string) {
+  try { locate(document, id); return id; }
+  catch (error) { return findPicture(document, id)?.line ?? id; }
+}
+
 const filled = (node: any): boolean => node.type === "text" ? Boolean(node.text?.trim())
   : ["image", "graphic", "mathInline", "blockMath", "table"].includes(node.type) || (node.content ?? []).some(filled);
 
@@ -92,7 +121,11 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       // Headings and notes are short and edited whole, so they keep more of their text.
       const limit = isQuestion ? textLimit : textLimit * 3;
       entry.text = text.length > limit ? `${text.slice(0, limit)}…` : text;
-      if (node.type === "paragraph" && !text) continue;
+      // A line of pictures only, as a row of figures left out of their question, still has an id to delete or move it by.
+      if (node.type === "paragraph" && !text) {
+        if (!onlyPictures(node)) continue;
+        entry.text = "[图片]";
+      }
       blocks.push(entry);
       // Each line in a box keeps its own id for edits and moves.
       if (node.type === "box") visit(node.content, depth + 1);
@@ -197,7 +230,15 @@ export function insertAgentBlocks(document: ChalkLeeDocument, nodes: ChalkLeeBlo
 export function removeAgentNodes(document: ChalkLeeDocument, ids: readonly string[]): ChalkLeeDocument {
   if (!ids.length) throw new Error("请指定要删除的内容。");
   const next = structuredClone(document);
-  for (const id of new Set(ids)) {
+  for (const given of new Set(ids)) {
+    const id = blockId(next, given);
+    // A picture among the words of its line, or in a question, goes alone; what it was in stays, never left empty.
+    const picture = id === given ? findPicture(next, id) : undefined;
+    if (picture && !containers(next).some(container => container.nodes.some(node => node.attrs?.id === id))) {
+      picture.parent.content.splice(picture.index, 1);
+      if (!picture.parent.content.length && picture.parent.type !== "paragraph") picture.parent.content.push({ type: "paragraph" });
+      continue;
+    }
     const { container, index } = locate(next, id);
     container.nodes.splice(index, 1);
   }
@@ -211,7 +252,7 @@ function dropEmptyBoxes(document: ChalkLeeDocument) {
 }
 
 export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[], position: AgentContentPosition): ChalkLeeDocument {
-  const unique = [...new Set(ids)];
+  const unique = [...new Set(ids.map(id => blockId(document, id)))];
   if (!unique.length) throw new Error("请指定要移动的内容。");
   if ("after" in position && unique.includes(position.after) || "before" in position && unique.includes(position.before)) throw new Error("不能以正在移动的内容作为目标位置。");
   const next = structuredClone(document);

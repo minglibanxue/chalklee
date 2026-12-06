@@ -326,7 +326,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_delete", label: "删除内容", surfaces: BOTH, kind: "destructive",
-    description: "按 id 从 ChalkLee 删除题目、题组、小题、标题、段落或盒子并保存。只删除老师要求删除或明显多余的内容（重复的标题、转换残留的空段落等），拿不准的不删，改为保留或放进盒子；只想改文字时用 content_update。删除和其他修改一样可在已打开的文档中撤销，修改前的文档也会保存为版本。完成后告诉老师删了什么。",
+    description: "按 id 从 ChalkLee 删除题目、题组、小题、标题、段落、盒子或图片并保存（figure_redraw 给的图片 id 也可以：只有图片的一行整行删除，文字中或题目里的图片只删这张图）。只删除老师要求删除或明显多余的内容（重复的标题、转换残留的空段落等），拿不准的不删，改为保留或放进盒子；只想改文字时用 content_update。删除和其他修改一样可在已打开的文档中撤销，修改前的文档也会保存为版本。完成后告诉老师删了什么。",
     notes: { mcp: "删除前请先征得用户同意。" },
     parameters: Type.Object({ path: PathParam, ids: Type.Array(Type.String(), { minItems: 1, maxItems: 200 }), expectedRevision: RevisionParam }, strict),
     execute: async ({ path: candidate, ids, expectedRevision }, host) => {
@@ -338,7 +338,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_move", label: "调整顺序", surfaces: BOTH, kind: "write",
-    description: "按 id 把题目、标题或段落移到新位置并保存，用于调整题序或把题目归到某个大题标题下。多个 id 保持原有先后顺序。",
+    description: "按 id 把题目、标题或段落移到新位置并保存，用于调整题序或把题目归到某个大题标题下；只有图片的一行也可以用其中图片的 id 移动。多个 id 保持原有先后顺序。",
     parameters: Type.Object({ path: PathParam, ids: Type.Array(Type.String(), { minItems: 1, maxItems: 200 }), ...Position, expectedRevision: RevisionParam }, strict),
     execute: async ({ path: candidate, ids, expectedRevision, ...where }, host) => {
       const updated = await host.documents.moveContent(candidate, ids, position(where), expectedRevision);
