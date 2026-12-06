@@ -288,7 +288,8 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       const bounds = scroller?.getBoundingClientRect();
       const left = Math.max(8, (bounds?.left ?? 0) + 8);
       const right = Math.min(window.innerWidth - 8, (bounds?.right ?? window.innerWidth) - 8);
-      toolbar.style.maxWidth = `${(right - left) / scale}px`;
+      // The toolbar undoes the paper's scale, so its own pixels are the screen's.
+      fitChalkLeeImageTools(toolbar, right - left);
       const toolbarWidth = toolbar.getBoundingClientRect().width;
       const ideal = figureRect.left + figureRect.width / 2 - toolbarWidth / 2;
       const clamped = Math.max(left, Math.min(right - toolbarWidth, ideal));
@@ -380,11 +381,13 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           { value: "auto", label: "原始尺寸" }, { value: "small", label: "小图" }, { value: "medium", label: "中图" }, { value: "large", label: "大图" },
           ...(width === "custom" ? [{ value: "custom", label: `自定义 ${(Number(node.attrs.widthPt) * 25.4 / 72).toFixed(1)} mm`, disabled: true }] : [])
         ]} />
-        {placement ? (layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
-          const Icon = alignIcons[value];
-          const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
-          return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={12} /></button>;
-        }) : null}
+        {placement ? <span className="chalklee-image-tools-group">
+          {(layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
+            const Icon = alignIcons[value];
+            const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
+            return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={12} /></button>;
+          })}
+        </span> : null}
         {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
@@ -421,4 +424,38 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
     data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
+}
+
+/** Keeps the toolbar within `room`; when it needs more than one row, its controls are shared out evenly over the rows,
+ *  so the last one is never left alone below the rest. */
+function fitChalkLeeImageTools(toolbar: HTMLElement, room: number) {
+  toolbar.style.maxWidth = `${room}px`;
+  toolbar.style.width = "";
+  const style = getComputedStyle(toolbar);
+  const edges = toolbar.offsetWidth - toolbar.clientWidth + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  const widths = Array.from(toolbar.children, child => child.getBoundingClientRect().width);
+  const row = chalkLeeBalancedRowWidth(widths, parseFloat(style.columnGap) || 0, room - edges);
+  if (row !== null) toolbar.style.width = `${row + edges}px`;
+}
+
+/** The narrowest row that holds the items in as few rows as `room` does, or null when they all fit on one row. */
+function chalkLeeBalancedRowWidth(widths: number[], gap: number, room: number): number | null {
+  const rowsWithin = (limit: number) => {
+    let rows = 1;
+    let line = -gap;
+    for (const width of widths) {
+      if (line > 0 && line + gap + width > limit) { rows += 1; line = width; } else line += gap + width;
+    }
+    return rows;
+  };
+  const rows = rowsWithin(room);
+  if (rows === 1 || !widths.length) return null;
+  let low = Math.max(...widths);
+  let high = room;
+  while (high - low > .5) {
+    const middle = (low + high) / 2;
+    if (rowsWithin(middle) <= rows) high = middle; else low = middle;
+  }
+  // A pixel to spare, so rounding never pushes a control onto another row.
+  return Math.ceil(high) + 1;
 }
