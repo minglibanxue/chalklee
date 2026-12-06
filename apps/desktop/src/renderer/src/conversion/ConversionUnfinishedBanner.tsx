@@ -154,7 +154,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
             // the other places framed.
             if (!onFrame?.(told!, currentKey!)) fix(told!);
           }}>
-          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "框选" : "ChalkLee AI 修改"}
+          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "框出修改" : "ChalkLee AI 修改"}
         </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
         {more}
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>

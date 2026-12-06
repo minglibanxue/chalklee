@@ -131,7 +131,7 @@ describe("unfinished conversion banner on a document", () => {
     const handlers = { ...callbacks(), onFrame: vi.fn(() => true), missing: (place: { question?: string }) => place.question === "26" };
     render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 25, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] }), handlers);
     expect(container.querySelector(".source-conversion-place")!.textContent).toBe("第 26 题：文档里没有这道题，原稿上的题目可能没有转换出来");
-    await click("框选");
+    await click("框出修改");
     expect(handlers.onFrame).toHaveBeenLastCalledWith(expect.objectContaining({ question: "26", reason: "文档里没有这道题，原稿上的题目可能没有转换出来" }), "q26@6");
   });
   it("steps through the places to check and leaves each one once it is checked", async () => {
