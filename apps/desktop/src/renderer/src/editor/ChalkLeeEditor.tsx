@@ -2507,7 +2507,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const imageSize = (image: HTMLImageElement) => `${image.naturalWidth}x${image.naturalHeight}`;
     const imageLoaded = (event: Event) => {
       if (event.target instanceof HTMLImageElement && measuredImages.get(event.target) === imageSize(event.target)) return;
-      scheduleFull();
+      pictureChanged();
+    };
+    // A picture placed, moved or loaded. Typing in a paragraph with pictures draws them again, and reflowing all of a
+    // book for that on each key held typing up: an edit being drawn, or waiting for a pause, takes the picture in, as
+    // its reflow measures again each block whose content or size changed.
+    const pictureChanged = () => {
+      if (reflowScheduler.waiting()) return;
+      if (paginationReadyRevisionRef.current < revisionRef.current) schedule("edit");
+      else scheduleFull();
     };
     // The first pages wait a little for the pictures and the fonts of formulas, which would move them again
     // as they come in. In a book each pagination takes about a second.
@@ -2581,7 +2589,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
     if (content) {
       resizeObserver.observe(content);
-      content.addEventListener("chalklee:image-layout-ready", scheduleFull);
+      content.addEventListener("chalklee:image-layout-ready", pictureChanged);
       content.addEventListener("chalklee:image-load", imageLoaded);
     }
     const columnFonts = document.fonts;
@@ -2608,7 +2616,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       viewportScheduler.cancel();
       resizeObserver.disconnect();
       viewportObserver.disconnect();
-      content?.removeEventListener("chalklee:image-layout-ready", scheduleFull);
+      content?.removeEventListener("chalklee:image-layout-ready", pictureChanged);
       content?.removeEventListener("chalklee:image-load", imageLoaded);
       if (content) {
         discardChalkLeeColumnQuestionMeasurer(content);
