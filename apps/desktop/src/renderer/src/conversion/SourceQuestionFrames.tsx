@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type {
-  ImageCaptureTarget, PreviewController, SourceCapturedImage, SourceFigureFrame, SourceFigureOffer, SourceFrameChoice, SourceFrameLayer, SourceFrameOffer,
+  ImageCaptureTarget, PreviewController, SourceCapturedImage, SourceFigureFrame, SourceFigureOffer, SourceFrameChoice, SourceFrameFollow, SourceFrameLayer, SourceFrameOffer,
   SourceFrameShot, SourceMissingOffer, SourceQuestionFrame, SourceReplaceOffer, SourceTarget
 } from "../viewers/types";
+import type { ImportFollowUpItem } from "../../../shared/conversion/types";
+import { captureDocumentBoxes, DocumentFrameLayer, documentBoxAt, type DocumentBox } from "./DocumentFrames";
 import type { SourceBox, SourceRegionPart } from "../editor/sourceLinks";
 import { writePngToClipboard } from "./sourceCapture";
 import { captionNumbers, pageInk, splitFigureRow } from "./figurePlaces";
@@ -23,7 +25,7 @@ const READING_DPI = 200;
  * picture's frame pulled to where it should have been cut is a box of that picture (`figure`), only to cut it again.
  * `choice`: what the teacher picked in the document for it while it was the box at hand.
  */
-interface FrameBox { id: string; page: number; box: SourceBox; figure?: string; choice?: SourceFrameChoice }
+interface FrameBox { id: string; page: number; box: SourceBox; figure?: string; choice?: SourceFrameChoice; doc?: DocumentBox; followUp?: string }
 /** The box at hand, and since when, as Date.now() gives it: what the teacher selects or clicks in the document after is for it. */
 interface Current { id: string; since: number }
 type Gesture =
@@ -91,12 +93,22 @@ export function inkBounds(page: HTMLElement, box: SourceBox): SourceBox {
 }
 
 
+/**
+ * A place to check after converting, framed on the document for the teacher to send as it is, or put right first: its
+ * key, and what the check says as the box's note.
+ */
+export interface FollowUpFrameRequest { item: ImportFollowUpItem; key: string; note: string; seq: number }
+
 export interface SourceQuestionFramesProps {
   /** A PDF original that lays a layer over each page. */
   sourceController: PreviewController;
   documentController: PreviewController | null;
   /** Which of the document's originals is shown, of the paper and the answer file converted with it. */
   sourceId?: string;
+  /** A place to check to frame on the document, as a new box at hand. */
+  followUp?: FollowUpFrameRequest | null;
+  /** How ChalkLee AI's run on boxes framed for places to check is followed, by their keys. */
+  follow?(keys: string[]): SourceFrameFollow | undefined;
   onClose(): void;
   onNotice(message: string, alert?: boolean): void;
 }
@@ -113,7 +125,7 @@ export interface SourceQuestionFramesProps {
  * framed where they were cut, as that place is exact; a question's place is not shown, as where the conversion put a line
  * can be a line off. Any box is also a screenshot.
  */
-export function SourceQuestionFrames({ sourceController, documentController, sourceId, onClose, onNotice }: SourceQuestionFramesProps) {
+export function SourceQuestionFrames({ sourceController, documentController, sourceId, followUp, follow, onClose, onNotice }: SourceQuestionFramesProps) {
   const [layers, setLayers] = useState<SourceFrameLayer[]>([]);
   useEffect(() => sourceController.sourceFrameLayers?.(setLayers), [sourceController]);
   // The questions as framed are not shown; they change with the document, and with them what the same box would do.
@@ -134,6 +146,8 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const [busy, setBusy] = useState(false);
+  // Boxes on the document hide while it is pictured.
+  const [documentHidden, setDocumentHidden] = useState(false);
   const [target, setTarget] = useState<ImageCaptureTarget>(() => documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET);
   // A picture taken out, or undone, is let go of once the frames say so.
   useEffect(() => { setSelected(current => current && !figures.some(figure => figure.id === current) ? null : current); }, [figures]);
@@ -207,13 +221,15 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
 
   // ChalkLee AI reads all the boxes but pictures cut again; the box at hand counts what the teacher picks in the document now.
   const since = current?.since ?? 0, currentBox = boxes.find(item => item.id === current?.id) ?? null;
+  // Boxes on the document come after those on the original.
   const area = useMemo(() => {
-    const readable = boxes.filter(item => !item.figure);
-    if (!readable.length) return null;
-    const at = readable.findIndex(item => item.id === current?.id);
+    const readable = boxes.filter(item => !item.figure && !item.doc), framed = boxes.filter(item => item.doc);
+    if (!readable.length && !framed.length) return null;
+    const ids = [...readable, ...framed].map(item => item.id), at = ids.indexOf(current?.id ?? "");
     return {
-      ids: readable.map(item => item.id),
+      ids,
       parts: readable.map(({ page, box, choice }) => ({ page, box, ...(choice ? { choice } : {}) })),
+      ...(framed.length ? { documents: framed.map(item => ({ blocks: item.doc!.blocks, after: item.doc!.after })) } : {}),
       sourceId, ...(at >= 0 ? { active: at } : {})
     };
   }, [boxes, current?.id, sourceId]);
@@ -227,7 +243,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   const currentPlace = area?.active === undefined ? undefined : groups.find(group => group.includes(area.active!));
   const placed = !currentBox ? [] : currentBox.figure || !currentPlace || !area ? [currentBox]
     : currentPlace.flatMap(at => boxes.find(item => item.id === area.ids[at]) ?? []);
-  const parts: SourceRegionPart[] = gesture ? [] : placed.map(({ page, box }) => ({ page, box }));
+  const parts: SourceRegionPart[] = gesture ? [] : placed.filter(item => !item.doc).map(({ page, box }) => ({ page, box }));
   const partsKey = JSON.stringify(parts);
   // The question numbers captions printed by the framed pictures name ("第5题图"), and the words printed in the box,
   // read for the box as it is now.
@@ -254,8 +270,11 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   useEffect(() => {
     const framed = JSON.parse(partsKey) as SourceRegionPart[];
     const none = { merge: null, frame: null, figures: null, replace: null, missing: null, picture: false };
-    if (!framed.length || busy || !documentController || read === null) { setOffers(none); return; }
+    if (busy || !documentController) { setOffers(none); return; }
     const frame = area ? documentController.sourceFrameOffer?.(area, since) ?? null : null;
+    // A place framed on the document alone has nothing of the original to change from: it is for ChalkLee AI to put right.
+    if (!framed.length) { setOffers({ ...none, frame }); return; }
+    if (read === null) { setOffers(none); return; }
     // Other places framed are read all at once from any box.
     const others = frame && frame.groups.length > 1 ? frame : null;
     // A picture's frame pulled is that picture cut again.
@@ -296,7 +315,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   // The buttons the box at hand has, and the first of them that can be done, which Enter does: a change of its own first
   // where the box is plainly of one, as it needs no reading and keeps all the document has, unless the teacher wrote a
   // note on it for ChalkLee AI.
-  const single = Boolean(currentBox && !currentBox.figure);
+  const single = Boolean(currentBox && !currentBox.figure && !currentBox.doc);
   const note = current ? notes[current.id]?.trim() ?? "" : "";
   const actions: Action[] = [
     ...(offers.figures ? ["move" as const] : []),
@@ -366,17 +385,26 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   /** ChalkLee AI reads all the boxes in place of what they stand for: each place from a picture of its boxes one under another. */
   const readFrame = useCallback(() => run(async () => {
     if (!area || !offers.frame || offers.frame.reason || !documentController) return;
-    const given = { ...area, parts: area.parts.map((part, index) => ({ ...part, note: notes[area.ids[index]]?.trim() ?? "" })) };
+    const own = area.parts.length, noted = (index: number) => notes[area.ids[index]]?.trim() ?? "";
+    const given = {
+      ...area, parts: area.parts.map((part, index) => ({ ...part, note: noted(index) })),
+      ...(area.documents ? { documents: area.documents.map((box, index) => ({ ...box, note: noted(own + index) })) } : {})
+    };
     const groups = documentController.sourceFrameGroups?.(given, since) ?? offers.frame.groups;
     const shots: SourceFrameShot[] = [];
-    for (const boxes of groups) {
-      const image = await sourceController.captureSourceParts?.(boxes.map(index => ({ page: given.parts[index].page, box: given.parts[index].box })), READING_DPI);
-      if (!image) { onNotice("请在原稿页面内框选要识别的区域", true); return; }
-      shots.push({ image, boxes });
+    const scroller = documentController.scrollElement?.();
+    for (const group of groups) {
+      // A place is pictured from the original where it is framed there, else from the document.
+      const printed = group.filter(index => index < own);
+      const image = printed.length ? await sourceController.captureSourceParts?.(printed.map(index => ({ page: given.parts[index].page, box: given.parts[index].box })), READING_DPI)
+        : scroller ? await captureDocumentBoxes(scroller, group.flatMap(index => boxes.find(item => item.id === area.ids[index])?.doc ?? []), setDocumentHidden) : null;
+      if (!image) { onNotice(printed.length ? "请在原稿页面内框选要识别的区域" : "请在文档页面内框选要修改的地方", true); return; }
+      shots.push({ image, boxes: group });
     }
-    if (documentController.recognizeSourceFrame?.(shots, given, since)) remove(area.ids);
+    const keys = [...new Set(boxes.flatMap(item => item.followUp && area.ids.includes(item.id) ? [item.followUp] : []))];
+    if (documentController.recognizeSourceFrame?.(shots, given, since, keys.length ? follow?.(keys) : undefined)) remove(area.ids);
     else onNotice("框里的内容现在不能识别，请重新框选后再试", true);
-  }), [area, documentController, notes, offers.frame, onNotice, remove, run, since, sourceController]);
+  }), [area, boxes, documentController, follow, notes, offers.frame, onNotice, remove, run, since, sourceController]);
   const moveFigures = useCallback(() => {
     if (!parts.length || busy || !offers.figures?.target || offers.figures.reason) return;
     const moved = documentController?.moveSourceFigures?.(parts, sourceId, since, read?.numbers ?? []);
@@ -407,6 +435,39 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     else if (action === "read") void readFrame();
     else if (action === "screenshot") void screenshot(false);
   }, [merge, moveFigures, place, readFrame, replace, screenshot]);
+
+  /**
+   * A box drawn on the document is another place to put right, or with boxes on the original over the same of the
+   * document, the rest of one. Drawn right after a box on a page that keeps no places, it is what that box stands for.
+   */
+  const drawOnDocument = useCallback((doc: DocumentBox) => {
+    let list = keptChoices(boxes);
+    const atHand = list.find(item => item.id === current?.id);
+    if (atHand && !atHand.doc && !atHand.figure && doc.blocks.length && !documentController?.sourceFramePlaced?.({ page: atHand.page, box: atHand.box }, sourceId)) {
+      const choice = documentController?.documentFrameChoice?.(doc.blocks);
+      if (choice) list = list.map(item => item.id === atHand.id ? { ...item, choice } : item);
+    }
+    const id = newPartId();
+    freshRef.current = id;
+    settle([...list, { id, page: 0, box: [0, 0, 0, 0], doc }], id);
+    setSelected(null);
+  }, [boxes, current?.id, documentController, keptChoices, settle, sourceId]);
+  // A place to check is framed on the document as a box at hand, with what the check says as its note to put right.
+  const followUpSeen = useRef(0);
+  useEffect(() => {
+    if (!followUp || followUp.seq === followUpSeen.current || !documentController) return;
+    followUpSeen.current = followUp.seq;
+    const known = boxes.find(item => item.followUp === followUp.key);
+    if (known) { settle(keptChoices(boxes), known.id); return; }
+    const rect = documentController.conversionPlaceRect?.(followUp.item), scroller = documentController.scrollElement?.();
+    const doc = rect && scroller ? documentBoxAt(documentController, scroller, rect) : null;
+    if (!doc) { onNotice("在文档里找不到这一处，请在文档上框出要修改的地方", true); return; }
+    const id = newPartId();
+    freshRef.current = id;
+    settle([...keptChoices(boxes), { id, page: 0, box: [0, 0, 0, 0], doc, followUp: followUp.key }], id);
+    setNotes(old => ({ ...old, [id]: followUp.note }));
+    // Only on a new request: the boxes changing is no new place to frame.
+  }, [followUp, documentController]);
 
   /** Where the keys go once the box at hand is let go of: the page it was on, for Enter and Esc to stay here. */
   const surfaceOf = useCallback((page?: number) => layers.find(layer => layer.page === page)?.element.querySelector<HTMLElement>(".pdf-frame-surface") ?? null, [layers]);
@@ -548,13 +609,17 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     && (figure.id === selected || !gesture && hovered === figure.id || figure.id === taken);
   const frame = offers.frame;
   const readTitle = frame?.reason ?? (frame?.places
-    ? `用 ChalkLee AI 照原稿识别框里的 ${frame.places.length} 处：${frame.places.join("；")}，可撤销`
-    : frame?.replacing
-      ? `用 ChalkLee AI 照原稿重新识别框里的内容，替换${frame.replacing}，可撤销`
-      : `用 ChalkLee AI 把框里的内容识别成题目，放在${frame?.place ?? "文档里"}，可撤销`);
+    ? `用 ChalkLee AI ${frame.fixes ? "对照原稿修改框出的" : "照原稿识别框里的"} ${frame.places.length} 处：${frame.places.join("；")}，可撤销`
+    : frame?.fix
+      ? frame.ids.length ? `用 ChalkLee AI 对照原稿修改文档里框出的${frame.replacing}，可撤销` : `用 ChalkLee AI 对照原稿，在${frame.place}补上漏掉的内容，可撤销`
+      : frame?.replacing
+        ? `用 ChalkLee AI 照原稿重新识别框里的内容，替换${frame.replacing}，可撤销`
+        : `用 ChalkLee AI 把框里的内容识别成题目，放在${frame?.place ?? "文档里"}，可撤销`);
+  const readLabel = !frame ? "" : frame.places ? `${frame.fixes ? "修改" : "识别"} ${frame.places.length} 处` : frame.fix ? "ChalkLee AI 修改" : frame.ids.length ? "重新识别" : "识别成题目";
   const captureLabel = actions.length > (single ? 1 : 0) ? { insert: "插入截图", replace: target.label, copy: "复制截图" }[target.mode] : target.label;
+  // What a place to check says stands selected in its note, to type over where it is not what is wrong.
   const noteRef = useCallback((input: HTMLInputElement | null) => {
-    if (input && input.dataset.box === freshRef.current) { freshRef.current = null; input.focus({ preventScroll: true }); }
+    if (input && input.dataset.box === freshRef.current) { freshRef.current = null; input.focus({ preventScroll: true }); input.select(); }
   }, []);
   const button = (action: Action) => {
     const kind = action === primary ? "primary" : undefined;
@@ -568,12 +633,27 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     if (action === "place") return <button key={action} type="button" className={kind} disabled={busy}
       title={`把框里的图放进${questionName(offers.missing?.name ?? "")}，放在原稿中印在它前面的内容之后，可撤销`} onClick={() => void place()}>放进{questionName(offers.missing?.name ?? "")}</button>;
     if (action === "read" && frame) return <button key={action} type="button" className={kind} disabled={busy || Boolean(frame.reason)} title={readTitle}
-      onClick={() => void readFrame()}>{frame.places ? `识别 ${frame.places.length} 处` : frame.ids.length ? "重新识别" : "识别成题目"}</button>;
+      onClick={() => void readFrame()}>{readLabel}</button>;
     if (action === "screenshot") return <button key={action} type="button" className={kind} disabled={busy} onClick={() => void screenshot(false)}>{captureLabel}</button>;
     return null;
   };
+  /** The bar of the box at hand: its note, what can be done from it, and taking it away. */
+  const toolsOf = (part: FrameBox) => <>
+    {frame && !part.figure ? <input ref={noteRef} className="pdf-frame-note" data-box={part.id} placeholder="补充说明" aria-label="补充说明" disabled={busy}
+      value={notes[part.id] ?? ""} onChange={event => { const value = event.target.value; setNotes(old => ({ ...old, [part.id]: value })); }}
+      onKeyDown={event => {
+        if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey) return;
+        event.preventDefault();
+        act(primary);
+      }} /> : null}
+    {actions.filter(action => action !== "screenshot").map(button)}
+    {single ? button("screenshot") : null}
+    {single && target.mode !== "copy" ? <button type="button" disabled={busy} onClick={() => void screenshot(true)}>复制</button> : null}
+    <button type="button" aria-label="删除这个框" title="删除这个框（Esc）" disabled={busy} onClick={() => remove([part.id])}><X size={14} aria-hidden="true" /></button>
+  </>;
+  const documentBoxes = boxes.flatMap(item => item.doc ? [{ id: item.id, ...item.doc }] : []);
   return <>
-    {!hasBoxes && !selected ? <div className="source-capture-hint" aria-live="polite">框出要修正的地方，可框多处，Esc 退出</div>
+    {!hasBoxes && !selected ? <div className="source-capture-hint" aria-live="polite">在原稿或文档上框出要修正的地方，可框多处，Esc 退出</div>
       : boxes.length > 1 && !gesture ? <div className="source-capture-hint has-action">
         <button type="button" disabled={busy} onClick={() => settle([])}><X size={14} aria-hidden="true" />全部清除</button>
       </div> : null}
@@ -603,22 +683,16 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
               {EDGES.map(edge => <span key={edge} className={`source-capture-handle pdf-frame-handle ${edge}`} data-edge={edge} />)}
               <span className={`pdf-frame-tools source-capture-bar${box[1] < 30 ? " is-below" : ""}${box[0] + box[2] / 2 < 500 ? " is-left" : ""}`}
                 onPointerDown={event => event.stopPropagation()}>
-                {frame && !part.figure ? <input ref={noteRef} className="pdf-frame-note" data-box={part.id} placeholder="补充说明" aria-label="补充说明" disabled={busy}
-                  value={notes[part.id] ?? ""} onChange={event => { const value = event.target.value; setNotes(old => ({ ...old, [part.id]: value })); }}
-                  onKeyDown={event => {
-                    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey) return;
-                    event.preventDefault();
-                    act(primary);
-                  }} /> : null}
-                {actions.filter(action => action !== "screenshot").map(button)}
-                {single ? button("screenshot") : null}
-                {single && target.mode !== "copy" ? <button type="button" disabled={busy} onClick={() => void screenshot(true)}>复制</button> : null}
-                <button type="button" aria-label="删除这个框" title="删除这个框（Esc）" disabled={busy} onClick={() => remove([part.id])}><X size={14} aria-hidden="true" /></button>
+                {toolsOf(part)}
               </span>
             </> : null}
           </div>];
         })}
         {drawing && gesture.page === page ? <div className="pdf-frame is-drawing" style={style(boxBetween(gesture.from, gesture.to))} /> : null}
       </div>, element, `question-frames-${page}`))}
+    {documentController ? <DocumentFrameLayer controller={documentController} boxes={documentBoxes} current={currentBox?.doc ? currentBox.id : null}
+      numbers={numbers} notes={notes} busy={busy} hidden={documentHidden} tools={currentBox?.doc && !gesture ? toolsOf(currentBox) : null}
+      onDraw={drawOnDocument} onPick={id => settle(keptChoices(boxes), id)}
+      onAdjust={(id, doc) => setBoxes(list => list.map(item => item.id === id ? { ...item, doc } : item))} /> : null}
   </>;
 }

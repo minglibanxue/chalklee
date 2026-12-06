@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { createContext, useContext } from "react";
 import type { AssistantSelection, AssistantSourceFrame } from "../../../shared/agent/assistant";
+import type { SourceFrameFollow } from "../viewers/types";
 
 /** One-click ChalkLee AI requests offered on a question of an open paper. */
 export type QuestionAssistantAction = "similar" | "easier" | "harder" | "solution" | "answer" | "analysis";
@@ -38,10 +39,17 @@ export interface ImageAssistantRequest {
 }
 
 /** Reading what is framed on the original beside the paper, in place of what of the paper it stands for. */
-/** What the teacher asks ChalkLee AI reading places framed on the original, with the note they wrote on each, by its number. */
-export function sourceFrameAssistantPrompt(places: number, replacing?: string, notes: readonly string[] = []) {
-  if (places > 1) return [`照原稿识别框里的 ${places} 处`, ...notes.flatMap((note, index) => note ? [`第 ${index + 1} 处：${note}`] : [])].join("\n");
-  const asked = replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
+/**
+ * What the teacher asks ChalkLee AI about the places framed, with the note they wrote on each, by its number: places on
+ * the original to read, places on the document alone to put right against it.
+ */
+export function sourceFrameAssistantPrompt(frames: readonly Pick<AssistantSourceFrame, "fix" | "place">[], replacing?: string, notes: readonly string[] = []) {
+  if (frames.length > 1) {
+    const asked = frames.some(frame => frame.fix) ? `对照原稿修改框出的 ${frames.length} 处` : `照原稿识别框里的 ${frames.length} 处`;
+    return [asked, ...notes.flatMap((note, index) => note ? [`第 ${index + 1} 处：${note}`] : [])].join("\n");
+  }
+  const asked = frames[0]?.fix ? replacing ? `对照原稿修改文档里框出的${replacing}` : `对照原稿补上文档里${frames[0].place ?? "框出的地方"}漏掉的内容`
+    : replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
   return notes[0] ? `${asked}\n${notes[0]}` : asked;
 }
 
@@ -54,6 +62,8 @@ export interface SourceFrameAssistantRequest {
   replacing?: string;
   /** What the teacher wrote on each place framed, empty where nothing. */
   notes?: string[];
+  /** Told how the run ends, as for a place to check after converting that the boxes were drawn for. */
+  follow?: SourceFrameFollow;
 }
 
 export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceFrameAssistantRequest;

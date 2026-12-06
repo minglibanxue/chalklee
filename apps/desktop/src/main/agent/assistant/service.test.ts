@@ -624,6 +624,20 @@ describe("assistant panel messages", () => {
     expect(block).toContain("- 第 5 处：图片 7，截图 id shot5，文档里没有框里的内容，没有要替换的旧内容");
     expect(normalizeAssistantSendRequest({ images: Array(6).fill(picture), text: "看图" }).images).toHaveLength(4);
   });
+
+  it("names a place framed on the document alone with the original's pages to put it right against", () => {
+    const picture = { data: "aGk=", mimeType: "image/png" };
+    const context = (sourceFrames: unknown[]) => normalizeAssistantSendRequest({ text: "对照原稿修改框出的 2 处", images: [picture, picture], context: {
+      workspaceRoot: "/w", activeDocument: { path: "/w/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null, basketCount: 0, openDocuments: [], sourceFrames
+    } }).context;
+    const fixed = context([{ fix: true, replace: [{ id: "p26", label: "“第 26 题答案（待关联）”" }], pages: [6], screenshot: "ignored" }]);
+    expect(fixed.sourceFrames).toEqual([{ fix: true, pages: [6], replace: [{ id: "p26", label: "“第 26 题答案（待关联）”" }] }]);
+    expect(assistantContextBlock(fixed, file => file, 1)).toContain("文档框选：文档上框出的地方（附带的图片是它在文档里的样子），要改的内容：“第 26 题答案（待关联）”（id p26），对照原稿第 6 页改正");
+    const block = assistantContextBlock(context([{ screenshot: "shot1", replace: [] }, { fix: true, replace: [], place: "第 25 题后面" }]), file => file, 2);
+    expect(block).toContain("框选：框了 2 处");
+    expect(block).toContain("- 第 1 处：原稿框选，图片 1，截图 id shot1");
+    expect(block).toContain("- 第 2 处：文档上框出的地方（图片 2 是它在文档里的样子），框出的地方文档里没有内容，在第 25 题后面补上漏掉的，对照原稿改正");
+  });
 });
 
 describe("AssistantMemory", () => {

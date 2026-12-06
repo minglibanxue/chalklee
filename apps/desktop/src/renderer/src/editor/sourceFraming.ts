@@ -158,6 +158,43 @@ export function heldReplacement(doc: ProseMirrorNode, held: ReadonlySet<string>,
 }
 
 /**
+ * What of the document a box drawn on it stands for, by the blocks at least half in it: each question or group all of
+ * whose lines but its answer are in it, whole; else each block in it, its answer and analysis too, as the teacher may
+ * frame an answer that is wrong; a table whole.
+ */
+export function documentFrameReplacement(doc: ProseMirrorNode, held: ReadonlySet<string>): SourceFrameReplaced[] {
+  if (!held.size) return [];
+  const replaced: SourceFrameReplaced[] = [];
+  doc.descendants((node, position) => {
+    const id = node.attrs.id;
+    if (typeof id !== "string" || !id) return true;
+    const question = outermostQuestion(doc, position);
+    const owner = question && question !== id ? { question } : {};
+    if (QUESTIONS.has(node.type.name)) {
+      let all = true, any = false;
+      node.descendants(inner => {
+        if (!all || ANSWERS.has(inner.type.name)) return false;
+        if (!inner.isTextblock) return true;
+        any = true;
+        if (typeof inner.attrs.id !== "string" || !held.has(inner.attrs.id)) all = false;
+        return false;
+      });
+      if (all && any) { replaced.push({ id, whole: true, ...owner }); return false; }
+      return true;
+    }
+    if (node.type.name === "table") {
+      let inside = held.has(id);
+      node.descendants(inner => { if (!inside && typeof inner.attrs.id === "string" && held.has(inner.attrs.id)) inside = true; return !inside; });
+      if (inside) replaced.push({ id, whole: false, ...owner });
+      return false;
+    }
+    if (held.has(id) && (node.isTextblock || node.isBlock && node.isAtom)) { replaced.push({ id, whole: false, ...owner }); return false; }
+    return true;
+  });
+  return replaced;
+}
+
+/**
  * What of the document a selection there stands for, as for a box on the original: each question or group all of whose
  * lines but its answer are selected, whole; else each block with an id it touches, a table whole.
  */

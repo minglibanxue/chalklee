@@ -17,8 +17,8 @@ import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMe
 import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
-import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureFrame, SourceFigureRow, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceMissingOffer, SourceQuestionFrame, SourceTarget, WordFrameBox, ZoomPoint } from "../viewers/types";
-import { figureInsertionPosition, heldReplacement, selectionReplacement, sourceFigureFrames, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
+import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureFrame, SourceFigureRow, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceMissingOffer, SourceQuestionFrame, SourceTarget, WordFrameBox, ZoomPoint } from "../viewers/types";
+import { documentFrameReplacement, figureInsertionPosition, heldReplacement, selectionReplacement, sourceFigureFrames, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
 import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
@@ -137,9 +137,27 @@ import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } fro
  * its boxes (`chosen`), and the rest of them as printed: the boxes on a PDF, or what of the document Word boxes hold; with
  * where the teacher put the caret for any.
  */
-type FramedPlace = ({ parts: SourceRegionPart[]; sourceId?: string } | WordFrameBox) & { chosen: SourceFrameReplaced[]; caret?: { id?: string; index: number } };
-/** What ChalkLee AI reading one place framed does, with where its picture stands in the meantime and what it replaces, by name. */
-type FramePlace = Omit<SourceFrameOffer, "groups" | "places"> & { position?: number; empty?: boolean; parts?: { id: string; label: string }[]; unplaced?: boolean };
+type FramedPlace = ({ parts: SourceRegionPart[]; sourceId?: string } | WordFrameBox) & { chosen: SourceFrameReplaced[]; caret?: { id?: string; index: number }; framed?: boolean };
+/**
+ * What ChalkLee AI reading one place framed does, with where its picture stands in the meantime and what it replaces, by
+ * name; for a place framed on the document alone (`fix`), what it puts right and the pages of the original it is from.
+ */
+type FramePlace = Omit<SourceFrameOffer, "groups" | "places" | "fixes"> & { position?: number; empty?: boolean; parts?: { id: string; label: string }[]; unplaced?: boolean; pages?: number[] };
+/** How many of the boxes framed are on the original; those on the document are counted after them. */
+const originalCount = (area: SourceFrameArea) => "parts" in area ? area.parts.length : area.boxes.length;
+/** The caret a box drawn on the document holding nothing stands for: after the top block the block above it is in. */
+function afterCaret(doc: ProseMirrorNode, after: string | null | undefined): { id?: string; index: number } | undefined {
+  if (after === undefined) return undefined;
+  if (after === null) return { index: 0 };
+  let found: { id?: string; index: number } | undefined;
+  doc.forEach((node, _offset, index) => {
+    if (found) return;
+    let holds = node.attrs.id === after;
+    if (!holds) node.descendants(inner => { if (!holds && inner.attrs.id === after) holds = true; return !holds; });
+    if (holds) found = { index, ...(typeof node.attrs.id === "string" ? { id: node.attrs.id } : {}) };
+  });
+  return found;
+}
 /** Boxes on a page as it is read: by page, column by column, then down. */
 const readingOrder = (a: SourceRegionPart, b: SourceRegionPart) => a.page - b.page
   || (a.box[0] + a.box[2] <= b.box[0] + 10 ? -1 : b.box[0] + b.box[2] <= a.box[0] + 10 ? 1 : a.box[1] - b.box[1]);
@@ -148,10 +166,18 @@ const readingOrder = (a: SourceRegionPart, b: SourceRegionPart) => a.page - b.pa
  * in the document, the rest as printed — a PDF's boxes, Word boxes' blocks together — and the first caret picked for one.
  */
 function framedPlace(doc: ProseMirrorNode, area: SourceFrameArea, boxes: readonly number[], choices: readonly (SourceFrameChoice | undefined)[]): FramedPlace {
-  const selected = (index: number) => { const choice = choices[index]; return choice && "selected" in choice ? joinedReplacement(doc, choice.selected) : []; };
-  const chosen = joinedReplacement(doc, ...boxes.map(selected)), printed = boxes.filter(index => !selected(index).length);
-  const caret = boxes.map(index => choices[index]).find(choice => choice && "caret" in choice);
-  const picked = { chosen, ...(caret && "caret" in caret ? { caret: caret.caret } : {}) };
+  // A box on the document is what of it the place stands for, as a selection there would be.
+  const count = originalCount(area), own = boxes.filter(index => index < count), framed = boxes.filter(index => index >= count).map(index => area.documents![index - count]);
+  const selected = (index: number) => {
+    if (index >= count) return documentFrameReplacement(doc, new Set(area.documents![index - count].blocks));
+    const choice = choices[index];
+    return choice && "selected" in choice ? joinedReplacement(doc, choice.selected) : [];
+  };
+  const chosen = joinedReplacement(doc, ...boxes.map(selected)), printed = own.filter(index => !selected(index).length);
+  const caret = own.map(index => choices[index]).find(choice => choice && "caret" in choice);
+  // A box drawn on the document where it has nothing says where what is read goes, as a click there would.
+  const below = framed.find(box => !box.blocks.length && box.after !== undefined), at = caret && "caret" in caret ? caret.caret : below ? afterCaret(doc, below.after) : undefined;
+  const picked = { chosen, ...(at ? { caret: at } : {}), ...(framed.length ? { framed: true } : {}) };
   if ("parts" in area) return { parts: printed.map(index => ({ page: area.parts[index].page, box: area.parts[index].box })), sourceId: area.sourceId, ...picked };
   const held = boxes.map(index => area.boxes[index]);
   return { blocks: [...new Set(printed.flatMap(index => area.boxes[index].blocks))], ...(held.some(box => box.after === undefined) ? {} : { after: held[0].after }), ...picked };
@@ -2983,8 +3009,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { caret: { index, ...(typeof id === "string" ? { id } : {}) } };
   }, [editor]);
   /** What the teacher picked in the document for each box framed: for the box at hand, what they pick after `since` first. */
-  const frameChoices = useCallback((area: SourceFrameArea, since: number) =>
-    ("parts" in area ? area.parts : area.boxes).map((box, index) => (index === area.active ? frameChoiceSince(since) : null) ?? box.choice), [frameChoiceSince]);
+  const frameChoices = useCallback((area: SourceFrameArea, since: number): (SourceFrameChoice | undefined)[] => [
+    ...("parts" in area ? area.parts : area.boxes).map((box, index) => (index === area.active ? frameChoiceSince(since) : null) ?? box.choice),
+    ...(area.documents ?? []).map(() => undefined)
+  ], [frameChoiceSince]);
 
   /**
    * The places the boxes framed on the original are, as indexes of them: boxes over what follows on in the document are
@@ -2993,7 +3021,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
    * place's boxes, and the places by their first, go as the page is read.
    */
   const frameGroups = useCallback((area: SourceFrameArea, since: number): number[][] => {
-    const count = "parts" in area ? area.parts.length : area.boxes.length;
+    const count = originalCount(area) + (area.documents?.length ?? 0);
     if (!editor || editor.isDestroyed || count < 2) return count ? [[...Array(count).keys()]] : [];
     const { doc } = editor.state, anchors = placedAnchors(), choices = frameChoices(area, since);
     const tops: string[][] = [];
@@ -3009,20 +3037,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const caret = choice && "caret" in choice ? caretBlock(doc, choice.caret) : -1;
       return sourceFrameSpan(doc, [], caret >= 0 ? caret : after());
     };
+    const afterOf = (box: { after?: string | null }) => {
+      const found = typeof box.after === "string" ? tops.findIndex(ids => ids.includes(box.after as string)) : -1;
+      return box.after === null ? -1 : box.after === undefined || found < 0 ? undefined : found;
+    };
+    // A box on the document is in it where the blocks in it are, else after the block above it.
+    const framed = (area.documents ?? []).map(box => spanOf(undefined, documentFrameReplacement(doc, new Set(box.blocks)), () => afterOf(box)));
     if ("parts" in area) {
       const spans = area.parts.map(({ page, box }, index) => {
         const part = { page, box }, { replaced, unplaced } = sourceFrameReplacement(doc, anchors, [part], area.sourceId);
         return spanOf(choices[index], replaced, () => unplaced ? undefined : sourceInsertionAfter(tops, anchors, [part], area.sourceId));
       });
-      const order = (a: number, b: number) => readingOrder(area.parts[a], area.parts[b]);
-      return sourceFramePlaces(spans).map(group => group.sort(order)).sort((a, b) => order(a[0], b[0]));
+      const own = area.parts.length;
+      const order = (a: number, b: number) => a < own && b < own ? readingOrder(area.parts[a], area.parts[b]) : Number(a >= own) - Number(b >= own) || a - b;
+      const groups = sourceFramePlaces([...spans, ...framed]).map(group => group.sort(order));
+      // Boxes on the original alone go as it is read; with boxes on the document too, as the document goes.
+      return framed.length ? groups : groups.sort((a, b) => order(a[0], b[0]));
     }
     const words = new Set(documentTextBlocks(doc).filter(block => !block.answer).map(block => block.nodeId));
-    return sourceFramePlaces(area.boxes.map((box, index) => {
-      const found = typeof box.after === "string" ? tops.findIndex(ids => ids.includes(box.after as string)) : -1;
-      const after = box.after === null ? -1 : box.after === undefined || found < 0 ? undefined : found;
-      return spanOf(choices[index], heldReplacement(doc, new Set(box.blocks), words), () => after);
-    }));
+    return sourceFramePlaces([...area.boxes.map((box, index) => spanOf(choices[index], heldReplacement(doc, new Set(box.blocks), words), () => afterOf(box))), ...framed]);
   }, [editor, frameChoices, placedAnchors]);
 
   /**
@@ -3155,7 +3188,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (position === null) return null;
       const named = sourceFrameNames(doc, replaced, names);
       // What the teacher selected alone is named so; with what is printed by it, by what it all is.
-      return { ids: replaced.map(item => item.id), replacing: chosen.length && !printed.replaced.length ? "文档里选中的内容" : named.all, ...(chosen.length ? { chosen: true } : {}), position, parts: named.parts };
+      return { ids: replaced.map(item => item.id), replacing: chosen.length && !printed.replaced.length ? area.framed ? "文档里框出的内容" : "文档里选中的内容" : named.all, ...(chosen.length ? { chosen: true } : {}), position, parts: named.parts };
     }
     const blocks: { node: ProseMirrorNode; offset: number; ids: string[] }[] = [];
     doc.forEach((node, offset) => {
@@ -3180,7 +3213,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const name = names.get(String(block.node.attrs.id));
       return { ids: [], position: block.offset + block.node.nodeSize, place: name ? `${name}后面` : "原稿中前一段的后面" };
     }
-    if (!alone || !editorFocusedRef.current) return { ids: [], unplaced: true, reason: "这一页转换时没有记下各段的位置：先在文档里选中要替换的内容，或点一下要放的位置" };
+    if (!alone || !editorFocusedRef.current) return { ids: [], unplaced: true, reason: "这一页转换时没有记下各段的位置：先在文档里框出要替换的内容，或点一下要放的位置" };
     return atCaret(selection.$from.index(0));
   }, [askAssistant, editor, placedAnchors]);
 
@@ -3188,31 +3221,67 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
    * ChalkLee AI reading what is framed on the original, place by place, as `framePlace` reads each, with the teacher's
    * notes on each place's boxes. Null where ChalkLee AI is not at hand.
    */
+  /**
+   * A place framed on the document alone, for ChalkLee AI to put right against the original: what of the document is in
+   * its boxes, else where they are, after the block above them; with the pages of the original that holds them.
+   */
+  const fixPlace = useCallback((boxes: readonly DocumentFrameBox[]): FramePlace | null => {
+    if (!editor || editor.isDestroyed || !editor.isEditable || !askAssistant) return null;
+    const { doc } = editor.state, names = chalkLeeQuestionNames(doc);
+    const replaced = joinedReplacement(doc, ...boxes.map(box => documentFrameReplacement(doc, new Set(box.blocks))));
+    // The pages the conversion says the blocks are printed on, of the original beside the document.
+    const ids = new Set<string>();
+    const wanted = new Set(replaced.length ? replaced.map(item => item.id) : boxes.flatMap(box => typeof box.after === "string" ? [box.after] : []));
+    doc.descendants(node => {
+      if (typeof node.attrs.id !== "string" || !wanted.has(node.attrs.id)) return true;
+      ids.add(node.attrs.id);
+      node.descendants(inner => { if (typeof inner.attrs.id === "string") ids.add(inner.attrs.id); return true; });
+      return false;
+    });
+    const pages = [...new Set(placedAnchors().flatMap(anchor => ids.has(anchor.nodeId) && anchor.locator?.kind === "pdf" && anchor.locator.page ? [anchor.locator.page] : []))].sort((a, b) => a - b);
+    const found = pages.length ? { pages } : {};
+    if (replaced.length) {
+      const named = sourceFrameNames(doc, replaced, names);
+      return { ids: replaced.map(item => item.id), replacing: named.all, fix: true, parts: named.parts, ...found };
+    }
+    const after = boxes.find(box => box.after !== undefined)?.after;
+    const caret = afterCaret(doc, after), block = caret && caret.index < doc.childCount ? doc.child(caret.index) : null;
+    const name = block && typeof block.attrs.id === "string" ? names.get(block.attrs.id) : undefined;
+    return { ids: [], fix: true, place: after === null ? "文档开头" : name ? `${name}后面` : "框出的地方", ...found };
+  }, [askAssistant, editor, placedAnchors]);
+
   const sourceFrame = useCallback((area: SourceFrameArea, since: number): { offer: SourceFrameOffer; places: FramePlace[]; notes: string[] } | null => {
     const groups = frameGroups(area, since);
     if (!groups.length || !editor || editor.isDestroyed) return null;
-    const choices = frameChoices(area, since), given = "parts" in area ? area.parts : area.boxes;
+    const choices = frameChoices(area, since), count = originalCount(area), given = [...("parts" in area ? area.parts : area.boxes), ...(area.documents ?? [])];
     const places: FramePlace[] = [];
     for (const group of groups) {
-      const place = framePlace(framedPlace(editor.state.doc, area, group, choices), groups.length === 1);
+      // Framed on the document alone, a place is put right against the original; with boxes on the original, read from them.
+      const place = group.every(index => index >= count) ? fixPlace(group.map(index => area.documents![index - count]))
+        : framePlace(framedPlace(editor.state.doc, area, group, choices), groups.length === 1);
       if (!place) return null;
       places.push(place);
     }
     const notes = groups.map(group => group.map(index => given[index].note?.trim() ?? "").filter(Boolean).join("；"));
     if (places.length === 1) {
-      const { position: _position, empty: _empty, parts: _parts, unplaced: _unplaced, ...offer } = places[0];
+      const { position: _position, empty: _empty, parts: _parts, pages: _pages, ...offer } = places[0];
       return { offer: { ...offer, groups }, places, notes };
     }
     // Of several, the one whose page keeps no places is picked for in the document once it is the box at hand.
     const lost = places.findIndex(place => place.unplaced);
-    const reason = places.length > ASSISTANT_SOURCE_FRAME_PLACES ? `一次最多识别 ${ASSISTANT_SOURCE_FRAME_PLACES} 处，先删掉几个框`
-      : lost >= 0 ? `第 ${lost + 1} 处所在的页转换时没有记下各段的位置：点一下这个框，再在文档里选中要替换的内容，或点一下要放的位置`
+    const reason = places.length > ASSISTANT_SOURCE_FRAME_PLACES ? `一次最多处理 ${ASSISTANT_SOURCE_FRAME_PLACES} 处，先删掉几个框`
+      : lost >= 0 ? `第 ${lost + 1} 处所在的页转换时没有记下各段的位置：点一下这个框，再在文档里框出要替换的内容，或点一下要放的位置`
         : places.find(place => place.reason)?.reason;
+    const fixes = places.filter(place => place.fix).length;
     return {
-      offer: { ids: places.flatMap(place => place.ids), groups, places: places.map(place => place.ids.length ? `替换${place.replacing}` : `放在${place.place}`), ...(reason ? { reason } : {}) },
+      offer: {
+        ids: places.flatMap(place => place.ids), groups,
+        places: places.map(place => place.fix ? place.ids.length ? `修改${place.replacing}` : `在${place.place}补上漏掉的内容` : place.ids.length ? `替换${place.replacing}` : `放在${place.place}`),
+        ...(fixes ? { fixes } : {}), ...(reason ? { reason } : {})
+      },
       places, notes
     };
-  }, [editor, frameChoices, framePlace, frameGroups]);
+  }, [editor, fixPlace, frameChoices, framePlace, frameGroups]);
 
   /** Marks what an action on the original changes, scrolled into sight when it is out of it and the marks are new. */
   const sourceTargetsRef = useRef("");
@@ -3394,17 +3463,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     sourceFrameGroups: (area, since) => frameGroups(area, since),
     sourceFrameChoice: since => frameChoiceSince(since),
     sourceFrameOffer: (area, since) => sourceFrame(area, since)?.offer ?? null,
-    recognizeSourceFrame: (shots, area, since) => {
+    recognizeSourceFrame: (shots, area, since, follow) => {
       const found = sourceFrame(area, since);
       if (!editor || !askAssistant || !found || found.offer.reason) return false;
       const { offer, places, notes } = found;
       // The pictures are of the places framed as they were when taken.
       if (shots.length !== places.length || shots.some((shot, index) => shot.boxes.join(" ") !== offer.groups[index].join(" "))) return false;
-      if (places.some(place => place.position === undefined)) return false;
-      // Each picture stands where what is read from it goes until ChalkLee AI puts it there, before what it replaces;
-      // where that is no place for a picture, as between the questions of a group, after the block it is in.
+      if (places.some(place => !place.fix && place.position === undefined)) return false;
+      // Each picture of the original stands where what is read from it goes until ChalkLee AI puts it there, before what
+      // it replaces; where that is no place for a picture, as between the questions of a group, after the block it is in.
+      // A picture of the document goes only with the message.
       const { state } = editor;
-      const made = places.map((place, index) => {
+      const made = places.flatMap((place, index) => {
+        if (place.fix) return [];
         const { image } = shots[index], id = `node_${crypto.randomUUID()}`;
         const assetId = addImageAsset({ fileName: image.fileName, mediaType: image.mediaType, data: image.data });
         const widthPt = Math.round(Math.min(300, Math.max(24, image.widthPt || 300)) * 10) / 10;
@@ -3412,7 +3483,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         let position = place.position!;
         const $position = state.doc.resolve(position);
         if (!place.empty && !$position.parent.canReplaceWith($position.index(), $position.index(), picture.type)) position = $position.after(1);
-        return { index, id, picture, position, empty: Boolean(place.empty) };
+        return [{ index, id, picture, position, empty: Boolean(place.empty) }];
       });
       // From the last place to the first, so that where each goes stays where it was found.
       let transaction = state.tr;
@@ -3420,19 +3491,103 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         transaction = item.empty ? transaction.replaceWith(item.position, item.position + transaction.doc.nodeAt(item.position)!.nodeSize, item.picture)
           : transaction.insert(item.position, item.picture);
       }
-      const first = Math.min(...made.map(item => item.position));
-      editor.view.dispatch(closeHistory(transaction.setSelection(NodeSelection.create(transaction.doc, first)).scrollIntoView()));
-      editor.view.dispatch(closeHistory(editor.state.tr));
+      if (made.length) {
+        const first = Math.min(...made.map(item => item.position));
+        editor.view.dispatch(closeHistory(transaction.setSelection(NodeSelection.create(transaction.doc, first)).scrollIntoView()));
+        editor.view.dispatch(closeHistory(editor.state.tr));
+      }
+      const screenshots = new Map(made.map(item => [item.index, item.id]));
       askAssistant({
         filePath,
         images: shots.map(({ image }) => new File([image.data as BlobPart], image.fileName, { type: image.mediaType })),
-        sourceFrames: places.map((place, index) => ({ screenshot: made[index].id, replace: place.parts ?? [] })),
+        sourceFrames: places.map((place, index) => place.fix
+          ? { fix: true, replace: place.parts ?? [], ...(place.pages ? { pages: place.pages } : {}), ...(place.ids.length ? {} : { place: place.place }) }
+          : { screenshot: screenshots.get(index)!, replace: place.parts ?? [] }),
         notes,
-        ...(places.length === 1 && places[0].replacing ? { replacing: places[0].replacing } : {})
+        ...(places.length === 1 && places[0].replacing ? { replacing: places[0].replacing } : {}),
+        ...(follow ? { follow } : {})
       });
       return true;
     },
     showSourceTargets,
+    documentFrameBlocks: rect => {
+      const blocks: string[] = [];
+      if (!editor || editor.isDestroyed) return { blocks, after: null, bounds: null };
+      const { view } = editor, right = rect.left + rect.width, bottom = rect.top + rect.height;
+      let after: string | null = null, above = -Infinity;
+      let bounds: { left: number; top: number; right: number; bottom: number } | null = null;
+      const range = document.createRange();
+      editor.state.doc.descendants((node, position) => {
+        if (!(node.isTextblock || node.isBlock && node.isAtom || node.type.name === "table")) return true;
+        const id = node.attrs.id, dom = view.nodeDOM(position), element = dom instanceof HTMLElement ? dom : null;
+        if (typeof id !== "string" || !id || !element) return false;
+        // Where the block prints, as the teacher sees it: its words, not the width of the line they are on.
+        let box = element.getBoundingClientRect();
+        if (node.isTextblock && node.content.size) {
+          range.selectNodeContents(element);
+          const ink = range.getBoundingClientRect();
+          if (ink.width && ink.height) box = ink;
+        }
+        if (!box.width || !box.height) return false;
+        const across = Math.min(right, box.right) - Math.max(rect.left, box.left), down = Math.min(bottom, box.bottom) - Math.max(rect.top, box.top);
+        // At least half of it down the box, and across as much as half of it or of the box: a line beside it is not in it.
+        if (down >= box.height / 2 && across >= Math.min(box.width, rect.width) / 2) {
+          blocks.push(id);
+          // A question's number is printed before its first line's words, and is framed with them.
+          if (node.isTextblock && /counter\(/.test(getComputedStyle(element, "::before").content)) {
+            const line = element.getBoundingClientRect();
+            box = new DOMRect(line.left, box.top, box.right - line.left, box.height);
+          }
+          bounds = bounds ? { left: Math.min(bounds.left, box.left), top: Math.min(bounds.top, box.top), right: Math.max(bounds.right, box.right), bottom: Math.max(bounds.bottom, box.bottom) }
+            : { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+        } else if (box.bottom <= rect.top + 2 && box.bottom > above && across > 0) { above = box.bottom; after = id; }
+        return false;
+      });
+      // Room beside the words, little above and below them: lines are close, and the next one is not framed.
+      const room = 4, edge = 1, found = bounds as { left: number; top: number; right: number; bottom: number } | null;
+      return { blocks, after, bounds: found && { left: found.left - room, top: found.top - edge, width: found.right - found.left + room * 2, height: found.bottom - found.top + edge * 2 } };
+    },
+    documentFrameChoice: blocks => {
+      if (!editor || editor.isDestroyed) return null;
+      const selected = documentFrameReplacement(editor.state.doc, new Set(blocks));
+      return selected.length ? { selected } : null;
+    },
+    sourceFramePlaced: (part, sourceId) => {
+      if (!editor || editor.isDestroyed) return false;
+      const { replaced, unplaced } = sourceFrameReplacement(editor.state.doc, placedAnchors(), [part], sourceId);
+      return replaced.length > 0 || !unplaced;
+    },
+    placeDocumentCaret: ({ x, y }) => {
+      if (!editor || editor.isDestroyed) return;
+      const { view } = editor, found = view.posAtCoords({ left: x, top: y });
+      if (!found) return;
+      const { doc } = editor.state, inside = found.inside >= 0 ? doc.nodeAt(found.inside) : null;
+      // A picture clicked is selected, as for a screenshot to replace it; anywhere else the caret goes there.
+      const selection = inside && inside.isAtom && NodeSelection.isSelectable(inside) ? NodeSelection.create(doc, found.inside) : TextSelection.near(doc.resolve(found.pos));
+      view.focus();
+      view.dispatch(editor.state.tr.setSelection(selection));
+    },
+    conversionPlaceRect: place => {
+      if (!editor || editor.isDestroyed) return null;
+      const { doc } = editor.state;
+      let position = findChalkLeeConversionPlace(doc, { nodeId: place.nodeId, assetId: place.assetId });
+      if (position !== null && place.whole) {
+        const $position = doc.resolve(position);
+        for (let depth = $position.depth; depth > 0; depth -= 1) if (["question", "questionGroup"].includes($position.node(depth).type.name)) { position = $position.before(depth); break; }
+      }
+      if (position === null && place.question) {
+        // Of the questions with its number, the one converted from the page the place is on.
+        const pages = new Map((archiveRef.current.document.provenance?.anchors ?? []).flatMap(anchor => anchor.locator?.kind === "pdf" ? [[anchor.nodeId, anchor.locator.page] as const] : []));
+        const ids = buildChalkLeeOutline(doc).flatMap(item => item.kind === "question" && item.number === place.question ? [item.id] : []);
+        const id = ids.find(candidate => place.page !== undefined && pages.get(candidate) === place.page) ?? ids[0];
+        if (id) doc.descendants((node, at) => { if (position === null && node.attrs.id === id) position = at; return position === null; });
+      }
+      const dom = position === null ? null : editor.view.nodeDOM(position), element = dom instanceof HTMLElement ? dom : dom?.parentElement;
+      if (!element?.getClientRects().length) return null;
+      element.scrollIntoView({ block: "center" });
+      const box = element.getBoundingClientRect();
+      return { left: box.left, top: box.top, width: box.width, height: box.height };
+    },
     revealSourcePoint: (point, sourceId) => {
       if (!editor) return undefined;
       const order: string[] = [];

@@ -59,7 +59,7 @@ import { setConversionMethod } from "../conversion/conversionMethod";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
-import { SourceQuestionFrames } from "../conversion/SourceQuestionFrames";
+import { SourceQuestionFrames, type FollowUpFrameRequest } from "../conversion/SourceQuestionFrames";
 import { WordSourceFrames } from "../conversion/WordSourceFrames";
 import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, selectedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
 import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
@@ -368,6 +368,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => { localStorage.setItem(SOURCE_SCROLL_LINKED_KEY, String(sourceScrollLinked)); }, [sourceScrollLinked]);
   const besideRequestRef = useRef(0);
   const besideShownRequestRef = useRef(0);
+  // A place to check framed on the document for ChalkLee AI, and the places it is putting right now.
+  const [followUpFrame, setFollowUpFrame] = useState<FollowUpFrameRequest | null>(null);
+  const followUpFrameSeq = useRef(0);
+  const [fixingPlaces, setFixingPlaces] = useState<readonly string[]>([]);
+  // Framing ended, a place to check framed then is not framed again when it starts anew.
+  useEffect(() => { if (!sourceCaptureActive) setFollowUpFrame(null); }, [sourceCaptureActive]);
   const documentFrameRef = useRef<HTMLElement>(null);
   const [questionRevealRequest, setQuestionRevealRequest] = useState<{ fileId: string; questionId: string; terms?: QuestionBankHighlight } | null>(null);
   const [questionBasket, setQuestionBasket] = useState<QuestionBasketItem[]>([]);
@@ -447,6 +453,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // The PDF whose pages the teacher chose, from its menu, to convert only some of.
   const [partAskedFor, setPartAskedFor] = useState<string>();
   const unfinishedTask = activeTab?.file.extension === "chalklee" ? unfinishedConversionFor(conversionTasks, activeTab.file.path) : undefined;
+  const unfinishedTaskRef = useRef(unfinishedTask);
+  unfinishedTaskRef.current = unfinishedTask;
   // Closing the notice does not settle what it listed: the places stay one click away in the document's properties.
   const closedPlaces = activeTab?.file.extension === "chalklee" && !unfinishedTask
     ? [...conversionTasks].reverse().find(task => task.result?.file.path === activeTab.file.path && task.phase !== "proofread" && !!task.dismissed && followUpPlacesLeft(task) > 0) : undefined;
@@ -1602,11 +1610,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       setSourceBeside({ ...sourceBeside, place: request });
       return;
     }
-    // The document and the original share everything right of the document's left edge once the right pane gives way.
-    const frame = documentFrameRef.current, row = frame?.parentElement;
-    const room = frame && row ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left : 0;
     // A Markdown original is edited where it opens, so it keeps its own tab.
-    if (documentOnly || !isOriginalKind(file.extension) || room < SOURCE_BESIDE_MIN_WIDTH * 2) {
+    if (!fitsBeside(file)) {
       openFile(file);
       if (page || text) setSourcePageRequest({ fileId: file.fileId, page, text });
       return;
@@ -1617,6 +1622,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setBesideRuntime(null);
     if (inspectorVisible) hideRightPane();
     void loadSourceBeside(tab);
+  }
+
+  /** Whether an original opens beside the document: the two share everything right of its left edge once the right pane gives way. */
+  function fitsBeside(file: WorkspaceFileNode) {
+    const frame = documentFrameRef.current, row = frame?.parentElement;
+    const room = frame && row ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left : 0;
+    return !documentOnly && isOriginalKind(file.extension) && room >= SOURCE_BESIDE_MIN_WIDTH * 2;
   }
 
   async function loadSourceBeside(tab: OpenTab) {
@@ -1659,6 +1671,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const shownId = [...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside?.tab.file.fileId)?.[0];
     // Picking out a screenshot holds both still, so the place being picked stays under the box.
     const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
+    // Turned off, neither side moves the other: not by scrolling, the caret or a click.
+    if (!sourceScrollLinked) return;
     const scrolling = !sourceCaptureActive && shownId && documentPane && originalPane && document.sourceScrollBlocks && original.sourceRegionSpan
       ? attachSourceScrollSync({ doc: documentPane, source: originalPane, points: () => document.sourceScrollBlocks!(shownId).flatMap(block => {
         const span = original.sourceRegionSpan!(block);
@@ -1671,8 +1685,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
       else {
         const focus = sourceFocus(place), span = focus.box ? original.sourceRegionSpan!(focus) : undefined;
-    // Turned off, neither side moves the other: not by scrolling, the caret or a click.
-    if (!sourceScrollLinked) return;
         if (span) scrolling?.level(span);
         original.showSourceRegion!({ page: place.page, box: place.box, region: place.region });
       }
@@ -1717,6 +1729,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
       return known ? { blocks, after: after ?? null } : { blocks };
     };
+    if (!sourceScrollLinked) return () => { wordFrameAreaRef.current = null; };
     const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
     const scrolling = !sourceCaptureActive && documentPane && originalPane ? attachSourceScrollSync({ doc: documentPane, source: originalPane, points: () => {
       const { links, answers } = current(), tops = document.nodeTops!(links.map(link => link.nodeId));
@@ -1729,7 +1742,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const { doc, source, links } = current(), place = wordPlaceOf(doc, source, links, ids);
       if (!place) return;
       const span = original.wordBlockSpan!(place);
-    if (!sourceScrollLinked) return () => { wordFrameAreaRef.current = null; };
       if (span) scrolling?.level(span);
       original.showWordBlock!(place);
     });
@@ -1741,6 +1753,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); wordFrameAreaRef.current = null; };
   }, [besideWord, viewerController, sourceCaptureActive, sourceScrollLinked]);
 
+  /**
+   * Places to check framed and sent to ChalkLee AI count as checked once it changes the document, and come back if that
+   * is undone; meanwhile the banner says they are being put right.
+   */
+  const followFixes = useCallback((keys: string[]) => {
+    const task = unfinishedTaskRef.current;
+    if (!task || !keys.length) return undefined;
+    setFixingPlaces(old => [...new Set([...old, ...keys])]);
+    const review = (checked: boolean) => keys.forEach(key => { window.chalkLee.reviewConversionFollowUp(task.id, key, checked).catch(error => notify(errorMessage(error))); });
+    return {
+      onEnded: (edited: boolean) => { setFixingPlaces(old => old.filter(key => !keys.includes(key))); if (edited) review(true); },
+      onUndone: () => review(false)
+    };
+  }, []);
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
   const handleFollowUpPlace = useCallback((place?: ImportFollowUpItem) => {
     followUpPlaceRef.current = place;
@@ -2241,7 +2267,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("sourceFrames" in request
-      ? { text: sourceFrameAssistantPrompt(request.sourceFrames.length, request.replacing, request.notes), images: request.images, sourceFrames: request.sourceFrames }
+      ? { text: sourceFrameAssistantPrompt(request.sourceFrames, request.replacing, request.notes), images: request.images, sourceFrames: request.sourceFrames,
+        ...(request.follow && workspaceRootRef.current ? { follow: { ...request.follow, document: workspaceRelativePath(workspaceRootRef.current, request.filePath) } } : {}) }
       : "image" in request
         ? { text: IMAGE_ASSISTANT_PROMPT, images: [request.image], selection: request.selection }
         : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
@@ -3569,7 +3596,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                               const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
                               openSourceBeside(activeTab, file, place, place);
                             }}
-                            onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })} /> : null}
+                            onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
+                            fixing={fixingPlaces}
+                            onFrame={documentOnly || !workspace ? undefined : (place, key) => {
+                              // Framed on the document beside its original, PDF or Word, the teacher sees what goes to ChalkLee AI and can put it right.
+                              const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
+                              const kept = joined ?? unfinishedTask.source;
+                              const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
+                              if (!["pdf", "doc", "docx"].includes(file.extension) || !(besideShown && sourceBeside?.tab.file.fileId === file.fileId) && !fitsBeside(file)) return false;
+                              openSourceBeside(activeTab, file, place, place);
+                              setSourceCaptureActive(true);
+                              setFollowUpFrame({ item: place, key, note: place.reason, seq: ++followUpFrameSeq.current });
+                              return true;
+                            }} /> : null}
                         </> : null}
                         onActiveRuntime={handleActivePreviewRuntime}
                         onRetry={readTab}
@@ -3602,6 +3641,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               <strong title={sourceBeside.tab.file.name}>{sourceBeside.tab.file.name}</strong>
               <span className="sidebar-pane-actions">
                 {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
+                  <button type="button" className="source-beside-link-trigger" aria-pressed={sourceScrollLinked} aria-label="一起滚动"
+                    title={sourceScrollLinked ? "一起滚动：滚动或点击一边，另一边跟着到同一处" : "一起滚动：已关闭，两边各自滚动"}
+                    onClick={() => setSourceScrollLinked(linked => !linked)}><Link2 size={15} aria-hidden="true" /></button>
+                ) : null}
+                {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
                   <button
                     type="button"
                     className="source-beside-capture-trigger"
@@ -3632,6 +3676,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   sourceController={besidePdf}
                   documentController={viewerController}
                   sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside.tab.file.fileId)?.[0]}
+                  followUp={followUpFrame}
+                  follow={followFixes}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
@@ -3640,11 +3686,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   sourceController={besideWord}
                   documentController={viewerController}
                   frameArea={wordFrameArea}
-                {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
-                  <button type="button" className="source-beside-link-trigger" aria-pressed={sourceScrollLinked} aria-label="一起滚动"
-                    title={sourceScrollLinked ? "一起滚动：滚动或点击一边，另一边跟着到同一处" : "一起滚动：已关闭，两边各自滚动"}
-                    onClick={() => setSourceScrollLinked(linked => !linked)}><Link2 size={15} aria-hidden="true" /></button>
-                ) : null}
+                  followUp={followUpFrame}
+                  follow={followFixes}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { SourceQuestionFrame } from "../viewers/types";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { figureInsertionPosition, heldReplacement, joinedReplacement, selectionReplacement, sourceFigureFrames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
+import { documentFrameReplacement, figureInsertionPosition, heldReplacement, joinedReplacement, selectionReplacement, sourceFigureFrames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
 import { questionPartOf, sourceInsertionAfter, sourceQuestionRegion, withFigurePlaces } from "./sourceLinks";
 
 const schema = getSchema([
@@ -99,6 +99,23 @@ describe("framing a question or picture on the original", () => {
     expect(heldReplacement(doc, new Set(["q4-more", "q5-p"]), words)).toEqual([{ id: "q4-more", whole: false, question: "q4" }, { id: "q5", whole: true }]);
     expect(heldReplacement(doc, new Set(["q4-p"]), words)).toEqual([{ id: "q4-p", whole: false, question: "q4" }]);
     expect(heldReplacement(doc, new Set(), words)).toEqual([]);
+  });
+
+  it("takes the blocks a box on the document holds as the questions all of whose lines are in it, answers framed too", () => {
+    expect(documentFrameReplacement(doc, new Set(["q4-p", "q4-more"]))).toEqual([{ id: "q4", whole: true }]);
+    expect(documentFrameReplacement(doc, new Set(["q4-more", "q5-p"]))).toEqual([{ id: "q4-more", whole: false, question: "q4" }, { id: "q5", whole: true }]);
+    const answered = schema.nodeFromJSON({ type: "doc", content: [{
+      type: "question", attrs: { id: "q6", number: { mode: "fixed", label: "6" } },
+      content: [
+        { type: "questionStem", attrs: { id: "q6-stem" }, content: [paragraph("q6-p", text("第6题题干"))] },
+        { type: "questionAnswer", attrs: { id: "q6-answer" }, content: [paragraph("q6-a", text("B"))] }
+      ]
+    }, paragraph("loose", text("第 7 题答案（待关联）"))] });
+    // A wrong answer framed alone is what is to put right; the question with or without its answer is the question.
+    expect(documentFrameReplacement(answered, new Set(["q6-a"]))).toEqual([{ id: "q6-a", whole: false, question: "q6" }]);
+    expect(documentFrameReplacement(answered, new Set(["q6-p"]))).toEqual([{ id: "q6", whole: true }]);
+    expect(documentFrameReplacement(answered, new Set(["q6-p", "q6-a", "loose"]))).toEqual([{ id: "q6", whole: true }, { id: "loose", whole: false }]);
+    expect(documentFrameReplacement(answered, new Set())).toEqual([]);
   });
 
   it("takes what is selected in the document as what a box stands for", () => {

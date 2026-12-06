@@ -56,7 +56,7 @@
 /* Keep one row across normal pane widths and truncate the description; buttons wrap only when even the status label cannot fit. */
 .source-conversion-copy { display: flex; align-items: baseline; flex: 1 1 100px; gap: 10px; min-width: 0; font-size: var(--cm-font-size-small); line-height: 1.5; }
 /* The reason is what the teacher acts on: it takes its full width, and the buttons move to a second row only when it cannot fit. */
-.source-conversion-banner.has-places .source-conversion-copy { flex-basis: auto; }
+.source-conversion-banner.has-places .source-conversion-copy { flex-basis: auto; max-width: calc(100% - 38px); }
 .source-conversion-copy > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-conversion-copy strong { flex: none; color: var(--cm-ui-heading); font-weight: 600; }
 .source-conversion-copy > span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
@@ -286,6 +286,24 @@
   box-shadow: none;
   outline: 1.5px dashed var(--cm-theme-accent-strong);
   pointer-events: none;
+}
+/* Boxes framed on the document beside the original, over its pane: only the boxes and their bar take the pointer. */
+.source-capture-overlay.document-frame-layer {
+  position: fixed;
+  inset: auto;
+  z-index: 30;
+  cursor: default;
+  pointer-events: none;
+}
+.document-frame-layer > .source-frame-box:not(.is-drawing),
+.document-frame-layer > .source-capture-bar {
+  pointer-events: auto;
+}
+/* While framing, pressing on the document draws a box rather than selecting. */
+.is-document-framing .ProseMirror,
+.is-document-framing .ProseMirror * {
+  cursor: crosshair !important;
+  user-select: none;
 }
 /* Taking all the boxes away, where there are several. */
 .source-capture-hint.has-action {

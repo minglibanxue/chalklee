@@ -54,8 +54,10 @@ export interface AssistantUiContext {
 /**
  * A place framed on the original for ChalkLee AI to read: the screenshot of it standing on the paper where what it reads
  * goes, and what of the paper it replaces (selected there, or printed in the box), each named as the teacher reads it.
+ * A place framed on the document alone (`fix`) has no screenshot: its picture is of the document, and ChalkLee AI puts
+ * right what is in it (`replace`), or adds what is missing at `place`, against the original's `pages`.
  */
-export interface AssistantSourceFrame { screenshot: string; replace: Array<{ id: string; label: string }> }
+export interface AssistantSourceFrame { screenshot?: string; replace: Array<{ id: string; label: string }>; fix?: boolean; pages?: number[]; place?: string }
 /** As many as one message names. */
 export const ASSISTANT_SOURCE_FRAME_LIMIT = 60;
 /** As many places as one message has read, a picture each. */
@@ -340,10 +342,12 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
 
 const sourceFrame = (input: unknown): AssistantSourceFrame | null => {
   const value = input && typeof input === "object" ? input as Record<string, unknown> : null;
-  const screenshot = text(value?.screenshot, 200);
-  if (!value || !screenshot) return null;
+  const screenshot = text(value?.screenshot, 200), fix = value?.fix === true;
+  if (!value || !screenshot && !fix) return null;
+  const pages = Array.isArray(value.pages) ? value.pages.filter((page): page is number => Number.isInteger(page) && (page as number) > 0 && (page as number) < 10_000).slice(0, 20) : [];
+  const place = text(value.place, 80);
   return {
-    screenshot,
+    ...(screenshot && !fix ? { screenshot } : { fix: true, ...(pages.length ? { pages } : {}), ...(place ? { place } : {}) }),
     replace: Array.isArray(value.replace) ? value.replace.slice(0, ASSISTANT_SOURCE_FRAME_LIMIT).flatMap(item => {
       const part = item && typeof item === "object" ? item as Record<string, unknown> : {};
       const id = text(part.id, 200);

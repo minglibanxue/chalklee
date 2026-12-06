@@ -24,7 +24,7 @@ export function unfinishedConversionFor(tasks: readonly ConversionTask[], docume
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk }: {
+export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [] }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
@@ -47,6 +47,13 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   sourceShown?: boolean;
   /** Absent where ChalkLee AI is not available. */
   onAsk?(text: string, follow: { onEnded(edited: boolean): void; onUndone(): void }): void;
+  /**
+   * Frames the place on the document beside its original, the check as its note, for the teacher to say what is wrong
+   * before ChalkLee AI puts it right; false where the original cannot be beside it, and the place is asked about as it is.
+   */
+  onFrame?(place: ImportFollowUpItem, key: string): boolean;
+  /** The places framed that ChalkLee AI is putting right now. */
+  fixing?: readonly string[];
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -133,8 +140,10 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
           <button type="button" className="is-icon" aria-label="下一处" title="下一处" onClick={() => step(1)}><ChevronRight size={16} aria-hidden="true" /></button>
         </span> : null}
         <button type="button" disabled={busy || fixing === currentKey} onClick={() => void review()}>没问题</button>
-        {canFix ? <button type="button" className="primary" disabled={!!fixing} onClick={() => fix(current)}>
-          {fixing === currentKey ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : "ChalkLee AI 修改"}
+        {canFix ? <button type="button" className="primary" disabled={!!fixing || framedFixing.includes(currentKey!)}
+          title={onFrame ? "在文档上框出这一处，写清哪里不对，再交给 ChalkLee AI" : undefined}
+          onClick={() => { if (!onFrame?.(current, currentKey!)) fix(current); }}>
+          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : "ChalkLee AI 修改"}
         </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
         {more}
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
