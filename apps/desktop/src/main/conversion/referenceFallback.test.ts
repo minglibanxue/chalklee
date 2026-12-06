@@ -24,7 +24,7 @@ const prepared = (texts: string[], splitRules?: SplitRules): PreparedImport => {
 };
 const template = (input: PreparedImport) => makeDocument("卷", input, "卷.docx");
 // A question with printed (1)(2) parts compiles to a group of them.
-const questions = (document: { content: { content: any[] } }) => document.content.content.filter(block => ["question", "questionGroup"].includes(block.type));
+const questions = (document: { content: { content: any[] } }) => document.content.content.flatMap(block => block.type === "box" ? block.content : [block]).filter(block => ["question", "questionGroup"].includes(block.type));
 
 describe("organizing what the agent left", () => {
   const paper = ["1. 下列正确的是（ ）", "A. 甲", "B. 乙", "【答案】A", "【解析】选甲。", "2. 求边长____。", "【答案】", "5", "【解析】", "解：略。", "3. 计算：", "（1）一；", "（2）二。", "【答案】略"];
@@ -127,9 +127,11 @@ describe("organizing what the agent left", () => {
       const input = prepared(handout, rules), base = template(input);
       const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
       expect(filled.organized).toEqual(["例1", "例2"]);
-      const [first, second] = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document);
-      // A label that is not a number stays printed in the stem, as worked examples are.
-      expect(importText(first.content.find((region: any) => region.type === "questionStem"))).toBe("例1．计算 3+5。");
+      const document = compileUnfinishedReferenceDraft(input, base, filled.draft).document;
+      const [first, second] = questions(document);
+      // A worked example's label becomes its box's title, the box numbering it.
+      expect(document.content.content.map((block: any) => block.type).slice(0, 2)).toEqual(["box", "box"]);
+      expect(importText(first.content.find((region: any) => region.type === "questionStem"))).toBe("计算 3+5。");
       expect(importText(first.content.find((region: any) => region.type === "questionAnalysis"))).toContain("先算个位");
       expect(importText(second.content.find((region: any) => region.type === "questionAnalysis"))).toContain("凑十");
     });
@@ -141,7 +143,7 @@ describe("organizing what the agent left", () => {
       const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
       expect(filled.organized).toEqual(["例1", "例2"]);
       const [, second] = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document);
-      expect(importText(second.content.find((region: any) => region.type === "questionStem"))).toBe("例2．用不等式表示 y 不大于 5。");
+      expect(importText(second.content.find((region: any) => region.type === "questionStem"))).toBe("用不等式表示 y 不大于 5。");
     });
 
     it("takes a question 1 with nothing but its stem when the model wrote question 2 and no question 1", () => {

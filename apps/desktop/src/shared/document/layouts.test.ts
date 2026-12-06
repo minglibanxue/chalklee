@@ -121,6 +121,12 @@ describe("ChalkLee layouts", () => {
     expect(style).toMatchObject({ ...handoutLayout.boxStyles!["box.example"], frame: { ...handoutLayout.boxStyles!["box.example"].frame, numbered: true } });
     expect(example.attrs.label).toBe("例");
     expect(valid(after)).toEqual([]);
+    // Written as before too: 【变式1-1】 stays 【变式1-1】 in the layout's 变式训练 look, not 变式1.
+    document.appearance.boxStyles["mine.practice"] = { frame: { label: "变式", numbered: true, numberStyle: "sub", numberBrackets: true } };
+    document.content.content.push({ type: "box", attrs: { id: "practice", styleRef: "mine.practice" }, content: [question("p")] });
+    const practiced = applyChalkLeeLayout(document, handoutLayout);
+    const practice = practiced.content.content.at(-1) as ChalkLeeBoxNode;
+    expect(practiced.appearance.boxStyles![practice.attrs.styleRef!].frame).toMatchObject({ ...handoutLayout.boxStyles!["box.practice"].frame, numbered: true, numberStyle: "sub", numberBrackets: true });
   });
 
   it("reads a layout saved with framed question styles, as before 2026-12-05, with them as box styles", () => {

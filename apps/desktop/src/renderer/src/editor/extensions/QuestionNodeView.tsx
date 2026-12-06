@@ -236,6 +236,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-question-role={typeMark?.role ?? undefined}
       data-question-type={typeMark?.type ?? undefined}
       data-question-number-mode={numberMode}
+      data-frame-named={frameNumber ? "true" : undefined}
       data-stem-empty={stemEmpty ? "true" : "false"}
       data-source-blank={hasSourceBlank ? "true" : "false"}
       data-inline-number={ownsSourceBlank ? "true" : "false"}

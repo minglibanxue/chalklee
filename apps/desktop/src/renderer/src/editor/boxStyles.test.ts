@@ -73,6 +73,14 @@ describe("choosing a box style", () => {
     expect(all.doc.content.content.map(node => node.attrs.label)).toEqual(["例", "例", null]);
     expect((all.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.preset-grid");
     expect(Object.keys(styles(all)).sort()).toEqual(["box.example", "box.note", "box.preset-grid", "box.preset-grid.numbered"]);
+    // Written as before too: 【变式1-1】 stays so, beside 例1 in the same look.
+    const practice = { frame: { label: "变式", numbered: true, numberStyle: "sub" as const, numberBrackets: true } };
+    const mixed = state([box("a", { styleRef: "box.example" }), box("b", { styleRef: "box.practice" })], layout({ "box.example": example, "box.practice": practice }));
+    const both = mixed.apply(chalkLeeApplyBoxStyleToAllTransaction(mixed, preset("grid"))!);
+    expect(refs(both).map(ref => styles(both)[ref].frame)).toEqual([
+      { ...preset("grid").style.frame, numbered: true },
+      { ...preset("grid").style.frame, numbered: true, numberStyle: "sub", numberBrackets: true }
+    ]);
   });
 
   it("keeps a box selected whole from being replaced by pasted text", () => {

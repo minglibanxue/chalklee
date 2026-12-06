@@ -105,6 +105,14 @@ describe("editable Word export", () => {
     const model = await parseDocx(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
     const lines = text(model).split("\n").filter(line => /选择正确的结果|^例\d|典例精讲/.test(line));
     expect(lines).toEqual(["例1", "选择正确的结果", "1. 选择正确的结果", "例2", "选择正确的结果", "典例精讲", "2. 选择正确的结果"]);
+    // A title set to the left, as a converted example's, opens the stem it names on one line, with no frame.
+    const left = createEmptyChalkLeeDocument("讲义");
+    left.appearance.boxStyles = { example: { paddingPt: { top: 0, right: 0, bottom: 0, left: 0 }, frame: { label: "例", labelPosition: "left", numbered: true } }, note: { frame: { label: "方法", labelPosition: "left" } } };
+    left.content.content.push({ type: "box", attrs: { id: "box_a", styleRef: "example" }, content: [question("a")] } as never,
+      { type: "box", attrs: { id: "box_p", styleRef: "note" }, content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "先找等量关系" }] }] } as never);
+    const exported = await createChalkLeeDocx(await archive(left), { answers: false, analysis: false }, reader);
+    expect(text(await parseDocx(exported)).split("\n").filter(line => /选择正确的结果|等量关系/.test(line))).toEqual(["例1 选择正确的结果", "方法 先找等量关系"]);
+    expect(await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string")).toMatch(/<w:tblBorders><w:top w:val="nil"\/>/);
   });
 
   it("writes a question's note under it as a yellow slip unless it is left out", async () => {

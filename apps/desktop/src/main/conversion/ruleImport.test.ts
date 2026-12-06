@@ -33,7 +33,9 @@ describe("converting by rules", () => {
     expect(result.record.conversion).toMatchObject({ strategy: "rules-v1", status: "converted", calls: [] });
     expect((await readdir(root)).sort()).toEqual([".chalklee", "讲义.chalklee", "讲义.md"]);
     const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
-    const questions = document.content.content.filter(block => block.type === "question") as any[];
+    // The worked examples go into boxes numbered 例1, 例2.
+    expect(document.content.content.map(block => block.type)).toEqual(["heading", "box", "box"]);
+    const questions = document.content.content.flatMap((block: any) => block.type === "box" ? block.content : [block]).filter((block: any) => block.type === "question") as any[];
     expect(questions).toHaveLength(2);
     expect(questions[0].content.find((part: any) => part.type === "optionGroup").content).toHaveLength(2);
     expect(importText(questions[1].content.find((part: any) => part.type === "questionAnalysis"))).toContain("凑十");
@@ -119,19 +121,20 @@ describe("converting by rules", () => {
       const result = await importDocumentByRules(root, input, signal, () => {});
       expect(result.record.conversion?.followUp).toBeUndefined();
       const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
-      return document.content.content.map((block: any) => block.type !== "question" ? block.type
-        : [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map((part: any) => importText(part).trim())]);
+      const question = (block: any) => [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map((part: any) => importText(part).trim())];
+      // A box shows its own title, or none when it counts itself (例1, 例2).
+      return document.content.content.map((block: any) => block.type === "box" ? [`box${block.attrs.label ?? ""}`, ...question(block.content[0])] : block.type !== "question" ? block.type : question(block));
     };
-    // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example keeps its
-    // label in its stem and is not numbered again.
+    // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example goes into
+    // a box its label titles, and takes no number among the questions.
     const marked = { version: 1 as const, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!] };
     expect(await convert(["例1．计算 1+1。", "【点拨】凑十。", "1. 计算 2+2。", "2. 计算 3+3。", "例2．计算 4+4。", "【点拨】凑十。", "1. 计算 5+5。", "2. 计算 6+6。"], marked))
-      .toEqual([["none", "例1．计算 1+1。", "【点拨】凑十。"], ["1", "计算 2+2。"], ["2", "计算 3+3。"], ["none", "例2．计算 4+4。", "【点拨】凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
+      .toEqual([["box", "auto", "计算 1+1。", "【点拨】凑十。"], ["1", "计算 2+2。"], ["2", "计算 3+3。"], ["box", "auto", "计算 4+4。", "【点拨】凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
     expect(await convert(["例3．计算 1+1。", "【解析】凑十。", "1. 计算 2+2。", "例4．计算 4+4。", "【解析】凑十。", "1. 计算 5+5。", "2. 计算 6+6。"]))
-      .toEqual([["none", "例3．计算 1+1。", "凑十。"], ["1", "计算 2+2。"], ["none", "例4．计算 4+4。", "凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
+      .toEqual([["box例3", "auto", "计算 1+1。", "凑十。"], ["1", "计算 2+2。"], ["box例4", "auto", "计算 4+4。", "凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
     // Steps numbered from the label's line, or below a label alone on its line, are the solution's.
     expect(await convert(["例1．计算 12×5。", "【解析】1. 先算 10×5=50。", "2. 再算 2×5=10。", "3. 相加得 60。", "例2．计算 13×5。", "【解析】", "1. 先算 10×5。", "2. 再算 3×5。", "例3．计算 14×5。"]))
-      .toEqual([["none", "例1．计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["none", "例2．计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["none", "例3．计算 14×5。"]]);
+      .toEqual([["box", "auto", "计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["box", "auto", "计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["box", "auto", "计算 14×5。"]]);
   });
 
   it("shows what converting would make of every line, and the places it will list, without saving anything", async () => {

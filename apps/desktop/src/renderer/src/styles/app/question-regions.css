@@ -167,8 +167,9 @@
 }
 
 /* Numbered groups print their main number on the shared material's first
-   baseline. Materials that already contain that marker keep one copy. */
-.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type {
+   baseline. Materials that already contain that marker keep one copy. A group a
+   numbered box names (例2) leaves the same room, its name printed by the box. */
+.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"], [data-frame-named="true"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type {
   padding-left: var(--chalklee-number-slot, 18pt);
 }
 
@@ -191,7 +192,7 @@
    otherwise run under the question number.
    A numbered group's material that opens with a table keeps the group's number clear the same way. */
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > .node-table,
-.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > .node-table:first-child {
+.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"], [data-frame-named="true"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > .node-table:first-child {
   margin-inline-start: var(--chalklee-number-slot, 18pt);
 }
 

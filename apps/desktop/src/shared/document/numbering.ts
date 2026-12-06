@@ -1,4 +1,4 @@
-import { chalkLeeQuestionCounter, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
+import { chalkLeeQuestionCounter, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
 
 type NumberedNode = { type?: string; attrs?: Record<string, unknown>; content?: NumberedNode[] };
 
@@ -56,6 +56,21 @@ export function chalkLeeStyleCopy<T>(styles: Readonly<Record<string, T>>, ref: s
   let target = `${ref}.${name}`;
   for (let suffix = 2; styles[target]; suffix++) target = `${ref}.${name}.${suffix}`;
   return { ref: target, added: true };
+}
+
+/** How a frame numbers its boxes: whether by their title, and then how (变式1-1) and whether in 【】. */
+export type ChalkLeeFrameNumbering = Pick<ChalkLeeBoxFrame, "numbered" | "numberStyle" | "numberBrackets">;
+
+/** A frame's numbering, as a box keeps it through another look; undefined when the frame never set it. */
+export function chalkLeeFrameNumbering(frame: ChalkLeeBoxFrame | undefined): ChalkLeeFrameNumbering | undefined {
+  if (frame?.numbered === undefined) return undefined;
+  return { numbered: frame.numbered, ...(frame.numbered && frame.numberStyle ? { numberStyle: frame.numberStyle } : {}), ...(frame.numbered && frame.numberBrackets ? { numberBrackets: true } : {}) };
+}
+
+/** A frame that numbers its boxes as `numbering` says, and otherwise looks as it did. */
+export function chalkLeeFrameWithNumbering(frame: ChalkLeeBoxFrame | undefined, numbering: ChalkLeeFrameNumbering): ChalkLeeBoxFrame {
+  const { numbered: _numbered, numberStyle: _style, numberBrackets: _brackets, ...look } = frame ?? { label: "" };
+  return { ...look, ...numbering };
 }
 
 const NUMBERED_TITLE = /^(.*?\D)\s*(\d{1,3})$/;

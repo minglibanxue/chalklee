@@ -2,6 +2,7 @@ import { compileChalkLeeBoxStyleCss, type ChalkLeeBoxStyle } from "@chalklee/for
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { createContext, useContext } from "react";
 import { chalkLeeBoxLabel, chalkLeeBoxStyle, type ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering } from "../../../shared/document/numbering";
 
 /** A style offered for a box: the name it has, or will have, in the document, and the style itself. */
 export interface ChalkLeeBoxStyleChoice { name: string; style: ChalkLeeBoxStyle }
@@ -38,12 +39,13 @@ function withStyle(layout: ChalkLeeEditorLayout, choice: ChalkLeeBoxStyleChoice)
 }
 
 /**
- * What a box takes from the chosen style. A box numbered by its title (例1) stays numbered in the new look and keeps
- * the title it counts by, as numbering belongs to the boxes as much as to the look.
+ * What a box takes from the chosen style. A box numbered by its title (例1) stays numbered in the new look, written
+ * as before (变式1-1, 【例1】), and keeps the title it counts by, as numbering belongs to the boxes as much as to the look.
  */
 function restyled(layout: ChalkLeeEditorLayout, attrs: Record<string, unknown>, choice: ChalkLeeBoxStyleChoice) {
-  if (!chalkLeeBoxStyle(layout, attrs.styleRef).frame?.numbered || choice.style.frame?.numbered) return { choice, label: attrs.label };
-  const frame = { ...(choice.style.frame ?? { label: "" }), numbered: true };
+  const numbering = chalkLeeFrameNumbering(chalkLeeBoxStyle(layout, attrs.styleRef).frame);
+  if (!numbering?.numbered || choice.style.frame?.numbered) return { choice, label: attrs.label };
+  const frame = chalkLeeFrameWithNumbering(choice.style.frame, numbering);
   const title = chalkLeeBoxLabel(layout, attrs);
   const label = typeof attrs.label === "string" || title.trim() === frame.label.trim() ? attrs.label : title;
   return { choice: { name: `${choice.name}.numbered`, style: { ...structuredClone(choice.style), frame } }, label };

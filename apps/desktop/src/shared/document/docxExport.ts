@@ -145,6 +145,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const headingNumber = chalkLeeHeadingNumberer(document.appearance.headingNumbering);
   // Questions are numbered through the whole document, boxes included, as on the paper.
   const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  // The questions whose box's title opens their stem, with the title written as it prints.
+  const titledQuestions = new Map<string, string>();
   // A prefix is plain text, or runs already written, such as a question number in its own look.
   const runsOf = (prefix: string | { runs: string }) => typeof prefix === "string" ? run(prefix) : prefix.runs;
   const blocks = async (nodes: readonly ChalkLeeBlockNode[], prefix: string | { runs: string } = "", width = contentWidth): Promise<string> => {
@@ -235,8 +237,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       : 'w:val="nil"';
     const padding = style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 };
     const inner = width - padding.left - padding.right;
-    const title = label.trim() ? paragraph(run(label, [{ type: "bold" }, ...(accent ? [{ type: "textStyle" as const, attrs: { color: accent } }] : [])]), { spaceAfterPt: 4 }) : "";
-    const contents = title + await blocks(node.content, "", inner);
+    const titleRuns = label.trim() ? run(label, [{ type: "bold" }, ...(accent ? [{ type: "textStyle" as const, attrs: { color: accent } }] : [])]) : "";
+    // A title set to the left of the words (例1 as a number) opens the first line, as on the paper: before the stem
+    // of the question it names, or before the first paragraph.
+    const first = node.content[0];
+    let contents: string;
+    if (titleRuns && style.frame?.labelPosition === "left") {
+      const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
+      if (named) titledQuestions.set(first.attrs.id, titleRuns + run(" "));
+      contents = await blocks(node.content, named ? "" : { runs: titleRuns + run(" ") }, inner);
+    } else contents = (titleRuns ? paragraph(titleRuns, { spaceAfterPt: 4 }) : "") + await blocks(node.content, "", inner);
     return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents || "<w:p/>"}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
   };
   // Numbers are written and look as on the paper: the document's style, weight, colour and frame.
@@ -244,7 +254,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // Subquestions of a group that continues the paper's numbers are written as the paper's questions are.
   const number = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, inGroup: boolean, continued: boolean) => {
     // The question a numbered box names (例1) has its name in the box's title, and no number of its own.
-    if (!inGroup && frames.has(node.attrs.id)) return "";
+    if (!inGroup && frames.has(node.attrs.id)) { const title = titledQuestions.get(node.attrs.id); return title ? { runs: title } : ""; }
     if (node.attrs.number.mode === "none" || chalkLeeGroupContinuesNumbers(node)) return "";
     const paperStyle = !inGroup || continued, style = paperStyle ? numbering.style : numbering.subStyle;
     const text = node.attrs.number.mode === "fixed" ? chalkLeeQuestionLabelText(style, node.attrs.number.label) : chalkLeeQuestionNumberText(style, places.get(node.attrs.id) ?? 0);

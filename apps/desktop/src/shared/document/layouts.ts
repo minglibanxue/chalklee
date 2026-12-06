@@ -1,6 +1,6 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { chalkLeeStyleCopy } from "./numbering";
+import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
@@ -180,8 +180,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
     const current = chalkLeeDocumentBoxStyle(before, node.attrs.styleRef);
     const label = typeof node.attrs.label === "string" ? node.attrs.label : current.frame?.label ?? "";
     let ref = styleForLabel(styles, label) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
-    const numbered = current.frame?.numbered;
-    if (numbered !== undefined && chalkLeeDocumentBoxStyle(after, ref).frame?.numbered !== numbered) ref = numberedCopy(styles, ref ?? defaultRef, numbered);
+    const numbering = chalkLeeFrameNumbering(current.frame);
+    if (numbering && !sameChalkLeeValue(chalkLeeFrameNumbering(chalkLeeDocumentBoxStyle(after, ref).frame) ?? {}, numbering)) ref = numberedCopy(styles, ref ?? defaultRef, numbering);
     if (ref) node.attrs.styleRef = ref;
     else delete node.attrs.styleRef;
     // The title is the teacher's; it stays even when the new style would show another one.
@@ -216,12 +216,15 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   return next;
 }
 
-/** A layout's box style that numbers its boxes, or does not, beside the layout's styles: the default one when no ref. */
-function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | undefined, numbered: boolean) {
+/**
+ * A layout's box style that numbers its boxes as a box did (例1, 变式1-1, 【例1】), or does not, beside the layout's
+ * styles: the default one when no ref.
+ */
+function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | undefined, numbering: ChalkLeeFrameNumbering) {
   const base = ref ? styles[ref] : undefined;
   const source = base ?? CHALKLEE_DEFAULT_BOX_STYLE;
-  const style: ChalkLeeBoxStyle = { ...structuredClone(source), frame: { ...(source.frame ?? { label: "" }), numbered } };
-  const copy = chalkLeeStyleCopy(styles, ref ?? "box.default", style, numbered ? "numbered" : "unnumbered");
+  const style: ChalkLeeBoxStyle = { ...structuredClone(source), frame: chalkLeeFrameWithNumbering(source.frame, numbering) };
+  const copy = chalkLeeStyleCopy(styles, ref ?? "box.default", style, numbering.numbered ? "numbered" : "unnumbered");
   if (copy.added) styles[copy.ref] = style;
   return copy.ref;
 }
