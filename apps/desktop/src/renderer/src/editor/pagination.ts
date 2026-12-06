@@ -77,13 +77,17 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
   };
   // Measuring after every correction lays the whole document out once per page, which takes seconds per keystroke in
   // a book. Measure all the spacers first, and move each by what the corrections before it add; then measure again.
+  // Each pass corrects what layout rounding and the paper's scale left over from the one before, a few 64ths of a
+  // pixel back and forth: spacers within a tenth of a pixel of their edge are in place.
   for (let pass = 0; pass < 3; pass += 1) {
     const paperTop = paper.getBoundingClientRect().top;
     const measured = gaps.map(gap => measure(gap, paperTop));
     let shift = 0, moved = false;
     gaps.forEach((gap, index) => {
       const change = place(gap, { ...measured[index], top: measured[index].top + shift });
-      if (change !== null) { shift += change; moved = true; }
+      if (change === null) return;
+      shift += change;
+      if (Math.abs(change) >= .1) moved = true;
     });
     if (!moved) return;
   }

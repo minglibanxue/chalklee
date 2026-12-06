@@ -2407,7 +2407,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return;
     }
     let pageCount: number;
-    // Whether all of the layout was measured afresh, page gaps included.
+    // Whether this pagination measured all of the layout and placed its page gaps.
     let measured = false;
     if (columns) {
       const sameDesign = designRef.current?.css === designSource;
@@ -2420,8 +2420,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       pageCount = columns.pageCount;
       measured = !previous && !customLayout && !designSource;
     } else {
-      const flowMeasurement = editor.isFocused && !designSource && !designRef.current?.css
-        ? onlyEdits && !formulasChanged ? "edit" : "full"
+      // Measuring everything also keeps what each block measured, so that the first edit after opening the paper
+      // or changing it from elsewhere measures only the blocks it changed.
+      const flowMeasurement = !designSource && !designRef.current?.css
+        ? editor.isFocused && onlyEdits && !formulasChanged ? "edit" : "full"
         : undefined;
       const pagination = measureChalkLeePagination(editor, content, layoutDocument, scale, flowMeasurement);
       if (settlePaginationRef.current([editor.state.doc, layoutDocument, paper.className, content.clientWidth, scale], chalkLeePageGapSignature(pagination.gaps))) {
@@ -2431,7 +2433,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       alignChalkLeePageGaps(paper, content, pageSizePx(layoutDocument).height, scale);
       pageCount = appliedPageCountRef.current;
       if (ordinaryFlow) intactQuestionsRef.current = rememberIntactQuestions(content, scale);
-      measured = flowMeasurement !== "edit";
+      // After an edit too: the blocks it reused are those that kept their content and size.
+      measured = true;
     }
     if (paginationReadyRevisionRef.current === revisionRef.current) paginatedDocRef.current = editor.state.doc;
     if ((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.tableOfContents) {
@@ -2568,9 +2571,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         paginatedThisFrame = false;
         return;
       }
-      // Typing a new line resizes the paper too. A reflow waiting for a pause takes it in.
-      if (reflowScheduler.waiting()) onlyEdits = false;
-      else scheduleFull();
+      // Typing a new line resizes the paper too. A reflow waiting for a pause takes it in: it measures again
+      // every block whose size changed, whatever changed it.
+      if (!reflowScheduler.waiting()) scheduleFull();
     });
     const viewportObserver = new ResizeObserver(viewportScheduler.schedule);
     viewportObserver.observe(scroller);
