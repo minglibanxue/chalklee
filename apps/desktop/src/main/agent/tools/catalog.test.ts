@@ -14,9 +14,9 @@ const SHARED = [
 ];
 
 describe("ChalkLee tool catalog", () => {
-  it("gives external agents the same everyday tools as ChalkLee AI, plus their own conversion sessions and file access", () => {
+  it("gives external agents the same everyday tools as ChalkLee AI, plus their own conversion sessions and file import", () => {
     expect(names("mcp")).toEqual([...SHARED,
-      "conversion_guide", "conversion_open", "document_import", "document_info", "document_open", "document_read", "finish", "list_import_sessions", "preview_document"
+      "conversion_deliver", "conversion_guide", "conversion_open", "document_import"
     ].sort());
   });
 
@@ -69,10 +69,10 @@ describe("ChalkLee tool catalog", () => {
   });
 
   it("fills declared defaults and explains invalid arguments the same way on both surfaces", () => {
-    const preview = CHALKLEE_TOOLS.find(tool => tool.name === "preview_document")!;
-    expect(toolArguments(preview, { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee" }))
-      .toMatchObject({ sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", html: false });
-    expect(() => toolArguments(preview, { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", pages: [0] })).toThrow("preview_document 的参数无效");
+    const deliver = CHALKLEE_TOOLS.find(tool => tool.name === "conversion_deliver")!;
+    expect(toolArguments(deliver, { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", preview: true }))
+      .toMatchObject({ sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", preview: true, html: false });
+    expect(() => toolArguments(deliver, { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", preview: true, pages: [0] })).toThrow("conversion_deliver 的参数无效");
     const update = CHALKLEE_TOOLS.find(tool => tool.name === "question_update")!;
     expect(() => toolArguments(update, { path: "a.chalklee", edits: [{ questionId: "q1", patch: { attrs: { id: "x" } } }] })).toThrow("question_update 的参数无效");
     expect(toolArguments(update, { path: "a.chalklee", edits: [{ questionId: "q1", patch: { attrs: { score: null } } }] })).toMatchObject({ path: "a.chalklee" });

@@ -319,7 +319,7 @@ export class ExternalImportService {
       // What finish will ask about, shown while the document is still being made.
       const gaps = ownDocumentGaps(session.input.units, mine.document).map(gap => ({ id: autonomousIssueId(gap.issue), issue: gap.issue, ...(session.keepReasons?.[autonomousIssueId(gap.issue)] ? { kept: true } : {}) }));
       return { ...value, pages: value.images.map(image => image.page), ...(html ? { renderedHtml, htmlTruncated } : {}),
-        ...(gaps.length ? { missing: gaps, missingNote: "原稿这些文字在文档中找不到。漏掉的补进文档；确实不该收进文档的，finish 时在 keep 中写 id 和 reason。" } : {}) };
+        ...(gaps.length ? { missing: gaps, missingNote: "原稿这些文字在文档中找不到。漏掉的补进文档；确实不该收进文档的，交付时在 keep 中写 id 和 reason。" } : {}) };
     });
   }
   /** Delivers a whole document the agent made its own way. Its first whole delivery is tagged from the teacher's tree,
@@ -343,14 +343,14 @@ export class ExternalImportService {
         if (keep.length) { session.keepReasons = { ...session.keepReasons, ...Object.fromEntries(keep.map(item => [item.id, item.reason])) }; await this.store(session); }
         const gaps = ownDocumentGaps(session.input.units, mine.document);
         const unexplained = gaps.filter(gap => !session.keepReasons?.[autonomousIssueId(gap.issue)]);
-        if (unexplained.length) throw new Error(`${unexplained.map(gap => `[${autonomousIssueId(gap.issue)}] ${gap.issue}`).join("\n")}\n逐条处理：漏掉的内容按原稿补进文档再交；核对原稿后确实不该收进文档的（页眉页脚、水印、印在图里的字等），或这一部分原稿的文字层本身不对，再调用 finish 时在 keep 中写这一条的 id 和 reason，reason 写清原稿那里是什么。`);
+        if (unexplained.length) throw new Error(`${unexplained.map(gap => `[${autonomousIssueId(gap.issue)}] ${gap.issue}`).join("\n")}\n逐条处理：漏掉的内容按原稿补进文档再交；核对原稿后确实不该收进文档的（页眉页脚、水印、印在图里的字等），或这一部分原稿的文字层本身不对，再调用 conversion_deliver 时在 keep 中写这一条的 id 和 reason，reason 写清原稿那里是什么。`);
         kept = gaps.map(gap => ({ issue: gap.issue, reason: session.keepReasons![autonomousIssueId(gap.issue)] }));
         keptPlaces = gaps.map((gap, index) => ({ ...(gap.page ? { page: gap.page } : {}), reason: `${gap.place}。${agentName} 的说明：${kept[index].reason}` }));
       }
       const pageCount = await this.renderOwn(mine.bytes);
       if (!draft && !proofreading && !tags) {
         const tagging = await conversionTaggingRequest(session.root, mine.document, path.relative(session.root, session.input.sourcePath), true);
-        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题标注题型、难度和知识点，再调用 finish，document 不变，传 tags:{types:{\"题目id\":\"题型\"},difficulty:{\"题目id\":\"medium\"},tags:{\"题目id\":[\"知识点\"]},groups:{…}}；都不标传 tags:{tags:{}}。" };
+        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题标注题型、难度和知识点，再调用 conversion_deliver，document 不变，传 tags:{types:{\"题目id\":\"题型\"},difficulty:{\"题目id\":\"medium\"},tags:{\"题目id\":[\"知识点\"]},groups:{…}}；都不标传 tags:{tags:{}}。" };
       }
       const places = [...checks.followUp?.items ?? [], ...keptPlaces];
       const followUp: ImportFollowUp | undefined = !draft && !proofreading && places.length ? { questions: checks.followUp?.questions ?? [], pages: [], items: places } : undefined;
@@ -382,8 +382,8 @@ export class ExternalImportService {
     const requirements = draft ? "" : await Promise.resolve().then(() => conversionRequirements()).catch(() => "");
     return { ...result, previewUrl: this.options.editorUrl(result.file.path),
       ...(draft ? {} : { next: requirements
-        ? "转换完成。老师设置了转换要求：请先用 conversion_requirements 传入这份文档的 path 按要求整理，再用 document_show 在 ChalkLee 中打开结果（ChalkLee 窗口没开时用 document_open 取得浏览器地址），简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
-        : "转换完成。请用 document_show 在 ChalkLee 中打开结果（ChalkLee 窗口没开时用 document_open 取得浏览器地址），简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
+        ? "转换完成。老师设置了转换要求：请先用 conversion_requirements 传入这份文档的 path 按要求整理，再用 document_show 打开结果（窗口未开时会自动返回浏览器地址），简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
+        : "转换完成。请用 document_show 打开结果（窗口未开时会自动返回浏览器地址），简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
   }
   /** Reads a .chalklee the agent made itself and makes it the conversion of this session's original. Its content is the agent's;
    * the original it converts, and the record of that, are ChalkLee's. */

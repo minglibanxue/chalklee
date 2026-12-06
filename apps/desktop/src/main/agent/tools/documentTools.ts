@@ -572,30 +572,24 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "document_show", label: "打开文档", surfaces: WITH_PLUGINS, kind: "read",
     description: "在 ChalkLee 中间区域打开文档给用户看；传 questionId 时定位并选中该题，传 page 时跳到 PDF 页码。修改文档本身不需要先打开。",
-    notes: { mcp: "需要打开 ChalkLee 窗口；要在浏览器中打开用 document_open。" },
-    parameters: Type.Object({ path: PathParam, questionId: Type.Optional(Type.String()), page: Type.Optional(Type.Integer({ minimum: 1 })) }, strict),
-    execute: async ({ path: candidate, questionId, page }, host) => {
+    notes: { mcp: "ChalkLee 窗口打开时直接在应用中打开并同时返回浏览器地址 previewUrl；窗口未开或传 browser:true 时返回浏览器地址（不传 path 且 browser:true 打开完整工作区）。" },
+    parameters: Type.Object({
+      path: Type.Optional(PathParam),
+      questionId: Type.Optional(Type.String()),
+      page: Type.Optional(Type.Integer({ minimum: 1 })),
+      browser: Type.Optional(Type.Boolean({ description: "仅返回可在浏览器中打开的 URL，不切换桌面窗口" }))
+    }, strict),
+    execute: async ({ path: candidate, questionId, page, browser }, host) => {
+      if (browser) {
+        if (!host.external) throw new Error("browser 仅用于外部 AI 应用获取浏览器地址。");
+        return output(await host.external.service.editorUrl(candidate));
+      }
+      if (!candidate) throw new Error("请提供要打开的文档路径 path。");
       const file = (await host.documents.info(candidate)).path;
+      const preview = host.external ? await host.external.service.editorUrl(candidate) : undefined;
+      if (!host.app && preview) return output({ opened: relative(host.root, file), ...preview, note: "ChalkLee 桌面窗口未打开，可用 previewUrl 在浏览器中打开。" });
       await requireApp(host).ui({ action: "open", path: file, questionId, page });
-      return output({ opened: relative(host.root, file), questionId }, { documents: [documentRef(file, questionId)] });
-    }
-  }),
-  defineTool({
-    name: "document_info", label: "查看文档信息", surfaces: MCP, kind: "read",
-    description: "查看文档或目录的位置、类型、大小、修改时间及可编辑状态，不触发转换。",
-    parameters: Type.Object({ path: PathParam }, strict),
-    execute: async ({ path: candidate }, host) => {
-      const info = await host.documents.info(candidate);
-      return output({ ...info, path: relative(host.root, info.path) });
-    }
-  }),
-  defineTool({
-    name: "document_read", label: "读取文档内容", surfaces: MCP, kind: "read",
-    description: "读取现有 ChalkLee 的磁盘内容、文档属性与素材清单，不创建转换会话。未保存编辑不包含在内；PDF/DOC/DOCX/LaTeX 原稿内容用 conversion_open、read_source；Markdown 用 document_preview 读取完整原文和 revision。",
-    parameters: Type.Object({ path: PathParam }, strict),
-    execute: async ({ path: candidate }, host) => {
-      const read = await host.documents.readDocument(candidate);
-      return output({ ...read, path: relative(host.root, read.path) });
+      return output({ opened: relative(host.root, file), questionId, ...preview }, { documents: [documentRef(file, questionId)] });
     }
   }),
   defineTool({
@@ -603,11 +597,5 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     description: "将本地 PDF、DOC、DOCX、LaTeX、Markdown、HTML 或 ChalkLee 复制导入当前工作区，保留源文件，重名创建导入副本。导入不会自动转换。",
     parameters: Type.Object({ sourcePath: Type.String({ minLength: 1 }), directory: Type.Optional(Type.String({ default: "." })), name: Type.Optional(Type.String()) }, strict),
     execute: async ({ sourcePath, directory, name }, host) => output(await host.documents.importDocument(sourcePath, directory ?? ".", name))
-  }),
-  defineTool({
-    name: "document_open", label: "浏览器打开", surfaces: MCP, kind: "read",
-    description: "返回独立文档视图的浏览器 URL：PDF/DOC/DOCX/LaTeX 只读预览、HTML 网页可交互预览、Markdown 和 ChalkLee 可编辑，不显示工作区侧栏；省略 path 打开完整工作区。普通打开不会创建转换会话。客户端须自行打开返回 URL。",
-    parameters: Type.Object({ path: Type.Optional(Type.String()) }, strict),
-    execute: async ({ path: candidate }, host) => output(await requireExternal(host).service.editorUrl(candidate))
   })
 ];

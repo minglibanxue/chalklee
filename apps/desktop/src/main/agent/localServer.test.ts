@@ -31,6 +31,7 @@ const service = {
     previewDocument: vi.fn(async () => ({ path: "/test/paper.chalklee", revision: `sha256:${"b".repeat(64)}`, pageCount: 1, images: [{ page: 1, dataUrl: "data:image/png;base64,aW1hZ2U=" }], renderedHtml: '<h1 data-node-id="title">标题</h1>' }))
   },
   openDocument: vi.fn(async () => ({ sessionId: "12345678-1234-4234-8234-123456789abc", source: "/test/word.docx", sourceKind: "docx", unitCount: 1 })),
+  listSessions: vi.fn(async () => [{ sessionId: "12345678-1234-4234-8234-123456789abc", source: "/test/word.docx" }]),
   previewOwn: vi.fn(async () => ({ pageCount: 1, pages: [1], audit: { issues: [] }, images: [{ page: 1, dataUrl: "data:image/png;base64,aW1hZ2U=" }] })),
   editorUrl: vi.fn(async () => ({ previewUrl: "http://127.0.0.1/editor" }))
 } as unknown as ExternalImportService;
@@ -81,7 +82,7 @@ describe("local external-agent MCP and browser editor", () => {
     let release!: () => void;
     vi.mocked(service.previewOwn).mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); return { pageCount: 1, pages: [1], audit: { issues: [] }, images: [] } as never; });
     const headers = { Authorization: "Bearer test-local-token", "Content-Type": "application/json", Accept: "application/json, text/event-stream", "X-ChalkLee-Connection": id };
-    const pending = fetch(`${origin}/mcp`, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 42, method: "tools/call", params: { name: "preview_document", arguments: { sessionId: id, document: "/tmp/out.chalklee" } } }) });
+    const pending = fetch(`${origin}/mcp`, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 42, method: "tools/call", params: { name: "conversion_deliver", arguments: { sessionId: id, document: "/tmp/out.chalklee", preview: true } } }) });
     try {
       await vi.waitFor(() => expect(service.previewOwn).toHaveBeenCalled());
       const context = vi.mocked(service.withClient).mock.calls.at(-1)![0] as { signal: AbortSignal };
@@ -147,9 +148,10 @@ describe("local external-agent MCP and browser editor", () => {
 
   it("negotiates real MCP, advertises authoring guidance and returns image content", async () => {
     const agent = await client(), tools = await agent.listTools();
-    expect(tools.tools.map(tool => tool.name)).toContain("finish");
+    expect(tools.tools.map(tool => tool.name)).toContain("conversion_deliver");
     expect(tools.tools.map(tool => tool.name)).not.toContain("write_fragments");
-    expect(tools.tools).toHaveLength(41);
+    expect(tools.tools.map(tool => tool.name)).not.toContain("document_open");
+    expect(tools.tools).toHaveLength(36);
     expect(agent.getInstructions()).toContain("教学文档工作区");
     expect(agent.getServerVersion()).toMatchObject({ name: "chalklee", version: desktopVersion });
     const opened = await agent.callTool({ name: "conversion_open", arguments: { path: "paper.pdf" } });
@@ -157,12 +159,12 @@ describe("local external-agent MCP and browser editor", () => {
     expect(opened).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("authoringGuide") }] });
     expect(JSON.parse((opened.content as { text: string }[])[0].text)).toMatchObject({ guideTool: "conversion_guide" });
     const guide = await agent.callTool({ name: "conversion_guide", arguments: {} });
-    expect(guide).toMatchObject({ content: [{ text: expect.stringContaining("preview_document") }] });
-    const result = await agent.callTool({ name: "preview_document", arguments: { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/paper.chalklee" } });
+    expect(guide).toMatchObject({ content: [{ text: expect.stringContaining("conversion_deliver") }] });
+    const result = await agent.callTool({ name: "conversion_deliver", arguments: { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/paper.chalklee", preview: true } });
     expect(result.content).toEqual([{ type: "text", text: expect.not.stringContaining("base64") }, { type: "image", data: "aW1hZ2U=", mimeType: "image/png" }]);
     const resources = await agent.listResources();
     expect(resources.resources[0].uri).toBe("chalklee://authoring");
-    expect((await agent.readResource({ uri: "chalklee://authoring" })).contents[0]).toMatchObject({ text: expect.stringContaining("preview_document") });
+    expect((await agent.readResource({ uri: "chalklee://authoring" })).contents[0]).toMatchObject({ text: expect.stringContaining("conversion_deliver") });
     expect((await agent.getPrompt({ name: "convert_document", arguments: { path: "paper.pdf" } })).messages[0].content).toMatchObject({ text: expect.stringContaining("paper.pdf") });
   });
   it("provides the current workflow before touching files and shares it with session and resource entry points", async () => {
@@ -177,7 +179,7 @@ describe("local external-agent MCP and browser editor", () => {
     expect(guide.instructions).toContain("workspace_list");
     expect(guide.instructions).toContain("DOCX");
     expect(guide.instructions).toContain("questionGroup");
-    expect(guide.instructions).toContain("preview_document");
+    expect(guide.instructions).toContain("conversion_deliver");
     // An agent writing the whole document itself reads the format and the schema it is checked against.
     const format = JSON.parse((((await agent.callTool({ name: "conversion_guide", arguments: { part: "document" } })).content) as { text: string }[])[0].text);
     expect(format.format).toContain("manifest.json");
@@ -197,7 +199,7 @@ describe("local external-agent MCP and browser editor", () => {
   });
   it("rejects invalid tool arguments before calling the service", async () => {
     const agent = await client();
-    const result = await agent.callTool({ name: "preview_document", arguments: { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/paper.chalklee", pages: [0] } });
+    const result = await agent.callTool({ name: "conversion_deliver", arguments: { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/paper.chalklee", preview: true, pages: [0] } });
     expect(result.isError).toBe(true); expect(service.previewOwn).not.toHaveBeenCalled();
   });
   it("exposes question editing with version checks and validates patch arguments over real MCP", async () => {
@@ -232,7 +234,7 @@ describe("local external-agent MCP and browser editor", () => {
     const tools = (await agent.listTools()).tools;
     expect(tools.map(tool => tool.name)).not.toContain("guide");
     expect(tools.filter(tool => tool.name.includes("guide")).map(tool => tool.name)).toEqual(["conversion_guide"]);
-    for (const name of ["workspace_list", "workspace_search", "document_info", "document_import", "document_create", "document_read", "document_open"]) {
+    for (const name of ["workspace_list", "workspace_search", "document_import", "document_create", "document_show"]) {
       expect(tools.find(tool => tool.name === name)?.description).toBeTruthy();
       expect(tools.find(tool => tool.name === name)?.description).not.toContain("guide");
     }
@@ -241,8 +243,9 @@ describe("local external-agent MCP and browser editor", () => {
     expect(listing).not.toHaveProperty("guide");
     expect(listing).not.toHaveProperty("conversionGuide");
     expect(service.openDocument).not.toHaveBeenCalled();
-    expect(readBody(await agent.callTool({ name: "document_info", arguments: { path: "word.docx" } })).kind).toBe("docx");
-    await agent.callTool({ name: "document_open", arguments: { path: "word.docx" } });
+    expect(readBody(await agent.callTool({ name: "document_show", arguments: { path: "word.docx", browser: true } }))).toMatchObject({ previewUrl: "http://127.0.0.1/editor" });
+    expect(readBody(await agent.callTool({ name: "document_show", arguments: { path: "word.docx" } }))).toMatchObject({ opened: "word.docx", previewUrl: "http://127.0.0.1/editor" });
+    expect(readBody(await agent.callTool({ name: "conversion_tasks", arguments: { action: "list" } }))).toEqual([{ source: "word.docx", sessionId: "12345678-1234-4234-8234-123456789abc", status: "interrupted", result: undefined }]);
     expect(service.openDocument).not.toHaveBeenCalled();
     const conversion = readBody(await agent.callTool({ name: "conversion_guide", arguments: {} }));
     const opened = readBody(await agent.callTool({ name: "conversion_open", arguments: { path: "word.docx" } }));
@@ -269,7 +272,7 @@ describe("local external-agent MCP and browser editor", () => {
     expect((await fetch(`${origin}/api/events`, { headers: { Authorization: "Bearer test-local-token" } })).status).toBe(200);
     expect((await fetch(`${origin}/mcp`, { method: "POST", headers: { Authorization: "Bearer wrong" }, body: "{}" })).status).toBe(401);
     await server.setMcpEnabled(true);
-    expect((await (await client()).listTools()).tools).toHaveLength(41);
+    expect((await (await client()).listTools()).tools).toHaveLength(36);
   });
   it("serves the actual editor shell and excludes escaping symlinks", async () => {
     expect(await (await fetch(origin)).text()).toContain("ChalkLee");
@@ -340,7 +343,7 @@ describe("local external-agent MCP and browser editor", () => {
     await agent.connect(bridgeTransport(connectionPath));
     expect(agent.getInstructions()).toContain("教学文档工作区");
     expect(agent.getServerVersion()).toMatchObject({ name: "chalklee", version: desktopVersion });
-    expect((await agent.listTools()).tools).toHaveLength(41);
+    expect((await agent.listTools()).tools).toHaveLength(36);
     const guide = await agent.callTool({ name: "conversion_guide", arguments: {} });
     expect(guide.isError).not.toBe(true);
     expect(guide).toMatchObject({ content: [{ text: expect.stringContaining("guideVersion") }] });
@@ -365,7 +368,7 @@ describe("local external-agent MCP and browser editor", () => {
     const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
     try {
       await agent.connect(bridgeTransport(connectionPath, { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, NO_PROXY: "", no_proxy: "" }));
-      expect((await agent.listTools()).tools).toHaveLength(41);
+      expect((await agent.listTools()).tools).toHaveLength(36);
       expect((await agent.callTool({ name: "workspace_list", arguments: {} })).isError).not.toBe(true);
       await vi.waitFor(() => expect(connectionChanged).toHaveBeenCalledWith(expect.any(String), true));
       await agent.close();
@@ -396,7 +399,7 @@ describe("local external-agent MCP and browser editor", () => {
       expect(log).toContain("连接文件已读取");
       expect(log).toContain("本地服务初始化完成");
       expect(log).toContain("STDIO 初始化完成");
-      expect(log).toContain("工具列表获取成功（41 个工具）");
+      expect(log).toContain("工具列表获取成功（36 个工具）");
     });
   });
   it("follows a restarted ChalkLee over stdio and offers the last tool list while it is closed", async () => {
@@ -404,7 +407,7 @@ describe("local external-agent MCP and browser editor", () => {
     await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token", pid: process.pid }));
     const agent = new Client({ name: "test-agent", version: "1" }); clients.push(agent);
     await agent.connect(bridgeTransport(connectionPath));
-    expect((await agent.listTools()).tools).toHaveLength(41);
+    expect((await agent.listTools()).tools).toHaveLength(36);
     // ChalkLee quits and starts again; each launch has a new address and token.
     await server.close();
     server = new LocalAgentServer({ port: 0, token: "next-local-token", rendererDirectory: root, createMcp: async context => createChalkLeeMcp(service, context), connectionChanged, invoke });
@@ -419,7 +422,7 @@ describe("local external-agent MCP and browser editor", () => {
     const later = new Client({ name: "test-agent", version: "1" }); clients.push(later);
     await later.connect(bridgeTransport(connectionPath));
     expect(later.getInstructions()).toContain("教学文档工作区");
-    expect((await later.listTools()).tools).toHaveLength(41);
+    expect((await later.listTools()).tools).toHaveLength(36);
     expect(await later.callTool({ name: "workspace_list", arguments: {} })).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringContaining("请先打开 ChalkLee") }] });
     expect(service.workspaceService.list).toHaveBeenCalledOnce();
     expect(await bridgeLog()).not.toContain("next-local-token");

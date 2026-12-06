@@ -25,34 +25,20 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_open", label: "建立转换会话", surfaces: MCP, kind: "write",
-    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；你用自己的工具和代码直接读取 source 生成完整 .chalklee，再用 preview_document 检查、finish 交付。普通打开用 document_open。",
+    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；你用自己的工具和代码直接读取 source 生成完整 .chalklee，再用 conversion_deliver（加 preview:true 预览、不加则交付）。普通打开用 document_show。",
     parameters: Type.Object({ path: Type.String({ minLength: 1 }) }, strict),
     execute: async ({ path }, host) => { const { service, agent } = requireExternal(host); return output(withGuide(await service.openDocument(path, agent))); }
   }),
   defineTool({
-    name: "list_import_sessions", label: "转换会话列表", surfaces: MCP, kind: "read",
-    description: "列出当前工作区的外部转换会话；stopped 表示用户已在 ChalkLee 中停止，不能继续写入。",
-    parameters: Type.Object({}, strict),
-    execute: async (_args, host) => output(await requireExternal(host).service.listSessions())
-  }),
-  defineTool({
-    name: "preview_document", label: "预览转换结果", surfaces: MCP, kind: "read",
-    description: "用真实 ChalkLee 编辑器和打印链路渲染自己生成的 .chalklee（传本机绝对路径 document），每次最多返回三页截图，同时返回总页数、audit、全部页面的分页报告 layout，以及原稿中在文档里找不到的文字 missing；格式或结构有误时返回与 finish 相同的原因；html:true 另返回实际卷面 HTML，便于写文档 CSS。",
+    name: "conversion_deliver", label: "预览或交付转换结果", surfaces: MCP, kind: "write",
+    description: "预览或交付自己生成的完整 .chalklee（传工作区外的本机绝对路径 document）。preview:true 时只用真实编辑器和打印链路渲染检查（每次最多三页截图、总页数、audit、分页报告 layout、原稿漏字 missing；html:true 另返回卷面 HTML），不保存。不传 preview 时正式交付：检查格式、结构、图片引用、真实排版与原稿漏字（找不到的带 chk_ id 返回，补进文档或在 keep 中写 id 和原因）；通过后有题目时先返回 tagging，按说明标好题型、难度和知识点后再带 tags 交一次（都不标传 tags:{tags:{}}）。保存至原稿所在目录，原稿旁已有它的 ChalkLee 时写回那一份并保留老师改过的内容；checks 写要老师核对的地方；draft:true 保存未完成结果且不隐藏原稿。交付后不追加独立校对；用户另行要求校对时可再次交付同一会话。",
     parameters: Type.Object({
       sessionId: SessionId,
       document: Type.String({ minLength: 1, description: "自己生成的 .chalklee 文件的本机绝对路径，放在工作区外；格式见 conversion_guide({part:\"document\"})。" }),
-      pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
-      html: Type.Optional(Type.Boolean({ default: false }))
-    }, strict),
-    execute: async ({ sessionId, document, pages, html }, host) => output(await requireExternal(host).service.previewOwn(sessionId, document, pages, html ?? false))
-  }),
-  defineTool({
-    name: "finish", label: "完成转换", surfaces: MCP, kind: "write",
-    description: "交付自己生成的完整 .chalklee（传工作区外的本机绝对路径 document）。程序检查格式、结构、图片引用、真实排版，并核对原稿文字是否都在文档中（找不到的带 chk_ id 返回，补进文档或在 keep 中写 id 和原因）；通过后有题目时先返回 tagging，按其中说明标好题型、难度和知识点后再带 tags 交一次（都不标传 tags:{tags:{}}）。保存至原稿所在目录，原稿旁已有它的 ChalkLee 时写回那一份并保留老师改过的内容；checks 写自己没把握、要老师核对的地方。直接交付，不追加独立校对；用户另行要求校对时可再次 finish 同一会话。draft:true 保存未完成的结果，原稿不隐藏。",
-    parameters: Type.Object({
-      sessionId: SessionId,
-      agentName: Type.String({ minLength: 1, maxLength: 100 }),
-      document: Type.String({ minLength: 1, description: "自己生成的 .chalklee 文件的本机绝对路径，放在工作区外；格式见 conversion_guide({part:\"document\"})。" }),
+      preview: Type.Optional(Type.Boolean({ default: false, description: "true 时仅渲染预览和检查漏字，不保存" })),
+      pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3, description: "preview:true 时查看的页码，每次最多 3 页" })),
+      html: Type.Optional(Type.Boolean({ default: false, description: "preview:true 时另返回实际卷面 HTML" })),
+      agentName: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
       draft: Type.Optional(Type.Boolean({ default: false })),
       checks: Type.Optional(Type.Array(Type.Object({
         nodeId: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
@@ -72,7 +58,10 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
         course: Type.Optional(Type.String({ maxLength: 20, description: "tagging.course 为 null 时，从 tagging.courses 中选出的学段学科" }))
       }, strict))
     }, strict),
-    execute: async ({ sessionId, agentName, document, draft, tags, keep, checks }, host) =>
-      output(await requireExternal(host).service.finishOwn(sessionId, agentName, { document, ...(checks ? { checks } : {}) }, draft ?? false, tags, keep))
+    execute: async ({ sessionId, document, preview, pages, html, agentName, draft, tags, keep, checks }, host) => {
+      const { service, agent } = requireExternal(host);
+      if (preview) return output(await service.previewOwn(sessionId, document, pages, html ?? false));
+      return output(await service.finishOwn(sessionId, agentName ?? agent, { document, ...(checks ? { checks } : {}) }, draft ?? false, tags, keep));
+    }
   })
 ];

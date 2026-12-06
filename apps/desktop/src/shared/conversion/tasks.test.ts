@@ -8,9 +8,9 @@ describe("conversionInstruction", () => {
     const resumed = conversionInstruction("数学/期中卷.pdf", true, "12345678-1234-4234-8234-123456789abc");
     expect(resumed).toContain("conversion_guide");
     expect(resumed).toContain("12345678-1234-4234-8234-123456789abc");
-    expect(resumed).toContain("finish");
+    expect(resumed).toContain("conversion_deliver");
     expect(resumed).toContain("conversion_open");
-    expect(conversionInstruction("数学/期中卷.pdf", true)).toContain("list_import_sessions");
+    expect(conversionInstruction("数学/期中卷.pdf", true)).toContain("conversion_tasks");
   });
 });
 

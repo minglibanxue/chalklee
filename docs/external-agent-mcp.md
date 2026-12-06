@@ -86,7 +86,7 @@ npm run mcp:config
 | 用途 | 工具 |
 | --- | --- |
 | 查看目录、查找文件、新建文件夹 | `workspace_list`、`workspace_search`、`workspace_create_folder` |
-| 文档信息、复制导入、新建、读取与打开 | `document_info`、`document_import`、`document_create`、`document_read`、`document_open`、`document_show` |
+| 导入、新建与打开文档 | `document_import`、`document_create`、`document_show` |
 | 文档结构与题目读取 | `document_outline`、`document_questions` |
 | 修改题目与其他内容 | `question_update`、`content_insert`、`content_update`、`content_move`、`content_delete` |
 | 搜题、选题篮与组卷 | `question_search`、`question_basket`、`question_insert` |
@@ -98,7 +98,7 @@ npm run mcp:config
 | 转换要求：读取、保存，按要求整理文档 | `conversion_requirements` |
 | 插件 | `plugins` |
 | 排版、页面预览和 PDF／Word 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
-| 转换原稿 | `conversion_guide`、`conversion_open`、`list_import_sessions`、`preview_document`、`finish` |
+| 转换原稿 | `conversion_guide`、`conversion_open`、`conversion_deliver` |
 
 文档工具的 `path` 是相对于当前资料文件夹的路径；`document_import.sourcePath` 指定要复制导入的本机文件。查看、编辑和导出不需要建立转换会话。
 
@@ -106,7 +106,7 @@ npm run mcp:config
 
 ## 读取与修改
 
-修改前先读取文档结构，用稳定的节点 ID 定位题目或内容。接口返回 `revision` 时，把它作为后续写入的 `expectedRevision`；遇到版本冲突时重新读取，不要用旧结果覆盖新内容。`document_read` 返回磁盘上的内容，不包含编辑器中尚未保存的输入。
+修改前先读取文档结构，用稳定的节点 ID 定位题目或内容。接口返回 `revision` 时，把它作为后续写入的 `expectedRevision`；遇到版本冲突时重新读取，不要用旧结果覆盖新内容。
 
 `question_update`、`content_insert` 和 `document_create` 写入的答案和解析带 `origin: "ai"`，显示为“答案（AI）”“解析（AI）”，老师核对后去掉；照老师给出或原稿印的答案填写、挪动时加 `given: true`，不标。
 
@@ -125,7 +125,7 @@ npm run mcp:config
 
 ### 转换要求
 
-老师在设置的“ChalkLee AI”→“转换原稿”中填写的“转换要求”，用于整理转换得到的文档，多是平时让 AI 把文档转成 LaTeX 时用的提示词。ChalkLee 自己转换时在交付前按要求整理；外部客户端转换完成后，`finish` 的结果会提示调用 `conversion_requirements({path})`。
+老师在设置的“ChalkLee AI”→“转换原稿”中填写的“转换要求”，用于整理转换得到的文档，多是平时让 AI 把文档转成 LaTeX 时用的提示词。ChalkLee 自己转换时在交付前按要求整理；外部客户端转换完成后，`conversion_deliver` 的结果会提示调用 `conversion_requirements({path})`。
 
 ChalkLee 设置了转换模型时，由它读要求并完成整理；没有时，工具返回 `guide`、`paragraphs`、`unanswered` 和 `revision`，客户端按说明给出 `plan`、`edits` 和 `answers`，带上 `expectedRevision` 再调用一次。程序逐处检查原文的修改，只接受改写法（标点、空格、公式边界和等价的公式命令）以及按要求删去括号中的内容或整段，汉字、字母、数字和公式内容变了的修改不采用。老师要求时，也设置纸张、正文字号、行距和选项排列，并给原稿没有答案的题补答案和解析：补的部分带 `origin: "ai"`，显示为“答案（AI）”，原稿已有的答案不动。整理前的文档保留为版本。做不到的要求在 `notDone` 中说明原因。不传 `path` 时读取转换要求，`requirements` 保存新的转换要求并替换原有的。
 
@@ -212,14 +212,14 @@ Word 保留结构化内容、基础文字格式、图片、表格、常见公式
 ```text
 conversion_guide → conversion_open({ path })
   → 直接读取磁盘上的 source、自己生成工作区外的 .chalklee
-  ⇄ preview_document({ sessionId, document }) 查看真实页面、分页与漏字
-  → finish({ sessionId, agentName, document }) → 返回 tagging → finish({ ..., tags })
+  ⇄ conversion_deliver({ sessionId, document, preview: true }) 查看真实页面、分页与漏字
+  → conversion_deliver({ sessionId, document }) → 返回 tagging → conversion_deliver({ ..., tags })
 ```
 
 - **建立会话**：先用 `conversion_open({ path })` 建立会话，返回 `sessionId`、原稿在磁盘上的绝对路径 `source`、页数或部分数等。建立后 ChalkLee 中显示“外部 AI 正在转换”，用户可以随时停止；两次调用之间写代码的时间较长，15 分钟内没有调用也不算中断（连接断开仍立即提示）。原稿旁已有这份原稿的 ChalkLee 时返回 `convertsInto`，交付的结果写回那一份。
 - **自己读原稿、做好整份 `.chalklee`**：外部 AI 直接从 `source` 路径读取原稿，渲染、OCR、解析文档、切题、裁图或重画题图（SVG `graphic`）、用代码核对都由自己决定，不需要经过 ChalkLee 读取原稿（没有本地解析工具时也可用通用工具 `document_preview` 查看原稿页面）。生成的 `.chalklee` 放在工作区外（如临时目录）。
-- **预览检查**：交付前用 `preview_document({ sessionId, document })` 查看文档在 ChalkLee 中的真实页面，返回截图、总页数、`audit`、全部页面的分页报告 `layout`，以及原稿中在文档里找不到的文字 `missing`；格式或结构有误时报出与 `finish` 相同的原因。`html: true` 另返回实际卷面 HTML，便于写文档 CSS。
-- **完成交付**：`finish({ sessionId, agentName, document })` 检查格式、结构、图片引用和真实排版，并按原稿文字层（DOC、DOCX、LaTeX、Markdown 按原文段落）核对文字是否都在文档中及题号顺序，有问题时返回原因。找不到的文字带 `chk_` 开头的 ID：补进文档，或确实不该收的（页眉页脚、水印、印在图里的字等）在 `keep` 中写 ID 和原因，这些地方会列给用户核对。通过后，文档有题目时先返回 `tagging`，用题目自己的 ID 标好题型、难度和知识点，带 `tags` 再调用一次；都不标传 `tags: { tags: {} }`。没认出学段学科时 `tagging.course` 为 `null`，按题目内容从 `tagging.courses` 中选一个写在 `tags.course`。
+- **预览检查**：交付前用 `conversion_deliver({ sessionId, document, preview: true })` 查看文档在 ChalkLee 中的真实页面，返回截图、总页数、`audit`、全部页面的分页报告 `layout`，以及原稿中在文档里找不到的文字 `missing`；格式或结构有误时报出与正式交付相同的原因。`html: true` 另返回实际卷面 HTML，便于写文档 CSS。
+- **完成交付**：`conversion_deliver({ sessionId, document })` 检查格式、结构、图片引用和真实排版，并按原稿文字层（DOC、DOCX、LaTeX、Markdown 按原文段落）核对文字是否都在文档中及题号顺序，有问题时返回原因。找不到的文字带 `chk_` 开头的 ID：补进文档，或确实不该收的（页眉页脚、水印、印在图里的字等）在 `keep` 中写 ID 和原因，这些地方会列给用户核对。通过后，文档有题目时先返回 `tagging`，用题目自己的 ID 标好题型、难度和知识点，带 `tags` 再调用一次；都不标传 `tags: { tags: {} }`。没认出学段学科时 `tagging.course` 为 `null`，按题目内容从 `tagging.courses` 中选一个写在 `tags.course`。
 - **保存与定位**：结果保存在原稿所在的文件夹；原稿已有转换出的 ChalkLee 时写回那一份，用户改过的内容保留，否则新建，重名时生成副本；原稿来源由 ChalkLee 写入，完整结果在目录中代替原稿。`provenance.anchors` 中 `sourceId` 为 `"original"` 的锚点保留，可用于对比原稿时按段落定位。
 - **待核对与草稿**：扫描件没有文字层，公式和数字是否正确也不在核对之列，仍由 AI 自己对照原稿。没把握的地方写进 `checks`（`nodeId`、`question` 或 `page`，加 `reason`），用户在文档顶部逐处核对，交付后 `document_questions` 的 `toCheck` 也带着这些说明。`draft: true` 保存未完成的结果，原稿照常显示；之后在同一会话交完整的文档，写进同一份文档。
 - **交付后**：结果是工作区里的普通 ChalkLee，可以用文档工具继续查看和修改；再交一份整份文档时，按校对规则更新同一份文档，保留用户改过的题。
@@ -228,12 +228,12 @@ conversion_guide → conversion_open({ path })
 
 stdio 桥接每 15 秒上报一次心跳。断连、45 秒没有收到心跳，或 15 分钟没有转换调用且没有正在执行的转换工具时，任务显示为等待继续；后续的转换调用会接着已有会话继续。收到客户端的取消通知时，已经开始的保存仍会完整结束。
 
-中断后接手时，先读 `conversion_guide`；若之前已生成未完成的 `.chalklee`（或已通过 `draft: true` 交付），可沿用同一 `sessionId`（或用 `list_import_sessions` 查找未停止、未交付的会话）调用 `finish` 交付，否则直接调用 `conversion_open` 重新开始。用户已停止的会话不能继续写入。
+中断后接手时，先读 `conversion_guide`；若之前已生成未完成的 `.chalklee`（或已通过 `draft: true` 交付），可沿用同一 `sessionId`（或用 `conversion_tasks({ action: "list" })` 查找未停止、未交付的会话）调用 `conversion_deliver` 交付，否则直接调用 `conversion_open` 重新开始。用户已停止的会话不能继续写入。
 
 工具定义见 [`conversionSessionTools.ts`](../apps/desktop/src/main/agent/tools/conversionSessionTools.ts)。
 
 ## 返回结果与文档链接
 
-工具通常返回 JSON 文字，预览和原稿读取还会返回图片。`document_open` 等工具返回可以在浏览器中打开的文档 URL，其中包含本机访问凭据，只供本机客户端使用，不能作为公开的分享链接。
+工具通常返回 JSON 文字，预览和原稿读取还会返回图片。`document_show` 等工具返回的 `previewUrl` 可用于在浏览器中打开文档（传 `browser: true` 只返回链接不切换桌面窗口，省略 `path` 打开完整工作区），其中包含本机访问凭据，只供本机客户端使用，不能作为公开的分享链接。
 
 浏览器中可以查看原稿、编辑 ChalkLee，并通过“在 ChalkLee 中打开”回到桌面应用。浏览器和桌面使用同一份文件的版本与保存检查，不支持多人同时编辑。
