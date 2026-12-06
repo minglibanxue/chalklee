@@ -1,6 +1,7 @@
 import type { QuestionPart, SourceBox, SourcePlace, SourceQuestionRegion, SourceRegionPart } from "../editor/sourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLinks";
+import type { SourceFrameReplaced } from "../editor/sourceFraming";
 
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
@@ -165,17 +166,37 @@ export interface SourceMissingOffer {
   unplacedFigure?: string;
 }
 /**
- * What ChalkLee AI reading a box framed on the original does: replaces what of the document the box stands for (`ids`,
+ * What ChalkLee AI reading what is framed on the original does: replaces what of the document it stands for (`ids`,
  * named as `replacing`, as "第 6 题"), selected in the document after the box was drawn (`chosen`) or printed in the box;
  * or, where the document has none of it, puts what it reads `place` (as "第 7 题后面"). Else why it cannot (`reason`).
+ * `groups`: the boxes, as indexes of those framed, that make each place it reads, one picture each, as
+ * `sourceFrameGroups` gives them. Where there is more than one, `ids` are all they replace and `places` says what is done
+ * at each, as "替换第 3 题" or "放在第 9 题后面".
  */
-export interface SourceFrameOffer { ids: string[]; replacing?: string; chosen?: boolean; place?: string; reason?: string }
+export interface SourceFrameOffer { ids: string[]; replacing?: string; chosen?: boolean; place?: string; reason?: string; groups: number[][]; places?: string[] }
 /**
- * What of the document a box drawn on an original covers: on a PDF, the areas of its pages, read against where the
- * conversion put each block; on a Word original, the blocks of words of the document starting in it, and the one starting
- * last above it (null when none does, left out when where the blocks are printed is not known).
+ * What the teacher picked in the document for a box drawn on the original while it was the box at hand: what was
+ * selected there, to replace, or the block the caret was put in, for what is read to go after it (or in its place, an
+ * empty line). By ids, which stay as the document changes; the block also by where it was among the document's.
  */
-export type SourceFrameArea = { parts: SourceRegionPart[]; sourceId?: string } | { blocks: string[]; after?: string | null };
+export type SourceFrameChoice = { selected: SourceFrameReplaced[] } | { caret: { id?: string; index: number } };
+/** What the teacher gave a box drawn on the original: what was picked for it in the document, and a note for ChalkLee AI. */
+export interface SourceFrameGiven { choice?: SourceFrameChoice; note?: string }
+/**
+ * A box drawn on a Word original: the blocks of words of the document starting in it, and the one starting last above it
+ * (null when none does, left out when where the blocks are printed is not known).
+ */
+export interface WordFrameBox extends SourceFrameGiven { blocks: string[]; after?: string | null }
+/** A box drawn on a PDF original: its area of a page. */
+export interface SourceFramePart extends SourceRegionPart, SourceFrameGiven {}
+/**
+ * What of the document the boxes drawn on an original cover, one for each box: on a PDF, its area of a page, read
+ * against where the conversion put each block; on a Word original, the blocks of words in it. `active`: the box at hand,
+ * for which what the teacher selects or clicks in the document now counts.
+ */
+export type SourceFrameArea = { parts: SourceFramePart[]; sourceId?: string; active?: number } | { boxes: WordFrameBox[]; active?: number };
+/** The picture of the boxes framed (as indexes of them) that make one place ChalkLee AI reads. */
+export interface SourceFrameShot { image: SourceCapturedImage; boxes: number[] }
 /** The picture the teacher is at in the document. */
 export interface SourceTarget { figure?: string }
 
@@ -262,13 +283,29 @@ export interface PreviewController {
    */
   sourceTextWithin?(parts: SourceRegionPart[], below?: number): Promise<string>;
   /**
-   * ChalkLee editors with ChalkLee AI at hand: what ChalkLee AI reading an area framed on the original would replace, or
-   * where it would put what it reads; what the teacher selects in the document after drawing it (at `since`, a time as
-   * Date.now() gives it) goes before what is printed in it, and where the teacher clicks there before where it is printed.
+   * ChalkLee editors only: the places the boxes drawn on an original are, as indexes of them, for ChalkLee AI to read
+   * each from a picture of its own: boxes over what follows on in the document (a question printed over two columns,
+   * material and the questions after it) are one place, the rest each their own. On a PDF a place's boxes and the places
+   * go as the original is read; on a Word original, as the document goes. The box at hand counts what the teacher selected
+   * or clicked in the document after `since`.
+   */
+  sourceFrameGroups?(area: SourceFrameArea, since: number): number[][];
+  /**
+   * ChalkLee editors only: what the teacher selected, or where they put the caret, in the document after `since` (a time
+   * as Date.now() gives it), to keep with the box drawn on the original it was picked for; null where nothing was.
+   */
+  sourceFrameChoice?(since: number): SourceFrameChoice | null;
+  /**
+   * ChalkLee editors with ChalkLee AI at hand: what ChalkLee AI reading the boxes drawn on the original would replace, or
+   * where it would put what it reads, place by place: what the teacher picked in the document for a box goes before what
+   * is printed in it, for the box at hand what they selected or clicked after `since`.
    */
   sourceFrameOffer?(area: SourceFrameArea, since: number): SourceFrameOffer | null;
-  /** ChalkLee editors only: put the framed picture where the offer says and have ChalkLee AI read it, in place of what it stands for. */
-  recognizeSourceFrame?(image: SourceCapturedImage, area: SourceFrameArea, since: number): boolean;
+  /**
+   * ChalkLee editors only: put the picture of each place framed where the offer says and have ChalkLee AI read them, in
+   * place of what they stand for; false where the places are no longer those the pictures are of.
+   */
+  recognizeSourceFrame?(shots: SourceFrameShot[], area: SourceFrameArea, since: number): boolean;
   /** ChalkLee editors only: mark these blocks, as what an action on the original changes, in sight; none lets go of them. */
   showSourceTargets?(ids: readonly string[]): void;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */

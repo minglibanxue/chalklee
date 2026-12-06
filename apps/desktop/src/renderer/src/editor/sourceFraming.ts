@@ -213,6 +213,83 @@ export function sourceFramePlacement(doc: ProseMirrorNode, replaced: readonly So
 }
 
 /**
+ * Where in the document what a box framed on the original stands for is, counted in its lines (blocks of text), so that
+ * what follows on with only the edges of blocks or a picture between is next to it: from the first line of what it
+ * replaces to the last, a block of a question taken as that whole question (the innermost, so that the questions of a
+ * group are each their own; a group's material as itself); where it replaces nothing, the one place what the document
+ * lacks goes, after the top-level block `after` (-1 for first). Null where that is not known.
+ */
+export function sourceFrameSpan(doc: ProseMirrorNode, replaced: readonly SourceFrameReplaced[], after: number | undefined): [number, number] | null {
+  /** The lines of the document that start before a position. */
+  const linesBefore = (position: number) => {
+    let count = 0;
+    doc.nodesBetween(0, position, (node, start) => { if (node.isTextblock && start < position) count++; return !node.isTextblock; });
+    return count;
+  };
+  if (!replaced.length) {
+    if (after === undefined || after >= doc.childCount) return null;
+    let point = 0;
+    for (let index = 0; index <= after; index++) point += doc.child(index).nodeSize;
+    const line = linesBefore(point);
+    return [line, line];
+  }
+  const wanted = new Set(replaced.map(item => item.id));
+  let from = Infinity, to = -Infinity;
+  doc.descendants((node, position) => {
+    const id = node.attrs.id;
+    if (typeof id !== "string" || !wanted.has(id)) return true;
+    let start = position, end = position + node.nodeSize;
+    if (!QUESTIONS.has(node.type.name)) {
+      const $position = doc.resolve(position);
+      for (let depth = $position.depth; depth >= 1; depth--) {
+        if ($position.node(depth).type.name !== "question") continue;
+        start = $position.before(depth);
+        end = $position.after(depth);
+        break;
+      }
+    }
+    from = Math.min(from, start);
+    to = Math.max(to, end);
+    return false;
+  });
+  return from <= to ? [linesBefore(from), linesBefore(to)] : null;
+}
+
+/**
+ * What several boxes of one place framed on the original stand for together: what the teacher selected for some, with
+ * what is printed in the rest. In the order of the document, each once, nothing inside a question taken whole beside it.
+ */
+export function joinedReplacement(doc: ProseMirrorNode, ...lists: readonly (readonly SourceFrameReplaced[])[]): SourceFrameReplaced[] {
+  const spans = new Map<string, [number, number]>();
+  doc.descendants((node, position) => { if (typeof node.attrs.id === "string") spans.set(node.attrs.id, [position, position + node.nodeSize]); return true; });
+  const items = [...new Map(lists.flat().filter(item => spans.has(item.id)).map(item => [item.id, item])).values()];
+  const whole = items.filter(item => item.whole).map(item => spans.get(item.id)!);
+  return items.filter(item => {
+    const [from, to] = spans.get(item.id)!;
+    return !whole.some(([start, end]) => start < from && to <= end);
+  }).sort((a, b) => spans.get(a.id)![0] - spans.get(b.id)![0]);
+}
+
+/**
+ * The places several boxes framed on the original are, for ChalkLee AI to read each from a picture of its own: boxes
+ * over what follows on in the document — a question printed over two columns, material and the questions after it on
+ * the next page, lines the document lacks just after a question — make one place, the rest each their own. `spans`:
+ * each box's, as `sourceFrameSpan` gives it; a box where that is not known is a place of its own, after the rest. Each
+ * place lists its boxes by where they are in the document, the places in its order.
+ */
+export function sourceFramePlaces(spans: readonly (readonly [number, number] | null)[]): number[][] {
+  const known = spans.flatMap((span, index) => span ? [index] : []);
+  const sorted = known.sort((a, b) => spans[a]![0] - spans[b]![0] || spans[a]![1] - spans[b]![1] || a - b);
+  const places: { boxes: number[]; end: number }[] = [];
+  for (const index of sorted) {
+    const [from, to] = spans[index]!, last = places.at(-1);
+    if (last && from <= last.end) { last.boxes.push(index); last.end = Math.max(last.end, to); }
+    else places.push({ boxes: [index], end: to });
+  }
+  return [...places.map(place => place.boxes), ...spans.flatMap((span, index) => span ? [] : [[index]])];
+}
+
+/**
  * Where a picture framed on the original goes in a question: after the last block of its stem, a group's material or a
  * sub-question's stem printed before it, as a page is read; first in its stem (or material) where they are all printed
  * after it; at the end of it where none of them says where on the page. Null when the question is gone.
@@ -270,19 +347,30 @@ const questionLabel = (name: string | undefined) => !name || name === "题目" ?
  * all of it in a few words (第 6 题的一部分和第 7 题).
  */
 export function sourceFrameNames(doc: ProseMirrorNode, replaced: readonly SourceFrameReplaced[], names: ReadonlyMap<string, string>): { parts: { id: string; label: string }[]; all: string } {
-  const nodes = new Map<string, ProseMirrorNode>();
-  doc.descendants(node => { if (typeof node.attrs.id === "string") nodes.set(node.attrs.id, node); return true; });
+  const nodes = new Map<string, { node: ProseMirrorNode; position: number }>();
+  doc.descendants((node, position) => { if (typeof node.attrs.id === "string") nodes.set(node.attrs.id, { node, position }); return true; });
+  /** The question a block is a part of, as the teacher reads it: the one it is in of a group's, else the group. */
+  const questionOf = (item: SourceFrameReplaced) => {
+    const found = item.question ? nodes.get(item.id) : undefined;
+    if (!found) return item.question;
+    const $position = doc.resolve(found.position);
+    for (let depth = $position.depth; depth >= 1; depth--) {
+      const node = $position.node(depth);
+      if (QUESTIONS.has(node.type.name) && typeof node.attrs.id === "string") return node.attrs.id;
+    }
+    return item.question;
+  };
   const parts = replaced.map(item => {
     if (item.whole) return { id: item.id, label: questionLabel(names.get(item.id)) };
-    const node = nodes.get(item.id);
+    const node = nodes.get(item.id)?.node, question = questionOf(item);
     const pictures = node?.type.name === "paragraph" && figuresOf(node);
     const kind = pictures ? "图片" : KIND_NAMES[node?.type.name ?? ""] ?? "内容";
     const words = (node?.textContent ?? "").replace(/\s+/g, " ").trim();
     const quoted = !pictures && words ? `“${words.length > 16 ? `${words.slice(0, 16)}……` : words}”` : "";
-    return { id: item.id, label: `${item.question ? `${questionLabel(names.get(item.question))}中的` : ""}${kind}${quoted}` };
+    return { id: item.id, label: `${question ? `${questionLabel(names.get(question))}中的` : ""}${kind}${quoted}` };
   });
   const wholes = replaced.filter(item => item.whole).map(item => questionLabel(names.get(item.id)));
-  const partly = [...new Set(replaced.filter(item => !item.whole && item.question).map(item => item.question!))].map(id => `${questionLabel(names.get(id))}的一部分`);
+  const partly = [...new Set(replaced.filter(item => !item.whole && item.question).map(questionOf))].map(id => `${questionLabel(names.get(id!))}的一部分`);
   const loose = replaced.filter(item => !item.whole && !item.question).length;
   const said = [...partly, ...(wholes.length > 2 ? [`${wholes[0]}等 ${wholes.length} 道题`] : wholes), ...(loose ? [loose > 1 ? "这几段" : "这一段"] : [])];
   return { parts, all: said.join("和") };

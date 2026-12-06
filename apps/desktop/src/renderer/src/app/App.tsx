@@ -79,7 +79,7 @@ import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, inspectorCrowdsDocument, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
 import type { SidebarSide, SidebarWidths } from "./sidebarSizing";
 import { mergePreviewState, outlinesEqual } from "../viewers/types";
-import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, SourceCaptureRect, SourceFrameArea } from "../viewers/types";
+import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, SourceCaptureRect, WordFrameBox } from "../viewers/types";
 import { findWorkspaceDirectoryTrail, findWorkspaceNode } from "../workspace/breadcrumbs";
 import { createQuestionPaper } from "../editor/questionInsertion";
 import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
@@ -1677,7 +1677,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // A Word original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
   const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
   /** What of the document a box drawn on the Word original beside it covers, by where its blocks of words are found printed. */
-  const wordFrameAreaRef = useRef<((rect: SourceCaptureRect) => SourceFrameArea | null) | null>(null);
+  const wordFrameAreaRef = useRef<((rect: SourceCaptureRect) => WordFrameBox | null) | null>(null);
   const wordFrameArea = useCallback((rect: SourceCaptureRect) => wordFrameAreaRef.current?.(rect) ?? null, []);
   useEffect(() => {
     const original = besideWord, document = viewerController;
@@ -2209,11 +2209,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** A question's or picture's ChalkLee AI request: similar questions open the config card, direct actions send at once. */
   const askQuestionAssistant = useCallback((request: PaperAssistantRequest) => {
-    if ("sourceFrame" in request) keepSourceRoomRef.current();
+    if ("sourceFrames" in request) keepSourceRoomRef.current();
     setRightPanel("assistant");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
-    if (!("image" in request) && request.action === "similar") {
+    if (!("image" in request) && !("sourceFrames" in request) && request.action === "similar") {
       const fileName = request.filePath.split(/[\\/]/).pop() ?? request.filePath;
       setAssistantRequest(current => ({
         id: (current?.id ?? 0) + 1,
@@ -2229,11 +2229,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }));
       return;
     }
-    setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("image" in request
-      ? "sourceFrame" in request
-        ? { text: sourceFrameAssistantPrompt(request.replacing), image: request.image, sourceFrame: request.sourceFrame }
-        : { text: IMAGE_ASSISTANT_PROMPT, image: request.image, selection: request.selection }
-      : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
+    setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("sourceFrames" in request
+      ? { text: sourceFrameAssistantPrompt(request.sourceFrames.length, request.replacing, request.notes), images: request.images, sourceFrames: request.sourceFrames }
+      : "image" in request
+        ? { text: IMAGE_ASSISTANT_PROMPT, images: [request.image], selection: request.selection }
+        : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
   }, []);
 
   /** From a question library card: open ChalkLee AI's similar-question config card for that question. */
@@ -3596,7 +3596,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     className="source-beside-capture-trigger"
                     aria-pressed={sourceCaptureActive}
                     disabled={sourceBeside.tab.loading || Boolean(sourceBeside.tab.error) || (besideRuntime?.state.pageCount ?? 0) === 0}
-                    title={sourceBeside.tab.file.extension === "pdf" ? "在原稿上看每道题的范围，框选修正，或截图插入文档" : "从原稿框选截图，替换选中图片或插入到光标处"}
+                    title="框选原稿修正识别，或截图插入文档"
                     onClick={() => setSourceCaptureActive(active => !active)}
                   >
                     <SquareDashedMousePointer size={14} aria-hidden="true" />

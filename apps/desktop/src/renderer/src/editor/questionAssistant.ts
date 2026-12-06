@@ -38,15 +38,22 @@ export interface ImageAssistantRequest {
 }
 
 /** Reading what is framed on the original beside the paper, in place of what of the paper it stands for. */
-export const sourceFrameAssistantPrompt = (replacing?: string) => replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
+/** What the teacher asks ChalkLee AI reading places framed on the original, with the note they wrote on each, by its number. */
+export function sourceFrameAssistantPrompt(places: number, replacing?: string, notes: readonly string[] = []) {
+  if (places > 1) return [`照原稿识别框里的 ${places} 处`, ...notes.flatMap((note, index) => note ? [`第 ${index + 1} 处：${note}`] : [])].join("\n");
+  const asked = replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
+  return notes[0] ? `${asked}\n${notes[0]}` : asked;
+}
 
 export interface SourceFrameAssistantRequest {
   filePath: string;
-  /** What is framed, sent along as the message's picture; its screenshot stands on the paper where what is read goes. */
-  image: File;
-  sourceFrame: AssistantSourceFrame;
-  /** What it replaces as the teacher reads it, as "第 6 题"; none where the paper lacks what is framed. */
+  /** Each place framed, sent along as the message's pictures; its screenshot stands on the paper where what is read goes. */
+  images: File[];
+  sourceFrames: AssistantSourceFrame[];
+  /** What one place framed replaces as the teacher reads it, as "第 6 题"; none where the paper lacks what is framed. */
   replacing?: string;
+  /** What the teacher wrote on each place framed, empty where nothing. */
+  notes?: string[];
 }
 
 export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceFrameAssistantRequest;

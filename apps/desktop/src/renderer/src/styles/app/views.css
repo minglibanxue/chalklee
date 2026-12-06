@@ -442,6 +442,49 @@
   top: calc(100% + 6px);
   bottom: auto;
 }
+/* Under a box in the left half of the page, the bar starts where the box does, to stay on the page. */
+.pdf-viewer-container .pdf-frame-tools.is-left {
+  right: auto;
+  left: -1.5px;
+}
+/* A note on the box at hand for ChalkLee AI, typed where its buttons are. */
+.pdf-viewer-container .pdf-frame-note {
+  width: 132px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--cm-ui-surface);
+  color: var(--cm-ui-text);
+  font: 400 var(--cm-font-size-small)/1 var(--cm-ui-font);
+  cursor: text;
+}
+.pdf-viewer-container .pdf-frame-note::placeholder {
+  color: var(--cm-ui-muted);
+}
+.pdf-viewer-container .pdf-frame-note:focus {
+  border-color: var(--cm-theme-selection-border);
+}
+/* Each place framed, counted as the original is read, beside its boxes' top left corner, where there is more than one. */
+.pdf-viewer-container .pdf-frame-number {
+  position: absolute;
+  top: -1.5px;
+  right: calc(100% + 5px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--cm-theme-accent-strong);
+  color: var(--cm-theme-on-accent);
+  font: 600 var(--cm-font-size-badge)/1 var(--cm-ui-font);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .pdf-viewer-container .pdf-frame-tools button {
   display: inline-flex;
   align-items: center;

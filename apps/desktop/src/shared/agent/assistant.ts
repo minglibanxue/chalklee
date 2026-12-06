@@ -44,17 +44,22 @@ export interface AssistantUiContext {
   pickedQuestions?: AssistantPickedQuestion[];
   /** How many are ticked when there are more than one message names. */
   pickedTotal?: number;
-  /** What the teacher framed on the original beside the paper, for ChalkLee AI to read in place of what it stands for. */
-  sourceFrame?: AssistantSourceFrame | null;
+  /**
+   * The places the teacher framed on the original beside the paper, for ChalkLee AI to read in place of what they stand
+   * for: each the message's picture of the same order.
+   */
+  sourceFrames?: AssistantSourceFrame[] | null;
 }
 
 /**
- * A box framed on the original for ChalkLee AI to read: the screenshot of it standing on the paper where what it reads goes,
- * and what of the paper it replaces (selected there, or printed in the box), each named as the teacher reads it.
+ * A place framed on the original for ChalkLee AI to read: the screenshot of it standing on the paper where what it reads
+ * goes, and what of the paper it replaces (selected there, or printed in the box), each named as the teacher reads it.
  */
 export interface AssistantSourceFrame { screenshot: string; replace: Array<{ id: string; label: string }> }
 /** As many as one message names. */
 export const ASSISTANT_SOURCE_FRAME_LIMIT = 60;
+/** As many places as one message has read, a picture each. */
+export const ASSISTANT_SOURCE_FRAME_PLACES = 8;
 
 /** A question the teacher ticked: its document, its id there and its number as shown (“3” or “第 3 题”). */
 export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string }
@@ -308,12 +313,14 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
   const context = (value.context && typeof value.context === "object" ? value.context : {}) as Record<string, unknown>;
   const active = documentRef(context.activeDocument);
   const selected = context.selectedQuestion && typeof context.selectedQuestion === "object" ? context.selectedQuestion as Record<string, unknown> : null;
-  const selectedId = text(selected?.id, 200), framed = sourceFrame(context.sourceFrame);
+  const selectedId = text(selected?.id, 200);
+  const framed = Array.isArray(context.sourceFrames) ? context.sourceFrames.slice(0, ASSISTANT_SOURCE_FRAME_PLACES).flatMap(item => sourceFrame(item) ?? []) : [];
   return {
     conversationId: text(value.conversationId, 64) ?? undefined,
     create: value.create === true,
     text: text(value.text, 40_000) ?? "",
-    images: Array.isArray(value.images) ? value.images.slice(0, ASSISTANT_IMAGE_LIMIT).flatMap(item => image(item) ?? []) : [],
+    // Each place framed on the original is read from a picture of its own.
+    images: Array.isArray(value.images) ? value.images.slice(0, Math.max(ASSISTANT_IMAGE_LIMIT, framed.length)).flatMap(item => image(item) ?? []) : [],
     context: {
       workspaceRoot: text(context.workspaceRoot, 4096),
       activeDocument: active ? { ...active, dirty: (context.activeDocument as Record<string, unknown>).dirty === true } : null,
@@ -326,7 +333,7 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
       questionLibrary: library(context.questionLibrary),
       pickedQuestions: Array.isArray(context.pickedQuestions) ? context.pickedQuestions.slice(0, ASSISTANT_PICKED_LIMIT).flatMap(item => pickedQuestion(item) ?? []) : [],
       ...(Number.isInteger(context.pickedTotal) && (context.pickedTotal as number) > 0 && (context.pickedTotal as number) < 100_000 ? { pickedTotal: context.pickedTotal as number } : {}),
-      ...(framed ? { sourceFrame: framed } : {})
+      ...(framed.length ? { sourceFrames: framed } : {})
     }
   };
 }

@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { SourceQuestionFrame } from "../viewers/types";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { figureInsertionPosition, heldReplacement, selectionReplacement, sourceFigureFrames, sourceFramePlacement, sourceFrameReplacement, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
-import { questionPartOf, sourceQuestionRegion, withFigurePlaces } from "./sourceLinks";
+import { figureInsertionPosition, heldReplacement, joinedReplacement, selectionReplacement, sourceFigureFrames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
+import { questionPartOf, sourceInsertionAfter, sourceQuestionRegion, withFigurePlaces } from "./sourceLinks";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -120,6 +120,59 @@ describe("framing a question or picture on the original", () => {
     expect(sourceFramePlacement(doc, [{ id: "q4", whole: true }])).toBe(q4);
     expect(sourceFramePlacement(doc, [{ id: "q4-more", whole: false, question: "q4" }, { id: "q5", whole: true }])).toBe(q4End);
     expect(sourceFramePlacement(doc, [])).toBeNull();
+  });
+
+  it("reads boxes over what follows on in the document as one place, and the rest each as its own", () => {
+    const tops: string[][] = [];
+    doc.forEach(node => { const ids = [String(node.attrs.id)]; node.descendants(inner => { if (typeof inner.attrs.id === "string") ids.push(inner.attrs.id); return true; }); tops.push(ids); });
+    const span = (box: [number, number, number, number]) => {
+      const part = { page: 1, box }, { replaced } = sourceFrameReplacement(doc, anchors, [part], "original");
+      return sourceFrameSpan(doc, replaced, replaced.length ? undefined : sourceInsertionAfter(tops, anchors, [part], "original"));
+    };
+    // Counted in lines: the blocks of text up to the end of each question.
+    const ends: number[] = [];
+    let lines = 0;
+    doc.forEach(node => { node.descendants(inner => { if (inner.isTextblock) lines++; return !inner.isTextblock; }); ends.push(lines); });
+    const q3 = span([60, 90, 860, 220]), q4Start = span([60, 330, 860, 60]), q4End = span([60, 550, 860, 50]), q5 = span([60, 630, 860, 50]);
+    // A question whole, and a line of one taken as all of it.
+    expect(q3).toEqual([0, ends[0]]);
+    expect(q4Start).toEqual([ends[0], ends[1]]);
+    expect(q4End).toEqual(q4Start);
+    // Lines the document lacks, printed after question 4: just after it.
+    const missing = span([60, 600, 860, 25]);
+    expect(missing).toEqual([ends[1], ends[1]]);
+    // Questions 3 and 5 are two places; two boxes over question 4, as printed over two columns, one; question 3 and the
+    // start of question 4 after it follow on, as do question 4 and what is missing after it.
+    expect(sourceFramePlaces([q5, q3])).toEqual([[1], [0]]);
+    expect(sourceFramePlaces([q4End, q4Start])).toEqual([[0, 1]]);
+    expect(sourceFramePlaces([q3, q4Start])).toEqual([[0, 1]]);
+    expect(sourceFramePlaces([missing, q4End])).toEqual([[1, 0]]);
+    expect(sourceFramePlaces([q3, missing])).toEqual([[0], [1]]);
+    // A box on a page whose blocks say only the page they are on is a place of its own, after the rest.
+    expect(sourceFramePlaces([q3, null, q5])).toEqual([[0], [2], [1]]);
+    expect(sourceFramePlaces([null, null])).toEqual([[0], [1]]);
+    expect(sourceFramePlaces([q5])).toEqual([[0]]);
+    expect(sourceFrameSpan(doc, [], undefined)).toBeNull();
+  });
+
+  it("reads the questions of a group each as its own place, the material next to the first", () => {
+    const grouped = schema.nodeFromJSON({ type: "doc", content: [
+      { type: "questionGroup", attrs: { id: "g" }, content: [
+        { type: "questionMaterial", attrs: { id: "g-m" }, content: [paragraph("g-mp", text("材料"))] },
+        question("a", "1"), question("b", "2", paragraph("b-more", text("（2）"))), question("c", "3")
+      ] }
+    ] });
+    const span = (id: string, whole = true) => sourceFrameSpan(grouped, [{ id, whole, question: "g" }], undefined);
+    // A line of question 2 stands for all of question 2, not the group.
+    expect(span("b-more", false)).toEqual(span("b"));
+    expect(sourceFramePlaces([span("a"), span("c")])).toEqual([[0], [1]]);
+    expect(sourceFramePlaces([span("a"), span("b")])).toEqual([[0, 1]]);
+    // The material and the question after it follow on, with only the edges of blocks between.
+    expect(sourceFramePlaces([span("a"), span("g-mp", false)])).toEqual([[1, 0]]);
+    expect(sourceFramePlaces([span("g-mp", false), span("b")])).toEqual([[0], [1]]);
+    // A question whole with a line of it is the question once; what is gone is left out.
+    expect(joinedReplacement(grouped, [{ id: "b", whole: true, question: "g" }], [{ id: "b-more", whole: false, question: "g" }, { id: "a", whole: true, question: "g" }, { id: "gone", whole: true }]))
+      .toEqual([{ id: "a", whole: true, question: "g" }, { id: "b", whole: true, question: "g" }]);
   });
 
   it("puts a picture the document lacks where it is printed among its question's lines", () => {

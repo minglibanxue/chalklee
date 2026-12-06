@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { flushSync } from "react-dom";
 import { chalkLeeTrimWhiteMargins } from "../editor/ChalkLeeImageCrop";
-import type { ImageCaptureTarget, PreviewController, SourceCaptureRect, SourceCapturedImage, SourceFrameArea, SourceFrameOffer } from "../viewers/types";
+import type { ImageCaptureTarget, PreviewController, SourceCaptureRect, SourceCapturedImage, SourceFrameOffer, WordFrameBox } from "../viewers/types";
 import {
   applyTrimToOverlayBox,
   writePngToClipboard,
@@ -67,7 +67,7 @@ export interface SourceCaptureOverlayProps {
    * What of the document a rect of the window drawn on the original covers, where it can be told, as on a Word original:
    * then ChalkLee AI can read the box in place of it.
    */
-  frameArea?(rect: SourceCaptureRect): SourceFrameArea | null;
+  frameArea?(rect: SourceCaptureRect): WordFrameBox | null;
   onClose(): void;
   onNotice(message: string, alert?: boolean): void;
 }
@@ -146,7 +146,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, fra
   useEffect(() => {
     if (!framing || !box || dragging) { setRead(null); return; }
     const rect = screenRectOf(box), area = rect && frameArea!(rect);
-    const offer = area ? documentController!.sourceFrameOffer!(area, since) : null;
+    const offer = area ? documentController!.sourceFrameOffer!({ boxes: [area], active: 0 }, since) : null;
     const root = sourceController?.scrollElement?.();
     setRead(offer && rect ? { offer, picture: !offer.ids.length && !!root && lettersWithin(root, rect, PICTURE_LETTERS) <= PICTURE_LETTERS } : null);
   }, [box, documentController, dragging, frameArea, framing, screenRectOf, selectionTick, since, sourceController]);
@@ -217,7 +217,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, fra
         onNotice("请在原稿页面内框选要识别的区域", true);
         return;
       }
-      if (documentController?.recognizeSourceFrame?.(captured, area, since)) onClose();
+      if (documentController?.recognizeSourceFrame?.([{ image: captured, boxes: [0] }], { boxes: [area], active: 0 }, since)) onClose();
       else onNotice("框里的内容现在不能识别", true);
     } catch (error) {
       onNotice(error instanceof Error ? error.message : "识别失败，请重试", true);

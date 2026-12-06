@@ -41,11 +41,11 @@ export interface AssistantPanelRequest {
   question?: { id: string; label: string | null };
   /** Opens the lightweight similar-question configuration card for this mother question. */
   similarTarget?: SimilarQuestionTarget;
-  /** Sent as the message's picture. */
-  image?: File;
+  /** Sent as the message's pictures. */
+  images?: File[];
   selection?: AssistantSelection;
-  /** What is framed on the original beside the paper, to read in place of what it stands for. */
-  sourceFrame?: AssistantSourceFrame;
+  /** The places framed on the original beside the paper, to read in place of what they stand for: one picture each. */
+  sourceFrames?: AssistantSourceFrame[];
   /** Told how the run this request starts ends for one document. */
   follow?: AssistantRunFollow;
   /** The ticked questions go along again and the message box takes the focus; nothing is sent or written. */
@@ -416,11 +416,11 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
         text: request.text,
         ...(request.activeDocument || request.question ? { excludedDocument: undefined, excludedQuestion: undefined } : {})
       }));
-      if (request.image && !disabledReason) {
-        void prepareAssistantImage(request.image).then(prepared => {
+      if (request.images?.length && !disabledReason) {
+        void Promise.all(request.images.map(image => prepareAssistantImage(image))).then(prepared => {
           updateDraft(targetTab.tabId, current => current.attachments.images.length >= ASSISTANT_IMAGE_LIMIT
             ? current
-            : { ...current, attachments: { ...current.attachments, images: [...current.attachments.images, prepared] } });
+            : { ...current, attachments: { ...current.attachments, images: [...current.attachments.images, ...prepared].slice(0, ASSISTANT_IMAGE_LIMIT) } });
         }).catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
       }
       requestAnimationFrame(() => composerRef.current?.focusEnd(request.text.length));
@@ -431,16 +431,16 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     followedIdRef.current = null;
     followedRun.current = request.follow ? assistantRunFollower(request.follow) : null;
     const follow = Boolean(request.follow);
-    if (!request.activeDocument || !request.question && !request.selection && !request.sourceFrame) {
+    if (!request.activeDocument || !request.question && !request.selection && !request.sourceFrames) {
       sendToTab(targetTab, request.text, context, [], follow);
       return;
     }
     const document = context.openDocuments.find(item => item.path === request.activeDocument);
     const activeDocument = context.activeDocument?.path === request.activeDocument ? context.activeDocument
       : document ? { ...document, dirty: false } : context.activeDocument;
-    const scoped: AssistantUiContext = { ...context, place: "documents", questionLibrary: null, activeDocument, selectedQuestion: request.question ?? null, selection: request.selection ?? null, ...(request.sourceFrame ? { sourceFrame: request.sourceFrame } : {}), pickedQuestions: [], pickedTotal: undefined };
-    if (!request.image) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
-    void prepareAssistantImage(request.image).then(image => sendToTab(targetTab, request.text, scoped, [image], follow))
+    const scoped: AssistantUiContext = { ...context, place: "documents", questionLibrary: null, activeDocument, selectedQuestion: request.question ?? null, selection: request.selection ?? null, ...(request.sourceFrames ? { sourceFrames: request.sourceFrames } : {}), pickedQuestions: [], pickedTotal: undefined };
+    if (!request.images?.length) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
+    void Promise.all(request.images.map(image => prepareAssistantImage(image))).then(images => sendToTab(targetTab, request.text, scoped, images, follow))
       .catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
   }, [active, request, status, disabledReason, configured, context, assistant, sendToTab, updateDraft]);
 

@@ -601,13 +601,28 @@ describe("assistant panel messages", () => {
   it("names the screenshot of a box framed on the original and what of the paper it replaces", () => {
     const send = (replace: unknown[]) => normalizeAssistantSendRequest({ text: "照原稿重新识别框里的内容，替换第 6 题", context: {
       workspaceRoot: "/w", activeDocument: { path: "/w/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null,
-      basketCount: 0, openDocuments: [], sourceFrame: { screenshot: "shot", replace }
+      basketCount: 0, openDocuments: [], sourceFrames: [{ screenshot: "shot", replace }]
     } }).context;
     const block = assistantContextBlock(send([{ id: "q6", label: "第 6 题" }, { id: "p3", label: "第 6 题中的段落“如图所示”" }, { id: 7 }]), file => path.relative("/w", file), 1);
     expect(block).toContain("原稿框选：框里的原稿是附带的图片 1，卷面上放着它的截图（图片 id shot）");
     expect(block).toContain("要替换的旧内容：第 6 题（id q6）、第 6 题中的段落“如图所示”（id p3）");
     expect(assistantContextBlock(send([]), file => file, 1)).toContain("没有要替换的旧内容");
-    expect(normalizeAssistantSendRequest({ text: "", context: { sourceFrame: { replace: [] } } }).context.sourceFrame).toBeUndefined();
+    expect(normalizeAssistantSendRequest({ text: "", context: { sourceFrames: [{ replace: [] }] } }).context.sourceFrames).toBeUndefined();
+  });
+
+  it("names each place framed on the original with its own picture and screenshot", () => {
+    const picture = { data: "aGk=", mimeType: "image/png" };
+    const request = normalizeAssistantSendRequest({ text: "照原稿识别框里的 5 处", images: Array(6).fill(picture), context: {
+      workspaceRoot: "/w", activeDocument: { path: "/w/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null, basketCount: 0, openDocuments: [],
+      sourceFrames: [1, 2, 3, 4, 5].map(number => ({ screenshot: `shot${number}`, replace: number === 5 ? [] : [{ id: `q${number}`, label: `第 ${number} 题` }] }))
+    } });
+    // A picture for each place, more than a message otherwise takes.
+    expect(request.images).toHaveLength(5);
+    const block = assistantContextBlock(request.context, file => path.relative("/w", file), 5, 3);
+    expect(block).toContain("原稿框选：框了 5 处原稿");
+    expect(block).toContain("- 第 1 处：图片 3，截图 id shot1，要替换的旧内容：第 1 题（id q1）");
+    expect(block).toContain("- 第 5 处：图片 7，截图 id shot5，文档里没有框里的内容，没有要替换的旧内容");
+    expect(normalizeAssistantSendRequest({ images: Array(6).fill(picture), text: "看图" }).images).toHaveLength(4);
   });
 });
 
