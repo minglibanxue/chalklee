@@ -156,6 +156,68 @@ export function organizeIds(turns: readonly AssistantTurn[]): string[] {
   return [...new Set(turns.flatMap(turn => turn.blocks.flatMap(block => block.kind === "organize" ? organizeSummary(block.step)?.id ?? [] : [])))];
 }
 
+export interface AssistantTurnLayout {
+  /**
+   * A finished reply's work before its answer: thinking, what was said along the way and the steps, folded into one line.
+   * Null while the reply runs, when it stopped or failed, when there is no answer after its last step, or when the work is a single row.
+   */
+  fold: { blocks: AssistantBlock[]; steps: number } | null;
+  /** Shown as they are, after the folded line: what the teacher may still act on or open (organisations, web sources), then the answer. */
+  blocks: AssistantBlock[];
+}
+
+const isWork = (block: AssistantBlock) => block.kind === "steps" || block.kind === "organize" || block.kind === "similarQuestions";
+
+/** How a reply is laid out: once it has answered, everything before the answer folds away. */
+export function assistantTurnLayout(turn: AssistantTurn): AssistantTurnLayout {
+  if (turn.active) return { fold: null, blocks: turn.blocks };
+  const lastWork = turn.blocks.findLastIndex(isWork);
+  const answered = lastWork >= 0 && turn.blocks.slice(lastWork + 1).some(block => block.kind === "text");
+  if (turn.stopped || turn.error || !answered) return { fold: null, blocks: tidyWork(turn.blocks) };
+  const work: AssistantBlock[] = [];
+  const kept: AssistantBlock[] = [];
+  const answer: AssistantBlock[] = [];
+  turn.blocks.forEach((block, index) => {
+    if (block.kind === "text" && index > lastWork) answer.push(block);
+    else if (block.kind === "organize" || block.kind === "similarQuestions") kept.push(block);
+    else if (block.kind === "steps") {
+      const web = block.steps.filter(step => step.details?.webSearch);
+      const rest = web.length ? block.steps.filter(step => !step.details?.webSearch) : block.steps;
+      if (web.length) kept.push({ ...block, id: `${block.id}:web`, steps: web });
+      if (rest.length) work.push(rest === block.steps ? block : { ...block, steps: rest });
+    } else work.push(block);
+  });
+  const steps = work.reduce((sum, block) => sum + (block.kind === "steps" ? block.steps.length : 0), 0);
+  const rows = work.length - work.filter(block => block.kind === "steps").length + steps;
+  if (!steps || rows < 2) return { fold: null, blocks: tidyWork(turn.blocks) };
+  return { fold: { blocks: tidyWork(work), steps }, blocks: [...kept, ...answer] };
+}
+
+/**
+ * Thinking models think before every step, which leaves a thinking line between each pair of steps. Between two things
+ * said, a finished reply's thinking reads as one line and its steps as one list.
+ */
+function tidyWork(blocks: readonly AssistantBlock[]): AssistantBlock[] {
+  const out: AssistantBlock[] = [];
+  let thinking: Extract<AssistantBlock, { kind: "thinking" }> | null = null;
+  let steps: Extract<AssistantBlock, { kind: "steps" }> | null = null;
+  for (const block of blocks) {
+    if (block.kind === "thinking") {
+      if (!block.text.trim()) continue;
+      if (thinking) thinking.text += `\n\n${block.text}`;
+      // The thinking line comes before the steps it led to.
+      else out.splice(steps ? out.indexOf(steps) : out.length, 0, thinking = { ...block });
+    } else if (block.kind === "steps") {
+      if (steps) steps.steps.push(...block.steps);
+      else out.push(steps = { ...block, steps: [...block.steps] });
+    } else {
+      thinking = steps = null;
+      out.push(block);
+    }
+  }
+  return out;
+}
+
 /** Group a conversation into user turns; consecutive tool calls form one list of steps. */
 export function assistantTurns(messages: readonly AssistantChatMessage[], running: boolean, approval: AssistantApproval | null, error: string | null, skillFolders: readonly string[] = []): AssistantTurn[] {
   const turns: AssistantTurn[] = [];

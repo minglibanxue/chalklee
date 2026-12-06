@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantChatMessage } from "../../../shared/agent/assistant";
-import { assistantStepLabel, assistantTurns, organizeIds, organizeSummary } from "./assistantTurns";
+import { assistantStepLabel, assistantTurnLayout, assistantTurns, organizeIds, organizeSummary } from "./assistantTurns";
 
 vi.mock("mathlive", () => ({ convertLatexToMarkup: (latex: string) => `<span class="ML__latex">${latex}</span>` }));
 const { parseAssistantDocumentLink, renderAssistantMarkdown } = await import("./assistantMarkdown");
@@ -100,6 +100,60 @@ describe("assistant errors", async () => {
     }
     expect(assistantErrorView("fetch failed").title).toContain("暂时不可用");
     expect(assistantErrorView("工作区已切换").title).toBe("工作区已切换");
+  });
+});
+
+describe("folding the work before an answer", () => {
+  const think = (text: string) => ({ type: "thinking", thinking: text });
+  const call = (id: string, name = "document_outline", args: object = { path: "卷.chalklee" }) => ({ type: "toolCall", id, name, arguments: args });
+  const say = (text: string) => ({ type: "text", text });
+  // A thinking model: it thinks before every step and says something along the way.
+  const work = [
+    user("u1", "检查第 3 题"),
+    reply("a1", [think("先看结构"), say("我先读一下文档。"), call("c1")]), result("c1"),
+    reply("a2", [think("再读题"), call("c2", "document_questions")]), result("c2"),
+    reply("a3", [think("改一下"), call("c3", "question_update", { path: "卷.chalklee", edits: [{}] })]), result("c3", true),
+    reply("a4", [think("换个写法"), call("c4", "question_update", { path: "卷.chalklee", edits: [{}] })]), result("c4")
+  ];
+  const finished = (extra: object = {}) => assistantTurns([...work, reply("a5", [think("好了"), say("已改好第 3 题。")], extra)], false, null, null)[0];
+
+  it("folds thinking, what was said along the way and every step into one line once the reply has answered", () => {
+    const layout = assistantTurnLayout(finished({ stopReason: "stop" }));
+    expect(layout.fold?.steps).toBe(4);
+    expect(layout.blocks).toEqual([expect.objectContaining({ kind: "text", text: "已改好第 3 题。" })]);
+    // Opened, the thinking between two things said is one line and the steps one list.
+    expect(layout.fold?.blocks.map(block => block.kind)).toEqual(["thinking", "text", "thinking", "steps"]);
+    const [, , thinking, steps] = layout.fold!.blocks;
+    expect(thinking.kind === "thinking" && thinking.text).toBe("再读题\n\n改一下\n\n换个写法\n\n好了");
+    expect(steps.kind === "steps" && steps.steps.map(step => step.id)).toEqual(["c1", "c2", "c3", "c4"]);
+  });
+
+  it("shows the work while the reply runs, and when it stopped, failed or ended without an answer", () => {
+    expect(assistantTurnLayout(assistantTurns(work, true, null, null)[0]).fold).toBeNull();
+    expect(assistantTurnLayout(finished({ stopReason: "aborted" })).fold).toBeNull();
+    expect(assistantTurnLayout(finished({ stopReason: "error", errorMessage: "余额不足" })).fold).toBeNull();
+    const unanswered = assistantTurnLayout(assistantTurns(work, false, null, null)[0]);
+    expect(unanswered.fold).toBeNull();
+    expect(unanswered.blocks.map(block => block.kind)).toEqual(["thinking", "text", "thinking", "steps"]);
+  });
+
+  it("leaves a single step as it is", () => {
+    const [turn] = assistantTurns([user("u1", "看目录"), reply("a1", [call("c1", "workspace_list", {})]), result("c1"), reply("a2", [say("有 3 份文档。")])], false, null, null);
+    expect(assistantTurnLayout(turn)).toEqual({ fold: null, blocks: turn.blocks });
+  });
+
+  it("keeps web sources and an organisation's card out of the fold", () => {
+    const sources: AssistantChatMessage = { role: "toolResult", id: "r_w", toolCallId: "w", toolName: "web_search", text: "{}", isError: false, timestamp: 0,
+      details: { webSearch: { sources: [{ title: "中考真题", url: "https://example.com/a" }] } } } as AssistantChatMessage;
+    const [turn] = assistantTurns([
+      user("u1", "找真题再整理目录"),
+      reply("a1", [think("搜一下"), call("w", "web_search", { query: "中考真题" }), call("c1")]), sources, result("c1"),
+      reply("a2", [call("o", "file_organize", {})]), result("o"),
+      reply("a3", [say("找到了，目录也整理好了。")])
+    ], false, null, null);
+    const layout = assistantTurnLayout(turn);
+    expect(layout.fold?.steps).toBe(1);
+    expect(layout.blocks.map(block => block.kind === "steps" ? block.steps.map(step => step.id) : block.kind)).toEqual([["w"], "organize", "text"]);
   });
 });
 

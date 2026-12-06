@@ -15,7 +15,7 @@ import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { parseAssistantDocumentLink, renderAssistantMarkdown } from "./assistantMarkdown";
-import { assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
+import { assistantTurnLayout, assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
 import { assistantErrorView } from "./assistantErrors";
 import { useAssistant, type AssistantConversationActivity } from "./useAssistant";
 import { assistantSuggestions, type AssistantSuggestion, type AssistantSuggestionHints } from "./assistantSuggestions";
@@ -776,18 +776,21 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
   // An organisation's confirmation shows on its own card; other confirmations follow the reply.
   const cardApproval = approval && turn.blocks.some(block => block.kind === "organize" && block.step.id === approval.toolCallId) ? approval : null;
   const waiting = turn.active && !turn.blocks.some(block => block.kind === "text" && block.streaming) && !turn.blocks.some(block => block.kind === "steps" && block.steps.some(step => step.status === "running" || step.status === "waiting"));
+  // A similar-question tab already leaves out the work; elsewhere a reply that has answered folds it into one line.
+  const layout = useMemo(() => similar ? { fold: null, blocks: turn.blocks } : assistantTurnLayout(turn), [turn, similar]);
   return (
     <article className={`assistant-turn${similar ? " similar" : ""}`}>
       {turn.user && similar === "later" ? <p className="assistant-similar-line asked">{turn.user.text}</p>
         : turn.user && !similar ? <UserBubble message={turn.user} /> : null}
       <div className="assistant-reply">
-        {turn.blocks.map(block => block.kind === "organize"
+        {layout.fold ? <WorkFold work={layout.fold.blocks} steps={layout.fold.steps} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} /> : null}
+        {layout.blocks.map(block => block.kind === "organize"
           ? <OrganizeCard key={block.id} step={block.step} approval={cardApproval?.toolCallId === block.step.id ? cardApproval : null} organize={organize} onApprove={onApprove} />
           : block.kind === "similarQuestions" || similar && (block.kind === "thinking" || block.kind === "steps")
             ? null
             : similar && block.kind === "text"
               ? <div key={block.id} className="assistant-similar-line"><AssistantMarkdown text={block.text} streaming={block.streaming} onLink={onLink} /></div>
-              : <AssistantBlockView key={block.id} block={block} finished={!turn.active} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} />)}
+              : <AssistantBlockView key={block.id} block={block} foldSteps={!turn.active} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} />)}
         {approval && !cardApproval ? <ApprovalCard approval={approval} onDecide={allow => onApprove(approval.id, allow)} /> : null}
         {activity && !approval ? <div className="assistant-activity" role="status"><LoaderCircle size={13} className="assistant-spin" aria-hidden="true" /><span>{activity}</span></div> : null}
         {turn.active && (since || waiting && !approval && !activity) ? <div className="assistant-turn-progress">
@@ -797,7 +800,7 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
         {turn.stopped && !turn.active ? <div className="assistant-stopped">已停止</div> : null}
         {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} onOpenSettings={onOpenSettings} /> : null}
         {runUndo && !turn.active ? <RunUndoView undo={runUndo} /> : null}
-        {!turn.active ? <TurnActions turn={turn} latest={latest} onRetry={onRetry} /> : null}
+        {!turn.active ? <TurnActions turn={turn} text={layout.blocks.flatMap(block => block.kind === "text" ? [block.text] : []).join("\n\n")} latest={latest} onRetry={onRetry} /> : null}
       </div>
     </article>
   );
@@ -915,15 +918,14 @@ function TurnClock({ since }: { since: number }) {
   return <span role="timer" aria-live="off">{`用时 ${duration(Math.max(0, Math.floor((now - since) / 1000)))}`}</span>;
 }
 
-/** Under a finished reply: copy its text, try the latest one again (a failure has its own retry), and the time it took. */
-function TurnActions({ turn, latest, onRetry }: { turn: AssistantTurn; latest: boolean; onRetry(): void }) {
+/** Under a finished reply: copy what it says (not what was folded away), try the latest one again (a failure has its own retry), and the time it took. */
+function TurnActions({ turn, text, latest, onRetry }: { turn: AssistantTurn; text: string; latest: boolean; onRetry(): void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(timer);
   }, [copied]);
-  const text = turn.blocks.flatMap(block => block.kind === "text" ? [block.text] : []).join("\n\n");
   const retry = latest && !turn.error;
   const took = turn.startedAt && turn.endedAt && turn.endedAt >= turn.startedAt ? turn.endedAt - turn.startedAt : null;
   if (!text && !retry && took === null) return null;
@@ -975,13 +977,32 @@ function UserBubble({ message }: { message: Extract<AssistantChatMessage, { role
   );
 }
 
-function AssistantBlockView({ block, finished, onOpenSettings, onOpenDocument, onShowSearch, onLink }: {
-  block: Exclude<AssistantBlock, { kind: "organize" | "similarQuestions" }>; finished: boolean; onOpenSettings(page?: "ai" | "search"): void;
+function AssistantBlockView({ block, foldSteps, onOpenSettings, onOpenDocument, onShowSearch, onLink }: {
+  block: Exclude<AssistantBlock, { kind: "organize" | "similarQuestions" }>; foldSteps: boolean; onOpenSettings(page?: "ai" | "search"): void;
   onOpenDocument(path: string, questionId?: string): void; onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void;
 }) {
   if (block.kind === "text") return <AssistantMarkdown text={block.text} streaming={block.streaming} onLink={onLink} />;
   if (block.kind === "thinking") return <ThinkingBlock text={block.text} streaming={block.streaming} />;
-  return <StepList steps={block.steps} finished={finished} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} />;
+  return <StepList steps={block.steps} fold={foldSteps} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} />;
+}
+
+/** The work before a finished reply's answer, as one line that opens to show it. */
+function WorkFold({ work, steps, onOpenSettings, onOpenDocument, onShowSearch, onLink }: {
+  work: AssistantBlock[]; steps: number; onOpenSettings(page?: "ai" | "search"): void;
+  onOpenDocument(path: string, questionId?: string): void; onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`assistant-work${open ? " open" : ""}`}>
+      <button type="button" className="assistant-steps-summary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        <Check size={13} aria-hidden="true" /><span>已完成 {steps} 个步骤</span><ChevronRight size={13} aria-hidden="true" />
+      </button>
+      {open ? <div className="assistant-work-body">
+        {work.map(block => block.kind === "organize" || block.kind === "similarQuestions" ? null
+          : <AssistantBlockView key={block.id} block={block} foldSteps={false} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} />)}
+      </div> : null}
+    </div>
+  );
 }
 
 /**
@@ -1062,9 +1083,9 @@ function ThinkingBlock({ text, streaming }: { text: string; streaming: boolean }
   );
 }
 
-function StepList({ steps, finished, onOpenSettings, onOpenDocument, onShowSearch }: { steps: AssistantStep[]; finished: boolean; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void; onShowSearch(search: AssistantQuestionSearch): void }) {
-  // A finished run folds long lists of steps into one line.
-  const foldable = finished && steps.length > 3 && steps.every(step => step.status === "done" && !step.details?.webSearch);
+function StepList({ steps, fold, onOpenSettings, onOpenDocument, onShowSearch }: { steps: AssistantStep[]; fold: boolean; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void; onShowSearch(search: AssistantQuestionSearch): void }) {
+  // A reply that ended without answering (stopped, failed) folds its long lists of finished steps into one line each.
+  const foldable = fold && steps.length > 3 && steps.every(step => step.status === "done" && !step.details?.webSearch);
   const [expanded, setExpanded] = useState(false);
   if (foldable && !expanded) {
     return <button type="button" className="assistant-steps-summary" onClick={() => setExpanded(true)}>

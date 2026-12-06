@@ -206,6 +206,12 @@
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
 .assistant-steps-summary > svg:first-child { color: var(--cm-ui-muted); }
+.assistant-steps-summary > svg:last-child { transition: transform .14s ease; }
+.assistant-work.open > .assistant-steps-summary > svg:last-child { transform: rotate(90deg); }
+.assistant-work { display: flex; flex-direction: column; min-width: 0; }
+.assistant-work-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 4px; }
+/* What was said along the way reads as part of the work, not the answer under it. */
+.assistant-work-body .assistant-markdown { color: var(--cm-ui-muted); }
 .assistant-spin { animation: assistant-spin .9s linear infinite; }
 @keyframes assistant-spin { to { transform: rotate(360deg); } }
 
