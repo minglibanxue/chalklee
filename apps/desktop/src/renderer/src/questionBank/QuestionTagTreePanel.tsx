@@ -333,7 +333,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
       {filterShown ? (
         <header className="sidebar-pane-header question-tag-tree-header is-filtering" role="search">
           <label className="workspace-tree-filter">
-            <Search size={15} aria-hidden="true" />
+            <Search className="search-field-icon" size={15} aria-hidden="true" />
             <input ref={filterInputRef} type="search" value={filter} placeholder="搜索标签名" aria-label="搜索标签名"
               autoComplete="off" spellCheck={false} onChange={event => setFilter(event.target.value)}
               onFocus={() => setFilterOpen(true)} onBlur={() => { if (document.hasFocus()) setFilterOpen(false); }}

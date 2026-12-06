@@ -58,7 +58,7 @@
   cursor: pointer;
   transition: none;
 }
-.chalklee-insert-panel .chalklee-insert-item > svg {
+.chalklee-insert-panel .chalklee-insert-icon {
   flex: none;
   color: var(--cm-ui-muted);
   stroke-width: 1.75;

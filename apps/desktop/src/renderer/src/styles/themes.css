@@ -69,7 +69,7 @@ html {
   box-shadow: var(--cm-island-shadow);
 }
 
-.workspace-pane-resizer > span,
+.workspace-pane-resizer-line,
 .complete-activity-rail button em,
 .document-tabs .native-dot,
 .source-document-status {

@@ -240,7 +240,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     }}
                   >
                     <div className="question-basket-row-head">
-                      <span className="question-basket-index" aria-hidden="true"><span>{index + 1}</span><GripVertical size={13} /></span>
+                      <span className="question-basket-index" aria-hidden="true"><span className="question-basket-number">{index + 1}</span><GripVertical className="question-basket-grip" size={13} /></span>
                       {entry ? <QuestionTypeTag type={entry.type} /> : null}
                       {entry?.difficulty ? <DifficultyStars difficulty={entry.difficulty} /> : null}
                       {entry?.score != null ? <span className="question-basket-score">{entry.score} 分</span> : null}

@@ -17,7 +17,7 @@
 .unsaved-close-dialog footer button:first-child { margin-right: auto; }
 .chalklee-trash-originals { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--cm-theme-hover-bg); }
 .chalklee-trash-originals p { margin: 0; color: var(--cm-ui-text); }
-.chalklee-trash-originals p + p { margin-top: 6px; }
+.chalklee-trash-originals p:not(:first-child) { margin-top: 6px; }
 .ai-import-message { display: flex; align-items: flex-start; gap: 8px; margin-top: 15px; font-size: var(--cm-font-size-small); line-height: 1.6; color: var(--cm-theme-accent-ink); overflow-wrap: anywhere; }
 .ai-import-message.error { color: var(--cm-ui-text); }
 .ai-import-timeline { padding: 0; list-style: none; margin: 18px 0; }
@@ -402,7 +402,7 @@ button.source-conversion-place:hover { text-decoration: underline; }
 .conversion-batch-picker .conversion-batch-all small { flex: none; font-size: var(--cm-font-size-small); }
 .conversion-batch-picker h4 { margin: 9px 0 2px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; }
 .conversion-batch-notes { margin: 12px 0 0; padding-left: 18px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.7; }
-.conversion-batch-notes li + li { margin-top: 3px; }
+.conversion-batch-notes li:not(:first-child) { margin-top: 3px; }
 .conversion-tasks-panel > footer { display: flex; justify-content: flex-end; flex: none; padding: 6px; border-top: 0.5px solid var(--cm-ui-divider); }
 :root[data-appearance] .conversion-tasks-panel > footer button { height: 24px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 @media print { .source-conversion-banner, .source-conversion-prompt, .conversion-tasks-panel, .source-capture-overlay { display: none !important; } }

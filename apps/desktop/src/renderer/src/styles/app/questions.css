@@ -276,8 +276,11 @@
 }
 .chalklee-question-assistant-actions button > svg { color: var(--cm-ui-muted); }
 
+/* A hovered button passes its color to its icon through --cm-icon-color. A rule choosing elements by tag alone under a
+   hovered element (:hover > svg) styled every such element again under whatever the pointer entered, all of a long
+   document when it entered the editor. */
 .chalklee-question-object-actions button > svg {
-  color: var(--cm-ui-muted);
+  color: var(--cm-icon-color, var(--cm-ui-muted));
   transition: color .12s ease;
 }
 
@@ -288,12 +291,9 @@
 }
 
 .chalklee-question-object-actions button:hover {
+  --cm-icon-color: currentColor;
   color: var(--cm-theme-hover-fg);
   background: var(--cm-theme-hover-bg);
-}
-
-.chalklee-question-object-actions button:hover > svg {
-  color: inherit;
 }
 
 .chalklee-question-object-actions button:disabled {

@@ -185,7 +185,7 @@ export function PaneResizer({
         finishResize(event.currentTarget, event.pointerId, false);
       }}
     >
-      <span aria-hidden="true" />
+      <span className="workspace-pane-resizer-line" aria-hidden="true" />
     </div>
   );
 }

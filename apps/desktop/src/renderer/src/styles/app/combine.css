@@ -32,7 +32,7 @@
 .combine-every { display: inline-flex; align-items: center; height: 26px; border: .5px solid var(--cm-ui-border-strong); border-radius: 6px; color: var(--cm-ui-text); background: var(--cm-ui-surface); font-size: var(--cm-font-size-small); }
 .combine-every.is-active { border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .ai-import-dialog .combine-presets .combine-every > button { height: 100%; padding: 0 3px 0 10px; border: 0; color: inherit; background: transparent; box-shadow: none; }
-.ai-import-dialog .combine-presets .combine-every > button + input + button { padding: 0 10px 0 3px; }
+.ai-import-dialog .combine-presets .combine-every > button:last-child { padding: 0 10px 0 3px; }
 .ai-import-dialog .combine-every input { width: 34px; height: 20px; padding: 0 2px; border: .5px solid var(--cm-ui-border-strong); border-radius: 3px; color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); font-size: var(--cm-font-size-small); text-align: center; font-variant-numeric: tabular-nums; }
 .combine-every input::-webkit-inner-spin-button { display: none; }
 
@@ -62,5 +62,5 @@
 .combine-thumb { display: block; width: 76px; min-height: 60px; height: auto; border: .5px solid var(--cm-ui-border-strong); border-radius: 2px; background: #ffffff; }
 .combine-pages figcaption { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 .ai-import-dialog .combine-gap { position: relative; align-self: stretch; display: grid; place-items: center; width: 14px; height: auto; margin-bottom: 18px; padding: 0; border: 0; border-radius: 4px; color: var(--cm-theme-accent-ink); background: transparent; }
-.ai-import-dialog .combine-gap svg { opacity: 0; transform: rotate(90deg); }
-.ai-import-dialog .combine-gap:hover svg, .ai-import-dialog .combine-gap:focus-visible svg { opacity: 1; }
+.ai-import-dialog .combine-gap-icon { opacity: 0; transform: rotate(90deg); }
+.ai-import-dialog .combine-gap:hover .combine-gap-icon, .ai-import-dialog .combine-gap:focus-visible .combine-gap-icon { opacity: 1; }

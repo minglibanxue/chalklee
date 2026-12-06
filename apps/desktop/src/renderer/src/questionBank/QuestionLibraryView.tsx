@@ -340,7 +340,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
         <div className="question-library-controls">
           <div className="question-library-search-row">
             <label className="question-bank-search question-library-search">
-              <Search size={15} aria-hidden="true" />
+              <Search className="search-field-icon" size={15} aria-hidden="true" />
               <input
                 ref={inputRef}
                 type="search"
@@ -810,7 +810,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
           from the foot, under the question they belong to; a question without them says so, quietly, in the same place. */}
       {topics.length || !editing ? <footer className="question-card-foot">
         {topics.map(tag => (
-          <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag size={11} aria-hidden="true" />{tag}</button>
+          <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{tag}</button>
         ))}
         {editing ? null : hasSolutions ? (
           <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>

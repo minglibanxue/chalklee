@@ -385,7 +385,7 @@ export function PdfSplitDialog({ file, load, onConfirm, onClose }: {
           <div className="combine-pages">
             {Array.from({ length: part.to - part.from + 1 }, (_, offset) => part.from + offset).map(page => <Fragment key={page}>
               <figure><PdfThumb document={pdf} page={page} /><figcaption>{page}</figcaption></figure>
-              {page < part.to ? <button type="button" className="combine-gap" title={`从第 ${page + 1} 页起分开`} aria-label={`从第 ${page + 1} 页起分开`} onClick={() => toggleCut(page + 1)}><ScissorsLineDashed size={12} /></button> : null}
+              {page < part.to ? <button type="button" className="combine-gap" title={`从第 ${page + 1} 页起分开`} aria-label={`从第 ${page + 1} 页起分开`} onClick={() => toggleCut(page + 1)}><ScissorsLineDashed className="combine-gap-icon" size={12} /></button> : null}
             </Fragment>)}
           </div>
         </section>)}

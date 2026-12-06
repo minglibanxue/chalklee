@@ -3343,7 +3343,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             <aside className="complete-sidebar document-sidebar">
               {treeFilterShown && workspace ? <div className="document-sidebar-toolbar sidebar-pane-header is-filtering" role="search">
                 <label className="workspace-tree-filter">
-                  <Search size={15} aria-hidden="true" />
+                  <Search className="search-field-icon" size={15} aria-hidden="true" />
                   <input ref={treeFilterInputRef} type="search" value={query} placeholder="搜索文件名和备注" aria-label="搜索文件名和备注"
                     autoComplete="off" spellCheck={false} onChange={event => setQuery(event.target.value)}
                     onFocus={() => setTreeFilterOpen(true)} onBlur={() => { if (document.hasFocus()) setTreeFilterOpen(false); }}

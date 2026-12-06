@@ -28,7 +28,7 @@
   border-color: var(--cm-theme-selection-border);
   box-shadow: 0 0 0 3px var(--cm-theme-state-surface), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .05);
 }
-.question-bank-search:focus-within > svg, .workspace-tree-filter:focus-within > svg { color: var(--cm-ui-text); }
+.question-bank-search:focus-within > .search-field-icon, .workspace-tree-filter:focus-within > .search-field-icon { color: var(--cm-ui-text); }
 .question-bank-search input, .workspace-tree-filter input { flex: 1; width: 0; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; color: var(--cm-ui-text); background: transparent; font: inherit; font-size: var(--cm-font-size-body); }
 .question-bank-search input::placeholder, .workspace-tree-filter input::placeholder { color: var(--cm-ui-subtle); }
 .question-bank-search input::-webkit-search-cancel-button, .workspace-tree-filter input::-webkit-search-cancel-button { display: none; }
@@ -452,11 +452,10 @@
 .question-card-paper .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child),
 .question-card-paper .chalklee-answer-lines-controls { display: none !important; }
 .question-card-paper [data-chalklee-answer-lines] { padding-block: 0; }
-/* Repeated or trailing empty paragraphs used as handwriting space belong to the page; editing keeps them intact. */
-.question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:empty + p:empty,
-.question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:empty + p:has(> br.ProseMirror-trailingBreak:only-child),
-.question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child) + p:empty,
-.question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child) + p:has(> br.ProseMirror-trailingBreak:only-child),
+/* Repeated or trailing empty paragraphs used as handwriting space belong to the page; editing keeps them intact. Of
+   empty paragraphs in a row the last stays. */
+.question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:empty:has(+ p:empty, + p > br.ProseMirror-trailingBreak:only-child),
+.question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child):has(+ p:empty, + p > br.ProseMirror-trailingBreak:only-child),
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:empty:not(:first-child):last-child,
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child):not(:first-child):last-child { display: none; }
 /* The card's header carries the number, so a single question needs no column for it. */
@@ -479,8 +478,8 @@
   height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; box-sizing: border-box;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
-.question-card-tag > svg { flex: none; color: var(--cm-ui-subtle); }
-.question-card-tag:hover > svg { color: inherit; }
+.question-card-tag-icon { flex: none; color: var(--cm-ui-subtle); }
+.question-card-tag:hover > .question-card-tag-icon { color: inherit; }
 .question-card-foot > .question-card-tag:first-child { margin-left: -6px; }
 .question-card-solutions {
   flex: none; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px;
@@ -617,9 +616,9 @@
   color: var(--cm-ui-text); background: transparent;
   font-size: var(--cm-font-size-small); font-weight: 600; font-variant-numeric: tabular-nums; cursor: grab;
 }
-.question-basket-index > svg { position: absolute; color: var(--cm-ui-muted); opacity: 0; }
-.question-basket-row:hover:not(.expanded) .question-basket-index > span { opacity: 0; }
-.question-basket-row:hover:not(.expanded) .question-basket-index > svg { opacity: 1; }
+.question-basket-grip { position: absolute; color: var(--cm-ui-muted); opacity: 0; }
+.question-basket-row:hover:not(.expanded) .question-basket-number { opacity: 0; }
+.question-basket-row:hover:not(.expanded) .question-basket-grip { opacity: 1; }
 .question-basket-row.expanded .question-basket-index { cursor: default; }
 .question-basket-score { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .question-basket-stem { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--cm-ui-text); font-size: var(--cm-font-size-body); line-height: 1.7; overflow-wrap: anywhere; }

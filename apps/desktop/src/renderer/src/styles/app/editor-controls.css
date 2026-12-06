@@ -70,7 +70,7 @@
   font-size: var(--cm-font-size-body);
 }
 
-.chalklee-editor-toolbar .chalklee-line-height-popover > button + button { margin-top: 2px; }
+.chalklee-editor-toolbar .chalklee-line-height-popover > button:not(:first-child) { margin-top: 2px; }
 
 .chalklee-line-height-popover .chalklee-menu-check {
   flex: 0 0 auto;
@@ -123,7 +123,7 @@
   font-size: var(--cm-font-size-body);
 }
 
-.chalklee-editor-toolbar :is(.chalklee-font-settings-popover, .chalklee-toolbar-split-popover, .chalklee-add-popover, .chalklee-save-popover) > button + button { margin-top: 2px; }
+.chalklee-editor-toolbar :is(.chalklee-font-settings-popover, .chalklee-toolbar-split-popover, .chalklee-add-popover, .chalklee-save-popover) > button:not(:first-child) { margin-top: 2px; }
 
 .chalklee-save-popover {
   min-width: 156px;

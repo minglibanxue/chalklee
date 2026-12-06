@@ -99,7 +99,7 @@
 .chalklee-property-link:disabled { cursor: default; }
 .chalklee-property-link:disabled > :is(span, small, svg:last-child) { color: var(--cm-ui-subtle); }
 /* Nothing to open: the chevron goes, its place kept so the status stays in line with the others. */
-.chalklee-property-link:disabled > small + svg:last-child { visibility: hidden; }
+.chalklee-property-link:disabled > svg:last-child:not(:first-child) { visibility: hidden; }
 .chalklee-property-link:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 /* The question count folds the answers and analyses under it: its chevron turns up while they show, and they sit one
    step in, under its name, their dividers starting there too. */

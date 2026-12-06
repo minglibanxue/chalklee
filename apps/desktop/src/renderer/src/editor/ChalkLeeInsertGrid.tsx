@@ -15,7 +15,7 @@ export function ChalkLeeInsertGrid({ commands = CHALKLEE_INSERT_COMMANDS, itemRo
       const busy = id === "image" && imageBusy;
       return <button key={id} type="button" role={itemRole} className="chalklee-insert-item" disabled={busy}
         onMouseDown={event => event.preventDefault()} onClick={() => onPick(id)}>
-        <Icon size={16} aria-hidden="true" /><span>{busy ? "正在读取…" : label}</span>
+        <Icon className="chalklee-insert-icon" size={16} aria-hidden="true" /><span>{busy ? "正在读取…" : label}</span>
       </button>;
     })}
   </div>;

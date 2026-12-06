@@ -73,7 +73,7 @@
   }
 
   /* Insert menu icons take the hovered item's text color. */
-  :root[data-appearance] .chalklee-insert-panel .chalklee-insert-item:not(:disabled):hover > svg {
+  :root[data-appearance] .chalklee-insert-panel .chalklee-insert-item:not(:disabled):hover > .chalklee-insert-icon {
     color: inherit;
   }
 

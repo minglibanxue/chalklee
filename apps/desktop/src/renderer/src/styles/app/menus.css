@@ -70,7 +70,7 @@
 .app-select-menu .app-select-option:disabled { opacity: .38; cursor: default; }
 .app-select-group { display: block; }
 /* Sections are divided from each other, and from options listed before any section, e.g. "添加…" at the end. */
-:is(.app-select-group, .app-select-option) + .app-select-group { margin-top: 5px; padding-top: 5px; border-top: 0.5px solid var(--cm-ui-divider); }
+.app-select-group + .app-select-group, .app-select-option + .app-select-group { margin-top: 5px; padding-top: 5px; border-top: 0.5px solid var(--cm-ui-divider); }
 .app-select-group-label { display: block; padding: 3px 8px 5px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 16px; }
 .app-context-menu { outline: none; }
 .app-context-menu .app-select-option { gap: 7px; }
