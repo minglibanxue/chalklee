@@ -190,29 +190,6 @@ function lastBefore(starts: readonly number[], next: number) {
 }
 
 /**
- * The blocks of a Word original that the blocks with these ids, a question or its answer, are printed over, by reading
- * order: from the first of their places to where the last found runs on to, as a stem the original prints over two
- * lines, short of the next block found that is not one of them. Undefined when none of them is placed.
- */
-export function wordQuestionRange(doc: readonly DocTextBlock[], source: readonly WordSourceBlock[], links: readonly WordSourceLink[], ids: readonly string[]): { from: number; to: number } | undefined {
-  const { starts, lengths } = printed(source), wanted = new Set(ids);
-  const placeOf = (link: { index: number; at: number }) => starts[link.index] + link.at * lengths[link.index];
-  const others = links.filter(link => !wanted.has(link.nodeId)).map(placeOf);
-  let from = Infinity, to = -Infinity;
-  for (const block of doc) {
-    if (!wanted.has(block.nodeId)) continue;
-    const place = wordPlaceOf(doc, source, links, [block.nodeId]);
-    if (!place) continue;
-    from = Math.min(from, place.index);
-    to = Math.max(to, place.index);
-    if (!links.some(link => link.nodeId === block.nodeId)) continue;
-    const start = placeOf(place), next = Math.min(...others.filter(other => other > start));
-    to = Math.max(to, blockAt(starts, Math.max(start, Math.min(start + sourceTextKey(block.text).length - 1, Number.isFinite(next) ? lastBefore(starts, next) : Infinity))));
-  }
-  return from <= to ? { from, to } : undefined;
-}
-
-/**
  * The block of the document printed where the teacher clicks a Word original, `at` that share of the way down its
  * `index`-th block: the last of the document's blocks found there before the point, else the first there. On a block none
  * is found in, as a line of short options, the one starting nearest as far between the blocks found around it in the

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { SourceQuestionFrame } from "../viewers/types";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { figureInsertionPosition, joinedRegion, sourceFigureFrames, sourceQuestionTarget, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
+import { figureInsertionPosition, selectionReplacement, sourceFigureFrames, sourceFramePlacement, sourceFrameReplacement, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
 import { questionPartOf, sourceQuestionRegion, withFigurePlaces } from "./sourceLinks";
 
 const schema = getSchema([
@@ -35,7 +35,7 @@ const anchors = withFigurePlaces(doc, [
 ]);
 const frames: SourceQuestionFrame[] = ["q3", "q4", "q5"].map(id => {
   let found: SourceQuestionFrame | null = null;
-  doc.forEach(node => { if (node.attrs.id === id) found = { id, name: `第 ${id.slice(1)} 题`, parts: sourceQuestionRegion(anchors, questionPartOf(node), "original")!.parts, splittable: false }; });
+  doc.forEach(node => { if (node.attrs.id === id) found = { id, name: `第 ${id.slice(1)} 题`, parts: sourceQuestionRegion(anchors, questionPartOf(node), "original")!.parts }; });
   return found!;
 });
 const figures = sourceFigureFrames(doc, anchors, "original");
@@ -58,22 +58,59 @@ describe("framing a question or picture on the original", () => {
     expect(sourceReplaceTarget(doc, anchors, figures, [{ page: 1, box: [280, 130, 360, 200] }, { page: 2, box: [0, 0, 100, 100] }], "original")).toBeNull();
   });
 
-  it("finds the one question a box is of, and what of it the document lacks", () => {
-    expect(sourceQuestionTarget(doc, anchors, frames, [{ page: 1, box: [60, 330, 860, 60] }], "original")).toEqual({ id: "q4", missing: false });
+  it("finds the question a picture the document lacks is printed in", () => {
     // The figure of question 4 printed between its lines, which the document lacks.
-    expect(sourceQuestionTarget(doc, anchors, frames, [{ page: 1, box: [300, 400, 300, 140] }], "original")).toEqual({ id: "q4", missing: true });
-    // Two questions are for 合成.
-    expect(sourceQuestionTarget(doc, anchors, frames, [{ page: 1, box: [60, 90, 860, 300] }], "original")).toBeNull();
+    expect(sourceMissingQuestion(doc, anchors, frames, [{ page: 1, box: [300, 400, 300, 140] }], "original")).toBe("q4");
+    // A box over what the document has is not of something missing.
+    expect(sourceMissingQuestion(doc, anchors, frames, [{ page: 1, box: [60, 330, 860, 60] }], "original")).toBeNull();
     // Outside every question's frame, nothing.
-    expect(sourceQuestionTarget(doc, anchors, frames, [{ page: 1, box: [60, 900, 860, 60] }], "original")).toBeNull();
+    expect(sourceMissingQuestion(doc, anchors, frames, [{ page: 1, box: [60, 900, 860, 60] }], "original")).toBeNull();
   });
 
-  it("frames all of a question with the box drawn, joined where they meet", () => {
-    const own = frames.find(frame => frame.id === "q4")!.parts;
-    expect(own).toHaveLength(1);
-    const joined = joinedRegion(own, [{ page: 1, box: [300, 400, 300, 140] }, { page: 2, box: [80, 60, 400, 100] }]);
-    expect(joined).toEqual([{ page: 1, box: own[0].box }, { page: 2, box: [80, 60, 400, 100] }]);
-    expect(joinedRegion(own, [{ page: 1, box: [60, 320, 900, 40] }])[0].box[0]).toBe(60);
+  it("takes what a box holds as the questions all printed in it, and the lines of others", () => {
+    const replaced = (box: [number, number, number, number]) => sourceFrameReplacement(doc, anchors, [{ page: 1, box }], "original").replaced;
+    expect(replaced([60, 330, 860, 270])).toEqual([{ id: "q4", whole: true }]);
+    expect(replaced([60, 90, 860, 520])).toEqual([{ id: "q3", whole: true }, { id: "q4", whole: true }]);
+    // The second line of question 4, as the start of question 5 read into it, and question 5.
+    expect(replaced([60, 550, 860, 130])).toEqual([{ id: "q4-more", whole: false, question: "q4" }, { id: "q5", whole: true }]);
+    expect(replaced([60, 900, 860, 60])).toEqual([]);
+    // Pages whose blocks say only the page they are on.
+    expect(sourceFrameReplacement(doc, [...anchors, pdf("q5-p", 2)], [{ page: 2, box: [0, 0, 500, 500] }], "original")).toEqual({ replaced: [], unplaced: true });
+  });
+
+  it("leaves a question's answer printed at the back out of what a box over it must hold", () => {
+    const answered = schema.nodeFromJSON({ type: "doc", content: [{
+      type: "question", attrs: { id: "q6", number: { mode: "fixed", label: "6" } },
+      content: [
+        { type: "questionStem", attrs: { id: "q6-stem" }, content: [paragraph("q6-p", text("第6题题干"))] },
+        { type: "questionAnswer", attrs: { id: "q6-answer" }, content: [paragraph("q6-a", text("B"))] }
+      ]
+    }] });
+    const placed = [pdf("q6-p", 1, [80, 100, 800, 30]), pdf("q6-a", 4, [80, 100, 200, 30])];
+    expect(sourceFrameReplacement(answered, placed, [{ page: 1, box: [60, 90, 860, 60] }], "original").replaced).toEqual([{ id: "q6", whole: true }]);
+    const all = answered.content.size;
+    expect(selectionReplacement(answered, 0, all)).toEqual([{ id: "q6", whole: true }]);
+  });
+
+  it("takes what is selected in the document as what a box stands for", () => {
+    const positions = new Map<string, { from: number; to: number }>();
+    doc.descendants((node, position) => { if (node.isTextblock) positions.set(String(node.attrs.id), { from: position + 1, to: position + 1 + node.content.size }); return true; });
+    const at = (id: string) => positions.get(id)!;
+    // From the start of question 4 to the end of its last line: all of it.
+    expect(selectionReplacement(doc, at("q4-p").from, at("q4-more").to)).toEqual([{ id: "q4", whole: true }]);
+    // Part of its second line and of question 5's.
+    expect(selectionReplacement(doc, at("q4-more").from + 2, at("q5-p").from + 2)).toEqual([{ id: "q4-more", whole: false, question: "q4" }, { id: "q5-p", whole: false, question: "q5" }]);
+    // Starting at the very end of a line leaves it out.
+    expect(selectionReplacement(doc, at("q4-p").to, at("q4-more").to)).toEqual([{ id: "q4-more", whole: false, question: "q4" }]);
+    expect(selectionReplacement(doc, at("q4-p").from, at("q4-p").from)).toEqual([]);
+  });
+
+  it("puts what is read before what it replaces, or after the question only some of it is of", () => {
+    let q4 = 0, q4End = 0;
+    doc.forEach((node, offset) => { if (node.attrs.id === "q4") { q4 = offset; q4End = offset + node.nodeSize; } });
+    expect(sourceFramePlacement(doc, [{ id: "q4", whole: true }])).toBe(q4);
+    expect(sourceFramePlacement(doc, [{ id: "q4-more", whole: false, question: "q4" }, { id: "q5", whole: true }])).toBe(q4End);
+    expect(sourceFramePlacement(doc, [])).toBeNull();
   });
 
   it("puts a picture the document lacks where it is printed among its question's lines", () => {

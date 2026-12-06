@@ -142,6 +142,8 @@ export interface ChalkLeeFramePlan {
   names: string;
   /** The questions and groups it takes in. */
   questions: string[];
+  /** Every block it takes in: the framed ones without the headings and empty lines at either end, and any between them. */
+  blocks?: string[];
 }
 
 /**
@@ -174,12 +176,13 @@ export function chalkLeeFrameQuestionPlan(state: EditorState, ids: readonly stri
   const blocks = Array.from({ length: to - from + 1 }, (_, index) => parent.child(from + index));
   const names = chalkLeeQuestionNames(state.doc);
   const questions = blocks.filter(block => QUESTIONS.has(block.type.name)).map(block => String(block.attrs.id));
+  const members = blocks.map(block => String(block.attrs.id));
   const listed = spanName(questions.map(id => names.get(id) ?? ""));
   const first = blocks.findIndex(block => QUESTIONS.has(block.type.name)), last = blocks.findLastIndex(block => QUESTIONS.has(block.type.name));
   const named = first < 0 ? "这几段" : `${first > 0 ? "材料和" : ""}${listed}${last < blocks.length - 1 ? "和后面的内容" : ""}`;
   const result = chalkLeeFrameQuestion(blocks.map(saved), { createId: newId, label: block => names.get(String(block.attrs?.id)) ?? null });
   if (!result) return null;
-  if ("reason" in result) return { plan: result, names: named, questions };
+  if ("reason" in result) return { plan: result, names: named, questions, blocks: members };
   // In a box, its content starts one past where the box does.
   let start = box < 0 ? 0 : 1;
   for (let child = 0; child < box; child++) start += state.doc.child(child).nodeSize;
@@ -189,8 +192,8 @@ export function chalkLeeFrameQuestionPlan(state: EditorState, ids: readonly stri
   try {
     made = editorNode(state, result.question, idsOutside(state.doc, start, end));
   } catch {
-    return { plan: { reason: "这些内容不能合成一道题" }, names: named, questions };
+    return { plan: { reason: "这些内容不能合成一道题" }, names: named, questions, blocks: members };
   }
   const transaction = state.tr.replaceWith(start, end, made);
-  return { plan: { transaction: transaction.setSelection(TextSelection.near(transaction.doc.resolve(start + 1))).scrollIntoView() }, names: named, questions };
+  return { plan: { transaction: transaction.setSelection(TextSelection.near(transaction.doc.resolve(start + 1))).scrollIntoView() }, names: named, questions, blocks: members };
 }

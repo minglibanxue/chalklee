@@ -1,6 +1,6 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { createContext, useContext } from "react";
-import type { AssistantSelection } from "../../../shared/agent/assistant";
+import type { AssistantSelection, AssistantSourceFrame } from "../../../shared/agent/assistant";
 
 /** One-click ChalkLee AI requests offered on a question of an open paper. */
 export type QuestionAssistantAction = "similar" | "easier" | "harder" | "solution" | "answer" | "analysis";
@@ -35,21 +35,21 @@ export interface ImageAssistantRequest {
   image: File;
   /** Points at the picture, so the reply replaces it where it stands. */
   selection: AssistantSelection;
-  /** Asked while framing on the original beside the paper, which stays open while ChalkLee AI works. */
-  fromSource?: boolean;
 }
 
-/** Reading a question again from the original, framed beside the paper while comparing. */
-export const SOURCE_QUESTION_ASSISTANT_PROMPT = "照原稿重新识别这道题";
+/** Reading what is framed on the original beside the paper, in place of what of the paper it stands for. */
+export const sourceFrameAssistantPrompt = (replacing?: string) => replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
 
-export interface SourceQuestionAssistantRequest {
+export interface SourceFrameAssistantRequest {
   filePath: string;
-  question: { id: string; label: string | null };
-  /** The question as printed on the original, sent along as the message's picture. */
+  /** What is framed, sent along as the message's picture; its screenshot stands on the paper where what is read goes. */
   image: File;
+  sourceFrame: AssistantSourceFrame;
+  /** What it replaces as the teacher reads it, as "第 6 题"; none where the paper lacks what is framed. */
+  replacing?: string;
 }
 
-export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceQuestionAssistantRequest;
+export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceFrameAssistantRequest;
 
 /** Sends a request to ChalkLee AI about a question or picture (absent where the assistant is unavailable). */
 export const QuestionAssistantContext = createContext<((request: PaperAssistantRequest) => void) | null>(null);
@@ -58,8 +58,8 @@ export const QuestionAssistantContext = createContext<((request: PaperAssistantR
 export const ChalkLeeQuestionAssistantBindingContext = createContext<((question: QuestionAssistantRequest["question"], action: QuestionAssistantAction) => void) | null>(null);
 export const useChalkLeeQuestionAssistant = () => useContext(ChalkLeeQuestionAssistantBindingContext);
 
-/** One paper's binding for its pictures, by image id; `fromSource` when framed on the original beside it. */
-export const ChalkLeeImageAssistantBindingContext = createContext<((imageId: string, fromSource?: boolean) => void) | null>(null);
+/** One paper's binding for its pictures, by image id. */
+export const ChalkLeeImageAssistantBindingContext = createContext<((imageId: string) => void) | null>(null);
 export const useChalkLeeImageAssistant = () => useContext(ChalkLeeImageAssistantBindingContext);
 
 /**

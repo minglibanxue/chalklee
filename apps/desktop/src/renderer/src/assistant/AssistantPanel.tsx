@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import "mathlive/static.css";
 import "./assistant.css";
-import { ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
+import { ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelMeta, aiServiceReady, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
@@ -44,6 +44,8 @@ export interface AssistantPanelRequest {
   /** Sent as the message's picture. */
   image?: File;
   selection?: AssistantSelection;
+  /** What is framed on the original beside the paper, to read in place of what it stands for. */
+  sourceFrame?: AssistantSourceFrame;
   /** Told how the run this request starts ends for one document. */
   follow?: AssistantRunFollow;
   /** The ticked questions go along again and the message box takes the focus; nothing is sent or written. */
@@ -429,14 +431,14 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     followedIdRef.current = null;
     followedRun.current = request.follow ? assistantRunFollower(request.follow) : null;
     const follow = Boolean(request.follow);
-    if (!request.activeDocument || !request.question && !request.selection) {
+    if (!request.activeDocument || !request.question && !request.selection && !request.sourceFrame) {
       sendToTab(targetTab, request.text, context, [], follow);
       return;
     }
     const document = context.openDocuments.find(item => item.path === request.activeDocument);
     const activeDocument = context.activeDocument?.path === request.activeDocument ? context.activeDocument
       : document ? { ...document, dirty: false } : context.activeDocument;
-    const scoped: AssistantUiContext = { ...context, place: "documents", questionLibrary: null, activeDocument, selectedQuestion: request.question ?? null, selection: request.selection ?? null, pickedQuestions: [], pickedTotal: undefined };
+    const scoped: AssistantUiContext = { ...context, place: "documents", questionLibrary: null, activeDocument, selectedQuestion: request.question ?? null, selection: request.selection ?? null, ...(request.sourceFrame ? { sourceFrame: request.sourceFrame } : {}), pickedQuestions: [], pickedTotal: undefined };
     if (!request.image) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
     void prepareAssistantImage(request.image).then(image => sendToTab(targetTab, request.text, scoped, [image], follow))
       .catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));

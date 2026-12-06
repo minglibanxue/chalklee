@@ -582,6 +582,18 @@ describe("assistant panel messages", () => {
     const view = assistantChatMessage("u", { role: "user", content: `${block}\n\n给这些题写解析`, timestamp: 0 } as any);
     expect(view).toMatchObject({ text: "给这些题写解析", context: { picked: 140 } });
   });
+
+  it("names the screenshot of a box framed on the original and what of the paper it replaces", () => {
+    const send = (replace: unknown[]) => normalizeAssistantSendRequest({ text: "照原稿重新识别框里的内容，替换第 6 题", context: {
+      workspaceRoot: "/w", activeDocument: { path: "/w/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null,
+      basketCount: 0, openDocuments: [], sourceFrame: { screenshot: "shot", replace }
+    } }).context;
+    const block = assistantContextBlock(send([{ id: "q6", label: "第 6 题" }, { id: "p3", label: "第 6 题中的段落“如图所示”" }, { id: 7 }]), file => path.relative("/w", file), 1);
+    expect(block).toContain("原稿框选：框里的原稿是附带的图片 1，卷面上放着它的截图（图片 id shot）");
+    expect(block).toContain("要替换的旧内容：第 6 题（id q6）、第 6 题中的段落“如图所示”（id p3）");
+    expect(assistantContextBlock(send([]), file => file, 1)).toContain("没有要替换的旧内容");
+    expect(normalizeAssistantSendRequest({ text: "", context: { sourceFrame: { replace: [] } } }).context.sourceFrame).toBeUndefined();
+  });
 });
 
 describe("AssistantMemory", () => {

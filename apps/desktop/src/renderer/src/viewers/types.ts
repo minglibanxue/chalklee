@@ -4,8 +4,6 @@ import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLin
 
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
-/** Blocks of a Word original from the `from`-th to the `to`-th as printed, as a question runs over them. */
-export interface WordBlockRange { from: number; to: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
@@ -143,10 +141,10 @@ export interface SourcePoint { page: number; x: number; y: number }
 export interface SourceFrameLayer { page: number; element: HTMLElement }
 
 /**
- * A question or group of a document framed where it is printed on a PDF original: its name as numbered (第 7 题, 第 7–11 题,
- * 例 1), its area on each page and column it runs down, and whether 拆开 can take it apart.
+ * A question or group of a document where it is printed on a PDF original, as the conversion said: its name as numbered
+ * (第 7 题, 第 7–11 题, 例 1), and its area on each page and column it runs down.
  */
-export interface SourceQuestionFrame { id: string; name: string; parts: SourceRegionPart[]; splittable: boolean }
+export interface SourceQuestionFrame { id: string; name: string; parts: SourceRegionPart[] }
 
 /** Pictures printed side by side and read into one paragraph whose places are not each known: where the row is, and its
  * pictures in order with their widths on paper. */
@@ -158,17 +156,22 @@ export interface SourceFigureFrame { id: string; page: number; box: SourceBox; q
 /** A picture the box framed on the original is of: 替换题图 replaces it with what is framed. */
 export interface SourceReplaceOffer { id: string; name: string }
 /**
- * The question a box framed on the original is of, and all of it as framed there with the box: 重新识别 has ChalkLee AI
- * read it again from the original, where it is at hand (`recognizable`). `missing` when the box holds what the document
- * lacks, as a picture the conversion left out, which can be put in the question as it is (放进).
+ * The question a box framed on the original over what the document lacks is printed in, as a picture the conversion left
+ * out, which can be put in it as it is (放进).
  */
-export interface SourceQuestionOffer {
-  id: string; name: string; parts: SourceRegionPart[]; missing: boolean; recognizable: boolean;
-  /** Where the box holds what the document lacks: the question's one picture whose place on the original is not known. */
+export interface SourceMissingOffer {
+  id: string; name: string;
+  /** The question's one picture whose place on the original is not known, which the box may be of. */
   unplacedFigure?: string;
 }
-/** The question or picture the teacher is at in the document. */
-export interface SourceTarget { question?: string; figure?: string }
+/**
+ * What ChalkLee AI reading a box framed on the original does: replaces what of the document the box stands for (`ids`,
+ * named as `replacing`, as "第 6 题"), selected in the document after the box was drawn (`chosen`) or printed in the box;
+ * or, where the document has none of it, puts what it reads `place` (as "第 7 题后面"). Else why it cannot (`reason`).
+ */
+export interface SourceFrameOffer { ids: string[]; replacing?: string; chosen?: boolean; place?: string; reason?: string }
+/** The picture the teacher is at in the document. */
+export interface SourceTarget { figure?: string }
 
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
@@ -203,23 +206,22 @@ export interface PreviewController {
   /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
   applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
   /**
-   * ChalkLee editors only: 合成一道题 for an area framed on a PDF original, over the blocks printed in it (not counting
-   * answers printed at the back): what it would put together (as "材料和第 7–11 题") and the questions it takes in, or why
-   * it cannot; null when the area holds nothing to make one question of, as a question framed alone.
+   * ChalkLee editors only: 合成一道题 for an area framed on a PDF original over questions all printed in it, with material
+   * or lines between them (not counting answers printed at the back): what it would put together (as "材料和第 7–11 题"),
+   * the questions it takes in and all it takes (`ids`), or why it cannot; null when the area holds only some of a question,
+   * lines alone or one question alone.
    */
-  sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; questions?: string[]; reason?: string } | null;
+  sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; questions?: string[]; ids: string[]; reason?: string } | null;
   /** ChalkLee editors only: make what is printed in the framed area one question; its id, or null when it cannot. */
   mergeSourceQuestions?(parts: SourceRegionPart[], sourceId?: string): string | null;
-  /** ChalkLee editors only: 拆开 this group, as its menu does; false when it cannot be taken apart. */
-  splitSourceQuestion?(id: string): boolean;
   /**
    * ChalkLee editors only: told each question and group printed on this original, framed where it is printed, now and
    * each time the document changes; null stops it.
    */
   setQuestionFramesListener?(sourceId: string, listener: ((frames: SourceQuestionFrame[], figures: SourceFigureFrame[]) => void) | null): void;
-  /** ChalkLee editors only: select this question or picture, leaving the focus where it is; scrolled to when out of view. */
+  /** ChalkLee editors only: select this picture, leaving the focus where it is; scrolled to when out of view. */
   selectSourceTarget?(target: SourceTarget): boolean;
-  /** ChalkLee editors only: told the question or picture the teacher goes to in the document while framing; null stops it. */
+  /** ChalkLee editors only: told the picture the teacher goes to in the document while framing; null stops it. */
   setSourceTargetListener?(listener: ((target: SourceTarget) => void) | null): void;
   /** ChalkLee editors only: the picture a box framed on the original is of, to replace with what is framed; null where none. */
   sourceReplaceOffer?(parts: SourceRegionPart[], sourceId?: string): SourceReplaceOffer | null;
@@ -228,14 +230,10 @@ export interface PreviewController {
    * and keep where it was framed as its place; false when it cannot.
    */
   replaceSourceFigure?(id: string, image: SourceCapturedImage, part: SourceRegionPart, sourceId?: string): boolean;
-  /** ChalkLee editors only: the one question a box framed on the original is of, or null. */
-  sourceQuestionOffer?(parts: SourceRegionPart[], sourceId?: string): SourceQuestionOffer | null;
+  /** ChalkLee editors only: the question a box framed on the original over what the document lacks is printed in, or null. */
+  sourceMissingOffer?(parts: SourceRegionPart[], sourceId?: string): SourceMissingOffer | null;
   /** ChalkLee editors only: put a picture framed at `part` into this question, where it is printed among its blocks. */
   placeSourceFigure?(questionId: string, image: SourceCapturedImage, part: SourceRegionPart, sourceId?: string): boolean;
-  /** ChalkLee editors: whether ChalkLee AI is at hand to read questions again from the original. */
-  sourceQuestionsRecognizable?: boolean;
-  /** ChalkLee editors with ChalkLee AI at hand: have it read this question again from its picture on the original. */
-  recognizeSourceQuestion?(questionId: string, image: SourceCapturedImage): boolean;
   /** ChalkLee editors only: undo or redo the last change, as Cmd+Z in the document does; false when there is none. */
   undo?(): boolean;
   redo?(): boolean;
@@ -244,25 +242,29 @@ export interface PreviewController {
   /** ChalkLee editors only: where pictures are printed on the original, as found from its print. */
   placeSourceFigures?(sourceId: string, places: { id: string; page: number; box: SourceBox }[]): void;
   /**
-   * ChalkLee editors only: for an area framed on the original that holds pictures and nothing else, 移到 the question
-   * selected (`own`), else to the one the caption printed by them names (`captions`, the numbers of "第5题图"); null when
-   * the area holds more than pictures or they are where they should be.
+   * ChalkLee editors only: for an area framed on the original that holds pictures and nothing else, 移到 the question the
+   * teacher put the caret in after drawing it (at `since`, a time as Date.now() gives it), else to the one the caption
+   * printed by them names (`captions`, the numbers of "第5题图"); null when the area holds more than pictures or they are
+   * where they should be.
    */
-  sourceFigureOffer?(parts: SourceRegionPart[], sourceId: string | undefined, own: string | undefined, captions: number[]): SourceFigureOffer | null;
+  sourceFigureOffer?(parts: SourceRegionPart[], sourceId: string | undefined, since: number, captions: number[]): SourceFigureOffer | null;
   /** ChalkLee editors only: take the framed pictures to that question; where they went, or null. */
-  moveSourceFigures?(parts: SourceRegionPart[], sourceId: string | undefined, own: string | undefined, captions: number[]): { id: string; name: string } | null;
+  moveSourceFigures?(parts: SourceRegionPart[], sourceId: string | undefined, since: number, captions: number[]): { id: string; name: string } | null;
   /**
    * PDF originals: the text printed in these areas of its pages, as its text layer holds it; empty for a scan. Words a
    * little under each area count, `below` thousandths of the page (by default as far as a caption under a picture).
    */
   sourceTextWithin?(parts: SourceRegionPart[], below?: number): Promise<string>;
   /**
-   * ChalkLee editors with ChalkLee AI at hand: for an area framed on the original that the document lacks, where the
-   * questions recognized in it would go (as "第 7 题后面") or why they cannot; null when the document has what it holds.
+   * ChalkLee editors with ChalkLee AI at hand: what ChalkLee AI reading an area framed on the original would replace, or
+   * where it would put what it reads; what the teacher selects in the document after drawing it (at `since`, a time as
+   * Date.now() gives it) goes before what is printed in it.
    */
-  sourceRecognizeOffer?(parts: SourceRegionPart[], sourceId?: string): { place: string; reason?: string } | null;
-  /** ChalkLee editors only: put the framed picture there and have ChalkLee AI make questions of it in its place. */
-  recognizeSourceCapture?(image: SourceCapturedImage, parts: SourceRegionPart[], sourceId?: string): boolean;
+  sourceFrameOffer?(parts: SourceRegionPart[], sourceId: string | undefined, since: number): SourceFrameOffer | null;
+  /** ChalkLee editors only: put the framed picture where the offer says and have ChalkLee AI read it, in place of what it stands for. */
+  recognizeSourceFrame?(image: SourceCapturedImage, parts: SourceRegionPart[], sourceId: string | undefined, since: number): boolean;
+  /** ChalkLee editors only: mark these blocks, as what an action on the original changes, in sight; none lets go of them. */
+  showSourceTargets?(ids: readonly string[]): void;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
   sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null;
   /** ChalkLee editors only: told the original's place of each block the caret moves into while comparing; null stops it. */
@@ -272,11 +274,8 @@ export interface PreviewController {
   revealSourcePoint?(point: SourcePoint, sourceId?: string): SourcePlace | undefined;
   /** ChalkLee editors only: go to this block and mark it, as found on the original where the teacher clicks it; false where it is gone. */
   revealSourceNode?(nodeId: string): boolean;
-  /**
-   * ChalkLee editors only: told the blocks the caret is in, innermost first, each time they change while comparing, with
-   * the parts of questions it is in as `questionParts` gives them; null stops it.
-   */
-  setSourceNodesListener?(listener: ((ids: readonly string[], parts: readonly QuestionPart[]) => void) | null): void;
+  /** ChalkLee editors only: told the blocks the caret is in, innermost first, each time they change while comparing; null stops it. */
+  setSourceNodesListener?(listener: ((ids: readonly string[]) => void) | null): void;
   /** ChalkLee editors only: the parts of questions this block is in, innermost first. */
   questionParts?(nodeId: string): QuestionPart[];
   /** ChalkLee editors only: each block of words, in order, for finding it in a Word original; the same list while the document is unchanged. */
@@ -287,18 +286,16 @@ export interface PreviewController {
   wordSourceBlocks?(): readonly WordSourceBlock[];
   /** Word originals only: where a block runs down the scrolling pages, from `at` that share of the way through its words. */
   wordBlockSpan?(place: WordBlockPlace): { top: number; bottom: number } | undefined;
-  /**
-   * Word originals only: bring this place of a block into view and mark the block, within the outlined area of its
-   * question over the `region` blocks, by reading order, when given; left where it is when in sight. Null takes the marks away.
-   */
-  showWordBlock?(place: WordBlockPlace | null, region?: WordBlockRange): void;
+  /** Word originals only: bring this place of a block into view, a third of the way down; left where it is when in sight. */
+  showWordBlock?(place: WordBlockPlace | null): void;
   /** Word originals only: told the block where the teacher clicks a page, the `index`-th as printed, `at` that share of the way down it; null stops it. */
   setWordBlockListener?(listener: ((place: WordBlockPlace & { index: number }) => void) | null): void;
   /** ChalkLee editors only: each block printed on this original, with its top down the scrolling paper, for scrolling the two together. */
   sourceScrollBlocks?(sourceId: string): SourceScrollBlock[];
   /**
-   * PDF originals only: bring this place of a page into view and mark it, within the outlined area of its question when
-   * given, or the page where no place is known; left where it is when in sight.
+   * PDF originals only: bring this place of a page into view, with as much of its question's area (`region`) as there is
+   * room for, or the page where no place is known; left where it is when in sight. Nothing is marked on the page: where
+   * the conversion put a block can be a line off.
    */
   showSourceRegion?(place: { page: number; box?: SourceBox; region?: SourceQuestionRegion }): void;
   /** PDF originals only: where this place of a page, or the page, runs down the scrolling pages. */

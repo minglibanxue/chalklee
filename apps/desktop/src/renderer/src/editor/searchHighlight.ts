@@ -68,6 +68,18 @@ export function chalkLeeNodeHighlightTransaction(state: EditorState, position: n
     : DecorationSet.empty).setMeta("addToHistory", false);
 }
 
+/** Marks blocks, as what an action on the original beside the paper changes, until the teacher types or presses Esc. */
+export function chalkLeeNodesHighlightTransaction(state: EditorState, positions: readonly number[]): Transaction {
+  const marks = positions.flatMap(position => {
+    const node = state.doc.nodeAt(position);
+    return node ? [Decoration.node(position, position + node.nodeSize, { class: "chalklee-found-place" })] : [];
+  });
+  return state.tr.setMeta(chalkLeeSearchHighlightKey, marks.length ? DecorationSet.create(state.doc, marks) : DecorationSet.empty).setMeta("addToHistory", false);
+}
+
+/** Whether anything is marked, by search or otherwise. */
+export const chalkLeeHighlightShown = (state: EditorState) => chalkLeeSearchHighlightKey.getState(state) !== DecorationSet.empty;
+
 /**
  * Search hits found through question search stay visible while the teacher
  * reads the question, follow structural edits, and disappear once they type

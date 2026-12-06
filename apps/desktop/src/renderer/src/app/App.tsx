@@ -22,7 +22,7 @@ import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
-import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, SOURCE_QUESTION_ASSISTANT_PROMPT, questionAssistantUsesDraft, type PaperAssistantRequest } from "../editor/questionAssistant";
+import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
 import type { WhiteboardSession } from "../whiteboard/WhiteboardOverlay";
 import { Inspector } from "../inspector/Inspector";
@@ -48,9 +48,9 @@ import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE } from "../../../shared/settings/ocr";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
-import { sourceFocus, type QuestionPart, type SourceBox } from "../editor/sourceLinks";
+import { sourceFocus, type SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
-import { linkWordSource, wordNodeAt, wordPlaceOf, wordQuestionRange, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
+import { linkWordSource, wordNodeAt, wordPlaceOf, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -1690,26 +1690,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         return span ? [{ doc: tops[index]!, source: span.top, page: 0, boxed: true, answer: answers.has(link.nodeId) }] : [];
       });
     } }) : null;
-    // The blocks of the original the innermost part of a question it prints runs over: an answer, else its question.
-    const regionOf = (parts: readonly QuestionPart[]) => {
-      const { doc, source, links } = current();
-      for (const part of parts) {
-        const range = wordQuestionRange(doc, source, links, part.ids);
-        if (range) return range;
-      }
-      return undefined;
-    };
-    document.setSourceNodesListener((ids, parts) => {
+    document.setSourceNodesListener(ids => {
       const { doc, source, links } = current(), place = wordPlaceOf(doc, source, links, ids);
       if (!place) return;
       const span = original.wordBlockSpan!(place);
       if (span) scrolling?.level(span);
-      original.showWordBlock!(place, regionOf(parts));
+      original.showWordBlock!(place);
     });
     // Picking out a screenshot is no going to a place.
     if (!sourceCaptureActive) original.setWordBlockListener?.(place => {
       const { doc, source, links } = current(), nodeId = wordNodeAt(doc, source, links, place.index, place.at);
-      if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place, regionOf(document.questionParts?.(nodeId) ?? []));
+      if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place);
     });
     return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); };
   }, [besideWord, viewerController, sourceCaptureActive]);
@@ -2193,7 +2184,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** A question's or picture's ChalkLee AI request: similar questions open the config card, direct actions send at once. */
   const askQuestionAssistant = useCallback((request: PaperAssistantRequest) => {
-    if ("image" in request && ("question" in request || request.fromSource)) keepSourceRoomRef.current();
+    if ("sourceFrame" in request) keepSourceRoomRef.current();
     setRightPanel("assistant");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
@@ -2214,8 +2205,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("image" in request
-      ? "question" in request
-        ? { text: SOURCE_QUESTION_ASSISTANT_PROMPT, image: request.image, question: request.question }
+      ? "sourceFrame" in request
+        ? { text: sourceFrameAssistantPrompt(request.replacing), image: request.image, sourceFrame: request.sourceFrame }
         : { text: IMAGE_ASSISTANT_PROMPT, image: request.image, selection: request.selection }
       : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
   }, []);

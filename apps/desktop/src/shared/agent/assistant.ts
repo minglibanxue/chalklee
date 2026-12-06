@@ -44,7 +44,17 @@ export interface AssistantUiContext {
   pickedQuestions?: AssistantPickedQuestion[];
   /** How many are ticked when there are more than one message names. */
   pickedTotal?: number;
+  /** What the teacher framed on the original beside the paper, for ChalkLee AI to read in place of what it stands for. */
+  sourceFrame?: AssistantSourceFrame | null;
 }
+
+/**
+ * A box framed on the original for ChalkLee AI to read: the screenshot of it standing on the paper where what it reads goes,
+ * and what of the paper it replaces (selected there, or printed in the box), each named as the teacher reads it.
+ */
+export interface AssistantSourceFrame { screenshot: string; replace: Array<{ id: string; label: string }> }
+/** As many as one message names. */
+export const ASSISTANT_SOURCE_FRAME_LIMIT = 60;
 
 /** A question the teacher ticked: its document, its id there and its number as shown (“3” or “第 3 题”). */
 export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string }
@@ -296,7 +306,7 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
   const context = (value.context && typeof value.context === "object" ? value.context : {}) as Record<string, unknown>;
   const active = documentRef(context.activeDocument);
   const selected = context.selectedQuestion && typeof context.selectedQuestion === "object" ? context.selectedQuestion as Record<string, unknown> : null;
-  const selectedId = text(selected?.id, 200);
+  const selectedId = text(selected?.id, 200), framed = sourceFrame(context.sourceFrame);
   return {
     conversationId: text(value.conversationId, 64) ?? undefined,
     create: value.create === true,
@@ -313,7 +323,22 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
       place: context.place === "library" ? "library" : "documents",
       questionLibrary: library(context.questionLibrary),
       pickedQuestions: Array.isArray(context.pickedQuestions) ? context.pickedQuestions.slice(0, ASSISTANT_PICKED_LIMIT).flatMap(item => pickedQuestion(item) ?? []) : [],
-      ...(Number.isInteger(context.pickedTotal) && (context.pickedTotal as number) > 0 && (context.pickedTotal as number) < 100_000 ? { pickedTotal: context.pickedTotal as number } : {})
+      ...(Number.isInteger(context.pickedTotal) && (context.pickedTotal as number) > 0 && (context.pickedTotal as number) < 100_000 ? { pickedTotal: context.pickedTotal as number } : {}),
+      ...(framed ? { sourceFrame: framed } : {})
     }
   };
 }
+
+const sourceFrame = (input: unknown): AssistantSourceFrame | null => {
+  const value = input && typeof input === "object" ? input as Record<string, unknown> : null;
+  const screenshot = text(value?.screenshot, 200);
+  if (!value || !screenshot) return null;
+  return {
+    screenshot,
+    replace: Array.isArray(value.replace) ? value.replace.slice(0, ASSISTANT_SOURCE_FRAME_LIMIT).flatMap(item => {
+      const part = item && typeof item === "object" ? item as Record<string, unknown> : {};
+      const id = text(part.id, 200);
+      return id ? [{ id, label: text(part.label, 80) ?? "" }] : [];
+    }) : []
+  };
+};

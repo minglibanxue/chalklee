@@ -4,6 +4,8 @@ import type { SourceFigureFrame, SourceQuestionFrame } from "../viewers/types";
 import { answerNodeIds, figuresOf, sourceInsertionAfter, sourceNodesWithin, type SourceBox, type SourceRegionPart } from "./sourceLinks";
 
 const QUESTIONS = new Set(["question", "questionGroup"]);
+/** The parts of a question that are its answer, often printed at the back. */
+const ANSWERS = new Set(["questionAnswer", "questionAnalysis", "questionSolution"]);
 const FIGURES = new Set(["image", "imageInline"]);
 /** Where a group's material or a question's stem is: the blocks a picture can be put among. */
 const STEMS = new Set(["questionStem", "questionMaterial"]);
@@ -11,10 +13,6 @@ const STEMS = new Set(["questionStem", "questionMaterial"]);
 const area = (box: SourceBox) => box[2] * box[3];
 const overlap = (a: SourceBox, b: SourceBox) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]))
   * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
-const union = (a: SourceBox, b: SourceBox): SourceBox => {
-  const left = Math.min(a[0], b[0]), top = Math.min(a[1], b[1]);
-  return [left, top, Math.max(a[0] + a[2], b[0] + b[2]) - left, Math.max(a[1] + a[3], b[1] + b[3]) - top];
-};
 
 /** The outermost question or group a position is in. */
 function outermostQuestion(doc: ProseMirrorNode, position: number): string | undefined {
@@ -89,40 +87,120 @@ export function sourceReplaceTarget(doc: ProseMirrorNode, anchors: readonly Chal
 }
 
 /**
- * The one question a box framed on the original is of: the question or group all the blocks it holds are in, or, where it
- * holds nothing the document has, the question whose frame most of each of its parts is in (`missing`, as a picture the
- * conversion left out). Null when it holds blocks of more than one question or outside any, which 合成 is for.
+ * The question a box framed on the original over something the document lacks is in, as a picture the conversion left
+ * out: the one whose frame most of each of its parts is in. Null when the box holds anything the document has, the pages
+ * framed have no places of their own, or no frame takes most of it.
  */
-export function sourceQuestionTarget(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], frames: readonly SourceQuestionFrame[], parts: readonly SourceRegionPart[], sourceId?: string): { id: string; missing: boolean } | null {
-  if (!parts.length) return null;
-  const { owners, ids } = heldBlocks(doc, anchors, parts, sourceId);
-  if (ids.length) {
-    const held = new Set(ids.map(id => owners.get(id) ?? ""));
-    const [only] = held;
-    return held.size === 1 && only ? { id: only, missing: false } : null;
-  }
-  // The pages framed have places of their own, or no frame says where anything is.
-  if (sourceNodesWithin(anchors, parts, sourceId).unplaced) return null;
+export function sourceMissingQuestion(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], frames: readonly SourceQuestionFrame[], parts: readonly SourceRegionPart[], sourceId?: string): string | null {
+  if (!parts.length || heldBlocks(doc, anchors, parts, sourceId).ids.length || sourceNodesWithin(anchors, parts, sourceId).unplaced) return null;
   const within = (frame: SourceQuestionFrame) => parts.reduce((sum, part) => sum + Math.max(0, ...frame.parts.filter(own => own.page === part.page).map(own => overlap(own.box, part.box))), 0);
   const total = parts.reduce((sum, part) => sum + area(part.box), 0);
   const best = frames.map(frame => ({ frame, share: total > 0 ? within(frame) / total : 0 })).sort((a, b) => b.share - a.share)[0];
-  return best && best.share >= .6 ? { id: best.frame.id, missing: true } : null;
+  return best && best.share >= .6 ? best.frame.id : null;
+}
+
+/** A part of the document a box on the original stands for: a question or group whole, or a block, with the question it is in. */
+export interface SourceFrameReplaced { id: string; whole: boolean; question?: string }
+
+/**
+ * What of the document a box framed on the original stands for, for ChalkLee AI to replace with what it reads there: a
+ * question (or a group, or one question of a group) all of whose blocks printed on this original are in the box, whole;
+ * else each block it holds, the outermost of those, with the question it is in. A table is taken whole. Answers are left
+ * out, as they are often printed at the back. In the order of the document; `unplaced` where the pages framed have no
+ * places of their own, so that what they hold is not known.
+ */
+export function sourceFrameReplacement(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string): { replaced: SourceFrameReplaced[]; unplaced: boolean } {
+  const { unplaced } = sourceNodesWithin(anchors, parts, sourceId);
+  const held = new Set(heldBlocks(doc, anchors, parts, sourceId).ids);
+  if (!held.size) return { replaced: [], unplaced };
+  const places = boxedPlaces(anchors, sourceId), answers = answerNodeIds(doc);
+  /** The ids a node and all in it have that say where on this original they are printed, answers aside. */
+  const placedIn = (node: ProseMirrorNode) => {
+    const ids: string[] = [];
+    const take = (inner: ProseMirrorNode) => { const id = inner.attrs.id; if (typeof id === "string" && places.has(id) && !answers.has(id)) ids.push(id); };
+    take(node);
+    node.descendants(inner => { take(inner); return true; });
+    return ids;
+  };
+  const holds = (node: ProseMirrorNode) => {
+    let found = false;
+    node.descendants(inner => { if (!found && typeof inner.attrs.id === "string" && held.has(inner.attrs.id)) found = true; return !found; });
+    return found || typeof node.attrs.id === "string" && held.has(node.attrs.id);
+  };
+  const replaced: SourceFrameReplaced[] = [];
+  doc.descendants((node, position) => {
+    const id = node.attrs.id;
+    if (typeof id !== "string" || !id) return true;
+    const question = outermostQuestion(doc, position);
+    const owner = question && question !== id ? { question } : {};
+    if (QUESTIONS.has(node.type.name)) {
+      const placed = placedIn(node);
+      if (placed.length && placed.every(inner => held.has(inner))) { replaced.push({ id, whole: true, ...owner }); return false; }
+      return true;
+    }
+    if (node.type.name === "table") {
+      if (holds(node)) replaced.push({ id, whole: false, ...owner });
+      return false;
+    }
+    if (held.has(id)) { replaced.push({ id, whole: false, ...owner }); return false; }
+    return true;
+  });
+  return { replaced, unplaced };
 }
 
 /**
- * All of a question as framed on the original, with what the teacher framed of it: a part framed beside or under one of
- * its own on the same page joins it, as a line the conversion left out; one elsewhere comes as a part of its own.
+ * What of the document a selection there stands for, as for a box on the original: each question or group all of whose
+ * lines but its answer are selected, whole; else each block with an id it touches, a table whole.
  */
-export function joinedRegion(own: readonly SourceRegionPart[], framed: readonly SourceRegionPart[]): SourceRegionPart[] {
-  const parts = own.map(part => ({ page: part.page, box: [...part.box] as SourceBox }));
-  // A few thousandths apart is still one column read down.
-  const near = (a: SourceBox, b: SourceBox) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] + 30 && b[1] < a[1] + a[3] + 30;
-  for (const part of framed) {
-    const joined = parts.find(item => item.page === part.page && near(item.box, part.box));
-    if (joined) joined.box = union(joined.box, part.box);
-    else parts.push({ page: part.page, box: [...part.box] as SourceBox });
-  }
-  return parts.sort((a, b) => a.page - b.page || a.box[0] - b.box[0] || a.box[1] - b.box[1]);
+export function selectionReplacement(doc: ProseMirrorNode, from: number, to: number): SourceFrameReplaced[] {
+  if (from >= to) return [];
+  const covered = (node: ProseMirrorNode, position: number) => {
+    let all = true, any = false;
+    node.descendants((inner, offset) => {
+      if (!all || ANSWERS.has(inner.type.name)) return false;
+      if (!inner.isTextblock) return true;
+      const start = position + 1 + offset + 1, end = start + inner.content.size;
+      any = true;
+      if (start < from || end > to) all = false;
+      return false;
+    });
+    return all && any;
+  };
+  const replaced: SourceFrameReplaced[] = [];
+  doc.nodesBetween(from, to, (node, position) => {
+    const id = node.attrs.id;
+    if (ANSWERS.has(node.type.name)) return false;
+    if (typeof id !== "string" || !id) return true;
+    const question = outermostQuestion(doc, position);
+    const owner = question && question !== id ? { question } : {};
+    if (QUESTIONS.has(node.type.name)) {
+      if (covered(node, position)) { replaced.push({ id, whole: true, ...owner }); return false; }
+      return true;
+    }
+    // A line the selection only starts at the end of, or ends at the start of, is not selected.
+    if (node.isTextblock && (position + 1 + node.content.size <= from || position + 1 >= to)) return false;
+    if (node.type.name === "table" || node.isTextblock || node.isBlock && node.isAtom) { replaced.push({ id, whole: false, ...owner }); return false; }
+    return true;
+  });
+  return replaced;
+}
+
+/**
+ * Where what ChalkLee AI reads from a box stands until it puts it in place: before the first of what it replaces, or after
+ * the question that is in where only some of the question is replaced. Null where nothing is.
+ */
+export function sourceFramePlacement(doc: ProseMirrorNode, replaced: readonly SourceFrameReplaced[]): number | null {
+  const first = replaced[0];
+  if (!first) return null;
+  const goal = first.question ?? first.id;
+  let found: number | null = null;
+  doc.descendants((node, position) => {
+    if (found !== null) return false;
+    if (node.attrs.id !== goal) return true;
+    found = first.question ? position + node.nodeSize : position;
+    return false;
+  });
+  return found;
 }
 
 /**
@@ -169,4 +247,34 @@ export function unplacedFigures(doc: ProseMirrorNode, questionId: string, anchor
     return false;
   });
   return found;
+}
+
+const KIND_NAMES: Record<string, string> = {
+  paragraph: "段落", heading: "标题", image: "图片", imageInline: "图片", table: "表格", option: "选项", optionGroup: "选项",
+  questionStem: "题干", questionMaterial: "材料", mathBlock: "公式", box: "盒子"
+};
+/** A question as the teacher reads it: 第 6 题, or 一道题 for one without a number. */
+const questionLabel = (name: string | undefined) => !name || name === "题目" ? "一道题" : name === "题组" ? "一道题组" : name;
+
+/**
+ * What a box on the original replaces, each part named as the teacher reads it (第 6 题, 第 6 题中的段落“如图所示……”), and
+ * all of it in a few words (第 6 题的一部分和第 7 题).
+ */
+export function sourceFrameNames(doc: ProseMirrorNode, replaced: readonly SourceFrameReplaced[], names: ReadonlyMap<string, string>): { parts: { id: string; label: string }[]; all: string } {
+  const nodes = new Map<string, ProseMirrorNode>();
+  doc.descendants(node => { if (typeof node.attrs.id === "string") nodes.set(node.attrs.id, node); return true; });
+  const parts = replaced.map(item => {
+    if (item.whole) return { id: item.id, label: questionLabel(names.get(item.id)) };
+    const node = nodes.get(item.id);
+    const pictures = node?.type.name === "paragraph" && figuresOf(node);
+    const kind = pictures ? "图片" : KIND_NAMES[node?.type.name ?? ""] ?? "内容";
+    const words = (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+    const quoted = !pictures && words ? `“${words.length > 16 ? `${words.slice(0, 16)}……` : words}”` : "";
+    return { id: item.id, label: `${item.question ? `${questionLabel(names.get(item.question))}中的` : ""}${kind}${quoted}` };
+  });
+  const wholes = replaced.filter(item => item.whole).map(item => questionLabel(names.get(item.id)));
+  const partly = [...new Set(replaced.filter(item => !item.whole && item.question).map(item => item.question!))].map(id => `${questionLabel(names.get(id))}的一部分`);
+  const loose = replaced.filter(item => !item.whole && !item.question).length;
+  const said = [...partly, ...(wholes.length > 2 ? [`${wholes[0]}等 ${wholes.length} 道题`] : wholes), ...(loose ? [loose > 1 ? "这几段" : "这一段"] : [])];
+  return { parts, all: said.join("和") };
 }
