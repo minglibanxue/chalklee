@@ -157,7 +157,7 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
             <span className="figure-batch-state">
               <input type="checkbox" checked={free && chosen.has(id)} disabled={!ready || !free} aria-label={`用 AI 重画${questions.get(id) ? `${questions.get(id)}的图` : "这张图"}`} onChange={() => toggle(id)} />
               {questions.get(id) ? <span className="figure-batch-question">{questions.get(id)}</span> : null}
-              <span title={state.problem ?? undefined}>{state.waiting ? "等待重画" : state.running === "check" ? "正在对照原图检查" : (status === "failed" || status === "none") && declined(id) ? "不容易画准" : STATUS[status]}</span>
+              <span title={state.problem ?? undefined}>{state.waiting ? "等待重画" : (status === "failed" || status === "none") && declined(id) ? "不容易画准" : STATUS[status]}</span>
             </span>
           </label>
           {status === "review" || status === "used" ? <button type="button" onClick={() => { close(); redraws.reveal(id); redraws.open(id); }}>{status === "review" ? "核对" : "对照"}</button>

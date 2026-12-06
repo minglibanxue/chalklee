@@ -70,7 +70,7 @@ import { WorkspaceArchiveValidationService } from "./workspace/archiveValidation
 import type { VerifyWorkspaceArchive } from "./workspace/archiveValidation";
 import { setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
-import { redrawFigure, reviewFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
+import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
@@ -1213,10 +1213,10 @@ function registerIpc(): void {
       // Reading a figure takes thought; three minutes is several times what it usually needs.
       const found = await getAiCredentials("conversion").catch(redrawWithoutModel);
       if (!found) return { status: "no-model" };
-      const credentials = { ...found, reasoningEffort: "high" as const, maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
+      const credentials = { ...found, reasoningEffort: figureThinking(found.thinking), maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
       const ask = (system: string, prompt: string, images: Array<{ id: string; dataUrl: string }>, signal: AbortSignal) =>
         runImportAgent(credentials, prompt, images as ImportImage[], signal, system, undefined, "redraw", "text");
-      return await (request.review ? reviewFigure : request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
+      return await (request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return { status: "cancelled" };
       throw error;

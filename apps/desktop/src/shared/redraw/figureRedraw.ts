@@ -39,12 +39,6 @@ export interface FigureRedrawRequest {
     /** Earlier changes to this drawing, oldest first, as what is said may go on from them. */
     earlier?: FigureEarlierChange[];
   };
-  /** Has a drawing the teacher has not seen yet compared with the original, and what differs mended. */
-  review?: {
-    redraw: ChalkLeeImageRedraw;
-    /** The drawing as it is, as a PNG data URL. */
-    current: string;
-  };
 }
 
 export type FigureRedrawResult =
@@ -53,8 +47,6 @@ export type FigureRedrawResult =
    * left out, as it often is not what the drawing shows.
    */
   | { status: "done"; redraw: ChalkLeeImageRedraw; changed: string | null }
-  /** A review found nothing that differs. */
-  | { status: "same" }
   /** A picture that lines, shapes and text cannot show well, such as 照片, which can still be drawn `anyway`. */
   | { status: "unsupported"; kind: string }
   /** The model's replies could not be used; nothing is tried again by itself. */

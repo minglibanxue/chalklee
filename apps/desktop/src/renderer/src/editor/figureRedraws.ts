@@ -13,7 +13,7 @@ import { tellFigureBackground } from "./figureBackground";
 
 /** What a picture's redrawing is doing, for its toolbar and the panel beside it. */
 export interface FigureRedrawState {
-  running: "redraw" | "check" | "revise" | null;
+  running: "redraw" | "revise" | null;
   /** In line to be drawn with the other pictures of the document. */
   waiting: boolean;
   /** Why the last change could not be made. */
@@ -262,8 +262,6 @@ export interface FigureBatch { total: number; done: number; running: boolean }
 /** What the pictures of a document are doing, for the tab it is open in. */
 export interface FigureActivity { running: number; pending: number }
 
-/** How often a new drawing is compared with its original before the teacher sees it. */
-const CHECKS = 1;
 /** How many pictures of a document are drawn at once, so the service is not asked for too much. */
 const PARALLEL = 2;
 type Outcome = "done" | "declined" | "failed" | "stopped" | "error" | "no-model";
@@ -690,23 +688,6 @@ export class FigureRedraws {
     return look ? earlierChanges(look.steps, shownStep(look.steps, redraw, this.given.get(imageId))) : [];
   }
 
-  /** Compares a new drawing with its original and takes over what that mends. It stays as it is when that cannot be done. */
-  private async checked(imageId: string, run: { id: string; stopped: boolean }, request: Omit<FigureRedrawRequest, "id">, first: ChalkLeeImageRedraw): Promise<ChalkLeeImageRedraw> {
-    const { original, size, widthPt } = request;
-    let redraw = first;
-    for (let n = 0; n < CHECKS && !run.stopped && !this.disposed; n++) {
-      this.update(imageId, { running: "check" });
-      try {
-        const { dataUrl: current } = await this.pictures.png(chalkLeeGraphicPicture(redraw.svg), 1000, 1000);
-        if (run.stopped) break;
-        const result = await this.api.redraw({ id: run.id, original, size, widthPt, review: { redraw, current } });
-        if (result.status !== "done") break;
-        redraw = result.redraw;
-      } catch (error) { console.warn("[redraw] 没有对照检查成", error); break; }
-    }
-    return redraw;
-  }
-
   private async run(
     imageId: string, kind: "redraw" | "revise", use: boolean,
     prepare: (node: ProseMirrorNode, source: string, base: ChalkLeeImageRedraw) => Promise<Omit<FigureRedrawRequest, "id">>, said?: string
@@ -756,8 +737,9 @@ export class FigureRedraws {
           : base ? "这次没有画成，图没有变，可以再试一次" : `${name ?? "题图"}重画失败，已保留原图，可以再试一次`);
         return result.status === "unsupported" ? "declined" : "failed";
       }
-      const redraw = kind === "redraw" ? await this.checked(imageId, run, request, result.redraw) : result.redraw;
+      // Stopped just as it came back: what was drawn is not taken.
       if (run.stopped) return "stopped";
+      const { redraw } = result;
       if (this.detached) {
         // The paper is gone: the drawing waits for the teacher instead of taking the picture's place.
         place = false;

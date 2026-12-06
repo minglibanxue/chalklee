@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chalkLeeRedrawIssues, chalkLeeRedrawSvg } from "@chalklee/format";
 import { coveredTikzLabels, renderTikz, tikzChanges } from "@chalklee/tikz";
 import { FIGURE_EARLIER_MAX, type FigureEarlierChange } from "../../shared/redraw/figureRedraw";
-import { figureFindings, figureLook, redrawFigure, reviewFigure, reviseFigure, validFigureRedrawRequest, type AskFigureModel } from "./figureRedraw";
+import { figureFindings, figureLook, figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest, type AskFigureModel } from "./figureRedraw";
 
 // The header of an 800×600 PNG is all the request reads of the picture.
 const header = Buffer.alloc(33);
@@ -145,79 +145,33 @@ describe("drawing a picture anew", () => {
   });
 });
 
-describe("comparing a new drawing with the original", () => {
+describe("how much the model thinks", () => {
+  it("thinks at the high level, or the nearest below it, never at the most a model can", () => {
+    // As pi-ai's catalog describes Qwen3.8 Flash and DeepSeek Flash.
+    expect(figureThinking({ reasoning: true, levelMap: { off: null, minimal: null, low: "low", medium: "medium", high: null, xhigh: "xhigh", max: null } })).toBe("medium");
+    expect(figureThinking({ reasoning: true, levelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" } })).toBe("high");
+    expect(figureThinking({ reasoning: true, levelMap: { low: null, medium: null, high: null, max: "max" } })).toBe("high");
+    expect(figureThinking(undefined)).toBe("high");
+  });
+});
+
+describe("what can be told without the original", () => {
   const drawn = async (tikz = square) => {
     const result = await redrawFigure(request, replies(tikz), signal);
     if (result.status !== "done") throw new Error("not drawn");
     return result.redraw;
   };
-  const review = async (ask: AskFigureModel, tikz?: string) =>
-    reviewFigure(validFigureRedrawRequest({ ...request, review: { redraw: await drawn(tikz), current: original } }), ask, signal);
 
-  it("mends what differs, in parts or as a whole, and takes a drawing that is right as it is", async () => {
-    const ask = replies(edit("{$D$}", "{$E$}"));
-    expect(await review(ask)).toMatchObject({ status: "done", redraw: { tikz: square.replace("$D$", "$E$") } });
-    expect(ask.mock.calls[0][2].map(image => image.id)).toEqual(["原图", "当前重画图"]);
-    const other = figure("\\draw (0,0) -- (8,6);");
-    expect(await review(replies(`改为：\n${other}`))).toMatchObject({ status: "done", redraw: { tikz: other } });
-    // A replacement may hold the start of the picture itself.
-    const begin = "\\begin{tikzpicture}";
-    expect(await review(replies(edit(begin, `${begin}[thick]`)))).toMatchObject({ status: "done", redraw: { tikz: square.replace(begin, `${begin}[thick]`) } });
-    expect(await review(replies("一致"))).toEqual({ status: "same" });
-    expect(await review(replies(edit("\\draw (1,1) -- (2,1);", "\\draw (1,1) -- (2,1); % same")))).toEqual({ status: "same" });
-  });
-
-  it("does not take a change that makes more problems, says which once, and then leaves the drawing as it is", async () => {
-    const clear = figure("\\draw (0,0) rectangle (8,6);\n\\draw (0,3) -- (8,3);\n\\node at (1,3) {压线};\n\\node at (4,5) {标注};");
-    const onLine = edit("(4,5)", "(4,3)"), off = edit("(4,5)", "(4,1.5)");
-    const ask = replies(onLine, off);
-    expect(await review(ask, clear)).toMatchObject({ status: "done", redraw: { tikz: clear.replace("(4,5)", "(4,1.5)") } });
-    expect(ask.mock.calls[1][1]).toMatch(/改完后，程序查到了新的问题：\n- 标注“压线”压在线或别的文字上\n- 标注“标注”压在线或别的文字上[\s\S]*\(4,3\)/);
-    const never = replies(onLine, onLine, off);
-    expect(await review(never, clear)).toEqual({ status: "failed" });
-    expect(never).toHaveBeenCalledTimes(2);
-    // As many labels as before is fine: it may have traded one for another while mending something else.
-    expect(await review(replies(edit("\\draw (0,3)", "\\draw[thick] (0,3)")), clear)).toMatchObject({ status: "done" });
-  });
-
-  it("does not clear a label by squeezing the picture or leaving out a line, though that is as much to point out", async () => {
-    const tight = figure("\\draw (0,0) rectangle (8,6);\n\\draw (0,3) -- (8,3);\n\\node at (4,3) {标注};"), moved = edit("at (4,3)", "at (4,5)");
-    const squeezed = figure("\\draw (0,0) rectangle (8,3);\n\\draw (0,2) -- (8,2);\n\\node at (4,1) {标注};");
-    const unmarked = edit("\\draw (0,3) -- (8,3);\n\\node at (4,3)", "\\draw[decorate,decoration={markings,mark=at position 0.5 with {\\arrow{>}}}] (0,3) -- (8,3);\n\\node at (4,5)");
-    for (const [reply, problem] of [[squeezed, "原图宽高比约 1.33"], [unmarked, "只画出记号"]]) {
-      const ask = replies(reply, moved);
-      expect(await review(ask, tight)).toMatchObject({ status: "done", redraw: { tikz: tight.replace("at (4,3)", "at (4,5)") } });
-      expect([ask.mock.calls.length, ask.mock.calls[1][1]]).toEqual([2, expect.stringContaining(problem)]);
-    }
-  });
-
-  it("sends a reply it cannot use back once, and then leaves the drawing as it is", async () => {
-    const ask = replies(edit("{$X$}", "{$E$}"), "看不清", edit("{$D$}", "{$E$}"));
-    expect(await review(ask)).toEqual({ status: "failed" });
-    expect(ask).toHaveBeenCalledTimes(2);
-    expect(ask.mock.calls[1][1]).toContain("出现了 0 次");
-  });
-
-  it("points out what can be told without the original, and does not ask when there is nothing", async () => {
-    const clean = replies("一致");
-    expect(await review(clean, figure("\\draw (0,0) rectangle (8,6);\n\\node at (4,3) {$D$};"))).toEqual({ status: "same" });
-    expect(clean).not.toHaveBeenCalled();
-
-    const ask = replies("一致"), path = "\\draw[decorate,decoration={markings,mark=at position 0.5 with {\\arrow{>}}}] (0,0)--(8,1);";
-    await review(ask, figure(`${path}\n\\draw (1,1)--(2,1) (1,2)--(1,2)+(1,0);\n\\draw (0,3)--(8,3);\n\\node at (4,3) {标注};`));
-    expect(ask.mock.calls[0][1]).toMatch(/第 2 行：decorate 加 markings 只画出记号[\s\S]*第 3 行：[^\n]*另起一点[\s\S]*原图宽高比约 1\.33，重画图约[\s\S]*标注“标注”压在线或别的文字上/);
+  it("points out marks without their line, a point added to another, a stretched picture and labels on lines", async () => {
+    expect(figureFindings(await drawn(figure("\\draw (0,0) rectangle (8,6);\n\\node at (4,3) {$D$};")), size)).toEqual([]);
+    const path = "\\draw[decorate,decoration={markings,mark=at position 0.5 with {\\arrow{>}}}] (0,0)--(8,1);";
+    const findings = figureFindings(await drawn(figure(`${path}\n\\draw (1,1)--(2,1) (1,2)--(1,2)+(1,0);\n\\draw (0,3)--(8,3);\n\\node at (4,3) {标注};`)), size);
+    expect(findings.join("\n")).toMatch(/第 2 行：decorate 加 markings 只画出记号[\s\S]*第 3 行：[^\n]*另起一点[\s\S]*原图宽高比约 1\.33，重画图约[\s\S]*标注“标注”压在线或别的文字上/);
   });
 
   it("does not point out a label that covers what is behind it, or a mark put on a path that is drawn", async () => {
     const fine = figure("\\draw[postaction={decorate},decoration={markings,mark=at position 0.5 with {\\arrow{>}}}] (0,0)--(8,6);\n\\draw (0,3)--(3,3);\n\\node[fill=white] at (1,3) {标注};\n\\draw (5,0) +(0,1) -- +(1,1);");
     expect(figureFindings(await drawn(fine), size)).toEqual([]);
-  });
-
-  it("refuses a review that is not what it should be", async () => {
-    const redraw = await drawn(), revise = { redraw, current: original, said: "改", marked: false };
-    for (const wrong of [{ review: { redraw, current: "x" } }, { review: { redraw: { ...redraw, svg: "<svg/>" }, current: original } }, { review: {} }, { review: { redraw, current: original }, revise }]) {
-      expect(() => validFigureRedrawRequest({ ...request, ...wrong })).toThrow("无效");
-    }
   });
 });
 

@@ -218,7 +218,7 @@ function Panel({ imageId, editor, redraws, original }: { imageId: string; editor
           ? <button type="button" className="figure-redraw-send stop" title="停止" aria-label="停止" onClick={() => redraws.stop(imageId)}><Square size={11} fill="currentColor" /></button>
           : <button type="button" className="figure-redraw-send" title="交给 ChalkLee AI 修改（Enter）" aria-label="交给 ChalkLee AI 修改" disabled={!text} onClick={() => void send()}><ArrowUp size={15} /></button>}
       </div>
-      {busy ? <p className="figure-redraw-note running" role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{state.running === "redraw" ? "正在重新画" : state.running === "check" ? "正在对照原图检查" : "正在修改"}</span></p> : null}
+      {busy ? <p className="figure-redraw-note running" role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{state.running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}
       {waits ? <footer>
         <button type="button" className="figure-redraw-keep" disabled={busy} onClick={() => settle(false)}>保留原图</button>
         <button type="button" className="figure-redraw-use" disabled={busy} title="输入框为空时按 Enter" onClick={() => settle(true)}>{left > 1 ? "采用，看下一张" : "采用"}</button>

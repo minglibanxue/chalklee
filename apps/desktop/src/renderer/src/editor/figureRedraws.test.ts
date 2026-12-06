@@ -23,10 +23,8 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
   const editor = { view, isEditable: true, get state() { return view.state; } };
   const requests: Array<{ request: FigureRedrawRequest; finish: (result: FigureRedrawResult) => void; fail: (reason: unknown) => void }> = [];
   const sent = new Map<string, (result: FigureRedrawResult) => void>();
-  // A new drawing is compared with its original, which finds nothing unless a test says so.
-  const check = vi.fn(async (_request: FigureRedrawRequest): Promise<FigureRedrawResult> => ({ status: "same" }));
   const api = {
-    redraw: vi.fn((request: FigureRedrawRequest) => request.review ? check(request) : new Promise<FigureRedrawResult>((finish, fail) => { requests.push({ request, finish, fail }); sent.set(request.id, finish); })),
+    redraw: vi.fn((request: FigureRedrawRequest) => new Promise<FigureRedrawResult>((finish, fail) => { requests.push({ request, finish, fail }); sent.set(request.id, finish); })),
     cancel: vi.fn(async (id: string) => { sent.get(id)?.({ status: "cancelled" }); }),
     readSteps: vi.fn(async (imageId: string): Promise<FigureStep[]> => imageId === "figure" ? [...saved] : []),
     recorded: vi.fn(async (): Promise<string[]> => saved.length ? ["figure", "gone"] : []),
@@ -55,7 +53,7 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
     await running;
   };
   const run = (command: typeof undo) => command(view.state, view.dispatch);
-  return { view, editor, api, check, notify, redraws, sight, asked, current, type, revise, redrawAnew, run, saved, text: () => view.state.doc.textContent };
+  return { view, editor, api, notify, redraws, sight, asked, current, type, revise, redrawAnew, run, saved, text: () => view.state.doc.textContent };
 }
 
 describe("redrawing a picture", () => {
@@ -181,7 +179,7 @@ describe("redrawing a picture", () => {
       const { finish } = await asked();
       finish(result);
       await running;
-      return vi.mocked(api.redraw).mock.calls.filter(([request]) => !request.review).at(-1)![0].anyway;
+      return vi.mocked(api.redraw).mock.calls.at(-1)![0].anyway;
     };
     expect(await once({ status: "unsupported", kind: "照片" })).toBeUndefined();
     expect(redraws.state("figure").declined).toBe("asset");
@@ -253,17 +251,16 @@ describe("redrawing a picture", () => {
   });
 
   it("goes on when let go of, and keeps the drawing waiting in the record without touching the paper", async () => {
-    const { redraws, asked, current, api, notify, saved, check } = setup();
+    const { redraws, asked, current, api, notify, saved } = setup();
     const running = redraws.redraw("figure");
     const { finish } = await asked();
     expect(redraws.busy()).toBe(true);
     redraws.detach();
     expect(api.cancel).not.toHaveBeenCalled();
-    check.mockImplementationOnce(async () => done(drawn("M1")));
     finish(done(drawn("M0")));
     await running;
-    // The checked drawing waits for the teacher, to be offered the next time the question is opened.
-    expect(saved.at(-1)).toMatchObject({ kind: "draw", redraw: drawn("M1"), waits: true });
+    // The drawing waits for the teacher, to be offered the next time the question is opened.
+    expect(saved.at(-1)).toMatchObject({ kind: "draw", redraw: drawn("M0"), waits: true });
     expect([current(), redraws.openId, notify.mock.calls.length]).toEqual([null, null, 0]);
     expect(redraws.busy()).toBe(false);
     // Once nothing runs, it is closed: nothing more is drawn for it.
@@ -329,7 +326,7 @@ describe("redrawing on after the document is closed", () => {
     closed.redraws.detach();
     first.finish(done(drawn("M0")));
     // What waited in line is still drawn for the closed document.
-    await vi.waitFor(() => expect(closed.api.redraw.mock.calls.filter(([request]) => !request.review)).toHaveLength(3));
+    await vi.waitFor(() => expect(closed.api.redraw.mock.calls).toHaveLength(3));
 
     const opened = setup(null, saved, ["b", "c"], { paper: PAPER });
     expect(opened.redraws.batch()).toMatchObject({ total: 3, done: 1, running: true });
@@ -391,41 +388,15 @@ describe("redrawing on after the document is closed", () => {
   });
 });
 
-describe("comparing a new drawing with its original", () => {
-  const draw = async ({ redraws, asked }: ReturnType<typeof setup>) => {
+describe("stopping a drawing", () => {
+  it("does not take a drawing that comes back just as it is stopped", async () => {
+    const { redraws, asked, current, saved } = setup();
     const running = redraws.redraw("figure");
-    (await asked()).finish(done(drawn("M0")));
+    const { finish } = await asked();
+    finish(done(drawn("M0")));
+    redraws.stop("figure");
     await running;
-  };
-
-  it("shows what the comparison mended, after one look at what was drawn", async () => {
-    const made = setup();
-    made.check.mockImplementation(async () => { expect(made.redraws.state("figure").running).toBe("check"); return done(drawn("M1")); });
-    await draw(made);
-    expect([made.current(), made.saved.map(step => step.redraw)]).toEqual([drawn("M1"), [drawn("M1")]]);
-    expect(made.check).toHaveBeenCalledTimes(1);
-    expect(made.check.mock.calls[0][0]).toMatchObject({ original: "png:blob:origi", size: { width: 400, height: 300 }, widthPt: 200, review: { redraw: drawn("M0") } });
-    expect(made.check.mock.calls[0][0].review!.current).toMatch(/^png:data:image/);
-  });
-
-  it("keeps what was drawn when it cannot be compared", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (const answer of [async () => ({ status: "failed" as const }), async () => { throw new Error("服务出错"); }]) {
-      const made = setup();
-      made.check.mockImplementation(answer);
-      await draw(made);
-      expect([made.current(), made.notify.mock.calls.length]).toEqual([drawn("M0"), 0]);
-    }
-  });
-
-  it("shows nothing when it is stopped meanwhile, and does not compare changes the teacher asked for", async () => {
-    const made = setup();
-    made.check.mockImplementation(async () => { made.redraws.stop("figure"); return { status: "cancelled" }; });
-    await draw(made);
-    expect([made.current(), made.saved, made.redraws.state("figure").running]).toEqual([null, [], null]);
-    const other = setup(drawn("M0"));
-    await other.revise("改", drawn("M1"));
-    expect(other.check).not.toHaveBeenCalled();
+    expect([current(), saved, redraws.state("figure").running]).toEqual([null, [], null]);
   });
 });
 
@@ -528,7 +499,7 @@ describe("drawing the pictures of a document", () => {
     redraws.drawAll(IDS);
     await answer(made, done(drawn("A")));
     await vi.waitFor(() => expect(redraws.status("figure")).toBe("review"));
-    await vi.waitFor(() => expect(api.redraw.mock.calls.filter(([request]) => !request.review)).toHaveLength(3));
+    await vi.waitFor(() => expect(api.redraw.mock.calls).toHaveLength(3));
     redraws.stopAll();
     await finished(redraws);
     expect([IDS.map(id => redraws.status(id)), IDS.map(id => redraws.state(id).waiting)]).toEqual([["review", "none", "none", "none"], [false, false, false, false]]);
@@ -873,7 +844,7 @@ describe("going over what was done", () => {
     await again.redraws.bringBack("figure");
     expect([again.current(), again.redraws.openId, again.api.redraw.mock.calls.length]).toEqual([drawn("M0"), "figure", 0]);
     expect(around(again.redraws)).toEqual([null, drawn("M1")]);
-    expect(api.redraw.mock.calls.filter(([request]) => !request.review)).toHaveLength(2);
+    expect(api.redraw.mock.calls).toHaveLength(2);
     // Asked for once more, it does not move the drawing that is shown by now.
     await again.redraws.bringBack("figure");
     again.redraws.redo("figure");
