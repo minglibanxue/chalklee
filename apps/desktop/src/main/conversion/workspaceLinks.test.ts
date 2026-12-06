@@ -141,16 +141,26 @@ describe("workspace conversion associations", () => {
     expect(get("讲义.pdf").earlierConversions).toBeUndefined();
   });
 
-  it("keeps both Markdown extensions visible after conversion", async () => {
+  it("hides Markdown of both extensions behind the ChalkLee converted from it as it is, but not a skill", async () => {
     await writeFile(path.join(root, "原稿.md"), "# 数学");
     await writeFile(path.join(root, "副本.MARKDOWN"), "# 数学");
     const converted = await result("数学.chalklee", [source("markdown", "# 数学")]);
-    expect((await files()).get("原稿.md").convertedTo).toBeUndefined();
-    expect((await files()).get("副本.MARKDOWN").convertedTo).toBeUndefined();
+    expect((await files()).get("原稿.md").convertedTo).toEqual([converted]);
+    expect((await files()).get("副本.MARKDOWN").convertedTo).toEqual([converted]);
+    // Edited afterwards, it is in sight again.
     await writeFile(path.join(root, "原稿.md"), "# 新内容");
     expect((await files()).get("原稿.md").convertedTo).toBeUndefined();
     await rm(converted);
     expect((await files()).get("副本.MARKDOWN").convertedTo).toBeUndefined();
+    // A skill and its materials are the teacher's ways of working, kept in sight even when converted.
+    await mkdir(path.join(root, "技能/出题"), { recursive: true });
+    await writeFile(path.join(root, "技能/出题/SKILL.md"), "# 出题");
+    await writeFile(path.join(root, "技能/出题/样板.md"), "# 出题");
+    const skill = await result("技能/出题/样板.chalklee", [source("markdown", "# 出题")]);
+    const current = await files();
+    expect(current.get("技能/出题/SKILL.md").convertedTo).toBeUndefined();
+    expect(current.get("技能/出题/样板.md").convertedTo).toBeUndefined();
+    expect(current.get("技能/出题/样板.md").markdownConversions).toEqual([{ path: skill }]);
   });
 
   it("tells a Markdown note what it was converted to, and when it was edited since", async () => {

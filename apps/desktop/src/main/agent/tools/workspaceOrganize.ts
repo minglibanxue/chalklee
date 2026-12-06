@@ -1,4 +1,3 @@
-import { isOriginalKind } from "../../../shared/document/kinds";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { lstat, readdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
@@ -122,7 +121,8 @@ const treeFiles = (node: WorkspaceNode): WorkspaceFileNode[] => node.kind === "f
  */
 async function carryOriginals(host: ToolHost, moves: PlannedMove[]): Promise<string[]> {
   if (!moves.some(move => move.kind === "file" && /\.chalklee$/i.test(move.from))) return [];
-  const originals = treeFiles((await host.documents.list(".")).root).filter(file => (isOriginalKind(file.extension)) && file.convertedTo?.length);
+  // Only what hides behind a ChalkLee carries convertedTo: originals, and Markdown converted as it is now.
+  const originals = treeFiles((await host.documents.list(".")).root).filter(file => file.convertedTo?.length);
   const notes: string[] = [];
   const target = (move: PlannedMove) => path.join(move.directory, move.name).toLocaleLowerCase();
   for (const original of originals) {

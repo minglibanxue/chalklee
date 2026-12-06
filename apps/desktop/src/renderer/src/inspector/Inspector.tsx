@@ -201,11 +201,13 @@ export function questionSteps(outline: readonly OutlineItem[], questionId: strin
 
 function SourceFileProperties({ file, conversions = [], onOpenFile }: Pick<InspectorProps, "conversions" | "onOpenFile"> & { file: WorkspaceFileNode }) {
   const modifiedAt = new Date(file.modifiedAt);
+  // Converted as it is now, a Markdown is an original: the ChalkLee is where it is edited.
+  const note = isMarkdownKind(file.extension) && !file.skill && !conversions.some(entry => !entry.edited);
   const hasModifiedAt = Number.isFinite(modifiedAt.getTime());
   return <div className="source-file-properties">
     <div className="source-file-overview">
       <span className="source-file-overview-icon" aria-hidden="true"><DocumentFileIcon kind={file.extension} size={22} /></span>
-      <div><strong>{isHtmlKind(file.extension) ? "HTML 页面" : file.skill ? "技能" : isMarkdownKind(file.extension) ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`}</strong><span>{isMarkdownKind(file.extension) ? "可编辑" : "只读预览"}</span></div>
+      <div><strong>{isHtmlKind(file.extension) ? "HTML 页面" : file.skill ? "技能" : note ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`}</strong><span>{note || file.skill ? "可编辑" : "只读预览"}</span></div>
     </div>
     <dl className="source-file-details">
       <div><dt>文件大小</dt><dd>{formatBytes(file.size)}</dd></div>

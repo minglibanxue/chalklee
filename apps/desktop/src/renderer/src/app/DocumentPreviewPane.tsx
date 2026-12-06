@@ -50,10 +50,12 @@ export function prepareDocumentViewer(kind: DocumentKind) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
+  /** A Markdown converted to ChalkLee as it is now: an original, read but no longer edited. */
+  readOnly?: boolean;
   banner?: ReactNode;
   sourceCompare?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
@@ -198,7 +200,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             onOpenAiSettings={onOpenAiSettings}
           />
         ) : isMarkdownKind(tab.file.extension) ? (
-          <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} conversion={markdownConversion} onPaperLike={handlePaperLike}
+          <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}
             onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError}
             onDirtyChange={handleDirtyChange} onSaved={handleSaved} />
         ) : tab.file.extension === "docx" || tab.file.extension === "doc" ? (

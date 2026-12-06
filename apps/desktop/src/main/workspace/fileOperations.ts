@@ -4,7 +4,8 @@ import type { WorkspaceCombineResult, WorkspaceFileClipboard, WorkspaceFileMutat
 import { mergeFiles, splitFile, type CombinedFiles } from "./documentCombine";
 import { workspaceRenameName } from "../../shared/workspace/names";
 import { relocateWorkspacePath, workspacePathContains } from "../../shared/workspace/paths";
-import { isOriginalKind, isHtmlKind, isLatexKind } from "../../shared/document/kinds";
+import { isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind } from "../../shared/document/kinds";
+import { SKILLS_FOLDER } from "../../shared/skills";
 import { readWorkspaceConversionSources, readWorkspaceSourceHash, sourceTypeOf, wholeSources } from "../conversion/workspaceLinks";
 import { assertInsideRoot, documentKind, isIgnoredName, resolveWorkspaceEntry } from "./files";
 
@@ -67,7 +68,7 @@ export class WorkspaceFileOperations {
     this.system.beforeChange?.(root, source.path);
     const destination = path.join(directory.path, path.basename(source.path));
     const originals = withOriginals && source.kind === "file" && documentKind(source.path) === "chalklee" && path.dirname(source.path) !== directory.path
-      ? await originalsHiddenBy(source.path) : [];
+      ? await originalsHiddenBy(source.path, path.join(await realpath(root), SKILLS_FOLDER)) : [];
     if (source.path !== destination) await moveWithoutReplace(source.path, destination);
     // A paper is one thing: its originals follow under their own names. One that cannot stays where it was, visible again.
     const attached: Array<{ sourcePath: string; targetPath: string }> = [], kept: string[] = [];
@@ -211,10 +212,11 @@ async function claimName(prepared: string, directory: string, name: string, isDi
 }
 
 /**
- * Originals beside a ChalkLee that only it hides, by the same rules as the tree: whole conversions of the same content.
- * One that another ChalkLee in the folder also replaces stays there, still hidden by that one.
+ * Originals beside a ChalkLee that only it hides, by the same rules as the tree: whole conversions of the same content,
+ * converted Markdown included except in the skills folder. One that another ChalkLee in the folder also replaces stays
+ * there, still hidden by that one.
  */
-async function originalsHiddenBy(documentPath: string): Promise<string[]> {
+async function originalsHiddenBy(documentPath: string, skillsFolder: string): Promise<string[]> {
   const directory = path.dirname(documentPath);
   const key = (type: string, hash: string) => `${type}:${hash.toLowerCase()}`;
   const own = new Set(wholeSources(await readWorkspaceConversionSources(documentPath).catch(() => [])).map(source => key(source.type, source.sha256)));
@@ -228,7 +230,7 @@ async function originalsHiddenBy(documentPath: string): Promise<string[]> {
   const originals: string[] = [];
   for (const file of files) {
     const kind = documentKind(file);
-    if (!kind || !isOriginalKind(kind)) continue;
+    if (!kind || !isOriginalKind(kind) && !(isMarkdownKind(kind) && !workspacePathContains(skillsFolder, file))) continue;
     const match = key(sourceTypeOf(file), await readWorkspaceSourceHash(file).catch(() => ""));
     if (own.has(match) && !others.has(match)) originals.push(file);
   }

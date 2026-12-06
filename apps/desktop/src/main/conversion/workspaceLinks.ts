@@ -5,11 +5,16 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ChalkLeeSource } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../../shared/contracts";
+import { workspacePathContains } from "../../shared/workspace/paths";
 import { readWorkspaceArchiveIdentity, type VerifyWorkspaceArchive, type WorkspaceArchiveIdentity } from "../workspace/archiveValidation";
 import type { WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 
 type CachedFile<T> = { version: string; value: Promise<T> };
 type WorkspaceArchiveValidationOptions = { archiveCache?: WorkspaceArchiveValidationCache; verifyArchive?: VerifyWorkspaceArchive };
+type WorkspaceLinkOptions = WorkspaceArchiveValidationOptions & {
+  /** The workspace's "技能" folder: skills and their materials stay in sight even when converted. */
+  skillsFolder?: string;
+};
 const sourceHashes = new Map<string, CachedFile<string>>();
 const documents = new Map<string, CachedFile<WorkspaceArchiveIdentity & { archiveHash?: string }>>();
 
@@ -61,7 +66,7 @@ export const sourceTypeOf = (fileName: string) => {
  * Keep all files in the snapshot so hidden originals remain readable/openable. `whole`: these are all of the
  * workspace's files, so remembered ones not among them are gone. A folder's listing is not.
  */
-export async function linkWorkspaceConversions(files: WorkspaceFileNode[], { archiveCache, verifyArchive }: WorkspaceArchiveValidationOptions = {}, whole = true): Promise<void> {
+export async function linkWorkspaceConversions(files: WorkspaceFileNode[], { archiveCache, verifyArchive, skillsFolder }: WorkspaceLinkOptions = {}, whole = true): Promise<void> {
   const paths = new Set(files.map(file => file.path));
   if (whole) for (const cache of [sourceHashes, documents]) {
     for (const key of cache.keys()) if (!paths.has(key)) cache.delete(key);
@@ -132,11 +137,13 @@ export async function linkWorkspaceConversions(files: WorkspaceFileNode[], { arc
       ?.filter(entry => !found.has(entry.key)).map(entry => entry.result);
     if (earlier?.length) file.earlierConversions = [...new Set(earlier)].sort((a, b) => a.localeCompare(b));
   }
-  // A Markdown note keeps to itself (it is not hidden, moved or written back to), but tells what it was converted to.
+  // A Markdown converted as it is now is an original: it hides behind its ChalkLee, where the teacher goes on editing, and
+  // moves with it. Edited afterwards, it is in sight again and tells what it was converted to. A skill always stays in sight.
   await visitFiles(files.filter(file => isMarkdownKind(file.extension) && sourceTypesByDirectory.get(path.dirname(file.path))?.has("markdown")), async file => {
     try {
       const key = JSON.stringify([path.dirname(file.path), "markdown", await readWorkspaceSourceHash(file.path)]);
       const current = [...converted.get(key) ?? []].sort((a, b) => a.localeCompare(b));
+      if (current.length && !(skillsFolder && workspacePathContains(skillsFolder, file.path))) file.convertedTo = current;
       const edited = [...new Set(named.get(JSON.stringify([path.dirname(file.path), "markdown", file.name.toLocaleLowerCase()]))
         ?.filter(entry => entry.key !== key && !current.includes(entry.result)).map(entry => entry.result))].sort((a, b) => a.localeCompare(b));
       const conversions = [...current.map(result => ({ path: result })), ...edited.map(result => ({ path: result, edited: true as const }))];

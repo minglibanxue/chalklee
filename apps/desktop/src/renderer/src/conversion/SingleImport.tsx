@@ -68,9 +68,9 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
     finally { setBusy(false); }
   };
   if (file.extension !== "chalklee" || !history && !displayedError && !busy) return null;
-  // A note it was made from stays the teacher's note: named as Markdown, and still found after it is edited.
+  // A Markdown it was made from is its original too, still found after it is edited.
   const note = !!history && sourceFormat(history.record.sourceName) === "markdown", origin = history?.source ?? (note ? history?.editedSource : undefined);
-  const gone = note ? "Markdown 不在原处" : SOURCE_GONE;
+  const gone = note ? "原稿不在原处" : SOURCE_GONE;
   // Handed over because the model could not be used: there is a document, but the conversion is not done.
   const service = history?.record.conversion?.followUp?.service;
   // The answer file converted with the paper, by the id its places carry: joined_1 is the first.
@@ -83,9 +83,9 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
         <span>{displayedError || (busy ? "正在处理…" : "转换记录不可用")}</span>
       </div> : null}
       {history ? <>
-        {origin ? <button type="button" className="chalklee-property-row chalklee-property-link" title={note ? `由《${origin.name}》转换` : origin.name} onClick={() => onOpenSource(origin)}>
-          <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{note ? "打开 Markdown" : "原稿"}</span>
-          {note ? (!history.source ? <small>转换后改过</small> : null) : <small>{origin.name}</small>}<ChevronRight size={14} aria-hidden="true" />
+        {origin ? <button type="button" className="chalklee-property-row chalklee-property-link" title={origin.name} onClick={() => onOpenSource(origin)}>
+          <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>原稿</span>
+          <small>{history.source ? origin.name : "转换后改过"}</small><ChevronRight size={14} aria-hidden="true" />
         </button> : <div className="chalklee-property-row ai-conversion-status">
           <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{gone}</span>
         </div>}
@@ -112,7 +112,7 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
       {history.record.conversion ? <p>本次转换请求 {history.record.conversion.calls.length} 次 · 接口报告用量 {history.record.conversion.calls.reduce((sum, call) => sum + call.totalTokens, 0).toLocaleString()} token{history.record.conversion.cachedUnits ? ` · 复用了 ${history.record.conversion.cachedUnits} 个已完成部分` : ""}</p> : null}
       {history.record.conversion?.agent ? <p>已生成 {history.record.conversion.agent.previewPages} 页排版预览{history.record.conversion.agent.resumed ? " · 从保存的整理进度继续" : ""}</p> : null}
       {history.record.conversion?.formulas ? <p>MathType 公式：直接提取 {history.record.conversion.formulas.native} 个 · 图像识别并校对 {history.record.conversion.formulas.recognized} 个 · 保留原图 {history.record.conversion.formulas.unresolved} 个</p> : null}
-      <ol className="ai-import-timeline"><li><strong>{note ? "Markdown" : "原稿"}</strong>{origin ? <><span>{origin.name}</span><button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(origin); }}>{note ? "打开" : "打开原稿"}</button></> : <span>{gone}</span>}</li><li><strong>首次转换</strong><span>{new Date(history.record.createdAt).toLocaleString()} · {history.record.model}</span></li></ol>
+      <ol className="ai-import-timeline"><li><strong>原稿</strong>{origin ? <><span>{origin.name}</span><button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(origin); }}>打开原稿</button></> : <span>{gone}</span>}</li><li><strong>首次转换</strong><span>{new Date(history.record.createdAt).toLocaleString()} · {history.record.model}</span></li></ol>
       {history.record.conversion?.requirements ? <section><h3>转换要求</h3>
         <p>{requirementSummary(history.record.conversion.requirements)}</p>
         {history.record.conversion.requirements.notDone.length ? <ul className="ai-import-notices">{history.record.conversion.requirements.notDone.map((item, index) => <li key={index}><span>{`“${item.requirement}”没有照做：${item.reason}`}</span></li>)}</ul> : null}

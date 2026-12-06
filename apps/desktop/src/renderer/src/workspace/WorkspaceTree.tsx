@@ -1,4 +1,3 @@
-import { isOriginalKind } from "../../../shared/document/kinds";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import { cloneElement, memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DocumentKind, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
@@ -476,8 +475,9 @@ const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, s
 
 function matchesTreeFile(node: WorkspaceFileNode, words: readonly string[], renamingPath?: string, notes?: ReadonlyMap<string, string>) {
   if (words.length && !matchDocumentSearch(words, node.name, notes?.get(node.path)).matched) return false;
-  // A converted original stays behind its ChalkLee, unless a search finds it by its own name and not the ChalkLee's name or note.
-  return node.path === renamingPath || !node.convertedTo?.length || !isOriginalKind(node.extension)
+  // A converted original (a Markdown converted as it is now too) stays behind its ChalkLee, unless a search finds it by
+  // its own name and not the ChalkLee's name or note.
+  return node.path === renamingPath || !node.convertedTo?.length
     || Boolean(words.length && !node.convertedTo.some(result => matchDocumentSearch(words, result.split(/[\\/]/).pop() ?? "", notes?.get(result)).matched));
 }
 

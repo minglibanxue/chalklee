@@ -47,7 +47,10 @@ export interface WorkspaceFileNode {
   /** Filesystem creation time supplied by the workspace scan for ChalkLee archives. */
   createdAt?: number;
   status: "unparsed" | "editable";
-  /** Readable same-folder ChalkLee results for this exact source content; originals stay in the snapshot. */
+  /**
+   * Readable same-folder ChalkLee results for this exact source content, which hide it in the tree and take it along when
+   * they move: set on originals, and on Markdown outside the skills folder. Hidden files stay in the snapshot.
+   */
   convertedTo?: string[];
   /**
    * Same-folder ChalkLee converted from this file before it changed: they record its name, and the content they were
@@ -57,8 +60,8 @@ export interface WorkspaceFileNode {
   /** For a PDF converted in parts and not yet whole: the ChalkLee beside it and how far it has got. It doesn't hide the PDF. */
   partConversion?: { path: string; count: number; parts: { from: number; to: number }[] };
   /**
-   * ChalkLee converted from this Markdown note, in its folder: by its content, or by its recorded name once the note
-   * was edited afterwards (`edited`). Unlike an original's, the note stays in view and nothing follows it.
+   * ChalkLee converted from this Markdown, in its folder: by its content (as in `convertedTo`, but for a skill too), or by
+   * its recorded name once the Markdown was edited afterwards (`edited`), when it is in view again.
    */
   markdownConversions?: Array<{ path: string; edited?: true }>;
   /** A skill in the workspace's "技能" folder (shared/skills.ts), with what it says it is for. */

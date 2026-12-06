@@ -37,7 +37,7 @@ import { loadWorkspaceSort, WORKSPACE_SORT_KEY } from "../workspace/sorting";
 import type { WorkspaceTreeCreation } from "../workspace/WorkspaceTreeCreateRow";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { addWorkspaceEntry, defaultWorkspaceEntryName, workspaceCreationDirectory } from "../workspace/creation";
-import { relocateWorkspacePath, workspaceOriginalOf, workspacePathContains } from "../../../shared/workspace/paths";
+import { relocateWorkspacePath, workspaceOriginalOf, workspaceOriginalsOf, workspacePathContains } from "../../../shared/workspace/paths";
 import { relocateAcross, relocateWorkspaceFile, workspaceMutationSnapshot } from "../workspace/mutations";
 import { prepareWorkspaceEditors, workspaceEditorDirty } from "../workspace/editorSessions";
 import { nextPaint } from "./afterNextPaint";
@@ -1186,6 +1186,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       if (tabsRef.current.some(tab => workspacePathContains(sourcePath, tab.file.path) && tab.loading)) throw new Error("文档正在打开，请稍后重试。");
       release = await prepareWorkspaceEditors(sourcePath, saveChanges);
+      // A Markdown hidden behind a ChalkLee goes along with it: saved first, so one with edits not yet saved stays behind.
+      for (const note of /\.chalklee$/i.test(sourcePath) ? workspaceOriginalsOf(workspaceEntries(workspace.root).files, sourcePath).filter(file => isMarkdownKind(file.extension)) : []) {
+        const releaseDocument = release, releaseNote = await prepareWorkspaceEditors(note.path, true);
+        release = () => { releaseNote(); releaseDocument(); };
+      }
       const result = await operation();
       if (workspaceRootRef.current !== rootPath) return;
       const nextSnapshot = workspaceMutationSnapshot(workspace, result);
@@ -1400,22 +1405,33 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /**
    * A note never converted nor kept as a note opens with the offer to convert in place of its toolbar, as an original
-   * does; "不需要转换" brings the toolbar. A skill is a way of working, not a paper to convert.
+   * does; "不需要转换" brings the toolbar. One converted as it is now is an original, read only with the way to its
+   * ChalkLee. A skill is a way of working, not a paper to convert.
    */
   function markdownOffersConversion(tab: OpenTab): boolean {
     if (!workspace || documentOnly || !isMarkdownKind(tab.file.extension) || tab.file.skill) return false;
     const file = workspaceIndex.byPath.get(tab.file.path);
+    if (markdownConverted(tab)) return true;
     if (!file || file.noConversion || file.markdownConversions?.length) return false;
     // Converted just now, before the scan names the result.
     const task = conversionForFile(conversionTasks, tab.file.path);
     return !(task?.result && (task.status === "completed" || task.status === "drafted"));
   }
 
-  /** The original's own tab, which its finished ChalkLee takes over; one with unsaved edits keeps its place. */
+  /** A Markdown hidden behind the ChalkLee converted from it as it is now: the teacher edits that ChalkLee, not this. */
+  function markdownConverted(tab: OpenTab): boolean {
+    // Edits not yet saved keep it editable, to be saved: it is then no longer what was converted.
+    return !documentOnly && isMarkdownKind(tab.file.extension) && !tab.dirty && !!workspaceIndex.byPath.get(tab.file.path)?.convertedTo?.length;
+  }
+
+  /**
+   * The original's own tab, which its finished ChalkLee takes over; one with unsaved edits keeps its place, and so does a
+   * Markdown edited while it was being converted.
+   */
   function originalTabOf(task: ConversionTask) {
-    // A Markdown stays in its tab: the teacher keeps editing it, and the ChalkLee opens beside it.
-    if (isMarkdownKind(task.source.path.split(".").pop()?.toLowerCase() ?? "")) return undefined;
-    return tabsRef.current.find(tab => (tab.file.path === task.source.path || tab.file.path === task.snapshot.path) && !tab.dirty);
+    const note = isMarkdownKind(task.source.path.split(".").pop()?.toLowerCase() ?? "");
+    return tabsRef.current.find(tab => (tab.file.path === task.source.path || tab.file.path === task.snapshot.path) && !tab.dirty
+      && (!note || (tab.loadedModifiedAt ?? tab.file.modifiedAt) === task.source.modifiedAt));
   }
 
   /** A Markdown's way to a printable ChalkLee, from its own toolbar: convert, follow it, then open the result. */
@@ -3491,6 +3507,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         tab={tab}
                         active={tab.file.fileId === activeTabId}
                         showToolbar={!documentOnly && !(tab === activeTab ? activeMarkdownOffer : markdownOffersConversion(tab))}
+                        readOnly={markdownConverted(tab)}
                         sourceCompare={tab === activeTab ? activeSourceCompare : undefined}
                         markdownConversion={tab === activeTab ? activeMarkdownConversion : undefined}
                         onMarkdownPaper={handleMarkdownPaper}

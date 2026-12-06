@@ -162,7 +162,7 @@ describe("an original goes with the ChalkLee converted from it", () => {
     await writeFile(path.join(root, name), await createChalkLeeArchive(document));
   };
 
-  it.each(["pdf", "docx"])("moves the %s original with its result and restores both on undo", async extension => {
+  it.each(["pdf", "docx", "md", "markdown"])("moves the %s original with its result and restores both on undo", async extension => {
     await converted("下载/期中.chalklee", `下载/期中原卷.${extension}`);
     const plan = await planOrganize(host, { moves: [{ path: "下载/期中.chalklee", to: "数学/期中" }], removeEmpty: ["下载"] });
     expect(plan.moves.map(move => [path.relative(root, move.from), path.relative(root, move.directory)])).toEqual([["下载/期中.chalklee", "数学/期中"], [`下载/期中原卷.${extension}`, "数学/期中"]]);
@@ -175,9 +175,10 @@ describe("an original goes with the ChalkLee converted from it", () => {
     expect(await exists("下载/期中.chalklee")).toBe(true);
   });
 
-  // A Markdown note is not an original: it stays in view and in its folder, whatever its ChalkLee does.
-  it.each(["md", "markdown"])("leaves a %s note where it is when the ChalkLee converted from it moves", async extension => {
+  // Edited after it was converted, a Markdown is in view again and keeps to its folder, whatever its ChalkLee does.
+  it.each(["md", "markdown"])("leaves a %s note edited since its conversion where it is when the ChalkLee moves", async extension => {
     await converted("下载/期中.chalklee", `下载/期中笔记.${extension}`);
+    await writeFile(path.join(root, `下载/期中笔记.${extension}`), "改过的笔记");
     const plan = await planOrganize(host, { moves: [{ path: "下载/期中.chalklee", to: "数学/期中" }], removeEmpty: ["下载"] });
     expect(plan.moves.map(move => path.relative(root, move.from))).toEqual(["下载/期中.chalklee"]);
     expect(organizeConfirmation(host, plan).lines?.[0]).toBe("数学/期中/（新建）：期中.chalklee");

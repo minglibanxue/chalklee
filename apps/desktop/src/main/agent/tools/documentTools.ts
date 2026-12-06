@@ -141,7 +141,7 @@ function listing(root: string, node: WorkspaceDirectoryNode, depth: number, limi
 export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "workspace_list", label: "查看目录", surfaces: BOTH, kind: "read",
-    description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/LaTeX 已转换出的 ChalkLee（convertedTo）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
+    description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/LaTeX 原稿和 Markdown 已转换出的 ChalkLee（convertedTo），要改内容就改这份 ChalkLee，不改原稿（Markdown 转换后也算原稿，在目录中随 ChalkLee 隐藏）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
     notes: { mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。" },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ description: "子目录，省略为工作区根目录" })),
@@ -514,7 +514,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "html_update", label: "修改网页或笔记", surfaces: BOTH, kind: "write",
-    description: "修改工作区中的 HTML 网页或 Markdown 文档。先用 document_preview 读取全文和 revision（HTML 加 html:true，返回 nextSourceOffset 时继续读到要改的地方；没读完全文时只用 edits，不要整篇替换）；Markdown 用 markdown 传完整原文或 edits 逐处替换，已打开的笔记保留未保存内容并可撤销。小改动用 edits 逐处替换（find 按源码原样复制且只出现一次），大改动用 html 传入完整新源码，二者选一。网页已被其他人修改时拒绝写入，需重新读取。已打开的网页会自动刷新。改完用 document_preview 看效果和 errors；返回的新 revision 可直接用于下一次修改。",
+    description: "修改工作区中的 HTML 网页或 Markdown 文档；已转换为 ChalkLee 的 Markdown（workspace_list 中带 convertedTo）改转换出的 ChalkLee。先用 document_preview 读取全文和 revision（HTML 加 html:true，返回 nextSourceOffset 时继续读到要改的地方；没读完全文时只用 edits，不要整篇替换）；Markdown 用 markdown 传完整原文或 edits 逐处替换，已打开的笔记保留未保存内容并可撤销。小改动用 edits 逐处替换（find 按源码原样复制且只出现一次），大改动用 html 传入完整新源码，二者选一。网页已被其他人修改时拒绝写入，需重新读取。已打开的网页会自动刷新。改完用 document_preview 看效果和 errors；返回的新 revision 可直接用于下一次修改。",
     notes: { assistant: "老师的一次请求中改过的网页和笔记可用回复下方的“撤销这次修改”恢复。" },
     parameters: Type.Object({
       path: PathParam, revision: Type.String({ pattern: "^[a-f0-9]{16}$", description: "document_preview 返回的 revision" }),

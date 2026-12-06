@@ -188,9 +188,9 @@ describe("workspace file operations", () => {
 
 describe("moving a converted paper", () => {
   const digest = (content: string) => createHash("sha256").update(content).digest("hex");
-  async function converted(filePath: string, originals: string[]) {
+  async function converted(filePath: string, originals: string[], type: "pdf" | "markdown" = "pdf") {
     const document = createEmptyChalkLeeDocument(path.basename(filePath, ".chalklee"));
-    document.provenance = { method: "import", sources: originals.map((content, index) => ({ id: `source-${index}`, type: "pdf", fileName: `原稿${index}.pdf`, sha256: digest(content) })) };
+    document.provenance = { method: "import", sources: originals.map((content, index) => ({ id: `source-${index}`, type, fileName: `原稿${index}.${type === "pdf" ? "pdf" : "md"}`, sha256: digest(content) })) };
     await writeFile(filePath, await createChalkLeeArchive(document));
     return filePath;
   }
@@ -223,6 +223,22 @@ describe("moving a converted paper", () => {
     const result = await operations.paste(root, grade);
     expect(result.attached).toEqual([{ sourcePath: path.join(root, "期中.pdf"), targetPath: path.join(grade, "期中.pdf") }]);
     expect(await names(grade)).toEqual(new Set(["期中.chalklee", "期中.pdf"]));
+  });
+
+  it("carries a Markdown converted as it is, but not one in the skills folder", async () => {
+    const { root, operations } = await setup();
+    const grade = path.join(root, "高一"); await mkdir(grade);
+    await writeFile(path.join(root, "讲义.md"), "# 讲义");
+    const document = await converted(path.join(root, "讲义.chalklee"), ["# 讲义"], "markdown");
+    const result = await operations.transferTo(root, document, grade, "cut", true);
+    expect(result.attached).toEqual([{ sourcePath: path.join(root, "讲义.md"), targetPath: path.join(grade, "讲义.md") }]);
+
+    const skills = path.join(root, "技能"); await mkdir(skills);
+    await writeFile(path.join(skills, "出题.md"), "# 出题");
+    const skill = await converted(path.join(skills, "出题.chalklee"), ["# 出题"], "markdown");
+    const kept = await operations.transferTo(root, skill, grade, "cut", true);
+    expect(kept.attached).toBeUndefined();
+    expect(await names(skills)).toEqual(new Set(["出题.md"]));
   });
 
   it("leaves an original another ChalkLee still hides, or whose name is taken in the target, where it is", async () => {

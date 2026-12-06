@@ -3,7 +3,7 @@
 WorkBuddy、豆包工作、千问办公、Codex、Claude Code、Cursor 等支持 MCP 的 AI 应用可以连接 ChalkLee，用它们自己的模型查找、修改、组卷和转换资料文件夹里的文档。
 
 - AI 应用操作的是 ChalkLee 当前打开的资料文件夹。ChalkLee 没有打开时，AI 应用用到它会自动打开；ChalkLee 重新打开后，AI 应用不用重新连接（通过 HTTP 连接的除外）。
-- AI 应用可以直接修改资料文件夹里的 Markdown 和网页，ChalkLee 中已打开的会自动更新；ChalkLee 文档的修改，以及移动、改名、复制、删除文件，都由 ChalkLee 完成，这样已打开的文档不会丢失修改，原稿跟着文档走，删除的文件进废纸篓。
+- AI 应用可以直接修改资料文件夹里的 Markdown 和网页，ChalkLee 中已打开的会自动更新；已转换为 ChalkLee 的 Markdown 和其他原稿一样不再修改，改转换出的 ChalkLee 文档；ChalkLee 文档的修改，以及移动、改名、复制、删除文件，都由 ChalkLee 完成，这样已打开的文档不会丢失修改，原稿跟着文档走，删除的文件进废纸篓。
 - AI 应用使用自己的模型，读不到 ChalkLee 设置里保存的 API Key。
 - 修改与老师在 ChalkLee 里手动操作的效果相同：保留版本、可以撤销，不覆盖已有文件。
 

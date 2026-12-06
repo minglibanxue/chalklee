@@ -62,7 +62,7 @@ function findPanel(view: EditorView): Panel {
   dom.className = "markdown-find";
   const root = createRoot(dom);
   let text = "", seen: SearchQuery | null = null, focusRequest = 0, count: FindCount = { total: 0, current: -1 };
-  const editable = () => view.state.facet(EditorView.editable);
+  const editable = () => view.state.facet(EditorView.editable) && !view.state.readOnly;
   /** Searches the text and, as in ChalkLee, selects the first match at or after the caret. */
   const find = (value: string) => {
     text = value;

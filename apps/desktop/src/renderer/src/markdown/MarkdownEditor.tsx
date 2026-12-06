@@ -42,8 +42,10 @@ function copyWithFormat(event: ClipboardEvent, view: EditorView) {
   if (event.type === "cut" && !state.readOnly && state.facet(EditorView.editable)) view.dispatch({ changes: ranges, scrollIntoView: true, userEvent: "delete.cut" });
   return true;
 }
-export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, showToolbar = true, conversion, onPaperLike, onController, onState, onOutline, onError, onDirtyChange, onSaved }: ViewerCallbacks & {
+export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, showToolbar = true, readOnly = false, conversion, onPaperLike, onController, onState, onOutline, onError, onDirtyChange, onSaved }: ViewerCallbacks & {
   data: ArrayBuffer; filePath: string; modifiedAt: number | null; active: boolean; banner?: ReactNode; showToolbar?: boolean;
+  /** Converted to ChalkLee as it is now: read, searched and copied, but edited in the ChalkLee. */
+  readOnly?: boolean;
   /** The way to a printable ChalkLee; absent where the file cannot be converted from here. */
   conversion?: MarkdownConversion;
   /** Whether the note reads like a paper for students, which ChalkLee AI then offers to convert. */
@@ -52,8 +54,10 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
   onSaved(result: WriteDocumentResult, automatic: boolean): void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const runtime = useRef<{ view: EditorView; save(automatic?: boolean): Promise<void>; modifiedAt(): number | null } | null>(null);
+  const runtime = useRef<{ view: EditorView; save(automatic?: boolean): Promise<void>; modifiedAt(): number | null; applyReadOnly(): void } | null>(null);
   const conversionRef = useRef(conversion); conversionRef.current = conversion;
+  const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+  const locked = useRef(new Compartment()).current;
   const callbacks = useRef({ onController, onState, onOutline, onError, onDirtyChange, onSaved, onPaperLike });
   callbacks.current = { onController, onState, onOutline, onError, onDirtyChange, onSaved, onPaperLike };
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,7 +111,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
       if (paper !== paperLike) { paperLike = paper; callbacks.current.onPaperLike?.(paper); }
     };
     const formatting = (build: (state: EditorState) => TransactionSpec) => (editor: EditorView) => {
-      if (!editor.state.facet(EditorView.editable)) return false;
+      if (!editor.state.facet(EditorView.editable) || editor.state.readOnly) return false;
       editor.dispatch(build(editor.state), { userEvent: "input.format" });
       return true;
     };
@@ -131,14 +135,14 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
         { tag: tags.strikethrough, textDecoration: "line-through" },
         { tag: [tags.processingInstruction, tags.meta], color: "var(--cm-ui-muted)" },
         { tag: tags.link, color: "var(--cm-theme-accent-ink)" }
-      ])), livePreview, EditorView.lineWrapping, editable.of(EditorView.editable.of(true)),
+      ])), livePreview, EditorView.lineWrapping, editable.of(EditorView.editable.of(!readOnlyRef.current)), locked.of(EditorState.readOnly.of(readOnlyRef.current)),
       EditorView.contentAttributes.of({ "aria-label": "Markdown 编辑器", spellcheck: "false" }),
       keymap.of([{ key: "Mod-s", run: () => { void save().catch(() => undefined); return true; } }, { key: "Mod-b", run: formatting(state => toggleInline(state, "bold")) }, { key: "Mod-i", run: formatting(state => toggleInline(state, "italic")) }, ...searchKeymap.filter(binding => binding.key !== "Mod-f"), ...defaultKeymap, ...historyKeymap]),
       EditorView.domEventHandlers({ copy: copyWithFormat, cut: copyWithFormat, paste(event, editor) {
         // Formatting pasted from a web page, Word or ChalkLee is kept as Markdown; ⇧⌘V still pastes plain text, and a
         // copy from a note pastes as its own source.
         const html = event.clipboardData?.getData("text/html");
-        if (!html || html.includes(MARKDOWN_CLIPBOARD_ATTRIBUTE) || !editor.state.facet(EditorView.editable)) return false;
+        if (!html || html.includes(MARKDOWN_CLIPBOARD_ATTRIBUTE) || !editor.state.facet(EditorView.editable) || editor.state.readOnly) return false;
         const pasted = htmlToMarkdown(new DOMParser().parseFromString(html, "text/html").body);
         if (pasted === null) return false;
         event.preventDefault();
@@ -183,7 +187,11 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     const position = viewPositions.get(filePath);
     if (position) { view.dispatch({ selection: { anchor: Math.min(position.anchor, view.state.doc.length) } }); requestAnimationFrame(() => { if (!disposed) { view.scrollDOM.scrollTop = position.scroll; syncScrolled(); } }); }
     else syncScrolled();
-    runtime.current = { view, save, modifiedAt: () => diskModifiedAt };
+    // Read only takes no input at all, like an original's preview: the readOnly facet alone lets the Markdown keymap's
+    // Enter and Backspace through.
+    const applyReadOnly = () => view.dispatch({ effects: [editable.reconfigure(EditorView.editable.of(!paused && !readOnlyRef.current)),
+      locked.reconfigure(EditorState.readOnly.of(readOnlyRef.current))] });
+    runtime.current = { view, save, modifiedAt: () => diskModifiedAt, applyReadOnly };
     publish();
     outline(); callbacks.current.onState({ currentPage: 1, pageCount: 0, zoom: 100 });
     const noop = () => undefined;
@@ -202,7 +210,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     const unregister = registerWorkspaceEditor(filePath, async saveChanges => {
       if (paused) throw new Error("文档正在进行其他操作，请稍后重试。");
       paused = true; clearTimeout(timer); view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(false)) }); setEditableState(false);
-      const release = () => { paused = false; view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(true)) }); setEditableState(true); schedule(); };
+      const release = () => { paused = false; view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!readOnlyRef.current)) }); setEditableState(true); schedule(); };
       try { await saving; if (saveChanges) await save(true); return release; } catch (error) { release(); throw error; }
     }, () => dirty || !!saving);
     const editorId = crypto.randomUUID();
@@ -293,9 +301,14 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, [active]);
+  // Converted meanwhile (or edited again elsewhere), the same editor keeps its place and undo history.
+  useEffect(() => {
+    const current = runtime.current;
+    if (current && current.view.state.readOnly !== readOnly) current.applyReadOnly();
+  }, [readOnly]);
   const command = (command: MarkdownCommand) => {
     const view = runtime.current?.view;
-    if (!view || !view.state.facet(EditorView.editable)) return;
+    if (!view || !view.state.facet(EditorView.editable) || view.state.readOnly) return;
     // Back in the text first, so what the command selects (a new table's first cell, say) opens as source.
     view.focus();
     if ("history" in command) { (command.history === "undo" ? undo : redo)(view); return; }

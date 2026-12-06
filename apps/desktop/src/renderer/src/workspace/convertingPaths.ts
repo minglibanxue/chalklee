@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { isOriginalKind } from "../../../shared/document/kinds";
 import type { WorkspaceDirectoryNode } from "../../../shared/contracts";
 import { BUILT_IN_CONVERSION_STALL_MS, conversionActivity, conversionIsRunning, type ConversionTask } from "../../../shared/conversion/tasks";
 import { findWorkspaceNode } from "./breadcrumbs";
@@ -19,7 +18,7 @@ export function convertingTreePaths(root: WorkspaceDirectoryNode | undefined, ta
     if (task.phase === "proofread" || !conversionIsRunning(task)) continue;
     if (conversionActivity(task, now)?.stalled) continue;
     const source = findWorkspaceNode(root, task.source.path);
-    const hidden = source?.kind === "file" && isOriginalKind(source.extension) && Boolean(source.convertedTo?.length);
+    const hidden = source?.kind === "file" && Boolean(source.convertedTo?.length);
     const target = hidden ? task.into ?? task.result?.file.path ?? task.source.path : task.source.path;
     (paths ??= new Set()).add(target);
     // The answer file converted with it is being read as well.

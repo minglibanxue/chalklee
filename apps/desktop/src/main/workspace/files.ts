@@ -13,7 +13,7 @@ import { readChalkLeeArchiveMetadata } from "@chalklee/format";
 import type { VerifyWorkspaceArchive } from "./archiveValidation";
 import { openWorkspaceArchiveValidationCache } from "./archiveValidationCache";
 import { chalkLeeSkillDescription, isWorkspaceSkill, markSkills } from "./skills";
-import { skillDescription } from "../../shared/skills";
+import { SKILLS_FOLDER, skillDescription } from "../../shared/skills";
 import { recordDocumentVersion } from "./versions";
 import type { DocumentVersionReason } from "../../shared/document/versions";
 import { workspaceEntryName } from "../../shared/workspace/names";
@@ -133,9 +133,10 @@ export async function scanWorkspace(rootPath: string, { workspaceRoot = rootPath
   // read their own inputs. Mixed workspaces keep byte-exact validation before
   // hiding originals or reporting whether conversion results are available.
   const verifyLinks = !browseFirst || files.some(file => isOriginalKind(file.extension) || isMarkdownKind(file.extension));
+  const canonicalWorkspaceRoot = workspaceRoot === rootPath ? canonicalRoot : await realpath(workspaceRoot);
   await Promise.all([
-    ...(verifyLinks ? [linkWorkspaceConversions(files, { archiveCache, verifyArchive }, workspaceRoot === rootPath).then(() => archiveCache?.save())] : []),
-    markSkills(workspaceRoot === rootPath ? canonicalRoot : await realpath(workspaceRoot), files),
+    ...(verifyLinks ? [linkWorkspaceConversions(files, { archiveCache, verifyArchive, skillsFolder: path.join(canonicalWorkspaceRoot, SKILLS_FOLDER) }, workspaceRoot === rootPath).then(() => archiveCache?.save())] : []),
+    markSkills(canonicalWorkspaceRoot, files),
     // A damaged marks file must not stop the folder from opening.
     markOriginalsNotNeedingConversion(canonicalRoot, files).catch(error => console.warn("[workspace] 无法读取不需要转换的原稿记录", error))
   ]);
