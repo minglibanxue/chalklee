@@ -223,7 +223,9 @@
   white-space: nowrap;
 }
 .app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger[aria-pressed="true"],
-.app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger[aria-pressed="true"]:hover:not(:disabled) {
+.app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger[aria-pressed="true"]:hover:not(:disabled),
+.app-shell .source-beside-header .sidebar-pane-actions > .source-beside-link-trigger[aria-pressed="true"],
+.app-shell .source-beside-header .sidebar-pane-actions > .source-beside-link-trigger[aria-pressed="true"]:hover:not(:disabled) {
   color: var(--cm-ui-selected-fg);
   background: var(--cm-ui-selected-bg);
   box-shadow: var(--cm-ui-selected-shadow);

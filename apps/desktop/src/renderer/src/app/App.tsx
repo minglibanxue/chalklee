@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
@@ -138,6 +138,9 @@ function createQuestionBasketControls(
     }
   };
 }
+
+/** Whether the original beside a document and the document scroll together. */
+const SOURCE_SCROLL_LINKED_KEY = "chalklee.sourceScrollLinked";
 
 export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
@@ -359,6 +362,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
   const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
+  // Scrolling, or clicking, either side moves the other to the same place, unless the teacher turned that off to look
+  // at two places at once; going to a place to check still turns both.
+  const [sourceScrollLinked, setSourceScrollLinked] = useState(() => localStorage.getItem(SOURCE_SCROLL_LINKED_KEY) !== "false");
+  useEffect(() => { localStorage.setItem(SOURCE_SCROLL_LINKED_KEY, String(sourceScrollLinked)); }, [sourceScrollLinked]);
   const besideRequestRef = useRef(0);
   const besideShownRequestRef = useRef(0);
   const documentFrameRef = useRef<HTMLElement>(null);
@@ -1664,6 +1671,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (file && shownId && place.sourceId !== shownId && activeTab) openSourceBesideRef.current(activeTab, file, { page: place.page, box: place.box });
       else {
         const focus = sourceFocus(place), span = focus.box ? original.sourceRegionSpan!(focus) : undefined;
+    // Turned off, neither side moves the other: not by scrolling, the caret or a click.
+    if (!sourceScrollLinked) return;
         if (span) scrolling?.level(span);
         original.showSourceRegion!({ page: place.page, box: place.box, region: place.region });
       }
@@ -1674,7 +1683,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (place) original.showSourceRegion!({ page: place.page, box: place.box, region: place.region });
     });
     return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
-  }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
+  }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab, sourceScrollLinked]);
   // A Word original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
   const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
   /** What of the document a box drawn on the Word original beside it covers, by where its blocks of words are found printed. */
@@ -1720,6 +1729,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const { doc, source, links } = current(), place = wordPlaceOf(doc, source, links, ids);
       if (!place) return;
       const span = original.wordBlockSpan!(place);
+    if (!sourceScrollLinked) return () => { wordFrameAreaRef.current = null; };
       if (span) scrolling?.level(span);
       original.showWordBlock!(place);
     });
@@ -1729,7 +1739,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place);
     });
     return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); wordFrameAreaRef.current = null; };
-  }, [besideWord, viewerController, sourceCaptureActive]);
+  }, [besideWord, viewerController, sourceCaptureActive, sourceScrollLinked]);
 
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
   const handleFollowUpPlace = useCallback((place?: ImportFollowUpItem) => {
@@ -3630,6 +3640,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   sourceController={besideWord}
                   documentController={viewerController}
                   frameArea={wordFrameArea}
+                {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
+                  <button type="button" className="source-beside-link-trigger" aria-pressed={sourceScrollLinked} aria-label="一起滚动"
+                    title={sourceScrollLinked ? "一起滚动：滚动或点击一边，另一边跟着到同一处" : "一起滚动：已关闭，两边各自滚动"}
+                    onClick={() => setSourceScrollLinked(linked => !linked)}><Link2 size={15} aria-hidden="true" /></button>
+                ) : null}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
