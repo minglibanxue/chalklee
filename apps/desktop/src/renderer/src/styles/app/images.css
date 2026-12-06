@@ -21,7 +21,8 @@
   display: none;
 }
 
-.chalklee-paper:not(:focus-within) .chalklee-image-node.selected .chalklee-image-surface { outline: none; }
+/* Once the paper loses focus the picture no longer looks selected, as a text selection does not. */
+.chalklee-paper:not(:focus-within) .chalklee-image-node.selected .chalklee-image-surface { outline: none; box-shadow: none; }
 
 .chalklee-image-resize-controls { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .chalklee-image-resize-handle {
