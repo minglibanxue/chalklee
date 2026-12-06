@@ -60,6 +60,7 @@ import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
 import { SourceQuestionFrames } from "../conversion/SourceQuestionFrames";
+import { WordSourceFrames } from "../conversion/WordSourceFrames";
 import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, selectedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
 import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
@@ -3624,11 +3625,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
+              ) : sourceCaptureActive && besideWord && viewerController?.recognizeSourceFrame ? (
+                <WordSourceFrames
+                  sourceController={besideWord}
+                  documentController={viewerController}
+                  frameArea={wordFrameArea}
+                  onClose={() => setSourceCaptureActive(false)}
+                  onNotice={(message, alert) => notify(message, alert)}
+                />
               ) : sourceCaptureActive ? (
                 <SourceCaptureOverlay
                   sourceController={besideRuntime?.controller ?? null}
                   documentController={viewerController}
-                  frameArea={besideWord ? wordFrameArea : undefined}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />

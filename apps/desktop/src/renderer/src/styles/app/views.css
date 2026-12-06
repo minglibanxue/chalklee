@@ -448,7 +448,8 @@
   left: -1.5px;
 }
 /* A note on the box at hand for ChalkLee AI, typed where its buttons are. */
-.pdf-viewer-container .pdf-frame-note {
+.pdf-viewer-container .pdf-frame-note,
+.source-capture-overlay .pdf-frame-note {
   width: 132px;
   height: 26px;
   box-sizing: border-box;
@@ -461,14 +462,17 @@
   font: 400 var(--cm-font-size-small)/1 var(--cm-ui-font);
   cursor: text;
 }
-.pdf-viewer-container .pdf-frame-note::placeholder {
+.pdf-viewer-container .pdf-frame-note::placeholder,
+.source-capture-overlay .pdf-frame-note::placeholder {
   color: var(--cm-ui-muted);
 }
-.pdf-viewer-container .pdf-frame-note:focus {
+.pdf-viewer-container .pdf-frame-note:focus,
+.source-capture-overlay .pdf-frame-note:focus {
   border-color: var(--cm-theme-selection-border);
 }
 /* Each place framed, counted as the original is read, beside its boxes' top left corner, where there is more than one. */
-.pdf-viewer-container .pdf-frame-number {
+.pdf-viewer-container .pdf-frame-number,
+.source-capture-overlay .pdf-frame-number {
   position: absolute;
   top: -1.5px;
   right: calc(100% + 5px);

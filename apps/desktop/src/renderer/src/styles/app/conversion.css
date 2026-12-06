@@ -270,6 +270,21 @@
   pointer-events: none;
   box-shadow: 0 4px 16px rgb(var(--cm-theme-shadow-rgb) / .12), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06);
 }
+/* Boxes framed on a Word original, kept on what they frame as it scrolls, drawn as on a PDF original. */
+.source-capture-overlay .source-frame-box {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+  background: rgb(var(--cm-theme-accent-rgb) / .06);
+  box-shadow: 0 0 0 1.5px var(--cm-theme-accent-strong);
+  cursor: move;
+}
+.source-capture-overlay .source-frame-box.is-drawing {
+  background: rgb(var(--cm-theme-accent-rgb) / .08);
+  box-shadow: none;
+  outline: 1.5px dashed var(--cm-theme-accent-strong);
+  pointer-events: none;
+}
 /* Taking all the boxes away, where there are several. */
 .source-capture-hint.has-action {
   padding: 3px;
