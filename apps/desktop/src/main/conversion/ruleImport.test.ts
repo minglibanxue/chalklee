@@ -135,6 +135,11 @@ describe("converting by rules", () => {
     // Steps numbered from the label's line, or below a label alone on its line, are the solution's.
     expect(await convert(["例1．计算 12×5。", "【解析】1. 先算 10×5=50。", "2. 再算 2×5=10。", "3. 相加得 60。", "例2．计算 13×5。", "【解析】", "1. 先算 10×5。", "2. 再算 3×5。", "例3．计算 14×5。"]))
       .toEqual([["box", "auto", "计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["box", "auto", "计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["box", "auto", "计算 14×5。"]]);
+    // A handout's 辨 and 拓 after a solution open questions of their own, and its homework keeps A1, B1 as numbers.
+    expect(await convert(["辨1 判断：a 不小于 3 可以写成 a>3。（　）", "【解答】错。", "例1 解不等式 2x>4。", "【解答】x>2。", "拓1 比较 a 与 b 的大小。", "【解答】a>b。",
+      "# 作业A", "A1 解不等式 3x<9。", "【解答】x<3。", "A2 解不等式 x+1>2。", "【解答】x>1。", "# 作业B", "B1 解不等式 -x>1。", "【解答】x<-1。", "B2 解不等式 -2x<4。", "【解答】x>-2。"]))
+      .toEqual([["box", "auto", "判断：a 不小于 3 可以写成 a>3。（　）", "错。"], ["box", "auto", "解不等式 2x>4。", "x>2。"], ["box拓", "auto", "比较 a 与 b 的大小。", "a>b。"],
+        "heading", ["A1", "解不等式 3x<9。", "x<3。"], ["A2", "解不等式 x+1>2。", "x>1。"], "heading", ["B1", "解不等式 -x>1。", "x<-1。"], ["B2", "解不等式 -2x<4。", "x>-2。"]]);
   });
 
   it("shows what converting would make of every line, and the places it will list, without saving anything", async () => {
@@ -147,12 +152,12 @@ describe("converting by rules", () => {
         parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
     };
     // Markers the built-in reading does not know: "例1．" and "【点拨】" it reads by itself.
-    const lines = ["# 一、选择题", "注意：例题后面还有练习。", "辨1．计算 3+5。", "A. 8", "B. 9", "【提示】先算个位。", "2. 写出 9 的相邻数。", "【答案】相邻数是 8 和 10", "（1）甲题（  ）", "A．甲", "B．乙"];
-    const rules = { version: 1 as const, rules: [markerRuleFromExample("question", "辨1．")!, markerRuleFromExample("analysis", "【提示】")!, markerRuleFromExample("ignore", "注意：")!] };
+    const lines = ["# 一、选择题", "注意：例题后面还有练习。", "导1．计算 3+5。", "A. 8", "B. 9", "【提示】先算个位。", "2. 写出 9 的相邻数。", "【答案】相邻数是 8 和 10", "（1）甲题（  ）", "A．甲", "B．乙"];
+    const rules = { version: 1 as const, rules: [markerRuleFromExample("question", "导1．")!, markerRuleFromExample("analysis", "【提示】")!, markerRuleFromExample("ignore", "注意：")!] };
     const preview = previewRuleConversion(await read(lines, rules));
     if (!("lines" in preview)) throw new Error("not read");
     expect(preview.lines.map(line => [line.kind, line.label ?? ""])).toEqual([
-      ["heading", ""], ["ignore", ""], ["question", "辨1"], ["option", ""], ["option", ""], ["analysis", ""], ["question", "2"], ["answer", ""], ["question", ""], ["option", ""], ["option", ""]
+      ["heading", ""], ["ignore", ""], ["question", "导1"], ["option", ""], ["option", ""], ["analysis", ""], ["question", "2"], ["answer", ""], ["question", ""], ["option", ""], ["option", ""]
     ]);
     expect(preview.lines.filter(line => line.doubt).map(line => [line.text, line.doubt])).toEqual([["（1）甲题（  ）", "没有读到题号，单独整理成了一道题，请核对"]]);
     expect(preview.questions).toBe(3);

@@ -1,6 +1,6 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
 import { importQuestionAnchors } from "./questionAnchors";
-import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, type CompiledSplitRules } from "./splitRules";
+import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "./splitRules";
 import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading } from "./answerSource";
 
 // "【答案】", and per question "【24题答案】", "【1~3 题答案】" (a space may sit between the number and 题). A
@@ -694,6 +694,8 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
   // numbered apart, and the practice after it, numbered from 1 again, is not
   // its solution restating question 1.
   const texts = rules ? blocks.map(wordSourceText) : [];
+  // Homework numbered A1, A2 and B1, B2 opens its questions as such a marker does.
+  if (rules) rules = withLetteredRuns(rules, texts);
   const nonQuestion = texts.map(text => isConfiguredNonQuestion(text, rules!));
   const customAnswer = texts.map(text => hasMarkedLine(text, rules!.answerMarkers));
   const customAnalysis = texts.map(text => hasMarkedLine(text, rules!.analysisMarkers));

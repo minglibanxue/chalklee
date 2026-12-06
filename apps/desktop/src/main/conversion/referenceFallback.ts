@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, type CompiledSplitRules } from "../../shared/conversion/splitRules";
+import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnalysisLabel, wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
@@ -457,7 +457,8 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const entries = referenceSourceEntries(workingReferenceInput(input, base.sourceRevisions));
   const placed = new Set(base.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
   const candidates: Candidate[] = [];
-  const compiled = compileOptionalSplitRules(input.splitRules);
+  const rules = compileOptionalSplitRules(input.splitRules);
+  const compiled = rules && withLetteredRuns(rules, entries.map(entry => entry.text));
   const found = questionCandidates(entries, placed, compiled), numbers = new Set(found.map(candidate => candidate.number));
   // A number with nothing after it but a solution ("1." over "【参考答案】C" and "解析：……"), where a question so numbered
   // is printed before it, is that question's entry in a key, not the question again: it goes to the question as the

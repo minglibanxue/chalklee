@@ -7,7 +7,7 @@
  * Sources are limited in count and length and compiled defensively: one that does not compile is left out.
  */
 
-import { importPunctuatedQuestionStart, importQuestionLabel } from "./questionAnchors";
+import { importLetteredLabel, importPunctuatedQuestionStart, importQuestionLabel } from "./questionAnchors";
 
 export interface SplitRules {
   version: 1;
@@ -50,6 +50,23 @@ export function compileSplitRules(rules: SplitRules): CompiledSplitRules {
 
 /** Compiled only when a conversion follows the teacher's rules; otherwise the built-in reading stays as it is. */
 export const compileOptionalSplitRules = (rules?: SplitRules): CompiledSplitRules | undefined => rules ? compileSplitRules(rules) : undefined;
+
+/**
+ * The letters an original numbers a run of questions with (A1, A2…; B1, B2…), as handouts number homework by level:
+ * once lines open with a letter's 1 and its 2, its labels open questions, as a teacher's marker does. A letter that
+ * opens a line only now and then ("H2 在空气中燃烧") is words.
+ */
+export function withLetteredRuns(compiled: CompiledSplitRules, texts: readonly string[]): CompiledSplitRules {
+  const numbers = new Map<string, Set<number>>();
+  for (const text of texts) {
+    const label = importLetteredLabel(text);
+    if (label) numbers.set(label.letter, (numbers.get(label.letter) ?? new Set()).add(label.number));
+  }
+  const letters = [...numbers].filter(([, seen]) => seen.has(1) && seen.has(2)).map(([letter]) => letter);
+  if (!letters.length) return compiled;
+  const prefix = new RegExp(`^[ \\t]*[${letters.join("")}]([0-9０-９]{1,2})(?![0-9０-９A-Za-z])(?=[ \\t]*[.．、:：]|[ \\t]+\\S)`, "m");
+  return { ...compiled, questionPrefixes: [...compiled.questionPrefixes, prefix] };
+}
 
 export interface QuestionPrefixMatch { label: string; number?: string }
 

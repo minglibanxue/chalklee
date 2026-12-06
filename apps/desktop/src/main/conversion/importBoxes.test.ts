@@ -3,7 +3,7 @@ import { chalkLeeQuestionCounter, validateChalkLeeSemantics, type ChalkLeeDocume
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { chalkLeeBoxStyleProblem } from "../../shared/document/boxStyleCheck";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { boxImportExamples, boxImportFramedTables, importPrintedExampleLabel } from "./importBoxes";
+import { boxImportExamples, boxImportFramedTables, importPrintedExampleLabel, numberImportLetteredQuestions } from "./importBoxes";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 let ids = 0;
@@ -38,6 +38,8 @@ describe("examples and practice in boxes", () => {
     expect(importPrintedExampleLabel("例 2．")).toEqual({ name: "例", number: 2, brackets: false });
     expect(importPrintedExampleLabel("变式１-２")).toEqual({ name: "变式", number: 1, sub: 2, brackets: false });
     expect(importPrintedExampleLabel("跟踪训练3")).toEqual({ name: "跟踪训练", number: 3, brackets: false });
+    expect(importPrintedExampleLabel("辨1")).toEqual({ name: "辨", number: 1, brackets: false });
+    expect(importPrintedExampleLabel("【拓展2】")).toEqual({ name: "拓展", number: 2, brackets: true });
     for (const label of ["1", "练习4", "习题5", "第6题", "例", "【例1", "例1的方法"]) expect(importPrintedExampleLabel(label)).toBeUndefined();
   });
 
@@ -87,6 +89,19 @@ describe("examples and practice in boxes", () => {
     expect(plain(second!.content![0])).toBe("计算 3+5。");
   });
 
+  it("boxes a handout's 辨 and 拓 with its practice, each name counted on its own", () => {
+    const document = paper(
+      heading("考点1"), question({ mode: "none" }, text("辨1 判断：……")), question({ mode: "none" }, text("例1 计算 1+1。")), question({ mode: "none" }, text("练1 计算 2+2。")),
+      question({ mode: "none" }, text("拓1 比较大小。")),
+      heading("考点2"), question({ mode: "none" }, text("辨1 判断：……")), question({ mode: "none" }, text("例1 计算 3+3。")), question({ mode: "none" }, text("练1 计算 4+4。")),
+      question({ mode: "none" }, text("拓2 求取值范围。"))
+    );
+    boxImportExamples(document);
+    expect(printed(document)).toEqual(["heading", "辨1", "例1", "练1", "拓1", "heading", "辨1", "例1", "练1", "拓2"]);
+    expect((document.content.content as Node[]).filter(block => block.type === "box").map(box => plain(box.content![0]))).toEqual(["判断：……", "计算 1+1。", "计算 2+2。", "比较大小。", "判断：……", "计算 3+3。", "计算 4+4。", "求取值范围。"]);
+    expect(validateChalkLeeSemantics(document)).toEqual([]);
+  });
+
   it("leaves examples already in a box, in a group or without a number as they are", () => {
     const group = { type: "questionGroup", attrs: { id: "g", kind: "composite", number: { mode: "none" } },
       content: [{ type: "questionMaterial", attrs: { id: "m" }, content: [text("材料")] }, { type: "subQuestionList", attrs: { id: "l" }, content: [fixed("例1")] }] };
@@ -94,6 +109,24 @@ describe("examples and practice in boxes", () => {
     const before = JSON.stringify(document);
     boxImportExamples(document);
     expect(JSON.stringify(document)).toBe(before);
+  });
+});
+
+describe("homework numbered by level", () => {
+  it("takes A1, A2 and B1, B2 at the start of the words as the questions' numbers", () => {
+    const document = paper(
+      heading("作业A"), question({ mode: "none" }, text("A1 解不等式 2x>4。")), question({ mode: "none" }, text("A2．解不等式 3x<9。")),
+      heading("作业B"), question({ mode: "none" }, text("B1 解不等式 x-1>0。")), fixed("B2"),
+      question({ mode: "none" }, text("H2 在空气中燃烧，生成什么？")), question({ mode: "none" }, text("C1 只有一道。"))
+    );
+    numberImportLetteredQuestions(document);
+    const questions = (document.content.content as Node[]).filter(block => block.type === "question");
+    expect(questions.map(node => [node.attrs!.number.label ?? node.attrs!.number.mode, plain(node.content![0])])).toEqual([
+      ["A1", "解不等式 2x>4。"], ["A2", "解不等式 3x<9。"], ["B1", "解不等式 x-1>0。"], ["B2", "题干"],
+      // Not a run: a letter that opens one line only is words.
+      ["none", "H2 在空气中燃烧，生成什么？"], ["none", "C1 只有一道。"]
+    ]);
+    expect(validateChalkLeeSemantics(document)).toEqual([]);
   });
 });
 

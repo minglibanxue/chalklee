@@ -38,24 +38,25 @@ export const importExampleNumber = (text: string): string | undefined =>
 export interface ImportExampleLabel { kind: "example" | "practice"; number: number; sub?: number }
 /**
  * What a worked example, or the practice printed after one, is called: "例1", "【例1-2】", and "变式1", "【练2】",
- * "跟踪训练3". A practice label is set off from its words; "变式1的解法", "例1的方法" and "例1和例2" are mentions.
+ * "跟踪训练3", "【辨1】", "【拓2】". A practice label is set off from its words; "变式1的解法", "例1的方法" and "例1和例2"
+ * are mentions.
  */
 export function importExampleLabel(text: string): ImportExampleLabel | undefined {
   const plain = text.normalize("NFKC");
-  const found = plain.match(/^\s*([【[(]?)\s*(典型例题|典例|例题?|变式(?:训练|练习|题)?|(?:跟踪|对点|针对|即时|巩固)(?:训练|练习)|举一反三|练)\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,2}))?(?!\d)/);
+  const found = plain.match(/^\s*([【[(]?)\s*(典型例题|典例|例题?|变式(?:训练|练习|题)?|(?:跟踪|对点|针对|即时|巩固)(?:训练|练习)|举一反三|练|辨析?|拓展?)\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,2}))?(?!\d)/);
   if (!found) return undefined;
   const [label, bracket, name, number, sub] = found, rest = plain.slice(label.length), next = rest.slice(0, 1), kind = /例/.test(name) ? "example" : "practice";
-  if (kind === "practice" && (bracket ? !/[】\])]/.test(next) : name === "练" || next && !/[\s.、:,(【]/.test(next))) return undefined;
+  if (kind === "practice" && (bracket ? !/[】\])]/.test(next) : /^[练辨拓]$/.test(name) || next && !/[\s.、:,(【]/.test(next))) return undefined;
   if (kind === "example" && !bracket && /^\s*(?:的|中的|[和与、]\s*例)/.test(rest)) return undefined;
   return { kind, number: Number(number), ...(sub ? { sub: Number(sub) } : {}) };
 }
 
 /**
  * What worked examples and the practice after them are commonly printed with: "例1", "【典例2】", "【变式1-2】",
- * "跟踪训练3", "【对点训练1】", "练习4", "习题5", "第6题". A bracket closes right after the number; "例1的方法", "例1中",
- * "例1和例2" and "习题1.2" speak of questions or a set of them.
+ * "跟踪训练3", "【对点训练1】", "练习4", "习题5", "第6题", and a handout's "辨1" (辨析) and "拓2" (拓展). A bracket closes
+ * right after the number; "例1的方法", "例1中", "例1和例2" and "习题1.2" speak of questions or a set of them.
  */
-const QUESTION_LABEL = /^[ \t]*([【[［〔]?)[ \t]*(典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|习题|第(?=[ \t]*[0-9０-９]{1,3}[ \t]*题))[ \t]*([0-9０-９]{1,3})(?:[ \t]*[-－–—][ \t]*[0-9０-９]{1,2})?(?![0-9０-９])[ \t]*(题?)[ \t]*/;
+const QUESTION_LABEL = /^[ \t]*([【[［〔]?)[ \t]*(典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|辨析?|拓展?|习题|第(?=[ \t]*[0-9０-９]{1,3}[ \t]*题))[ \t]*([0-9０-９]{1,3})(?:[ \t]*[-－–—][ \t]*[0-9０-９]{1,2})?(?![0-9０-９])[ \t]*(题?)[ \t]*/;
 
 /** The label a question is printed with, as printed, and its number, for reading worked examples and practice as questions. */
 export function importQuestionLabel(text: string): { label: string; number: string } | undefined {
@@ -71,10 +72,22 @@ export function importQuestionLabel(text: string): { label: string; number: stri
     label += close[0];
   } else if (!/\s$/.test(label)) {
     // Run on into the words: "例1已知…", but "例1的方法", "例1中", "例1、例2" speak of it.
-    if (/^(?:[的中里]|[和与及、][ \t]*(?:例|变式|练|习题|第)|[.．][0-9０-９])/.test(rest)) return undefined;
+    if (/^(?:[的中里]|[和与及、][ \t]*(?:例|变式|练|辨|拓|习题|第)|[.．][0-9０-９])/.test(rest)) return undefined;
     label += rest.match(/^[.．、:：][ \t]*/)?.[0] ?? "";
   }
   return { label: label.trim(), number: number.normalize("NFKC") };
+}
+
+/**
+ * "A1 解不等式…", "B2．…": a question numbered with a letter, as handouts number homework by level (A 组, B 组). The
+ * letter is a capital written against its number ("A 1" is a choice and its value), and the number is set off from the
+ * words. Only a run of them is a numbering (`withLetteredRuns`): a line that opens "H2 在空气中燃烧" is words.
+ */
+export function importLetteredLabel(text: string): { letter: string; number: number; label: string } | undefined {
+  const found = text.match(/^[ \t]*([A-Z])([0-9０-９]{1,2})(?![0-9０-９A-Za-z])(?=[ \t]*[.．、:：]|[ \t]+\S)/);
+  if (!found) return undefined;
+  const number = Number(found[2].normalize("NFKC"));
+  return { letter: found[1], number, label: `${found[1]}${number}` };
 }
 
 /** "41. A. ": the number of a question printed on its first option, as cloze questions are. */

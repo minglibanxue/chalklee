@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { CHALKLEE_QUESTION_NUMBER_COLOR, chalkLeePageSize, chalkLeeQuestionCounter, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeDocument } from "@chalklee/format";
-import { importQuestionLabel } from "../../shared/conversion/questionAnchors";
+import { importLetteredLabel, importQuestionLabel } from "../../shared/conversion/questionAnchors";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 type NumberStyle = NonNullable<ChalkLeeBoxFrame["numberStyle"]>;
 
 /**
- * What worked examples and the practice after them are printed with: 例1, 【典例2】, 变式1-1, 跟踪训练3, 【练2】. Plain
- * exercise numbers (练习4, 习题5, 第6题) are the paper's own numbering, not a kind of question of their own.
+ * What worked examples and the practice after them are printed with: 例1, 【典例2】, 变式1-1, 跟踪训练3, 【练2】, and a
+ * handout's 辨1 (辨析) and 拓2 (拓展). Plain exercise numbers (练习4, 习题5, 第6题) are the paper's own numbering, not a kind
+ * of question of their own.
  */
-const NAMES = "典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练";
+const NAMES = "典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练|辨析?|拓展?";
 const PRINTED = new RegExp(`^([【\\[〔]?)\\s*(${NAMES})\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*([】\\]〕]?)\\s*[.．、:：]?$`);
 
 interface PrintedLabel { name: string; number: number; sub?: number; brackets: boolean }
@@ -194,6 +195,37 @@ export function boxImportExamples(document: ChalkLeeDocument) {
   }
   appearance.boxStyles = styles as typeof appearance.boxStyles;
   document.content.content = blocks.map(block => boxes.get(block) ?? block) as ChalkLeeDocument["content"]["content"];
+}
+
+/**
+ * Homework a handout numbers by level (A1, A2…; B1, B2…) keeps its numbers as printed: a question in the body that
+ * opens with such a label takes it as its number once the letter numbers a run (its 1 and its 2), and its words start
+ * after it. A lone "H2 在空气中燃烧" stays words.
+ */
+export function numberImportLetteredQuestions(document: ChalkLeeDocument) {
+  const numbers = new Map<string, Set<number>>();
+  const count = (letter: string, number: number) => numbers.set(letter, (numbers.get(letter) ?? new Set()).add(number));
+  const found = (document.content.content as Node[]).flatMap(node => {
+    if (node.type !== "question" && node.type !== "questionGroup") return [];
+    const number = node.attrs?.number;
+    if (number?.mode === "fixed") {
+      const fixed = String(number.label ?? "").match(/^([A-Z])(\d{1,2})$/);
+      if (fixed) count(fixed[1], Number(fixed[2]));
+      return [];
+    }
+    if (number && number.mode !== "none") return [];
+    const opening = openingParagraph(node);
+    const label = opening && importLetteredLabel(leadingText(opening.paragraph));
+    if (!label) return [];
+    count(label.letter, label.number);
+    return [{ node, paragraph: opening.paragraph, label }];
+  });
+  for (const { node, paragraph, label } of found) {
+    const seen = numbers.get(label.letter)!;
+    if (!seen.has(1) || !seen.has(2)) continue;
+    dropLeadingText(paragraph, leadingText(paragraph).match(/^[ \t]*[A-Z][0-9０-９]{1,2}[ \t]*[.．、:：]?/)![0].length);
+    node.attrs = { ...node.attrs, number: { mode: "fixed", label: label.label } };
+  }
 }
 
 const hasText = (node: Node): boolean => node.type === "text" ? Boolean(node.text?.trim()) : node.type === "mathInline" || node.type === "blockMath" || (node.content ?? []).some(hasText);
