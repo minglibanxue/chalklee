@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { flushSync } from "react-dom";
 import { chalkLeeTrimWhiteMargins } from "../editor/ChalkLeeImageCrop";
-import type { ImageCaptureTarget, PreviewController, SourceCapturedImage } from "../viewers/types";
+import type { ImageCaptureTarget, PreviewController, SourceCaptureRect, SourceCapturedImage, SourceFrameArea, SourceFrameOffer } from "../viewers/types";
 import {
   applyTrimToOverlayBox,
   writePngToClipboard,
@@ -28,6 +28,32 @@ async function trimPngBytes(bytes: Uint8Array) {
   }
 }
 
+/** At most this many letters and digits, a box holds a picture rather than words, as a figure with its labels. */
+const PICTURE_LETTERS = 8;
+const LETTER = /[\p{L}\p{N}]/u;
+
+/** How many letters and digits a page printed as text, as a Word original, shows in a rect of the window: up to one past `most`. */
+function lettersWithin(root: HTMLElement, rect: SourceCaptureRect, most: number) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), range = document.createRange();
+  const right = rect.left + rect.width, bottom = rect.top + rect.height;
+  const inside = (box: DOMRect) => box.right >= rect.left && box.left <= right && box.bottom >= rect.top && box.top <= bottom;
+  let count = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? "";
+    if (!LETTER.test(text)) continue;
+    range.selectNodeContents(node);
+    if (!inside(range.getBoundingClientRect())) continue;
+    for (let index = 0; index < text.length; index++) {
+      if (!LETTER.test(text[index])) continue;
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const box = range.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      if (x >= rect.left && x <= right && y >= rect.top && y <= bottom && ++count > most) return count;
+    }
+  }
+  return count;
+}
+
 function waitTwoAnimationFrames(): Promise<void> {
   return new Promise(resolve => {
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
@@ -37,11 +63,16 @@ function waitTwoAnimationFrames(): Promise<void> {
 export interface SourceCaptureOverlayProps {
   sourceController: PreviewController | null;
   documentController: PreviewController | null;
+  /**
+   * What of the document a rect of the window drawn on the original covers, where it can be told, as on a Word original:
+   * then ChalkLee AI can read the box in place of it.
+   */
+  frameArea?(rect: SourceCaptureRect): SourceFrameArea | null;
   onClose(): void;
   onNotice(message: string, alert?: boolean): void;
 }
 
-export function SourceCaptureOverlay({ sourceController, documentController, onClose, onNotice }: SourceCaptureOverlayProps) {
+export function SourceCaptureOverlay({ sourceController, documentController, frameArea, onClose, onNotice }: SourceCaptureOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<CaptureBox | null>(null);
@@ -51,12 +82,16 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
   const [barSize, setBarSize] = useState({ width: 220, height: 34 });
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [target, setTarget] = useState<ImageCaptureTarget>(() => documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET);
+  /** When the box was drawn: what the teacher selects or clicks in the document after it says what it stands for. */
+  const [since, setSince] = useState(0);
+  const [selectionTick, setSelectionTick] = useState(0);
 
   const drawRef = useRef<{ kind: "draw"; startX: number; startY: number; hadBox: boolean } | { kind: "adjust"; edge: CaptureHandleEdge; startX: number; startY: number; startBox: CaptureBox } | null>(null);
 
   const refreshTarget = useCallback(() => {
     const next = documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET;
     setTarget(current => current.mode === next.mode && current.label === next.label ? current : next);
+    setSelectionTick(tick => tick + 1);
   }, [documentController]);
 
   useEffect(() => {
@@ -95,7 +130,32 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
     if (rect.width > 0 && rect.height > 0) {
       setBarSize(current => Math.abs(current.width - rect.width) < 1 && Math.abs(current.height - rect.height) < 1 ? current : { width: rect.width, height: rect.height });
     }
-  }, [box !== null, target.mode, target.label]);
+    // Measured after every render, as the buttons it shows change with the box and the document; set only when it changes.
+  });
+
+  const screenRectOf = useCallback((currentBox: CaptureBox): SourceCaptureRect | null => {
+    const el = overlayRef.current;
+    if (!el) return null;
+    const origin = el.getBoundingClientRect();
+    return { left: origin.left + currentBox.left, top: origin.top + currentBox.top, width: currentBox.width, height: currentBox.height };
+  }, []);
+
+  // ChalkLee AI reading the box: what it would replace in the document, or where it would put what it reads.
+  const framing = Boolean(frameArea && documentController?.sourceFrameOffer && documentController.recognizeSourceFrame);
+  const [read, setRead] = useState<{ offer: SourceFrameOffer; picture: boolean } | null>(null);
+  useEffect(() => {
+    if (!framing || !box || dragging) { setRead(null); return; }
+    const rect = screenRectOf(box), area = rect && frameArea!(rect);
+    const offer = area ? documentController!.sourceFrameOffer!(area, since) : null;
+    const root = sourceController?.scrollElement?.();
+    setRead(offer && rect ? { offer, picture: !offer.ids.length && !!root && lettersWithin(root, rect, PICTURE_LETTERS) <= PICTURE_LETTERS } : null);
+  }, [box, documentController, dragging, frameArea, framing, screenRectOf, selectionTick, since, sourceController]);
+  // A picture selected in the document is to be replaced, and a picture framed where the document has nothing is to be
+  // put in; ChalkLee AI reads what is framed otherwise.
+  const readFirst = Boolean(read && target.mode !== "replace" && !read.picture);
+  const marked = readFirst && read ? read.offer.ids.join(" ") : "";
+  useEffect(() => { documentController?.showSourceTargets?.(marked ? marked.split(" ") : []); }, [documentController, marked]);
+  useEffect(() => () => documentController?.showSourceTargets?.([]), [documentController]);
 
   const captureCurrentBox = useCallback(async (currentBox: CaptureBox): Promise<SourceCapturedImage | null> => {
     const el = overlayRef.current;
@@ -147,6 +207,25 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
     }
   }, [box, busy, captureCurrentBox, documentController, onClose, onNotice]);
 
+  const handleRead = useCallback(async () => {
+    if (!box || busy || !read || read.offer.reason) return;
+    setBusy(true);
+    try {
+      const rect = screenRectOf(box), area = rect && frameArea?.(rect);
+      const captured = area ? await captureCurrentBox(box) : null;
+      if (!captured || !area) {
+        onNotice("请在原稿页面内框选要识别的区域", true);
+        return;
+      }
+      if (documentController?.recognizeSourceFrame?.(captured, area, since)) onClose();
+      else onNotice("框里的内容现在不能识别", true);
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : "识别失败，请重试", true);
+    } finally {
+      setBusy(false);
+    }
+  }, [box, busy, captureCurrentBox, documentController, frameArea, onClose, onNotice, read, screenRectOf, since]);
+
   const handleTrim = useCallback(async () => {
     const el = overlayRef.current;
     if (!box || busy || !el) return;
@@ -174,6 +253,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if ((document.activeElement as HTMLElement | null)?.closest(".ProseMirror")) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -186,12 +266,13 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
         if (typingInField) return;
         event.preventDefault();
         event.stopPropagation();
-        void handleConfirm("primary");
+        if (readFirst) void handleRead();
+        else void handleConfirm("primary");
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [box, busy, documentController, handleConfirm, onClose]);
+  }, [box, busy, documentController, handleConfirm, handleRead, onClose, readFirst]);
 
   const handleBackdropPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || busy) return;
@@ -203,6 +284,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     drawRef.current = { kind: "draw", startX: x, startY: y, hadBox: box !== null };
+    setSince(Date.now());
     setDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -256,6 +338,14 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
     scroller.scrollLeft += event.deltaX;
   };
 
+  const readButton = read ? (
+    <button type="button" className={readFirst ? "primary" : undefined} disabled={busy || Boolean(read.offer.reason)}
+      title={read.offer.reason ?? (read.offer.ids.length
+        ? `用 ChalkLee AI 照原稿重新识别框里的内容，替换${read.offer.replacing}，可撤销`
+        : `用 ChalkLee AI 把框里的内容识别成题目，放在${read.offer.place}，可撤销`)}
+      onClick={() => void handleRead()}>{read.offer.ids.length ? "重新识别" : "识别成题目"}</button>
+  ) : null;
+
   const barPos = box ? captureBarPosition(box, containerSize.width || 440, containerSize.height || 600, barSize.width, barSize.height) : null;
 
   return (
@@ -272,7 +362,7 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
       onWheel={handleWheel}
     >
       {!box ? (
-        <div className="source-capture-hint" aria-live="polite">拖动框选原稿中的图，Esc 退出</div>
+        <div className="source-capture-hint" aria-live="polite">{framing ? "框出要修正的地方，Esc 退出" : "拖动框选原稿中的图，Esc 退出"}</div>
       ) : null}
       {box ? (
         <div
@@ -303,9 +393,11 @@ export function SourceCaptureOverlay({ sourceController, documentController, onC
           style={{ left: barPos.left, top: barPos.top }}
           onPointerDown={event => event.stopPropagation()}
         >
-          <button type="button" className="primary" disabled={busy} onClick={() => void handleConfirm("primary")}>
+          {readFirst ? readButton : null}
+          <button type="button" className={readFirst ? undefined : "primary"} disabled={busy} onClick={() => void handleConfirm("primary")}>
             {target.label}
           </button>
+          {read && !readFirst ? readButton : null}
           {target.mode !== "copy" ? (
             <button type="button" disabled={busy} onClick={() => void handleConfirm("copy")}>复制</button>
           ) : null}

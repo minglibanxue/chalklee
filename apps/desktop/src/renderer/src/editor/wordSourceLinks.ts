@@ -171,14 +171,32 @@ export function wordPlaceOf(doc: readonly DocTextBlock[], source: readonly WordS
     if (link) return { block: link.block, index: link.index, at: link.at };
   }
   const own = ids.map(id => doc.find(block => block.nodeId === id)).find(block => block);
-  const { run, docStarts, docIndex, starts, lengths } = alongBoth(doc, source, links, !!own?.answer);
-  const index = ids.map(id => docIndex.get(id)).find(index => index !== undefined);
-  const pair = index === undefined ? undefined : around(run, "doc", docStarts[index]);
-  if (!pair || index === undefined) return undefined;
+  const along = alongBoth(doc, source, links, !!own?.answer);
+  const index = ids.map(id => along.docIndex.get(id)).find(index => index !== undefined);
+  return index === undefined ? undefined : placeBetween(source, along, index);
+}
+
+/** Where the `index`-th block of the document is printed, as far between the blocks found around it as it is between them in the document. */
+function placeBetween(source: readonly WordSourceBlock[], { run, docStarts, starts, lengths }: ReturnType<typeof alongBoth>, index: number) {
+  const pair = around(run, "doc", docStarts[index]);
+  if (!pair) return undefined;
   const [before, after] = pair;
   const stream = Math.min(before.stream + (docStarts[index] - before.doc) / (after.doc - before.doc) * (after.stream - before.stream), lastBefore(starts, after.stream));
   const block = blockAt(starts, Math.max(before.stream, stream));
   return { block: source[block].id, index: block, at: lengths[block] ? Math.min(1, Math.max(0, stream - starts[block]) / lengths[block]) : 0 };
+}
+
+/** Where each block of the document but its answers is printed in a Word original, as `wordPlaceOf` finds it, all at once. */
+export function wordPlacesOf(doc: readonly DocTextBlock[], source: readonly WordSourceBlock[], links: readonly WordSourceLink[]): Map<string, { block: string; index: number; at: number }> {
+  const linked = new Map<string, WordSourceLink>();
+  for (const link of links) if (!linked.has(link.nodeId)) linked.set(link.nodeId, link);
+  const along = alongBoth(doc, source, links), places = new Map<string, { block: string; index: number; at: number }>();
+  doc.forEach((block, index) => {
+    if (block.answer) return;
+    const link = linked.get(block.nodeId), place = link ? { block: link.block, index: link.index, at: link.at } : placeBetween(source, along, index);
+    if (place) places.set(block.nodeId, place);
+  });
+  return places;
 }
 
 /** Numbering this long at most is all a block can print before its first words found. */

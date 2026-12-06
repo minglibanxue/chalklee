@@ -17,8 +17,8 @@ import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMe
 import { createPortal } from "react-dom";
 import { chalkLeeFrontPageCount, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
-import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureFrame, SourceFigureRow, SourceFrameOffer, SourceMissingOffer, SourceQuestionFrame, SourceTarget, ZoomPoint } from "../viewers/types";
-import { figureInsertionPosition, selectionReplacement, sourceFigureFrames, sourceFrameNames, sourceFramePlacement, sourceFrameReplacement, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
+import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, SourceFigureFrame, SourceFigureRow, SourceFrameArea, SourceFrameOffer, SourceMissingOffer, SourceQuestionFrame, SourceTarget, ZoomPoint } from "../viewers/types";
+import { figureInsertionPosition, heldReplacement, selectionReplacement, sourceFigureFrames, sourceFrameNames, sourceFramePlacement, sourceFrameReplacement, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
 import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
@@ -2846,7 +2846,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       listener(figure ? { figure } : {});
     };
     tellSourceTargetRef.current = tell;
-    const told = () => { selectedAtRef.current = Date.now(); tell(); };
+    // Only what the teacher selects in the document counts as chosen there, not what an action on the original selects.
+    const told = () => { if (editor.view.hasFocus()) selectedAtRef.current = Date.now(); tell(); };
     const focused = () => tell();
     editor.on("selectionUpdate", told);
     editor.on("focus", focused);
@@ -3014,16 +3015,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
    * ChalkLee AI reading an area framed on the original: what of the document it stands for, to replace — what the teacher
    * selected in the document after drawing it (at `since`), else the questions and lines printed in it — with where the
    * screenshot of it stands until ChalkLee AI puts what it reads there: before what it replaces. Where the document has
-   * none of it, after the block printed before it, or after the block the caret is in where the conversion kept no places
-   * on that page. Null where ChalkLee AI is not at hand.
+   * none of it, where the teacher put the caret after drawing it, else after the block printed before it, else where the
+   * caret is. Null where ChalkLee AI is not at hand.
    */
-  const sourceFrame = useCallback((parts: SourceRegionPart[], sourceId: string | undefined, since: number): (SourceFrameOffer & { position?: number; empty?: boolean; parts?: { id: string; label: string }[] }) | null => {
-    if (!editor || editor.isDestroyed || !editor.isEditable || !askAssistant || !parts.length) return null;
+  const sourceFrame = useCallback((area: SourceFrameArea, since: number): (SourceFrameOffer & { position?: number; empty?: boolean; parts?: { id: string; label: string }[] }) | null => {
+    if (!editor || editor.isDestroyed || !editor.isEditable || !askAssistant || "parts" in area && !area.parts.length) return null;
     const anchors = placedAnchors();
     const { doc, selection } = editor.state;
     const names = chalkLeeQuestionNames(doc);
-    const chosen = selectedAtRef.current > since && selection instanceof TextSelection && !selection.empty ? selectionReplacement(doc, selection.from, selection.to) : [];
-    const { replaced, unplaced } = chosen.length ? { replaced: chosen, unplaced: false } : sourceFrameReplacement(doc, anchors, parts, sourceId);
+    const lately = selectedAtRef.current > since;
+    const chosen = lately && selection instanceof TextSelection && !selection.empty ? selectionReplacement(doc, selection.from, selection.to) : [];
+    const { replaced, unplaced } = chosen.length ? { replaced: chosen, unplaced: false }
+      : "parts" in area ? sourceFrameReplacement(doc, anchors, area.parts, area.sourceId)
+      // On a Word original every block of words is found printed, or put between those found around it.
+      : { replaced: heldReplacement(doc, new Set(area.blocks), new Set(documentTextBlocks(doc).filter(block => !block.answer).map(block => block.nodeId))), unplaced: false };
     if (replaced.length) {
       const position = sourceFramePlacement(doc, replaced);
       if (position === null) return null;
@@ -3036,18 +3041,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       node.descendants(child => { if (typeof child.attrs.id === "string") ids.push(child.attrs.id); return true; });
       blocks.push({ node, offset, ids });
     });
-    const after = unplaced ? undefined : sourceInsertionAfter(blocks.map(block => block.ids), anchors, parts, sourceId);
-    if (after !== undefined) {
+    const atCaret = () => {
+      const block = blocks[selection.$from.index(0)];
+      if (!block) return { ids: [], position: doc.content.size, place: "文档末尾" };
+      const empty = block.node.type.name === "paragraph" && block.node.content.size === 0;
+      return { ids: [], position: empty ? block.offset : block.offset + block.node.nodeSize, empty, place: "光标处" };
+    };
+    // A click in the document after drawing the box says where it goes, before where the original prints it.
+    if (lately && editorFocusedRef.current) return atCaret();
+    const after = "parts" in area ? (unplaced ? undefined : sourceInsertionAfter(blocks.map(block => block.ids), anchors, area.parts, area.sourceId))
+      : area.after === undefined ? undefined : area.after === null ? -1 : blocks.findIndex(block => block.ids.includes(area.after!));
+    if (after !== undefined && (after === -1 || blocks[after])) {
       const block = blocks[after];
       if (!block) return { ids: [], position: 0, place: "文档开头" };
       const name = names.get(String(block.node.attrs.id));
       return { ids: [], position: block.offset + block.node.nodeSize, place: name ? `${name}后面` : "原稿中前一段的后面" };
     }
     if (!editorFocusedRef.current) return { ids: [], reason: "这一页转换时没有记下各段的位置：先在文档里选中要替换的内容，或点一下要放的位置" };
-    const block = blocks[selection.$from.index(0)];
-    if (!block) return { ids: [], position: doc.content.size, place: "文档末尾" };
-    const empty = block.node.type.name === "paragraph" && block.node.content.size === 0;
-    return { ids: [], position: empty ? block.offset : block.offset + block.node.nodeSize, empty, place: "光标处" };
+    return atCaret();
   }, [askAssistant, editor, placedAnchors]);
 
   /** Marks what an action on the original changes, scrolled into sight when it is out of it and the marks are new. */
@@ -3227,14 +3238,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: found.target.id } }));
       return found.target;
     },
-    sourceFrameOffer: (parts, sourceId, since) => {
-      const found = sourceFrame(parts, sourceId, since);
+    sourceFrameOffer: (area, since) => {
+      const found = sourceFrame(area, since);
       if (!found) return null;
       const { position: _position, empty: _empty, parts: _parts, ...offer } = found;
       return offer;
     },
-    recognizeSourceFrame: (image, parts, sourceId, since) => {
-      const found = sourceFrame(parts, sourceId, since);
+    recognizeSourceFrame: (image, area, since) => {
+      const found = sourceFrame(area, since);
       if (!editor || !askAssistant || !found || found.reason || found.position === undefined) return false;
       // The picture stands where what is read goes until ChalkLee AI puts it there, before what it replaces; where that is
       // no place for a picture, as between the questions of a group, after the block it is in.

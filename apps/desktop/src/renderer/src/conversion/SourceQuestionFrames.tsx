@@ -233,7 +233,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
       ...none, replace, picture,
       missing: replace || !picture || framed.length !== 1 ? null : missing,
       merge: replace ? null : documentController.sourceMergeOffer?.(framed, sourceId) ?? null,
-      frame: replace ? null : documentController.sourceFrameOffer?.(framed, sourceId, since) ?? null
+      frame: replace ? null : documentController.sourceFrameOffer?.({ parts: framed, sourceId }, since) ?? null
     });
     // The document changing (frames), or what is selected in it, can change what the same box would do.
   }, [busy, documentController, draft?.figure, figures, frames, layers, partsKey, read, selectionTick, since, sourceId]);
@@ -311,7 +311,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     const framed = draft.parts.map(({ page, box }) => ({ page, box }));
     const image = await sourceController.captureSourceParts?.(framed, READING_DPI);
     if (!image) { onNotice("请在原稿页面内框选要识别的区域", true); return; }
-    if (documentController?.recognizeSourceFrame?.(image, framed, sourceId, draft.since)) setDraft(null);
+    if (documentController?.recognizeSourceFrame?.(image, { parts: framed, sourceId }, draft.since)) setDraft(null);
     else onNotice("框里的内容现在不能识别，请重新框选后再试", true);
   }), [documentController, draft, offers.frame, onNotice, run, sourceController, sourceId]);
   const moveFigures = useCallback(() => {

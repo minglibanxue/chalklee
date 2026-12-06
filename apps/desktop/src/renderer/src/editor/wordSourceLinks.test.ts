@@ -1,6 +1,6 @@
 import { Schema } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { documentTextBlocks, linkWordSource, wordNodeAt, wordPlaceOf, wordSourceLinkAt, type WordSourceLink } from "./wordSourceLinks";
+import { documentTextBlocks, linkWordSource, wordNodeAt, wordPlaceOf, wordPlacesOf, wordSourceLinkAt, type WordSourceLink } from "./wordSourceLinks";
 
 const F = "\uFFFC";
 const source = [
@@ -83,6 +83,11 @@ describe("a line of short options, too short to find by their words", () => {
   it("goes by the block found itself where it is", () => {
     expect(wordNodeAt(doc, cloze, links, 0, .9)).toBe("groups");
     expect(wordPlaceOf(doc, cloze, links, ["remembered"])).toMatchObject({ block: "s7", index: 2 });
+  });
+  it("is found all at once where it is found block by block, as for a box drawn on the original", () => {
+    const places = wordPlacesOf(doc, cloze, links);
+    expect([...places.keys()]).toEqual(doc.map(block => block.nodeId));
+    for (const block of doc) expect(places.get(block.nodeId)).toEqual(wordPlaceOf(doc, cloze, links, [block.nodeId]));
   });
 });
 

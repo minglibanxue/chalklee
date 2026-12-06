@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { SourceQuestionFrame } from "../viewers/types";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { figureInsertionPosition, selectionReplacement, sourceFigureFrames, sourceFramePlacement, sourceFrameReplacement, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
+import { figureInsertionPosition, heldReplacement, selectionReplacement, sourceFigureFrames, sourceFramePlacement, sourceFrameReplacement, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
 import { questionPartOf, sourceQuestionRegion, withFigurePlaces } from "./sourceLinks";
 
 const schema = getSchema([
@@ -90,6 +90,15 @@ describe("framing a question or picture on the original", () => {
     expect(sourceFrameReplacement(answered, placed, [{ page: 1, box: [60, 90, 860, 60] }], "original").replaced).toEqual([{ id: "q6", whole: true }]);
     const all = answered.content.size;
     expect(selectionReplacement(answered, 0, all)).toEqual([{ id: "q6", whole: true }]);
+  });
+
+  it("takes the blocks a box on a Word original holds as the questions all of whose words are in it, and the lines of others", () => {
+    // A Word original keeps no places: every block of words is found printed in it.
+    const words = new Set(["q3-p", "q3-row", "q4-p", "q4-more", "q5-p"]);
+    expect(heldReplacement(doc, new Set(["q4-p", "q4-more"]), words)).toEqual([{ id: "q4", whole: true }]);
+    expect(heldReplacement(doc, new Set(["q4-more", "q5-p"]), words)).toEqual([{ id: "q4-more", whole: false, question: "q4" }, { id: "q5", whole: true }]);
+    expect(heldReplacement(doc, new Set(["q4-p"]), words)).toEqual([{ id: "q4-p", whole: false, question: "q4" }]);
+    expect(heldReplacement(doc, new Set(), words)).toEqual([]);
   });
 
   it("takes what is selected in the document as what a box stands for", () => {

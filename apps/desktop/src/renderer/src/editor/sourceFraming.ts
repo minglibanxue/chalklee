@@ -112,12 +112,21 @@ export interface SourceFrameReplaced { id: string; whole: boolean; question?: st
 export function sourceFrameReplacement(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string): { replaced: SourceFrameReplaced[]; unplaced: boolean } {
   const { unplaced } = sourceNodesWithin(anchors, parts, sourceId);
   const held = new Set(heldBlocks(doc, anchors, parts, sourceId).ids);
-  if (!held.size) return { replaced: [], unplaced };
-  const places = boxedPlaces(anchors, sourceId), answers = answerNodeIds(doc);
+  return { replaced: held.size ? heldReplacement(doc, held, new Set(boxedPlaces(anchors, sourceId).keys())) : [], unplaced };
+}
+
+/**
+ * What of the document the blocks held in a box on the original stand for, as `sourceFrameReplacement` reads them:
+ * `placed` are the blocks it is known where the original prints, which a question has to have all in the box to be taken
+ * whole.
+ */
+export function heldReplacement(doc: ProseMirrorNode, held: ReadonlySet<string>, placed: ReadonlySet<string>): SourceFrameReplaced[] {
+  if (!held.size) return [];
+  const answers = answerNodeIds(doc);
   /** The ids a node and all in it have that say where on this original they are printed, answers aside. */
   const placedIn = (node: ProseMirrorNode) => {
     const ids: string[] = [];
-    const take = (inner: ProseMirrorNode) => { const id = inner.attrs.id; if (typeof id === "string" && places.has(id) && !answers.has(id)) ids.push(id); };
+    const take = (inner: ProseMirrorNode) => { const id = inner.attrs.id; if (typeof id === "string" && placed.has(id) && !answers.has(id)) ids.push(id); };
     take(node);
     node.descendants(inner => { take(inner); return true; });
     return ids;
@@ -134,18 +143,18 @@ export function sourceFrameReplacement(doc: ProseMirrorNode, anchors: readonly C
     const question = outermostQuestion(doc, position);
     const owner = question && question !== id ? { question } : {};
     if (QUESTIONS.has(node.type.name)) {
-      const placed = placedIn(node);
-      if (placed.length && placed.every(inner => held.has(inner))) { replaced.push({ id, whole: true, ...owner }); return false; }
+      const inside = placedIn(node);
+      if (inside.length && inside.every(inner => held.has(inner))) { replaced.push({ id, whole: true, ...owner }); return false; }
       return true;
     }
     if (node.type.name === "table") {
       if (holds(node)) replaced.push({ id, whole: false, ...owner });
       return false;
     }
-    if (held.has(id)) { replaced.push({ id, whole: false, ...owner }); return false; }
+    if (held.has(id) && !answers.has(id)) { replaced.push({ id, whole: false, ...owner }); return false; }
     return true;
   });
-  return { replaced, unplaced };
+  return replaced;
 }
 
 /**

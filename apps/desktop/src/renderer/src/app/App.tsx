@@ -50,7 +50,7 @@ import { OCR_NONE } from "../../../shared/settings/ocr";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import { sourceFocus, type SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
-import { linkWordSource, wordNodeAt, wordPlaceOf, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
+import { linkWordSource, wordNodeAt, wordPlaceOf, wordPlacesOf, type DocumentTextBlock, type WordSourceBlock, type WordSourceLink } from "../editor/wordSourceLinks";
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
@@ -79,7 +79,7 @@ import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, inspectorCrowdsDocument, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
 import type { SidebarSide, SidebarWidths } from "./sidebarSizing";
 import { mergePreviewState, outlinesEqual } from "../viewers/types";
-import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement } from "../viewers/types";
+import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, SourceCaptureRect, SourceFrameArea } from "../viewers/types";
 import { findWorkspaceDirectoryTrail, findWorkspaceNode } from "../workspace/breadcrumbs";
 import { createQuestionPaper } from "../editor/questionInsertion";
 import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
@@ -1675,6 +1675,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab]);
   // A Word original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
   const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+  /** What of the document a box drawn on the Word original beside it covers, by where its blocks of words are found printed. */
+  const wordFrameAreaRef = useRef<((rect: SourceCaptureRect) => SourceFrameArea | null) | null>(null);
+  const wordFrameArea = useCallback((rect: SourceCaptureRect) => wordFrameAreaRef.current?.(rect) ?? null, []);
   useEffect(() => {
     const original = besideWord, document = viewerController;
     if (!original?.wordSourceBlocks || !original.wordBlockSpan || !original.showWordBlock || !document?.documentTextBlocks || !document.nodeTops || !document.setSourceNodesListener) return;
@@ -1683,6 +1686,25 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const doc = document.documentTextBlocks!(), source = original.wordSourceBlocks!();
       if (linked?.doc !== doc || linked.source !== source) linked = { doc, source, links: linkWordSource(doc, source), answers: new Set(doc.filter(block => block.answer).map(block => block.nodeId)) };
       return linked;
+    };
+    let placed: { links: WordSourceLink[]; places: ReturnType<typeof wordPlacesOf> } | undefined;
+    wordFrameAreaRef.current = rect => {
+      const pane = original.scrollElement?.();
+      if (!pane) return null;
+      const { doc, source, links } = current();
+      if (placed?.links !== links) placed = { links, places: wordPlacesOf(doc, source, links) };
+      // Down the scrolling original, where the block's words start: in the box when they start in it.
+      const origin = pane.getBoundingClientRect().top - pane.scrollTop, top = rect.top - origin, bottom = rect.top + rect.height - origin;
+      const blocks: string[] = [];
+      let after: string | undefined, above = -Infinity, known = false;
+      for (const block of doc) {
+        const place = placed.places.get(block.nodeId), span = place && original.wordBlockSpan!(place);
+        if (!span) continue;
+        known = true;
+        if (span.top >= top - 2 && span.top < bottom - 4) blocks.push(block.nodeId);
+        else if (span.top < top && span.top > above) { above = span.top; after = block.nodeId; }
+      }
+      return known ? { blocks, after: after ?? null } : { blocks };
     };
     const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
     const scrolling = !sourceCaptureActive && documentPane && originalPane ? attachSourceScrollSync({ doc: documentPane, source: originalPane, points: () => {
@@ -1704,7 +1726,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const { doc, source, links } = current(), nodeId = wordNodeAt(doc, source, links, place.index, place.at);
       if (nodeId && document.revealSourceNode?.(nodeId)) original.showWordBlock!(wordPlaceOf(doc, source, links, [nodeId]) ?? place);
     });
-    return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); };
+    return () => { document.setSourceNodesListener?.(null); original.setWordBlockListener?.(null); scrolling?.dispose(); wordFrameAreaRef.current = null; };
   }, [besideWord, viewerController, sourceCaptureActive]);
 
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
@@ -3604,6 +3626,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 <SourceCaptureOverlay
                   sourceController={besideRuntime?.controller ?? null}
                   documentController={viewerController}
+                  frameArea={besideWord ? wordFrameArea : undefined}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />

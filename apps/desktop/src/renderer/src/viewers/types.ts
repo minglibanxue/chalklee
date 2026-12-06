@@ -170,6 +170,12 @@ export interface SourceMissingOffer {
  * or, where the document has none of it, puts what it reads `place` (as "第 7 题后面"). Else why it cannot (`reason`).
  */
 export interface SourceFrameOffer { ids: string[]; replacing?: string; chosen?: boolean; place?: string; reason?: string }
+/**
+ * What of the document a box drawn on an original covers: on a PDF, the areas of its pages, read against where the
+ * conversion put each block; on a Word original, the blocks of words of the document starting in it, and the one starting
+ * last above it (null when none does, left out when where the blocks are printed is not known).
+ */
+export type SourceFrameArea = { parts: SourceRegionPart[]; sourceId?: string } | { blocks: string[]; after?: string | null };
 /** The picture the teacher is at in the document. */
 export interface SourceTarget { figure?: string }
 
@@ -258,11 +264,11 @@ export interface PreviewController {
   /**
    * ChalkLee editors with ChalkLee AI at hand: what ChalkLee AI reading an area framed on the original would replace, or
    * where it would put what it reads; what the teacher selects in the document after drawing it (at `since`, a time as
-   * Date.now() gives it) goes before what is printed in it.
+   * Date.now() gives it) goes before what is printed in it, and where the teacher clicks there before where it is printed.
    */
-  sourceFrameOffer?(parts: SourceRegionPart[], sourceId: string | undefined, since: number): SourceFrameOffer | null;
+  sourceFrameOffer?(area: SourceFrameArea, since: number): SourceFrameOffer | null;
   /** ChalkLee editors only: put the framed picture where the offer says and have ChalkLee AI read it, in place of what it stands for. */
-  recognizeSourceFrame?(image: SourceCapturedImage, parts: SourceRegionPart[], sourceId: string | undefined, since: number): boolean;
+  recognizeSourceFrame?(image: SourceCapturedImage, area: SourceFrameArea, since: number): boolean;
   /** ChalkLee editors only: mark these blocks, as what an action on the original changes, in sight; none lets go of them. */
   showSourceTargets?(ids: readonly string[]): void;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
