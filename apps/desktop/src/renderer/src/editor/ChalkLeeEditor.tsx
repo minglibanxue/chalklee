@@ -3697,12 +3697,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         if (!(node.isTextblock || node.isBlock && node.isAtom || node.type.name === "table")) return true;
         const id = node.attrs.id, dom = view.nodeDOM(position), element = dom instanceof HTMLElement ? dom : null;
         if (typeof id !== "string" || !id || !element) return false;
-        // Where the block prints, as the teacher sees it: its words, not the width of the line they are on.
+        // Where the block prints, as the teacher sees it: across, its words, not the width of the line they are on; down, its
+        // lines, which hold its pictures and tall formulas whole where the words' own box is only as tall as the type.
         let box = element.getBoundingClientRect();
         if (node.isTextblock && node.content.size) {
           range.selectNodeContents(element);
           const ink = range.getBoundingClientRect();
-          if (ink.width && ink.height) box = ink;
+          if (ink.width && ink.height) box = new DOMRect(ink.left, Math.min(ink.top, box.top), ink.width, Math.max(ink.bottom, box.bottom) - Math.min(ink.top, box.top));
         }
         if (!box.width || !box.height) return false;
         const across = Math.min(right, box.right) - Math.max(rect.left, box.left), down = Math.min(bottom, box.bottom) - Math.max(rect.top, box.top);
