@@ -69,12 +69,18 @@ export function chalkLeeSolutionTextSlice(slice: Slice): Slice {
   return new Slice(flatten(slice.content), slice.openStart - removedDepth(true, slice.openStart), slice.openEnd - removedDepth(false, slice.openEnd));
 }
 
+/** Groups found in the form normalizeChalkLeeGroupSolutions gives them. A group an edit leaves alone is the same node
+ * in the next version of the document, and rebuilding every group on each key typed took a while in a book. */
+const normalGroups = new WeakSet<PMNode>();
+
 export function normalizeChalkLeeGroupSolutions(state: EditorState) {
   const replacements: { node: PMNode; position: number; next: PMNode }[] = [];
   state.doc.descendants((node, position) => {
-    if (node.type.name !== "questionGroup") return;
+    if (node.type.name !== "questionGroup") return !node.isTextblock;
+    if (normalGroups.has(node)) return false;
     const next = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(node.toJSON()));
-    if (!node.eq(next)) replacements.push({node, position, next});
+    if (node.eq(next)) normalGroups.add(node);
+    else replacements.push({node, position, next});
     return false;
   });
   if (!replacements.length) return null;

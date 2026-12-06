@@ -1,0 +1,74 @@
+import { getSchema } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { splitBlock } from "@tiptap/pm/commands";
+import type { DecorationSet } from "@tiptap/pm/view";
+import { describe, expect, it } from "vitest";
+import { createQuestionTemplate } from "./editing";
+import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
+
+const schema = getSchema([
+  StarterKit.configure({ document: false, paragraph: false }),
+  ChalkLeeDocumentNode,
+  ChalkLeeParagraphNode,
+  ...chalkLeeStructuralExtensions
+]);
+
+function question(id: string) {
+  const node = createQuestionTemplate("single-choice");
+  node.attrs = { ...node.attrs, id };
+  return node;
+}
+
+function paper() {
+  return EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({ type: "doc", content: [
+    { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "一、单选题" }] },
+    question("first"),
+    question("second")
+  ] }) });
+}
+
+/** Each question's type mark on the page, as the editor keeps it and as reading the whole document again gives it. */
+function marks(state: EditorState) {
+  const read = (current: EditorState) => {
+    const plugin = current.plugins[0];
+    return (plugin.props.decorations!.call(plugin, current) as DecorationSet).find()
+      .map(decoration => [decoration.from, decoration.to, decoration.spec.questionType, decoration.spec.questionRole]);
+  };
+  return { kept: read(state), read: read(EditorState.create({ schema, doc: state.doc, plugins: [chalkLeeQuestionTypePlugin()] })) };
+}
+
+const position = (doc: ProseMirrorNode, found: (node: ProseMirrorNode, parent: ProseMirrorNode | null) => boolean) => {
+  let at = -1;
+  doc.descendants((node, pos, parent) => {
+    if (at < 0 && found(node, parent)) at = pos;
+    return at < 0;
+  });
+  return at;
+};
+
+describe("question type marks while editing", () => {
+  it("keep each question's mark in place while text is typed and deleted in a question", () => {
+    let state = paper();
+    const stem = position(state.doc, (node, parent) => node.isTextblock && parent?.type.name === "questionStem") + 1;
+    state = state.apply(state.tr.insertText("小明有几个苹果", stem));
+    expect(marks(state).kept).toEqual(marks(state).read);
+    state = state.apply(state.tr.delete(stem + 2, stem + 4));
+    expect(marks(state).kept).toEqual(marks(state).read);
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, stem + 2)));
+    splitBlock(state, transaction => { state = state.apply(transaction); });
+    expect(marks(state).kept).toEqual(marks(state).read);
+  });
+
+  it("follow a section heading typed over the questions", () => {
+    let state = paper();
+    const before = chalkLeeQuestionTypeMark(state, "second");
+    const single = position(state.doc, node => node.isText && node.text === "一、单选题") + 2;
+    state = state.apply(state.tr.insertText("多", single, single + 1));
+    expect(chalkLeeQuestionTypeMark(state, "second")).not.toEqual(before);
+    expect(marks(state).kept).toEqual(marks(state).read);
+  });
+});
