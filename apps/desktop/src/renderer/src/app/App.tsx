@@ -69,7 +69,7 @@ import { conversionItemFor, type ConversionItem } from "../../../shared/conversi
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
 import { DocumentVersionsControls } from "../workspace/DocumentVersions";
-import { isOriginalKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
+import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
@@ -1650,7 +1650,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       setSourceBeside({ ...sourceBeside, place: request });
       return;
     }
-    // A Markdown original is edited where it opens, so it keeps its own tab.
+    // Without room for both, the original opens in its own tab.
     if (!fitsBeside(file)) {
       openFile(file);
       if (page || text) setSourcePageRequest({ fileId: file.fileId, page, text });
@@ -1674,16 +1674,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void loadSourceBeside(tab);
   }
 
-  /** Whether an original can open beside the document once both sidebars step aside. */
+  /** Whether an original, or a Markdown converted, can open beside the document once both sidebars step aside. */
   function fitsBeside(file: WorkspaceFileNode) {
-    return !documentOnly && isOriginalKind(file.extension) && canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth);
+    return !documentOnly && isConvertibleKind(file.extension) && canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth);
   }
 
   async function loadSourceBeside(tab: OpenTab) {
     const update = (change: Partial<OpenTab>) => setSourceBeside(current => current?.tab.viewId === tab.viewId ? { ...current, tab: { ...current.tab, ...change } } : current);
     update({ loading: true, error: null });
     try {
-      const [{ data, size, modifiedAt }] = await Promise.all([window.chalkLee.readDocument(tab.file.path), prepareDocumentViewer(tab.file.extension)]);
+      const [{ data, size, modifiedAt }] = await Promise.all([window.chalkLee.readDocument(tab.file.path), prepareDocumentViewer(tab.file.extension, true)]);
       update({ file: { ...tab.file, size, modifiedAt }, content: { value: { bytes: data } }, loadedModifiedAt: modifiedAt, loading: false, error: null, loadRevision: tab.loadRevision + 1 });
     } catch (error) {
       update({ loading: false, error: errorMessage(error) });
@@ -1692,8 +1692,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   const activeSourceOriginal = useMemo(() => {
     if (documentOnly || !activeTab || activeTab.file.extension !== "chalklee" || activeTab.loading || activeTab.stale || activeTab.missing) return null;
-    const kept = importHistory?.history?.source;
-    if (!kept || !isOriginalKind(kept.extension)) return null;
+    // A Markdown it was made from is its original too, still found after it is edited.
+    const kept = importHistory?.history?.source ?? importHistory?.history?.editedSource;
+    if (!kept || !isConvertibleKind(kept.extension)) return null;
     return workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
   }, [activeTab, documentOnly, importHistory, workspaceIndex]);
   /** The document's originals by their id in it: the paper, and the answer files converted with it. */
@@ -1702,7 +1703,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!activeSourceOriginal || !activeTab) return originals;
     originals.set("original", activeSourceOriginal);
     importHistory?.history?.joined?.forEach((kept, index) => {
-      if (kept && isOriginalKind(kept.extension)) originals.set(`joined_${index + 1}`, workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept);
+      if (kept && isConvertibleKind(kept.extension)) originals.set(`joined_${index + 1}`, workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept);
     });
     return originals;
   }, [activeSourceOriginal, activeTab, importHistory, workspaceIndex]);
@@ -1762,8 +1763,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
     return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
   }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab, sourceScrollLinked]);
-  // A Word original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
-  const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+  // A Word or Markdown original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
+  const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc" || isMarkdownKind(sourceBeside.tab.file.extension)) && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
   /** What of the document a box drawn on the Word original beside it covers, by where its blocks of words are found printed. */
   const wordFrameAreaRef = useRef<((rect: SourceCaptureRect) => WordFrameBox | null) | null>(null);
   const wordFrameArea = useCallback((rect: SourceCaptureRect) => wordFrameAreaRef.current?.(rect) ?? null, []);
@@ -3673,11 +3674,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             fixing={fixingPlaces}
                             missing={conversionPlaceMissing}
                             onFrame={documentOnly || !workspace ? undefined : (place, key) => {
-                              // Framed on the document beside its original, PDF or Word, the teacher sees what goes to ChalkLee AI and can put it right.
+                              // Framed on the document beside its original, PDF, Word or Markdown, the teacher sees what goes to ChalkLee AI and can put it right.
                               const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
                               const kept = joined ?? unfinishedTask.source;
                               const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-                              if (!["pdf", "doc", "docx"].includes(file.extension) || !(besideShown && sourceBeside?.tab.file.fileId === file.fileId) && !fitsBeside(file)) return false;
+                              if (!isConvertibleKind(file.extension) || isLatexKind(file.extension) || !(besideShown && sourceBeside?.tab.file.fileId === file.fileId) && !fitsBeside(file)) return false;
                               // Framing brings the place into sight on the document itself; going to it there as well would
                               // take the caret from the box's note.
                               openSourceBeside(activeTab, file, place);
@@ -3767,7 +3768,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 <strong title={sourceBeside.tab.file.name}>{sourceBeside.tab.file.name}</strong>
               </>}
               <span className="sidebar-pane-actions">
-                {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
+                {!isLatexKind(sourceBeside.tab.file.extension) ? (
                   <button
                     type="button"
                     className="source-beside-link-trigger"
@@ -3780,7 +3781,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     <span>一起滚动</span>
                   </button>
                 ) : null}
-                {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
+                {!isLatexKind(sourceBeside.tab.file.extension) ? (
                   <button
                     type="button"
                     className="source-beside-capture-trigger"
@@ -3800,12 +3801,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               <section className="document-workspace-shell unified-source-workspace">
                 <div className="document-preview-scroll app-preview-scroll">
                   <section className="app-viewer-host">
-                    <DocumentPreviewPane key={`${sourceBeside.tab.viewId}:${sourceBeside.tab.loadRevision}`} tab={sourceBeside.tab} active showToolbar={false}
+                    <DocumentPreviewPane key={`${sourceBeside.tab.viewId}:${sourceBeside.tab.loadRevision}`} tab={sourceBeside.tab} active showToolbar={false} original
                       onActiveRuntime={handleBesideRuntime} onRetry={() => void loadSourceBeside(sourceBeside.tab)} onDirtyChange={ignoreDocumentChange} onSaved={ignoreDocumentChange} />
                   </section>
                 </div>
               </section>
-              <DocumentViewControls file={sourceBeside.tab.file} state={besideRuntime?.state ?? DEFAULT_PREVIEW_STATE} controller={besideRuntime?.controller ?? null} />
+              <DocumentViewControls file={sourceBeside.tab.file} state={besideRuntime?.state ?? DEFAULT_PREVIEW_STATE} controller={besideRuntime?.controller ?? null} original />
               {sourceCaptureActive && besidePdf?.sourceFrameLayers ? (
                 <SourceQuestionFrames
                   sourceController={besidePdf}

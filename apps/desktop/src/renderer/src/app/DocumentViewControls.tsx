@@ -69,11 +69,13 @@ export function GlobalStatusBar({ logoSource, onOpenInApp, file, fileMissing, st
 }
 
 /** Page, solutions, room to write and zoom for the open paper; floats over the bottom of the middle in the workspace. */
-export function DocumentViewControls({ file, state, controller, pages = true }: {
+export function DocumentViewControls({ file, state, controller, pages = true, original = false }: {
   file: WorkspaceFileNode | null;
   state: PreviewState;
   controller: PreviewController | null;
   pages?: boolean;
+  /** Beside the document converted from it, where a Markdown is laid out in pages too. */
+  original?: boolean;
 }) {
   const [pendingPage, setPendingPage] = useState<number | null>(null);
   const pendingPageRef = useRef<number | null>(null);
@@ -114,7 +116,7 @@ export function DocumentViewControls({ file, state, controller, pages = true }: 
     pendingPageTimerRef.current = window.setTimeout(clearPendingPage, 2500);
   }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
 
-  if (file && isMarkdownKind(file.extension)) return null;
+  if (file && isMarkdownKind(file.extension) && !original) return null;
   return (
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">

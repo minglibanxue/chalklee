@@ -39,23 +39,28 @@ function exposePreviewController(current: { current: PreviewController | null })
 }
 
 /** Load only the requested viewer, in parallel with reading the document bytes. */
-export function prepareDocumentViewer(kind: DocumentKind) {
+export function prepareDocumentViewer(kind: DocumentKind, original = false) {
   if (kind === "chalklee") {
     prewarmChalkLeeMathFonts(document.fonts);
     return loadChalkLeeEditor();
   }
-  if (isMarkdownKind(kind)) return loadMarkdownEditor();
+  if (isMarkdownKind(kind)) return original ? loadWordViewer() : loadMarkdownEditor();
   if (kind === "docx" || kind === "doc") return loadWordViewer();
   if (kind === "pdf") return loadPdfViewer();
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, original, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
   /** A Markdown converted to ChalkLee as it is now: an original, read but no longer edited. */
   readOnly?: boolean;
+  /**
+   * Shown beside the document converted from it. A Markdown is then laid out in pages as a Word original is, so the
+   * two are compared, scrolled together and framed the same way.
+   */
+  original?: boolean;
   banner?: ReactNode;
   sourceCompare?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
@@ -200,11 +205,11 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             onOpenAiSettings={onOpenAiSettings}
             onOpenConnectionSettings={onOpenConnectionSettings}
           />
-        ) : isMarkdownKind(tab.file.extension) ? (
+        ) : isMarkdownKind(tab.file.extension) && !original ? (
           <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}
             onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError}
             onDirtyChange={handleDirtyChange} onSaved={handleSaved} />
-        ) : tab.file.extension === "docx" || tab.file.extension === "doc" ? (
+        ) : tab.file.extension === "docx" || tab.file.extension === "doc" || isMarkdownKind(tab.file.extension) ? (
           active || docxMounted ? (
             <ChalkWordViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} initialView={state} initialAnchor={docxViewAnchorRef.current} onViewAnchor={handleDocxViewAnchor} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
           ) : null
