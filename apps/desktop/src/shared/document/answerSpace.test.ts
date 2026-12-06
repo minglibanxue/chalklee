@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
-import { importAppearance } from "../../shared/conversion/importDocument";
+import { importAppearance } from "../conversion/importDocument";
 import { reserveImportAnswerSpace } from "./answerSpace";
 
 let next = 0;

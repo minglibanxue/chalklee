@@ -37,7 +37,7 @@ import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
-import { standaloneQuestion } from "../../shared/questionBank/settleTypes";
+import { standaloneQuestion, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
 import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
@@ -408,6 +408,7 @@ export class QuestionBankIndex {
       assets,
       document: { ...shell, content: { ...shell.content, content: [copy] } } as ChalkLeeDocument,
       paper: { fontFamilies: archive.document.appearance.body.fontFamilies, fontSizePt: archive.document.appearance.body.fontSizePt },
+      typeGiven: toldQuestionTypes(archive.document, location.relativePath).has(questionId),
       ...(deferredAssetIds.length ? { deferredAssetIds } : {})
     };
   }

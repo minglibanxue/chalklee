@@ -21,7 +21,7 @@ import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from 
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
-import { reserveImportAnswerSpace } from "./answerSpace";
+import { reserveImportAnswerSpace } from "../../shared/document/answerSpace";
 import { isMarginImage, lockTranscript, parseTranscript, restoreTranscript, STRUCTURE_TRANSCRIPT_PROMPT, TRANSCRIBE_PROMPT, type LockedTranscript } from "./transcript";
 import { IncompleteImportReviewError, reviewImportTranscript } from "./review";
 import { assertInsideRoot, createWorkspaceChalkLee, readWorkspaceDocument } from "../workspace/files";

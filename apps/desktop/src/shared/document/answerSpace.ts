@@ -1,5 +1,5 @@
 import { chalkLeePageSize, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
-import { questionShapeOf, questionTypeOf, questionTypeRole } from "../../shared/questionBank/questionTypes";
+import { courseQuestionTypeName, questionShapeOf, questionTypeOf, questionTypeRole } from "../questionBank/questionTypes";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
@@ -22,6 +22,14 @@ const ANSWERED_IN_PLACE = new Set([
   "补全对话", "默写", "名篇名句默写", "短文还原", "七选五", "句子还原", "语法填空", "选词填空", "短文填空", "单词拼写", "词汇运用",
   "词形转换", "完成句子", "读写综合"
 ]);
+/** A type whose questions get no room below them: answered in place, or an essay written on its own lines. */
+const answeredByType = (type: string) => ANSWERED_IN_PLACE.has(type) || questionTypeRole(type) === "writing";
+
+/**
+ * Types answered by writing out the working or the reasons, in the names every subject's papers use. A copy of one
+ * put into another paper gets room to write in when it has none.
+ */
+const WORKED_TYPES = new Set(["解答题", "计算题", "证明题", "简答题", "论述题", "材料题", "材料分析题", "辨析题"]);
 
 const hasWords = (node: Node): boolean => node.type === "text" ? !!node.text?.trim()
   : ["mathInline", "blockMath", "image", "imageInline", "graphic", "table"].includes(node.type) || (node.content ?? []).some(hasWords);
@@ -100,13 +108,13 @@ function askedParts(stem: Node): number {
 /**
  * Rows of room for a question from its written answer, for a copy printed without answers: as much as its answer
  * takes to write out, or its analysis when the answer gives only the result; with only the result, by the parts its
- * stem asks for. None without an answer or analysis. `short`: a subquestion answered in a few lines, as a reading
- * passage's are.
+ * stem asks for. None without an answer or analysis, unless `unanswered` asks for the parts' rows then too. `short`:
+ * a subquestion answered in a few lines, as a reading passage's are.
  */
-function answerRows(question: Node, stem: Node, subquestion: boolean, short = false): number {
+function answerRows(question: Node, stem: Node, { subquestion, short = false, unanswered = false }: { subquestion: boolean; short?: boolean; unanswered?: boolean }): number {
   const { least, most } = subquestion ? SUBQUESTION_ROWS : QUESTION_ROWS;
   const [answer, analysis] = ["questionAnswer", "questionAnalysis"].map(type => regionOf(question, type));
-  if (![answer, analysis].some(region => region && hasWords(region))) return 0;
+  if (!unanswered && ![answer, analysis].some(region => region && hasWords(region))) return 0;
   const answered = writtenRows(answer?.content), analysed = Math.round(writtenRows(analysis?.content) * .6);
   const written = answered >= 2 ? answered : Math.max(answered, analysed);
   const parts = askedParts(stem);
@@ -160,6 +168,10 @@ function leafBlocks(node: Node): Node[] {
 
 let created = 0;
 const newId = () => `node_answer_space_${Date.now().toString(36)}_${(created++).toString(36)}`;
+const addRoom = (stem: Node, rows: number) => {
+  stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), style: "blank" },
+    content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
+};
 
 /**
  * Room to write a worked answer in, under each question answered by writing it out: blank rows at the end of its
@@ -207,7 +219,6 @@ export function reserveImportAnswerSpace(document: ChalkLeeDocument): number {
   };
   const headings: string[] = [];
   const typeOf = (question: Node) => questionTypeOf({ ...questionShapeOf(question), typeName: question.attrs?.typeName }, [...headings].reverse().filter(Boolean), null);
-  const skipped = (type: string) => ANSWERED_IN_PLACE.has(type) || questionTypeRole(type) === "writing";
   const visit = (nodes: readonly Node[]) => {
     for (const node of nodes) {
       if (node.type === "heading") {
@@ -217,15 +228,15 @@ export function reserveImportAnswerSpace(document: ChalkLeeDocument): number {
       } else if (node.type === "box") visit(node.content ?? []);
       else if (node.type === "question") {
         const stem = regionOf(node, "questionStem");
-        if (stem && !skipped(typeOf(node))) reserve(node, stem);
+        if (stem && !answeredByType(typeOf(node))) reserve(node, stem);
       } else if (node.type === "questionGroup") {
         const type = typeOf(node);
-        if (skipped(type)) continue;
+        if (answeredByType(type)) continue;
         // Questions on a passage or source material are answered in a few lines; a worked problem's parts each need working.
         const group = { material: regionOf(node, "questionMaterial"), short: /阅读|材料|资料/.test(type) };
         for (const child of regionOf(node, "subQuestionList")?.content ?? []) {
           const stem = regionOf(child, "questionStem"), own = typeof child.attrs?.typeName === "string" ? child.attrs.typeName.trim() : "";
-          if (stem && !(own && skipped(own))) reserve(child, stem, group);
+          if (stem && !(own && answeredByType(own))) reserve(child, stem, group);
         }
       }
     }
@@ -238,10 +249,44 @@ export function reserveImportAnswerSpace(document: ChalkLeeDocument): number {
   const writtenOn = measured.length > 0 && measured.filter(({ printed }) => printed!.rows).length * 2 >= measured.length;
   let reserved = 0;
   for (const { question, stem, group, printed } of asked) {
-    const rows = (writtenOn ? printed?.rows : 0) || answerRows(question, stem, !!group, group?.short);
+    const rows = (writtenOn ? printed?.rows : 0) || answerRows(question, stem, { subquestion: !!group, short: group?.short });
     if (!rows) continue;
-    stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), style: "blank" },
-      content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
+    addRoom(stem, rows);
+    reserved++;
+  }
+  return reserved;
+}
+
+/**
+ * Room to write in, for a question copied into another paper from the question bank, the basket or the ticked
+ * questions: a question, or each subquestion of a group, of a type answered by writing out the working (解答题,
+ * 计算题, 证明题 …) that is not answered on the paper itself and has no room yet gets blank rows at the end of its
+ * stem, as many as its written answer takes, else by the parts it asks for. Its original may have left it none,
+ * being answered on a separate sheet; a paper made of copies is mostly printed to be written on. `typeGiven`: whether
+ * the type was set on the question or named by its section heading. A type its shape alone suggests adds none:
+ * every question without choices or blanks reads as a 解答题, also one answered by circling or joining on its figure.
+ * Returns how many blocks of room were added.
+ */
+export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record<string, unknown> | null; content?: unknown[] }, typeGiven: boolean): number {
+  if (!typeGiven) return 0;
+  const question = copy as Node;
+  const type = questionTypeOf({ ...questionShapeOf(question), typeName: question.attrs?.typeName }, [], null);
+  if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
+  const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
+  if (question.type === "question") {
+    const stem = regionOf(question, "questionStem");
+    if (stem) asked.push({ question, stem });
+  } else if (question.type === "questionGroup") {
+    const group = { material: regionOf(question, "questionMaterial"), short: /阅读|材料|资料/.test(type) };
+    for (const child of regionOf(question, "subQuestionList")?.content ?? []) {
+      const stem = regionOf(child, "questionStem"), own = typeof child.attrs?.typeName === "string" ? child.attrs.typeName.trim() : "";
+      if (child.type === "question" && stem && !(own && answeredByType(own))) asked.push({ question: child, stem, group });
+    }
+  }
+  let reserved = 0;
+  for (const { question, stem, group } of asked) {
+    if (answeredInPlace(question, stem, group?.material, "")) continue;
+    addRoom(stem, answerRows(question, stem, { subquestion: !!group, short: group?.short, unanswered: true }));
     reserved++;
   }
   return reserved;

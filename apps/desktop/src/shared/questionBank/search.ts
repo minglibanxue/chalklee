@@ -281,6 +281,8 @@ export interface QuestionSnapshot {
   paper?: { fontFamilies: string[]; fontSizePt: number };
   /** The document's look holding only this question, for drawing it with the paper's own editor. */
   document?: ChalkLeeDocument;
+  /** Whether its paper tells its type, set on it or named by its section heading, rather than its shape alone. Without it, a type set on the node. */
+  typeGiven?: boolean;
 }
 
 export const AI_SIMILAR_BASKET_PATH = "@ai-similar";

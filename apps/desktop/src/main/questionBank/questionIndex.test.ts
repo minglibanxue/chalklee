@@ -100,6 +100,20 @@ describe("workspace question bank index", () => {
     expect((await index.snapshot(paper, "q8")).node.attrs.citation).toBe("2016 保送");
   });
 
+  it("says whether a copy's type is told by its paper or only read from its shape", async () => {
+    const paper = path.join(root, "初三", "期末.chalklee");
+    const document = createEmptyChalkLeeDocument("期末");
+    document.content.content = [
+      question("q11", "计算下列各题"),
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [{ type: "text", text: "三、解答题（共 3 小题）" }] },
+      question("q12", "已知二次函数的图象经过点 A")
+    ] as ChalkLeeDocument["content"]["content"];
+    await writeFile(paper, await createChalkLeeArchive(document, []));
+    const index = await openIndex();
+    expect((await index.snapshot(paper, "q11")).typeGiven).toBe(false);
+    expect((await index.snapshot(paper, "q12")).typeGiven).toBe(true);
+  });
+
   it("takes a paper's citation from its file's name where the teacher wrote none", async () => {
     const paper = path.join(root, "初三", "2018年宁波市蛟川书院二模数学试卷（解析版）.chalklee");
     const document = createEmptyChalkLeeDocument("二模");

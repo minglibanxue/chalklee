@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import { reserveInsertedAnswerSpace } from "../../../shared/document/answerSpace";
 
 export interface PreparedQuestionAsset { id: string; path: string; mediaType: string; sha256: string; data: Uint8Array }
 
@@ -39,8 +40,9 @@ export function questionInsertionAnchorPosition(doc: ProseMirrorNode, placement:
 
 /**
  * Copy saved questions into another document as independent snapshots: fresh
- * IDs, auto numbering, the target's own styles, deduplicated images and a
- * provenance anchor back to the source question.
+ * IDs, auto numbering, the target's own styles, deduplicated images, room to
+ * write in under worked questions that have none, and a provenance anchor back
+ * to the source question.
  */
 export function prepareQuestionInsertion(
   snapshots: readonly QuestionSnapshot[],
@@ -102,6 +104,9 @@ export function prepareQuestionInsertion(
       return next;
     };
     const source = structuredClone(snapshot.node) as JSONContent;
+    // A copy is mostly printed to be written on: a worked question its paper left no room under gets some.
+    const typeName = snapshot.node.attrs.typeName;
+    reserveInsertedAnswerSpace(source, snapshot.typeGiven ?? (typeof typeName === "string" && typeName.trim() !== ""));
     collectIds(source);
     const copy = rewrite(source);
     copy.attrs = { ...copy.attrs, number: { mode: "auto" } };
