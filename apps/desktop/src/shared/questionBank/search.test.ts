@@ -609,6 +609,8 @@ describe("paper year and grade", () => {
     expect(year("2025-2026 学年度初三第三次模拟考试")).toEqual([2026]);
     expect(year("2025-2026学年第一学期十一月月考")).toEqual([2025]);
     expect(year("2025-2026学年期中考试")).toEqual([2026, 2025]);
+    expect(year("哈尔滨市第六十九中学校 2025--2026 学年度（下）学期")).toEqual([2026]);
+    expect(year("2023-2024深圳高级中学七年级（上）期末")).toEqual([2023]);
     expect(year("2026.3深中九下开学考")).toEqual([2026]);
     expect(year("2026年中考数学真题")).toEqual([2026]);
     expect(year("育才教育集团 2023-2024 第二学期初二年级期中考试")).toEqual([2024]);

@@ -269,12 +269,14 @@ function ChalkLeePaperContext({ paper, detected, course, onChange }: {
   const latest = new Date().getFullYear() + 1;
   const years = Array.from({ length: latest - 1990 + 1 }, (_, index) => latest - index);
   const auto = (values: string[], none: string) => values.length ? `${values.join("/")}（自动）` : none;
+  // A school year the paper does not place in either half reads as one, 2025-2026.
+  const detectedYears = detected.years.length === 2 && detected.years[0] === detected.years[1] + 1 ? [`${detected.years[1]}-${detected.years[0]}`] : detected.years.map(String);
   return <>
     <div className="chalklee-property-row">
       <Calendar size={16} strokeWidth={1.75} aria-hidden="true" /><span>年份</span>
       <AppSelect className="chalklee-property-select" label="年份" menuWidth="fit" menuAlign="end" value={paper.year == null ? AUTO : String(paper.year)} disabled={!onChange}
         title="用于题库的年份筛选；自动时从文档标题、文件名和文件夹识别"
-        options={[{ value: AUTO, label: auto(detected.years.map(String), "未识别") }, ...years.map(year => ({ value: String(year), label: String(year) }))]}
+        options={[{ value: AUTO, label: auto(detectedYears, "未识别") }, ...years.map(year => ({ value: String(year), label: String(year) }))]}
         onChange={value => onChange?.({ year: value === AUTO ? null : Number(value) })} />
     </div>
     <div className="chalklee-property-row">

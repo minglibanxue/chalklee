@@ -599,8 +599,9 @@ function questionNameGrades(text: string): number[] {
   return [...grades].sort((left, right) => left - right);
 }
 
-const AUTUMN = /第一学期|上学期|秋季|秋学期|上册|(?:[七八九]|年级|高[一二三]|初[一二三])\s*上(?!午)/;
-const SPRING = /第二学期|下学期|春季|春学期|下册|寒假|(?:[七八九]|年级|高[一二三]|初[一二三])\s*下(?!午)/;
+// A half alone in brackets, as 学年度（下）学期 or 八年级（上）, is the term.
+const AUTUMN = /第一学期|上学期|秋季|秋学期|上册|\(\s*上\s*\)|(?:[七八九]|年级|高[一二三]|初[一二三])\s*上(?!午)/;
+const SPRING = /第二学期|下学期|春季|春学期|下册|寒假|\(\s*下\s*\)|(?:[七八九]|年级|高[一二三]|初[一二三])\s*下(?!午)/;
 
 function monthSide(text: string): "autumn" | "spring" | null {
   let autumn = false, spring = false;
@@ -622,7 +623,8 @@ export function questionPaperYears(text: string, latestYear = new Date().getFull
     if (Number(match[2]) >= 1 && Number(match[2]) <= 12) add(Number(match[1]));
   }
   let rest = value;
-  for (const match of value.matchAll(/(?<!\d)((?:19|20)\d{2})\s*(?:年|学年)?\s*[-—–~～至到一]\s*((?:19|20)\d{2})(?!\d)/g)) {
+  // A dash may be typed twice, as 2025--2026.
+  for (const match of value.matchAll(/(?<!\d)((?:19|20)\d{2})\s*(?:年|学年)?\s*(?:[-—–~～]{1,2}|[至到一])\s*((?:19|20)\d{2})(?!\d)/g)) {
     const first = Number(match[1]), second = Number(match[2]);
     rest = rest.replace(match[0], " ");
     if (second !== first + 1) continue;
@@ -808,7 +810,7 @@ export function questionPaperCitation(text: string, options: { year?: number; la
   } else return null;
   // What is left once the year, grade, term, exam and the words of a file's name go is where it was sat.
   let rest = value
-    .replace(/(?:19|20)\d{2}\s*(?:年|学年度?)?\s*[-—–~～至到]\s*(?:19|20)\d{2}\s*(?:学年度?|年度?|年)?/g, "|")
+    .replace(/(?:19|20)\d{2}\s*(?:年|学年度?)?\s*(?:[-—–~～]{1,2}|[至到])\s*(?:19|20)\d{2}\s*(?:学年度?|年度?|年)?/g, "|")
     .replace(/(?:19|20)\d{2}\s*[./年]\s*\d{1,2}(?:\s*[./月]\s*\d{1,2}\s*日?)?\s*月?/g, "|")
     .replace(/(?:19|20)\d{2}\s*(?:学年度?|年度?|年|届|级)?/g, "|")
     .replace(/\d{1,2}\s*月份?(?:\s*\d{1,2}\s*日)?/g, "|");
