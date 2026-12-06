@@ -436,10 +436,12 @@
   right: auto;
   left: -1.5px;
 }
-/* A note on the box at hand for ChalkLee AI, typed where its buttons are. */
+/* A note on the box at hand for ChalkLee AI, typed where its buttons are, as wide as what is written in it. */
 .pdf-viewer-container .pdf-frame-note,
 .source-capture-overlay .pdf-frame-note {
-  width: 132px;
+  min-width: 132px;
+  max-width: 320px;
+  field-sizing: content;
   height: 26px;
   box-sizing: border-box;
   padding: 0 8px;

@@ -254,6 +254,21 @@ export function DocumentFrameLayer({ controller, boxes, current, numbers, notes,
   );
 }
 
+/** The caret at the end of a box's note, to type on from what is written there already. */
+export function noteCaret(input: HTMLInputElement) {
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.scrollLeft = input.scrollWidth;
+}
+
+/** Puts the caret in the note of a box already shown, once the frame after next has laid it out. */
+export function caretInNoteOf(id: string) {
+  window.requestAnimationFrame(() => {
+    const input = document.querySelector<HTMLInputElement>(`.pdf-frame-note[data-box="${CSS.escape(id)}"]`);
+    if (input) noteCaret(input);
+  });
+}
+
 /** A box's place beside its top left corner, where there is more than one, and the note on it under the box. */
 export function FrameTag({ number, note }: { number?: number; note?: string }) {
   const written = note?.trim();

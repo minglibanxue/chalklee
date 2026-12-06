@@ -3294,19 +3294,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const key = ids.join(" "), known = key === sourceTargetsRef.current;
     // Marks the document let go of as it changed are put back.
     if (known && (!key || chalkLeeHighlightShown(editor.state))) return;
+    const before = new Set(sourceTargetsRef.current.split(" ").filter(Boolean));
     sourceTargetsRef.current = key;
-    const wanted = new Set(ids), positions: number[] = [];
+    const wanted = new Set(ids), positions: number[] = [], fresh: number[] = [];
     editor.state.doc.descendants((node, position) => {
-      if (typeof node.attrs.id === "string" && wanted.has(node.attrs.id)) { positions.push(position); return false; }
-      return true;
+      if (typeof node.attrs.id !== "string" || !wanted.has(node.attrs.id)) return true;
+      positions.push(position);
+      if (!before.has(node.attrs.id)) fresh.push(position);
+      return false;
     });
     editor.view.dispatch(chalkLeeNodesHighlightTransaction(editor.state, positions));
-    const first = positions[0], scroller = scrollerRef.current;
-    if (known) return;
-    const dom = first === undefined ? null : editor.view.nodeDOM(first);
-    if (!(dom instanceof HTMLElement) || !scroller) return;
-    const view = scroller.getBoundingClientRect(), rect = dom.getBoundingClientRect();
-    if (rect.bottom < view.top + 24 || rect.top > view.bottom - 24) dom.scrollIntoView({ block: "center", behavior: "smooth" });
+    const scroller = scrollerRef.current;
+    if (known || !scroller) return;
+    // Only what is newly marked is brought into sight, where none of it is in sight yet: the place the teacher has just
+    // framed on the document stays where it is as the others stay marked.
+    const doms = fresh.flatMap(position => { const dom = editor.view.nodeDOM(position); return dom instanceof HTMLElement ? [dom] : []; });
+    const view = scroller.getBoundingClientRect();
+    const inSight = (dom: HTMLElement) => { const rect = dom.getBoundingClientRect(); return rect.bottom >= view.top + 24 && rect.top <= view.bottom - 24; };
+    if (doms.length && !doms.some(inSight)) doms[0].scrollIntoView({ block: "center", behavior: "smooth" });
   }, [editor]);
 
   // Read as the export dialog opens, not with each edit behind it.

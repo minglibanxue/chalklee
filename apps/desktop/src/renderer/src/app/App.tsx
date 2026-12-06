@@ -3617,18 +3617,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             }}
                             onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
                             fixing={fixingPlaces}
-                            onFrame={documentOnly || !workspace ? undefined : (place, key, next) => {
+                            onFrame={documentOnly || !workspace ? undefined : (place, key) => {
                               // Framed on the document beside its original, PDF or Word, the teacher sees what goes to ChalkLee AI and can put it right.
-                              const originalOf = (item: ImportFollowUpItem) => {
-                                const joined = item.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(item.sourceId.slice(7)) - 1]?.source : undefined;
-                                const kept = joined ?? unfinishedTask.source;
-                                return workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-                              };
-                              const file = originalOf(place);
+                              const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
+                              const kept = joined ?? unfinishedTask.source;
+                              const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
                               if (!["pdf", "doc", "docx"].includes(file.extension) || !(besideShown && sourceBeside?.tab.file.fileId === file.fileId) && !fitsBeside(file)) return false;
-                              // The original turns on to the next place where it is printed on the same original; the boxes stay with it.
-                              const shown = next && originalOf(next).fileId === file.fileId ? next : place;
-                              openSourceBeside(activeTab, file, shown, shown);
+                              // Framing brings the place into sight on the document itself; going to it there as well would
+                              // take the caret from the box's note.
+                              openSourceBeside(activeTab, file, place);
                               setSourceCaptureActive(true);
                               setFollowUpFrame({ item: place, key, note: place.reason, seq: ++followUpFrameSeq.current });
                               return true;

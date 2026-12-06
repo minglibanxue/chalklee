@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import type { ImageCaptureTarget, PreviewController, SourceCaptureRect, SourceCapturedImage, SourceFrameChoice, SourceFrameFollow, SourceFrameOffer, SourceFrameShot, WordFrameBox } from "../viewers/types";
 import { captureBarPosition, captureBoxFromDrag, MIN_CAPTURE_PX, resizeCaptureBox, writePngToClipboard, type CaptureBox, type CaptureHandleEdge } from "./sourceCapture";
-import { captureDocumentBoxes, DocumentFrameLayer, documentBoxAt, FrameTag, stackPictures, type DocumentBox } from "./DocumentFrames";
+import { captureDocumentBoxes, caretInNoteOf, DocumentFrameLayer, documentBoxAt, FrameTag, noteCaret, stackPictures, type DocumentBox } from "./DocumentFrames";
 import { FrameSendBar, handOffFrames, type FrameHandOffApi, type FrameSendBarHandle } from "./FrameSendBar";
 import { CAPTURE_LABELS, type FollowUpFrameRequest } from "./SourceQuestionFrames";
 
@@ -64,7 +64,18 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
   const [barSize, setBarSize] = useState({ width: 260, height: 34 });
   const [target, setTarget] = useState<ImageCaptureTarget>(() => documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET);
   const [tick, setTick] = useState(0);
+  // The box drawn last, whose note the teacher can type straight away.
   const freshRef = useRef<string | null>(null);
+  // A place to check that the document has no place for: what the check says goes with the next box drawn.
+  const pendingRef = useRef<{ key: string; note: string } | null>(null);
+  /** The check waiting for a box goes with this one drawn. */
+  const withPending = useCallback(<T extends { id: string; followUp?: string }>(box: T): T => {
+    const pending = pendingRef.current;
+    if (!pending) return box;
+    pendingRef.current = null;
+    setNotes(old => ({ ...old, [box.id]: pending.note }));
+    return { ...box, followUp: pending.key };
+  }, []);
 
   const scroller = sourceController?.scrollElement?.() ?? null;
   useLayoutEffect(() => {
@@ -323,7 +334,7 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
     if (done.kind === "adjust") { setBoxes(list => list.map(item => item.id === done.id ? { ...item, ...done.box } : item)); return; }
     if (done.box.width < MIN_CAPTURE_PX || done.box.height < MIN_CAPTURE_PX) { setCurrent(null); return; }
     // Each box drawn is kept with those drawn before, as another place to put right or the rest of one.
-    const box = { id: newBoxId(), ...done.box };
+    const box = withPending<FrameBox>({ id: newBoxId(), ...done.box });
     freshRef.current = box.id;
     settle([...boxes, box], box.id);
   };
@@ -336,7 +347,7 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
 
   const noteRef = useCallback((input: HTMLInputElement | null) => {
     // The note of a box just drawn takes what is typed straight away.
-    if (input && input.dataset.box === freshRef.current) { freshRef.current = null; input.focus({ preventScroll: true }); input.select(); }
+    if (input && input.dataset.box === freshRef.current) { freshRef.current = null; noteCaret(input); }
   }, []);
   /**
    * A box drawn on the document is another place to put right, or with boxes on the original over the same of the
@@ -351,26 +362,31 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
       const choice = documentController?.documentFrameChoice?.(doc.blocks);
       if (choice) list = list.map(item => item.id === atHand.id ? { ...item, choice } : item);
     }
-    const id = newBoxId();
-    freshRef.current = id;
-    settle([...list, { id, left: doc.left, top: doc.top, width: doc.width, height: doc.height, doc }], id);
-  }, [boxes, current, documentController, frameArea, screenRectOf, settle]);
-  // A place to check is framed on the document, with what the check says as its note to put right.
+    const box = withPending<FrameBox>({ id: newBoxId(), left: doc.left, top: doc.top, width: doc.width, height: doc.height, doc });
+    freshRef.current = box.id;
+    settle([...list, box], box.id);
+  }, [boxes, current, documentController, frameArea, screenRectOf, settle, withPending]);
+  // A place to check is framed on the document, what the check says in its note with the caret after it, for the teacher
+  // to say what is wrong. Where the document has no such place, as a question not converted, the check goes with the next
+  // box the teacher draws, on the original.
   const followUpSeen = useRef(0);
   useEffect(() => {
     if (!followUp || followUp.seq === followUpSeen.current || !documentController) return;
     followUpSeen.current = followUp.seq;
+    pendingRef.current = null;
     const known = boxes.find(item => item.followUp === followUp.key);
-    if (known) { setCurrent(known.id); return; }
-    // Measured where it is brought into sight, the document then goes back to where it was: the banner may have gone on.
-    const pane = documentController.scrollElement?.(), before = pane ? { left: pane.scrollLeft, top: pane.scrollTop } : null;
+    if (known) { setCurrent(known.id); caretInNoteOf(known.id); return; }
+    const pane = documentController.scrollElement?.();
     const rect = documentController.conversionPlaceRect?.(followUp.item);
     const doc = rect && pane ? documentBoxAt(documentController, pane, rect) : null;
-    if (pane && before) { pane.scrollLeft = before.left; pane.scrollTop = before.top; }
-    if (!doc) { onNotice("在文档里找不到这一处，请在文档上框出要修改的地方", true); return; }
-    // Its note is what the check says, shown under the box; the banner goes on to the next place, so it is not the box at hand.
+    if (!doc) {
+      pendingRef.current = { key: followUp.key, note: followUp.note };
+      onNotice("文档里没有这一处：在原稿上框出它，核对原因会写进说明");
+      return;
+    }
     const id = newBoxId();
-    setBoxes([...boxes, { id, left: doc.left, top: doc.top, width: doc.width, height: doc.height, doc, followUp: followUp.key }]);
+    freshRef.current = id;
+    settle([...boxes, { id, left: doc.left, top: doc.top, width: doc.width, height: doc.height, doc, followUp: followUp.key }], id);
     setNotes(old => ({ ...old, [id]: followUp.note }));
     // Only on a new request: the boxes changing is no new place to frame.
   }, [followUp, documentController]);
