@@ -29,7 +29,7 @@ import { flushChalkLeePendingEditorDrafts } from "../editor/mathEditing";
 import { chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "../editor/searchHighlight";
 import { holdQuestionCardEdit } from "./questionCardEdits";
 import { QuestionCardToolbar } from "./QuestionCardToolbar";
-import { QUESTION_CARD_FOLD_HEIGHT, foldedWindowTop, questionCardFolds, rememberQuestionPaperHeight } from "./questionCardFold";
+import { QUESTION_CARD_FOLD_HEIGHT, foldedWindowTop, questionCardFolds, questionPaperHeightKey, rememberQuestionPaperHeight } from "./questionCardFold";
 import { useQuestionCardLook } from "./questionCardLook";
 import type { QuestionBankHighlight } from "./questionPresentation";
 
@@ -93,6 +93,8 @@ export interface QuestionCardPaperProps {
   active: boolean;
   foldLong?: boolean;
   showSolutions: boolean;
+  /** Where the question comes from, after its number; on unless turned off in the library's display settings. */
+  showCitations?: boolean;
   /** The solutions are open because the search found its words there, not because the teacher opened them. */
   solutionsFromSearch: boolean;
   highlight: QuestionBankHighlight;
@@ -114,7 +116,7 @@ export function QuestionCardPaper(props: QuestionCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
 }
 
-function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, solutionsFromSearch, highlight, caret, noteKeeper = null, toolbarHost, onClose }: QuestionCardPaperProps) {
+function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, showCitations = true, solutionsFromSearch, highlight, caret, noteKeeper = null, toolbarHost, onClose }: QuestionCardPaperProps) {
   const questionId = snapshot.location.questionId;
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<QuestionForEdit | null>(null);
@@ -215,7 +217,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   }, [editor, ready, editing, questionId, highlight, content, measureHits]);
   useLayoutEffect(() => { if (ready) measureHits(); }, [ready, measureHits, look.height, look.scale]);
 
-  useEffect(() => { if (ready && !editing && !showSolutions && look.height) rememberQuestionPaperHeight(item.renderHash, look.height); }, [ready, editing, showSolutions, look.height, item.renderHash]);
+  useEffect(() => { if (ready && !editing && !showSolutions && look.height) rememberQuestionPaperHeight(questionPaperHeightKey(item.renderHash, showCitations), look.height); }, [ready, editing, showSolutions, showCitations, look.height, item.renderHash]);
   // Solutions the teacher opens sit below the fold, so the whole question opens with them.
   useEffect(() => { if (showSolutions && !solutionsFromSearch) setExpanded(true); }, [showSolutions, solutionsFromSearch]);
   useEffect(() => { if (loaded) setExpanded(true); }, [loaded]);
@@ -473,7 +475,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
         <div className="question-card-window" data-fold={fade} style={folded ? { height: QUESTION_CARD_FOLD_HEIGHT } : undefined}>
           <article ref={paperRef} {...numbering.attributes} data-chalklee-design={look.scope} data-zoom={look.scale}
             style={{ ...look.style, ...numbering.style, ...(windowTop ? { marginTop: -windowTop } : null) } as CSSProperties}
-            className={`chalklee-paper question-card-paper${editing ? " hide-notes" : " hide-answer-space"}${editing || showSolutions ? "" : " hide-answers hide-analysis"}`}>
+            className={`chalklee-paper question-card-paper${editing ? " hide-notes" : " hide-answer-space"}${editing || showSolutions ? "" : " hide-answers hide-analysis"}${showCitations ? "" : " hide-citations"}`}>
             {look.labelCss ? <style data-chalklee-design-layout="">{look.labelCss}</style> : null}
             <ChalkLeeImagePictureEditingContext.Provider value={Boolean(loaded)}>
               <ChalkLeeImageDisplayContext.Provider value={displayUrls}>

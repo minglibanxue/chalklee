@@ -21,7 +21,7 @@ import { questionPaperColumnPx } from "../../../shared/questionBank/paperSize";
 import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
 import { flushQuestionCardEdit } from "./questionCardEdits";
-import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight } from "./questionCardFold";
+import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight, questionPaperHeightKey } from "./questionCardFold";
 import { questionBankHighlight, questionLocationOf, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
@@ -82,7 +82,7 @@ const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -330,9 +330,10 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
 
   const tagConditionCount = tagConditions.length + (selection.scope === "untagged" ? 1 : 0);
   const currentSort = QUESTION_BANK_SORTS.find(option => option.value === sort) ?? QUESTION_BANK_SORTS[0];
-  const displayActive = expandLong || showSolutions;
+  // Lit once the cards show other than by default: citations show unless turned off.
+  const displayActive = expandLong || showSolutions || !showCitations;
   const displayTitle = displayActive
-    ? `显示：${[expandLong ? "展开长题" : "", showSolutions ? "展开答案与解析" : ""].filter(Boolean).join("、")}`
+    ? `显示：${[expandLong ? "展开长题" : "", showSolutions ? "展开答案与解析" : "", showCitations ? "" : "不显示出处"].filter(Boolean).join("、")}`
     : "显示设置";
 
   return (
@@ -411,14 +412,16 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 menuWidth={184}
                 triggerIcon={<><Settings2 size={14} aria-hidden="true" /><span>显示</span><ChevronDown size={12} aria-hidden="true" /></>}
                 value={expandLong ? "expand-long" : showSolutions ? "show-solutions" : ""}
-                selectedValues={[...(expandLong ? ["expand-long"] : []), ...(showSolutions ? ["show-solutions"] : [])]}
+                selectedValues={[...(expandLong ? ["expand-long"] : []), ...(showSolutions ? ["show-solutions"] : []), ...(showCitations ? ["show-citations"] : [])]}
                 options={[
                   { value: "expand-long", label: "展开长题", title: "长题直接完整展示，不折叠收起", toggle: true },
-                  { value: "show-solutions", label: "展开答案与解析", title: "在题目卡片中默认显示答案与解析", toggle: true }
+                  { value: "show-solutions", label: "展开答案与解析", title: "在题目卡片中默认显示答案与解析", toggle: true },
+                  { value: "show-citations", label: "显示出处", title: "在题号后显示题目出处，如（2018 蛟川二模）", toggle: true }
                 ]}
                 onChange={value => {
                   if (value === "expand-long") setExpandLong(!expandLong);
                   else if (value === "show-solutions") setShowSolutions(!showSolutions);
+                  else if (value === "show-citations") setShowCitations(!showCitations);
                 }}
               />
             </div>
@@ -498,6 +501,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       active={active}
                       foldLong={!expandLong}
                       defaultShowSolutions={showSolutions}
+                      showCitations={showCitations}
                       editing={editingKey === key}
                       editNote={editOutcome?.key === key ? editOutcome : null}
                       onEdit={caret => startEditing(item, caret)}
@@ -559,11 +563,12 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
   defaultShowSolutions: boolean;
+  showCitations: boolean;
   editing: boolean;
   editNote: { text: string; undoId: string | null } | null;
   reviewAi: boolean;
@@ -687,7 +692,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     return () => observer.disconnect();
   }, [live, item.renderHash, foldLong, solutionsOpen]);
   const { widthPx, heightPx, solutionsPx } = item.paper;
-  const paperHeight = (solutionsOpen ? heightPx + solutionsPx : knownQuestionPaperHeight(item.renderHash) ?? heightPx);
+  const paperHeight = (solutionsOpen ? heightPx + solutionsPx : knownQuestionPaperHeight(questionPaperHeightKey(item.renderHash, showCitations)) ?? heightPx);
   // The shown height folds past a limit when long-question folding is enabled, with a row for the button under it.
   const shown = `${paperHeight} * min(1, var(--question-card-room, ${widthPx}) / ${widthPx})`;
   const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? `${held.current.height}px`
@@ -796,7 +801,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
         </div>
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
-        {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} solutionsFromSearch={solutionsAutoOpened}
+        {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} showCitations={showCitations} solutionsFromSearch={solutionsAutoOpened}
           highlight={highlight} caret={editCaret} noteKeeper={noteKeeper} toolbarHost={editing ? toolbarHost : null} onClose={onEditClose} />
           : !showsText ? null : editing ? <p className="question-card-edit-note is-error" role="alert"><span>{(snapshot as Error).message}</span><button type="button" onClick={() => onEditClose(null)}>关闭</button></p>
           : <IndexedQuestionText item={item} highlight={highlight} showSolutions={{ answer: solutionsOpen, analysis: solutionsOpen }} formatFormulas />}

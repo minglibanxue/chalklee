@@ -18,6 +18,7 @@ const COLLAPSED_KEY = "chalklee.question-library.collapsed";
 const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
 const EXPAND_LONG_KEY = "chalklee.question-library.expand-long";
 const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
+const SHOW_CITATIONS_KEY = "chalklee.question-library.show-citations";
 const LIBRARY_MAX = 500;
 const SEARCH_DEBOUNCE_MS = 140;
 
@@ -68,6 +69,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
   const [filtersOpen, setFiltersOpenState] = useState(() => loadFlag(FILTERS_OPEN_KEY, true));
   const [expandLong, setExpandLongState] = useState(() => loadFlag(EXPAND_LONG_KEY));
   const [showSolutions, setShowSolutionsState] = useState(() => loadFlag(SHOW_SOLUTIONS_KEY));
+  const [showCitations, setShowCitationsState] = useState(() => loadFlag(SHOW_CITATIONS_KEY, true));
   // Every tag used in the workspace, from the latest list of any tab; null until the first one arrives.
   const [usedTags, setUsedTags] = useState<string[] | null>(null);
   // The workspace whose tag groups have been read (or failed to read); until then picks are kept as they are.
@@ -235,6 +237,10 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     setShowSolutionsState(value);
     try { localStorage.setItem(SHOW_SOLUTIONS_KEY, String(value)); } catch { /* Preference only. */ }
   }, []);
+  const setShowCitations = useCallback((value: boolean) => {
+    setShowCitationsState(value);
+    try { localStorage.setItem(SHOW_CITATIONS_KEY, String(value)); } catch { /* Preference only. */ }
+  }, []);
   const clearConditions = useCallback(() => narrow(() => ({ selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS })), [narrow]);
   const select = useCallback((action: SetStateAction<QuestionBankResult | null>) => updateCurrent(search => {
     const selected = resolve(action, search.selected);
@@ -275,7 +281,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     openSearch, activateSearch, closeSearches, reorderSearch,
     selection: currentSelection, setSelection, units, matchAll, setMatchAll,
     input: current.input, setInput, query, setQuery,
-    filters, setFilter, setFilters, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, clearConditions, showSearch,
+    filters, setFilter, setFilters, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, clearConditions, showSearch,
     response, error: current.error, pending,
     canLoadMore: Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
     loadMore: () => updateCurrent(search => ({ ...search, limit: Math.min(LIBRARY_MAX, search.limit + LIBRARY_PAGE) })),
