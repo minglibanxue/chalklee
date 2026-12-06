@@ -21,7 +21,6 @@ import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from 
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
-import { reserveImportAnswerSpace } from "../../shared/document/answerSpace";
 import { isMarginImage, lockTranscript, parseTranscript, restoreTranscript, STRUCTURE_TRANSCRIPT_PROMPT, TRANSCRIBE_PROMPT, type LockedTranscript } from "./transcript";
 import { IncompleteImportReviewError, reviewImportTranscript } from "./review";
 import { assertInsideRoot, createWorkspaceChalkLee, readWorkspaceDocument } from "../workspace/files";
@@ -1031,8 +1030,6 @@ export function finalizeImportDocument(
   if (conversion.status === "draft" && conversion.strategy !== "autonomous-v1") {
     document.content.content.unshift(draftParagraph("部分页面还没转好，已在原位置保留原图，其余内容可编辑；继续转换后会更新这份文档。"));
   }
-  // Room to write in under the questions answered by writing out a worked answer; the teacher can switch it off.
-  reserveImportAnswerSpace(document);
   const { ids, usedAssets, questionCount } = normalizeImportLayout(document, input);
   for (const notice of notices) if (notice.nodeId && !ids.has(notice.nodeId)) {
     const target = (conversion.answers?.links ?? []).find(link => link.sourceNodeId === notice.nodeId)?.questionNodeId;

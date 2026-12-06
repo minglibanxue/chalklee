@@ -1,16 +1,9 @@
-import { chalkLeePageSize, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { courseQuestionTypeName, questionShapeOf, questionTypeOf, questionTypeRole } from "../questionBank/questionTypes";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
-/** One row of the room left to write in, as answer lines are spaced by default. */
-const ROW_PT = 24;
 /** Rows a worked answer is given at least and at most: a question of the paper, and one of a group's subquestions. */
 const QUESTION_ROWS = { least: 3, most: 20 }, SUBQUESTION_ROWS = { least: 2, most: 12 };
-/** Room the original printed that is kept as it is, at most a page and a bit. */
-const MOST_PRINTED_ROWS = 30;
-/** Space below a question in the original that is the paper's room to write in, not the gap before the next question. */
-const LEAST_PRINTED_ROWS = 3;
 
 /**
  * Types answered by choosing, filling in, matching or copying out, in the names every subject's papers use. Their
@@ -55,10 +48,10 @@ const MARKED_ON_FIGURE = /圈|涂|连一连|连线|画|描|标出|标上|在图�
 
 /**
  * Where a question is answered on the paper itself: its choices, blanks, brackets or a table to fill in, its figure
- * when it asks to mark on it, the lines or room the original already gave it, or a subquestion that is a blank in its
- * group's passage. `material`: the passage of the group a subquestion is in, whose figure it may be marked on.
+ * when it asks to mark on it, the lines or room it already has, or a subquestion that is a blank in its group's
+ * passage. `material`: the passage of the group a subquestion is in, whose figure it may be marked on.
  */
-function answeredInPlace(question: Node, stem: Node, material: Node | undefined, heading: string): boolean {
+function answeredInPlace(question: Node, stem: Node, material: Node | undefined): boolean {
   if (question.attrs?.sourceBlankId) return true;
   if (regionOf(question, "optionGroup")?.content?.length) return true;
   if (CHOSEN.test(textOf(regionOf(question, "questionAnswer") ?? { type: "none" }).trim())) return true;
@@ -69,8 +62,8 @@ function answeredInPlace(question: Node, stem: Node, material: Node | undefined,
   if (WRITTEN_IN_WORDS.test(words) || WRITTEN_WHERE.test(words)) return true;
   // A row of sums to finish, as "1+4=5−2=5−5=": one sum straight after another's equals sign, not "a=1，b=2".
   if ((words.match(/(?=[=＝]\s*\d+\s*[+\-−×÷]\s*\d+\s*[=＝])/g)?.length ?? 0) >= 2) return true;
-  // Marked on its figure, as the question or its section says ("在正确答案下面画“√”").
-  if ([words, heading].some(text => MARKED_ON_FIGURE.test(text)) && [stem, material].some(part => part && holds(part, ["image", "imageInline", "graphic"]))) return true;
+  // Marked on its figure, as the question says ("在正确答案下面画“√”").
+  if (MARKED_ON_FIGURE.test(words) && [stem, material].some(part => part && holds(part, ["image", "imageInline", "graphic"]))) return true;
   // A table with cells to fill in; a data table may leave its corner empty.
   const tables = (stem.content ?? []).filter(block => block.type === "table");
   if (tables.some(table => (table.content ?? []).flatMap(row => row.content ?? []).filter(cell => !hasWords(cell)).length >= 2)) return true;
@@ -106,64 +99,19 @@ function askedParts(stem: Node): number {
 }
 
 /**
- * Rows of room for a question from its written answer, for a copy printed without answers: as much as its answer
- * takes to write out, or its analysis when the answer gives only the result; with only the result, by the parts its
- * stem asks for. None without an answer or analysis, unless `unanswered` asks for the parts' rows then too. `short`:
- * a subquestion answered in a few lines, as a reading passage's are.
+ * Rows of room for a question: as much as its written answer takes to write out, or its analysis when the answer
+ * gives only the result; with only the result or none, by the parts its stem asks for. `short`: a subquestion
+ * answered in a few lines, as a passage's are.
  */
-function answerRows(question: Node, stem: Node, { subquestion, short = false, unanswered = false }: { subquestion: boolean; short?: boolean; unanswered?: boolean }): number {
+function answerRows(question: Node, stem: Node, subquestion: boolean, short: boolean): number {
   const { least, most } = subquestion ? SUBQUESTION_ROWS : QUESTION_ROWS;
   const [answer, analysis] = ["questionAnswer", "questionAnalysis"].map(type => regionOf(question, type));
-  if (!unanswered && ![answer, analysis].some(region => region && hasWords(region))) return 0;
   const answered = writtenRows(answer?.content), analysed = Math.round(writtenRows(analysis?.content) * .6);
   const written = answered >= 2 ? answered : Math.max(answered, analysed);
   const parts = askedParts(stem);
   const asked = parts >= 2 ? 4 * parts + (subquestion ? 0 : 2) : subquestion ? (short ? 3 : 5) : 6;
   const rows = written >= 2 ? Math.round(written * 1.2) : asked;
   return Math.max(least, Math.min(most, rows));
-}
-
-type Place = { page: number; box: [number, number, number, number] };
-/**
- * Where the original printed the paper's blocks: `places` by block id, where it says; `pages` the pages it says a
- * block is on, also without a place there; `printed` the blocks with a place on each page. `bottom`: the lowest any
- * of its blocks reaches on a page.
- */
-type Sheet = {
-  places: ReadonlyMap<string, Place[]>; pages: ReadonlyMap<string, ReadonlySet<number>>;
-  printed: ReadonlyMap<number, { leaf: Node; box: Place["box"] }[]>; bottom: number; pageHeightPt: number;
-};
-
-/**
- * Rows of room the original printed below a question's stem, when its pages say where the stem's last block is: down
- * to the nearest block printed under it in the same column of the same page, or, `last`, to the bottom of the page's
- * text when nothing is. Room no more than the gap between two questions counts as none, as does the line or two to
- * the question's own answer when the original printed it there. `next`: the block that follows the stem in the paper;
- * unless it is on another page, the room is not known without its place.
- */
-function printedRows(stem: Node, next: Node | undefined, sheet: Sheet): { rows: number; last: boolean } | undefined {
-  const leaves = leafBlocks(stem);
-  const last = leaves.length ? sheet.places.get(leaves[leaves.length - 1].attrs?.id) : undefined;
-  if (!last?.length) return undefined;
-  const page = Math.max(...last.map(place => place.page));
-  const nextPages = next && sheet.pages.get(next.attrs?.id);
-  if (next && !sheet.places.has(next.attrs?.id) && (!nextPages || nextPages.has(page))) return undefined;
-  const boxes = leaves.flatMap(leaf => sheet.places.get(leaf.attrs?.id)?.filter(place => place.page === page).map(place => place.box) ?? []);
-  const bottom = Math.max(...boxes.map(box => box[1] + box[3]));
-  // The stem's column: as wide as its lines, and at least as wide as a column of a paper printed in two.
-  const left = Math.min(...boxes.map(box => box[0])), right = Math.max(left + 400, ...boxes.map(box => box[0] + box[2]));
-  const own = new Set(leaves);
-  let top: number | undefined;
-  for (const { leaf, box } of sheet.printed.get(page) ?? []) if (!own.has(leaf) && box[1] >= bottom - 5 && box[0] < right && box[0] + box[2] > left) top = Math.min(top ?? box[1], box[1]);
-  const rows = Math.floor((((top ?? sheet.bottom) - bottom) / 1000 * sheet.pageHeightPt - ROW_PT / 2) / ROW_PT);
-  return { rows: rows >= LEAST_PRINTED_ROWS ? Math.min(MOST_PRINTED_ROWS, rows) : 0, last: top === undefined };
-}
-
-/** The blocks a part of the paper prints, in order: paragraphs, formulas, pictures, tables and headings. */
-function leafBlocks(node: Node): Node[] {
-  if (["paragraph", "heading"].includes(node.type)) return hasWords(node) ? [node] : [];
-  if (["blockMath", "image", "graphic", "table", "answerLines"].includes(node.type)) return [node];
-  return (node.content ?? []).flatMap(leafBlocks);
 }
 
 let created = 0;
@@ -174,95 +122,12 @@ const addRoom = (stem: Node, rows: number) => {
 };
 
 /**
- * Room to write a worked answer in, under each question answered by writing it out: blank rows at the end of its
- * stem, as many as the original printed below it when its pages say so. A question the original gave no room to
- * measure gets as much as its written answer takes, for a copy printed without answers; without an answer it gets
- * none, as an original that leaves no room is answered elsewhere. Questions answered on the paper itself (choices,
- * blanks, brackets, essays with their own lines) get none, nor do questions that already have room. The teacher can
- * switch the room off, resize it or rule it.
- */
-export function reserveImportAnswerSpace(document: ChalkLeeDocument): number {
-  // The paper's own original: an answer file converted with it numbers its pages from 1 too.
-  const original = document.provenance?.sources?.[0]?.id ?? "original";
-  const places = new Map<string, Place[]>(), pages = new Map<string, Set<number>>();
-  for (const anchor of (document.provenance?.anchors ?? []) as ChalkLeeSourceAnchor[]) {
-    const { page, box } = anchor.locator ?? {};
-    if (anchor.sourceId !== original || anchor.locator?.kind !== "pdf" || typeof page !== "number") continue;
-    pages.set(anchor.nodeId, (pages.get(anchor.nodeId) ?? new Set()).add(page));
-    if (box) places.set(anchor.nodeId, [...places.get(anchor.nodeId) ?? [], { page, box }]);
-  }
-  const order = (document.content.content as Node[]).flatMap(leafBlocks);
-  const printed = new Map<number, { leaf: Node; box: Place["box"] }[]>();
-  let bottom = 0;
-  for (const leaf of order) for (const { page, box } of places.get(leaf.attrs?.id) ?? []) {
-    printed.set(page, [...printed.get(page) ?? [], { leaf, box }]);
-    bottom = Math.max(bottom, box[1] + box[3]);
-  }
-  const sheet: Sheet = { places, pages, printed, bottom, pageHeightPt: chalkLeePageSize(document.appearance.page).height };
-  /** The block printed after a question's stem: its answer and analysis are passed over unless printed on the same page. */
-  const position = new Map(order.map((leaf, at) => [leaf, at]));
-  const nextOf = (question: Node, stem: Node) => {
-    const last = leafBlocks(stem).at(-1), at = last ? position.get(last) : undefined;
-    if (at === undefined) return undefined;
-    const solutions = new Set(["questionAnswer", "questionAnalysis"].flatMap(type => leafBlocks(regionOf(question, type) ?? { type: "none" })));
-    const page = Math.max(...sheet.pages.get(last!.attrs?.id) ?? [0]);
-    for (let index = at + 1; index < order.length; index++) {
-      const leaf = order[index];
-      if (!solutions.has(leaf) || sheet.pages.get(leaf.attrs?.id)?.has(page)) return leaf;
-    }
-  };
-  const asked: { question: Node; stem: Node; group?: { short: boolean }; printed?: { rows: number; last: boolean } }[] = [];
-  /** `group`: the subquestion's group, and whether its type is answered in a few lines, as a reading passage's questions are. */
-  const reserve = (question: Node, stem: Node, group?: { material?: Node; short: boolean }) => {
-    if (answeredInPlace(question, stem, group?.material, headings.filter(Boolean).at(-1) ?? "")) return;
-    asked.push({ question, stem, group, printed: printedRows(stem, nextOf(question, stem), sheet) });
-  };
-  const headings: string[] = [];
-  const typeOf = (question: Node) => questionTypeOf({ ...questionShapeOf(question), typeName: question.attrs?.typeName }, [...headings].reverse().filter(Boolean), null);
-  const visit = (nodes: readonly Node[]) => {
-    for (const node of nodes) {
-      if (node.type === "heading") {
-        const level = Math.max(1, Number(node.attrs?.level) || 1);
-        headings.length = level - 1;
-        headings[level - 1] = textOf(node);
-      } else if (node.type === "box") visit(node.content ?? []);
-      else if (node.type === "question") {
-        const stem = regionOf(node, "questionStem");
-        if (stem && !answeredByType(typeOf(node))) reserve(node, stem);
-      } else if (node.type === "questionGroup") {
-        const type = typeOf(node);
-        if (answeredByType(type)) continue;
-        // Questions on a passage or source material are answered in a few lines; a worked problem's parts each need working.
-        const group = { material: regionOf(node, "questionMaterial"), short: /阅读|材料|资料/.test(type) };
-        for (const child of regionOf(node, "subQuestionList")?.content ?? []) {
-          const stem = regionOf(child, "questionStem"), own = typeof child.attrs?.typeName === "string" ? child.attrs.typeName.trim() : "";
-          if (stem && !(own && answeredByType(own))) reserve(child, stem, group);
-        }
-      }
-    }
-  };
-  visit(document.content.content as Node[]);
-  // The original is written on when most of the questions it prints another block under leave room above that block:
-  // its room is then the paper's own, also at the foot of a page or column. Else the odd gap, and the foot of a page
-  // where the next question did not fit, are only how it was laid out.
-  const measured = asked.filter(({ printed }) => printed && !printed.last);
-  const writtenOn = measured.length > 0 && measured.filter(({ printed }) => printed!.rows).length * 2 >= measured.length;
-  let reserved = 0;
-  for (const { question, stem, group, printed } of asked) {
-    const rows = (writtenOn ? printed?.rows : 0) || answerRows(question, stem, { subquestion: !!group, short: group?.short });
-    if (!rows) continue;
-    addRoom(stem, rows);
-    reserved++;
-  }
-  return reserved;
-}
-
-/**
  * Room to write in, for a question copied into another paper from the question bank, the basket or the ticked
  * questions: a question, or each subquestion of a group, of a type answered by writing out the working (解答题,
  * 计算题, 证明题 …) that is not answered on the paper itself and has no room yet gets blank rows at the end of its
- * stem, as many as its written answer takes, else by the parts it asks for. Its original may have left it none,
- * being answered on a separate sheet; a paper made of copies is mostly printed to be written on. `typeGiven`: whether
+ * stem, as many as its written answer takes, else by the parts it asks for. Conversion keeps only the lines an
+ * original prints, so a converted question has none; a paper made of copies is mostly printed to be written on,
+ * and elsewhere the teacher adds room question by question or asks ChalkLee AI. `typeGiven`: whether
  * the type was set on the question or named by its section heading. A type its shape alone suggests adds none:
  * every question without choices or blanks reads as a 解答题, also one answered by circling or joining on its figure.
  * Returns how many blocks of room were added.
@@ -285,8 +150,8 @@ export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record
   }
   let reserved = 0;
   for (const { question, stem, group } of asked) {
-    if (answeredInPlace(question, stem, group?.material, "")) continue;
-    addRoom(stem, answerRows(question, stem, { subquestion: !!group, short: group?.short, unanswered: true }));
+    if (answeredInPlace(question, stem, group?.material)) continue;
+    addRoom(stem, answerRows(question, stem, !!group, group?.short ?? false));
     reserved++;
   }
   return reserved;
