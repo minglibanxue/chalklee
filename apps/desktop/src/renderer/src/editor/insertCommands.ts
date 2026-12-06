@@ -1,10 +1,10 @@
-import { Book, BookOpenText, ImagePlus, Minus, PanelBottom, PanelTop, PencilLine, SeparatorHorizontal, Sigma, SquarePen, Table2, TableOfContents } from "lucide-react";
+import { Book, BookOpenText, ImagePlus, Minus, PanelBottom, PanelTop, SeparatorHorizontal, Sigma, SquarePen, Table2, TableOfContents } from "lucide-react";
 
 /**
  * What the toolbar's insert menu offers, in this order.
  * A question becomes a choice or fill-in question as options or blanks are added,
- * an inline formula can stand on its own line, and typed underscores make a blank,
- * so none of these needs its own entry.
+ * an inline formula can stand on its own line, typed underscores make a blank, and
+ * room to write in is added beside the question it belongs to, so none of these needs its own entry.
  */
 export const CHALKLEE_INSERT_COMMANDS = [
   { id: "question", label: "题目", icon: SquarePen },
@@ -12,7 +12,6 @@ export const CHALKLEE_INSERT_COMMANDS = [
   { id: "math", label: "公式", icon: Sigma },
   { id: "image", label: "图片", icon: ImagePlus },
   { id: "table", label: "表格", icon: Table2 },
-  { id: "answer-space", label: "作答区", icon: PencilLine },
   { id: "box", label: "盒子", icon: PanelTop },
   { id: "divider", label: "分割线", icon: Minus },
   { id: "page-break", label: "分页符", icon: SeparatorHorizontal },

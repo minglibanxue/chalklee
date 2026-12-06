@@ -35,7 +35,7 @@ import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
 import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
-import { chalkLeeNewAnswerSpace } from "./answerSpaceInsert";
+import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT } from "./answerSpaceInsert";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
@@ -844,8 +844,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor) return;
     const dom = editor.view.dom;
     const show = () => setShowNotes(true);
+    // An answer area added beside its question shows, also while the paper hides the empty ones.
+    const showSpace = () => setShowAnswerSpace(true);
     dom.addEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
-    return () => dom.removeEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
+    dom.addEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
+    return () => {
+      dom.removeEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
+      dom.removeEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
+    };
   }, [editor]);
   const tocEntries = useMemo(() => editorDoc ? chalkLeeEditorTocEntries(editorDoc, layout) : [], [editorDoc, layout]);
   const frontPages = chalkLeeFrontPageCount({ page: pageAppearance, cover: layout.cover, tableOfContents: layout.tableOfContents }, tocEntries.length);
@@ -1158,6 +1164,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "choice-created": "已整理为选择题；可直接输入当前选项",
         "next-question-created": "已新建下一题；可直接输入题干",
         "options-added": "已添加选项；Tab 到下一个选项，回车在选项内换行",
+        "answer-space-added": "已添加作答区；回车加一行，退格减一行",
         "answer-created": "已添加答案；回车在答案内换行，Tab 到下一部分",
         "analysis-entered": "已添加解析；回车在解析内换行，Tab 到下一部分",
         "answer-preserved": "已保留原答案；新输入会另起一段，也可直接点击原答案修改",
@@ -2201,19 +2208,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         editor.view.dispatch(closeHistory(transaction).scrollIntoView());
         editor.view.dispatch(closeHistory(editor.state.tr));
         editor.view.focus();
-        return;
-      }
-      case "answer-space": {
-        // On an empty line the area takes the line's place, a fresh empty question's too; otherwise it follows the caret's block.
-        setInsertMenuOpen(false);
-        const destination = editorBlockInsertionDestination(editor, false);
-        if (destination.scope === "unsupported") { setEditorNotice("作答区不能放在表格里"); return; }
-        const position = lineTarget?.from ?? destination.position;
-        if (!insertContentsAt(editor, position, [chalkLeeNewAnswerSpace(editor.state.doc, position)], 0, "node", lineTarget?.to)) return;
-        // Writing starts on its first row, where Enter and Backspace add and take back rows.
-        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, editor.state.selection.from + 2)));
-        setShowAnswerSpace(true);
-        setEditorNotice(`已在${lineTarget ? "当前行" : blockInsertionLocationLabel(destination)}插入作答区，回车加一行，退格减一行`);
         return;
       }
       case "divider":
