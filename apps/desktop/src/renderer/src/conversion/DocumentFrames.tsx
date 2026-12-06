@@ -93,6 +93,8 @@ export interface DocumentFrameLayerProps {
   busy: boolean;
   /** Hidden while the document is pictured. */
   hidden: boolean;
+  /** Increments when the document changes so the caret marker stays aligned. */
+  revision?: number;
   /** The bar of the box at hand. */
   tools: ReactNode;
   onDraw(box: DocumentBox): void;
@@ -104,15 +106,25 @@ export interface DocumentFrameLayerProps {
  * Boxes drawn on the document beside the original while it is framed, kept on what they frame as it scrolls. Dragging
  * on the paper draws a box round the blocks it covers; a click still puts the caret there, or selects a picture.
  */
-export function DocumentFrameLayer({ controller, boxes, current, numbers, notes, busy, hidden, tools, onDraw, onPick, onAdjust }: DocumentFrameLayerProps) {
+export function DocumentFrameLayer({ controller, boxes, current, numbers, notes, busy, hidden, revision = 0, tools, onDraw, onPick, onAdjust }: DocumentFrameLayerProps) {
   const scroller = controller.scrollElement?.() ?? null;
   const [frame, setFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [scroll, setScroll] = useState({ left: 0, top: 0 });
+  const [caret, setCaret] = useState<{ left: number; top: number; height: number } | null>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [barSize, setBarSize] = useState({ width: 300, height: 34 });
   const latest = useRef({ busy, onDraw, controller });
   latest.current = { busy, onDraw, controller };
+
+  const syncCaret = () => {
+    const next = latest.current.controller.documentCaretRect?.() ?? null;
+    setCaret(old => {
+      if (!old && !next) return old;
+      if (old && next && Math.abs(old.left - next.left) < 0.5 && Math.abs(old.top - next.top) < 0.5 && old.height === next.height) return old;
+      return next;
+    });
+  };
 
   // Over the document's pane, following it as it scrolls and changes size.
   useLayoutEffect(() => {
@@ -121,20 +133,35 @@ export function DocumentFrameLayer({ controller, boxes, current, numbers, notes,
       const rect = scroller.getBoundingClientRect(), next = { left: rect.left, top: rect.top, width: scroller.clientWidth, height: scroller.clientHeight };
       setFrame(old => old && old.left === next.left && old.top === next.top && old.width === next.width && old.height === next.height ? old : next);
       setScroll(old => old.left === scroller.scrollLeft && old.top === scroller.scrollTop ? old : { left: scroller.scrollLeft, top: scroller.scrollTop });
+      syncCaret();
     };
     sync();
+    let pending = 0;
+    const scheduleCaret = () => {
+      if (!pending) pending = window.requestAnimationFrame(() => { pending = 0; syncCaret(); });
+    };
     scroller.addEventListener("scroll", sync, { passive: true });
     window.addEventListener("resize", sync);
+    document.addEventListener("selectionchange", scheduleCaret);
+    document.addEventListener("pointerup", scheduleCaret);
+    document.addEventListener("keyup", scheduleCaret);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
     observer?.observe(scroller);
     scroller.classList.add("is-document-framing");
     return () => {
       scroller.removeEventListener("scroll", sync);
       window.removeEventListener("resize", sync);
+      document.removeEventListener("selectionchange", scheduleCaret);
+      document.removeEventListener("pointerup", scheduleCaret);
+      document.removeEventListener("keyup", scheduleCaret);
+      if (pending) window.cancelAnimationFrame(pending);
       observer?.disconnect();
       scroller.classList.remove("is-document-framing");
     };
   }, [scroller]);
+  useLayoutEffect(() => {
+    if (scroller) syncCaret();
+  }, [scroller, revision, boxes.length]);
   useLayoutEffect(() => {
     const rect = barRef.current?.getBoundingClientRect();
     if (rect?.width && rect.height) setBarSize(old => Math.abs(old.width - rect.width) < 1 && Math.abs(old.height - rect.height) < 1 ? old : { width: rect.width, height: rect.height });
@@ -179,7 +206,7 @@ export function DocumentFrameLayer({ controller, boxes, current, numbers, notes,
       drawing = null;
       setGesture(null);
       const { controller: document, onDraw: draw } = latest.current;
-      if (!moved || box.width < MIN_CAPTURE_PX || box.height < MIN_CAPTURE_PX) { document.placeDocumentCaret?.({ x: event.clientX, y: event.clientY }); return; }
+      if (!moved || box.width < MIN_CAPTURE_PX || box.height < MIN_CAPTURE_PX) { document.placeDocumentCaret?.({ x: event.clientX, y: event.clientY }); window.requestAnimationFrame(syncCaret); return; }
       const found = documentBoxAt(document, scroller, windowRect(scroller, box));
       if (found) draw(found);
     };
@@ -238,6 +265,13 @@ export function DocumentFrameLayer({ controller, boxes, current, numbers, notes,
       style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }}
       // Over a box the document still scrolls; the wheel is not the original's, whose framing this is rendered in.
       onWheel={event => { event.stopPropagation(); if (event.ctrlKey || event.metaKey) return; scroller.scrollTop += event.deltaY; scroller.scrollLeft += event.deltaX; }}>
+      {caret ? (
+        <span
+          className="document-frame-caret"
+          aria-hidden="true"
+          style={{ left: caret.left - scroll.left, top: caret.top - scroll.top, height: caret.height }}
+        />
+      ) : null}
       {boxes.map(item => {
         const box = shown(drawn(item)), active = item.id === current;
         return <div key={item.id} data-frame={item.id} className={`source-frame-box${active ? " is-current" : ""}`}

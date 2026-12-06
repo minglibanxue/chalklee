@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import type { ImageCaptureTarget, PreviewController, SourceFrameChoice, SourceFrameFollow, SourceFrameLayer, SourceFrameOffer, SourceFrameShot } from "../viewers/types";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import { captureDocumentBoxes, caretInNoteOf, DocumentFrameLayer, documentBoxAt, FrameTag, noteCaret, type DocumentBox } from "./DocumentFrames";
-import { FrameSendBar, handOffFrames, type FrameHandOffApi, type FrameSendBarHandle } from "./FrameSendBar";
+import { FrameHint, FrameSendBar, handOffFrames, type FrameDockRefs, type FrameHandOffApi, type FramePlaceItem, type FrameSendBarHandle } from "./FrameSendBar";
 import type { SourceBox } from "../editor/sourceLinks";
 import { writePngToClipboard } from "./sourceCapture";
 
@@ -97,6 +97,8 @@ export interface SourceQuestionFramesProps {
   follow?(keys: string[]): SourceFrameFollow | undefined;
   /** Handing the places to an AI app outside ChalkLee where no model service is set up. */
   handOff?: FrameHandOffApi | null;
+  /** Centers the framing hint and send dock across the document + original pair. */
+  dockRefs?: FrameDockRefs | null;
   onClose(): void;
   onNotice(message: string, alert?: boolean): void;
 }
@@ -109,7 +111,7 @@ export interface SourceQuestionFramesProps {
  * document before anything is done — or, where the document lacks it, put where it is printed; on a page that keeps no
  * places, ChalkLee AI finds what it is of itself. A box on the original is also a screenshot.
  */
-export function SourceQuestionFrames({ sourceController, documentController, sourceId, followUp, follow, handOff, onClose, onNotice }: SourceQuestionFramesProps) {
+export function SourceQuestionFrames({ sourceController, documentController, sourceId, followUp, follow, handOff, dockRefs, onClose, onNotice }: SourceQuestionFramesProps) {
   const [layers, setLayers] = useState<SourceFrameLayer[]>([]);
   useEffect(() => sourceController.sourceFrameLayers?.(setLayers), [sourceController]);
   // What the boxes stand for changes with the document.
@@ -345,7 +347,8 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
         if (typing && active?.closest(".ProseMirror")) return;
         event.preventDefault();
         event.stopPropagation();
-        // Step by step: out of a note, the box being drawn, the box at hand, then framing.
+        // Step by step: close the places list, out of a note, the box being drawn, the box at hand, then framing.
+        if (sendBar.current?.closeList()) return;
         if (typing && active?.closest(".frame-send-bar, .source-capture-bar, .pdf-frame-tools")) active.blur();
         else if (gesture) setGesture(null);
         else if (current) setCurrent(null);
@@ -444,9 +447,13 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     <input ref={noteRef} className="pdf-frame-note" data-box={part.id} placeholder="这一处的说明" aria-label="这一处的说明" disabled={busy}
       value={notes[part.id] ?? ""} onChange={event => { const value = event.target.value; setNotes(old => ({ ...old, [part.id]: value })); }}
       onKeyDown={event => {
-        // Enter finishes the note; the places are sent from the bar below.
+        // Enter finishes the note; Cmd/Ctrl+Enter sends straight away.
         if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey) return;
         event.preventDefault();
+        if (event.metaKey || event.ctrlKey) {
+          sendBar.current?.send();
+          return;
+        }
         event.currentTarget.blur();
       }} />
     {part.doc ? null : <>
@@ -455,10 +462,41 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     </>}
     <button type="button" aria-label="删除这个框" title="删除这个框（Delete）" disabled={busy} onClick={() => remove([part.id])}><X size={14} aria-hidden="true" /></button>
   </>;
+  const focusBox = useCallback((box: FrameBox) => {
+    setCurrent(box.id);
+    if (box.doc) {
+      const pane = documentController?.scrollElement?.();
+      if (pane) pane.scrollTo({ top: Math.max(0, box.doc.top - Math.max(24, (pane.clientHeight - box.doc.height) / 3)), behavior: "smooth" });
+      return;
+    }
+    if (sourceController.showSourceRegion) sourceController.showSourceRegion({ page: box.page, box: box.box });
+    else sourceController.goToPage(box.page);
+  }, [documentController, sourceController]);
+  const placeItems = useMemo<FramePlaceItem[]>(() => {
+    if (!area || !boxes.length) return [];
+    const effective = groups.length ? groups : [area.ids.map((_, index) => index)];
+    const items: FramePlaceItem[] = [];
+    effective.forEach((group, index) => {
+      const placeIds = group.map(at => area.ids[at]).filter(Boolean);
+      const placeBoxes = placeIds.map(id => boxes.find(item => item.id === id)).filter((item): item is FrameBox => Boolean(item));
+      if (!placeBoxes.length) return;
+      const primary = placeBoxes.find(item => item.id === current) ?? placeBoxes[0];
+      const note = [...new Set(placeIds.map(id => notes[id]?.trim()).filter(Boolean))].join("；");
+      items.push({
+        key: placeIds.join(","),
+        number: index + 1,
+        note,
+        active: placeBoxes.some(item => item.id === current),
+        onFocus: () => focusBox(primary),
+        onRemove: () => remove(placeIds)
+      });
+    });
+    return items;
+  }, [area, boxes, current, focusBox, groups, notes, remove]);
   const documentBoxes = boxes.flatMap(item => item.doc ? [{ id: item.id, ...item.doc }] : []);
   return <>
-    {!boxes.length ? <div className="source-capture-hint" aria-live="polite">在原稿或文档上框出要修正的地方，可框多处，Esc 退出</div>
-      : <FrameSendBar ref={sendBar} offer={offer} said={said} onSaid={setSaid} busy={busy} onClear={() => settle([])}
+    {!boxes.length ? <FrameHint dockRefs={dockRefs}>在原稿或文档上框出要修正的地方，可框多处，Esc 退出</FrameHint>
+      : <FrameSendBar ref={sendBar} offer={offer} places={placeItems} said={said} onSaid={setSaid} busy={busy} hidden={documentHidden} dockRefs={dockRefs} onClear={() => settle([])}
         onSend={send} onHandOff={handOn} handOff={handOff ?? null} />}
     {layers.map(({ page, element }) => createPortal(
       <div className={`pdf-frame-surface${drawing ? " is-drawing" : ""}`} tabIndex={-1} role="region" aria-label="原稿框选"
@@ -482,7 +520,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
         {drawing && gesture.page === page ? <div className="pdf-frame is-drawing" style={style(boxBetween(gesture.from, gesture.to))} /> : null}
       </div>, element, `question-frames-${page}`))}
     {documentController ? <DocumentFrameLayer controller={documentController} boxes={documentBoxes} current={currentBox?.doc ? currentBox.id : null}
-      numbers={numbers} notes={notes} busy={busy} hidden={documentHidden} tools={currentBox?.doc && !gesture ? toolsOf(currentBox) : null}
+      numbers={numbers} notes={notes} busy={busy} hidden={documentHidden} revision={tick} tools={currentBox?.doc && !gesture ? toolsOf(currentBox) : null}
       onDraw={drawOnDocument} onPick={setCurrent}
       onAdjust={(id, doc) => setBoxes(list => list.map(item => item.id === id ? { ...item, doc } : item))} /> : null}
   </>;

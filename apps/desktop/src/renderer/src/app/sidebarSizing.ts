@@ -34,8 +34,8 @@ export const DEFAULT_SIDEBAR_WIDTHS: SidebarWidths = {
 };
 
 // Space reserved for the shell's 8px outer padding and the two 8px gutters between the cards.
-const FIXED_LAYOUT_WIDTH = 32;
-const MIN_DOCUMENT_WIDTH = 480;
+export const FIXED_LAYOUT_WIDTH = 32;
+export const MIN_DOCUMENT_WIDTH = 480;
 /** Below this the paper gets hard to read, so the inspector makes way unless the teacher opened it. */
 export const COMFORTABLE_DOCUMENT_WIDTH = 640;
 
@@ -57,12 +57,13 @@ export function clampSidebarWidth(
   widths: SidebarWidths,
   containerWidth: number,
   visibility: SidebarVisibility,
-  allLimits: SidebarLimits = SIDEBAR_LIMITS
+  allLimits: SidebarLimits = SIDEBAR_LIMITS,
+  minCenterWidth: number = MIN_DOCUMENT_WIDTH
 ): number {
   const limits = allLimits[side];
   const otherSide = side === "left" ? "right" : "left";
   const otherWidth = visibility[otherSide] ? widths[otherSide] : 0;
-  const layoutMaximum = containerWidth - FIXED_LAYOUT_WIDTH - MIN_DOCUMENT_WIDTH - otherWidth;
+  const layoutMaximum = containerWidth - FIXED_LAYOUT_WIDTH - minCenterWidth - otherWidth;
   const maximum = Math.max(limits.min, Math.min(limits.max, layoutMaximum));
   return Math.round(Math.min(maximum, Math.max(limits.min, finiteOr(requestedWidth, limits.default))));
 }
@@ -71,7 +72,8 @@ export function fitSidebarWidths(
   widths: SidebarWidths,
   containerWidth: number,
   visibility: SidebarVisibility,
-  allLimits: SidebarLimits = SIDEBAR_LIMITS
+  allLimits: SidebarLimits = SIDEBAR_LIMITS,
+  minCenterWidth: number = MIN_DOCUMENT_WIDTH
 ): SidebarWidths {
   const normalized = normalizeSidebarWidths(widths, allLimits);
   const visibleSides = (["left", "right"] as const).filter((side) => visibility[side]);
@@ -79,7 +81,7 @@ export function fitSidebarWidths(
 
   const available = Math.max(
     visibleSides.reduce((total, side) => total + allLimits[side].min, 0),
-    containerWidth - FIXED_LAYOUT_WIDTH - MIN_DOCUMENT_WIDTH
+    containerWidth - FIXED_LAYOUT_WIDTH - minCenterWidth
   );
   const occupied = visibleSides.reduce((total, side) => total + normalized[side], 0);
   if (occupied <= available) return normalized;

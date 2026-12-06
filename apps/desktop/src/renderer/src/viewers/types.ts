@@ -265,6 +265,8 @@ export interface PreviewController {
   sourceFramePlaced?(part: SourceRegionPart, sourceId?: string): boolean;
   /** ChalkLee editors only: a click on the document while it is framed, which puts the caret there or selects the picture. */
   placeDocumentCaret?(point: { x: number; y: number }): void;
+  /** ChalkLee editors only: insertion caret position in scroll-content coordinates while a screenshot can be inserted. */
+  documentCaretRect?(): { left: number; top: number; height: number } | null;
   /** ChalkLee editors only: where in the window a place to check after converting shows, brought into sight; null where it is not found. */
   /**
    * ChalkLee editors only: where a question the document does not have is printed on one of its PDF originals, from

@@ -26,7 +26,9 @@ import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantCo
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
 import type { WhiteboardSession } from "../whiteboard/WhiteboardOverlay";
 import { Inspector } from "../inspector/Inspector";
+import { AppSelect } from "../ui/AppSelect";
 import { PaneResizer } from "../ui/PaneResizer";
+import { SplitPaneResizer } from "../ui/SplitPaneResizer";
 import { WorkspaceTree } from "../workspace/WorkspaceTree";
 import { useConvertingTreePaths } from "../workspace/convertingPaths";
 import { useWorkspaceOverview, WorkspaceOverview } from "../workspace/WorkspaceOverview";
@@ -78,8 +80,9 @@ import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName } from "
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
-import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, inspectorCrowdsDocument, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
+import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, FIXED_LAYOUT_WIDTH, inspectorCrowdsDocument, MIN_DOCUMENT_WIDTH, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
 import type { SidebarSide, SidebarWidths } from "./sidebarSizing";
+import { canFitSourceBeside, clampSourceSplitRatio, loadSourceSplitRatio, planSourceBesideSidebar, saveSourceSplitRatio, SOURCE_BESIDE_GUTTER, SOURCE_BESIDE_MIN_TOTAL, SOURCE_SPLIT_DEFAULT } from "./sourceBesideLayout";
 import { mergePreviewState, outlinesEqual } from "../viewers/types";
 import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, SourceCaptureRect, WordFrameBox } from "../viewers/types";
 import { findWorkspaceDirectoryTrail, findWorkspaceNode } from "../workspace/breadcrumbs";
@@ -365,6 +368,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
   const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
+  const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
+  const [resizingSourceSplit, setResizingSourceSplit] = useState(false);
+  const documentFrameRef = useRef<HTMLElement>(null);
+  const sourceFrameRef = useRef<HTMLElement>(null);
+  const frameDockRefs = useMemo(() => ({ document: documentFrameRef, source: sourceFrameRef }), []);
+  const prevBesideSidebarsRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
   // Scrolling, or clicking, either side moves the other to the same place, unless the teacher turned that off to look
   // at two places at once; going to a place to check still turns both.
   const [sourceScrollLinked, setSourceScrollLinked] = useState(() => localStorage.getItem(SOURCE_SCROLL_LINKED_KEY) !== "false");
@@ -377,7 +386,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [fixingPlaces, setFixingPlaces] = useState<readonly string[]>([]);
   // Framing ended, a place to check framed then is not framed again when it starts anew.
   useEffect(() => { if (!sourceCaptureActive) setFollowUpFrame(null); }, [sourceCaptureActive]);
-  const documentFrameRef = useRef<HTMLElement>(null);
   const [questionRevealRequest, setQuestionRevealRequest] = useState<{ fileId: string; questionId: string; terms?: QuestionBankHighlight } | null>(null);
   const [questionBasket, setQuestionBasket] = useState<QuestionBasketItem[]>([]);
   const questionBasketVersionRef = useRef(0);
@@ -504,6 +512,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const tasksShown = !documentOnly && rightPanel === "tasks" && inspectorVisible;
   const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const inspectorShown = rightPanel === "inspector" && inspectorVisible;
+  const besideShown = !!sourceBeside && sourceBeside.ownerId === activeTabId && place === "documents";
+  const minCenterWidth = besideShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
   if (assistantSection && !assistantMounted) setAssistantMounted(true);
@@ -856,7 +866,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (sidebarResizeActiveRef.current) return;
       const visibility = { left: sidebarVisible, right: inspectorVisible };
       setSidebarWidths((current) => {
-        const next = fitSidebarWidths(current, width, visibility);
+        const next = fitSidebarWidths(current, width, visibility, SIDEBAR_LIMITS, minCenterWidth);
         return next.left === current.left && next.right === current.right ? current : next;
       });
     };
@@ -865,7 +875,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     resizeObserver.observe(body);
     fitToAvailableWidth();
     return () => resizeObserver.disconnect();
-  }, [documentOnly, inspectorVisible, sidebarVisible, resizingSidebar]);
+  }, [documentOnly, inspectorVisible, sidebarVisible, resizingSidebar, minCenterWidth]);
 
   const clearSidebarWidthPreview = useCallback(() => {
     for (const element of sidebarPreviewElementsRef.current) {
@@ -1559,7 +1569,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }, [sourcePageRequest, activeTab?.loading, activeTab?.content, activeTabId, viewerOwnerId, viewerController, previewState.pageCount]);
 
-  const besideShown = !!sourceBeside && sourceBeside.ownerId === activeTabId && place === "documents";
   const handleBesideRuntime = useCallback((runtime: ActivePreviewRuntime) => setBesideRuntime(runtime), []);
   // Each place asked for turns the original to it once its pages are laid out.
   useEffect(() => {
@@ -1575,7 +1584,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const reveal = request.reveal;
     if (reveal) requestAnimationFrame(() => viewerControllerRef.current?.revealConversionPlace?.(reveal));
   }, [sourceBeside, besideRuntime]);
-  // It belongs to the document it was opened from, and gives the right pane back when that document is left.
+  // It belongs to the document it was opened from, and restores hidden sidebars when that document is left.
   useEffect(() => {
     if (sourceBeside && !besideShown) closeSourceBeside();
   }, [besideShown]);
@@ -1592,16 +1601,41 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     controller.setSourcePointListener(point => setRulesPoint({ ...point, seq: ++rulesPointSeq.current }));
     return () => controller.setSourcePointListener?.(null);
   }, [rulesShown, viewerController, viewerOwnerId, activeTab?.file.fileId]);
-  // A right panel opened while the original is beside the document stays with it where all three fit, the file tree
-  // making way where that is enough; on a screen too narrow even then, the original gives way.
+  // While comparing, opening a sidebar on demand keeps it open: both stay where all four panes fit, otherwise the
+  // opposite sidebar makes way; only when even one sidebar crowds the pair does the original close.
   useEffect(() => {
-    if (!sourceBeside || !inspectorVisible) return;
-    const room = besideRoom();
-    if (room === "sidebar") {
-      setSidebarOpen(false);
-      setSourceBeside(current => current && { ...current, restoreLeft: true });
-    } else if (room === "none") closeSourceBeside(false);
-  }, [inspectorVisible]);
+    if (!besideShown || resizingSidebar) {
+      prevBesideSidebarsRef.current = { left: sidebarVisible, right: inspectorVisible };
+      return;
+    }
+    const prev = prevBesideSidebarsRef.current;
+    prevBesideSidebarsRef.current = { left: sidebarVisible, right: inspectorVisible };
+    const rightOpened = inspectorVisible && !prev.right;
+    const leftOpened = sidebarVisible && !prev.left;
+    if (!rightOpened && !leftOpened) return;
+    const openedSide: SidebarSide = rightOpened ? "right" : "left";
+    // The teacher took over this sidebar during comparison, so closing comparison keeps their choice.
+    setSourceBeside(current => current ? {
+      ...current,
+      restoreLeft: leftOpened ? false : current.restoreLeft,
+      restoreRight: rightOpened ? null : current.restoreRight
+    } : current);
+    const width = productBodyRef.current?.clientWidth ?? bodyWidth;
+    const action = planSourceBesideSidebar({
+      bodyWidth: width,
+      openedSide,
+      leftVisible: sidebarVisible,
+      rightVisible: inspectorVisible,
+      leftWidth: sidebarWidths.left,
+      rightWidth
+    });
+    if (action === "collapse-other") {
+      if (openedSide === "right") setSidebarOpen(false);
+      else hideRightPane();
+    } else if (action === "close-beside") {
+      closeSourceBeside(false);
+    }
+  }, [besideShown, sidebarVisible, inspectorVisible, resizingSidebar, bodyWidth, sidebarWidths.left, rightWidth]);
 
   /**
    * Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both.
@@ -1623,35 +1657,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     const tab: OpenTab = { ...createTab(file), loading: true };
-    // The right pane stays where all three fit, the file tree making way where that is enough; else it gives way.
-    const room = inspectorVisible ? besideRoom() : "fits";
+    const switchingOriginal = besideShown && sourceBeside.ownerId === owner.file.fileId;
     setSourceCaptureActive(false);
     setSourceBeside({
       ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) },
-      restoreRight: sourceBeside?.restoreRight ?? room === "none", restoreLeft: sourceBeside?.restoreLeft || room === "sidebar"
+      restoreLeft: switchingOriginal ? sourceBeside.restoreLeft : sidebarVisible,
+      restoreRight: switchingOriginal ? sourceBeside.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
     });
     setBesideRuntime(null);
-    if (room === "sidebar") setSidebarOpen(false);
-    if (room === "none") hideRightPane();
+    if (!switchingOriginal) {
+      // Give the document and its original the full window first; either sidebar can be opened on demand.
+      prevBesideSidebarsRef.current = { left: false, right: false };
+      if (sidebarVisible) setSidebarOpen(false);
+      if (inspectorVisible) hideRightPane();
+    }
     void loadSourceBeside(tab);
   }
 
-  /** Everything right of the document's left edge, which it shares with the original and the right pane. */
-  function besideWidth() {
-    const frame = documentFrameRef.current, row = frame?.parentElement;
-    return frame && row ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left : 0;
-  }
-  /** Whether an original opens beside the document: the two share everything right of its left edge once the right pane gives way. */
+  /** Whether an original can open beside the document once both sidebars step aside. */
   function fitsBeside(file: WorkspaceFileNode) {
-    return !documentOnly && isOriginalKind(file.extension) && besideWidth() >= SOURCE_BESIDE_MIN_WIDTH * 2;
-  }
-  /**
-   * Whether the right pane fits beside the document and its original: as they are, with the file tree out of the way, or
-   * not at all. Its handle comes out of the room too.
-   */
-  function besideRoom(): "fits" | "sidebar" | "none" {
-    const need = SOURCE_BESIDE_MIN_WIDTH * 2, left = besideWidth() - rightWidth - 12;
-    return left >= need ? "fits" : sidebarVisible && left + sidebarWidths.left >= need ? "sidebar" : "none";
+    return !documentOnly && isOriginalKind(file.extension) && canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth);
   }
 
   async function loadSourceBeside(tab: OpenTab) {
@@ -1681,6 +1706,24 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
     return originals;
   }, [activeSourceOriginal, activeTab, importHistory, workspaceIndex]);
+  const activeSourceOriginalOptions = useMemo(() => {
+    if (activeSourceOriginals.size < 2) return null;
+    const files = new Map<string, WorkspaceFileNode>();
+    const options = [...activeSourceOriginals.entries()].map(([id, file]) => {
+      files.set(file.fileId, file);
+      return { value: file.fileId, label: file.name, title: file.name, meta: id === "original" ? "原卷" : "答案" };
+    });
+    return { options, files };
+  }, [activeSourceOriginals]);
+  const splitAvailableWidth = besideShown
+    ? Math.max(0, bodyWidth - FIXED_LAYOUT_WIDTH - SOURCE_BESIDE_GUTTER - (sidebarVisible ? sidebarWidths.left : 0) - (inspectorVisible ? rightWidth : 0))
+    : 0;
+  const activeSplitRatio = besideShown ? clampSourceSplitRatio(sourceSplitRatio, splitAvailableWidth) : SOURCE_SPLIT_DEFAULT;
+  useLayoutEffect(() => {
+    if (resizingSourceSplit || !besideShown) return;
+    if (documentFrameRef.current) documentFrameRef.current.style.flexGrow = String(activeSplitRatio);
+    if (sourceFrameRef.current) sourceFrameRef.current.style.flexGrow = String(1 - activeSplitRatio);
+  }, [resizingSourceSplit, besideShown, activeSplitRatio]);
   const originalOf = (sourceId?: string) => (sourceId ? activeSourceOriginals.get(sourceId) : undefined) ?? activeSourceOriginal;
   // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
   // the block printed where the teacher clicks the original. Scrolling either one scrolls the other, level by the blocks
@@ -1831,9 +1874,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     };
   }, [activeSourceOriginal, activeSourceOriginals, activeTab, besideShown, inspectorTarget?.questionLabel, viewerController]);
 
-  function closeSourceBeside(restoreRight = true) {
-    if (restoreRight && sourceBeside?.restoreRight) showRightPane();
-    if (sourceBeside?.restoreLeft) setSidebarOpen(true);
+  function closeSourceBeside(restoreSidebars = true) {
+    if (restoreSidebars) {
+      if (sourceBeside?.restoreLeft) setSidebarOpen(true);
+      if (sourceBeside?.restoreRight) {
+        setInspectorOpen(true);
+        setInspectorExplicitOpen(sourceBeside.restoreRight.explicit);
+      }
+    }
     setSourceCaptureActive(false);
     setSourceBeside(null);
     setBesideRuntime(null);
@@ -2160,13 +2208,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const containerWidth = productBodyRef.current?.clientWidth ?? window.innerWidth;
     const visibility = { left: side === "left" || sidebarVisible, right: side === "right" || inspectorVisible };
     setSidebarWidths((current) => {
-      const width = clampSidebarWidth(side, requestedWidth, current, containerWidth, visibility);
+      const width = clampSidebarWidth(side, requestedWidth, current, containerWidth, visibility, SIDEBAR_LIMITS, minCenterWidth);
       return width === current[side] ? current : { ...current, [side]: width };
     });
   }
 
   function previewSidebarWidth(side: SidebarSide, requestedWidth: number) {
-    const width = clampSidebarWidth(side, requestedWidth, sidebarWidths, bodyWidth, { left: sidebarVisible, right: inspectorVisible });
+    const width = clampSidebarWidth(side, requestedWidth, sidebarWidths, bodyWidth, { left: sidebarVisible, right: inspectorVisible }, SIDEBAR_LIMITS, minCenterWidth);
     if (side === "right" && !rightPaneAvailable) return width;
     // Keep preview bounds local to the panes. React owns the committed width and flex basis.
     const elements = appShellRef.current?.querySelectorAll<HTMLElement>(SIDEBAR_RESIZE_TARGETS[side]);
@@ -3183,7 +3231,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <ChalkLeePropertiesToggleContext.Provider value={propertiesToggle}>
     <main
       ref={appShellRef}
-      className={`app-shell${documentOnly ? " document-only-shell" : ""}${resizingSidebar ? " is-resizing-pane" : ""}${!documentOnly && inspectorPreviewOpen && inspectorPreviewExplicitOpen ? " inspector-explicit-open" : ""}`}
+      className={`app-shell${documentOnly ? " document-only-shell" : ""}${resizingSidebar || resizingSourceSplit ? " is-resizing-pane" : ""}${!documentOnly && inspectorPreviewOpen && inspectorPreviewExplicitOpen ? " inspector-explicit-open" : ""}`}
       data-appearance={effectiveAppearance}
       data-appearance-mode={themePreference.mode}
       data-theme-color={themePreference.color}
@@ -3559,7 +3607,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {pluginCenter.review ? <PluginReviewDialog review={pluginCenter.review.review} onConfirm={() => pluginCenter.answerReview(true)} onCancel={() => pluginCenter.answerReview(false)} /> : null}
         {pluginCenter.removing ? <PluginRemoveDialog plugin={pluginCenter.removing} onConfirm={pluginCenter.confirmRemove} onCancel={() => pluginCenter.setRemoving(null)} /> : null}
-        <section ref={documentFrameRef} className="unified-document-frame" style={libraryPlace || pluginsPlace ? { display: "none" } : undefined}>
+        <section
+          ref={documentFrameRef}
+          className={`unified-document-frame${besideShown && sourceCaptureActive ? " is-source-framing" : ""}`}
+          style={{ ...(libraryPlace || pluginsPlace ? { display: "none" } : {}), ...(besideShown ? { flexGrow: activeSplitRatio, flexBasis: 0 } : {}) }}
+        >
           <section className="unified-document-content">
             {activeTab || tabs.length ? (
               <section className="document-workspace-shell unified-source-workspace">
@@ -3661,15 +3713,72 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </section>
         </section>
         {besideShown && sourceBeside ? (
-          <section className="unified-document-frame source-beside-frame" aria-label="原稿">
+          <SplitPaneResizer
+            ratio={activeSplitRatio}
+            measureTotalWidth={() => (documentFrameRef.current?.getBoundingClientRect().width ?? 0) + (sourceFrameRef.current?.getBoundingClientRect().width ?? 0)}
+            onPreview={ratio => {
+              if (documentFrameRef.current) documentFrameRef.current.style.flexGrow = String(ratio);
+              if (sourceFrameRef.current) sourceFrameRef.current.style.flexGrow = String(1 - ratio);
+            }}
+            onCommit={ratio => {
+              setSourceSplitRatio(ratio);
+              saveSourceSplitRatio(ratio);
+            }}
+            onReset={() => {
+              setSourceSplitRatio(SOURCE_SPLIT_DEFAULT);
+              saveSourceSplitRatio(SOURCE_SPLIT_DEFAULT);
+            }}
+            onResizeStart={() => setResizingSourceSplit(true)}
+            onResizeEnd={() => setResizingSourceSplit(false)}
+          />
+        ) : null}
+        {besideShown && sourceBeside ? (
+          <section
+            ref={sourceFrameRef}
+            className={`unified-document-frame source-beside-frame${sourceCaptureActive ? " is-source-framing" : ""}`}
+            style={{ flexGrow: 1 - activeSplitRatio, flexBasis: 0 }}
+            aria-label="原稿"
+          >
             <header className="sidebar-pane-header source-beside-header">
-              <DocumentFileIcon kind={sourceBeside.tab.file.extension} />
-              <strong title={sourceBeside.tab.file.name}>{sourceBeside.tab.file.name}</strong>
+              {activeSourceOriginalOptions && activeSourceOriginalOptions.files.has(sourceBeside.tab.file.fileId) && activeTab ? (
+                <AppSelect
+                  className="source-beside-file-select"
+                  label="切换原稿"
+                  title={sourceBeside.tab.file.name}
+                  menuWidth="fit"
+                  value={sourceBeside.tab.file.fileId}
+                  options={activeSourceOriginalOptions.options}
+                  renderOptionIcon={option => {
+                    const file = activeSourceOriginalOptions.files.get(option.value);
+                    return file ? <DocumentFileIcon kind={file.extension} /> : null;
+                  }}
+                  triggerIcon={<>
+                    <DocumentFileIcon kind={sourceBeside.tab.file.extension} />
+                    <strong>{sourceBeside.tab.file.name}</strong>
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </>}
+                  onChange={fileId => {
+                    const file = activeSourceOriginalOptions.files.get(fileId);
+                    if (file) openSourceBeside(activeTab, file, {});
+                  }}
+                />
+              ) : <>
+                <DocumentFileIcon kind={sourceBeside.tab.file.extension} />
+                <strong title={sourceBeside.tab.file.name}>{sourceBeside.tab.file.name}</strong>
+              </>}
               <span className="sidebar-pane-actions">
                 {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
-                  <button type="button" className="source-beside-link-trigger" aria-pressed={sourceScrollLinked} aria-label="一起滚动"
+                  <button
+                    type="button"
+                    className="source-beside-link-trigger"
+                    aria-pressed={sourceScrollLinked}
+                    aria-label="一起滚动"
                     title={sourceScrollLinked ? "一起滚动：滚动或点击一边，另一边跟着到同一处" : "一起滚动：已关闭，两边各自滚动"}
-                    onClick={() => setSourceScrollLinked(linked => !linked)}><Link2 size={15} aria-hidden="true" /></button>
+                    onClick={() => setSourceScrollLinked(linked => !linked)}
+                  >
+                    <Link2 size={14} aria-hidden="true" />
+                    <span>一起滚动</span>
+                  </button>
                 ) : null}
                 {(sourceBeside.tab.file.extension === "pdf" || sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc") ? (
                   <button
@@ -3705,6 +3814,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   followUp={followUpFrame}
                   follow={followFixes}
                   handOff={frameHandOff}
+                  dockRefs={frameDockRefs}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
@@ -3716,6 +3826,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   followUp={followUpFrame}
                   follow={followFixes}
                   handOff={frameHandOff}
+                  dockRefs={frameDockRefs}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
@@ -3879,8 +3990,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   );
 }
 
-/** Each side keeps at least this width; with less room the original opens in a tab instead. */
-const SOURCE_BESIDE_MIN_WIDTH = 440;
 /** The original beside its document is only read, never saved. */
 const ignoreDocumentChange = () => {};
 
@@ -3890,10 +3999,10 @@ interface SourceBeside {
   tab: OpenTab;
   /** The latest place asked for; `seq` tells a repeated request for the same place from one already shown. */
   place: { page?: number; text?: string; /** Where on the page, when the conversion knew. */ box?: SourceBox; seq: number; /** The place to show in the document too, once both sides are laid out. */ reveal?: ImportFollowUpItem } | null;
-  /** The right pane was open before and comes back when the original closes. */
-  restoreRight: boolean;
-  /** The file tree made way for the right pane beside the original, and comes back when the original closes. */
-  restoreLeft?: boolean;
+  /** The right pane was hidden automatically when comparison opened, to come back when it closes. */
+  restoreRight: { explicit: boolean } | null;
+  /** The left pane was hidden automatically when comparison opened, to come back when it closes. */
+  restoreLeft: boolean;
 }
 
 function errorMessage(error: unknown): string {

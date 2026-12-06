@@ -204,23 +204,100 @@
   box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .14); font-size: var(--cm-font-size-body); font-weight: 500;
 }
 .rule-conversion-panel button.rule-conversion-start:disabled { opacity: 1; color: var(--cm-ui-subtle); background: var(--cm-ui-surface-soft); box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }
-/* The original beside its document: a card of the same width, read only. */
+/* The original beside its document: a card beside the document with an 8px drag gutter between them. */
 .source-beside-frame { flex: 1 1 0; }
-/* A long file name gives way to the buttons, so 截图 and 关闭 always stay in the card. */
+.app-shell.app-shell:not(.document-only-shell) .unified-document-frame.is-source-framing {
+  border-color: var(--cm-theme-selection-border);
+}
+/* Align the original's top bar height, surface and hairline with the editor toolbar beside it. */
+.app-shell .source-beside-header {
+  height: var(--cm-document-toolbar-height);
+  flex: 0 0 var(--cm-document-toolbar-height);
+  padding: 0 10px;
+  border-bottom: .5px solid var(--cm-ui-divider);
+  background: var(--cm-ui-surface-bright);
+  container-type: inline-size;
+}
+/* A long file name gives way to the buttons, so 一起滚动, 框选 and 关闭 always stay in the card. */
 .app-shell .source-beside-header > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.app-shell .source-beside-header .sidebar-pane-actions { flex: none; gap: 4px; opacity: 1; }
-.app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger {
+.app-shell .source-beside-file-select {
+  flex: 0 1 auto;
   width: auto;
-  height: 24px;
+  min-width: 0;
+  max-width: 100%;
+}
+.app-shell .source-beside-file-select > .app-select-trigger {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0 6px 0 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cm-ui-heading);
+  text-align: left;
+  cursor: pointer;
+}
+.app-shell .source-beside-file-select > .app-select-trigger > .document-file-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 3px;
+  box-sizing: content-box;
+}
+.app-shell .source-beside-file-select > .app-select-trigger > strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cm-font-size-body);
+  font-weight: 600;
+  line-height: 20px;
+  color: inherit;
+}
+.app-shell .source-beside-file-select > .app-select-trigger > svg:last-child {
+  flex: none;
+  margin-left: -2px;
+  color: var(--cm-ui-muted);
+}
+.app-shell .source-beside-file-select > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.app-shell .source-beside-file-select > .app-select-trigger[aria-expanded="true"] > svg:last-child {
+  color: inherit;
+}
+.app-shell .source-beside-header .sidebar-pane-actions { flex: none; gap: 4px; opacity: 1; }
+.app-shell .source-beside-header .sidebar-pane-actions > button {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+}
+.app-shell .source-beside-header .sidebar-pane-actions > :is(.source-beside-link-trigger, .source-beside-capture-trigger) {
+  width: auto;
+  height: 26px;
   flex: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   padding: 0 8px;
   color: var(--cm-ui-text);
   font-size: var(--cm-font-size-small);
   font-weight: 500;
   white-space: nowrap;
+}
+.app-shell .source-beside-header .sidebar-pane-actions > .source-beside-link-trigger:not([aria-pressed="true"]) {
+  color: var(--cm-ui-muted);
 }
 .app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger[aria-pressed="true"],
 .app-shell .source-beside-header .sidebar-pane-actions > .source-beside-capture-trigger[aria-pressed="true"]:hover:not(:disabled),
@@ -229,6 +306,15 @@
   color: var(--cm-ui-selected-fg);
   background: var(--cm-ui-selected-bg);
   box-shadow: var(--cm-ui-selected-shadow);
+}
+@container (max-width: 440px) {
+  .app-shell .source-beside-header .sidebar-pane-actions > .source-beside-link-trigger {
+    width: 26px;
+    padding: 0;
+  }
+  .app-shell .source-beside-header .sidebar-pane-actions > .source-beside-link-trigger > span {
+    display: none;
+  }
 }
 
 /* Source capture overlay inside the side-by-side original pane. */
@@ -272,6 +358,12 @@
   pointer-events: none;
   box-shadow: 0 4px 16px rgb(var(--cm-theme-shadow-rgb) / .12), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06);
 }
+.source-capture-hint.is-dual-dock {
+  position: fixed;
+  z-index: 32;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Boxes framed on a Word original, kept on what they frame as it scrolls, drawn as on a PDF original. */
 .source-capture-overlay .source-frame-box {
   position: absolute;
@@ -299,39 +391,242 @@
 .document-frame-layer > .source-capture-bar {
   pointer-events: auto;
 }
+/* Visible insertion caret marker on the document while framing so "插入截图" always shows where it lands even when focus is on the original. */
+.document-frame-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--cm-theme-accent-strong);
+  box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .18);
+  pointer-events: none;
+}
+.document-frame-caret::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cm-theme-accent-strong);
+  transform: translateX(-50%);
+}
 /* While framing, pressing on the document draws a box rather than selecting. */
 .is-document-framing .ProseMirror,
 .is-document-framing .ProseMirror * {
   cursor: crosshair !important;
   user-select: none;
 }
-/* Sending the places framed, at the foot of the original: a note for all of them, taking them away, and sending. */
+/* Hide in-paper editing overlays while framing so controls that framing intercepts never appear clickable. */
+:is(.is-document-framing, .unified-document-frame.is-source-framing) :is(
+  .chalklee-image-tools,
+  .chalklee-image-resize-controls,
+  .chalklee-table-tools-anchor,
+  .chalklee-table-tools,
+  .chalklee-table-select-all,
+  .chalklee-table-column-selector-layer,
+  .chalklee-table-row-selector-layer,
+  .chalklee-table-row-resize-layer,
+  .chalklee-table-column-resize-layer,
+  .chalklee-question-grip,
+  .chalklee-question-actions,
+  .chalklee-question-object-actions,
+  .chalklee-question-add,
+  .chalklee-question-add-preview,
+  .chalklee-question-outside-gap-target,
+  .chalklee-question-basket-mark,
+  .chalklee-question-pick,
+  .chalklee-box-head,
+  .chalklee-line-insert,
+  .chalklee-math-edit-trigger
+) {
+  display: none !important;
+}
+/* Keep the selected picture clearly outlined while framing even when focus moves to the original beside it. */
+:is(.is-document-framing, .unified-document-frame.is-source-framing) .chalklee-paper:not(:focus-within) .chalklee-image-node.selected .chalklee-image-surface,
+:is(.is-document-framing, .unified-document-frame.is-source-framing) .chalklee-paper .chalklee-image-node.selected .chalklee-image-surface {
+  border-radius: 3px;
+  outline: 2px solid var(--cm-theme-accent-strong);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgb(var(--cm-theme-accent-rgb) / .14), 0 4px 14px rgb(var(--cm-theme-shadow-rgb) / .12);
+}
+/* Sending the places framed: floating dock centered beneath the document + original pair. */
+@keyframes frame-send-bar-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 .frame-send-bar {
   position: absolute;
   z-index: 31;
-  bottom: 12px;
+  bottom: 58px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
   width: max-content;
   max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 6px;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 12px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 12px 32px rgb(var(--cm-theme-shadow-rgb) / .18), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .08);
+  cursor: default;
+  animation: frame-send-bar-in 250ms ease-out;
+}
+.frame-send-bar.is-dual-dock {
+  position: fixed;
+  z-index: 33;
+}
+.frame-send-bar.is-capturing {
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .frame-send-bar, .frame-send-list { animation: none; }
+}
+.frame-send-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  color: var(--cm-ui-heading);
+  font-size: var(--cm-font-size-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.frame-send-count strong {
+  color: var(--cm-theme-accent-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.frame-send-count-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cm-theme-accent-strong);
+}
+.frame-send-count-chevron {
+  flex: none;
+  color: var(--cm-ui-muted);
+  transition: transform 200ms ease-out;
+}
+.frame-send-bar button.frame-send-count-trigger {
+  padding: 0 8px;
+  color: var(--cm-ui-heading);
+}
+.frame-send-bar button.frame-send-count-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.frame-send-bar button.frame-send-count-trigger[aria-expanded="true"] .frame-send-count-chevron {
+  color: inherit;
+  transform: rotate(180deg);
+}
+@keyframes frame-send-list-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.frame-send-list {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(360px, 100%);
+  max-height: 248px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   box-sizing: border-box;
   padding: 4px;
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 10px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
-  cursor: default;
+  box-shadow: 0 12px 32px rgb(var(--cm-theme-shadow-rgb) / .18), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .08);
+  animation: frame-send-list-in 200ms ease-out;
+}
+.frame-send-list-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 2px;
+  border-radius: 6px;
+}
+.frame-send-list-row.is-active {
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.frame-send-bar button.frame-send-list-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  border-radius: 5px;
+  text-align: left;
+}
+.frame-send-list-num {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--cm-ui-surface-soft);
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.frame-send-list-row.is-active .frame-send-list-num {
+  background: var(--cm-theme-accent-strong);
+  color: var(--cm-theme-on-accent);
+}
+.frame-send-list-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cm-ui-text);
+  font-size: var(--cm-font-size-small);
+  font-weight: 400;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frame-send-list-label.is-empty {
+  color: var(--cm-ui-subtle);
+}
+.frame-send-list-row.is-active .frame-send-list-label:not(.is-empty) {
+  color: var(--cm-ui-selected-fg);
+  font-weight: 500;
+}
+.frame-send-bar button.frame-send-list-remove {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  color: var(--cm-ui-subtle);
+  border-radius: 5px;
+}
+.frame-send-list-row:hover .frame-send-list-remove {
+  color: var(--cm-ui-muted);
 }
 .frame-send-note {
   flex: 1 1 220px;
-  min-width: 80px;
+  min-width: 110px;
   width: 220px;
-  height: 26px;
+  height: 30px;
   box-sizing: border-box;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 6px;
   outline: 0;
@@ -355,8 +650,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
-  padding: 0 9px;
+  height: 30px;
+  padding: 0 10px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -365,7 +660,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.frame-send-bar button.frame-send-clear {
+  color: var(--cm-ui-muted);
+}
 .frame-send-bar button.primary {
+  padding: 0 12px;
   background: var(--cm-theme-accent-strong);
   color: var(--cm-theme-on-accent);
 }

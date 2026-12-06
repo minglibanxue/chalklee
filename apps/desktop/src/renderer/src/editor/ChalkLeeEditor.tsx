@@ -3490,6 +3490,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       view.focus();
       view.dispatch(editor.state.tr.setSelection(selection));
     },
+    documentCaretRect: () => {
+      if (!editor || editor.isDestroyed || imageCaptureTarget().mode !== "insert") return null;
+      const scroller = scrollerRef.current;
+      if (!scroller) return null;
+      try {
+        const coords = editor.view.coordsAtPos(editor.state.selection.from);
+        const view = scroller.getBoundingClientRect();
+        return {
+          left: coords.left - view.left + scroller.scrollLeft,
+          top: coords.top - view.top + scroller.scrollTop,
+          height: Math.max(16, Math.round(coords.bottom - coords.top))
+        };
+      } catch {
+        return null;
+      }
+    },
     conversionPlaceFound: place => conversionPlacePosition(place) !== null,
     missingQuestionArea: (number, sourceId) => {
       if (!editor || editor.isDestroyed) return null;

@@ -1,8 +1,93 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { ChevronUp, Sparkles, X } from "lucide-react";
 import { externalConnectionOf, type ExternalConnection } from "./SourceConversionBanner";
 import type { PreviewController, SourceFrameArea, SourceFrameOffer, SourceFrameShot } from "../viewers/types";
 import type { SourceFrameHandOff } from "../../../shared/agent/sourceFrameHandOff";
+
+/** References to the side-by-side document and original cards, so floating framing controls center across both. */
+export interface FrameDockRefs {
+  document: RefObject<HTMLElement>;
+  source: RefObject<HTMLElement>;
+}
+
+/** One framed place listed in the expandable popover above the send dock. */
+export interface FramePlaceItem {
+  key: string;
+  number: number;
+  note: string;
+  active: boolean;
+  onFocus(): void;
+  onRemove(): void;
+}
+
+interface DualDockBounds {
+  centerX: number;
+  top: number;
+  bottom: number;
+  maxWidth: number;
+}
+
+/** Computes the combined center and vertical bounds of the side-by-side document and original cards. */
+export function measureDualDockBounds(doc: HTMLElement | null, source: HTMLElement | null, viewportHeight: number): DualDockBounds | null {
+  if (!doc || !source) return null;
+  const docRect = doc.getBoundingClientRect();
+  const sourceRect = source.getBoundingClientRect();
+  if (docRect.width <= 0 || sourceRect.width <= 0) return null;
+  const left = Math.min(docRect.left, sourceRect.left);
+  const right = Math.max(docRect.right, sourceRect.right);
+  const topEdge = Math.max(docRect.top, sourceRect.top);
+  const bottomEdge = Math.min(docRect.bottom, sourceRect.bottom);
+  return {
+    centerX: Math.round((left + right) / 2),
+    // Sit neatly below the shared 43px toolbar/header row, and clear of the 32px bottom view-controls bar (12px + 32px + 14px gap).
+    top: Math.round(topEdge + 43 + 12),
+    bottom: Math.max(58, Math.round(viewportHeight - bottomEdge + 58)),
+    maxWidth: Math.max(320, Math.round(right - left - 32))
+  };
+}
+
+function useDualDockBounds(dockRefs?: FrameDockRefs | null): DualDockBounds | null {
+  const [bounds, setBounds] = useState<DualDockBounds | null>(null);
+  useLayoutEffect(() => {
+    const doc = dockRefs?.document.current ?? null;
+    const source = dockRefs?.source.current ?? null;
+    if (!doc || !source) {
+      setBounds(null);
+      return;
+    }
+    const update = () => {
+      const next = measureDualDockBounds(doc, source, window.innerHeight);
+      setBounds(prev => prev && next && prev.centerX === next.centerX && prev.top === next.top && prev.bottom === next.bottom && prev.maxWidth === next.maxWidth ? prev : next);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(doc);
+    observer.observe(source);
+    if (doc.parentElement) observer.observe(doc.parentElement);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [dockRefs]);
+  return bounds;
+}
+
+/** Top framing guidance pill; centers across the document + original pair when dockRefs are provided. */
+export function FrameHint({ dockRefs, children }: { dockRefs?: FrameDockRefs | null; children: ReactNode }) {
+  const dock = useDualDockBounds(dockRefs);
+  const node = (
+    <div
+      className={`source-capture-hint${dock ? " is-dual-dock" : ""}`}
+      style={dock ? { left: dock.centerX, top: dock.top, maxWidth: dock.maxWidth } : undefined}
+      aria-live="polite"
+    >
+      {children}
+    </div>
+  );
+  return dock ? createPortal(node, document.body) : node;
+}
 
 /** What the window lends framing to hand the places to an AI app outside ChalkLee, where no model service is set up. */
 export interface FrameHandOffApi {
@@ -45,10 +130,16 @@ const EXTERNAL = "外部 AI 应用";
 export interface FrameSendBarProps {
   /** What the places framed would do; null while it is not known. */
   offer: SourceFrameOffer | null;
+  /** Framed places shown in the expandable list above the dock, with click-to-jump and per-place delete. */
+  places?: readonly FramePlaceItem[];
   /** What the teacher writes for all the places together. */
   said: string;
   onSaid(value: string): void;
   busy: boolean;
+  /** Hidden temporarily while taking a screen capture so the bar is never captured into an image. */
+  hidden?: boolean;
+  /** Centers the floating bar across both the document and original cards when present. */
+  dockRefs?: FrameDockRefs | null;
   onClear(): void;
   /** Has ChalkLee AI put the places right. */
   onSend(): void;
@@ -61,20 +152,28 @@ export interface FrameSendBarProps {
   handOff: FrameHandOffApi | null;
 }
 
-/** Sends what is framed, as Enter outside the notes does. */
-export interface FrameSendBarHandle { send(): void }
+/** Sends what is framed, or closes the open places list on Escape before dismissing a box. */
+export interface FrameSendBarHandle {
+  send(): void;
+  closeList(): boolean;
+}
 
 /**
- * At the foot of the original while places are framed: a note for all of them, taking them all away, and sending them to
+ * Floating dock centered beneath the document + original pair while places are framed: shows how many places are framed
+ * (clickable to inspect and jump to any box), an optional shared note, clearing all frames, and sending them to
  * ChalkLee AI at once. Without a model service the places go to an AI app outside ChalkLee instead, as with redrawing a
  * picture: the connection is looked at first, the pictures put in the document, and what to paste copied.
  */
-export const FrameSendBar = forwardRef<FrameSendBarHandle, FrameSendBarProps>(function FrameSendBar({ offer, said, onSaid, busy, onClear, onSend, onHandOff, handOff }, ref) {
+export const FrameSendBar = forwardRef<FrameSendBarHandle, FrameSendBarProps>(function FrameSendBar({ offer, places, said, onSaid, busy, hidden = false, dockRefs, onClear, onSend, onHandOff, handOff }, ref) {
   // Not knowing, it offers ChalkLee AI, which tells how to add a model where there is none.
   const [model, setModel] = useState(true);
   const [stage, setStage] = useState<Stage>("offered");
   const [working, setWorking] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const mounted = useRef(true);
+  const barRef = useRef<HTMLDivElement>(null);
+  const countTriggerRef = useRef<HTMLButtonElement>(null);
+  const dock = useDualDockBounds(dockRefs);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // Looked at as framing starts, and again as the pointer comes to the bar, as a model may have been added meanwhile.
   const refresh = useCallback(() => {
@@ -84,6 +183,18 @@ export const FrameSendBar = forwardRef<FrameSendBarHandle, FrameSendBarProps>(fu
   useEffect(refresh, [refresh]);
   // What is framed changing starts the offer over.
   useEffect(() => setStage("offered"), [offer]);
+  useEffect(() => {
+    if (!places?.length || stage !== "offered" || busy) setListOpen(false);
+  }, [places?.length, stage, busy]);
+  // Close the list popover when clicking anywhere outside the dock.
+  useEffect(() => {
+    if (!listOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!barRef.current?.contains(event.target as Node)) setListOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [listOpen]);
   const external = !model && Boolean(handOff);
 
   const copy = useCallback(async () => {
@@ -108,34 +219,110 @@ export const FrameSendBar = forwardRef<FrameSendBarHandle, FrameSendBarProps>(fu
   const ready = Boolean(offer && !offer.reason) && !busy && !working;
   const send = useCallback(() => {
     if (!ready) return;
+    setListOpen(false);
     if (external) handOn(); else onSend();
   }, [external, handOn, onSend, ready]);
-  useImperativeHandle(ref, () => ({ send }), [send]);
+  const closeList = useCallback(() => {
+    if (!listOpen) return false;
+    setListOpen(false);
+    countTriggerRef.current?.focus({ preventScroll: true });
+    return true;
+  }, [listOpen]);
+  useImperativeHandle(ref, () => ({ send, closeList }), [send, closeList]);
 
-  const count = offer?.places?.length ?? 1;
-  const label = external ? `交给${EXTERNAL}` : count > 1 ? `ChalkLee AI 修改 ${count} 处` : "ChalkLee AI 修改";
+  const count = places?.length || offer?.places?.length || 1;
+  const hasList = Boolean(places?.length);
+  const label = external ? `交给${EXTERNAL}` : "ChalkLee AI 修改";
   const title = offer ? `${external ? `交给${EXTERNAL}：` : ""}${frameOfferTitle(offer)}` : undefined;
-  return <div className="frame-send-bar" role="group" aria-label="发送框出的地方" onPointerDown={event => event.stopPropagation()} onPointerEnter={refresh}>
-    {stage === "offered" ? <>
-      <input className="frame-send-note" placeholder="总的说明" aria-label="总的说明" value={said} disabled={busy || working}
-        onChange={event => onSaid(event.target.value)}
-        onKeyDown={event => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey) return;
-          event.preventDefault();
-          send();
-        }} />
-      <button type="button" disabled={busy || working} title="删除所有的框" onClick={onClear}><X size={14} aria-hidden="true" />全部清除</button>
-      {external && handOff?.addModel ? <button type="button" title="在设置中添加模型服务，改用 ChalkLee AI 修改" onClick={handOff.addModel}>打开设置</button> : null}
-      <button type="button" className="primary" disabled={!ready} title={title} onClick={send}>{label}</button>
-    </> : <>
-      <span className="frame-send-text">{stage === "off" ? `${EXTERNAL}现在连不上 ChalkLee，连接已在设置中关闭`
-        : stage === "failed" ? `${EXTERNAL}的连接没能启动` : "没能复制，请重试"}</span>
-      {stage === "off" ? <button type="button" className="primary" disabled={working} onClick={enable}>打开连接并复制</button>
-        : stage === "failed" ? <>
-          {handOff?.setUp ? <button type="button" onClick={handOff.setUp}>查看原因</button> : null}
-          <button type="button" className="primary" disabled={working} onClick={() => void settle(Promise.resolve("ready"))}>仍然复制</button>
-        </> : <button type="button" className="primary" disabled={working} onClick={handOn}>重试</button>}
-      <button type="button" aria-label="返回" title="返回" onClick={() => setStage("offered")}><X size={14} aria-hidden="true" /></button>
-    </>}
-  </div>;
+  const node = (
+    <div
+      ref={barRef}
+      className={`frame-send-bar${dock ? " is-dual-dock" : ""}${hidden ? " is-capturing" : ""}`}
+      style={dock ? { left: dock.centerX, bottom: dock.bottom, maxWidth: dock.maxWidth } : undefined}
+      role="group"
+      aria-label="发送框出的地方"
+      onPointerDown={event => event.stopPropagation()}
+      onPointerEnter={refresh}
+    >
+      {stage === "offered" && listOpen && places?.length ? (
+        <div className="frame-send-list" role="region" aria-label="已框出的位置列表">
+          {places.map(item => (
+            <div key={item.key} className={`frame-send-list-row${item.active ? " is-active" : ""}`}>
+              <button
+                type="button"
+                className="frame-send-list-item"
+                title={item.note || `第 ${item.number} 处（未写说明）`}
+                onClick={() => {
+                  setListOpen(false);
+                  item.onFocus();
+                }}
+              >
+                <span className="frame-send-list-num" aria-hidden="true">{item.number}</span>
+                <span className={`frame-send-list-label${item.note ? "" : " is-empty"}`}>{item.note || "未写说明"}</span>
+              </button>
+              <button
+                type="button"
+                className="frame-send-list-remove"
+                title="删除这一处"
+                aria-label={`删除第 ${item.number} 处`}
+                disabled={busy || working}
+                onClick={event => {
+                  event.stopPropagation();
+                  item.onRemove();
+                }}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {stage === "offered" ? <>
+        {hasList ? (
+          <button
+            ref={countTriggerRef}
+            type="button"
+            className="frame-send-count frame-send-count-trigger"
+            aria-expanded={listOpen}
+            aria-haspopup="true"
+            disabled={busy || working}
+            title={listOpen ? "收起已框列表" : "查看已框出的位置，点击可跳转"}
+            onClick={() => setListOpen(open => !open)}
+          >
+            <span className="frame-send-count-dot" aria-hidden="true" />
+            <span>已框 <strong>{count}</strong> 处</span>
+            <ChevronUp size={13} className="frame-send-count-chevron" aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="frame-send-count" aria-live="polite">
+            <span className="frame-send-count-dot" aria-hidden="true" />
+            <span>已框 <strong>{count}</strong> 处</span>
+          </span>
+        )}
+        <input className="frame-send-note" placeholder="总的说明（可选）" aria-label="总的说明（可选）" value={said} disabled={busy || working}
+          onChange={event => onSaid(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing || event.shiftKey) return;
+            event.preventDefault();
+            send();
+          }} />
+        <button type="button" className="frame-send-clear" disabled={busy || working} title="删除所有的框" onClick={onClear}><X size={14} aria-hidden="true" /><span>全部清除</span></button>
+        {external && handOff?.addModel ? <button type="button" title="在设置中添加模型服务，改用 ChalkLee AI 修改" onClick={handOff.addModel}>打开设置</button> : null}
+        <button type="button" className="primary" disabled={!ready} title={title} onClick={send}>
+          {!external ? <Sparkles size={14} aria-hidden="true" /> : null}
+          <span>{label}</span>
+        </button>
+      </> : <>
+        <span className="frame-send-text">{stage === "off" ? `${EXTERNAL}现在连不上 ChalkLee，连接已在设置中关闭`
+          : stage === "failed" ? `${EXTERNAL}的连接没能启动` : "没能复制，请重试"}</span>
+        {stage === "off" ? <button type="button" className="primary" disabled={working} onClick={enable}>打开连接并复制</button>
+          : stage === "failed" ? <>
+            {handOff?.setUp ? <button type="button" onClick={handOff.setUp}>查看原因</button> : null}
+            <button type="button" className="primary" disabled={working} onClick={() => void settle(Promise.resolve("ready"))}>仍然复制</button>
+          </> : <button type="button" className="primary" disabled={working} onClick={handOn}>重试</button>}
+        <button type="button" aria-label="返回" title="返回" onClick={() => setStage("offered")}><X size={14} aria-hidden="true" /></button>
+      </>}
+    </div>
+  );
+  return dock ? createPortal(node, document.body) : node;
 });
