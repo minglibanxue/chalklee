@@ -54,23 +54,36 @@ export function FigureBatch({ editor, redraws, scroller }: { editor: Editor; red
   useEffect(() => { if (running) setHidden(false); }, [running]);
   useEffect(() => { if (left > lastLeft.current) setHidden(false); lastLeft.current = left; }, [left]);
   // A picture drawn on its own while the teacher has scrolled away from it is found again from here.
+  // When several pictures are being drawn at once, the bar stays so the teacher can jump among them.
   const drawing = useSyncExternalStore(redraws.subscribe, () => redraws.drawingNow().join(" "));
-  const away = useOutOfSight(editor, scroller, running ? "" : drawing);
-  if (!running && drawing && away) {
-    const ids = drawing.split(" "), [first] = ids, name = figureName(editor.state.doc, first);
-    const verb = ids.length === 1 && redraws.state(first).running === "revise" ? "修改" : "重画";
-    const what = ids.length > 1 ? `正在重画 ${ids.length} 张题图` : `正在${verb}${name === "这张图" ? "一张题图" : name}`;
-    return <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
+  const ids = drawing ? drawing.split(" ") : [];
+  const away = useOutOfSight(editor, scroller, running || ids.length > 1 ? "" : drawing);
+  const lastRevealed = useRef<string | null>(null);
+  if (!running && ids.length > 0 && (ids.length > 1 || away)) {
+    const [first] = ids, multiple = ids.length > 1, name = figureName(editor.state.doc, first);
+    const verb = !multiple && redraws.state(first).running === "revise" ? "修改" : "重画";
+    const what = multiple ? `正在重画 ${ids.length} 张题图` : `正在${verb}${name === "这张图" ? "一张题图" : name}`;
+    const revealNext = () => {
+      if (!multiple) { redraws.reveal(first); return; }
+      const seen = lastRevealed.current;
+      const start = seen && ids.includes(seen) ? (ids.indexOf(seen) + 1) % ids.length : 0;
+      const ordered = [...ids.slice(start), ...ids.slice(0, start)];
+      const target = ordered.find(id => !figureInSight(editor.view.dom, id, scroller.current)) ?? ordered[0];
+      lastRevealed.current = target;
+      redraws.reveal(target);
+    };
+    return <div className="chalklee-editor-status figure-batch-status" data-state="notice" data-phase="running" role="status">
       <LoaderCircle size={14} className="figure-redraw-spinner" />
-      <span>{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
-      <button type="button" onClick={() => redraws.reveal(first)}>查看</button>
+      <span className="figure-redraw-status-text">{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
+      <button type="button" onClick={revealNext}>{multiple ? "下一张" : "查看"}</button>
+      {multiple && redraws.batches ? <button type="button" onClick={() => redraws.openList()}>查看全部</button> : null}
       {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
       <button type="button" onClick={() => { for (const id of ids) redraws.stop(id); }}>停止</button>
     </div>;
   }
-  return running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
+  return running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" data-phase={running ? "running" : "review"} role="status">
       {running ? <LoaderCircle size={14} className="figure-redraw-spinner" /> : <span className="chalklee-editor-status-dot" aria-hidden="true" />}
-      <span>{progress && running ? `正在重画题图，已完成 ${progress.done}/${progress.total}${left ? `，${left} 张待核对` : ""}` : `${left} 张重画图待核对，采用之前文档里仍是原图${failed ? `；另有 ${failed} 张没有画成` : ""}`}</span>
+      <span className={running ? "figure-redraw-status-text" : undefined}>{progress && running ? `正在重画题图，已完成 ${progress.done}/${progress.total}${left ? `，${left} 张待核对` : ""}` : `${left} 张重画图待核对，采用之前文档里仍是原图${failed ? `；另有 ${failed} 张没有画成` : ""}`}</span>
       {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
       <button type="button" onClick={() => redraws.openList()}>查看全部</button>
       {running ? <button type="button" onClick={() => redraws.stopAll()}>停止</button>
@@ -137,7 +150,8 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
               <span title={state.problem ?? undefined}>{state.waiting ? "等待重画" : state.running === "check" ? "正在对照原图检查" : (status === "failed" || status === "none") && declined(id) ? "不容易画准" : STATUS[status]}</span>
             </span>
           </label>
-          {status === "review" || status === "used" ? <button type="button" onClick={() => { close(); redraws.reveal(id); redraws.open(id); }}>{status === "review" ? "核对" : "对照"}</button> : null}
+          {status === "review" || status === "used" ? <button type="button" onClick={() => { close(); redraws.reveal(id); redraws.open(id); }}>{status === "review" ? "核对" : "对照"}</button>
+            : status === "running" || state.waiting ? <button type="button" onClick={() => { close(); redraws.reveal(id); }}>查看</button> : null}
         </li>)}
       </ul>
       <footer>

@@ -5,18 +5,83 @@
   color: var(--cm-ui-text); background: var(--cm-ui-surface-raised);
   border: 0.5px solid var(--cm-ui-border); border-radius: 8px;
   box-shadow: 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .12);
-  font: var(--cm-font-size-small)/1 var(--cm-ui-font);
+  font: var(--cm-font-size-small)/1.3 var(--cm-ui-font);
 }
-.chalklee-image-working > svg { color: var(--cm-theme-accent); }
+.chalklee-image-working[data-phase="waiting"] { padding: 0 9px; color: var(--cm-ui-muted); }
+.chalklee-image-working[data-phase="review"] {
+  padding: 0 4px;
+  background: var(--cm-ui-selected-bg);
+  border-color: var(--cm-theme-state-border);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-image-working > svg { flex: none; color: var(--cm-theme-accent); }
 .chalklee-image-working > button {
   height: 20px; padding: 0 6px; color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 4px; font: inherit; cursor: pointer;
 }
+.chalklee-image-working[data-phase="review"] > button { color: var(--cm-theme-accent-ink); font-weight: 500; }
 @media print { .chalklee-image-working { display: none !important; } }
 .chalklee-image-tools button:disabled { opacity: .45; cursor: default; }
 
+/* Running redraw notices share ChalkLee AI's tinted surface and gradient rim, with a soft sheen sweeping across. */
+.chalklee-image-working[data-phase="running"],
+.chalklee-editor-status.figure-batch-status[data-phase="running"] {
+  overflow: hidden;
+  border: 0.5px solid transparent;
+  background:
+    linear-gradient(135deg, var(--cm-ui-surface-raised), var(--cm-theme-raised-tint)) padding-box,
+    linear-gradient(135deg, var(--cm-theme-spark), var(--cm-theme-accent) 55%, var(--cm-theme-step-7)) border-box;
+  box-shadow: 0 2px 10px rgb(var(--cm-theme-accent-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .1);
+}
+.chalklee-editor-notices > .figure-batch-status[data-phase="running"] { position: relative; inset: auto; }
+.chalklee-image-working[data-phase="running"] > *,
+.chalklee-editor-status.figure-batch-status[data-phase="running"] > * { position: relative; z-index: 1; }
+.chalklee-image-working[data-phase="running"]::before,
+.chalklee-editor-status.figure-batch-status[data-phase="running"]::before {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    transparent 18%,
+    rgb(var(--cm-theme-glow-soft-rgb) / .16) 40%,
+    rgb(var(--cm-theme-accent-rgb) / .26) 50%,
+    rgb(var(--cm-theme-glow-soft-rgb) / .16) 60%,
+    transparent 82%
+  );
+  transform: translateX(-100%);
+  animation: figure-redraw-sheen 2.4s ease-in-out infinite;
+}
+@keyframes figure-redraw-sheen {
+  0% { transform: translateX(-100%); }
+  68%, 100% { transform: translateX(100%); }
+}
+
+.figure-redraw-status-text {
+  background: linear-gradient(90deg, var(--cm-ui-text) 25%, var(--cm-theme-accent-ink) 50%, var(--cm-ui-text) 75%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: figure-redraw-text-shimmer 2.4s ease-in-out infinite;
+}
+@keyframes figure-redraw-text-shimmer {
+  0% { background-position: 100% 0; }
+  68%, 100% { background-position: 0% 0; }
+}
+
+.chalklee-editor-status.figure-batch-status[data-phase="review"] {
+  background: var(--cm-ui-selected-bg);
+  border: 0.5px solid var(--cm-theme-state-border);
+  box-shadow: 0 4px 16px rgb(var(--cm-theme-shadow-rgb) / .08);
+}
+.chalklee-editor-status.figure-batch-status[data-phase="review"] > .chalklee-editor-status-dot { background: var(--cm-theme-accent); }
+
 .figure-redraw-spinner { animation: figure-redraw-spin 1s linear infinite; }
 @keyframes figure-redraw-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .figure-redraw-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .figure-redraw-spinner { animation: none; }
+  .chalklee-image-working[data-phase="running"]::before,
+  .chalklee-editor-status.figure-batch-status[data-phase="running"]::before { display: none; }
+  .figure-redraw-status-text { background: none; color: var(--cm-ui-text); animation: none; }
+}
 
 .figure-redraw-panel {
   position: fixed; z-index: 90; box-sizing: border-box; width: 620px;
@@ -77,6 +142,7 @@
 .figure-redraw-note { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0; color: var(--cm-ui-muted); }
 .figure-redraw-note > svg { flex: none; }
 .figure-redraw-note > span { min-width: 0; overflow-wrap: anywhere; }
+.figure-redraw-note.running > svg { color: var(--cm-theme-accent); }
 .figure-redraw-note.warning { color: var(--cm-ui-warning); }
 .figure-redraw-note.problem { color: var(--cm-ui-danger); }
 /* Without a model service: what is offered instead reads as a line with its buttons, not as a failure. */

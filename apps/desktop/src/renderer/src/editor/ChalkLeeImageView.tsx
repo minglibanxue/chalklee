@@ -327,11 +327,12 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           }} onError={() => setLoaded(false)}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
-        {working ? <span className="chalklee-image-working" contentEditable={false} role="status">
-          <LoaderCircle size={13} className="figure-redraw-spinner" />{working === "redraw" ? "正在重画" : working === "check" ? "正在对照原图检查" : "正在修改"}
+        {working ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">
+          <LoaderCircle size={13} className="figure-redraw-spinner" />
+          <span className="figure-redraw-status-text">{working === "redraw" ? "正在重画" : working === "check" ? "正在对照原图检查" : "正在修改"}</span>
           <button type="button" onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); redraws?.stop(imageId); }}>停止</button>
-        </span> : waiting ? <span className="chalklee-image-working" contentEditable={false} role="status">等待重画</span>
-          : drawnStatus === "review" && picturesEditable ? <span className="chalklee-image-working" contentEditable={false}>
+        </span> : waiting ? <span className="chalklee-image-working" data-phase="waiting" contentEditable={false} role="status">等待重画</span>
+          : drawnStatus === "review" && picturesEditable ? <span className="chalklee-image-working" data-phase="review" contentEditable={false}>
             <button type="button" title="对照原图，决定是否采用" onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); redraws?.open(imageId); }}>核对重画图</button>
           </span> : null}
         {editable && loaded && crop ? <ChalkLeeImageCropFrame image={imageRef.current} rect={crop} onChange={setCrop} /> : null}
