@@ -459,7 +459,7 @@
   .chalklee-print-sheet .chalklee-paper-sheet { box-shadow: none; }
 
   .chalklee-print-sheet :is(
-    [data-chalklee-page-break], .chalklee-paper-add, .chalklee-cover-field[data-empty="true"],
+    [data-chalklee-page-break], .chalklee-cover-field[data-empty="true"],
     .chalklee-toc-empty, .chalklee-image-tools, .chalklee-image-working, .chalklee-image-resize-controls,
     .chalklee-question-actions, .chalklee-question-object-actions, .chalklee-question-outside-gap-target,
     .chalklee-question-grip, .chalklee-question-settings, .chalklee-table-tools-anchor,

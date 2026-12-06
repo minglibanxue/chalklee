@@ -28,26 +28,6 @@
 .chalklee-running-line[data-selectable="true"] { pointer-events: auto; cursor: default; border-radius: 2pt; }
 .chalklee-running-line[data-selected="true"] { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: -2px; }
 
-/* 空着的封面、页眉和页脚位置：指向时才浮出“添加”，不打印。 */
-.chalklee-paper-add {
-  position: absolute;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0;
-  color: transparent;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: var(--cm-ui-font);
-  font-size: var(--cm-font-size-small);
-  pointer-events: auto;
-  cursor: pointer;
-}
-.chalklee-paper-add:focus-visible { color: var(--cm-ui-muted); outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -2px; }
-
 .chalklee-running-slot { min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .chalklee-running-slot[data-slot="left"] { justify-self: start; }
 .chalklee-running-slot[data-slot="center"] { justify-self: center; }
@@ -118,7 +98,6 @@
 .chalklee-cover-field[data-empty="true"] { color: var(--chalklee-placeholder-color); }
 .chalklee-cover-field[data-editing="true"] { outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .6); outline-offset: 2px; }
 .chalklee-cover-field[data-editing="true"]:empty::before { content: attr(aria-placeholder); color: var(--chalklee-placeholder-color); }
-.chalklee-paper-add[data-place="cover"] { border-radius: 6px; }
 
 /* 目录：封面之后的整页，每个标题一行、行高固定，页码靠右；点条目跳到标题。打印时移到单独的页面。 */
 .chalklee-toc-page {

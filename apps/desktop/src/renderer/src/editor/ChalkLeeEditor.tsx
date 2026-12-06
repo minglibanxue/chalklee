@@ -865,7 +865,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []).find(element => element.dataset.nodeId === id)
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [editor]);
-  const addCover = useCallback(() => addPaperElement("cover"), [addPaperElement]);
   useEffect(() => {
     if (!editor || !selectedPaperElement) return;
     // Back in the body text, or Esc, ends the selection.
@@ -4226,14 +4225,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               </ChalkLeeQuestionBasketBindingContext.Provider>
               </ChalkLeeQuestionPickBindingContext.Provider>
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={layoutDocument.appearance.body}
-                selected={selectedPaperElement} onSelect={setPaperElement} onAdd={editor?.isEditable ? addPaperElement : undefined}
+                selected={selectedPaperElement} onSelect={setPaperElement}
                 title={archiveRef.current.document.metadata.title} pageCount={pageMetrics.pageCount} front={frontPages}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 page={layoutDocument.appearance.page} />
               <ChalkLeeCoverLayer editor={editor} cover={shownLayout.cover} page={layoutDocument.appearance.page}
                 title={archiveRef.current.document.metadata.title}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
-                selected={selectedPaperElement === "cover"} onSelect={selectCover} onAdd={editor?.isEditable ? addCover : undefined} />
+                selected={selectedPaperElement === "cover"} onSelect={selectCover} />
               <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} entries={tocEntries} page={layoutDocument.appearance.page}
                 firstPage={layout.cover ? 1 : 0} bodyStart={frontPages} headingPages={headingPages} fontFamilies={layoutDocument.appearance.body.fontFamilies}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}

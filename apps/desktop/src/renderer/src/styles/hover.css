@@ -21,7 +21,6 @@
     .chalklee-color-swatch,
     .chalklee-box-style-save,
     .chalklee-box-style-ask > button,
-    .chalklee-paper-add,
     .chalklee-color-swatches button,
     .chalklee-save-control > button,
     .chalklee-toolbar-color-control > button,
@@ -59,11 +58,6 @@
 
   /* A header or footer on the paper shows it can be selected; selected, it keeps its outline only. */
   :root[data-appearance] .chalklee-running-line[data-selectable="true"]:not([data-selected="true"]):hover {
-    background: var(--cm-theme-hover-bg);
-  }
-  /* An empty cover, header or footer position offers to add one in light text. */
-  :root[data-appearance] .chalklee-paper-add:hover {
-    color: var(--cm-ui-subtle);
     background: var(--cm-theme-hover-bg);
   }
 

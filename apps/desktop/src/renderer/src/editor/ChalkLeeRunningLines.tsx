@@ -5,7 +5,6 @@ import {
   CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -52,7 +51,7 @@ export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place,
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: next });
 }
 
-export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect, onAdd }: {
+export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect }: {
   editor: Editor | null;
   layout: ChalkLeeEditorLayout;
   body: ChalkLeeTextAppearance;
@@ -66,8 +65,6 @@ export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, f
   /** The header or footer selected on the paper, outlined on every page. */
   selected?: ChalkLeePaperElement | null;
   onSelect?(element: ChalkLeePaperElement): void;
-  /** Adds an element in its standard look where the paper has none; absent when the paper cannot be changed. */
-  onAdd?(element: ChalkLeePaperElement): void;
 }) {
   const margins = paper.marginsPt;
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -84,14 +81,8 @@ export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, f
     const top = pageTop(page) + (place === "header" ? 0 : pageHeightPx - marginPt * 4 / 3);
     const box = { top, left: margins.left * 4 / 3, width: pageWidthPx - (margins.left + margins.right) * 4 / 3, height: marginPt * 4 / 3 };
     const name = place === "header" ? "页眉" : "页脚";
-    if (!visible) {
-      // An empty header or footer position offers to add one, shown only while pointed at.
-      if (!onAdd || !editable) return null;
-      return <button key={`${place}-${page}`} type="button" className="chalklee-paper-add" data-place={place} style={box} onClick={() => onAdd(place)}>
-        <Plus size={12} strokeWidth={2.2} aria-hidden="true" /><span>添加{name}</span>
-      </button>;
-    }
-    if (headerFooter.differentFirstPage && page === 0) return null;
+    // Without a header or footer the margin stays blank: one is added from the properties or the Insert menu.
+    if (!visible || (headerFooter.differentFirstPage && page === 0)) return null;
     const look = chalkLeeRunningLook(headerFooter, line);
     const editingHere = editing?.place === place && editing.page === page ? editing : null;
     const slots = CHALKLEE_RUNNING_SLOTS.filter(slot => line?.[slot]?.trim() || editingHere?.slot === slot);

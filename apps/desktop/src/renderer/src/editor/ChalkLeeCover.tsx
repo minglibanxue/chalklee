@@ -4,9 +4,7 @@ import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeePageAppearance
 } from "@chalklee/format";
-import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeCoverFieldTransaction } from "./paperElements";
 
 /** What an empty field is called while the cover is selected; empty fields are not printed. */
@@ -17,7 +15,7 @@ const FIELD_NAMES: Record<ChalkLeeCoverField, string> = { title: "标题", subti
  * fields near the foot. Click selects it; click a field to change it in place. Printing moves this same element
  * onto a page of its own.
  */
-export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pageHeightPx, selected, onSelect, onAdd }: {
+export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pageHeightPx, selected, onSelect }: {
   editor: Editor | null;
   cover: ChalkLeeCover | undefined;
   page: ChalkLeePageAppearance;
@@ -26,22 +24,13 @@ export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pa
   pageHeightPx: number;
   selected: boolean;
   onSelect(): void;
-  /** Adds a cover in its standard look; absent when the paper cannot be changed. */
-  onAdd?(): void;
 }) {
   const editable = Boolean(editor?.isEditable);
   const [editing, setEditing] = useState<ChalkLeeCoverField | null>(null);
   const picture = useMemo(() => cover ? chalkLeeCoverPicture({ page, cover }, title) : null, [cover, page, title]);
   useEffect(() => { if (!selected) setEditing(null); }, [selected]);
-  if (!cover) {
-    // Above the first page, pointing shows where a cover can be added.
-    if (!onAdd || !editable) return null;
-    return <div className="chalklee-paper-running chalklee-cover-layer">
-      <button type="button" className="chalklee-paper-add" data-place="cover" style={{ top: -DOCUMENT_PAGE_GAP_PX, left: 0, width: pageWidthPx, height: DOCUMENT_PAGE_GAP_PX }} onClick={onAdd}>
-        <Plus size={12} strokeWidth={2.2} aria-hidden="true" /><span>添加封面</span>
-      </button>
-    </div>;
-  }
+  // A cover is added from the properties; the space above the first page offers nothing.
+  if (!cover) return null;
   const look = chalkLeeCoverLook(cover.style);
   const margins = page.marginsPt;
   const field = (name: ChalkLeeCoverField) => {
