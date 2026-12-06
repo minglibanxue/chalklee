@@ -7,14 +7,14 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSession, AgentSessionEvent, ExtensionFactory, SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
-  type AssistantApproval, type AssistantChatMessage, type AssistantContentPart, type AssistantConversation, type AssistantConversationSummary,
-  type AssistantEvent, type AssistantSendRequest, type AssistantToolDetails
+  SIMILAR_PROMPT_ASK, SIMILAR_PROMPT_TITLE, type AssistantApproval, type AssistantChatMessage, type AssistantContentPart, type AssistantConversation,
+  type AssistantConversationSummary, type AssistantEvent, type AssistantSendRequest, type AssistantToolDetails
 } from "../../../shared/agent/assistant";
-import type { ImportCredentials } from "../../conversion/model";
+import { importModel, importStream, type ImportCredentials } from "../../conversion/model";
 import { createPiModelRuntime, type PiProviderStream } from "../piModel";
 import { workspaceStorageDirectory } from "../../workspace/storage";
 import type { AssistantMemory } from "./memory";
-import { ASSISTANT_SYSTEM_PROMPT, assistantContextBlock, skillsPrompt, splitAssistantContext } from "./prompt";
+import { ASSISTANT_SYSTEM_PROMPT, CONVERSATION_TITLE_PROMPT, assistantContextBlock, conversationTitle, conversationTitleInput, skillsPrompt, splitAssistantContext } from "./prompt";
 import { readSkills } from "../../workspace/skills";
 import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
 import type { AppToolHost, ToolConfirmation, ToolHost } from "../tools/toolKit";
@@ -41,6 +41,8 @@ export interface AssistantServiceOptions {
   emit(event: AssistantEvent): void;
   /** Test seam: replaces the model transport. */
   streamFn?: PiProviderStream;
+  /** Test seam: replaces the transport that names conversations; null keeps the first line of the first message. */
+  titleStreamFn?: PiProviderStream | null;
   /** Test seam: a smaller allowance per request. */
   budget?: Partial<AssistantRunBudget>;
   /** Opens an MCP address for one run, for a command-line tool to call the assistant's tools. */
@@ -64,8 +66,14 @@ const WIND_DOWN_REQUESTS = 3;
 interface RunSpend { requests: number; tokens: number; windingFrom: number | null; stopped: string | null }
 
 interface PendingUser { id: string; text: string; images: ImageContent[]; timestamp: number; queued: boolean }
+/** The history index also remembers whether a conversation has its name yet, and how often one was asked for. */
+interface StoredSummary extends AssistantConversationSummary { named?: boolean; titleTries?: number }
 interface Conversation {
   id: string; root: string; title: string; createdAt: number; updatedAt: number;
+  /** Named by the model after a reply; until then the title is the first line of the first message. */
+  named: boolean; titleTries: number;
+  /** A name being asked for, which keeps the conversation loaded until it comes. */
+  naming?: AbortController;
   /** Pi's transcript; Pi appends to it while a run is live. */
   manager: SessionManager;
   running: boolean; error: string | null; activity: string | null;
@@ -91,6 +99,8 @@ interface Conversation {
 }
 
 const STREAM_INTERVAL_MS = 40;
+/** Replies after which a conversation is named at most (small talk waits for the next one); then the first line stays. */
+const TITLE_TRIES = 3;
 const RETRY_PROMPT = "上一次请求没有完成，请从中断处继续完成用户的请求；已经完成的修改不要重复执行。";
 const RETRY_TYPE = "chalklee-retry";
 /** A note in the transcript for something the person did outside the conversation; the panel does not show it. */
@@ -206,6 +216,10 @@ export class AssistantService {
     return { id: conversation.id, title: conversation.title, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt };
   }
 
+  private stored(conversation: Conversation): StoredSummary {
+    return { ...this.summary(conversation), ...(conversation.named ? { named: true } : {}), ...(conversation.titleTries ? { titleTries: conversation.titleTries } : {}) };
+  }
+
   /** The active branch as the panel shows it. A failed attempt Pi retried is noise once something follows it. */
   private messages(conversation: Conversation): AssistantChatMessage[] {
     const branch = conversation.manager.getBranch();
@@ -265,7 +279,7 @@ export class AssistantService {
     const root = this.options.root();
     if (!root) return [];
     const files = new Set((await this.sessionFiles(root)).map(file => file.id));
-    const stored = (await this.readIndex(root)).filter(item => files.has(item.id));
+    const stored = (await this.readIndex(root)).filter(item => files.has(item.id)).map(({ id, title, createdAt, updatedAt }) => ({ id, title, createdAt, updatedAt }));
     const live = [...this.conversations.values()].filter(item => item.root === root && (item.manager.getEntries().length > 0 || item.pending.length > 0)).map(item => this.summary(item));
     const merged = new Map([...stored, ...live].map(item => [item.id, item]));
     return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -282,7 +296,7 @@ export class AssistantService {
     });
   }
 
-  private async readIndex(root: string): Promise<AssistantConversationSummary[]> {
+  private async readIndex(root: string): Promise<StoredSummary[]> {
     try {
       const directory = await workspaceStorageDirectory(root, ["assistant"], false);
       const value = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
@@ -290,7 +304,7 @@ export class AssistantService {
     } catch { return []; }
   }
 
-  private async writeIndex(root: string, items: AssistantConversationSummary[]) {
+  private async writeIndex(root: string, items: StoredSummary[]) {
     const directory = await workspaceStorageDirectory(root, ["assistant"], true);
     const file = path.join(directory, "index.json"), temporary = `${file}.${randomUUID()}.next`;
     await writeFile(temporary, JSON.stringify(items), { mode: 0o600 });
@@ -313,11 +327,12 @@ export class AssistantService {
     const summary = (await this.readIndex(root)).find(item => item.id === id);
     this.requireRoot();
     const created = Date.parse(manager.getHeader()?.timestamp ?? "") || Date.now();
-    const conversation = this.track({ id, root, manager, title: summary?.title ?? manager.getSessionName() ?? "对话", createdAt: summary?.createdAt ?? created, updatedAt: summary?.updatedAt ?? created });
+    const conversation = this.track({ id, root, manager, title: summary?.title ?? manager.getSessionName() ?? "对话", createdAt: summary?.createdAt ?? created, updatedAt: summary?.updatedAt ?? created,
+      named: summary?.named === true, titleTries: typeof summary?.titleTries === "number" ? summary.titleTries : 0 });
     return conversation;
   }
 
-  private track(base: Pick<Conversation, "id" | "root" | "manager" | "title" | "createdAt" | "updatedAt">): Conversation {
+  private track(base: Pick<Conversation, "id" | "root" | "manager" | "title" | "createdAt" | "updatedAt" | "named" | "titleTries">): Conversation {
     const conversation: Conversation = { ...base, running: false, error: null, activity: null, cacheReady: true, approval: null, pending: [], pictures: new Map(), persistedPictures: new Set(), pictureFiles: new Map(), messageIds: new WeakMap(), displayIds: new Map(), streaming: null, runDocuments: this.lastRuns.get(base.id) };
     for (const entry of base.manager.getBranch()) {
       if (entry.type !== "custom" || entry.customType !== PICTURES_TYPE) continue;
@@ -348,7 +363,7 @@ export class AssistantService {
 
   private retain(conversation: Conversation) {
     this.clearIdle(conversation.id);
-    if (this.closed || !conversation.cacheReady || conversation.running || conversation.pending.length || conversation.approval || this.conversations.get(conversation.id) !== conversation) return;
+    if (this.closed || !conversation.cacheReady || conversation.running || conversation.naming || conversation.pending.length || conversation.approval || this.conversations.get(conversation.id) !== conversation) return;
     const timer = setTimeout(() => {
       this.idleTimers.delete(conversation.id);
       this.conversations.delete(conversation.id);
@@ -364,7 +379,7 @@ export class AssistantService {
     const { SessionManager } = await import("@earendil-works/pi-coding-agent");
     this.requireRoot();
     const now = Date.now();
-    return this.track({ id, root, manager: SessionManager.create(root, directory, { id }), title: "新对话", createdAt: now, updatedAt: now });
+    return this.track({ id, root, manager: SessionManager.create(root, directory, { id }), title: "新对话", createdAt: now, updatedAt: now, named: false, titleTries: 0 });
   }
 
   async open(id: string): Promise<AssistantConversation> {
@@ -517,7 +532,7 @@ export class AssistantService {
     const root = this.requireRoot();
     const conversation = this.conversations.get(id);
     if (conversation) {
-      this.abort(id); await conversation.finishing;
+      this.abort(id); conversation.naming?.abort(); await conversation.finishing;
       this.clearIdle(id); this.conversations.delete(id);
     }
     this.lastRuns.delete(id);
@@ -531,7 +546,7 @@ export class AssistantService {
   close() {
     this.closed = true;
     for (const id of this.idleTimers.keys()) this.clearIdle(id);
-    for (const conversation of this.conversations.values()) this.abort(conversation.id);
+    for (const conversation of this.conversations.values()) { this.abort(conversation.id); conversation.naming?.abort(); }
   }
 
   async shutdown() {
@@ -817,6 +832,7 @@ export class AssistantService {
         await this.persistPictures(conversation);
         await this.saveSummary(conversation);
         conversation.cacheReady = true;
+        if (credentials && !controller.signal.aborted && !conversation.error && !conversation.running) this.nameConversation(conversation, credentials);
       } catch (error) {
         conversation.cacheReady = false;
         conversation.error ??= "对话尚未保存，请检查工作区后再试。";
@@ -892,11 +908,60 @@ export class AssistantService {
     });
   }
 
+  /**
+   * Names a conversation once it is clear what the teacher wants: after a reply, the model that answered sums it up in a
+   * few words for the history list, in one short request without thinking. Small talk waits for the next reply; a
+   * similar-question tab keeps its title; with a command-line tool, after a failed request or after three tries the
+   * first line of the first message stays. A failed request is not asked again at once.
+   */
+  private nameConversation(conversation: Conversation, credentials: ImportCredentials) {
+    if (this.closed || conversation.named || conversation.naming || conversation.titleTries >= TITLE_TRIES || credentials.cli || this.options.titleStreamFn === null) return;
+    const messages = conversation.manager.getBranch().flatMap(entry => entry.type === "message" ? [entry.message as AgentMessage] : []);
+    const asked = messages.flatMap(message => {
+      const view = message.role === "user" ? assistantChatMessage("", message) : null;
+      return view?.role === "user" ? [view] : [];
+    });
+    const first = asked[0]?.text.split("\n").map(line => line.trim()) ?? [];
+    if (!asked.length || SIMILAR_PROMPT_TITLE.test(first[0] ?? "") && SIMILAR_PROMPT_ASK.test(first[1] ?? "")) return;
+    const last = messages.findLast(message => message.role === "assistant");
+    const reply = last?.role === "assistant" && last.stopReason === "stop" ? textOf(last.content).trim() : "";
+    if (!reply) return;
+    const controller = new AbortController();
+    conversation.naming = controller;
+    conversation.titleTries += 1;
+    const input = conversationTitleInput(asked.map(item => item.text), asked[0].context, reply);
+    void this.askTitle(credentials, input, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])).then(title => {
+      if (title) Object.assign(conversation, { title, named: true });
+    }, error => {
+      if (!controller.signal.aborted) appLog.warn(`[assistant] 没能给对话起标题（${serviceLabel(credentials)}）：${this.hide(error instanceof Error ? error.message : String(error), credentials)}`);
+    }).finally(async () => {
+      conversation.naming = undefined;
+      // A conversation deleted or left behind as the app closes is not written back.
+      if (controller.signal.aborted || this.closed || this.conversations.get(conversation.id) !== conversation) return;
+      if (conversation.named && !conversation.running) conversation.manager.appendSessionInfo(conversation.title);
+      await this.saveSummary(conversation).catch(error => console.error("[assistant] 保存对话标题失败", error));
+      if (conversation.named && !conversation.running) this.options.emit({ type: "conversation", conversation: this.view(conversation) });
+      this.options.emit({ type: "list", conversations: await this.list().catch(() => []) });
+      this.retain(conversation);
+    });
+  }
+
+  private async askTitle(credentials: ImportCredentials, input: string, signal: AbortSignal): Promise<string | null> {
+    // Without a reasoning effort the request asks the model not to think, where it can stop.
+    const brief: ImportCredentials = { ...credentials, reasoningEffort: undefined, serviceThinking: false, maxOutputTokens: 1024, answerTimeoutMs: 20_000 };
+    const [stream, { normalizeContext }] = await Promise.all([this.options.titleStreamFn ?? importStream(brief), import("@earendil-works/pi-ai")]);
+    signal.throwIfAborted();
+    const context = normalizeContext({ systemPrompt: CONVERSATION_TITLE_PROMPT, messages: [{ role: "user", content: [{ type: "text", text: input }], timestamp: Date.now() }] });
+    const reply = await stream(importModel(brief), context, { signal }).result();
+    if (reply.stopReason !== "stop") throw new Error(reply.errorMessage || `模型没有给出标题（${reply.stopReason}）`);
+    return conversationTitle(textOf(reply.content));
+  }
+
   private saveSummary(conversation: Conversation) {
     const saving = this.summaryWrites.then(async () => {
       if (!conversation.manager.getEntries().some(entry => entry.type === "message")) return;
       const index = (await this.readIndex(conversation.root)).filter(item => item.id !== conversation.id);
-      await this.writeIndex(conversation.root, [this.summary(conversation), ...index].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 500));
+      await this.writeIndex(conversation.root, [this.stored(conversation), ...index].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 500));
     });
     this.summaryWrites = saving.catch(() => undefined);
     return saving;

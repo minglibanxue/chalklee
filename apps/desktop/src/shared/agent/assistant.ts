@@ -186,6 +186,13 @@ export interface AssistantApproval {
   tone?: "danger" | "primary";
 }
 
+/**
+ * A similar-question tab's first message: a title line such as “相似题 第 3 题”, then “请以…为母题，出 N 道相似题…”. The tab
+ * reads its plan back from it, and the conversation keeps that first line as its title.
+ */
+export const SIMILAR_PROMPT_TITLE = /^相似题(?: .+)?$/;
+export const SIMILAR_PROMPT_ASK = /^请以(.+)为母题，出 (\d+) 道相似题/;
+
 export interface AssistantConversationSummary {
   id: string;
   title: string;

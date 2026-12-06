@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, CopyPlus, FolderPlus, LoaderCircle, Minus, Plus, RefreshCw, ShoppingBasket, SlidersHorizontal, Tag, X } from "lucide-react";
-import type { AssistantSimilarQuestion, AssistantSimilarQuestionSource } from "../../../shared/agent/assistant";
+import { SIMILAR_PROMPT_ASK, SIMILAR_PROMPT_TITLE, type AssistantSimilarQuestion, type AssistantSimilarQuestionSource } from "../../../shared/agent/assistant";
 import {
   AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, isQuestionContextTag,
   type QuestionBasketItem
@@ -144,8 +144,8 @@ export interface SimilarSessionPlan {
 
 export function parseSimilarQuestionPrompt(text: string | null | undefined): SimilarSessionPlan | null {
   const lines = (text ?? "").split("\n").map(line => line.trim());
-  if (!/^相似题(?: .+)?$/.test(lines[0] ?? "")) return null;
-  const ask = /^请以(.+)为母题，出 (\d+) 道相似题/.exec(lines[1] ?? "");
+  if (!SIMILAR_PROMPT_TITLE.test(lines[0] ?? "")) return null;
+  const ask = SIMILAR_PROMPT_ASK.exec(lines[1] ?? "");
   if (!ask) return null;
   const directions: string[] = [];
   let note = "";

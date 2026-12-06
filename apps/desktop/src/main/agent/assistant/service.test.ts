@@ -33,9 +33,10 @@ describe("AssistantService on the Pi coding-agent session", () => {
   let insert: ReturnType<typeof vi.fn>;
   let edited: string[] = [];
   let undone: string[] = [];
-  const make = (idleMs?: number, budget?: { requests?: number; tokens?: number; minutes?: number }) => new AssistantService({ budget,
+  // Conversations keep the first line as their title unless a test names them.
+  const make = (idleMs?: number, budget?: { requests?: number; tokens?: number; minutes?: number }, titleStreamFn: any = null) => new AssistantService({ budget,
     root: () => root, credentials: async () => ({ baseUrl: "https://example.test/v1", model: "test-model", apiKey: "sk-secret" }),
-    toolContext, idleMs, memory, stateDirectory: state, emit: event => events.push(event), streamFn: faux.streamSimple as any
+    toolContext, idleMs, memory, stateDirectory: state, emit: event => events.push(event), streamFn: faux.streamSimple as any, titleStreamFn
   });
   beforeEach(async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-assistant-")));
@@ -429,6 +430,64 @@ describe("AssistantService on the Pi coding-agent session", () => {
     const texts = (value: AssistantConversation) => value.messages.flatMap(message => message.role === "user" ? [message.text] : []);
     expect(texts(conversation)).toEqual(["整理一下", "只改第 2 题"]);
     expect(texts(await make().open(conversationId))).toEqual(["整理一下", "只改第 2 题"]);
+  });
+
+  it("names a conversation after a reply once it is clear what the teacher wants, and only once", async () => {
+    const titles = createFauxCore({});
+    const asked: string[] = [];
+    titles.setResponses([
+      request => { asked.push(userTexts(request)[0]); return fauxAssistantMessage("无"); },
+      request => { asked.push(userTexts(request)[0]); return fauxAssistantMessage("“期中试卷第 3 题答案”"); }
+    ]);
+    await service.shutdown();
+    service = make(undefined, undefined, titles.streamSimple);
+    const titled = (title: string) => vi.waitFor(async () => {
+      const list = await service.list();
+      if (list[0]?.title !== title) throw new Error(`title is ${list[0]?.title}`);
+    }, { timeout: 10_000 });
+    faux.setResponses([fauxAssistantMessage("你好！需要我做什么？"), fauxAssistantMessage("第 3 题答案是 B。"), fauxAssistantMessage("好的。")]);
+    const { conversationId } = await service.send({ text: "你好", context });
+    await settled(conversationId);
+    // Small talk names nothing yet.
+    await vi.waitFor(() => { if (asked.length < 1) throw new Error("not asked"); });
+    await titled("你好");
+    let after = events.length;
+    await service.send({ conversationId, text: "给这道题写答案", context });
+    await settled(conversationId, after);
+    await titled("期中试卷第 3 题答案");
+    // The model was told what the teacher asked, what went along and how the reply began.
+    expect(asked[1]).toContain("你好\n给这道题写答案");
+    expect(asked[1]).toContain("《期中试卷》，第 3 题");
+    expect(asked[1]).toContain("第 3 题答案是 B。");
+    // The open tab takes the new title too.
+    expect(events.findLast(event => event.type === "conversation")).toMatchObject({ conversation: { title: "期中试卷第 3 题答案" } });
+    after = events.length;
+    await service.send({ conversationId, text: "谢谢", context });
+    await settled(conversationId, after);
+    expect(titles.state.callCount).toBe(2);
+    // The name and that it was given survive a restart.
+    await service.shutdown();
+    service = make(undefined, undefined, titles.streamSimple);
+    expect((await service.list())[0].title).toBe("期中试卷第 3 题答案");
+    expect((await service.open(conversationId)).title).toBe("期中试卷第 3 题答案");
+  });
+
+  it("keeps a similar-question tab's title and the first line when naming fails", async () => {
+    const titles = createFauxCore({});
+    titles.setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 sk-secret 无效" })]);
+    await service.shutdown();
+    service = make(undefined, undefined, titles.streamSimple);
+    faux.setResponses([fauxAssistantMessage("3 道相似题已显示在右侧。"), fauxAssistantMessage("第 3 题答案是 B。")]);
+    const similar = await service.send({ text: "相似题 第 3 题\n请以《期中试卷》第 3 题为母题，出 3 道相似题，显示在右侧供我挑选，不改动原卷：\n1. 举一反三", context });
+    await settled(similar.conversationId);
+    const asking = await service.send({ text: "给这道题写答案\n不用写解析", context });
+    await settled(asking.conversationId);
+    await vi.waitFor(() => { if (titles.state.callCount < 1) throw new Error("not asked"); });
+    await vi.waitFor(() => { if (!events.some(event => event.type === "list" && event.conversations.some(item => item.id === asking.conversationId))) throw new Error("not listed"); });
+    expect(titles.state.callCount).toBe(1);
+    const list = await service.list();
+    expect(list.find(item => item.id === similar.conversationId)?.title).toBe("相似题 第 3 题");
+    expect(list.find(item => item.id === asking.conversationId)?.title).toBe("给这道题写答案");
   });
 
   it("deletes conversations with their transcript", async () => {

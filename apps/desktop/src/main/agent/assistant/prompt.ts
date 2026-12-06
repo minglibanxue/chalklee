@@ -144,3 +144,37 @@ export function skillsPrompt(skills: ReadonlyArray<{ name: string; path: string;
   }
   return `工作区“技能”文件夹中的技能（只有名称和用途，用到时先读全文）：\n${lines.join("\n")}`;
 }
+
+/** Names a conversation in the history list once it is clear what the teacher wants done. */
+export const CONVERSATION_TITLE_PROMPT = `你为老师和 ChalkLee AI 的一段对话起标题，显示在历史对话列表里，方便老师以后找到它。
+- 写老师要做的事和对象，例如“期中卷第 41 题答案核对”“Unit 1 知识清单整理”“二次函数题加入选题篮”。
+- 不超过 14 个字；不加引号和句号；不写“老师”“帮我”“请”。
+- 文档名可以简写，不写路径、扩展名和 id。
+- 老师只是打招呼、闲聊或问你能做什么，还没说要做什么事时，只回答“无”。
+只回答标题本身。`;
+
+type TitleContext = { document?: string; library?: string; question?: string; picked?: number; files?: string[]; images?: number };
+
+/** What a title is made from: what the teacher asked, what went along with the first message, and how the latest reply began. */
+export function conversationTitleInput(asks: readonly string[], context: TitleContext | undefined, reply: string): string {
+  const clip = (text: string, length: number) => text.length > length ? `${text.slice(0, length)}…` : text;
+  const along = [
+    context?.library !== undefined ? `题库${context.library ? `（${context.library}）` : ""}` : context?.document ? `《${context.document}》` : "",
+    context?.question ?? "", context?.picked ? `已选 ${context.picked} 题` : "",
+    context?.files?.length ? `附带文件 ${context.files.join("、")}` : "", context?.images ? `${context.images} 张图片` : ""
+  ].filter(Boolean);
+  return [
+    `老师说：\n${asks.slice(0, 4).map(ask => clip(ask.trim(), 300)).join("\n")}`,
+    ...along.length ? [`当时附带：${along.join("，")}`] : [],
+    `ChalkLee AI 回复的开头：\n${clip(reply.trim(), 300)}`
+  ].join("\n\n");
+}
+
+/** The model's title, tidied: its first line without quotes or a closing stop. Null when there is nothing to name yet. */
+export function conversationTitle(raw: string): string | null {
+  const line = raw.replace(/<think>[\s\S]*?<\/think>/g, "").split("\n").map(item => item.trim()).find(Boolean) ?? "";
+  const title = line.replace(/^标题[:：]\s*/, "").replace(/^["'“”‘’]+|["'“”‘’。.!！]+$/g, "").trim();
+  if (!title || title === "无") return null;
+  const characters = [...title];
+  return characters.length > 20 ? characters.slice(0, 20).join("") : title;
+}
