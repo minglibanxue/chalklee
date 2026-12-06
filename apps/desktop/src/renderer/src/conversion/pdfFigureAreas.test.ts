@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
-import { pdfFigureAreas, pdfTableAreas } from "./pdfFigureAreas";
+import { pdfFigureAreas, pdfFrameAreas, pdfTableAreas } from "./pdfFigureAreas";
 import type { PdfRule, PdfRun } from "./pdfFormulaLayout";
 
 const run = (str: string, x: number, y: number, width = str.length * 10.5): PdfRun => ({
@@ -66,3 +66,42 @@ describe("figures of a page with a text layer", () => {
   });
 });
 
+
+describe("frames round words", () => {
+  const frames = (rules: PdfRule[], paths: PdfRule[]) => pdfFrameAreas(rules, paths, page, 10.5);
+  it("finds a frame of two rules and two sides, as Word prints a table of one cell, and one painted round words", () => {
+    expect(frames([[53, 349, 479, 0], [53, 790, 479, 0]], [[54, 349, 0, 441], [532, 349, 0, 441]])).toEqual([[53, 349, 479, 441]]);
+    // A box with a coloured edge and a tint on it is one frame.
+    expect(frames([], [[51, 149, 493, 63], [52, 150, 492, 62]])).toEqual([[51, 149, 493, 63]]);
+  });
+  it("leaves tables: a column line between the sides, rows one under another, a frame round the page", () => {
+    expect(frames([[53, 100, 479, 0], [53, 200, 479, 0]], [[54, 100, 0, 100], [285, 100, 0, 100], [532, 100, 0, 100]])).toEqual([]);
+    expect(frames([[53, 100, 479, 0], [53, 150, 479, 0], [53, 200, 479, 0]], [[54, 100, 0, 100], [532, 100, 0, 100]])).toEqual([]);
+    expect(frames([[53, 100, 479, 0], [53, 150, 479, 0], [53, 200, 479, 0]], [[54, 100, 0, 50], [532, 100, 0, 50], [54, 150, 0, 50], [532, 150, 0, 50]])).toEqual([]);
+    expect(frames([], [[45, 45, 505, 752]])).toEqual([]);
+    // Two rows, the rule between them closer than the gap a frame needs, and columns drawn a piece a row.
+    expect(frames([[53, 100, 479, 0], [53, 114, 479, 0], [53, 128, 479, 0]], [[54, 100, 0, 28], [532, 100, 0, 28]])).toEqual([]);
+    expect(frames([[53, 100, 479, 0], [53, 130, 479, 0]], [[54, 100, 0, 30], [532, 100, 0, 30], [200, 100, 0, 14], [200, 114, 0, 16]])).toEqual([]);
+    // Cells ruled one by one, each with its own rules and sides.
+    expect(frames([[53, 100, 240, 0], [293, 100, 240, 0], [53, 200, 240, 0], [293, 200, 240, 0]], [[54, 100, 0, 100], [293, 100, 0, 100], [532, 100, 0, 100]])).toEqual([]);
+  });
+  it("leaves lines shaded one under another in one colour, and takes a title strip in another colour into its box", () => {
+    const strips: PdfRule[] = [[35, 193, 526, 15], [35, 208, 526, 31], [35, 239, 526, 31]];
+    expect(pdfFrameAreas([], strips, { ...page, paints: new Map(strips.map(strip => [strip, "#f2f2f2"])) }, 10.5)).toEqual([]);
+    const title: PdfRule = [54, 100, 487, 20], box: PdfRule = [54, 120, 487, 120];
+    expect(pdfFrameAreas([], [title, box], { ...page, paints: new Map([[title, "#0d74ce"], [box, "#eef6fd"]]) }, 10.5)).toEqual([[54, 100, 487, 140]]);
+    // Shaded cells side by side are a table's, a circle's bounds no box, and a line down the middle makes a table.
+    expect(frames([], [[54, 100, 240, 60], [294, 100, 240, 60]])).toEqual([]);
+    const circle: PdfRule = [200, 300, 120, 120];
+    expect(pdfFrameAreas([], [circle], { ...page, boxes: new Set() }, 10.5)).toEqual([]);
+    expect(frames([], [[54, 100, 480, 60], [290, 100, 0, 60]])).toEqual([]);
+  });
+  it("keeps a table above a frame to its own rules, not the frame's edge or a line under its words", () => {
+    const rules: PdfRule[] = [[53, 41, 480, 0], [53, 80, 480, 0], [53, 120, 480, 0], [53, 149, 479, 0], [101, 193, 47, 0], [53, 349, 479, 0]];
+    const paths: PdfRule[] = [[54, 41, 0, 79], [285, 41, 0, 79], [533, 41, 0, 79], [54, 149, 0, 200], [532, 149, 0, 200]];
+    const words = [run("我们", 60, 60, 21), run("We", 300, 60, 21), run("分类：定冠词", 60, 190, 63)];
+    const found = frames(rules, paths);
+    expect(found).toEqual([[53, 149, 479, 200]]);
+    expect(pdfTableAreas(rules, paths, words, 10.5, found).map(table => Math.round(table.box[1] + table.box[3]))).toEqual([121]);
+  });
+});

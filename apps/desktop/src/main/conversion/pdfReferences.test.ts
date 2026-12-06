@@ -1040,3 +1040,21 @@ describe("PDF content references", () => {
     expect(wordSourceText(sources[0].blocks[1])).toBe("（　　）24. Next question.");
   });
 });
+it("reads lines quoted as framed as a table of one cell, its title a bold line", () => {
+  const prepared = pdfTranscriptReferences(unit(1), transcript("一、知识梳理\n\n> ## 方法总结\n> 先找等量关系，\n>\n> 再列方程。\n\n1. 解方程 $x+1=2$。"));
+  expect(prepared.blocks.map(block => block.type)).toEqual(["paragraph", "table", "paragraph"]);
+  const cell = (prepared.blocks[1] as any).content[0].content[0];
+  expect(cell.content.map(wordSourceText)).toEqual(["方法总结", "先找等量关系，", "再列方程。"]);
+  expect(cell.content[0].content[0].marks).toEqual([{ type: "bold" }]);
+  // Lines of one paragraph in the frame are a paragraph each, as outside it.
+  const lines = (pdfTranscriptReferences(unit(1), transcript("> ① 季节\n> ② 球类")).blocks[0] as any).content[0].content[0].content;
+  expect(lines.map(wordSourceText)).toEqual(["① 季节", "② 球类"]);
+  // A frame written both ways, as a table of one cell with its lines quoted, loses the marks.
+  const both = (pdfTranscriptReferences(unit(1), transcript("|  |\n|---|\n| > ① 季节<br>> ② 球类 |")).blocks[0] as any).content[0].content[0].content;
+  expect(both.map(wordSourceText)).toEqual(["① 季节", "② 球类"]);
+  // A title framed on its own is a line of the page.
+  expect(pdfTranscriptReferences(unit(1), transcript("> **二、例题精讲**\n\n例1 观察图形。")).blocks.map(block => block.type)).toEqual(["paragraph", "paragraph"]);
+  // A table's cell that only opens with a sign keeps it.
+  const kept = pdfTranscriptReferences(unit(1), transcript("|x|y|\n|---|---|\n|> 0|增|")).blocks[0] as any;
+  expect(wordSourceText(kept)).toContain("> 0");
+});

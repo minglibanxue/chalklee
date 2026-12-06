@@ -10,6 +10,7 @@ import { newAutonomousDraft } from "./autonomous/state";
 import { makeDocument, readImportRetryHistory, saveImportDocument } from "./documentImport";
 import { preserveImportPage } from "./draft";
 import { readConversionSource } from "./originals";
+import { framedImportBlocks } from "./pdfFrames";
 import { assignPdfSourceRoles } from "./pdfReferenceSource";
 import { compileUnfinishedReferenceDraft, referenceSourceEntries } from "./referenceDraft";
 import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
@@ -37,7 +38,10 @@ function textLayerBlocks(unit: ImportUnit, page: ImportImage, crop: boolean): Pi
     strips.push({ id, dataUrl: crop ? cropImportFigure(unit, page, region.box).dataUrl : page.dataUrl, widthPt, heightPt, ...("question" in region && region.question ? { questionNumber: region.question } : {}) });
     return { type: "image", attrs: { id, assetId: id, widthPt, heightPt } };
   });
-  return { blocks: stripDistributorPromoBlocks(blocks), images: [...unit.images, ...strips] };
+  // What the page frames stays together, read as a table of one cell: a box in the body, a framed table in a question.
+  const places = new Map(layer.lines.map(line => [line.ref, line.box]));
+  const framed = framedImportBlocks(stripDistributorPromoBlocks(blocks), layer.frames, block => places.get(String(block.attrs?.id).replace(/_image$/, "")));
+  return { blocks: framed.blocks, images: [...unit.images, ...strips] };
 }
 
 /**

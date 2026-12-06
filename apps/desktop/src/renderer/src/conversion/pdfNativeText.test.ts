@@ -204,3 +204,16 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(extractPdfNativeText({ items: body }, geometry, 1, [{ ...original, pageBounds: undefined }]).candidate).toBe(false);
   });
 });
+
+describe("frames a page draws round words", () => {
+  it("says where a frame is and which lines it holds, also when the page goes to be read from its picture", () => {
+    const framed = [item("一、知识梳理", 50, 40, 60), item("方法总结：先找等量关系，再列出方程，最后检验方程的解是否符合题意。", 60, 80, 330), item("注意：不要漏掉单位。", 60, 100, 100), item("1. 解方程 x+1=2。", 50, 150, 90), ...body.map((line, at) => ({ ...line, transform: [10, 0, 0, 10, 50, 800 - 180 - at * 20] }))];
+    const rules: [number, number, number, number][] = [[50, 64, 400, 0], [50, 110, 400, 0]], paths: [number, number, number, number][] = [[50, 64, 0, 46], [450, 64, 0, 46], ...rules];
+    const value = extractPdfNativeText({ items: framed }, { ...geometry, rules, paths }, 1);
+    expect(value.frames).toHaveLength(1);
+    expect(value.frames![0].refs.map(ref => value.lines.find(line => line.ref === ref)!.text)).toEqual(["方法总结：先找等量关系，再列出方程，最后检验方程的解是否符合题意。", "注意：不要漏掉单位。"]);
+    expect(readPdfPageByRules({ items: framed }, { ...geometry, rules, paths }, 1)?.frames).toHaveLength(1);
+    // A title in a frame of its own is not a framed passage.
+    expect(extractPdfNativeText({ items: framed }, { ...geometry, rules: [[45, 30, 100, 0], [45, 48, 100, 0]], paths: [[45, 30, 0, 18], [145, 30, 0, 18]] }, 1).frames).toBeUndefined();
+  });
+});

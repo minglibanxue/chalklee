@@ -179,12 +179,17 @@ function apart(area: PdfFigureArea, captions: { number: string; runs: PdfRun[]; 
  * inside (a frame round words has its sides only). Converting by rules keeps each as printed, cut from the page with
  * its words (`labels`): read as lines, its cells would run together. So are lines printed to write on.
  */
-export function pdfTableAreas(rules: readonly Box[], paths: readonly Box[], runs: readonly PdfRun[], body: number): PdfFigureArea[] {
-  const groups: { box: Box; ys: number[]; gap: number }[] = [];
-  for (const rule of rules.filter(found => found[2] >= body * 4).sort((a, b) => a[1] - b[1])) {
-    const group = groups.find(found => rule[1] - bottom(found.box) < body * 12 && Math.min(right(rule), right(found.box)) - Math.max(rule[0], found.box[0]) > rule[2] * .8);
+export function pdfTableAreas(rules: readonly Box[], paths: readonly Box[], runs: readonly PdfRun[], body: number, frames: readonly Box[] = []): PdfFigureArea[] {
+  const groups: { box: Box; ys: number[]; gap: number; room: number }[] = [];
+  // A frame's edges are not a table's rules, and rules on either side of one, in it and out of it, are not one table's.
+  const edge = (rule: Box) => frames.some(frame => Math.abs(rule[0] - frame[0]) <= 3 && Math.abs(right(rule) - right(frame)) <= 3 && (Math.abs(rule[1] - frame[1]) <= 2 || Math.abs(rule[1] - bottom(frame)) <= 2));
+  const roomOf = (rule: Box) => frames.reduce((found, frame, index) => rule[0] >= frame[0] - 1 && right(rule) <= right(frame) + 1 && rule[1] > frame[1] + 2 && rule[1] < bottom(frame) - 2
+    && (found < 0 || frame[2] * frame[3] < frames[found][2] * frames[found][3]) ? index : found, -1);
+  for (const rule of rules.filter(found => found[2] >= body * 4 && !edge(found)).sort((a, b) => a[1] - b[1])) {
+    const room = roomOf(rule);
+    const group = groups.find(found => found.room === room && rule[1] - bottom(found.box) < body * 12 && Math.min(right(rule), right(found.box)) - Math.max(rule[0], found.box[0]) > rule[2] * .8);
     if (group) { group.gap = Math.max(group.gap, rule[1] - bottom(group.box)); group.box = union(group.box, rule); group.ys.push(rule[1]); }
-    else groups.push({ box: [...rule], ys: [rule[1]], gap: 0 });
+    else groups.push({ box: [...rule], ys: [rule[1]], gap: 0, room });
   }
   return groups.flatMap(({ box, ys, gap }): PdfFigureArea[] => {
     if (ys.length < 2) return [];
@@ -201,3 +206,72 @@ export function pdfTableAreas(rules: readonly Box[], paths: readonly Box[], runs
     return !column && !labels.length && gap <= body * 4 && box[2] >= body * 8 ? [{ box: area, labels }] : [];
   });
 }
+
+/**
+ * Frames a page draws round words, in page points: two rules across the same width with a side joining them at each end
+ * and nothing ruled across or down between them (a table's rows and columns would be), not going on above or below
+ * (the rows of a table of one column), nor a rule going on sideways (a table ruled cell by cell); or one shape painted
+ * round them as a box (one of `page.boxes`, square or rounded, not a circle or a curve), with a coloured edge or a tint,
+ * and a title strip of another colour on it. Lines shaded one under another in one colour (`page.paints` gives each
+ * painted shape's colour), shaded cells side by side and a box with a line down its middle are not frames. The
+ * same frame drawn twice, an edge and its tint, is one; a frame inside another (a title strip in a box) is part of it.
+ * Whether it holds words, and what they are, is for the reading to say.
+ */
+export function pdfFrameAreas(rules: readonly Box[], paths: readonly Box[], page: { width: number; height: number; paints?: ReadonlyMap<Box, string>; boxes?: ReadonlySet<Box> }, body: number): Box[] {
+  const close = (a: number, b: number) => Math.abs(a - b) <= 3;
+  const wide = rules.filter(rule => rule[2] >= body * 8);
+  const sides = paths.filter(path => path[2] <= 1.5 && path[3] >= body * .8);
+  const sideAt = (x: number) => sides.filter(side => close(side[0], x));
+  /** How much of [from, to] the sides at x draw, and whether one goes on past either end. */
+  const drawn = (x: number, from: number, to: number) => {
+    const at = sideAt(x).filter(side => side[1] < to - 3 && bottom(side) > from + 3);
+    // A side going on past a rule, or another starting at it, is a cell's of a table that goes on.
+    const past = at.some(side => side[1] < from - 3 || bottom(side) > to + 3) || sideAt(x).some(side => close(side[1], to) || close(bottom(side), from));
+    let covered = 0, reach = from;
+    for (const side of [...at].sort((a, b) => a[1] - b[1])) {
+      const start = Math.max(reach, side[1]), end = Math.min(to, bottom(side));
+      if (end > start) { covered += end - start; reach = end; }
+    }
+    return { whole: covered >= (to - from) * .9, past };
+  };
+  /** Whether lines down its middle, one piece or a piece a row, run most of the way down a box: a table's column. */
+  const column = (box: Box) => {
+    const inside = sides.filter(side => side[0] > box[0] + 3 && side[0] < right(box) - 3 && side[1] < bottom(box) - 3 && bottom(side) > box[1] + 3);
+    return inside.some(side => inside.filter(other => Math.abs(other[0] - side[0]) <= 1)
+      .reduce((length, other) => length + Math.min(bottom(other), bottom(box)) - Math.max(other[1], box[1]), 0) >= box[3] * .5);
+  };
+  const frames: Box[] = [];
+  for (const top of wide) {
+    const below = wide.filter(other => other[1] > top[1] + body * 1.5 && close(other[0], top[0]) && close(right(other), right(top))).sort((a, b) => a[1] - b[1]);
+    const end = below[0];
+    if (!end) continue;
+    const left = drawn(top[0], top[1], end[1]), rightSide = drawn(right(top), top[1], end[1]);
+    if (!left.whole || !rightSide.whole || left.past || rightSide.past) continue;
+    const box: Box = [top[0], top[1], top[2], end[1] - top[1]];
+    // A rule across it between, closer than a row of type to one of them, divides a table's rows.
+    const across = wide.some(rule => rule[1] > top[1] + 2 && rule[1] < end[1] - 2 && rule[0] <= top[0] + 3 && right(rule) >= right(top) - 3);
+    // A rule going on from either end of its top or bottom is the next cell's, in a table ruled cell by cell.
+    const goesOn = rules.some(rule => rule[2] >= body && (close(rule[1], box[1]) || close(rule[1], bottom(box))) && (close(rule[0], right(box)) || close(right(rule), box[0])));
+    if (!across && !column(box) && !goesOn) frames.push(box);
+  }
+  const shapes = paths.filter(shape => shape[2] >= body * 8 && shape[3] >= 3 && (page.boxes?.has(shape) ?? true) && !textRule(shape, page));
+  const stacked = (a: Box, b: Box) => close(a[0], b[0]) && close(right(a), right(b)) && (Math.abs(a[1] - bottom(b)) <= 1.5 || Math.abs(bottom(a) - b[1]) <= 1.5);
+  const beside = (a: Box, b: Box) => close(a[1], b[1]) && close(bottom(a), bottom(b)) && (Math.abs(a[0] - right(b)) <= 1.5 || Math.abs(right(a) - b[0]) <= 1.5);
+  for (const shape of shapes) {
+    // Shapes side by side are a table's shaded cells.
+    if (shapes.some(other => other !== shape && beside(other, shape))) continue;
+    const joined = shapes.filter(other => other !== shape && stacked(other, shape));
+    // Lines shaded one under another in one colour are paragraphs' shading, as Word prints it, not a frame;
+    // a strip in another colour on top of a box is its title, and part of it.
+    const colour = page.paints?.get(shape);
+    if (colour && joined.some(other => page.paints?.get(other) === colour)) continue;
+    const box = joined.reduce((whole, other) => union(whole, other), [...shape] as Box);
+    // A line down its middle makes it a table drawn with a coloured edge.
+    if (box[3] >= body * 2 && !column(box)) frames.push(box);
+  }
+  const within = (inner: Box, outer: Box) => inner[0] >= outer[0] - 3 && inner[1] >= outer[1] - 3 && right(inner) <= right(outer) + 3 && bottom(inner) <= bottom(outer) + 3;
+  return frames.filter((frame, index) => leavesPageRoom(frame, page) && !frames.some((other, at) => at !== index && within(frame, other) && (!within(other, frame) || at < index)));
+}
+
+/** A frame that leaves the page room: not round the whole page or most of it, which marks the page, not some words. */
+const leavesPageRoom = (frame: Box, page: { width: number; height: number }) => frame[3] < page.height * .7 && frame[2] < page.width * .98;

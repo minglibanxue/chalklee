@@ -56,6 +56,9 @@ export interface ImportUnit {
     scriptRegions?: { box: [number, number, number, number]; base: string; aboveLeft: string; belowLeft: string }[];
     /** Formula strips the glyph positions cannot settle, recognized from their pixels before the native text is used. */
     regions?: { ref: string; text: string; box: [number, number, number, number] }[];
+    /** Frames the page draws round words (`box`, in thousandths of the page) and the lines in each (`refs`): a conversion
+     * keeps the words of one together as one framed passage. */
+    frames?: ImportPageFrame[];
     /** The page as converting by rules reads it, where that differs: whatever the text layer cannot hold is cut from the
      * page in its place, figures (`figure`) with their labels, and the page is never left whole for its pictures. A
      * figure captioned with its question ("第5题图") names it (`question`); a ruled table is cut whole (`table`). Its last
@@ -63,7 +66,7 @@ export interface ImportUnit {
      * of its own (`opensFlush`): one paragraph the page break cut in two. */
     local?: { reason: string; blocks: ChalkLeeBlockNode[]; lines: { ref: string; text: string; box: [number, number, number, number] }[];
       regions?: { ref: string; text: string; box: [number, number, number, number]; figure?: boolean; question?: string; table?: boolean }[];
-      runsOver?: boolean; opensFlush?: boolean } };
+      runsOver?: boolean; opensFlush?: boolean; frames?: ImportPageFrame[] } };
   /** Source content is fixed and must be referenced; includes recognized PDF content. */
   nativeReferences?: boolean;
   sourceRoles?: Record<string, "body" | "heading" | "answer" | "analysis">;
@@ -326,10 +329,13 @@ export interface ImportHistory {
   editedSource?: WorkspaceFileNode;
 }
 
-/** A page's text layer as a conversion with a model reads it: without the reading converting by rules keeps apart,
- * so what was recognized and saved for a page before still matches it. */
+/** Where a page frames some words, and the lines it frames. */
+export interface ImportPageFrame { box: [number, number, number, number]; refs: string[] }
+
+/** A page's text layer as a conversion with a model reads it: without the reading converting by rules keeps apart and
+ * the frames the conversion keeps after, so what was recognized and saved for a page before still matches it. */
 export const modelPdfText = (pdfText: ImportUnit["pdfText"]): ImportUnit["pdfText"] => {
-  if (!pdfText?.local) return pdfText;
-  const { local: _rules, ...rest } = pdfText;
+  if (!pdfText?.local && !pdfText?.frames) return pdfText;
+  const { local: _rules, frames: _frames, ...rest } = pdfText;
   return rest;
 };

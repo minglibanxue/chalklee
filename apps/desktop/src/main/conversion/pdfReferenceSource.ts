@@ -76,6 +76,26 @@ markdown.inline.ruler.before("emphasis", "pdf_blank", (state, silent) => {
   return true;
 });
 
+/**
+ * A frame written as a table of one cell with its lines still quoted ("> ..."), both ways of writing what a page frames
+ * at once: the lines lose their marks and are a paragraph each, as quoted lines are.
+ */
+function unquoteFramedTable(table: any, id: () => string) {
+  const cell = table.content.length === 1 && table.content[0].content.length === 1 ? table.content[0].content[0] : undefined;
+  if (!cell?.content.length || !cell.content.every((block: any) => block.type === "paragraph")) return;
+  const lines: any[][] = [];
+  for (const block of cell.content) {
+    lines.push([]);
+    for (const inline of block.content) inline.type === "hardBreak" ? lines.push([]) : lines.at(-1)!.push(inline);
+  }
+  const written = lines.filter(line => line.length);
+  if (!written.length || !written.every(line => line[0].type === "text" && /^\s*>/.test(line[0].text))) return;
+  cell.content = written.map((line, index) => {
+    const [first, ...rest] = line, text = first.text.replace(/^\s*>\s?/, "");
+    return { type: "paragraph", attrs: { id: index ? id() : cell.content[0].attrs.id }, content: [...text ? [{ ...first, text }] : [], ...rest] };
+  });
+}
+
 /** Freeze a page's transcription into the same editable source blocks as Word.
  * No question structure is inferred here; the shared reference agent owns it. */
 export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTranscript): ImportUnit {
@@ -128,14 +148,31 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
     return mergeAdjacentBlanks(normalizeNumberedBlanks(result, id), true);
   };
   const blocks: any[] = [];
-  let paragraph: any, table: any, row: any, cell: any;
+  let paragraph: any, table: any, row: any, cell: any, quoted = false, headingInCell = false;
   const add = (block: any) => (cell ? cell.content : blocks).push(block);
   for (const token of markdown.parse(separateTableProse(closeFormulasBeforeBlanks(transcript.markdown)), {})) {
     switch (token.type) {
+      // Lines quoted with ">" are what the page frames, as a box of working or a passage set in a frame of its own: one
+      // table of one cell, as a Word original draws it. A title in it is a bold line; a table in it stays the table.
+      case "blockquote_open":
+        if (!table) { table = { type: "table", attrs: { id: id() }, content: [] }; add(table); row = { type: "tableRow", attrs: { id: id() }, content: [] }; table.content.push(row);
+          cell = { type: "tableCell", attrs: { id: id() }, content: [] }; row.content.push(cell); quoted = true; }
+        break;
+      case "blockquote_close":
+        if (quoted) {
+          // A title framed on its own (a lesson's "二、例题精讲") is a line of the page, not a framed passage.
+          const only = cell.content.length === 1 && cell.content[0].type === "paragraph" ? cell.content[0] : undefined;
+          if (only && wordSourceText(only).trim().length <= 24) blocks.splice(blocks.indexOf(table), 1, only);
+          table = row = cell = paragraph = undefined; quoted = false;
+        }
+        break;
       case "paragraph_open": case "heading_open":
-        paragraph = { type: token.type === "heading_open" ? "heading" : "paragraph", attrs: { id: id(), ...(token.type === "heading_open" ? { level: Number(token.tag.slice(1)) } : {}) }, content: [] };
+        paragraph = { type: token.type === "heading_open" && !cell ? "heading" : "paragraph", attrs: { id: id(), ...(token.type === "heading_open" && !cell ? { level: Number(token.tag.slice(1)) } : {}) }, content: [] };
+        if (token.type === "heading_open" && cell) headingInCell = true;
         add(paragraph); break;
-      case "paragraph_close": case "heading_close": paragraph = undefined; break;
+      case "paragraph_close": case "heading_close":
+        if (headingInCell && paragraph) paragraph.content = paragraph.content.map((inline: any) => inline.type === "text" && !inline.marks?.some((mark: any) => mark.type === "bold") ? { ...inline, marks: [...inline.marks ?? [], { type: "bold" }] } : inline);
+        paragraph = undefined; headingInCell = false; break;
       case "inline":
         if (!paragraph) { paragraph = { type: "paragraph", attrs: { id: id() }, content: [] }; add(paragraph); }
         if (!cell && token.content.trim().split(/\r?\n/).every(line => /^_{40,}$/.test(line.trim()))) {
@@ -144,14 +181,20 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
           break;
         }
         for (const child of inline(token.children ?? [])) {
-          if (!cell && child.type === "hardBreak") {
+          // Each line is a paragraph, in a frame too; a table's cell keeps its lines as they were written.
+          if ((!cell || quoted) && child.type === "hardBreak") {
             paragraph = { type: "paragraph", attrs: { id: id() }, content: [] }; add(paragraph);
           } else paragraph.content.push(child);
         }
         break;
       case "math_block": add({ type: "blockMath", attrs: { id: id(), latex: editorLatex(token.content) } }); break;
-      case "table_open": table = { type: "table", attrs: { id: id() }, content: [] }; add(table); break;
-      case "table_close": table = undefined; break;
+      case "table_open":
+        // A table quoted in a frame stands after it: a cell holds no table.
+        if (quoted) { table = row = cell = paragraph = undefined; quoted = false; }
+        table = { type: "table", attrs: { id: id() }, content: [] }; add(table); break;
+      case "table_close":
+        if (table) unquoteFramedTable(table, id);
+        table = undefined; break;
       case "thead_close":
         // Markdown requires a header even for a source table without one.
         // Its empty placeholder must not become a visible or repeated row.

@@ -5,7 +5,7 @@ import { pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import type { ImportImage, ImportUnit } from "../../../shared/conversion/types";
 import { joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, paragraphEndsAt, splitWordSourceBlocks, tidyWordInlines, wordSourceText } from "../../../shared/conversion/wordSource";
 import { joinPdfEquations, rebuildPdfFormulas, type PdfRun } from "./pdfFormulaLayout";
-import { pdfFigureAreas, pdfTableAreas, type PdfFigureArea } from "./pdfFigureAreas";
+import { pdfFigureAreas, pdfFrameAreas, pdfTableAreas, type PdfFigureArea } from "./pdfFigureAreas";
 
 type Matrix = number[];
 type Box = [number, number, number, number];
@@ -13,7 +13,11 @@ type Box = [number, number, number, number];
  * the shorter bars of fractions and roots; `paths`: everything it draws that shows, where figures are looked for. */
 export interface PdfNativeGeometry { transform: Matrix; width: number; height: number; rules: Box[]; formulaRules?: Box[]; paths?: Box[];
   /** The corners of each of `paths` drawn with straight lines only, where its labels are set; none for a curve. */
-  corners?: Map<Box, [number, number][]>; invisibleText: boolean; fullPageImage: boolean;
+  corners?: Map<Box, [number, number][]>;
+  /** The colour each of `paths` is filled with; none for one only stroked. */
+  paints?: Map<Box, string>;
+  /** Those of `paths` drawn as a box: straight along most of each side, its corners square or rounded. */
+  boxes?: Set<Box>; invisibleText: boolean; fullPageImage: boolean;
   fonts?: Record<string, { bold: boolean; italic: boolean; name?: string; measure: (text: string, size: number) => number }> }
 const multiply = (a: Matrix, b: Matrix): Matrix => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 const bounds = (m: Matrix, x: number, y: number, width: number, height: number): Box => {
@@ -30,7 +34,7 @@ const STROKED = new Set<number>([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OP
 export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGeometry> {
   const viewport = page.getViewport({ scale: 1 }), ops = await page.getOperatorList();
   let matrix: Matrix = [1, 0, 0, 1, 0, 0], invisibleText = false, fullPageImage = false;
-  const stack: Matrix[] = [], rules: Box[] = [], formulaRules: Box[] = [], paths: Box[] = [], corners = new Map<Box, [number, number][]>();
+  const stack: Matrix[] = [], rules: Box[] = [], formulaRules: Box[] = [], paths: Box[] = [], corners = new Map<Box, [number, number][]>(), paints = new Map<Box, string>(), boxes = new Set<Box>();
   // Where forms are drawn (an equation editor's equations often are), and in what colours, for the shapes that show.
   let placed: Matrix = [1, 0, 0, 1, 0, 0], fill = "#000000", stroke = "#000000";
   const placedStack: { placed: Matrix; fill: string; stroke: string }[] = [], forms: Matrix[] = [];
@@ -67,12 +71,35 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
         const box = bounds(multiply(viewport.transform, placed), x, y, right - x, bottom - y);
         if (box[2] >= 2 && box[3] <= 1.5) formulaRules.push(box);
         paths.push(box);
+        if (fills && fill !== "#ffffff") paints.set(box, fill);
+        if (box[2] >= 8 && box[3] >= 3 && boxOutline(args[1]?.[0], multiply(viewport.transform, placed), box)) boxes.add(box);
         const points = straightCorners(args[1]?.[0], multiply(viewport.transform, placed));
         if (points) corners.set(box, points);
       }
     }
   });
-  return { transform: viewport.transform, width: viewport.width, height: viewport.height, rules, formulaRules, paths, corners, invisibleText, fullPageImage, fonts };
+  return { transform: viewport.transform, width: viewport.width, height: viewport.height, rules, formulaRules, paths, corners, paints, boxes, invisibleText, fullPageImage, fonts };
+}
+
+/** Whether a path, `box` on the page, is drawn as a box: straight lines along at least 60% of each of its sides. */
+function boxOutline(path: unknown, matrix: Matrix, box: Box): boolean {
+  if (!path || typeof path !== "object" || !("length" in path) || typeof (path as ArrayLike<unknown>)[0] !== "number") return false;
+  const data = path as ArrayLike<number>, along = [0, 0, 0, 0];
+  const place = (x: number, y: number): [number, number] => [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
+  const line = ([x1, y1]: [number, number], [x2, y2]: [number, number]) => {
+    if (Math.abs(y1 - y2) < .5) along[Math.abs(y1 - box[1]) < 1.5 ? 0 : Math.abs(y1 - box[1] - box[3]) < 1.5 ? 1 : 4] += Math.abs(x2 - x1);
+    if (Math.abs(x1 - x2) < .5) along[Math.abs(x1 - box[0]) < 1.5 ? 2 : Math.abs(x1 - box[0] - box[2]) < 1.5 ? 3 : 4] += Math.abs(y2 - y1);
+  };
+  let current: [number, number] | undefined, start: [number, number] | undefined;
+  for (let at = 0; at < data.length;) {
+    const op = data[at++];
+    if (op === 0) current = start = place(data[at++], data[at++]);
+    else if (op === 1) { const next = place(data[at++], data[at++]); if (current) line(current, next); current = next; }
+    else if (op === 2) { current = place(data[at + 4], data[at + 5]); at += 6; }
+    else if (op === 3) { if (current && start) line(current, start); current = start; }
+    else return false;
+  }
+  return along[0] >= box[2] * .6 && along[1] >= box[2] * .6 && along[2] >= box[3] * .6 && along[3] >= box[3] * .6;
 }
 
 /** The points a path drawn with straight lines only joins, on the page; `undefined` for a curve, or a path already drawn. */
@@ -368,6 +395,8 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const drawnRoots = rebuilt.marks.map(mark => [mark[0] - .6, mark[1] - .6, mark[2] + 2.4, mark[3] + 1.2] as Box);
   const settled = new Set(geometry.rules.flatMap((rule, index) => usedBars.some(bar => bar.every((value, at) => Math.abs(value - rule[at]) < .01)) ? [index] : []));
   let readable = rebuilt.runs;
+  // Frames drawn round words, found before tables so that no table takes in a frame's edge or the lines under its words.
+  const frameCandidates = pdfFrameAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], geometry, body);
   // Converting by rules keeps each figure as printed, its labels in it, and its pictures and lines with it.
   let figures: PdfFigureArea[] = [];
   const inlineDrawn: [number, number][] = [];
@@ -376,7 +405,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     const inRoot = (path: Box) => drawnRoots.some(root => path[0] >= root[0] && path[1] >= root[1] && path[0] + path[2] <= root[0] + root[2] && path[1] + path[3] <= root[1] + root[3]);
     const areas = pdfFigureAreas((geometry.paths ?? []).filter(path => !inRoot(path) && !usedBars.some(bar => bar.every((value, at) => Math.abs(value - path[at]) < .01))), pictures, readable, geometry, body, geometry.corners);
     // A ruled table is cut whole, with whatever is drawn in its cells.
-    const tables = pdfTableAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], readable, body);
+    const tables = pdfTableAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], readable, body, frameCandidates);
     const inTable = (box: Box) => tables.some(({ box: table }) => box[0] + box[2] / 2 > table[0] && box[0] + box[2] / 2 < table[0] + table[2] && box[1] + box[3] / 2 > table[1] && box[1] + box[3] / 2 < table[1] + table[3]);
     figures = [...tables, ...areas.filter(area => !area.inline && !inTable(area.box))];
     // Formulas drawn in a line are cut from the page with it.
@@ -390,6 +419,20 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     geometry.rules.forEach((rule, index) => { if (inFigure(rule)) settled.add(index); });
     images = images.filter(image => !image.pageBounds || !inFigure([image.pageBounds[0] / 1000 * geometry.width, image.pageBounds[1] / 1000 * geometry.height, image.pageBounds[2] / 1000 * geometry.width, image.pageBounds[3] / 1000 * geometry.height]));
   }
+  // Frames round words, for a conversion to keep as frames: a box in the body, a framed table in a question. Found
+  // before anything sends the page to be read from its picture, which places what it reads in them too. One round a
+  // table's cells, or round a figure's labels with no row of words across it, is not one.
+  const ruled = pdfTableAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], readable, body, frameCandidates);
+  // A table reaches into a frame by a blank's line under it at most; one over much of it is round the same cells.
+  const overlaps = (frame: Box, table: Box) => Math.max(0, Math.min(frame[0] + frame[2], table[0] + table[2]) - Math.max(frame[0], table[0]))
+    * Math.max(0, Math.min(frame[1] + frame[3], table[1] + table[3]) - Math.max(frame[1], table[1])) > frame[2] * frame[3] * .3;
+  const frameBoxes = frameCandidates.filter(frame => !figures.some(({ box }) => box[0] <= frame[0] + 1 && box[1] <= frame[1] + 1 && box[0] + box[2] >= frame[0] + frame[2] - 1 && box[1] + box[3] >= frame[1] + frame[3] - 1))
+    .filter(frame => !ruled.some(table => overlaps(frame, table.box)) && framesWords(frame, readable));
+  const pageFrames = frameBoxes.map(frame => toThousandths(frame, geometry));
+  // The rules a frame is drawn with are kept as the frame.
+  const frameEdge = (rule: Box) => frameBoxes.some(frame => Math.abs(rule[0] - frame[0]) <= 3 && Math.abs(rule[2] - frame[2]) <= 6
+    && (Math.abs(rule[1] - frame[1]) <= 2 || Math.abs(rule[1] - frame[1] - frame[3]) <= 2));
+  if (pageFrames.length) result.frames = pageFrames.map(box => ({ box, refs: [] }));
   const runs = joinPdfEquations(attachPdfArrowConditions(attachPdfScripts(readable, geometry), geometry, body), run => geometry.fonts?.[run.item.fontName]?.name ?? "", upright);
   const bands = pdfFormulaBands(runs, geometry, body, settled, local ? { spans: options.spans ?? [] } : undefined);
   if (!bands) return { ...result, reason: "本页公式较多，使用视觉识别" };
@@ -610,7 +653,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   }
   // Unmatched rules may be tables, writing lines, fractions, or partial
   // underlines. Keep the visual path until their semantics can be preserved.
-  const unhandled = geometry.rules.filter((box, i) => !usedRules.has(i) && !bandRules.has(i) && !settled.has(i) && box[1] > geometry.height * .08 && box[1] < geometry.height * .9);
+  const unhandled = geometry.rules.filter((box, i) => !usedRules.has(i) && !bandRules.has(i) && !settled.has(i) && !frameEdge(box) && box[1] > geometry.height * .08 && box[1] < geometry.height * .9);
   // Bars too short to be rules of the text, left over by the formulas: by words, a root or a fraction is missing there.
   if (local) {
     // A long rule under no words, away from every line, separates parts or frames words read as they are.
@@ -707,6 +750,12 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
       regions.push({ ref, text, box, figure: true, ...(figure.caption ? { question: figure.caption.number } : {}), ...(figure.table ? { table: true } : {}) });
     }
   }
+  // The lines each frame holds, for the conversion to keep together.
+  const frames = pageFrames.map(box => ({ box, refs: result.lines.filter(line => {
+    const x = line.box[0] + line.box[2] / 2, y = line.box[1] + line.box[3] / 2;
+    return x > box[0] && x < box[0] + box[2] && y > box[1] && y < box[1] + box[3];
+  }).map(line => line.ref) }));
+  if (frames.length) result.frames = frames;
   // Strips still to recognize keep the page off every path that expects complete native text.
   result.candidate = result.blocks.length > 0 && !regions.length;
   result.reason = regions.length ? `有 ${regions.length} 处公式需要看图识别` : "原生文字及位置可用，等待版面核对";
@@ -714,10 +763,33 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     const strips = regions.filter(region => !region.figure).length;
     const tables = figures.filter(figure => figure.table).length;
     result.local = { reason: `按规则读出，${strips} 处公式、${figures.length - tables} 幅图${tables ? `和 ${tables} 张表格` : ""}保留原样`, blocks: result.blocks, lines: result.lines, ...(regions.length ? { regions } : {}),
-      ...(runsOver && result.blocks.at(-1)?.attrs?.id === runsOver ? { runsOver: true } : {}), ...(opensFlush && result.blocks[0]?.attrs?.id === opensFlush ? { opensFlush: true } : {}) };
+      ...(runsOver && result.blocks.at(-1)?.attrs?.id === runsOver ? { runsOver: true } : {}), ...(opensFlush && result.blocks[0]?.attrs?.id === opensFlush ? { opensFlush: true } : {}),
+      ...(frames.length ? { frames } : {}) };
   }
   if (regions.length) result.regions = regions;
   return result;
+}
+
+/** A box on the page in points, in thousandths of the page, a point wider on each side. */
+const toThousandths = (box: Box, geometry: PdfNativeGeometry): Box => [Math.max(0, box[0] - 1) / geometry.width * 1000, Math.max(0, box[1] - 1) / geometry.height * 1000,
+  (box[2] + 2) / geometry.width * 1000, (box[3] + 2) / geometry.height * 1000];
+
+/**
+ * Whether a frame holds words: two rows of type or more, one across at least two fifths of it, and a dozen and a half
+ * letters at least. A figure's labels are not words, nor a table's heading, nor the one line of a title or label printed
+ * in a frame of its own.
+ */
+function framesWords(frame: Box, runs: readonly PdfRun[]) {
+  const inside = runs.filter(run => run.x >= frame[0] - 1 && run.x + run.width <= frame[0] + frame[2] + 1 && run.y > frame[1] && run.y - run.height * .5 < frame[1] + frame[3]);
+  const rows = new Map<number, { left: number; right: number }>();
+  for (const run of inside) {
+    const key = Math.round(run.y / Math.max(4, run.height * .6));
+    const row = rows.get(key);
+    rows.set(key, row ? { left: Math.min(row.left, run.x), right: Math.max(row.right, run.x + run.width) } : { left: run.x, right: run.x + run.width });
+  }
+  // A figure's labels or a table's heading in a box are a few words; a framed passage is lines of them.
+  const letters = inside.reduce((count, run) => count + (run.item.str.match(/[\p{Script=Han}A-Za-z0-9]/gu)?.length ?? 0), 0);
+  return rows.size >= 2 && letters >= 16 && [...rows.values()].some(row => row.right - row.left >= frame[2] * .4);
 }
 
 /** A page as converting by rules reads it; undefined where its text layer cannot be read at all. */

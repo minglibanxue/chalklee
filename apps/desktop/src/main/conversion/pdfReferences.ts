@@ -52,7 +52,8 @@ import { restoreScannedWritingLines } from "./pdfWritingLines";
 import { omitVerifiedPdfWatermarks } from "./pdfWatermarks";
 import { stripDistributorPromo, stripDistributorPromoBlocks } from "../../shared/conversion/promo";
 import { removeSupersededCacheFiles } from "./cacheStorage";
-import { pageInkRows, placeSourceBlocks, type PlacedText } from "./sourceBoxes";
+import { boxOfRef, pageInkRows, placeSourceBlocks, type PlacedText } from "./sourceBoxes";
+import { framedImportBlocks } from "./pdfFrames";
 
 const VERSION = "pdf-references-60";
 /** Pages prepared at the same time. */
@@ -807,7 +808,10 @@ export async function preparePdfReferences(options: {
         saved = imagePage(`${original.label}内容识别未完成，已保留原稿，可继续转换。`, `${stage}${original.label}未完成：${shown}`);
       }
     }
-    units[index] = { ...pageUnit(original, page, saved.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"), ...(saved.sourceBoxes ? { sourceBoxes: saved.sourceBoxes } : {}),
+    // What the page frames is kept together as one framed passage; a half of a spread has its own places, not the page's.
+    const framed = original.sourceRegion ? { blocks: saved.blocks, places: {} } : framedImportBlocks(saved.blocks, original.pdfText?.frames, block => boxOfRef(saved.sourceBoxes, String(block.attrs?.id)));
+    const sourceBoxes = saved.sourceBoxes || Object.keys(framed.places).length ? { ...saved.sourceBoxes, ...framed.places } : undefined;
+    units[index] = { ...pageUnit(original, page, framed.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"), ...(sourceBoxes ? { sourceBoxes } : {}),
       ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}), ...(saved.textDoubts?.length ? { textDoubts: saved.textDoubts } : {}) };
     settle(index, units[index]);
     warnings.push(...saved.warnings);
