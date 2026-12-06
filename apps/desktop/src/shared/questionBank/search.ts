@@ -569,7 +569,7 @@ function cyrb53(text: string): string {
 
 /* ---------- paper year and grade ---------- */
 
-const CHINESE_DIGITS: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const CHINESE_DIGITS: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 const digit = (value: string) => CHINESE_DIGITS[value] ?? Number(value);
 
 /** Grades named in a title-like text: 七年级、初三、九下、高一、中考… Primary grades only as “N年级”. */
@@ -743,8 +743,41 @@ function citationGrade(text: string): { said: string; words: string[] } | null {
   return null;
 }
 
+/** A school's number as its name writes it, 六十九, 一零一 or 69; null when it is no number. */
+function schoolNumber(text: string): number | null {
+  if (/^\d+$/.test(text)) return Number(text);
+  if (!/[十百]/.test(text)) return [...text].every(digit => digit in CHINESE_DIGITS) ? Number([...text].map(digit => CHINESE_DIGITS[digit]).join("")) : null;
+  const match = /^(?:([一二三四五六七八九])百)?(?:零?([一二三四五六七八九])?(十))?零?([一二三四五六七八九])?$/.exec(text);
+  if (!match) return null;
+  const [, hundreds, tens, ten, ones] = match;
+  return (hundreds ? CHINESE_DIGITS[hundreds] * 100 : 0) + (ten ? (tens ? CHINESE_DIGITS[tens] : 1) * 10 : 0) + (ones ? CHINESE_DIGITS[ones] : 0);
+}
+
 /**
- * Where a paper comes from, said as a collection prints it after the number: 2018 蛟川二模, 2026 哈尔滨中实学校八上期中.
+ * A place or school as a teacher writes it before a question: 哈尔滨市第六十九中学校 is 哈尔滨69中, 中实学校 中实, 蛟川书院
+ * 蛟川, 北京海淀区 北京海淀. 中学 stays after a name, as in 深圳中学, where the name alone would say the city.
+ */
+function shortCitationPlace(place: string): string {
+  return place
+    // A numbered school is said by its number, in figures past ten: 第三中学 三中, 第六十九中学校 69中, 第二高级中学 二高.
+    .replace(/第([零〇一二三四五六七八九十百\d]+)(高级中学|中学校?)/g, (whole, number: string, kind: string) => {
+      const value = schoolNumber(number);
+      return value ? `${value > 10 ? value : number}${kind === "高级中学" ? "高" : "中"}` : whole;
+    })
+    .replace(/(?<=[一二三四五六七八九十\d])中学校?/g, "中")
+    .replace(/附属中学/g, "附中").replace(/附属小学/g, "附小")
+    .replace(/中学校/g, "中学")
+    .replace(/(?<=[\u4e00-\u9fff]{2})(?<!附属)(?:学校|书院)/g, "")
+    // A district after its city, or before its school, goes without its 区; a district alone keeps it, as 江南区.
+    .replace(/新?区(?=[\u4e00-\u9fff\d]|$)/g, (word, at: number, whole: string) => {
+      const before = whole.slice(0, at), after = whole.slice(at + word.length);
+      if (!/[\u4e00-\u9fff]{2}$/.test(before) || /(?:开发|[地市片辖街园社景校小特矿牧林郊])$/.test(before)) return word;
+      return after || before.length > 3 ? "" : word;
+    });
+}
+
+/**
+ * Where a paper comes from, said as a collection prints it after the number: 2018 蛟川二模, 2026 哈尔滨中实八上期中.
  * Read from one title-like text, its file name or its title: the exam's year, the place or school, the grade and
  * the exam, the rest of a file's name (its subject, 试卷、答案、（解析版）、(1)) left out. Null unless the text names
  * one exam with its year and where it was sat: a file of practice or of many papers' questions has no one source.
@@ -791,6 +824,7 @@ export function questionPaperCitation(text: string, options: { year?: number; la
   place = national ?? place.replace(PROVINCE, "").replace(/^([\u4e00-\u9fff]{2,3})市(?=[\u4e00-\u9fff])/, "$1").replace(/^([\u4e00-\u9fff]{2,3})[省市]$/, "$1");
   // Longer than a school's full name, it is more of the file's name than a place.
   if (!place || place.length > 14) return null;
+  if (!national) place = shortCitationPlace(place);
   const nationwide = exams.some(exam => exam === "中考" || exam === "高考" || exam === "学考" || exam === "会考");
   // 高考 is said by the paper's name where it has one: 2022 全国乙卷, 2025 北京卷.
   const exam = [...new Set(exams)].filter(each => !(each === "高考" && (/卷$/.test(place) || exams.includes("春考") || exams.includes("秋考")))).join("");

@@ -139,7 +139,7 @@
 .chalklee-property-row > .chalklee-property-input { flex: 0 0 96px; overflow: visible; }
 .chalklee-property-row > .chalklee-property-input > input { padding: 0 26px 0 8px; border: .5px solid var(--cm-ui-border); }
 .chalklee-property-row > .chalklee-property-input > input:only-child { padding-right: 8px; }
-/* As wide as a select may be: 2026 哈尔滨中实学校八上期中（自动） reads whole. */
+/* As wide as a select may be: 2026 哈尔滨69中七下期中（自动） reads whole. */
 .chalklee-property-row > .chalklee-property-input.chalklee-citation-input { flex: 0 1 72%; }
 .chalklee-citation-input > input { text-overflow: ellipsis; }
 .chalklee-property-card > .chalklee-question-tags { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 4px 0; border-radius: 0; background: transparent; }

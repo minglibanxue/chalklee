@@ -106,8 +106,8 @@ describe("workspace question bank index", () => {
     document.content.content = [question("q10", "已知实数 x、y")] as ChalkLeeDocument["content"]["content"];
     await writeFile(paper, await createChalkLeeArchive(document, []));
     const index = await openIndex();
-    expect(index.search({ query: "实数" }).items.map(item => item.citation)).toEqual(["2018 宁波蛟川书院二模"]);
-    expect((await index.snapshot(paper, "q10")).node.attrs.citation).toBe("2018 宁波蛟川书院二模");
+    expect(index.search({ query: "实数" }).items.map(item => item.citation)).toEqual(["2018 宁波蛟川二模"]);
+    expect((await index.snapshot(paper, "q10")).node.attrs.citation).toBe("2018 宁波蛟川二模");
   });
 
   it.each([true, false])("opens a copied workspace with existing cache=%s and returns paths in the copy", async keepCache => {

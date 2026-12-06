@@ -670,17 +670,31 @@ describe("paper year and grade", () => {
 
   it("says where an exam paper comes from as a citation, the rest of its file's name left out", () => {
     const cite = (name: string) => questionPaperCitation(name, { latestYear: 2027 });
-    expect(cite("精品解析：浙江宁波市蛟川书院2024-2025学年八年级上学期期中考试数学试卷（解析版）(1)")).toBe("2024 宁波蛟川书院八上期中");
+    expect(cite("精品解析：浙江宁波市蛟川书院2024-2025学年八年级上学期期中考试数学试卷（解析版）(1)")).toBe("2024 宁波蛟川八上期中");
     expect(cite("江南区2023-2024七年级（下）期末英语试卷")).toBe("2024 江南区七下期末");
     expect(cite("九上2024-2025实验中学期中卷及答案")).toBe("2024 实验中学九上期中");
-    expect(cite("2026.4.2西湖区12校联考一模+答案")).toBe("2026 西湖区12校联考一模");
-    expect(cite("2025-2026学年度明德学校第三次模拟考试数学试卷")).toBe("2026 明德学校三模");
+    expect(cite("2026.4.2西湖区12校联考一模+答案")).toBe("2026 西湖12校联考一模");
+    expect(cite("2025-2026学年度明德学校第三次模拟考试数学试卷")).toBe("2026 明德三模");
     expect(cite("浙江省杭州市2024年中考数学试题（含答案）")).toBe("2024 杭州中考");
-    expect(cite("北京市海淀区2023-2024学年高三上学期期末数学试卷")).toBe("2023 北京海淀区高三上期末");
+    expect(cite("北京市海淀区2023-2024学年高三上学期期末数学试卷")).toBe("2023 北京海淀高三上期末");
     expect(cite("2025_高考_化学_湖南_原卷版[example.com]")).toBe("2025 湖南高考");
     expect(cite("2023年高考数学(全国甲卷)文科数学(含答案及详细解析)")).toBe("2023 全国甲卷");
     expect(cite("2024 年普通高中学业水平选择性考试（江苏卷）")).toBe("2024 江苏卷");
     expect(cite("2022新高考2(海南,辽宁,重庆)")).toBe("2022 新高考2卷");
+  });
+
+  it("says a school as teachers write it before a question", () => {
+    const cite = (name: string) => questionPaperCitation(name, { latestYear: 2027 });
+    expect(cite("哈尔滨市第六十九中学校 2025--2026 学年度（下）学期 七年级期中测试数学学科试题")).toBe("2026 哈尔滨69中七下期中");
+    expect(cite("深圳市第二高级中学2024年七年级下学期期末")).toBe("2024 深圳二高七下期末");
+    expect(cite("西安铁一中学2024年九年级一模")).toBe("2024 西安铁一中九年级一模");
+    expect(cite("黑龙江省哈尔滨市爱建学校2025-2026学年下学期九年级数学5月中考模拟试题(1)")).toBe("2026 哈尔滨爱建中考模拟");
+    expect(cite("上海市浦东新区建平中学2024学年第一学期八年级期中")).toBe("2024 上海浦东建平中学八上期中");
+    expect(cite("2024.11福田区外国语学校九上期中")).toBe("2024 福田外国语九上期中");
+    // Where the name alone would say a city or a region, its 中学 or 区 stays.
+    expect(cite("深圳中学2024年七年级下学期期末")).toBe("2024 深圳中学七下期末");
+    expect(cite("江南区2023-2024七年级（下）期末英语试卷")).toBe("2024 江南区七下期末");
+    expect(cite("大兴安岭地区2024年中考")).toBe("2024 大兴安岭地区中考");
   });
 
   it("gives no citation where a file is not one exam with its year and place", () => {
@@ -700,7 +714,7 @@ describe("paper year and grade", () => {
       choice("q1", [text("题目")], ["1"])
     ]);
     document.metadata.title = "明德学校2026-2027学年度上学期";
-    expect(questionPaperCitationOf(document, "数学/卷.chalklee")).toBe("2026 明德学校初三上期中");
+    expect(questionPaperCitationOf(document, "数学/卷.chalklee")).toBe("2026 明德初三上期中");
     expect(questionPaperCitationOf(document, "数学/2025年西湖区九上期末.chalklee")).toBe("2025 西湖区九上期末");
     expect(questionPaperCitationOf(document, "收录题目/2026年11月.chalklee")).toBeNull();
     document.metadata.citation = "2026 明德初三期中";

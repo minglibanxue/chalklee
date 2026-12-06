@@ -71,11 +71,11 @@ describe("merging ChalkLee", () => {
     const first = await source("卷/2018年宁波市蛟川书院二模数学试卷.chalklee", [question("q1", "一")]);
     const second = await source("卷/2019年宁波市蛟川书院一模数学试卷（解析版）.chalklee", [question("q2", "二")]);
     const merged = mergeChalkLeeDocuments([first, second], "合并");
-    expect(questionsOf(merged.document).map(block => block.attrs.citation)).toEqual(["2018 宁波蛟川书院二模", "2019 宁波蛟川书院一模"]);
+    expect(questionsOf(merged.document).map(block => block.attrs.citation)).toEqual(["2018 宁波蛟川二模", "2019 宁波蛟川一模"]);
     // Parts of one paper keep where it comes from, though the merged file's name no longer says it.
     const parts = mergeChalkLeeDocuments([first, await source("卷/2018年宁波市蛟川书院二模数学试卷（第二页）.chalklee", [question("q3", "三")])], "合并");
     expect(questionsOf(parts.document).map(block => block.attrs.citation)).toEqual([undefined, undefined]);
-    expect(parts.document.metadata.citation).toBe("2018 宁波蛟川书院二模");
+    expect(parts.document.metadata.citation).toBe("2018 宁波蛟川二模");
   });
 
   it("gives clashing IDs and pictures new ones, keeps the same picture once, and records where questions came from", async () => {
