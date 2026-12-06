@@ -70,7 +70,7 @@ import { setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
 import { redrawFigure, reviewFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
-import type { FigureRedrawResult } from "../shared/redraw/figureRedraw";
+import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService } from "./agent/workspace";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
@@ -1187,7 +1187,9 @@ function registerIpc(): void {
     figureRedraws.set(request.id, controller);
     try {
       // Reading a figure takes thought; three minutes is several times what it usually needs.
-      const credentials = { ...await getAiCredentials("conversion").catch(redrawWithoutModel), reasoningEffort: "high" as const, maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
+      const found = await getAiCredentials("conversion").catch(redrawWithoutModel);
+      if (!found) return { status: "no-model" };
+      const credentials = { ...found, reasoningEffort: "high" as const, maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
       const ask = (system: string, prompt: string, images: Array<{ id: string; dataUrl: string }>, signal: AbortSignal) =>
         runImportAgent(credentials, prompt, images as ImportImage[], signal, system, undefined, "redraw", "text");
       return await (request.review ? reviewFigure : request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
@@ -1196,14 +1198,29 @@ function registerIpc(): void {
       throw error;
     } finally { figureRedraws.delete(request.id); }
   });
-  /** Without a model to draw with, the teacher is told where to add one, and what draws in the meantime. */
-  function redrawWithoutModel(error: unknown): never {
+  /**
+   * Without a model service the window offers to hand the picture to an AI app outside ChalkLee, or to add one. A
+   * command-line tool chosen for ChalkLee AI cannot draw here, but can from its conversation.
+   */
+  function redrawWithoutModel(error: unknown): null {
     const message = error instanceof Error ? error.message : String(error);
     if (message === CLI_CONVERSION) throw new Error("命令行工具不能直接重画，可以在 ChalkLee AI 对话里让它重画这张图，或在设置的“ChalkLee AI”中添加模型服务。");
-    if (message.includes("添加模型服务")) throw new Error("请先在设置的“ChalkLee AI”中添加模型服务。已连接外部 AI 应用的，也可以让它重画这张图。");
+    if (message.includes("添加模型服务")) return null;
     throw error;
   }
   handleDesktop("figure:cancel-redraw", (_event, id: unknown) => { figureRedraws.get(String(id))?.abort(); });
+  handleDesktop("figure:copy-instruction", (_event, filePath: string, figures: unknown, said: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const file = assertWorkspaceChalkLeePath(workspaceRoot, filePath);
+    const items = (Array.isArray(figures) ? figures : []).slice(0, 200).flatMap(item => {
+      const { imageId, question } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+      return typeof imageId === "string" && imageId && imageId.length <= 200
+        ? [{ imageId, question: typeof question === "string" && question.length <= 80 ? question : null }] : [];
+    });
+    if (!items.length) throw new Error("找不到要重画的图。");
+    const request = typeof said === "string" && said.trim() ? said.trim().slice(0, FIGURE_SAID_MAX_LENGTH) : undefined;
+    clipboard.writeText(figureRedrawInstruction(path.relative(workspaceRoot, file).split(path.sep).join("/"), items, request));
+  });
   handleDesktop("figure:steps", (_event, filePath: string, documentId: unknown, imageId: unknown) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     return readFigureSteps(workspaceRoot, assertWorkspaceChalkLeePath(workspaceRoot, filePath), String(documentId), String(imageId));

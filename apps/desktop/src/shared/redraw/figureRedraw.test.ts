@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFigureEdits, missingFigurePoints } from "./figureRedraw";
+import { applyFigureEdits, figureRedrawInstruction, missingFigurePoints } from "./figureRedraw";
 
 const edit = (search: string, replace: string) => `<<<<<<< SEARCH\n${search}\n=======\n${replace}\n>>>>>>> REPLACE\n`;
 
@@ -45,5 +45,16 @@ describe("points the question names but the figure does not", () => {
 
   it("counts only labels that are points", () => {
     expect(missing("在△ABC中", "$A$", "$BC=5$", "$C$")).toBe("B");
+  });
+});
+
+describe("what to paste into an AI app outside ChalkLee", () => {
+  it("names the document, and each picture by its id and question", () => {
+    expect(figureRedrawInstruction("期中/卷一.chalklee", [{ imageId: "img1", question: "第 18 题" }]))
+      .toBe("请通过已连接的 ChalkLee MCP，重画 ChalkLee 当前工作区的「./期中/卷一.chalklee」中第 18 题的图（imageId img1），画好后我在 ChalkLee 中核对。");
+    expect(figureRedrawInstruction("卷一.chalklee", [{ imageId: "img1", question: null }], "F 往右一点"))
+      .toBe("请通过已连接的 ChalkLee MCP，修改 ChalkLee 当前工作区的「./卷一.chalklee」中的一张重画图（imageId img1）：F 往右一点");
+    expect(figureRedrawInstruction("卷一.chalklee", [{ imageId: "a", question: "第 3 题" }, { imageId: "b", question: null }]))
+      .toBe("请通过已连接的 ChalkLee MCP，重画 ChalkLee 当前工作区的「./卷一.chalklee」中的 2 张题图，画好后我在 ChalkLee 中逐张核对。imageId：a（第 3 题）、b");
   });
 });

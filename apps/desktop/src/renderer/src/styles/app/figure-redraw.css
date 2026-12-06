@@ -79,6 +79,11 @@
 .figure-redraw-note > span { min-width: 0; overflow-wrap: anywhere; }
 .figure-redraw-note.warning { color: var(--cm-ui-warning); }
 .figure-redraw-note.problem { color: var(--cm-ui-danger); }
+/* Without a model service: what is offered instead reads as a line with its buttons, not as a failure. */
+.figure-redraw-hand-off { flex-wrap: wrap; color: var(--cm-ui-text); }
+.figure-redraw-hand-off > span { flex: 1 1 12em; }
+.figure-redraw-hand-off > button { height: 24px; padding: 0 10px; color: var(--cm-ui-text); background: var(--cm-ui-fill); border: 0.5px solid var(--cm-ui-border); border-radius: 6px; font: inherit; cursor: pointer; }
+.figure-redraw-hand-off > button:disabled { opacity: .5; cursor: default; }
 
 /* Telling ChalkLee AI what to change looks as it does in the style panels: the gradient star, a gradient rim on the
    theme's light tint and a round send button. */

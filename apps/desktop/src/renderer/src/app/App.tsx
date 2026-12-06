@@ -663,6 +663,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, []);
 
   const openAiSettings = useCallback(() => { setSettingsAiSection(undefined); setSettingsPage("ai"); }, []);
+  const openConnectionSettings = useCallback(() => setSettingsPage("mcp"), []);
 
   // Pictures go on being redrawn for a closed document; the window says so, and tells when they are done unless the
   // document is open again, whose tab then tells. Records of a workspace left behind can no longer be written, so what
@@ -3565,6 +3566,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         onSaved={handleChalkLeeSaved}
                         onFigureActivity={handleFigureActivity}
                         onOpenAiSettings={openAiSettings}
+                        onOpenConnectionSettings={openConnectionSettings}
                       />
                     ))}
                     {replacingTab ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}

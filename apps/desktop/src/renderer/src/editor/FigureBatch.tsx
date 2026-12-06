@@ -37,11 +37,15 @@ function useOutOfSight(editor: Editor, scroller: RefObject<HTMLElement | null>, 
   return away;
 }
 
-/** How far drawing the pictures of the document has come, and the list to choose them from. */
-export function FigureBatch({ editor, redraws, original, scroller }: {
-  editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined; scroller: RefObject<HTMLElement | null>;
-}) {
-  const progress = useSyncExternalStore(redraws.subscribe, redraws.batch), listed = useSyncExternalStore(redraws.subscribe, redraws.listed);
+/** The list to choose the pictures of the document to draw from, while it is open. */
+export function FigureBatchList({ editor, redraws, original }: { editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined }) {
+  const listed = useSyncExternalStore(redraws.subscribe, redraws.listed);
+  return listed ? <FigureList editor={editor} redraws={redraws} original={original} /> : null;
+}
+
+/** How far drawing the pictures of the document has come, stacked with the paper's other notices. */
+export function FigureBatch({ editor, redraws, scroller }: { editor: Editor; redraws: FigureRedraws; scroller: RefObject<HTMLElement | null> }) {
+  const progress = useSyncExternalStore(redraws.subscribe, redraws.batch);
   const opened = useSyncExternalStore(redraws.subscribe, redraws.opened), left = useSyncExternalStore(redraws.subscribe, () => redraws.pendingCount());
   const failed = useSyncExternalStore(redraws.subscribe, () => redraws.failedCount());
   // Put away, it comes back with the next pictures to be drawn, or one more drawing to check. What waits is still marked on the pictures.
@@ -56,28 +60,22 @@ export function FigureBatch({ editor, redraws, original, scroller }: {
     const ids = drawing.split(" "), [first] = ids, name = figureName(editor.state.doc, first);
     const verb = ids.length === 1 && redraws.state(first).running === "revise" ? "修改" : "重画";
     const what = ids.length > 1 ? `正在重画 ${ids.length} 张题图` : `正在${verb}${name === "这张图" ? "一张题图" : name}`;
-    return <>
-      <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
-        <LoaderCircle size={14} className="figure-redraw-spinner" />
-        <span>{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
-        <button type="button" onClick={() => redraws.reveal(first)}>查看</button>
-        {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
-        <button type="button" onClick={() => { for (const id of ids) redraws.stop(id); }}>停止</button>
-      </div>
-      {listed ? <FigureList editor={editor} redraws={redraws} original={original} /> : null}
-    </>;
+    return <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
+      <LoaderCircle size={14} className="figure-redraw-spinner" />
+      <span>{`${what}${left ? `，另有 ${left} 张待核对` : ""}`}</span>
+      <button type="button" onClick={() => redraws.reveal(first)}>查看</button>
+      {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
+      <button type="button" onClick={() => { for (const id of ids) redraws.stop(id); }}>停止</button>
+    </div>;
   }
-  return <>
-    {running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
+  return running || left > 0 && !hidden ? <div className="chalklee-editor-status figure-batch-status" data-state="notice" role="status">
       {running ? <LoaderCircle size={14} className="figure-redraw-spinner" /> : <span className="chalklee-editor-status-dot" aria-hidden="true" />}
       <span>{progress && running ? `正在重画题图，已完成 ${progress.done}/${progress.total}${left ? `，${left} 张待核对` : ""}` : `${left} 张重画图待核对，采用之前文档里仍是原图${failed ? `；另有 ${failed} 张没有画成` : ""}`}</span>
       {left && !opened ? <button type="button" onClick={() => redraws.reviewNext()}>开始核对</button> : null}
       <button type="button" onClick={() => redraws.openList()}>查看全部</button>
       {running ? <button type="button" onClick={() => redraws.stopAll()}>停止</button>
         : <button type="button" className="figure-batch-hide" aria-label="关闭提示" title="关闭提示，图片上仍会标出待核对" onClick={() => setHidden(true)}><X size={14} /></button>}
-    </div> : null}
-    {listed ? <FigureList editor={editor} redraws={redraws} original={original} /> : null}
-  </>;
+    </div> : null;
 }
 
 /**

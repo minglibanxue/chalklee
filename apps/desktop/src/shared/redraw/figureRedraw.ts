@@ -59,6 +59,8 @@ export type FigureRedrawResult =
   | { status: "unsupported"; kind: string }
   /** The model's replies could not be used; nothing is tried again by itself. */
   | { status: "failed" }
+  /** No model service is set up to draw with; an AI app outside ChalkLee can still draw it. */
+  | { status: "no-model" }
   | { status: "cancelled" };
 
 export const FIGURE_SAID_MAX_LENGTH = 500;
@@ -120,4 +122,20 @@ export function missingFigurePoints(question: string, labels: readonly string[])
     if (new RegExp(`^(?:${POINT})+$`).test(own)) for (const [point] of own.matchAll(new RegExp(POINT, "g"))) shown.add(point);
   }
   return [...named].filter(point => !shown.has(point)).sort();
+}
+
+/** A picture handed to an AI app outside ChalkLee: its id, and how the teacher knows it, such as “第 18 题”. */
+export interface FigureHandOffItem { imageId: string; question: string | null }
+
+/**
+ * Text a teacher pastes into an AI app outside ChalkLee to draw pictures of a document, or change one, through ChalkLee
+ * MCP. The ids find the pictures; the questions let the teacher see which they are.
+ */
+export function figureRedrawInstruction(relativePath: string, figures: readonly FigureHandOffItem[], said?: string): string {
+  const where = `ChalkLee 当前工作区的「./${relativePath}」中`;
+  const one = (figure: FigureHandOffItem) => `${figure.question ? `${figure.question}的` : "的一张"}${said === undefined ? "图" : "重画图"}（imageId ${figure.imageId}）`;
+  if (said !== undefined && figures.length === 1) return `请通过已连接的 ChalkLee MCP，修改 ${where}${one(figures[0])}：${said}`;
+  if (figures.length === 1) return `请通过已连接的 ChalkLee MCP，重画 ${where}${one(figures[0])}，画好后我在 ChalkLee 中核对。`;
+  const listed = figures.map(figure => figure.question ? `${figure.imageId}（${figure.question}）` : figure.imageId).join("、");
+  return `请通过已连接的 ChalkLee MCP，重画 ${where}的 ${figures.length} 张题图，画好后我在 ChalkLee 中逐张核对。imageId：${listed}`;
 }

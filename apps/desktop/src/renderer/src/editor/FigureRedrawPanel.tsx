@@ -8,6 +8,7 @@ import { FIGURE_SAID_MAX_LENGTH, missingFigurePoints, type FigureArea } from "..
 import type { FigureAlignment } from "../../../shared/redraw/figureDifference";
 import { figureQuestionText, findFigure, type FigureMark, type FigureRedraws } from "./figureRedraws";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
+import { FigureHandOffOffer, figureHandOffText, useFigureHandOff } from "./FigureHandOff";
 
 /** How long the change stays shown on the drawing. */
 const CHANGE_SHOWN_MS = 10_000;
@@ -71,6 +72,7 @@ function Panel({ imageId, editor, redraws, original }: { imageId: string; editor
   const source = attrs ? original(String(attrs.assetId ?? "")) : undefined;
 
   const panelRef = useRef<HTMLDivElement>(null);
+  const handOff = useFigureHandOff();
   const [said, setSaid] = useState("");
   const [mark, setMark] = useState<FigureMark | null>(null);
   const [shown, setShown] = useState<string | null>(null);
@@ -195,7 +197,10 @@ function Panel({ imageId, editor, redraws, original }: { imageId: string; editor
       {missing.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />题干提到点 {missing.join("、")}，图中没有标出，请对照原图</p> : null}
       {letters?.doubtful ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />有的线可能没有画出来，请对照原图</p> : null}
       {letters?.covered.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />字母 {letters.covered.join("、")} 压在线上，旁边没有合适的空处</p> : null}
-      {state.problem ? <p className="figure-redraw-note problem" role="alert">{state.problem}</p>
+      {state.handOff && handOff ? <p className="figure-redraw-note figure-redraw-hand-off" role="status">
+        <FigureHandOffOffer handOff={state.handOff} api={handOff} offer={figureHandOffText(state.handOff)} />
+      </p>
+        : state.problem ? <p className="figure-redraw-note problem" role="alert">{state.problem}</p>
         : change && !busy ? <p className="figure-redraw-note" role="status"><span>{change.text}</span></p> : null}
       <div className="figure-redraw-ask">
         {/* The same gradient star as ChalkLee AI's button in the title bar: what is said here goes to ChalkLee AI. */}

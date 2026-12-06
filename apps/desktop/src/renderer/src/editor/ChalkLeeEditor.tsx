@@ -79,9 +79,10 @@ import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, typ
 import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
-import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity } from "./figureRedraws";
-import { FigureBatch } from "./FigureBatch";
+import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
+import { FigureBatch, FigureBatchList } from "./FigureBatch";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
+import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
@@ -153,6 +154,8 @@ interface ChalkLeeEditorProps {
   onFigureActivity?(activity: FigureActivity): void;
   /** Opens the ChalkLee AI settings, from a notice that asks for a model. */
   onOpenAiSettings?(): void;
+  /** Opens the settings page about outside connections, from what was handed to an AI app outside ChalkLee. */
+  onOpenConnectionSettings?(): void;
 }
 
 const CHALKLEE_WHEEL_IDLE_MS = 180;
@@ -244,7 +247,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   onDirtyChange: reportDirtyChange,
   onSaved,
   onFigureActivity,
-  onOpenAiSettings
+  onOpenAiSettings,
+  onOpenConnectionSettings
 }: ChalkLeeEditorProps & { editableArchive: EditableChalkLeeArchive }) {
   const { archive } = editableArchive;
   const archiveRef = useRef(archive);
@@ -1480,9 +1484,37 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   // Redrawing calls the model from the desktop window; a document open in the browser has no such way.
   const [figureRedraws, setFigureRedraws] = useState<FigureRedraws | null>(null);
+  // Asked to redraw without a model service: offered to an AI app outside ChalkLee, until something else is told.
+  const [figureHandOff, setFigureHandOff] = useState<FigureHandOff | null>(null);
+  useEffect(() => { if (editorNotice) setFigureHandOff(null); }, [editorNotice]);
+  // A picture handed on comes back drawn: the notice of drawings to check takes over from here.
+  useEffect(() => {
+    if (!figureRedraws || !figureHandOff) return;
+    const shown = (id: string) => figureRedraws.state(id).loaded ? figureRedraws.drawing(id)?.redraw.svg ?? null : undefined;
+    const before = new Map(figureHandOff.figures.map(({ imageId }) => [imageId, shown(imageId)]));
+    return figureRedraws.subscribe(() => {
+      for (const [imageId, was] of before) {
+        const now = shown(imageId);
+        if (now === undefined) continue;
+        if (was === undefined) before.set(imageId, now);
+        else if (now !== was) { setFigureHandOff(null); return; }
+      }
+    });
+  }, [figureRedraws, figureHandOff]);
   // A document that is renamed while it is open goes on under its new path.
   const redrawFilePathRef = useRef(filePath);
   redrawFilePathRef.current = filePath;
+  const openAiSettingsRef = useRef(onOpenAiSettings), openConnectionSettingsRef = useRef(onOpenConnectionSettings);
+  openAiSettingsRef.current = onOpenAiSettings;
+  openConnectionSettingsRef.current = onOpenConnectionSettings;
+  const figureHandOffApi = useMemo<FigureHandOffApi | null>(() => {
+    const copy = window.chalkLee?.copyFigureInstruction;
+    return copy ? {
+      copy: handOff => copy(redrawFilePathRef.current, handOff.figures, handOff.said),
+      ...(onOpenConnectionSettings ? { setUp: () => openConnectionSettingsRef.current?.() } : {}),
+      ...(onOpenAiSettings ? { addModel: () => { setFigureHandOff(null); openAiSettingsRef.current?.(); } } : {})
+    } : null;
+  }, [Boolean(onOpenAiSettings), Boolean(onOpenConnectionSettings)]);
   const redrawActiveRef = useRef(active);
   redrawActiveRef.current = active;
   useEffect(() => {
@@ -1497,6 +1529,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       addStep: (imageId, step) => addFigureStep(redrawFilePathRef.current, archiveRef.current.document.id, imageId, step)
     }, figurePictures, imageDisplayUrls.getAsset, setEditorNotice, {
       paper: () => redrawFilePathRef.current,
+      handOff: handOff => { setEditorNotice(null); setFigureHandOff(handOff); },
       // A picture the teacher has left behind, in another tab or out of view, is not looked at when its drawing comes.
       seen: imageId => redrawActiveRef.current && figureInSight(editor.view.dom, imageId, scrollerRef.current)
     });
@@ -4109,6 +4142,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       </div> : null}
       {sampleTarget ? <LayoutSampleBanner sample={sampleTarget} saving={saving} dirty={sampleChanged} onSave={() => void save("manual")} /> : null}
       {banner ?? null}
+      {/* Notices stand one above the other, so one that waits for the teacher does not cover another. */}
+      <div className="chalklee-editor-notices">
+      {!saveFailed && !editorNotice && figureHandOff && figureHandOffApi ? <div className="chalklee-editor-status" data-state="notice" role="status" aria-live="polite" aria-atomic="true">
+        <span className="chalklee-editor-status-dot" aria-hidden="true" />
+        <FigureHandOffOffer handOff={figureHandOff} api={figureHandOffApi} offer={figureHandOffText(figureHandOff)} />
+        <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setFigureHandOff(null)}><X size={13} /></button>
+      </div> : null}
       {saveFailed || editorNotice ? <div className="chalklee-editor-status" data-state={saveFailed || noticeHasError ? "error" : "notice"} role="status" aria-live={saveFailed || noticeHasError ? "assertive" : "polite"} aria-atomic="true">
         <span className="chalklee-editor-status-dot" aria-hidden="true" />
         <span>{saveFailed ? saveMessage : editorNotice}</span>
@@ -4117,7 +4157,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
-      {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} scroller={scrollerRef} /> : null}
+      {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
+      </div>
+      {editor && figureRedraws && active ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
       {recognitionSuggestion ? (
         <div className="chalklee-recognition-prompt" role="status">
           <span className="chalklee-recognition-icon"><ListPlus size={15} /></span>
@@ -4216,7 +4258,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
                           <EditorContent className="chalklee-editor-surface" style={editorSurfaceStyle} editor={editor} />
                         </ChalkLeeFigureRedrawsContext.Provider>
-                        {editor && figureRedraws && active ? <FigureRedrawPanel editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
+                        {editor && figureRedraws && active ? <FigureHandOffContext.Provider value={figureHandOffApi}>
+                          <FigureRedrawPanel editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} />
+                        </FigureHandOffContext.Provider> : null}
                       </ChalkLeeImageDisplayContext.Provider>
                     </ChalkLeeBoxStylePreviewContext.Provider>
                   </ChalkLeeImageAssistantBindingContext.Provider>

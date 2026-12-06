@@ -27,6 +27,22 @@
   box-shadow: 0 4px 18px rgb(var(--cm-theme-shadow-rgb) / .08);
 }
 
+/* The paper's notices stand in one column there, so none covers another. */
+.chalklee-editor-notices {
+  position: absolute;
+  z-index: 48;
+  bottom: 54px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.chalklee-editor-notices > .chalklee-editor-status { position: static; max-width: 100%; transform: none; pointer-events: auto; }
 
 .chalklee-editor-status > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chalklee-editor-status[data-state="notice"] { color: var(--cm-ui-text); background: var(--cm-ui-surface-soft); }

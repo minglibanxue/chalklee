@@ -50,7 +50,7 @@ export function prepareDocumentViewer(kind: DocumentKind) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
@@ -67,6 +67,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   onSaved(fileId: string, result: WriteDocumentResult, automatic: boolean): void;
   onFigureActivity?(fileId: string, activity: FigureActivity): void;
   onOpenAiSettings?(): void;
+  onOpenConnectionSettings?(): void;
 }) {
   const [sleeping, setSleeping] = useState(false);
   const dormantView = useRef<DormantPaperView>();
@@ -198,6 +199,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             onSaved={handleSaved}
             onFigureActivity={handleFigureActivity}
             onOpenAiSettings={onOpenAiSettings}
+            onOpenConnectionSettings={onOpenConnectionSettings}
           />
         ) : isMarkdownKind(tab.file.extension) ? (
           <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}

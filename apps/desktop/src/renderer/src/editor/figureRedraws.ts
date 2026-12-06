@@ -6,7 +6,7 @@ import { CHALKLEE_REDRAW_SCALES, chalkLeeGraphicPicture, chalkLeeRedrawAtWidth, 
 import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureStyled } from "../../../shared/redraw/figureAgent";
 import { figureAlignment, figureDifference, type FigureAlignment } from "../../../shared/redraw/figureDifference";
 import { earlierChanges, earlierStep, figureStatus, keptStep, laterStep, pendingStep, shownStep, type FigureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
-import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
+import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureHandOffItem, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { tellFigureBackground } from "./figureBackground";
@@ -26,11 +26,17 @@ export interface FigureRedrawState {
   steps: readonly FigureStep[];
   /** Whether what was done before has been read. */
   loaded: boolean;
+  /** Asked for without a model service to draw with: what an AI app outside ChalkLee can be given instead. */
+  handOff: FigureHandOff | null;
 }
 /** A place the teacher marked, on the original or on the drawing. */
 export interface FigureMark { on: "original" | "current"; area: FigureArea }
+/** Pictures to hand to an AI app outside ChalkLee, as there is no model service here; `said` changes the one drawing. */
+export interface FigureHandOff { figures: FigureHandOffItem[]; said?: string }
 
-const IDLE: FigureRedrawState = { running: null, waiting: false, problem: null, declined: null, change: null, steps: [], loaded: false };
+const IDLE: FigureRedrawState = { running: null, waiting: false, problem: null, declined: null, change: null, steps: [], loaded: false, handOff: null };
+/** Told where nothing offers to hand the picture on. */
+const WITHOUT_MODEL = "请先在设置的“ChalkLee AI”中添加模型服务。已连接外部 AI 应用的，也可以让它重画这张图。";
 
 export interface FigureRedrawApi {
   redraw(request: FigureRedrawRequest): Promise<FigureRedrawResult>;
@@ -260,7 +266,7 @@ export interface FigureActivity { running: number; pending: number }
 const CHECKS = 1;
 /** How many pictures of a document are drawn at once, so the service is not asked for too much. */
 const PARALLEL = 2;
-type Outcome = "done" | "declined" | "failed" | "stopped" | "error";
+type Outcome = "done" | "declined" | "failed" | "stopped" | "error" | "no-model";
 
 const quoted = (said: string) => `“${said.length > 24 ? `${said.slice(0, 24)}…` : said}”`;
 
@@ -306,6 +312,8 @@ export class FigureRedraws {
   private afterwards: (() => void) | undefined;
   /** The pictures shown as being drawn because a closed copy of the document draws them. */
   private mirrored = new Set<string>();
+  /** Offers what is asked for to an AI app outside ChalkLee when there is no model service to draw with. */
+  private readonly handsOff: ((handOff: FigureHandOff) => void) | null;
 
   constructor(
     private readonly editor: Editor,
@@ -313,8 +321,9 @@ export class FigureRedraws {
     private readonly pictures: FigurePictures,
     private readonly original: (assetId: string) => string | undefined,
     private readonly notify: (message: string) => void,
-    options: { batches?: boolean; seen?: (imageId: string) => boolean; paper?: () => string; tells?: boolean } = {}
+    options: { batches?: boolean; seen?: (imageId: string) => boolean; paper?: () => string; tells?: boolean; handOff?: (handOff: FigureHandOff) => void } = {}
   ) {
+    this.handsOff = options.handOff ?? null;
     this.batches = options.batches ?? true;
     this.tells = options.tells ?? true;
     this.seen = options.seen ?? (() => true);
@@ -596,6 +605,13 @@ export class FigureRedraws {
       if (this.progress) this.progress = { ...this.progress, done: this.progress.done + 1 };
       // The service fails for the others as well, so they are not tried and nothing is spent on them.
       if (outcome === "error") { this.broke = true; const problem = this.state(id).problem; this.stopAll(); if (!this.detached) this.notify(`已停止重画其余的图。${problem ?? ""}`); }
+      // Nothing can be drawn here: those asked for together are handed on together.
+      if (outcome === "no-model" && !this.broke) {
+        this.broke = true;
+        const asked = [...new Set([id, ...this.batched, ...this.queue])];
+        this.stopAll();
+        if (!this.detached) this.withoutModel(asked, false);
+      }
       this.changed();
     }
     this.workers--;
@@ -616,7 +632,9 @@ export class FigureRedraws {
   /** Writes down what was done. Not being able to keep it must not take the result away. */
   private record(imageId: string, step: Omit<FigureStep, "id" | "at">): FigureStep {
     const added = { ...step, id: crypto.randomUUID(), at: Date.now() };
-    this.update(imageId, { steps: [...this.state(imageId).steps, added] });
+    // Whatever is done to it next, such as an outside app drawing what was handed on, answers the offer.
+    const offered = this.state(imageId).handOff !== null;
+    this.update(imageId, { steps: [...this.state(imageId).steps, added], ...(offered ? { handOff: null, problem: null } : {}) });
     // The document opened again meanwhile has it to check.
     if (this.detached) for (const other of open) if (other.paper?.() === this.leftPath) other.adopt(imageId, added);
     void this.api.addStep(imageId, added).catch(error => console.warn("[redraw] 题图修改记录没有保存", error));
@@ -701,7 +719,7 @@ export class FigureRedraws {
     if (!start || !source || kind === "revise" && !base) { this.notify("找不到这张图片，请重新选择后再试"); return "failed"; }
     const run = { id: crypto.randomUUID(), stopped: false };
     this.runs.set(imageId, run);
-    this.update(imageId, { running: kind, problem: null, change: null });
+    this.update(imageId, { running: kind, problem: null, change: null, handOff: null });
     const assetId = String(start.attrs.assetId);
     // With a drawing there is a panel beside the picture, where its problem belongs, and a list when others are drawn as
     // well; a first drawing on its own has neither yet. A paper let go of has no one to tell: the record says it.
@@ -722,6 +740,12 @@ export class FigureRedraws {
       if (run.stopped) return "stopped";
       const result = await this.api.redraw({ id: run.id, ...request });
       if (this.disposed || result.status === "cancelled") return "stopped";
+      if (result.status === "no-model") {
+        if (this.detached) this.outcomes.failed++;
+        // Drawn with the others, it is handed on with them.
+        else if (!this.batched.has(imageId)) this.withoutModel([imageId], base !== null, said);
+        return "no-model";
+      }
       if (result.status !== "done") {
         record();
         if (this.detached) this.outcomes.failed++;
@@ -766,6 +790,18 @@ export class FigureRedraws {
       if (this.detached) { if (!this.runs.size && !this.queue.length) this.dispose(); else behindChanged(); }
       else if (!this.disposed) this.update(imageId, { running: null });
     }
+  }
+
+  /**
+   * Nothing was asked of a model, so nothing is written down. Beside a drawing the panel says so; otherwise the paper
+   * offers to hand the pictures on, or says where to add a model service.
+   */
+  private withoutModel(imageIds: string[], beside: boolean, said?: string): void {
+    const doc = this.doc(), names = chalkLeeQuestionNames(doc);
+    const handOff: FigureHandOff = { figures: imageIds.map(imageId => ({ imageId, question: figureQuestion(doc, imageId, names) })), ...(said === undefined ? {} : { said }) };
+    if (beside) this.update(imageIds[0], { problem: `${said === undefined ? "题图重画失败" : "没有改成"}：${WITHOUT_MODEL}`, handOff });
+    else if (this.handsOff) this.handsOff(handOff);
+    else this.notify(`题图重画失败：${WITHOUT_MODEL}`);
   }
 
   stop(imageId: string): void {

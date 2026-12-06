@@ -8,7 +8,7 @@ import type { FigureAgentLook, FigureAgentRequest } from "../../../shared/redraw
 import type { FigureRedrawRequest, FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
 import { chalkLeeExtensions } from "./editorSchema";
 import { figureFromSource } from "../../../main/redraw/figureRedraw";
-import { answerFigures, figureContextText, figureName, figureQuestionText, findFigure, FigureRedraws } from "./figureRedraws";
+import { answerFigures, figureContextText, figureName, figureQuestionText, findFigure, FigureRedraws, type FigureHandOff } from "./figureRedraws";
 import { onFigureBackground, type FigureBackgroundEvent } from "./figureBackground";
 
 const schema = getSchema(chalkLeeExtensions);
@@ -17,7 +17,7 @@ const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { i
 const image = (id: string, attrs = {}) => ({ type: "image", attrs: { id, assetId: "asset", widthPt: 200, ...attrs } });
 const done = (redraw: ChalkLeeImageRedraw, extra = {}): FigureRedrawResult => ({ status: "done", redraw, changed: null, ...extra });
 
-function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = [], others: string[] = [], { paper, tells }: { paper?: string; tells?: boolean } = {}) {
+function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = [], others: string[] = [], { paper, tells, handOff }: { paper?: string; tells?: boolean; handOff?: (handOff: FigureHandOff) => void } = {}) {
   const doc = schema.nodeFromJSON({ type: "doc", content: [paragraph("text", "正文"), image("figure", { redraw }), ...others.map(id => image(id))] });
   const view = { state: EditorState.create({ schema, doc, plugins: [history()] }), dispatch(tr: Transaction) { view.state = view.state.apply(tr); } };
   const editor = { view, isEditable: true, get state() { return view.state; } };
@@ -37,7 +37,7 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
   const notify = vi.fn();
   /** Whether the teacher can see the pictures. */
   const sight = { on: true };
-  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on, tells, ...(paper ? { paper: () => paper } : {}) });
+  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on, tells, ...(paper ? { paper: () => paper } : {}), ...(handOff ? { handOff } : {}) });
   const asked = async () => { await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0)); return requests.shift()!; };
   const current = (id = "figure") => findFigure(view.state.doc, id)?.node.attrs.redraw as ChalkLeeImageRedraw | null;
   const type = (text: string) => view.dispatch(view.state.tr.insertText(text, 1));
@@ -136,6 +136,42 @@ describe("redrawing a picture", () => {
       expect(notify).toHaveBeenCalledWith(expect.stringContaining(message));
       expect([current(), redraws.openId, redraws.state("figure").running]).toEqual([null, null, null]);
     }
+  });
+
+  it("offers the picture to an outside app without a model service, and writes nothing down", async () => {
+    const handOff = vi.fn();
+    const { redraws, asked, current, notify, saved } = setup(null, [], [], { handOff });
+    const running = redraws.redraw("figure");
+    (await asked()).finish({ status: "no-model" });
+    await running;
+    expect(handOff.mock.calls).toEqual([[{ figures: [{ imageId: "figure", question: null }] }]]);
+    expect([current(), notify.mock.calls.length, saved.length, redraws.state("figure").problem, redraws.state("figure").running, redraws.openId]).toEqual([null, 0, 0, null, null, null]);
+
+    // Where nothing offers it, such as a question bank card, the notice says where to add a model service.
+    const card = setup();
+    const again = card.redraws.redraw("figure");
+    (await card.asked()).finish({ status: "no-model" });
+    await again;
+    expect(card.notify.mock.calls).toEqual([[expect.stringMatching(/^题图重画失败：请先在设置的“ChalkLee AI”中添加模型服务/)]]);
+  });
+
+  it("offers a change beside the drawing, with what was said, until it is asked for again", async () => {
+    const handOff = vi.fn();
+    const { redraws, asked, current } = setup(drawn("M0"), [], [], { handOff });
+    const running = redraws.revise("figure", "F 往右一点", null);
+    (await asked()).finish({ status: "no-model" });
+    expect(await running).toBe(false);
+    expect([current(), handOff.mock.calls.length, redraws.state("figure").handOff]).toEqual([drawn("M0"), 0, { figures: [{ imageId: "figure", question: null }], said: "F 往右一点" }]);
+    expect(redraws.state("figure").problem).toContain("添加模型服务");
+    const anew = redraws.redraw("figure");
+    expect(redraws.state("figure").handOff).toBeNull();
+    (await asked()).finish({ status: "no-model" });
+    await anew;
+    expect(redraws.state("figure").handOff).toEqual({ figures: [{ imageId: "figure", question: null }] });
+
+    // What the outside app draws answers the offer.
+    await answerFigures(redraws, { operation: "keep", imageId: "figure", assetId: "asset", redraw: drawn("M1"), before: drawn("M0").tikz, said: "F 往右一点", changed: null });
+    expect([redraws.state("figure").handOff, redraws.state("figure").problem, current()]).toEqual([null, null, drawn("M1")]);
   });
 
   it("draws a picture the model would not draw when asked again, until it is drawn", async () => {
@@ -499,6 +535,17 @@ describe("drawing the pictures of a document", () => {
     expect([redraws.batch(), notify.mock.calls.length]).toEqual([{ total: 3, done: 3, running: false }, 0]);
     redraws.drawAll(["d"]);
     expect(redraws.batch()).toEqual({ total: 1, done: 0, running: true });
+  });
+
+  it("offers all the pictures asked for together to an outside app at once, without a model service", async () => {
+    const handOff = vi.fn();
+    const made = setup(null, [], IDS.slice(1), { handOff }), { redraws, api, asked, notify } = made;
+    redraws.drawAll(IDS);
+    (await asked()).finish({ status: "no-model" });
+    await finished(redraws);
+    expect(api.redraw).toHaveBeenCalledTimes(2);
+    expect(handOff.mock.calls).toEqual([[{ figures: IDS.map(imageId => ({ imageId, question: null })) }]]);
+    expect([notify.mock.calls.length, redraws.failedCount(), IDS.some(id => redraws.state(id).waiting || redraws.state(id).running)]).toEqual([0, 0, false]);
   });
 
   it("asks for no more once the service fails, and says so once", async () => {

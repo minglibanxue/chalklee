@@ -9,7 +9,7 @@ import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
-import type { FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
+import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
@@ -434,6 +434,8 @@ export interface ChalkLeeDesktopApi {
   /** Redraws a picture, or changes its redrawing, with the model that converts documents. Only in the desktop window. */
   redrawFigure?(request: FigureRedrawRequest): Promise<FigureRedrawResult>;
   cancelFigureRedraw?(id: string): Promise<void>;
+  /** Copies what to tell an AI app outside ChalkLee to draw these pictures of a document, or change one as `said`. */
+  copyFigureInstruction?(path: string, figures: FigureHandOffItem[], said?: string): Promise<void>;
   /** What was done to a document's picture, oldest first, and adding to it. */
   readFigureSteps?(path: string, documentId: string, imageId: string): Promise<FigureStep[]>;
   /** The ids of a document's pictures something was done to. */
