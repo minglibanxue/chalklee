@@ -260,7 +260,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
         : notNeeded ? onSetConversionNeeded ? <button type="button" disabled={disabled} title="重新计入待转换的原稿，之后可以转换"
             onClick={() => mark(true)}>需要转换</button> : null
         : <>
-          {onSetConversionNeeded && (!task || task.method === "rules") && (canSkipConversion(file.extension) || note) ? <button type="button" className="is-quiet" disabled={disabled || submitting}
+          {/* A note whose ChalkLee is gone may go back to being a note. */}
+          {onSetConversionNeeded && (!task || task.method === "rules" || (note && unavailableResult)) && (canSkipConversion(file.extension) || note) ? <button type="button" className="is-quiet" disabled={disabled || submitting}
             title={note ? "只在这里编辑，不转换为 ChalkLee；以后仍可转换" : "课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"}
             onClick={() => mark(false)}>不需要转换</button> : null}
           {/* Nothing converted yet, or the rules could not: any of the three ways may be chosen. */}

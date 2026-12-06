@@ -1413,9 +1413,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const file = workspaceIndex.byPath.get(tab.file.path);
     if (markdownConverted(tab)) return true;
     if (!file || file.noConversion || file.markdownConversions?.length) return false;
-    // Converted just now, before the scan names the result.
     const task = conversionForFile(conversionTasks, tab.file.path);
-    return !(task?.result && (task.status === "completed" || task.status === "drafted"));
+    if (!(task?.result && (task.status === "completed" || task.status === "drafted"))) return true;
+    // Converted just now, before the scan names the result. One deleted or moved since offers to convert again, as an
+    // original's banner does.
+    const result = workspaceIndex.byPath.get(task.result.file.path);
+    return !(workspace.scannedAt < (task.finishedAt ?? 0) || (result && !result.unreadable));
   }
 
   /** A Markdown hidden behind the ChalkLee converted from it as it is now: the teacher edits that ChalkLee, not this. */

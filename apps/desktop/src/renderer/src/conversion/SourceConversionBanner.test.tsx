@@ -221,6 +221,19 @@ describe("source conversion banner", () => {
     expect(onSetConversionNeeded).toHaveBeenCalledWith(false);
   });
 
+  it("lets a note whose ChalkLee was deleted be converted again or kept as a note", async () => {
+    const onSetConversionNeeded = vi.fn(async () => {});
+    const note = { ...file, extension: "md" as const, path: "/w/单元练习.md", name: "单元练习.md" };
+    const result = { file: { ...file, path: "/w/单元练习.chalklee", extension: "chalklee" } } as ConversionTask["result"];
+    const callbacks = render(task({ source: note, snapshot: note, status: "completed", result }), { ...handlers(), onSetConversionNeeded } as ReturnType<typeof handlers>, note, { resultAvailable: false });
+    expect(container.querySelector("strong")!.textContent).toBe("转换结果不可用");
+    expect(labels()).toEqual(["不需要转换", "重新转换"]);
+    await press("不需要转换");
+    expect(onSetConversionNeeded).toHaveBeenCalledWith(false);
+    await press("重新转换");
+    expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: note.path, expectedModifiedAt: 1, force: true, priority: true });
+  });
+
   it("offers conversion when a readable historical result is in another folder", async () => {
     const result = { file: { ...file, path: "/w/备份/期中卷.chalklee", extension: "chalklee" } } as ConversionTask["result"];
     const callbacks = render(task({ status: "completed", result }), handlers(), file, { resultAvailable: true });
