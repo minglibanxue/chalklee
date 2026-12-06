@@ -98,14 +98,17 @@ function askedParts(stem: Node): number {
 }
 
 /**
- * Rows of room for a question without a measure from the original: as much as its answer takes to write out, or its
- * analysis when the answer gives only the result; without either, by the parts it asks for.
+ * Rows of room for a question from its written answer, for a copy printed without answers: as much as its answer
+ * takes to write out, or its analysis when the answer gives only the result; with only the result, by the parts its
+ * stem asks for. None without an answer or analysis. `short`: a subquestion answered in a few lines, as a reading
+ * passage's are.
  */
-function estimatedRows(question: Node, stem: Node, subquestion: boolean, short = false): number {
+function answerRows(question: Node, stem: Node, subquestion: boolean, short = false): number {
   const { least, most } = subquestion ? SUBQUESTION_ROWS : QUESTION_ROWS;
-  const answer = writtenRows(regionOf(question, "questionAnswer")?.content);
-  const analysis = Math.round(writtenRows(regionOf(question, "questionAnalysis")?.content) * .6);
-  const written = answer >= 2 ? answer : Math.max(answer, analysis);
+  const [answer, analysis] = ["questionAnswer", "questionAnalysis"].map(type => regionOf(question, type));
+  if (![answer, analysis].some(region => region && hasWords(region))) return 0;
+  const answered = writtenRows(answer?.content), analysed = Math.round(writtenRows(analysis?.content) * .6);
+  const written = answered >= 2 ? answered : Math.max(answered, analysed);
   const parts = askedParts(stem);
   const asked = parts >= 2 ? 4 * parts + (subquestion ? 0 : 2) : subquestion ? (short ? 3 : 5) : 6;
   const rows = written >= 2 ? Math.round(written * 1.2) : asked;
@@ -113,27 +116,39 @@ function estimatedRows(question: Node, stem: Node, subquestion: boolean, short =
 }
 
 type Place = { page: number; box: [number, number, number, number] };
+/**
+ * Where the original printed the paper's blocks: `places` by block id, where it says; `pages` the pages it says a
+ * block is on, also without a place there; `printed` the blocks with a place on each page. `bottom`: the lowest any
+ * of its blocks reaches on a page.
+ */
+type Sheet = {
+  places: ReadonlyMap<string, Place[]>; pages: ReadonlyMap<string, ReadonlySet<number>>;
+  printed: ReadonlyMap<number, { leaf: Node; box: Place["box"] }[]>; bottom: number; pageHeightPt: number;
+};
 
 /**
- * Room the original printed below a question's stem, in rows: from its last line to the next block printed under it in
- * the same column of the same page. Only when the original says where every block of the stem and the next one are,
- * and the space is plainly more than the gap between two questions. The question's own answer and analysis are
- * passed over when they were printed elsewhere, as on the answer pages, and are the next block when printed under it.
+ * Rows of room the original printed below a question's stem, when its pages say where the stem's last block is: down
+ * to the nearest block printed under it in the same column of the same page, or, `last`, to the bottom of the page's
+ * text when nothing is. Room no more than the gap between two questions counts as none, as does the line or two to
+ * the question's own answer when the original printed it there. `next`: the block that follows the stem in the paper;
+ * unless it is on another page, the room is not known without its place.
  */
-function printedRows(stem: Node, following: readonly Node[], solutions: ReadonlySet<Node>, places: ReadonlyMap<string, Place[]>, pageHeightPt: number): number | undefined {
+function printedRows(stem: Node, next: Node | undefined, sheet: Sheet): { rows: number; last: boolean } | undefined {
   const leaves = leafBlocks(stem);
-  if (!leaves.length) return undefined;
-  const own = leaves.map(leaf => places.get(leaf.attrs?.id));
-  if (own.some(found => !found?.length)) return undefined;
-  const page = Math.max(...own.flatMap(found => found!.map(place => place.page)));
-  const last = own.flatMap(found => found!.filter(place => place.page === page).map(place => place.box));
-  const bottom = Math.max(...last.map(box => box[1] + box[3]));
-  const left = Math.min(...last.map(box => box[0])), right = Math.max(...last.map(box => box[0] + box[2]));
-  const next = following.find(leaf => !solutions.has(leaf) || places.get(leaf.attrs?.id)?.some(place => place.page === page));
-  const below = next && places.get(next.attrs?.id)?.find(place => place.page === page);
-  if (!below || below.box[1] < bottom - 5 || below.box[0] >= right || below.box[0] + below.box[2] <= left) return undefined;
-  const rows = Math.floor(((below.box[1] - bottom) / 1000 * pageHeightPt - ROW_PT / 2) / ROW_PT);
-  return rows >= LEAST_PRINTED_ROWS ? Math.min(MOST_PRINTED_ROWS, rows) : undefined;
+  const last = leaves.length ? sheet.places.get(leaves[leaves.length - 1].attrs?.id) : undefined;
+  if (!last?.length) return undefined;
+  const page = Math.max(...last.map(place => place.page));
+  const nextPages = next && sheet.pages.get(next.attrs?.id);
+  if (next && !sheet.places.has(next.attrs?.id) && (!nextPages || nextPages.has(page))) return undefined;
+  const boxes = leaves.flatMap(leaf => sheet.places.get(leaf.attrs?.id)?.filter(place => place.page === page).map(place => place.box) ?? []);
+  const bottom = Math.max(...boxes.map(box => box[1] + box[3]));
+  // The stem's column: as wide as its lines, and at least as wide as a column of a paper printed in two.
+  const left = Math.min(...boxes.map(box => box[0])), right = Math.max(left + 400, ...boxes.map(box => box[0] + box[2]));
+  const own = new Set(leaves);
+  let top: number | undefined;
+  for (const { leaf, box } of sheet.printed.get(page) ?? []) if (!own.has(leaf) && box[1] >= bottom - 5 && box[0] < right && box[0] + box[2] > left) top = Math.min(top ?? box[1], box[1]);
+  const rows = Math.floor((((top ?? sheet.bottom) - bottom) / 1000 * sheet.pageHeightPt - ROW_PT / 2) / ROW_PT);
+  return { rows: rows >= LEAST_PRINTED_ROWS ? Math.min(MOST_PRINTED_ROWS, rows) : 0, last: top === undefined };
 }
 
 /** The blocks a part of the paper prints, in order: paragraphs, formulas, pictures, tables and headings. */
@@ -147,33 +162,48 @@ let created = 0;
 const newId = () => `node_answer_space_${Date.now().toString(36)}_${(created++).toString(36)}`;
 
 /**
- * Room to write a worked answer in, left under each question that is answered by writing it out: blank rows at the
- * end of its stem, as much as the original printed below it when its pages say so, else as much as its answer takes.
- * Questions answered on the paper itself (choices, blanks, brackets, essays with their own lines) get none, nor do
- * questions that already have room. The teacher can switch the room off, resize it or rule it.
+ * Room to write a worked answer in, under each question answered by writing it out: blank rows at the end of its
+ * stem, as many as the original printed below it when its pages say so. A question the original gave no room to
+ * measure gets as much as its written answer takes, for a copy printed without answers; without an answer it gets
+ * none, as an original that leaves no room is answered elsewhere. Questions answered on the paper itself (choices,
+ * blanks, brackets, essays with their own lines) get none, nor do questions that already have room. The teacher can
+ * switch the room off, resize it or rule it.
  */
 export function reserveImportAnswerSpace(document: ChalkLeeDocument): number {
-  const places = new Map<string, Place[]>();
+  // The paper's own original: an answer file converted with it numbers its pages from 1 too.
+  const original = document.provenance?.sources?.[0]?.id ?? "original";
+  const places = new Map<string, Place[]>(), pages = new Map<string, Set<number>>();
   for (const anchor of (document.provenance?.anchors ?? []) as ChalkLeeSourceAnchor[]) {
     const { page, box } = anchor.locator ?? {};
-    if (anchor.locator?.kind !== "pdf" || typeof page !== "number" || !box) continue;
-    places.set(anchor.nodeId, [...places.get(anchor.nodeId) ?? [], { page, box }]);
+    if (anchor.sourceId !== original || anchor.locator?.kind !== "pdf" || typeof page !== "number") continue;
+    pages.set(anchor.nodeId, (pages.get(anchor.nodeId) ?? new Set()).add(page));
+    if (box) places.set(anchor.nodeId, [...places.get(anchor.nodeId) ?? [], { page, box }]);
   }
-  const pageHeightPt = chalkLeePageSize(document.appearance.page).height;
   const order = (document.content.content as Node[]).flatMap(leafBlocks);
-  const following = (stem: Node) => {
-    const leaves = leafBlocks(stem), at = leaves.length ? order.indexOf(leaves[leaves.length - 1]) : -1;
-    return at >= 0 ? order.slice(at + 1, at + 200) : [];
+  const printed = new Map<number, { leaf: Node; box: Place["box"] }[]>();
+  let bottom = 0;
+  for (const leaf of order) for (const { page, box } of places.get(leaf.attrs?.id) ?? []) {
+    printed.set(page, [...printed.get(page) ?? [], { leaf, box }]);
+    bottom = Math.max(bottom, box[1] + box[3]);
+  }
+  const sheet: Sheet = { places, pages, printed, bottom, pageHeightPt: chalkLeePageSize(document.appearance.page).height };
+  /** The block printed after a question's stem: its answer and analysis are passed over unless printed on the same page. */
+  const position = new Map(order.map((leaf, at) => [leaf, at]));
+  const nextOf = (question: Node, stem: Node) => {
+    const last = leafBlocks(stem).at(-1), at = last ? position.get(last) : undefined;
+    if (at === undefined) return undefined;
+    const solutions = new Set(["questionAnswer", "questionAnalysis"].flatMap(type => leafBlocks(regionOf(question, type) ?? { type: "none" })));
+    const page = Math.max(...sheet.pages.get(last!.attrs?.id) ?? [0]);
+    for (let index = at + 1; index < order.length; index++) {
+      const leaf = order[index];
+      if (!solutions.has(leaf) || sheet.pages.get(leaf.attrs?.id)?.has(page)) return leaf;
+    }
   };
-  let reserved = 0;
+  const asked: { question: Node; stem: Node; group?: { short: boolean }; printed?: { rows: number; last: boolean } }[] = [];
   /** `group`: the subquestion's group, and whether its type is answered in a few lines, as a reading passage's questions are. */
   const reserve = (question: Node, stem: Node, group?: { material?: Node; short: boolean }) => {
     if (answeredInPlace(question, stem, group?.material, headings.filter(Boolean).at(-1) ?? "")) return;
-    const solutions = new Set(["questionAnswer", "questionAnalysis"].flatMap(type => leafBlocks(regionOf(question, type) ?? { type: "none" })));
-    const rows = printedRows(stem, following(stem), solutions, places, pageHeightPt) ?? estimatedRows(question, stem, !!group, group?.short);
-    stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), style: "blank" },
-      content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
-    reserved++;
+    asked.push({ question, stem, group, printed: printedRows(stem, nextOf(question, stem), sheet) });
   };
   const headings: string[] = [];
   const typeOf = (question: Node) => questionTypeOf({ ...questionShapeOf(question), typeName: question.attrs?.typeName }, [...headings].reverse().filter(Boolean), null);
@@ -201,5 +231,18 @@ export function reserveImportAnswerSpace(document: ChalkLeeDocument): number {
     }
   };
   visit(document.content.content as Node[]);
+  // The original is written on when most of the questions it prints another block under leave room above that block:
+  // its room is then the paper's own, also at the foot of a page or column. Else the odd gap, and the foot of a page
+  // where the next question did not fit, are only how it was laid out.
+  const measured = asked.filter(({ printed }) => printed && !printed.last);
+  const writtenOn = measured.length > 0 && measured.filter(({ printed }) => printed!.rows).length * 2 >= measured.length;
+  let reserved = 0;
+  for (const { question, stem, group, printed } of asked) {
+    const rows = (writtenOn ? printed?.rows : 0) || answerRows(question, stem, !!group, group?.short);
+    if (!rows) continue;
+    stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), style: "blank" },
+      content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
+    reserved++;
+  }
   return reserved;
 }
