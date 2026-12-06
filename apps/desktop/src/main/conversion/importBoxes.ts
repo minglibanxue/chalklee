@@ -84,6 +84,8 @@ export function boxImportFramedTables(document: ChalkLeeDocument) {
     const title = framedTitle(content[0], content.length > 1);
     if (title?.whole) content.shift();
     else if (title) dropLeadingText(content[0], title.length);
-    return { type: "box", attrs: { id: block.attrs?.id ?? `node_${randomUUID()}`, ...(title ? { label: title.title } : {}) }, content };
+    // A title the line before prints already, as a heading over its box, is not printed again.
+    const repeated = title && index > 0 && plainText(blocks[index - 1]).replace(/\s/g, "") === title.title.replace(/\s/g, "");
+    return { type: "box", attrs: { id: block.attrs?.id ?? `node_${randomUUID()}`, ...(title && !repeated ? { label: title.title } : {}) }, content };
   }) as ChalkLeeDocument["content"]["content"];
 }

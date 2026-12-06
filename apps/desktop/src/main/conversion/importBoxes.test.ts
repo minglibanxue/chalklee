@@ -35,6 +35,11 @@ describe("frames round words in boxes", () => {
       ["box", "易错点", "a 和 an 看读音，不看字母。"],
       ["box", undefined, "▼分类：定冠词 the、不定冠词 a 或 an/▼位置：名词前面"]
     ]);
+    // A title the heading before it prints already is not printed again.
+    const headed = paper(heading("一、知识要点和基本方法"), table([[[text("一、知识要点和基本方法", [{ type: "bold" }]), text("找规律是解决数学问题的一种重要手段。")]]]));
+    boxImportFramedTables(headed);
+    expect((headed.content.content as Node[]).map(block => [block.type, block.attrs?.label, plain(block)])).toEqual([
+      ["heading", undefined, "一、知识要点和基本方法"], ["box", undefined, "找规律是解决数学问题的一种重要手段。"]]);
     // The box stands where the table stood: what pointed at the table (its place on the original) points at the box.
     expect(boxes.map(box => box.attrs!.id)).toEqual(ids);
     expect(() => assertImportDocument(document)).not.toThrow();
