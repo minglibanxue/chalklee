@@ -48,6 +48,10 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings }: {
     : settings.running ? { tone: "on", text: `运行中，${settings.url}` } : { tone: "off", text: "正在启动…" };
   const active = TABS.find(item => item.id === tab) ?? TABS[0];
   const json = mcpServersJson(settings.launch);
+  // ChalkLee normally finds a path without spaces itself; this shows only when Windows offers none.
+  const pathNote = settings.platform === "win32" && settings.launchUnsafe ? <p className="settings-connection-note" role="note">
+    <AlertTriangle size={15} aria-hidden="true" />ChalkLee 装在带空格或符号的文件夹中，这个应用可能连不上。请重新安装到 D:\ChalkLee 这样的文件夹，再复制下面的值。
+  </p> : null;
   const steps = (items: ReactNode[]) => <ol className="settings-steps">{items.map((item, index) => <li key={index}>{item}</li>)}</ol>;
   const launchFields = (commandLabel = "命令") => <dl className="settings-connection-fields">
     <dt>{commandLabel}</dt><dd><SettingsCopyBlock text={settings.launch.command} label={commandLabel} onError={setError} /></dd>
@@ -74,6 +78,7 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings }: {
         <>「服务器名称」填 <code>chalklee</code>，「传输类型」选 <code>STDIO</code>，「命令」填下方的值。</>,
         <>在「参数」和「环境变量」下分别点击「添加」，参数按顺序逐项填写，环境变量按「变量名称」和「变量值」填写，然后点击「保存」。</>,
         <>点击「新工作任务」，运行位置选「本地电脑」，在「插件」中选择 chalklee，即可让豆包工作使用 ChalkLee。</>])}
+      {pathNote}
       {launchFields()}
     </>,
     "qwen-work": <>
@@ -98,6 +103,7 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings }: {
       </ConnectionMethod>
       <ConnectionMethod title="需要手动配置 MCP 的应用" description="分别填写命令、参数和环境变量">
         <p>名称填 <code>chalklee</code>，连接类型选 <code>STDIO</code>，按顺序填写下方各项。</p>
+        {pathNote}
         {launchFields()}
       </ConnectionMethod>
       <ConnectionMethod title="支持 HTTP 连接 MCP 的应用" description="使用服务地址和令牌">

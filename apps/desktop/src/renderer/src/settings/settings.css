@@ -668,6 +668,8 @@
 .settings-connection-details summary > svg { flex: none; color: var(--cm-ui-muted); }
 .settings-connection-details[open] summary > svg { transform: rotate(180deg); }
 .settings-connection-body { padding: 4px 0 16px; }
+.settings-connection-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 18px; color: var(--cm-ui-warning); font-size: var(--cm-font-size-body); line-height: 1.65; }
+.settings-connection-note svg { flex: none; margin-top: 3px; }
 .settings-connection-body > p { margin: 0 0 16px; font-size: var(--cm-font-size-body); line-height: 1.65; }
 .settings-tab-panel {
   padding: 18px;

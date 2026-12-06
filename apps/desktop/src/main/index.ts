@@ -5,7 +5,7 @@ import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards
 import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
 import { readWorkspaceDocumentIdentity } from "./conversion/workspaceLinks";
 import type { WhiteboardData, WhiteboardExportPdfRequest, WhiteboardExportPngRequest } from "../shared/whiteboard/types";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
@@ -25,7 +25,8 @@ import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conv
 import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService } from "./settings/updates";
-import type { AboutInfo, McpSettingsView } from "../shared/settings/app";
+import type { AboutInfo, McpLaunchConfig, McpSettingsView } from "../shared/settings/app";
+import { commandLineSafeLaunch, windowsAliasDirectory, windowsDirectoryLink, windowsShortPath } from "./agent/mcpLaunchPath";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
 import { importSingleDocument, readImportHistory } from "./conversion/documentImport";
@@ -682,14 +683,31 @@ async function testAiCredentials(list: ImportCredentials[]): Promise<AiServiceTe
   return { message: `已连接 ${models.join("、")}`, latencyMs: Date.now() - started };
 }
 
-function mcpSettingsView(): McpSettingsView {
+let mcpBridgeLaunch: Promise<{ launch: McpLaunchConfig; safe: boolean }> | null = null;
+/** Worked out once per run: on Windows it may ask cmd.exe for 8.3 names or create a junction. */
+function bridgeLaunch() {
+  return mcpBridgeLaunch ??= (async () => {
+    // Opened through the junction, ChalkLee would otherwise point the junction at itself.
+    const real = (file: string) => process.platform === "win32" ? realpath(file).catch(() => file) : Promise.resolve(file);
+    const launch = mcpLaunchConfig({
+      execPath: await real(process.execPath), bridgePath: await real(app.isPackaged ? path.join(process.resourcesPath, "mcp-bridge.mjs") : path.join(__dirname, "mcp-bridge.js")),
+      dataDirectory: app.getPath("userData"), defaultDataDirectory: defaultBridgeDataDirectory()
+    });
+    if (process.platform !== "win32") return { launch, safe: true };
+    return commandLineSafeLaunch(launch, { shortPath: windowsShortPath, link: windowsDirectoryLink, aliasDirectory: windowsAliasDirectory() });
+  })();
+}
+
+async function mcpSettingsView(): Promise<McpSettingsView> {
   const server = localAgentServer;
+  const bridge = await bridgeLaunch();
   return {
     enabled: server?.mcpAvailable ?? true,
     running: Boolean(server?.listening),
     url: server?.origin ? `${server.origin}/mcp` : "",
     ...(localAgentServerError ? { error: localAgentServerError } : {}),
-    launch: mcpLaunchConfig({ execPath: process.execPath, bridgePath: app.isPackaged ? path.join(process.resourcesPath, "mcp-bridge.mjs") : path.join(__dirname, "mcp-bridge.js"), dataDirectory: app.getPath("userData"), defaultDataDirectory: defaultBridgeDataDirectory() }),
+    launch: bridge.launch,
+    ...(bridge.safe ? {} : { launchUnsafe: true }),
     activeAgentConversions: conversionQueue?.list().filter(task => task.agent && conversionIsActive(task)).length ?? 0,
     platform: process.platform
   };

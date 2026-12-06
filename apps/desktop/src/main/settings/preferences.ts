@@ -40,7 +40,9 @@ export async function updateAppPreferences(patch: Partial<AppPreferences>): Prom
 export function mcpLaunchConfig(options: { execPath: string; bridgePath: string; dataDirectory: string; defaultDataDirectory: string }, platform = process.platform): McpLaunchConfig {
   const args = [options.bridgePath];
   const paths = platform === "win32" ? path.win32 : path.posix;
-  // Windows MCP clients may omit APPDATA when spawning the bridge.
-  if (platform === "win32" || paths.resolve(options.dataDirectory) !== paths.resolve(options.defaultDataDirectory)) args.push("--connection", paths.join(options.dataDirectory, "agent-connection.json"));
+  const key = (value: string) => platform === "win32" ? paths.resolve(value).toLowerCase() : paths.resolve(value);
+  // The default folder needs no argument: the bridge finds it without APPDATA, and a user folder with a space in its
+  // name would break the command line of agent apps that do not quote arguments.
+  if (key(options.dataDirectory) !== key(options.defaultDataDirectory)) args.push("--connection", paths.join(options.dataDirectory, "agent-connection.json"));
   return { command: options.execPath, args, env: { ELECTRON_RUN_AS_NODE: "1" } };
 }

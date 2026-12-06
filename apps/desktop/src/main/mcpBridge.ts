@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -131,7 +132,12 @@ try {
     }
   };
 
-  const target = bridgeLaunchTarget({ execPath: process.execPath, script: process.argv[1] ?? "", connectionPath, defaultDirectory });
+  // Started through an 8.3 name or the junction ChalkLee makes on Windows, the two paths can be spelled differently; compare where they lead.
+  const resolved = (file: string) => {
+    if (process.platform !== "win32" || !file) return file;
+    try { return realpathSync.native(file); } catch { return file; }
+  };
+  const target = bridgeLaunchTarget({ execPath: resolved(process.execPath), script: resolved(process.argv[1] ?? ""), connectionPath, defaultDirectory });
   const link = new BridgeLink<Remote>({
     read: readConnection, open, close: remote => remote.client.close(), alive: processAlive,
     wait: ms => new Promise(resolve => setTimeout(resolve, ms)),

@@ -42,7 +42,11 @@ WorkBuddy、豆包工作、千问办公、Codex、Claude Code、Cursor 等支持
 | Windows | `%APPDATA%/ChalkLee/` |
 | Linux | `$XDG_CONFIG_HOME/ChalkLee/`，未设置时为 `~/.config/ChalkLee/` |
 
-安装版桥接程序是应用资源目录中的独立文件，不依赖 ASAR 文件系统或外部 Node 模块；已有的应用内 `mcp-bridge.js` 配置仍保留兼容入口。Windows 生成的配置还会在 `args` 中附上 `"--connection"` 和实际连接文件的完整路径，不依赖 AI 应用继承 `APPDATA`。桥接直接连接 ChalkLee 的本机回环地址，不经过系统或 AI 应用的 HTTP 代理。使用设置中生成的完整配置，无需自行填写凭据。
+安装版桥接程序是应用资源目录中的独立文件，不依赖 ASAR 文件系统或外部 Node 模块；已有的应用内 `mcp-bridge.js` 配置仍保留兼容入口。使用默认数据目录时配置里没有连接文件路径，Windows 上 AI 应用没有传入 `APPDATA` 时，桥接按用户文件夹找到默认目录；使用其他数据目录时，`args` 中附上 `"--connection"` 和连接文件的完整路径。
+
+有的 Windows AI 应用把命令和参数拼成一行运行，不加引号，路径中的空格或括号会把命令截断。因此 ChalkLee 安装在带空格或符号的文件夹（如 `C:\Program Files`）时，生成的命令和参数改用不带空格的写法：优先用文件夹的短文件名（如 `C:\PROGRA~1\ChalkLee`）；所在磁盘没有短文件名时，在 `%LOCALAPPDATA%\ChalkLee\App` 建一个指向安装文件夹的目录联接，用它的路径。两种都不可用时，设置页提示把 ChalkLee 重新安装到不带空格的文件夹。
+
+桥接直接连接 ChalkLee 的本机回环地址，不经过系统或 AI 应用的 HTTP 代理。使用设置中生成的完整配置，无需自行填写凭据。
 
 如果客户端只提示连接关闭，可在 ChalkLee 的“设置 → 关于 → 问题记录”打开日志文件夹，查看 `chalklee.log` 中的本地服务状态及 `mcp-bridge.log` 中的桥接初始化状态。
 

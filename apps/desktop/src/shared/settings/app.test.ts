@@ -19,13 +19,15 @@ describe("MCP setup snippets", () => {
     expect(mcpLaunchConfig({ ...config, dataDirectory: fallback })).toEqual(launch);
     expect(mcpLaunchConfig({ ...config, dataDirectory: "/tmp/qa profile" }).args).toEqual([launch.args[0], "--connection", "/tmp/qa profile/agent-connection.json"]);
   });
-  it("names the Windows connection file explicitly even in the default directory", () => {
-    const dataDirectory = "C:\\Users\\teacher\\AppData\\Roaming\\ChalkLee";
-    const execPath = "C:\\Program Files\\ChalkLee\\ChalkLee.exe";
-    const bridgePath = "C:\\Program Files\\ChalkLee\\resources\\mcp-bridge.mjs";
-    expect(mcpLaunchConfig({ execPath, bridgePath, dataDirectory, defaultDataDirectory: dataDirectory }, "win32")).toEqual({
-      command: execPath, args: [bridgePath, "--connection", dataDirectory + "\\agent-connection.json"], env: { ELECTRON_RUN_AS_NODE: "1" }
+  it("leaves the Windows default data folder out, so a user folder with a space cannot break the arguments", () => {
+    const defaultDataDirectory = "C:\\Users\\Li Lei\\AppData\\Roaming\\ChalkLee";
+    const execPath = "C:\\Apps\\ChalkLee\\ChalkLee.exe";
+    const bridgePath = "C:\\Apps\\ChalkLee\\resources\\mcp-bridge.mjs";
+    expect(mcpLaunchConfig({ execPath, bridgePath, dataDirectory: defaultDataDirectory.toLowerCase(), defaultDataDirectory }, "win32")).toEqual({
+      command: execPath, args: [bridgePath], env: { ELECTRON_RUN_AS_NODE: "1" }
     });
+    expect(mcpLaunchConfig({ execPath, bridgePath, dataDirectory: "D:\\ChalkLeeData", defaultDataDirectory }, "win32").args)
+      .toEqual([bridgePath, "--connection", "D:\\ChalkLeeData\\agent-connection.json"]);
   });
 
   it("formats the same launch for JSON clients and Claude Code", () => {
