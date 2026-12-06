@@ -2,11 +2,10 @@ import { getSchema, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
 import { describe, expect, it } from "vitest";
-import type { SourceQuestionFrame } from "../viewers/types";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { documentFrameReplacement, figureInsertionPosition, heldReplacement, joinedReplacement, selectionReplacement, sourceFigureFrames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, sourceMissingQuestion, sourceReplaceTarget, unplacedFigures } from "./sourceFraming";
-import { questionPartOf, sourceInsertionAfter, sourceQuestionRegion, withFigurePlaces } from "./sourceLinks";
+import { documentFrameReplacement, heldReplacement, joinedReplacement, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan } from "./sourceFraming";
+import { sourceInsertionAfter, withFigurePlaces } from "./sourceLinks";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -33,40 +32,8 @@ const anchors = withFigurePlaces(doc, [
   pdf("q4-p", 1, [80, 340, 800, 30]), pdf("q4-more", 1, [80, 560, 800, 30]),
   pdf("q5-p", 1, [80, 640, 800, 30])
 ]);
-const frames: SourceQuestionFrame[] = ["q3", "q4", "q5"].map(id => {
-  let found: SourceQuestionFrame | null = null;
-  doc.forEach(node => { if (node.attrs.id === id) found = { id, name: `第 ${id.slice(1)} 题`, parts: sourceQuestionRegion(anchors, questionPartOf(node), "original")!.parts }; });
-  return found!;
-});
-const figures = sourceFigureFrames(doc, anchors, "original");
 
-describe("framing a question or picture on the original", () => {
-  it("frames each picture where it was cut, in its question", () => {
-    expect(figures).toEqual([{ id: "f3", page: 1, box: [300, 140, 300, 160], question: "q3" }]);
-    expect(sourceFigureFrames(doc, anchors, "answers")).toEqual([]);
-  });
-
-  it("takes a box round a picture, cut short or loose, as that picture to replace", () => {
-    // Drawn larger, as the conversion cut off the figure's labels.
-    expect(sourceReplaceTarget(doc, anchors, figures, [{ page: 1, box: [280, 130, 360, 200] }], "original")).toBe("f3");
-    // Drawn over half of it and the part left out below.
-    expect(sourceReplaceTarget(doc, anchors, figures, [{ page: 1, box: [300, 220, 300, 110] }], "original")).toBe("f3");
-    // A box over the stem too is not a picture.
-    expect(sourceReplaceTarget(doc, anchors, figures, [{ page: 1, box: [60, 90, 840, 220] }], "original")).toBeNull();
-    // Nor one over no picture, or over parts on two pages.
-    expect(sourceReplaceTarget(doc, anchors, figures, [{ page: 1, box: [300, 400, 300, 140] }], "original")).toBeNull();
-    expect(sourceReplaceTarget(doc, anchors, figures, [{ page: 1, box: [280, 130, 360, 200] }, { page: 2, box: [0, 0, 100, 100] }], "original")).toBeNull();
-  });
-
-  it("finds the question a picture the document lacks is printed in", () => {
-    // The figure of question 4 printed between its lines, which the document lacks.
-    expect(sourceMissingQuestion(doc, anchors, frames, [{ page: 1, box: [300, 400, 300, 140] }], "original")).toBe("q4");
-    // A box over what the document has is not of something missing.
-    expect(sourceMissingQuestion(doc, anchors, frames, [{ page: 1, box: [60, 330, 860, 60] }], "original")).toBeNull();
-    // Outside every question's frame, nothing.
-    expect(sourceMissingQuestion(doc, anchors, frames, [{ page: 1, box: [60, 900, 860, 60] }], "original")).toBeNull();
-  });
-
+describe("framing on the original and the document", () => {
   it("takes what a box holds as the questions all printed in it, and the lines of others", () => {
     const replaced = (box: [number, number, number, number]) => sourceFrameReplacement(doc, anchors, [{ page: 1, box }], "original").replaced;
     expect(replaced([60, 330, 860, 270])).toEqual([{ id: "q4", whole: true }]);
@@ -88,8 +55,6 @@ describe("framing a question or picture on the original", () => {
     }] });
     const placed = [pdf("q6-p", 1, [80, 100, 800, 30]), pdf("q6-a", 4, [80, 100, 200, 30])];
     expect(sourceFrameReplacement(answered, placed, [{ page: 1, box: [60, 90, 860, 60] }], "original").replaced).toEqual([{ id: "q6", whole: true }]);
-    const all = answered.content.size;
-    expect(selectionReplacement(answered, 0, all)).toEqual([{ id: "q6", whole: true }]);
   });
 
   it("takes the blocks a box on a Word original holds as the questions all of whose words are in it, and the lines of others", () => {
@@ -116,19 +81,6 @@ describe("framing a question or picture on the original", () => {
     expect(documentFrameReplacement(answered, new Set(["q6-p"]))).toEqual([{ id: "q6", whole: true }]);
     expect(documentFrameReplacement(answered, new Set(["q6-p", "q6-a", "loose"]))).toEqual([{ id: "q6", whole: true }, { id: "loose", whole: false }]);
     expect(documentFrameReplacement(answered, new Set())).toEqual([]);
-  });
-
-  it("takes what is selected in the document as what a box stands for", () => {
-    const positions = new Map<string, { from: number; to: number }>();
-    doc.descendants((node, position) => { if (node.isTextblock) positions.set(String(node.attrs.id), { from: position + 1, to: position + 1 + node.content.size }); return true; });
-    const at = (id: string) => positions.get(id)!;
-    // From the start of question 4 to the end of its last line: all of it.
-    expect(selectionReplacement(doc, at("q4-p").from, at("q4-more").to)).toEqual([{ id: "q4", whole: true }]);
-    // Part of its second line and of question 5's.
-    expect(selectionReplacement(doc, at("q4-more").from + 2, at("q5-p").from + 2)).toEqual([{ id: "q4-more", whole: false, question: "q4" }, { id: "q5-p", whole: false, question: "q5" }]);
-    // Starting at the very end of a line leaves it out.
-    expect(selectionReplacement(doc, at("q4-p").to, at("q4-more").to)).toEqual([{ id: "q4-more", whole: false, question: "q4" }]);
-    expect(selectionReplacement(doc, at("q4-p").from, at("q4-p").from)).toEqual([]);
   });
 
   it("puts what is read before what it replaces, or after the question only some of it is of", () => {
@@ -190,28 +142,5 @@ describe("framing a question or picture on the original", () => {
     // A question whole with a line of it is the question once; what is gone is left out.
     expect(joinedReplacement(grouped, [{ id: "b", whole: true, question: "g" }], [{ id: "b-more", whole: false, question: "g" }, { id: "a", whole: true, question: "g" }, { id: "gone", whole: true }]))
       .toEqual([{ id: "a", whole: true, question: "g" }, { id: "b", whole: true, question: "g" }]);
-  });
-
-  it("puts a picture the document lacks where it is printed among its question's lines", () => {
-    // Printed after the first line of question 4 and before the second: between them.
-    const between = figureInsertionPosition(doc, "q4", anchors, { page: 1, box: [300, 400, 300, 140] }, "original")!;
-    const inserted = doc.replace(between, between, schema.nodeFromJSON({ type: "doc", content: [{ type: "image", attrs: { id: "new", assetId: "new", widthPt: 120 } }] }).slice(0));
-    const q4: string[] = [];
-    inserted.descendants(node => { if (node.attrs.id === "q4-stem") { node.forEach(child => { q4.push(String(child.attrs.id)); }); return false; } return true; });
-    expect(q4).toEqual(["q4-p", "new", "q4-more"]);
-    inserted.check();
-    // Printed below all of it: at the end of its stem; above all of it: first.
-    const end = figureInsertionPosition(doc, "q4", anchors, { page: 1, box: [300, 600, 300, 30] }, "original")!;
-    const start = figureInsertionPosition(doc, "q4", anchors, { page: 1, box: [300, 300, 300, 30] }, "original")!;
-    expect(doc.resolve(end).parent.attrs.id).toBe("q4-stem");
-    expect(doc.resolve(end).index()).toBe(2);
-    expect(doc.resolve(start).index()).toBe(0);
-    expect(figureInsertionPosition(doc, "gone", anchors, { page: 1, box: [0, 0, 10, 10] }, "original")).toBeNull();
-  });
-
-  it("knows a question's pictures whose place was not kept", () => {
-    const old = anchors.filter(anchor => anchor.nodeId !== "f3" && anchor.nodeId !== "q3-row");
-    expect(unplacedFigures(doc, "q3", old, "original")).toEqual(["f3"]);
-    expect(unplacedFigures(doc, "q3", anchors, "original")).toEqual([]);
   });
 });

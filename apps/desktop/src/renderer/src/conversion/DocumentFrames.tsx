@@ -239,11 +239,11 @@ export function DocumentFrameLayer({ controller, boxes, current, numbers, notes,
       // Over a box the document still scrolls; the wheel is not the original's, whose framing this is rendered in.
       onWheel={event => { event.stopPropagation(); if (event.ctrlKey || event.metaKey) return; scroller.scrollTop += event.deltaY; scroller.scrollLeft += event.deltaX; }}>
       {boxes.map(item => {
-        const box = shown(drawn(item)), active = item.id === current, number = numbers.get(item.id), written = notes[item.id]?.trim();
+        const box = shown(drawn(item)), active = item.id === current;
         return <div key={item.id} data-frame={item.id} className={`source-frame-box${active ? " is-current" : ""}`}
-          style={{ left: box.left, top: box.top, width: box.width, height: box.height }} title={!active && written ? written : undefined}
+          style={{ left: box.left, top: box.top, width: box.width, height: box.height }} title={active ? undefined : notes[item.id]?.trim() || undefined}
           onPointerDown={press(item)} onPointerMove={drag} onPointerUp={release} onPointerCancel={() => setGesture(null)}>
-          {number ? <span className="pdf-frame-number" aria-label={`第 ${number} 处`}>{number}</span> : null}
+          <FrameTag number={numbers.get(item.id)} note={active ? undefined : notes[item.id]} />
           {active && !gesture ? HANDLES.map(edge => <span key={edge} className={`source-capture-handle ${edge}`} data-handle={edge} />) : null}
         </div>;
       })}
@@ -252,4 +252,13 @@ export function DocumentFrameLayer({ controller, boxes, current, numbers, notes,
     </div>,
     document.body
   );
+}
+
+/** A box's place beside its top left corner, where there is more than one, and the note on it under the box. */
+export function FrameTag({ number, note }: { number?: number; note?: string }) {
+  const written = note?.trim();
+  return <>
+    {number ? <span className="pdf-frame-number" aria-label={`第 ${number} 处`}>{number}</span> : null}
+    {written ? <span className="pdf-frame-label">{written}</span> : null}
+  </>;
 }

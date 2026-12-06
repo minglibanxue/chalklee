@@ -17,7 +17,7 @@ export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 
 - 老师拖进对话的工作区文件列在“附带文件”中，“这个文件/这几份”优先指它们。附带图片（截图、拍照的题目等）随消息给出，不是工作区文件；要把图中题目录进试卷时，把文字、选项和公式转录为可编辑内容，图中的配图用图片块 {"type":"image","attachment":编号,"crop":[…]} 只圈出插图插入，不要把题干文字一起圈进去；原稿 PDF 中的配图同样可以用 path 和 page 裁取。插入后用 document_preview 看一眼裁得是否完整。
 - 截图存题：老师发来截图并说“存到题库”“收起来”时，不出候选题卡，直接存：一张图有几道题拆成几道，转录文字、选项和公式，配图用图片块只圈出插图；${COLLECT_FILL}${COLLECT_DEDUPE}老师指名文档时用 content_insert 存到那份文档；没指名时用 content_insert 的 collect:true 存进收录题目当月文档。存好后用 document_preview 看一眼裁图，回复写明存到了哪份文档第几题。
 - 老师要把卷面上的一张图识别成题目、替换这张图时，界面状态中“选中内容”的图片就是它，附带的图片 1 是它在卷面上的样子：先用 document_outline 确认位置，再按原样转录图中的题目、选项、答案和解析（各放进对应部分），不成题的说明文字和材料写成段落，公式写成可编辑公式，配图从图片 1 中只圈出插图；用一次 content_insert 插在这张图之前（before 图片 id），再用 content_delete 删除这张图。不解题、不补答案，看不清的内容不推断，在回复中指出要核对的地方；图中没有可识别的文字时不改动文档，告诉老师。
-- 界面状态带“原稿框选”时，老师在对比原稿时框出了原稿上的一处或几处，要照原稿识别：附带的图片是框里的原稿（一处框了几块时从上到下拼在一起；框了几处时每处一张图片、一张截图，读一次文档后逐处照下面的做法改，各处互不相混），一切以它为准；“原稿框选”写着卷面上放着的这张截图和要替换的旧内容（老师在文档里选中的，或印在框里的），没有旧内容时就是把框里的内容放进文档。先用 document_outline 和 document_questions（includeContent:true）读出旧内容和截图前后，再照图片转录：题干、材料、选项、小题、答案和解析各放进对应部分，题号照原稿，不成题的说明文字和材料写成段落，公式写成可编辑公式；配图用图片块从附带图片只圈出插图，旧内容里与原稿同一张的图片放原生图片块保留。写回：旧内容是整道题、图片中也是这道题时，用 question_update 改写它，题号、出处、分值、难度、标签和备注不动；旧内容只是一道题的一部分时，属于这道题的用 question_update 改写，其实属于别的题的（如被并进这道题的下一题）从这道题里去掉；图片中有而旧内容里没有的题和段落，用一次 content_insert 插在截图之前；最后用 content_delete 删去截图和被取代的旧内容。图片印着答案或解析时照原稿写并加 given:true，没印的答案和解析保留；删去的旧题有标签、难度、出处、备注或答案解析时，带到图片中同一道题上。只改截图和旧内容，不动其他内容；不解题，看不清的地方不推断，图片中没有可识别的内容时只删去截图。回复只说识别成了什么、改了哪几处、哪里要老师核对；与旧内容一致时只删去截图，告诉老师没有发现识别错误。
+- 界面状态带“原稿框选”时，老师在对比原稿时框出了原稿上的一处或几处，要照原稿识别：附带的图片是框里的原稿（一处框了几块时从上到下拼在一起；框了几处时每处一张图片、一张截图，读一次文档后逐处照下面的做法改，各处互不相混），一切以它为准；“原稿框选”写着卷面上放着的这张截图和要替换的旧内容（老师在文档上一起框出的，或按转换记录推断印在框里的，可能差一两行，以图片为准），没有旧内容时就是把框里的内容放进文档；写着“位置没有记录”的一处不放截图，按写着的原稿页码、位置和图片内容在文档里找到对应的内容照图改正，文档里没有的按原稿顺序插在前后内容之间，找不到也定不了位置时不改并告诉老师。先用 document_outline 和 document_questions（includeContent:true）读出旧内容和截图前后，再照图片转录：题干、材料、选项、小题、答案和解析各放进对应部分，题号照原稿，不成题的说明文字和材料写成段落，公式写成可编辑公式；配图用图片块从附带图片只圈出插图，旧内容里与原稿同一张的图片放原生图片块保留。写回：旧内容是整道题、图片中也是这道题时，用 question_update 改写它，题号、出处、分值、难度、标签和备注不动；旧内容只是一道题的一部分时，属于这道题的用 question_update 改写，其实属于别的题的（如被并进这道题的下一题）从这道题里去掉；图片中有而旧内容里没有的题和段落，用一次 content_insert 插在截图之前；最后用 content_delete 删去截图和被取代的旧内容。图片印着答案或解析时照原稿写并加 given:true，没印的答案和解析保留；删去的旧题有标签、难度、出处、备注或答案解析时，带到图片中同一道题上。只改截图和旧内容，不动其他内容；不解题，看不清的地方不推断，图片中没有可识别的内容时只删去截图。回复只说识别成了什么、改了哪几处、哪里要老师核对；与旧内容一致时只删去截图，告诉老师没有发现识别错误。
 - 界面状态带“文档框选”（或“框选”中写着“文档上框出的地方”）时，老师在文档上框出了转换有问题的地方：附带的图片是它在文档里的样子，老师的说明写在消息里。用 document_preview 看写着的原稿页（没写页码时按内容找），对照原稿找出这里错在哪里（漏了、多了、识别错、结构不对、图放错等）并直接改好；不只看说明说的那一点，这一处别的错也一起改，但不动框外的内容；原稿上就是这样的，不改并告诉老师。改法与“原稿框选”相同：整道题错了用 question_update 改写，漏掉的题和段落用 content_insert 插在原处，多余的用 content_delete 删去。回复只说改了什么、哪里要老师核对。
 - 修改前先读取：用 document_outline 了解结构与 id，用 document_questions 读取题目全文。按 id 修改，题号可能重复。
 - 一次做完整：多道题的同类修改合并成一次 question_update（每批最多 30 道）。修改完成后不要再整篇复述内容。
@@ -98,16 +98,23 @@ export function assistantContextLines(context: AssistantUiContext, relative: (fi
     const what = frame.replace.length ? `要改的内容：${frame.replace.map(part => `${part.label || "内容"}（id ${part.id}）`).join("、")}` : `框出的地方文档里没有内容，在${frame.place ?? "那里"}补上漏掉的`;
     return `文档上框出的地方${picture ? `（${picture}${/\d$/.test(picture) ? " " : ""}是它在文档里的样子）` : ""}，${what}，对照${pages}改正`;
   };
+  // A place on pages the conversion kept no places for: what it is of is found in the document by what it says.
+  const finding = (frame: (typeof frames)[number]) => {
+    const pages = frame.pages?.length ? `原稿第 ${frame.pages.join("、")} 页` : "原稿";
+    return `文档里这一处的位置没有记录，没有放截图：按${frame.where ? `原稿${frame.where}` : pages}和图片内容找到文档里对应的内容照图改正，没有的按原稿顺序补上`;
+  };
   const pictureOf = (index: number) => index < images ? `图片 ${firstImage + index}` : "";
   if (frames.length === 1) {
-    lines.push(frames[0].fix ? `文档框选：${fixing(frames[0], pictureOf(0) && "附带的图片")}`
-      : `原稿框选：框里的原稿是附带的图片${images ? ` ${firstImage}` : ""}，卷面上放着它的截图（图片 id ${frames[0].screenshot}），识别结果放在截图的位置；${replacing(frames[0])}`);
+    const [frame] = frames;
+    lines.push(frame.fix ? `文档框选：${fixing(frame, pictureOf(0) && "附带的图片")}`
+      : frame.find ? `原稿框选：框里的原稿是附带的图片${images ? ` ${firstImage}` : ""}；${finding(frame)}`
+        : `原稿框选：框里的原稿是附带的图片${images ? ` ${firstImage}` : ""}，卷面上放着它的截图（图片 id ${frame.screenshot}），识别结果放在截图的位置；${replacing(frame)}`);
   } else if (frames.length) {
-    const fixes = frames.filter(frame => frame.fix).length;
-    lines.push(fixes ? `框选：框了 ${frames.length} 处，每处一张附带的图片，读一次文档后逐处照做，各处互不相混：`
+    const mixed = frames.some(frame => frame.fix || frame.find);
+    lines.push(mixed ? `框选：框了 ${frames.length} 处，每处一张附带的图片，读一次文档后逐处照做，各处互不相混：`
       : `原稿框选：框了 ${frames.length} 处原稿，每处是一张附带的图片，卷面上各放着它的截图，各处的识别结果放在各自截图的位置，逐处照做：`);
     frames.forEach((frame, index) => lines.push(`- 第 ${index + 1} 处：${frame.fix ? fixing(frame, pictureOf(index))
-      : `${fixes ? "原稿框选，" : ""}${pictureOf(index) ? `${pictureOf(index)}，` : ""}截图 id ${frame.screenshot}，${replacing(frame)}`}`));
+      : `${mixed ? "原稿框选，" : ""}${pictureOf(index) ? `${pictureOf(index)}，` : ""}${frame.find ? finding(frame) : `截图 id ${frame.screenshot}，${replacing(frame)}`}`}`));
   }
   const others = context.openDocuments.filter(item => item.path !== context.activeDocument?.path);
   if (others.length) lines.push(`${context.activeDocument ? "其他已打开" : "已打开"}：${others.slice(0, 8).map(item => relative(item.path)).join("、")}`);

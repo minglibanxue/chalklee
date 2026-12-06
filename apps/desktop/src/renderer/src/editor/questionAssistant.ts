@@ -38,19 +38,19 @@ export interface ImageAssistantRequest {
   selection: AssistantSelection;
 }
 
-/** Reading what is framed on the original beside the paper, in place of what of the paper it stands for. */
 /**
- * What the teacher asks ChalkLee AI about the places framed, with the note they wrote on each, by its number: places on
- * the original to read, places on the document alone to put right against it.
+ * What the teacher asks ChalkLee AI about the places framed, with what they wrote for all of them and on each, by its
+ * number: places on the original to read, places on the document alone to put right against it.
  */
-export function sourceFrameAssistantPrompt(frames: readonly Pick<AssistantSourceFrame, "fix" | "place">[], replacing?: string, notes: readonly string[] = []) {
+export function sourceFrameAssistantPrompt(frames: readonly Pick<AssistantSourceFrame, "fix" | "find" | "place">[], replacing?: string, notes: readonly string[] = [], said?: string) {
   if (frames.length > 1) {
-    const asked = frames.some(frame => frame.fix) ? `对照原稿修改框出的 ${frames.length} 处` : `照原稿识别框里的 ${frames.length} 处`;
-    return [asked, ...notes.flatMap((note, index) => note ? [`第 ${index + 1} 处：${note}`] : [])].join("\n");
+    return [`对照原稿修改框出的 ${frames.length} 处`, ...(said ? [said] : []), ...notes.flatMap((note, index) => note ? [`第 ${index + 1} 处：${note}`] : [])].join("\n");
   }
-  const asked = frames[0]?.fix ? replacing ? `对照原稿修改文档里框出的${replacing}` : `对照原稿补上文档里${frames[0].place ?? "框出的地方"}漏掉的内容`
-    : replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
-  return notes[0] ? `${asked}\n${notes[0]}` : asked;
+  const [frame] = frames;
+  const asked = frame?.fix ? replacing ? `对照原稿修改文档里框出的${replacing}` : `对照原稿补上文档里${frame.place ?? "框出的地方"}漏掉的内容`
+    : frame?.find ? "对照原稿改正框出的内容"
+      : replacing ? `照原稿重新识别框里的内容，替换${replacing}` : "照原稿把框里的内容识别成题目";
+  return [asked, ...(said ? [said] : []), ...(notes[0] ? [notes[0]] : [])].join("\n");
 }
 
 export interface SourceFrameAssistantRequest {
@@ -62,6 +62,8 @@ export interface SourceFrameAssistantRequest {
   replacing?: string;
   /** What the teacher wrote on each place framed, empty where nothing. */
   notes?: string[];
+  /** What the teacher wrote for all the places together. */
+  said?: string;
   /** Told how the run ends, as for a place to check after converting that the boxes were drawn for. */
   follow?: SourceFrameFollow;
 }

@@ -73,6 +73,7 @@ import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveRes
 import { redrawFigure, reviewFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
+import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
 import { normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService } from "./agent/workspace";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
@@ -1243,6 +1244,16 @@ function registerIpc(): void {
     if (!items.length) throw new Error("找不到要重画的图。");
     const request = typeof said === "string" && said.trim() ? said.trim().slice(0, FIGURE_SAID_MAX_LENGTH) : undefined;
     clipboard.writeText(figureRedrawInstruction(path.relative(workspaceRoot, file).split(path.sep).join("/"), items, request));
+  });
+  handleDesktop("frame:copy-instruction", (_event, filePath: string, sourcePath: unknown, handOff: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const file = assertWorkspaceChalkLeePath(workspaceRoot, filePath);
+    const request = normalizeSourceFrameHandOff(handOff);
+    if (!request) throw new Error("找不到框出的地方。");
+    const relative = (target: string) => path.relative(workspaceRoot!, target).split(path.sep).join("/");
+    const source = typeof sourcePath === "string" ? path.resolve(sourcePath) : null;
+    const within = source && !relative(source).startsWith("..") && !path.isAbsolute(relative(source)) ? relative(source) : null;
+    clipboard.writeText(sourceFrameInstruction(relative(file), within, request));
   });
   handleDesktop("figure:steps", (_event, filePath: string, documentId: unknown, imageId: unknown) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");

@@ -9,6 +9,7 @@ import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
 import type { AssistantSelection } from "../../../shared/agent/assistant";
+import type { SourceFrameHandOff } from "../../../shared/agent/sourceFrameHandOff";
 
 export interface OutlineItem {
   id: string;
@@ -142,33 +143,10 @@ export interface SourcePoint { page: number; x: number; y: number }
 export interface SourceFrameLayer { page: number; element: HTMLElement }
 
 /**
- * A question or group of a document where it is printed on a PDF original, as the conversion said: its name as numbered
- * (第 7 题, 第 7–11 题, 例 1), and its area on each page and column it runs down.
- */
-export interface SourceQuestionFrame { id: string; name: string; parts: SourceRegionPart[] }
-
-/** Pictures printed side by side and read into one paragraph whose places are not each known: where the row is, and its
- * pictures in order with their widths on paper. */
-export interface SourceFigureRow { page: number; box: SourceBox; figures: { id: string; widthPt: number }[] }
-/** Pictures framed on the original to take to another question: how many, the questions they are in now, and where to. */
-export interface SourceFigureOffer { count: number; from: string; target?: { id: string; name: string }; reason?: string }
-/** A picture of a document framed where it was cut from a PDF original, and the question it is in. */
-export interface SourceFigureFrame { id: string; page: number; box: SourceBox; question?: string }
-/** A picture the box framed on the original is of: 替换题图 replaces it with what is framed. */
-export interface SourceReplaceOffer { id: string; name: string }
-/**
- * The question a box framed on the original over what the document lacks is printed in, as a picture the conversion left
- * out, which can be put in it as it is (放进).
- */
-export interface SourceMissingOffer {
-  id: string; name: string;
-  /** The question's one picture whose place on the original is not known, which the box may be of. */
-  unplacedFigure?: string;
-}
-/**
  * What ChalkLee AI reading what is framed on the original does: replaces what of the document it stands for (`ids`,
- * named as `replacing`, as "第 6 题"), selected in the document after the box was drawn (`chosen`) or printed in the box;
- * or, where the document has none of it, puts what it reads `place` (as "第 7 题后面"). Else why it cannot (`reason`).
+ * named as `replacing`, as "第 6 题"), framed on the document with it (`chosen`) or printed in the box; where the document
+ * has none of it, puts what it reads `place` (as "第 7 题后面"); on a page the conversion kept no places for, finds where
+ * it is itself (`unplaced`, the box `where` on the original). Else why it cannot (`reason`).
  * `groups`: the boxes, as indexes of those framed, that make each place it reads, one picture each, as
  * `sourceFrameGroups` gives them. Where there is more than one, `ids` are all they replace and `places` says what is done
  * at each, as "替换第 3 题" or "放在第 9 题后面".
@@ -177,14 +155,13 @@ export interface SourceMissingOffer {
  * `fixes`: how many of the places are framed on the document alone, for ChalkLee AI to put right against the original
  * rather than read from a picture of it; `fix` where that is the one place.
  */
-export interface SourceFrameOffer { ids: string[]; replacing?: string; chosen?: boolean; place?: string; reason?: string; groups: number[][]; places?: string[]; fix?: boolean; fixes?: number }
+export interface SourceFrameOffer { ids: string[]; replacing?: string; chosen?: boolean; place?: string; unplaced?: boolean; where?: string; reason?: string; groups: number[][]; places?: string[]; fix?: boolean; fixes?: number }
 /**
- * What the teacher picked in the document for a box drawn on the original while it was the box at hand: what was
- * selected there, to replace, or the block the caret was put in, for what is read to go after it (or in its place, an
- * empty line). By ids, which stay as the document changes; the block also by where it was among the document's.
+ * What a box drawn on the original stands for in the document, framed there right after it where the conversion kept no
+ * places for its page: what to replace. By ids, which stay as the document changes.
  */
-export type SourceFrameChoice = { selected: SourceFrameReplaced[] } | { caret: { id?: string; index: number } };
-/** What the teacher gave a box drawn on the original: what was picked for it in the document, and a note for ChalkLee AI. */
+export interface SourceFrameChoice { selected: SourceFrameReplaced[] }
+/** What the teacher gave a box drawn on the original: what it stands for in the document, and a note for ChalkLee AI. */
 export interface SourceFrameGiven { choice?: SourceFrameChoice; note?: string }
 /**
  * A box drawn on a Word original: the blocks of words of the document starting in it, and the one starting last above it
@@ -200,13 +177,13 @@ export interface SourceFramePart extends SourceRegionPart, SourceFrameGiven {}
 export interface DocumentFrameBox { blocks: string[]; after?: string | null; note?: string }
 /**
  * What of the document the boxes drawn on an original cover, one for each box: on a PDF, its area of a page, read
- * against where the conversion put each block; on a Word original, the blocks of words in it. `active`: the box at hand,
- * for which what the teacher selects or clicks in the document now counts.
+ * against where the conversion put each block; on a Word original, the blocks of words in it.
  */
 export type SourceFrameArea = ({ parts: SourceFramePart[]; sourceId?: string } | { boxes: WordFrameBox[] }) & {
   /** Boxes drawn on the document, counted after those on the original. */
   documents?: DocumentFrameBox[];
-  active?: number;
+  /** What the teacher wrote for all the places together. */
+  said?: string;
 };
 /**
  * The picture of the boxes framed (as indexes of them) that make one place ChalkLee AI reads: of the original, or of the
@@ -215,8 +192,6 @@ export type SourceFrameArea = ({ parts: SourceFramePart[]; sourceId?: string } |
 export interface SourceFrameShot { image: SourceCapturedImage; boxes: number[] }
 /** Told how ChalkLee AI's run on what is framed ends: whether it changed the document, and when that change is put back. */
 export interface SourceFrameFollow { onEnded(edited: boolean): void; onUndone(): void }
-/** The picture the teacher is at in the document. */
-export interface SourceTarget { figure?: string }
 
 export interface PreviewController {
   zoomIn(anchor?: ZoomPoint): void;
@@ -250,80 +225,33 @@ export interface PreviewController {
   imageCaptureTarget?(): ImageCaptureTarget;
   /** ChalkLee editors only: replace the selected figure or insert a captured figure at the caret. */
   applyCapturedImage?(image: SourceCapturedImage, mode: "replace" | "insert"): boolean;
-  /**
-   * ChalkLee editors only: 合成一道题 for an area framed on a PDF original over questions all printed in it, with material
-   * or lines between them (not counting answers printed at the back): what it would put together (as "材料和第 7–11 题"),
-   * the questions it takes in and all it takes (`ids`), or why it cannot; null when the area holds only some of a question,
-   * lines alone or one question alone.
-   */
-  sourceMergeOffer?(parts: SourceRegionPart[], sourceId?: string): { names: string; questions?: string[]; ids: string[]; reason?: string } | null;
-  /** ChalkLee editors only: make what is printed in the framed area one question; its id, or null when it cannot. */
-  mergeSourceQuestions?(parts: SourceRegionPart[], sourceId?: string): string | null;
-  /**
-   * ChalkLee editors only: told each question and group printed on this original, framed where it is printed, now and
-   * each time the document changes; null stops it.
-   */
-  setQuestionFramesListener?(sourceId: string, listener: ((frames: SourceQuestionFrame[], figures: SourceFigureFrame[]) => void) | null): void;
-  /** ChalkLee editors only: select this picture, leaving the focus where it is; scrolled to when out of view. */
-  selectSourceTarget?(target: SourceTarget): boolean;
-  /** ChalkLee editors only: told the picture the teacher goes to in the document while framing; null stops it. */
-  setSourceTargetListener?(listener: ((target: SourceTarget) => void) | null): void;
-  /** ChalkLee editors only: the picture a box framed on the original is of, to replace with what is framed; null where none. */
-  sourceReplaceOffer?(parts: SourceRegionPart[], sourceId?: string): SourceReplaceOffer | null;
-  /**
-   * ChalkLee editors only: replace this picture with one framed on the original at `part`, at the same scale on the page,
-   * and keep where it was framed as its place; false when it cannot.
-   */
-  replaceSourceFigure?(id: string, image: SourceCapturedImage, part: SourceRegionPart, sourceId?: string): boolean;
-  /** ChalkLee editors only: the question a box framed on the original over what the document lacks is printed in, or null. */
-  sourceMissingOffer?(parts: SourceRegionPart[], sourceId?: string): SourceMissingOffer | null;
-  /** ChalkLee editors only: put a picture framed at `part` into this question, where it is printed among its blocks. */
-  placeSourceFigure?(questionId: string, image: SourceCapturedImage, part: SourceRegionPart, sourceId?: string): boolean;
+  /** ChalkLee editors only: told each time the document changes, a frame late at most, while framing; null stops it. */
+  setDocumentChangeListener?(listener: (() => void) | null): void;
   /** ChalkLee editors only: undo or redo the last change, as Cmd+Z in the document does; false when there is none. */
   undo?(): boolean;
   redo?(): boolean;
-  /** ChalkLee editors only: rows of pictures on these pages of the original whose places are each still to be found. */
-  sourceFigureRows?(sourceId: string, pages: number[]): SourceFigureRow[];
-  /** ChalkLee editors only: where pictures are printed on the original, as found from its print. */
-  placeSourceFigures?(sourceId: string, places: { id: string; page: number; box: SourceBox }[]): void;
-  /**
-   * ChalkLee editors only: for an area framed on the original that holds pictures and nothing else, 移到 the question the
-   * teacher put the caret in after drawing it (at `since`, a time as Date.now() gives it), else to the one the caption
-   * printed by them names (`captions`, the numbers of "第5题图"); null when the area holds more than pictures or they are
-   * where they should be.
-   */
-  sourceFigureOffer?(parts: SourceRegionPart[], sourceId: string | undefined, since: number, captions: number[]): SourceFigureOffer | null;
-  /** ChalkLee editors only: take the framed pictures to that question; where they went, or null. */
-  moveSourceFigures?(parts: SourceRegionPart[], sourceId: string | undefined, since: number, captions: number[]): { id: string; name: string } | null;
-  /**
-   * PDF originals: the text printed in these areas of its pages, as its text layer holds it; empty for a scan. Words a
-   * little under each area count, `below` thousandths of the page (by default as far as a caption under a picture).
-   */
-  sourceTextWithin?(parts: SourceRegionPart[], below?: number): Promise<string>;
   /**
    * ChalkLee editors only: the places the boxes drawn on an original are, as indexes of them, for ChalkLee AI to read
    * each from a picture of its own: boxes over what follows on in the document (a question printed over two columns,
    * material and the questions after it) are one place, the rest each their own. On a PDF a place's boxes and the places
-   * go as the original is read; on a Word original, as the document goes. The box at hand counts what the teacher selected
-   * or clicked in the document after `since`.
+   * go as the original is read; on a Word original, as the document goes.
    */
-  sourceFrameGroups?(area: SourceFrameArea, since: number): number[][];
+  sourceFrameGroups?(area: SourceFrameArea): number[][];
   /**
-   * ChalkLee editors only: what the teacher selected, or where they put the caret, in the document after `since` (a time
-   * as Date.now() gives it), to keep with the box drawn on the original it was picked for; null where nothing was.
+   * ChalkLee editors with ChalkLee AI at hand: what ChalkLee AI reading the boxes drawn would replace, or where it would
+   * put what it reads, place by place.
    */
-  sourceFrameChoice?(since: number): SourceFrameChoice | null;
-  /**
-   * ChalkLee editors with ChalkLee AI at hand: what ChalkLee AI reading the boxes drawn on the original would replace, or
-   * where it would put what it reads, place by place: what the teacher picked in the document for a box goes before what
-   * is printed in it, for the box at hand what they selected or clicked after `since`.
-   */
-  sourceFrameOffer?(area: SourceFrameArea, since: number): SourceFrameOffer | null;
+  sourceFrameOffer?(area: SourceFrameArea): SourceFrameOffer | null;
   /**
    * ChalkLee editors only: put the picture of each place framed where the offer says and have ChalkLee AI read them, in
    * place of what they stand for; false where the places are no longer those the pictures are of.
    */
-  recognizeSourceFrame?(shots: SourceFrameShot[], area: SourceFrameArea, since: number, follow?: SourceFrameFollow): boolean;
+  recognizeSourceFrame?(shots: SourceFrameShot[], area: SourceFrameArea, follow?: SourceFrameFollow): boolean;
+  /**
+   * ChalkLee editors only: put the picture of each place framed where the offer says, for an AI app outside ChalkLee to
+   * read them from the document; what to tell it, or null where the places are no longer those the pictures are of.
+   */
+  handOffSourceFrame?(shots: SourceFrameShot[], area: SourceFrameArea): SourceFrameHandOff | null;
   /** ChalkLee editors only: mark these blocks, as what an action on the original changes, in sight; none lets go of them. */
   showSourceTargets?(ids: readonly string[]): void;
   /**

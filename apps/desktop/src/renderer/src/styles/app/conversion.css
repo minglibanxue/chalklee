@@ -305,27 +305,85 @@
   cursor: crosshair !important;
   user-select: none;
 }
-/* Taking all the boxes away, where there are several. */
-.source-capture-hint.has-action {
-  padding: 3px;
-  pointer-events: auto;
+/* Sending the places framed, at the foot of the original: a note for all of them, taking them away, and sending. */
+.frame-send-bar {
+  position: absolute;
+  z-index: 31;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 4px;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 10px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+  cursor: default;
 }
-.source-capture-hint.has-action button {
+.frame-send-note {
+  flex: 1 1 220px;
+  min-width: 80px;
+  width: 220px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 6px;
+  outline: 0;
+  background: var(--cm-ui-surface);
+  color: var(--cm-ui-text);
+  font: 400 var(--cm-font-size-small)/1 var(--cm-ui-font);
+}
+.frame-send-note::placeholder { color: var(--cm-ui-muted); }
+.frame-send-note:focus { border-color: var(--cm-theme-selection-border); }
+.frame-send-text {
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--cm-ui-text);
+  font-size: var(--cm-font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frame-send-bar button {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
-  padding: 0 10px 0 8px;
+  height: 26px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 6px;
   background: transparent;
   color: var(--cm-ui-text);
   font: 500 var(--cm-font-size-small)/1 var(--cm-ui-font);
+  white-space: nowrap;
   cursor: pointer;
 }
-.source-capture-hint.has-action button:focus-visible {
+.frame-send-bar button.primary {
+  background: var(--cm-theme-accent-strong);
+  color: var(--cm-theme-on-accent);
+}
+.frame-send-bar button.primary:hover:not(:disabled) {
+  background: var(--cm-theme-accent-deep);
+  color: var(--cm-theme-on-accent);
+}
+.frame-send-bar button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+.frame-send-bar button:focus-visible {
   outline: 2px solid var(--cm-theme-accent-deep);
   outline-offset: 1px;
+}
+.source-beside-frame:has(.frame-send-bar) .workspace-view-controls {
+  visibility: hidden;
+  pointer-events: none;
 }
 .source-capture-box {
   position: absolute;

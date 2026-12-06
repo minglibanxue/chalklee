@@ -48,10 +48,11 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   /** Absent where ChalkLee AI is not available. */
   onAsk?(text: string, follow: { onEnded(edited: boolean): void; onUndone(): void }): void;
   /**
-   * Frames the place on the document beside its original, the check as its note, for the teacher to say what is wrong
-   * before ChalkLee AI puts it right; false where the original cannot be beside it, and the place is asked about as it is.
+   * Frames the place on the document beside its original, the check as its note, to be sent to ChalkLee AI with the other
+   * places framed, the original turned to `next`, the place the banner goes on to; false where the original cannot be
+   * beside it, and the place is asked about as it is.
    */
-  onFrame?(place: ImportFollowUpItem, key: string): boolean;
+  onFrame?(place: ImportFollowUpItem, key: string, next?: ImportFollowUpItem): boolean;
   /** The places framed that ChalkLee AI is putting right now. */
   fixing?: readonly string[];
 }) {
@@ -141,9 +142,15 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
         </span> : null}
         <button type="button" disabled={busy || fixing === currentKey} onClick={() => void review()}>没问题</button>
         {canFix ? <button type="button" className="primary" disabled={!!fixing || framedFixing.includes(currentKey!)}
-          title={onFrame ? "在文档上框出这一处，写清哪里不对，再交给 ChalkLee AI" : undefined}
-          onClick={() => { if (!onFrame?.(current, currentKey!)) fix(current); }}>
-          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : "ChalkLee AI 修改"}
+          title={onFrame ? "在文档上框出这一处，和其他框出的地方一起交给 ChalkLee AI 修改" : undefined}
+          onClick={() => {
+            // Framed, it waits with the other places to be sent together; the banner goes on to the next, which the
+            // original is turned to with it.
+            const next = items.length > 1 ? items[(at + 1) % items.length] : undefined;
+            if (!onFrame?.(current, currentKey!, next)) fix(current);
+            else if (next) { setPlaceKey(followUpItemKey(next)); onReveal(next); }
+          }}>
+          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "加入修改" : "ChalkLee AI 修改"}
         </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
         {more}
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>

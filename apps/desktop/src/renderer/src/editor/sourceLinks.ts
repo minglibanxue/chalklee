@@ -46,13 +46,16 @@ export interface SourceRegionPart { page: number; box: SourceBox }
 
 /**
  * The blocks printed mostly inside an area the teacher framed on a PDF original, over one page or more: those with at
- * least half of their place in it. `unplaced` when a framed page has blocks but the conversion knew none of their places
- * on it, as on a scan read without OCR, which no frame can find.
+ * least half of their place in it. `unplaced` when a framed page has blocks but the conversion knew the places of few of
+ * them, as on a scan read without OCR where only the pictures cut have one, so that what a frame holds is not known.
  */
 export function sourceNodesWithin(anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string): { ids: string[]; unplaced: boolean } {
   const ids = new Set<string>();
   const places = pdfPlaces(anchors).filter(place => !sourceId || place.sourceId === sourceId);
-  const unplaced = parts.some(({ page }) => places.some(place => place.page === page) && !places.some(place => place.page === page && place.box));
+  const unplaced = parts.some(({ page }) => {
+    const own = places.filter(place => place.page === page);
+    return own.length > 0 && own.filter(place => place.box).length * 3 < own.length;
+  });
   for (const place of places) {
     for (const { page, box: [left, top, width, height] } of parts) {
       if (page !== place.page || !place.box) continue;

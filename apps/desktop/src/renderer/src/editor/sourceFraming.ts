@@ -1,18 +1,10 @@
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { SourceFigureFrame, SourceQuestionFrame } from "../viewers/types";
-import { answerNodeIds, figuresOf, sourceInsertionAfter, sourceNodesWithin, type SourceBox, type SourceRegionPart } from "./sourceLinks";
+import { answerNodeIds, figuresOf, sourceNodesWithin, type SourceRegionPart } from "./sourceLinks";
 
 const QUESTIONS = new Set(["question", "questionGroup"]);
 /** The parts of a question that are its answer, often printed at the back. */
 const ANSWERS = new Set(["questionAnswer", "questionAnalysis", "questionSolution"]);
-const FIGURES = new Set(["image", "imageInline"]);
-/** Where a group's material or a question's stem is: the blocks a picture can be put among. */
-const STEMS = new Set(["questionStem", "questionMaterial"]);
-
-const area = (box: SourceBox) => box[2] * box[3];
-const overlap = (a: SourceBox, b: SourceBox) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]))
-  * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
 
 /** The outermost question or group a position is in. */
 function outermostQuestion(doc: ProseMirrorNode, position: number): string | undefined {
@@ -36,67 +28,20 @@ function ownersById(doc: ProseMirrorNode) {
   return owners;
 }
 
-/** Where on this original each node is printed, when the conversion knew where on its page. */
-function boxedPlaces(anchors: readonly ChalkLeeSourceAnchor[], sourceId?: string) {
-  const places = new Map<string, SourceRegionPart>();
-  for (const anchor of anchors) {
-    const { locator } = anchor;
-    if (sourceId && anchor.sourceId !== sourceId || locator?.kind !== "pdf" || typeof locator.page !== "number" || !locator.box || places.has(anchor.nodeId)) continue;
-    places.set(anchor.nodeId, { page: locator.page, box: locator.box as SourceBox });
+/** The blocks on this original the conversion knew where on its page it printed. */
+function boxedBlocks(anchors: readonly ChalkLeeSourceAnchor[], sourceId?: string) {
+  const ids = new Set<string>();
+  for (const { nodeId, sourceId: own, locator } of anchors) {
+    if (sourceId && own !== sourceId || locator?.kind !== "pdf" || typeof locator.page !== "number" || !locator.box) continue;
+    ids.add(nodeId);
   }
-  return places;
-}
-
-/** Each picture of a document where it was cut from this original, with the outermost question it is in. */
-export function sourceFigureFrames(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], sourceId: string): SourceFigureFrame[] {
-  const places = boxedPlaces(anchors, sourceId), frames: SourceFigureFrame[] = [];
-  doc.descendants((node, position) => {
-    if (!FIGURES.has(node.type.name)) return true;
-    const id = node.attrs.id, place = typeof id === "string" ? places.get(id) : undefined;
-    const question = place && outermostQuestion(doc, position);
-    if (place) frames.push({ id, page: place.page, box: place.box, ...(question ? { question } : {}) });
-    return false;
-  });
-  return frames;
+  return ids;
 }
 
 /** The blocks a framed area holds that the document still has, not counting answers printed at the back. */
 function heldBlocks(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string) {
   const answers = answerNodeIds(doc), owners = ownersById(doc);
-  return { owners, ids: sourceNodesWithin(anchors, parts, sourceId).ids.filter(id => owners.has(id) && !answers.has(id)) };
-}
-
-/**
- * The picture a box framed on the original is of, to replace with what is framed: the one picture it overlaps by at
- * least a third of the smaller of the two, when the box holds no other block but the paragraph that picture stands in.
- * Null for a box over more than one part, or over text.
- */
-export function sourceReplaceTarget(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], figures: readonly SourceFigureFrame[], parts: readonly SourceRegionPart[], sourceId?: string): string | null {
-  if (parts.length !== 1) return null;
-  const [{ page, box }] = parts;
-  const touched = figures.filter(figure => figure.page === page && overlap(figure.box, box) >= Math.min(area(figure.box), area(box)) / 3);
-  if (touched.length !== 1) return null;
-  const id = touched[0].id, allowed = new Set([id]);
-  // The paragraph a picture stands in, alone or in a row with others.
-  doc.descendants(node => {
-    if (node.type.name !== "paragraph") return true;
-    if (figuresOf(node)?.some(figure => figure.attrs.id === id) && typeof node.attrs.id === "string") allowed.add(node.attrs.id);
-    return false;
-  });
-  return heldBlocks(doc, anchors, parts, sourceId).ids.every(held => allowed.has(held)) ? id : null;
-}
-
-/**
- * The question a box framed on the original over something the document lacks is in, as a picture the conversion left
- * out: the one whose frame most of each of its parts is in. Null when the box holds anything the document has, the pages
- * framed have no places of their own, or no frame takes most of it.
- */
-export function sourceMissingQuestion(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], frames: readonly SourceQuestionFrame[], parts: readonly SourceRegionPart[], sourceId?: string): string | null {
-  if (!parts.length || heldBlocks(doc, anchors, parts, sourceId).ids.length || sourceNodesWithin(anchors, parts, sourceId).unplaced) return null;
-  const within = (frame: SourceQuestionFrame) => parts.reduce((sum, part) => sum + Math.max(0, ...frame.parts.filter(own => own.page === part.page).map(own => overlap(own.box, part.box))), 0);
-  const total = parts.reduce((sum, part) => sum + area(part.box), 0);
-  const best = frames.map(frame => ({ frame, share: total > 0 ? within(frame) / total : 0 })).sort((a, b) => b.share - a.share)[0];
-  return best && best.share >= .6 ? best.frame.id : null;
+  return sourceNodesWithin(anchors, parts, sourceId).ids.filter(id => owners.has(id) && !answers.has(id));
 }
 
 /** A part of the document a box on the original stands for: a question or group whole, or a block, with the question it is in. */
@@ -111,8 +56,8 @@ export interface SourceFrameReplaced { id: string; whole: boolean; question?: st
  */
 export function sourceFrameReplacement(doc: ProseMirrorNode, anchors: readonly ChalkLeeSourceAnchor[], parts: readonly SourceRegionPart[], sourceId?: string): { replaced: SourceFrameReplaced[]; unplaced: boolean } {
   const { unplaced } = sourceNodesWithin(anchors, parts, sourceId);
-  const held = new Set(heldBlocks(doc, anchors, parts, sourceId).ids);
-  return { replaced: held.size ? heldReplacement(doc, held, new Set(boxedPlaces(anchors, sourceId).keys())) : [], unplaced };
+  const held = new Set(heldBlocks(doc, anchors, parts, sourceId));
+  return { replaced: held.size ? heldReplacement(doc, held, boxedBlocks(anchors, sourceId)) : [], unplaced };
 }
 
 /**
@@ -189,43 +134,6 @@ export function documentFrameReplacement(doc: ProseMirrorNode, held: ReadonlySet
       return false;
     }
     if (held.has(id) && (node.isTextblock || node.isBlock && node.isAtom)) { replaced.push({ id, whole: false, ...owner }); return false; }
-    return true;
-  });
-  return replaced;
-}
-
-/**
- * What of the document a selection there stands for, as for a box on the original: each question or group all of whose
- * lines but its answer are selected, whole; else each block with an id it touches, a table whole.
- */
-export function selectionReplacement(doc: ProseMirrorNode, from: number, to: number): SourceFrameReplaced[] {
-  if (from >= to) return [];
-  const covered = (node: ProseMirrorNode, position: number) => {
-    let all = true, any = false;
-    node.descendants((inner, offset) => {
-      if (!all || ANSWERS.has(inner.type.name)) return false;
-      if (!inner.isTextblock) return true;
-      const start = position + 1 + offset + 1, end = start + inner.content.size;
-      any = true;
-      if (start < from || end > to) all = false;
-      return false;
-    });
-    return all && any;
-  };
-  const replaced: SourceFrameReplaced[] = [];
-  doc.nodesBetween(from, to, (node, position) => {
-    const id = node.attrs.id;
-    if (ANSWERS.has(node.type.name)) return false;
-    if (typeof id !== "string" || !id) return true;
-    const question = outermostQuestion(doc, position);
-    const owner = question && question !== id ? { question } : {};
-    if (QUESTIONS.has(node.type.name)) {
-      if (covered(node, position)) { replaced.push({ id, whole: true, ...owner }); return false; }
-      return true;
-    }
-    // A line the selection only starts at the end of, or ends at the start of, is not selected.
-    if (node.isTextblock && (position + 1 + node.content.size <= from || position + 1 >= to)) return false;
-    if (node.type.name === "table" || node.isTextblock || node.isBlock && node.isAtom) { replaced.push({ id, whole: false, ...owner }); return false; }
     return true;
   });
   return replaced;
@@ -324,52 +232,6 @@ export function sourceFramePlaces(spans: readonly (readonly [number, number] | n
     else places.push({ boxes: [index], end: to });
   }
   return [...places.map(place => place.boxes), ...spans.flatMap((span, index) => span ? [] : [[index]])];
-}
-
-/**
- * Where a picture framed on the original goes in a question: after the last block of its stem, a group's material or a
- * sub-question's stem printed before it, as a page is read; first in its stem (or material) where they are all printed
- * after it; at the end of it where none of them says where on the page. Null when the question is gone.
- */
-export function figureInsertionPosition(doc: ProseMirrorNode, questionId: string, anchors: readonly ChalkLeeSourceAnchor[], part: SourceRegionPart, sourceId?: string): number | null {
-  let question: { node: ProseMirrorNode; position: number } | null = null;
-  doc.descendants((node, position) => {
-    if (question) return false;
-    if (QUESTIONS.has(node.type.name) && node.attrs.id === questionId) { question = { node, position }; return false; }
-    return true;
-  });
-  const found = question as { node: ProseMirrorNode; position: number } | null;
-  if (!found) return null;
-  // The blocks of its stems, in order, each with the ids of all it holds and where it ends.
-  const blocks: { ids: string[]; end: number }[] = [];
-  let first: { start: number; end: number } | null = null;
-  found.node.descendants((node, offset) => {
-    if (!STEMS.has(node.type.name)) return !FIGURES.has(node.type.name) && node.type.name !== "paragraph";
-    const start = found.position + 1 + offset + 1;
-    first ??= { start, end: start + node.content.size };
-    node.forEach((child, childOffset) => {
-      const ids = typeof child.attrs.id === "string" ? [child.attrs.id] : [];
-      child.descendants(inner => { if (typeof inner.attrs.id === "string") ids.push(inner.attrs.id); return true; });
-      blocks.push({ ids, end: start + childOffset + child.nodeSize });
-    });
-    return false;
-  });
-  const stem = first as { start: number; end: number } | null;
-  if (!stem) return null;
-  const after = sourceInsertionAfter(blocks.map(block => block.ids), anchors, [part], sourceId);
-  return after === undefined ? stem.end : after < 0 ? stem.start : blocks[after].end;
-}
-
-/** The pictures of a question that the conversion did not say where on this original it cut from. */
-export function unplacedFigures(doc: ProseMirrorNode, questionId: string, anchors: readonly ChalkLeeSourceAnchor[], sourceId: string): string[] {
-  const places = boxedPlaces(anchors, sourceId), found: string[] = [];
-  doc.descendants((node, position) => {
-    if (!FIGURES.has(node.type.name)) return true;
-    const id = node.attrs.id;
-    if (typeof id === "string" && !places.has(id) && outermostQuestion(doc, position) === questionId) found.push(id);
-    return false;
-  });
-  return found;
 }
 
 const KIND_NAMES: Record<string, string> = {

@@ -391,8 +391,7 @@
   scrollbar-width: none;
 }
 
-/* Correcting the conversion on the original: a picture pointed at or selected framed where it was cut, and the boxes the
-   teacher draws, on a layer over each page to draw on. */
+/* Correcting the conversion on the original: the boxes the teacher draws, on a layer over each page to draw on. */
 .pdf-viewer-container .pdf-frame-layer {
   position: absolute;
   inset: 0;
@@ -411,17 +410,7 @@
   box-sizing: border-box;
   border-radius: 2px;
 }
-/* A picture is framed dashed where it was cut from the page. */
-.pdf-viewer-container .pdf-frame.is-figure {
-  outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .7);
-}
-.pdf-viewer-container .pdf-frame.is-figure.is-hovered {
-  background: rgb(var(--cm-theme-accent-rgb) / .06);
-}
-.pdf-viewer-container .pdf-frame.is-figure:is(.is-selected, .is-taken) {
-  outline: 0;
-}
-.pdf-viewer-container .pdf-frame:is(.is-figure.is-selected, .is-figure.is-taken, .is-draft) {
+.pdf-viewer-container .pdf-frame.is-draft {
   background: rgb(var(--cm-theme-accent-rgb) / .06);
   box-shadow: 0 0 0 1.5px var(--cm-theme-accent-strong);
 }
@@ -487,6 +476,25 @@
   color: var(--cm-theme-on-accent);
   font: 600 var(--cm-font-size-badge)/1 var(--cm-ui-font);
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* What the teacher wrote on a box, under it, so the places framed read at a glance. */
+.pdf-viewer-container .pdf-frame-label,
+.source-capture-overlay .pdf-frame-label {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -1.5px;
+  max-width: max(100%, 160px);
+  padding: 2px 6px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 4px;
+  background: var(--cm-ui-surface-raised);
+  color: var(--cm-ui-text);
+  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
 }
 .pdf-viewer-container .pdf-frame-tools button {

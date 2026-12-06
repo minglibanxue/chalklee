@@ -52,6 +52,9 @@ describe("the blocks printed in an area framed on the original", () => {
   it("tells where the conversion knew no places on a framed page, but not where the frame only missed them", () => {
     expect(sourceNodesWithin([...anchors, at("scan", 6)], [{ page: 6, box: [0, 0, 1000, 500] }])).toEqual({ ids: [], unplaced: true });
     expect(sourceNodesWithin(anchors, [{ page: 3, box: [0, 0, 1000, 500] }])).toEqual({ ids: [], unplaced: false });
+    // Only its picture cut, of all a page holds, says where it is printed: what a frame holds is still not known.
+    const lines = ["l1", "l2", "l3", "l4", "l5"].map(id => at(id, 7));
+    expect(sourceNodesWithin([...lines, at("figure", 7, [300, 600, 300, 200])], [{ page: 7, box: [0, 0, 1000, 500] }]).unplaced).toBe(true);
   });
 });
 

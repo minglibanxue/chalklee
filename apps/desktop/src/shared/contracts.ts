@@ -10,6 +10,7 @@ import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
+import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
@@ -436,6 +437,8 @@ export interface ChalkLeeDesktopApi {
   cancelFigureRedraw?(id: string): Promise<void>;
   /** Copies what to tell an AI app outside ChalkLee to draw these pictures of a document, or change one as `said`. */
   copyFigureInstruction?(path: string, figures: FigureHandOffItem[], said?: string): Promise<void>;
+  /** Copies what to tell an AI app outside ChalkLee to put right the places framed beside a document, against its original. */
+  copySourceFrameInstruction?(path: string, sourcePath: string | null, handOff: SourceFrameHandOff): Promise<void>;
   /** What was done to a document's picture, oldest first, and adding to it. */
   readFigureSteps?(path: string, documentId: string, imageId: string): Promise<FigureStep[]>;
   /** The ids of a document's pictures something was done to. */

@@ -61,6 +61,7 @@ import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversi
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
 import { SourceQuestionFrames, type FollowUpFrameRequest } from "../conversion/SourceQuestionFrames";
 import { WordSourceFrames } from "../conversion/WordSourceFrames";
+import type { FrameHandOffApi } from "../conversion/FrameSendBar";
 import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, selectedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
 import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
@@ -1589,12 +1590,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     controller.setSourcePointListener(point => setRulesPoint({ ...point, seq: ++rulesPointSeq.current }));
     return () => controller.setSourcePointListener?.(null);
   }, [rulesShown, viewerController, viewerOwnerId, activeTab?.file.fileId]);
-  // The right pane and the original share the same room: opening a right panel puts the original away, unless it was
-  // ChalkLee AI asked from the original with room for both.
+  // A right panel opened while the original is beside the document stays with it where all three fit, the file tree
+  // making way where that is enough; on a screen too narrow even then, the original gives way.
   useEffect(() => {
     if (!sourceBeside || !inspectorVisible) return;
-    if (keepSourceRef.current) keepSourceRef.current = false;
-    else closeSourceBeside(false);
+    const room = besideRoom();
+    if (room === "sidebar") {
+      setSidebarOpen(false);
+      setSourceBeside(current => current && { ...current, restoreLeft: true });
+    } else if (room === "none") closeSourceBeside(false);
   }, [inspectorVisible]);
 
   /**
@@ -1617,18 +1621,35 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     const tab: OpenTab = { ...createTab(file), loading: true };
+    // The right pane stays where all three fit, the file tree making way where that is enough; else it gives way.
+    const room = inspectorVisible ? besideRoom() : "fits";
     setSourceCaptureActive(false);
-    setSourceBeside({ ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) }, restoreRight: sourceBeside?.restoreRight ?? inspectorVisible });
+    setSourceBeside({
+      ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) },
+      restoreRight: sourceBeside?.restoreRight ?? room === "none", restoreLeft: sourceBeside?.restoreLeft || room === "sidebar"
+    });
     setBesideRuntime(null);
-    if (inspectorVisible) hideRightPane();
+    if (room === "sidebar") setSidebarOpen(false);
+    if (room === "none") hideRightPane();
     void loadSourceBeside(tab);
   }
 
+  /** Everything right of the document's left edge, which it shares with the original and the right pane. */
+  function besideWidth() {
+    const frame = documentFrameRef.current, row = frame?.parentElement;
+    return frame && row ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left : 0;
+  }
   /** Whether an original opens beside the document: the two share everything right of its left edge once the right pane gives way. */
   function fitsBeside(file: WorkspaceFileNode) {
-    const frame = documentFrameRef.current, row = frame?.parentElement;
-    const room = frame && row ? row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left : 0;
-    return !documentOnly && isOriginalKind(file.extension) && room >= SOURCE_BESIDE_MIN_WIDTH * 2;
+    return !documentOnly && isOriginalKind(file.extension) && besideWidth() >= SOURCE_BESIDE_MIN_WIDTH * 2;
+  }
+  /**
+   * Whether the right pane fits beside the document and its original: as they are, with the file tree out of the way, or
+   * not at all. Its handle comes out of the room too.
+   */
+  function besideRoom(): "fits" | "sidebar" | "none" {
+    const need = SOURCE_BESIDE_MIN_WIDTH * 2, left = besideWidth() - rightWidth - 12;
+    return left >= need ? "fits" : sidebarVisible && left + sidebarWidths.left >= need ? "sidebar" : "none";
   }
 
   async function loadSourceBeside(tab: OpenTab) {
@@ -1767,6 +1788,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onUndone: () => review(false)
     };
   }, []);
+  // Places framed are handed to an AI app outside ChalkLee, without a model service, for the document and original shown.
+  const framedPathsRef = useRef<{ document: string | null; source: string | null }>({ document: null, source: null });
+  framedPathsRef.current = { document: besideShown ? activeTab?.file.path ?? null : null, source: besideShown ? sourceBeside?.tab.file.path ?? null : null };
+  const frameHandOff = useMemo<FrameHandOffApi | null>(() => {
+    const copy = window.chalkLee?.copySourceFrameInstruction;
+    return copy ? {
+      copy: async handOff => {
+        const { document, source } = framedPathsRef.current;
+        if (!document) throw new Error("找不到这份文档");
+        await copy(document, source, handOff);
+      },
+      setUp: openConnectionSettings,
+      addModel: openAiSettings
+    } : null;
+  }, [openAiSettings, openConnectionSettings]);
   const followUpPlaceRef = useRef<ImportFollowUpItem | undefined>(undefined);
   const handleFollowUpPlace = useCallback((place?: ImportFollowUpItem) => {
     followUpPlaceRef.current = place;
@@ -2225,31 +2261,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showRightPane();
   }
 
-  /**
-   * Asked of ChalkLee AI while framing on the original: the original stays beside the document while it works, so the
-   * teacher goes on to the next place. The file tree makes way where all three would not fit; on a screen too narrow even
-   * then, the original gives way as for any right panel.
-   */
-  const keepSourceRef = useRef(false);
-  const keepSourceRoomRef = useRef<() => void>(() => {});
-  keepSourceRoomRef.current = () => {
-    const frame = documentFrameRef.current, row = frame?.parentElement;
-    // Already beside a right pane, the original stays as it is.
-    if (!besideShown || inspectorVisible || !frame || !row) return;
-    const need = SOURCE_BESIDE_MIN_WIDTH * 2, room = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - frame.getBoundingClientRect().left;
-    // The right pane and its handle come out of the room the document and the original share.
-    const left = room - rightWidth - 12;
-    if (left >= need) keepSourceRef.current = true;
-    else if (sidebarVisible && left + sidebarWidths.left >= need) {
-      keepSourceRef.current = true;
-      setSidebarOpen(false);
-      setSourceBeside(current => current && { ...current, restoreLeft: true });
-    }
-  };
-
   /** A question's or picture's ChalkLee AI request: similar questions open the config card, direct actions send at once. */
   const askQuestionAssistant = useCallback((request: PaperAssistantRequest) => {
-    if ("sourceFrames" in request) keepSourceRoomRef.current();
     setRightPanel("assistant");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
@@ -2270,7 +2283,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, activeDocument: request.filePath, ...("sourceFrames" in request
-      ? { text: sourceFrameAssistantPrompt(request.sourceFrames, request.replacing, request.notes), images: request.images, sourceFrames: request.sourceFrames,
+      ? { text: sourceFrameAssistantPrompt(request.sourceFrames, request.replacing, request.notes, request.said), images: request.images, sourceFrames: request.sourceFrames,
         ...(request.follow && workspaceRootRef.current ? { follow: { ...request.follow, document: workspaceRelativePath(workspaceRootRef.current, request.filePath) } } : {}) }
       : "image" in request
         ? { text: IMAGE_ASSISTANT_PROMPT, images: [request.image], selection: request.selection }
@@ -3604,13 +3617,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             }}
                             onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
                             fixing={fixingPlaces}
-                            onFrame={documentOnly || !workspace ? undefined : (place, key) => {
+                            onFrame={documentOnly || !workspace ? undefined : (place, key, next) => {
                               // Framed on the document beside its original, PDF or Word, the teacher sees what goes to ChalkLee AI and can put it right.
-                              const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
-                              const kept = joined ?? unfinishedTask.source;
-                              const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
+                              const originalOf = (item: ImportFollowUpItem) => {
+                                const joined = item.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(item.sourceId.slice(7)) - 1]?.source : undefined;
+                                const kept = joined ?? unfinishedTask.source;
+                                return workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
+                              };
+                              const file = originalOf(place);
                               if (!["pdf", "doc", "docx"].includes(file.extension) || !(besideShown && sourceBeside?.tab.file.fileId === file.fileId) && !fitsBeside(file)) return false;
-                              openSourceBeside(activeTab, file, place, place);
+                              // The original turns on to the next place where it is printed on the same original; the boxes stay with it.
+                              const shown = next && originalOf(next).fileId === file.fileId ? next : place;
+                              openSourceBeside(activeTab, file, shown, shown);
                               setSourceCaptureActive(true);
                               setFollowUpFrame({ item: place, key, note: place.reason, seq: ++followUpFrameSeq.current });
                               return true;
@@ -3684,6 +3702,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside.tab.file.fileId)?.[0]}
                   followUp={followUpFrame}
                   follow={followFixes}
+                  handOff={frameHandOff}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
@@ -3694,6 +3713,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   frameArea={wordFrameArea}
                   followUp={followUpFrame}
                   follow={followFixes}
+                  handOff={frameHandOff}
                   onClose={() => setSourceCaptureActive(false)}
                   onNotice={(message, alert) => notify(message, alert)}
                 />
@@ -3870,7 +3890,7 @@ interface SourceBeside {
   place: { page?: number; text?: string; /** Where on the page, when the conversion knew. */ box?: SourceBox; seq: number; /** The place to show in the document too, once both sides are laid out. */ reveal?: ImportFollowUpItem } | null;
   /** The right pane was open before and comes back when the original closes. */
   restoreRight: boolean;
-  /** The file tree made way for ChalkLee AI asked from the original, and comes back when the original closes. */
+  /** The file tree made way for the right pane beside the original, and comes back when the original closes. */
   restoreLeft?: boolean;
 }
 

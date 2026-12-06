@@ -190,6 +190,7 @@ const api: ChalkLeeDesktopApi = {
   redrawFigure: (request) => ipcRenderer.invoke("figure:redraw", request),
   cancelFigureRedraw: (id) => ipcRenderer.invoke("figure:cancel-redraw", id),
   copyFigureInstruction: (filePath, figures, said) => ipcRenderer.invoke("figure:copy-instruction", filePath, figures, said),
+  copySourceFrameInstruction: (filePath, sourcePath, handOff) => ipcRenderer.invoke("frame:copy-instruction", filePath, sourcePath, handOff),
   readFigureSteps: (filePath, documentId, imageId) => ipcRenderer.invoke("figure:steps", filePath, documentId, imageId),
   figuresWithSteps: documentId => ipcRenderer.invoke("figure:recorded", documentId),
   addFigureStep: (filePath, documentId, imageId, step) => ipcRenderer.invoke("figure:add-step", filePath, documentId, imageId, step),

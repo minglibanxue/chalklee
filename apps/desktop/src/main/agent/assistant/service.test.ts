@@ -638,6 +638,16 @@ describe("assistant panel messages", () => {
     expect(block).toContain("- 第 1 处：原稿框选，图片 1，截图 id shot1");
     expect(block).toContain("- 第 2 处：文档上框出的地方（图片 2 是它在文档里的样子），框出的地方文档里没有内容，在第 25 题后面补上漏掉的，对照原稿改正");
   });
+
+  it("has ChalkLee AI find a place on pages the conversion kept no places for", () => {
+    const picture = { data: "aGk=", mimeType: "image/png" };
+    const context = normalizeAssistantSendRequest({ text: "对照原稿修改框出的地方", images: [picture], context: {
+      workspaceRoot: "/w", activeDocument: { path: "/w/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null, basketCount: 0, openDocuments: [],
+      sourceFrames: [{ find: true, replace: [], pages: [3], where: "第 3 页从上往下 40%～55%" }]
+    } }).context;
+    expect(context.sourceFrames).toEqual([{ find: true, where: "第 3 页从上往下 40%～55%", pages: [3], replace: [] }]);
+    expect(assistantContextBlock(context, file => file, 1)).toContain("原稿框选：框里的原稿是附带的图片 1；文档里这一处的位置没有记录，没有放截图：按原稿第 3 页从上往下 40%～55%和图片内容找到文档里对应的内容照图改正");
+  });
 });
 
 describe("AssistantMemory", () => {
