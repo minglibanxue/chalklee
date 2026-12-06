@@ -91,7 +91,7 @@ import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeHighlightShown, chalkLeeNodeHighlightTransaction, chalkLeeNodesHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
-import { inSourceSight, questionParts, sourceInsertionAfter, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, withFigurePlaces, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
+import { inSourceSight, missingQuestionArea, questionPartOf, questionParts, sourceInsertionAfter, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, withFigurePlaces, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
 import { documentTextBlocks } from "./wordSourceLinks";
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
@@ -3040,6 +3040,28 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     placedAnchorsRef.current = { doc, anchors, placed };
     return placed;
   }, [editor]);
+  /**
+   * Where a place to check is in the document: its paragraph or picture, the question it is about where it is about a whole
+   * question, else the question with its number converted from its page. Null where the document has none of these, as a
+   * question that was not converted.
+   */
+  const conversionPlacePosition = useCallback((place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): number | null => {
+    if (!editor || editor.isDestroyed) return null;
+    const { doc } = editor.state;
+    let position = findChalkLeeConversionPlace(doc, { nodeId: place.nodeId, assetId: place.assetId });
+    if (position !== null && place.whole) {
+      const $position = doc.resolve(position);
+      for (let depth = $position.depth; depth > 0; depth -= 1) if (["question", "questionGroup"].includes($position.node(depth).type.name)) { position = $position.before(depth); break; }
+    }
+    if (position === null && place.question) {
+      // Of the questions with its number, the one converted from the page the place is on.
+      const pages = new Map((archiveRef.current.document.provenance?.anchors ?? []).flatMap(anchor => anchor.locator?.kind === "pdf" ? [[anchor.nodeId, anchor.locator.page] as const] : []));
+      const ids = buildChalkLeeOutline(doc).flatMap(item => item.kind === "question" && item.number === place.question ? [item.id] : []);
+      const id = ids.find(candidate => place.page !== undefined && pages.get(candidate) === place.page) ?? ids[0];
+      if (id) doc.descendants((node, at) => { if (position === null && node.attrs.id === id) position = at; return position === null; });
+    }
+    return position;
+  }, [editor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -3468,21 +3490,27 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       view.focus();
       view.dispatch(editor.state.tr.setSelection(selection));
     },
+    conversionPlaceFound: place => conversionPlacePosition(place) !== null,
+    missingQuestionArea: (number, sourceId) => {
+      if (!editor || editor.isDestroyed) return null;
+      const { doc } = editor.state, nodes = new Map<string, ProseMirrorNode>();
+      doc.descendants(node => { if (typeof node.attrs.id === "string") nodes.set(node.attrs.id, node); return true; });
+      const questions = buildChalkLeeOutline(doc).flatMap(item => {
+        const node = item.kind === "question" && item.number ? nodes.get(item.id) : undefined;
+        return node ? [{ number: item.number!, ids: questionPartOf(node).ids }] : [];
+      });
+      return missingQuestionArea(placedAnchors(), questions, number, sourceId) ?? null;
+    },
+    printedBoxes: (page, sourceId) => {
+      if (!editor || editor.isDestroyed) return [];
+      // Of what the document still has: a block taken out may still be in what the conversion recorded.
+      const present = new Set<string>();
+      editor.state.doc.descendants(node => { if (typeof node.attrs.id === "string") present.add(node.attrs.id); return true; });
+      return placedAnchors().flatMap(anchor => anchor.locator?.kind === "pdf" && anchor.locator.page === page && anchor.locator.box && anchor.sourceId === sourceId && present.has(anchor.nodeId) ? [anchor.locator.box as SourceBox] : []);
+    },
     conversionPlaceRect: place => {
       if (!editor || editor.isDestroyed) return null;
-      const { doc } = editor.state;
-      let position = findChalkLeeConversionPlace(doc, { nodeId: place.nodeId, assetId: place.assetId });
-      if (position !== null && place.whole) {
-        const $position = doc.resolve(position);
-        for (let depth = $position.depth; depth > 0; depth -= 1) if (["question", "questionGroup"].includes($position.node(depth).type.name)) { position = $position.before(depth); break; }
-      }
-      if (position === null && place.question) {
-        // Of the questions with its number, the one converted from the page the place is on.
-        const pages = new Map((archiveRef.current.document.provenance?.anchors ?? []).flatMap(anchor => anchor.locator?.kind === "pdf" ? [[anchor.nodeId, anchor.locator.page] as const] : []));
-        const ids = buildChalkLeeOutline(doc).flatMap(item => item.kind === "question" && item.number === place.question ? [item.id] : []);
-        const id = ids.find(candidate => place.page !== undefined && pages.get(candidate) === place.page) ?? ids[0];
-        if (id) doc.descendants((node, at) => { if (position === null && node.attrs.id === id) position = at; return position === null; });
-      }
+      const position = conversionPlacePosition(place);
       const dom = position === null ? null : editor.view.nodeDOM(position), element = dom instanceof HTMLElement ? dom : dom?.parentElement;
       if (!element?.getClientRects().length) return null;
       element.scrollIntoView({ block: "center" });
@@ -3729,7 +3757,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, changeSolutionVisibility, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, changeSolutionVisibility, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

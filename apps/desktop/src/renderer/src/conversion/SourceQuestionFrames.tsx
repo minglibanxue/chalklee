@@ -289,8 +289,43 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     const rect = documentController.conversionPlaceRect?.(followUp.item);
     const doc = rect && scroller ? documentBoxAt(documentController, scroller, rect) : null;
     if (!doc) {
-      pendingRef.current = { key: followUp.key, note: followUp.note };
-      onNotice("文档里没有这一处：在原稿上框出它，核对原因会写进说明");
+      // Not in the document, as a question not converted, it is framed where it is printed on the original: by its
+      // printed number where the page has text, else between the questions before and after it; else the check waits
+      // for the box the teacher draws.
+      const { key, note, item, seq } = followUp, { question } = item;
+      const wait = () => {
+        pendingRef.current = { key, note };
+        onNotice("文档里没有这一处：在原稿上框出它，核对原因会写进说明");
+      };
+      if (!question || item.sourceId && item.sourceId !== sourceId) { wait(); return; }
+      const between = documentController.missingQuestionArea?.(question, sourceId ?? "original") ?? null;
+      const pages = [...new Set([between?.page, item.page].filter((page): page is number => !!page))];
+      void (async () => {
+        let found: { page: number; box: SourceBox } | null = null;
+        for (const page of pages) {
+          const box = await sourceController.printedQuestionRegion?.(page, question, documentController.printedBoxes?.(page, sourceId ?? "original")).catch(() => null);
+          if (box) { found = { page, box }; break; }
+        }
+        found ??= between;
+        if (followUpSeen.current !== seq) return;
+        if (!found) { wait(); return; }
+        const { page, box } = found;
+        const id = newPartId();
+        freshRef.current = id;
+        setBoxes(list => [...list, { id, page, box, followUp: key }]);
+        setCurrent(id);
+        setNotes(old => ({ ...old, [id]: note }));
+        sourceController.showSourceRegion?.({ page, box });
+        // Drawn round what the page prints there once the page is drawn, as it measures the same twice running, unless
+        // the teacher has moved it by then.
+        const fit = (tries: number, last?: string) => window.setTimeout(() => {
+          const surface = sourceController.scrollElement?.()?.querySelector<HTMLElement>(`.page[data-page-number="${page}"]`);
+          const fitted = surface ? inkBounds(surface, box) : box, measured = fitted === box ? undefined : fitted.map(value => value.toFixed(1)).join();
+          if (!measured || measured !== last) { if (tries) fit(tries - 1, measured); return; }
+          setBoxes(list => list.map(item => item.id === id && item.box === box ? { ...item, box: fitted } : item));
+        }, 150);
+        fit(30);
+      })();
       return;
     }
     const id = newPartId();

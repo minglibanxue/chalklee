@@ -9,7 +9,8 @@ import { nearestZoomPage, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoom
 import { DOCUMENT_PAGE_STYLE } from "./pageAppearance";
 import { mostlyScanned } from "../conversion/scannedPdf";
 import { attachOverlayScrollbars } from "./overlayScrollbars";
-import { inSourceSight, sourceFocus, type SourceRegionPart } from "../editor/sourceLinks";
+import { inSourceSight, sourceFocus, type SourceBox, type SourceRegionPart } from "../editor/sourceLinks";
+import { printedQuestionBox, type PrintedText } from "./printedQuestion";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -383,6 +384,23 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       return canvasImage(drawn.map(item => item.canvas), Math.max(...drawn.map(item => item.widthPt)), `原稿第${pages.join("、")}页截图.png`);
     };
 
+    /** Where a question is printed on a page, by its printed number, from the page's text. */
+    const printedQuestionRegion = async (pageNumber: number, number: string, taken?: readonly SourceBox[]): Promise<SourceBox | null> => {
+      // Asked for as the original opens, it waits a little for the file to be read.
+      const pdf = loadedDocument ?? await Promise.race([loadingTask.promise.catch(() => null), new Promise<null>(resolve => window.setTimeout(() => resolve(null), 5000))]);
+      if (disposed || !pdf || pageNumber < 1 || pageNumber > pdf.numPages) return null;
+      const pdfPage = await pdf.getPage(pageNumber);
+      const viewport = pdfPage.getViewport({ scale: 1 });
+      const content = await pdfPage.getTextContent().catch(() => null);
+      if (disposed || !content) return null;
+      const items: PrintedText[] = content.items.flatMap(item => {
+        if (!("str" in item) || !item.str.trim()) return [];
+        const [x, baseline] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+        const height = Math.abs(item.height || item.transform[3]) || 10;
+        return [{ str: item.str, left: x, top: baseline - height, width: item.width, height }];
+      });
+      return printedQuestionBox(items, viewport.width, viewport.height, number, taken);
+    };
     const controller: PreviewController = {
       zoomIn: (point) => nudgeZoom(5, point),
       zoomOut: (point) => nudgeZoom(-5, point),
@@ -405,6 +423,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         if (target) void linkService.goToDestination(target as string | unknown[]);
       },
       scrollElement: () => container,
+      printedQuestionRegion,
       showSourceRegion: shown => {
         finishWheelZoom();
         // Turned to the block, else to its question where only the page of the block is known.

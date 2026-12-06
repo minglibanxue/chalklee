@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, X } from "lucide-react";
 import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
@@ -24,7 +24,7 @@ export function unfinishedConversionFor(tasks: readonly ConversionTask[], docume
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [] }: {
+export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
@@ -55,6 +55,8 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   onFrame?(place: ImportFollowUpItem, key: string): boolean;
   /** The places framed that ChalkLee AI is putting right now. */
   fixing?: readonly string[];
+  /** Whether the document has nothing of a place, as a question that was not converted, whatever the check first said. */
+  missing?(place: ImportFollowUpItem): boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,6 +87,10 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   lastPlace.current = at;
   const current: ImportFollowUpItem | undefined = active ? undefined : items[at];
   const currentKey = current && followUpItemKey(current);
+  // A question the document does not have was not converted, whatever the check said when it was written, as that its
+  // answer found no question: said so, it is what is put right.
+  const absent = useMemo(() => !!current?.question && !!missing?.(current), [current, missing]);
+  const told = current && absent ? { ...current, reason: "文档里没有这道题，原稿上的题目可能没有转换出来" } : current;
   useEffect(() => {
     onCurrentPlace?.(current);
     return () => { onCurrentPlace?.(undefined); };
@@ -121,7 +127,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
     ? task.status === "queued" ? "前面的转换完成后开始"
     : task.status === "stopping" ? "已完成的部分会保留，可稍后继续转换"
     : activity ? `${activity.step}，${activity.time}` : "转换在后台进行，你改过的内容保留"
-    : current ? followUpItemText(current) : pages && !followUp?.service ? conversionPagesText(pages, task.paused) : followUp ? conversionFollowUpText(followUp) : unfinished.detail);
+    : told ? followUpItemText(told) : pages && !followUp?.service ? conversionPagesText(pages, task.paused) : followUp ? conversionFollowUpText(followUp) : unfinished.detail);
   const hint = activity ? `${description}\n转换时可以继续查看和修改，你改过的内容保留` : description;
   const failed = !!error || !active && !delivered && !pages || !!pages && !!task.paused && !current;
   const more = pages ? <ConvertPartButton label="接着转" primary={!current} pageCount={pages.count} converted={pages.parts} disabled={busy} onStart={part => onConvertPart(task, part)} /> : null;
@@ -146,7 +152,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
           onClick={() => {
             // Framed, it stays in sight with the check in its note for the teacher to say what is wrong; it is sent with
             // the other places framed.
-            if (!onFrame?.(current, currentKey!)) fix(current);
+            if (!onFrame?.(told!, currentKey!)) fix(told!);
           }}>
           {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "框选" : "ChalkLee AI 修改"}
         </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}

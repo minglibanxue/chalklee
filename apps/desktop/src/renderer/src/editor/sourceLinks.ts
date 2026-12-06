@@ -212,6 +212,53 @@ const joined = (boxes: readonly SourceBox[], meet: (a: SourceBox, b: SourceBox) 
   return result;
 };
 
+/** A question of a document by the number it prints, with the ids of its nodes in document order, without its answers. */
+export interface NumberedQuestion { number: string; ids: readonly string[] }
+
+/**
+ * Where a question the document does not have is printed on one PDF original, as one that was not converted, from the
+ * questions numbered just before and after it: on the page where the one before ends and the one after starts, else
+ * below the end of the one before where its page has room, else above the start of the one after. Down from where the
+ * one before ends and up to where the one after starts, where the original says so on that page, as wide as what is
+ * printed in that column; else from the top of the page or down to where its text ends, across the page, as on a scan
+ * whose paragraphs say only their page. Undefined where neither says where it is printed.
+ */
+export function missingQuestionArea(anchors: readonly ChalkLeeSourceAnchor[], questions: readonly NumberedQuestion[], number: string, sourceId: string): { page: number; box: SourceBox } | undefined {
+  const target = Number(number);
+  if (!Number.isFinite(target)) return undefined;
+  const places = pdfPlaces(anchors).filter(place => place.sourceId === sourceId);
+  const byNode = new Map<string, SourcePlace>();
+  for (const place of places) {
+    const known = byNode.get(place.nodeId);
+    if (!known || !known.box && place.box) byNode.set(place.nodeId, place);
+  }
+  const numbered = questions.map(question => ({ value: Number(question.number), places: question.ids.flatMap(id => byNode.get(id) ?? []) }))
+    .filter(question => Number.isFinite(question.value));
+  // Just before and after it, said where or not: a question further off says nothing of where this one is.
+  const before = numbered.filter(question => question.value < target).sort((a, b) => b.value - a.value)[0];
+  const after = numbered.filter(question => question.value > target).sort((a, b) => a.value - b.value)[0];
+  const end = before?.places.at(-1), start = after?.places[0];
+  const endBottom = end?.box ? end.box[1] + end.box[3] : undefined;
+  const page = end && start && end.page === start.page ? end.page
+    : end && endBottom !== undefined && endBottom < 880 && (!start || end.page < start.page) ? end.page
+    : start?.page ?? end?.page;
+  if (!page) return undefined;
+  const onPage = places.flatMap(place => place.page === page && place.box ? [place.box] : []);
+  const foot = Math.max(930, ...onPage.map(box => box[1] + box[3]));
+  /** As wide as what the page prints across `column`'s, or across the page where nothing says where. */
+  const area = (column: SourceBox | undefined, top: number, bottom: number) => {
+    const beside = column ? onPage.filter(box => across(box, column)) : [];
+    const left = column ? Math.min(column[0], ...beside.map(box => box[0])) : 30, right = column ? Math.max(column[0] + column[2], ...beside.map(box => box[0] + box[2])) : 970;
+    return bottom - top > 8 ? { page, box: [left, top, right - left, bottom - top] as SourceBox } : undefined;
+  };
+  const above = end?.page === page && end.box ? end.box : undefined, below = start?.page === page && start.box ? start.box : undefined;
+  if (above && below && below[1] < above[1] + above[3] - 4) {
+    // The one after starts up another column: below the end of the one before where its column has room, else above it.
+    return endBottom! < 880 ? area(above, endBottom!, foot) : area(below, Math.max(40, ...onPage.filter(box => across(box, below) && box[1] + box[3] <= below[1] + 4).map(box => box[1] + box[3])), below[1]);
+  }
+  return area(above && below ? union(above, below) : above ?? below, above ? endBottom! : 40, below ? below[1] : foot);
+}
+
 /**
  * Where a part of a question is printed on one PDF original: on each page, the area of each column it runs down, as wide
  * as the blocks printed just above and below it in that column, as a stem cut short by a formula the text layer does not

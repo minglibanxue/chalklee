@@ -255,6 +255,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [previewState, setPreviewState] = useState<PreviewState>(DEFAULT_PREVIEW_STATE);
   const [viewerController, setViewerController] = useState<PreviewController | null>(null);
+  // A place to check the document has nothing of, as a question not converted: the banner says so.
+  const conversionPlaceMissing = useCallback((place: ImportFollowUpItem) => !!viewerController?.conversionPlaceFound && !viewerController.conversionPlaceFound(place), [viewerController]);
   const [viewerOwnerId, setViewerOwnerId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; alert: boolean } | null>(null);
   const [tabScrollMetrics, setTabScrollMetrics] = useState({ scrollLeft: 0, scrollWidth: 0, clientWidth: 0 });
@@ -3617,6 +3619,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             }}
                             onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
                             fixing={fixingPlaces}
+                            missing={conversionPlaceMissing}
                             onFrame={documentOnly || !workspace ? undefined : (place, key) => {
                               // Framed on the document beside its original, PDF or Word, the teacher sees what goes to ChalkLee AI and can put it right.
                               const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
@@ -3627,7 +3630,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                               // take the caret from the box's note.
                               openSourceBeside(activeTab, file, place);
                               setSourceCaptureActive(true);
-                              setFollowUpFrame({ item: place, key, note: place.reason, seq: ++followUpFrameSeq.current });
+                              // A question not converted is framed on the original alone, so its note says which it is.
+                              const note = place.question && conversionPlaceMissing(place) ? `第 ${place.question} 题没有转换出来，补上这道题` : place.reason;
+                              setFollowUpFrame({ item: place, key, note, seq: ++followUpFrameSeq.current });
                               return true;
                             }} /> : null}
                         </> : null}

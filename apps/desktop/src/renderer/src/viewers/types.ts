@@ -266,6 +266,15 @@ export interface PreviewController {
   /** ChalkLee editors only: a click on the document while it is framed, which puts the caret there or selects the picture. */
   placeDocumentCaret?(point: { x: number; y: number }): void;
   /** ChalkLee editors only: where in the window a place to check after converting shows, brought into sight; null where it is not found. */
+  /**
+   * ChalkLee editors only: where a question the document does not have is printed on one of its PDF originals, from
+   * where the questions numbered before and after it are; null where neither says.
+   */
+  missingQuestionArea?(number: string, sourceId: string): { page: number; box: SourceBox } | null;
+  /** ChalkLee editors only: where what the document has is printed on a page of one of its PDF originals. */
+  printedBoxes?(page: number, sourceId: string): SourceBox[];
+  /** ChalkLee editors only: whether the document has a place to check, as a question that was converted. */
+  conversionPlaceFound?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   conversionPlaceRect?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): SourceCaptureRect | null;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
   sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null;
@@ -300,6 +309,12 @@ export interface PreviewController {
    * the conversion put a block can be a line off.
    */
   showSourceRegion?(place: { page: number; box?: SourceBox; region?: SourceQuestionRegion }): void;
+  /**
+   * PDF originals with text only: where a question is printed on a page, by its printed number, as a box in thousandths
+   * of the page, above the first of `taken` below its number, where what the document has is printed; null where no
+   * line of the page starts with it.
+   */
+  printedQuestionRegion?(page: number, number: string, taken?: readonly SourceBox[]): Promise<SourceBox | null>;
   /** PDF originals only: where this place of a page, or the page, runs down the scrolling pages. */
   sourceRegionSpan?(place: { page: number; box?: SourceBox }): { top: number; bottom: number } | undefined;
   /** PDF originals only: told where the teacher clicks a page, in thousandths of the page; null stops it. */

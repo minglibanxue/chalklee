@@ -126,6 +126,14 @@ describe("unfinished conversion banner on a document", () => {
     await act(async () => follow.onUndone());
     expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "q37@7", false);
   });
+  it("says a question the document does not have was not converted, whatever its check first said", async () => {
+    const followUp = { questions: ["26"], pages: [], items: [{ question: "26", page: 6, reason: "答案没有归到题目里" }] };
+    const handlers = { ...callbacks(), onFrame: vi.fn(() => true), missing: (place: { question?: string }) => place.question === "26" };
+    render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 25, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] }), handlers);
+    expect(container.querySelector(".source-conversion-place")!.textContent).toBe("第 26 题：文档里没有这道题，原稿上的题目可能没有转换出来");
+    await click("框选");
+    expect(handlers.onFrame).toHaveBeenLastCalledWith(expect.objectContaining({ question: "26", reason: "文档里没有这道题，原稿上的题目可能没有转换出来" }), "q26@6");
+  });
   it("steps through the places to check and leaves each one once it is checked", async () => {
     const followUp = { questions: ["37", "41"], pages: [], items: [{ question: "41", page: 7, reason: "原稿答案的题号印成了 37" }, { question: "37", page: 7, reason: "结构可能不对" }] };
     const delivered = (reviewed?: string[]) => task({ status: "completed", reviewed, result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 45, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] });

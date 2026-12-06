@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeSourceAnchor } from "@chalklee/format";
 import { Schema } from "@tiptap/pm/model";
-import { inSourceSight, questionParts, sourceFocus, sourceInsertionAfter, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
+import { inSourceSight, missingQuestionArea, questionParts, sourceFocus, sourceInsertionAfter, sourceNodeAt, sourceNodesWithin, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, sourceScrollMap, sourceScrollPairs, type SourceScrollPoint } from "./sourceLinks";
 
 const at = (nodeId: string, page: number, box?: [number, number, number, number]): ChalkLeeSourceAnchor => ({ nodeId, sourceId: "original", locator: { kind: "pdf", page, ...(box ? { box } : {}) } });
 const anchors = [at("question", 3), at("question", 4), at("stem", 3, [100, 700, 800, 60]), at("tail", 4, [100, 80, 800, 40]), at("choiceA", 4, [100, 130, 380, 30]), at("choiceB", 4, [520, 130, 380, 30]), at("next", 4, [100, 300, 800, 60])];
@@ -204,3 +204,34 @@ describe("where something framed on the original but missing from the document g
   });
 });
 
+
+describe("where a question not converted is printed", () => {
+  const anchor = (nodeId: string, page: number, box: [number, number, number, number]): ChalkLeeSourceAnchor => ({ nodeId, sourceId: "original", locator: { kind: "pdf", page, box } }) as ChalkLeeSourceAnchor;
+  const questions = [{ number: "25", ids: ["q25a", "q25b"] }, { number: "27", ids: ["q27a", "q27b"] }];
+
+  it("is between the end of the question before it and the start of the one after", () => {
+    const anchors = [anchor("q25a", 6, [80, 60, 840, 40]), anchor("q25b", 6, [80, 110, 120, 20]), anchor("q27a", 6, [80, 560, 700, 20]), anchor("q27b", 6, [80, 590, 840, 20])];
+    expect(missingQuestionArea(anchors, questions, "26", "original")).toEqual({ page: 6, box: [80, 130, 840, 430] });
+  });
+
+  it("runs to the foot of the page where the next question starts on a later page", () => {
+    const anchors = [anchor("q25b", 5, [80, 400, 300, 20]), anchor("q27a", 6, [80, 60, 700, 20])];
+    expect(missingQuestionArea(anchors, questions, "26", "original")).toEqual({ page: 5, box: [80, 420, 300, 510] });
+  });
+
+  it("is at the top of the next page where the question before ends at the foot of its page", () => {
+    const anchors = [anchor("q25b", 5, [80, 900, 300, 20]), anchor("q27a", 6, [80, 500, 700, 20])];
+    expect(missingQuestionArea(anchors, questions, "26", "original")).toEqual({ page: 6, box: [80, 40, 700, 460] });
+  });
+
+  it("is across the page where the questions beside it say only their page, as on a scan", () => {
+    const anchors = [anchor("q24fig", 5, [541, 552, 260, 152]), { nodeId: "q25b", sourceId: "original", locator: { kind: "pdf", page: 5 } } as ChalkLeeSourceAnchor,
+      { nodeId: "q27a", sourceId: "original", locator: { kind: "pdf", page: 6 } } as ChalkLeeSourceAnchor, anchor("q27b", 6, [56, 694, 312, 175])];
+    // Not from the figure of question 24, the last that says where on its page before it.
+    expect(missingQuestionArea(anchors, [{ number: "24", ids: ["q24fig"] }, ...questions], "26", "original")).toEqual({ page: 6, box: [30, 40, 940, 890] });
+  });
+
+  it("is not known where neither neighbour says where it is printed", () => {
+    expect(missingQuestionArea([anchor("q25a", 6, [80, 60, 840, 40])], questions, "26", "answers")).toBeUndefined();
+  });
+});
