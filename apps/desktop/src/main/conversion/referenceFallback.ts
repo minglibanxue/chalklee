@@ -625,6 +625,8 @@ function concernReason(concern: string, textOf: (ref: string) => string | undefi
   const passage = () => quoted(textOf(concern.match(CONCERN_REF)?.[0] ?? ""));
   const moved = movedTo(concern), from = concern.match(/属于第\s*(\S+?)\s*题(?:的小问\s*\((\S+?)\))?/);
   if (concern.includes("留在了题外")) return "没有整理成题目";
+  // An answer whose number no question has: the question itself is what was not converted.
+  if (concern.includes("文档里没有这道题")) return "文档里没有这道题，原稿上的题目可能没有转换出来";
   if (concern.includes("已保留在原答案位置待核对")) return "答案没有归到题目里";
   if (concern.includes("答案印了两遍")) return "原稿印了两遍答案，请核对";
   if (concern.includes("两处答案不一致")) return "原稿两处答案不一致，请核对";

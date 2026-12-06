@@ -314,7 +314,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
       if (waits) report.waiting = (report.waiting ?? 0) + 1; else report.unmatched++;
       if (conflict) report.conflicting++;
       const sectionMismatch = entrySection && !candidates.length && numberedCandidates.length;
-      const reason = incompleteSource ? "部分页面尚未完成转换，归属待核对" : conflict ? "已有答案或解析，未覆盖" : entry.continuesPrevious && !continuation ? "续页归属未能确认" : candidates.length > 1 ? "有重复题号，归属不明确" : book && numberedCandidates.length ? "没有找到同一章节中的对应题目" : sectionMismatch ? `章节不一致（答案在“${entrySection}”，同题号题目在“${[...new Set(numberedCandidates.map(candidate => candidate.section ?? "未标章节"))].join("、")}”），请对照原稿检查是否漏了章节标题` : "未找到唯一对应题目";
+      const reason = incompleteSource ? "部分页面尚未完成转换，归属待核对" : conflict ? "已有答案或解析，未覆盖" : entry.continuesPrevious && !continuation ? "续页归属未能确认" : candidates.length > 1 ? "有重复题号，归属不明确" : book && numberedCandidates.length ? "没有找到同一章节中的对应题目" : sectionMismatch ? `章节不一致（答案在“${entrySection}”，同题号题目在“${[...new Set(numberedCandidates.map(candidate => candidate.section ?? "未标章节"))].join("、")}”），请对照原稿检查是否漏了章节标题` : numberedCandidates.length ? "未找到唯一对应题目" : "文档里没有这道题";
       if (!waits) notices.push({ message: `第 ${path.join(" · ")} 题答案${reason}，已保留在原答案位置待核对。`, nodeId: node.attrs.id,
         questionIds: candidates.length === 1 ? [candidates[0].node.attrs.id] : [],
         ...(page ? { page } : {}) });
