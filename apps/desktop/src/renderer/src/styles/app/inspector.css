@@ -78,10 +78,8 @@
 .chalklee-margin-inputs > label { display: grid; grid-template-columns: 1em minmax(0, 1fr); align-items: center; gap: 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 /* Too narrow for two fields a row to show a margin in full: one a row. */
 @container (max-width: 175px) { .chalklee-margin-inputs { grid-template-columns: minmax(0, 1fr); } }
-/* Cover, contents, header and footer: the icon marks where each sits on the paper; a row that is on
-   reads darker, and only its switch carries the theme color. */
-.chalklee-paper-element-row[data-on="true"] { color: var(--cm-ui-heading); }
-.chalklee-paper-element-row[data-on="true"] > svg { color: var(--cm-ui-text); }
+/* Cover, contents, header and footer: all property row icons share --cm-ui-subtle; only the switch carries the theme color. */
+.chalklee-paper-element-row:not([data-on="true"]) { color: var(--cm-ui-muted); }
 /* Switches in property rows are sized to the row's small text. */
 .chalklee-property-row > .settings-switch { width: 28px; height: 16px; background: var(--cm-neutral-step-8); box-shadow: inset 0 .5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .14); }
 .chalklee-property-row > .settings-switch > span { width: 12px; height: 12px; box-shadow: 0 .5px 2px rgb(var(--cm-theme-shadow-rgb) / .28); }
@@ -119,7 +117,106 @@
 /* Both pages stay mounted, each with its own scroll position; only the open one shows. */
 .inspector-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .inspector-page[hidden] { display: none; }
+.chalklee-document-styles-host { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .chalklee-document-styles-host:empty { display: none; }
+/* Template editing: enabled header/footer rows open their style page on the left while keeping the toggle on the right. */
+.chalklee-template-running-row { gap: 8px; }
+.chalklee-template-running-trigger {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  min-height: 36px;
+  margin-left: -10px;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  text-align: left;
+  cursor: pointer;
+}
+.chalklee-template-running-row:first-child > .chalklee-template-running-trigger { border-top-left-radius: 10px; }
+.chalklee-template-running-row:last-child > .chalklee-template-running-trigger { border-bottom-left-radius: 10px; }
+.chalklee-template-running-trigger > svg { flex: none; color: var(--cm-ui-subtle); }
+.chalklee-template-running-trigger > span { flex: 1 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-template-running-trigger > small { flex: 0 1 auto; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); white-space: nowrap; text-overflow: ellipsis; }
+.chalklee-template-running-trigger:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+/* Template box detail header (match rule + rename/delete) and inline box type creator. */
+.chalklee-template-box-meta { padding: 8px 12px 0; }
+.chalklee-template-box-meta + .chalklee-box-style-panel { padding-top: 12px; }
+.chalklee-template-box-rule { margin: 0; padding: 8px 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.55; }
+.chalklee-template-box-actions-row > span { color: var(--cm-ui-heading); font-weight: 500; }
+.chalklee-template-box-action {
+  display: inline-flex; align-items: center; gap: 3px; flex: none; height: 24px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted);
+  font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-template-box-action.danger:hover { color: var(--cm-ui-danger); }
+.chalklee-template-box-rename-form { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
+.chalklee-template-box-rename-form > input {
+  flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 8px;
+  border: .5px solid var(--cm-theme-selection-border); border-radius: 6px;
+  background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small);
+}
+.chalklee-template-box-rename-form > input:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .18); outline-offset: 0; }
+.chalklee-template-box-rename-form > button {
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-text); cursor: pointer;
+}
+.chalklee-template-box-error { margin: 0; padding: 2px 0 6px; color: var(--cm-ui-danger); font-size: var(--cm-font-size-small); line-height: 1.4; }
+.chalklee-template-box-keywords { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px; }
+.chalklee-template-box-keywords-caption { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.45; }
+.chalklee-template-box-keyword-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chalklee-template-box-keyword-chip {
+  display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 4px 0 7px;
+  border: .5px solid var(--cm-ui-border); border-radius: 999px;
+  background: var(--cm-ui-surface); color: var(--cm-ui-text);
+  font-size: var(--cm-font-size-small); line-height: 1;
+}
+.chalklee-template-box-keyword-chip > button {
+  display: grid; place-items: center; width: 16px; height: 16px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--cm-ui-subtle); cursor: pointer;
+}
+.chalklee-template-box-keyword-add {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px;
+  border: .5px dashed var(--cm-ui-border-strong); border-radius: 999px;
+  background: transparent; color: var(--cm-theme-accent-ink);
+  font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-template-box-keyword-input {
+  width: 112px; height: 22px; box-sizing: border-box; padding: 0 7px;
+  border: .5px solid var(--cm-theme-selection-border); border-radius: 999px;
+  background: var(--cm-ui-surface); color: var(--cm-ui-heading);
+  font: inherit; font-size: var(--cm-font-size-small);
+}
+.chalklee-template-box-keyword-input:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .18); outline-offset: 0; }
+.chalklee-template-box-creator { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; }
+.chalklee-template-box-creator > input {
+  width: 100%; height: 28px; box-sizing: border-box; padding: 0 8px;
+  border: .5px solid var(--cm-ui-border); border-radius: 6px;
+  background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small);
+}
+.chalklee-template-box-creator > input:focus-visible { border-color: var(--cm-theme-selection-border); outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .18); outline-offset: 0; }
+.chalklee-template-box-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.chalklee-template-box-presets > button {
+  display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 8px;
+  border: .5px solid var(--cm-ui-border); border-radius: 999px;
+  background: var(--cm-ui-surface); color: var(--cm-ui-text);
+  font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-template-box-creator-option { min-height: 28px; color: var(--cm-ui-text); }
+.chalklee-template-box-creator-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.chalklee-template-box-creator-actions > button {
+  height: 26px; padding: 0 10px; border: 0; border-radius: 6px;
+  font: inherit; font-size: var(--cm-font-size-small); font-weight: 500; cursor: pointer;
+}
+.chalklee-template-box-creator-actions > button.is-quiet { background: transparent; color: var(--cm-ui-muted); }
+.chalklee-template-box-creator-actions > button.primary { background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); }
+.chalklee-template-box-creator-actions > button:disabled { opacity: .45; cursor: default; }
 /* A row's choices on a page of their own, laid over the row's page. The page underneath keeps its place and leaves
    sight once this one has slid in over it. */
 .inspector-subpage-host { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--cm-ui-surface-bright); }

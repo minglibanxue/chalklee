@@ -21,6 +21,8 @@ export type ChalkLeeEditorLayout = {
   hideCitations?: boolean;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
+  /** Template editing only: custom box-title matching keywords per sample box id; never written to `.chalklee` files. */
+  templateBoxKeywords?: Record<string, string[]>;
 };
 
 export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditorLayout {

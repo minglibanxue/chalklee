@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:f
 import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
-import { chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
@@ -15,6 +15,7 @@ import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { documentNote, documentSearchWords, matchDocumentSearch } from "../../shared/document/note";
 import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName } from "../../shared/questionBank/search";
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
 import { applyHtmlEdits, createWorkspacePage, readWorkspacePage, writeWorkspacePage } from "../workspace/htmlPages";
@@ -341,6 +342,25 @@ export class AgentWorkspaceService {
     return { ...info, revision: await agentDocumentRevision(archive.document), document: archive.document, assets: archive.manifest.assets };
   }
   private async currentDocument(candidate: string, snapshots?: AgentEditorSnapshot[], includeResources = false) {
+    if (isLayoutSamplePath(candidate)) {
+      const live = snapshots ?? await this.options.editors?.read(candidate, includeResources) ?? [];
+      if (!live.length) throw new Error("这个模板编辑窗口已关闭。");
+      const document = live[0].document;
+      const revision = await agentDocumentRevision(document);
+      const manifest: ChalkLeeManifest = {
+        format: "chalklee",
+        formatVersion: CHALKLEE_FORMAT_VERSION,
+        mediaType: CHALKLEE_MEDIA_TYPE,
+        documentPath: "document.json",
+        documentId: document.id,
+        createdAt: document.metadata.createdAt,
+        updatedAt: document.metadata.updatedAt,
+        assets: (live[0].assets ?? []).map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: Buffer.from(asset.dataBase64, "base64").byteLength, sha256: "" }))
+      };
+      const assets = Object.fromEntries((live[0].assets ?? []).map(asset => [asset.id, new Uint8Array(Buffer.from(asset.dataBase64, "base64"))]));
+      const info = { name: `${document.metadata.title || "模板"}.chalklee`, path: candidate, relativePath: candidate, kind: "chalklee" as const, size: 0, modifiedAt: live[0].modifiedAt ?? Date.now(), editable: true, previewUrl: "" };
+      return { info, archive: { document, manifest, assets }, document, assets: live[0].assets, source: "editor" as const, revision };
+    }
     const info = await this.info(candidate);
     if (info.kind !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/LaTeX 请先转换，Markdown 用 html_update 修改。");
     const source = await readWorkspaceDocument(await this.options.workspace(), info.path);
@@ -354,6 +374,7 @@ export class AgentWorkspaceService {
   }
   /** Conversion reminders that name a question, for ChalkLee AI to check against the original. */
   private async review(file: string) {
+    if (isLayoutSamplePath(file)) return null;
     const history = await this.options.history?.(file).catch(() => null);
     if (!history) return null;
     const notes = questionReviewNotices(history.record.warnings);
@@ -545,7 +566,7 @@ export class AgentWorkspaceService {
     const result = await this.updateDocument(candidate, expectedRevision, document => { const next = structuredClone(document); outcome = tidy(next); return next; }, [], "content");
     return { ...result, outcome: outcome as T };
   }
-  openDocuments() { return this.options.editors?.paths() ?? []; }
+  openDocuments() { return (this.options.editors?.paths() ?? []).filter(file => !isLayoutSamplePath(file)); }
   /**
    * Renames tags on every question of a ChalkLee, sub-questions included; several names may become one. Returns each
    * changed question's tags before and after, so the change can be put back.
@@ -919,6 +940,28 @@ export class AgentWorkspaceService {
   private updateDocument(candidate: string, expectedRevision: string | undefined, patch: (document: ChalkLeeDocument) => ChalkLeeDocument, questionIds: string[], mutation?: "appearance" | "content" | "document", offered: ChalkLeeArchiveAssetInput[] = [],
     step: { notice?: string; ownStep?: boolean; onBefore?: (bytes: Uint8Array) => void } = {}) {
     return this.run(async () => {
+      if (isLayoutSamplePath(candidate)) {
+        if (mutation !== "appearance" && mutation !== "document") throw new Error("模板示例文档只用来预览样式，不能修改示例文字或题目；请用 document_style_update 调整样式。");
+        const prepared = await this.options.editors?.prepare(candidate);
+        try {
+          if (!prepared?.snapshots.length) throw new Error("这个模板编辑窗口已关闭。");
+          const current = await this.currentDocument(candidate, prepared.snapshots);
+          if (expectedRevision !== undefined && current.revision !== expectedRevision) throw new Error("模板样式已变化，请重新读取样式后再修改。");
+          const baseRevision = current.revision;
+          const document = patch(current.document);
+          assertImportDocument(document, false, "这次修改");
+          if (await agentDocumentRevision(document) === baseRevision) return { path: candidate, revision: baseRevision, saved: false, changed: false, updatedQuestionIds: [] };
+          const issues = validateChalkLeeSemantics(normalizeChalkLeeDocument(document), current.archive.manifest);
+          if (issues.length) throw new Error(`文档结构校验失败：${issues[0].message}`);
+          prepared.assertLease();
+          const group = step.ownStep ? undefined : this.options.editGroup;
+          const syncWarnings = await prepared.commit(document, { modifiedAt: Date.now(), size: 0 }, questionIds, mutation, {
+            ...(step.notice ? { notice: step.notice } : {}), ...(group ? { historyGroup: group } : {})
+          });
+          const revision = await agentDocumentRevision(document);
+          return { path: candidate, revision, saved: false, changed: true, updatedQuestionIds: questionIds, ...(syncWarnings.length ? { syncWarnings } : {}) };
+        } finally { await prepared?.release(); }
+      }
       const entry = await this.entry(candidate);
       if (documentKind(entry.path) !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/LaTeX 请先转换，Markdown 用 html_update 修改。");
       const prepared = await this.options.editors?.prepare(entry.path);

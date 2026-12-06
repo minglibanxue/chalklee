@@ -17,6 +17,7 @@ import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue }
 import { installQaHarness } from "./dev/qaHarness";
 import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
 import { isHtmlKind, isMarkdownKind } from "../shared/document/kinds";
+import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
@@ -861,6 +862,10 @@ function registerIpc(): void {
   registerSettingsIpc();
   handleDesktop("agent-editor:register", async (event, id: string, candidate: string) => {
     if (event.sender !== mainWindow?.webContents || !workspaceRoot) throw new Error("编辑器连接不可用。");
+    if (isValidLayoutSamplePath(candidate)) {
+      agentEditors.register(`desktop:${event.sender.id}`, id, candidate, request => event.sender.send("agent-editor:request", request));
+      return;
+    }
     const target = await resolveDesktopDocumentTarget(workspaceRoot, { path: candidate });
     if (target.file.extension !== "chalklee" && !isMarkdownKind(target.file.extension)) throw new Error("仅 ChalkLee 和 Markdown 可注册编辑。");
     agentEditors.register(`desktop:${event.sender.id}`, id, target.file.path, request => event.sender.send("agent-editor:request", request));

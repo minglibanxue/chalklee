@@ -29,9 +29,9 @@ const sameStyle = (left: ChalkLeeBoxStyle | undefined, right: ChalkLeeBoxStyle |
 /** A saved style as it is copied into a document: under its own reference, carrying its name. */
 const savedChoice = (saved: SavedBoxStyle): ChalkLeeBoxStyleChoice => ({ name: chalkLeeSavedBoxStyleName(saved.id), style: { ...saved.style, name: saved.name } });
 
-/** What teachers call a style: its own name, the preset it came from, or its title. */
-export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle) {
-  return style.name ?? CHALKLEE_BOX_PRESETS.find(preset => chalkLeeBoxPresetStyleName(preset.id) === name)?.name ?? (style.frame?.label || name);
+/** What teachers call a style: its own name, the preset it came from, its title, or 默认 for an unnamed default style. */
+export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle, defaultName?: string) {
+  return style.name ?? CHALKLEE_BOX_PRESETS.find(preset => chalkLeeBoxPresetStyleName(preset.id) === name)?.name ?? (style.frame?.label || (defaultName && name === defaultName ? "默认" : name));
 }
 
 /** The ways a numbered box writes its number, as the 编号 row offers them. */
@@ -120,12 +120,17 @@ function BoxStyleSaveTile({ styleKey, title, style, onSave }: { styleKey: string
 // Longest first; the gradient star beside the field already says it goes to ChalkLee AI.
 const ASK_PLACEHOLDERS = ["描述想要的样式，让 ChalkLee AI 设计", "让 ChalkLee AI 设计样式", "描述想要的样式", "描述样式"];
 
-export function ChalkLeeStyleAsk({ onAsk }: { onAsk(text: string): void }) {
+export function ChalkLeeStyleAsk({ onAsk, placeholders = ASK_PLACEHOLDERS, label = "描述想要的样式，由 ChalkLee AI 设计" }: {
+  onAsk(text: string): void;
+  placeholders?: readonly string[];
+  label?: string;
+}) {
   const [text, setText] = useState("");
   // The longest hint that fits whole in the field, so a narrow right pane never cuts it off.
   const inputRef = useRef<HTMLInputElement>(null);
-  const [placeholder, setPlaceholder] = useState(ASK_PLACEHOLDERS[0]);
+  const [placeholder, setPlaceholder] = useState(placeholders[0]);
   useEffect(() => {
+    setPlaceholder(placeholders[0]);
     const input = inputRef.current;
     if (!input || typeof ResizeObserver === "undefined") return;
     const context = document.createElement("canvas").getContext("2d");
@@ -134,13 +139,13 @@ export function ChalkLeeStyleAsk({ onAsk }: { onAsk(text: string): void }) {
       const style = getComputedStyle(input);
       context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       const room = input.clientWidth;
-      setPlaceholder(ASK_PLACEHOLDERS.find(hint => context.measureText(hint).width <= room) ?? ASK_PLACEHOLDERS[ASK_PLACEHOLDERS.length - 1]);
+      setPlaceholder(placeholders.find(hint => context.measureText(hint).width <= room) ?? placeholders[placeholders.length - 1]);
     };
     // The observer reports once the pane is laid out, so measuring then costs no extra layout of the whole paper.
     const observer = new ResizeObserver(fit);
     observer.observe(input);
     return () => observer.disconnect();
-  }, []);
+  }, [placeholders]);
   const send = () => {
     const wish = text.trim();
     if (!wish) return;
@@ -151,7 +156,7 @@ export function ChalkLeeStyleAsk({ onAsk }: { onAsk(text: string): void }) {
     <form className="chalklee-box-style-ask" onSubmit={(event) => { event.preventDefault(); send(); }}>
       {/* The same gradient star as ChalkLee AI's button in the title bar. */}
       <RailSectionIcon section="ai" size={15} />
-      <input ref={inputRef} value={text} aria-label="描述想要的样式，由 ChalkLee AI 设计" placeholder={placeholder}
+      <input ref={inputRef} value={text} aria-label={label} placeholder={placeholder}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Escape" && text) { event.preventDefault(); event.stopPropagation(); setText(""); } }} />
       <button type="submit" aria-label="交给 ChalkLee AI" title="交给 ChalkLee AI" disabled={!text.trim()}><ArrowUp size={14} /></button>
@@ -234,7 +239,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, onPreview, onNotice }: {
   };
   const boxCount = (() => { let count = 0; editor.state.doc.forEach(node => { if (node.type.name === "box") count++; }); return count; })();
   const isSaved = (style: ChalkLeeBoxStyle | undefined) => (saved ?? []).some(item => sameStyle(item.style, style));
-  const currentTitle = currentName && currentStyle ? chalkLeeBoxStyleTitle(currentName, currentStyle) : "";
+  const currentTitle = currentName && currentStyle ? chalkLeeBoxStyleTitle(currentName, currentStyle, defaultName) : "";
   const canSaveCurrent = Boolean(library && currentStyle && !isSaved(currentStyle));
   const numbering = editor.isEditable ? chalkLeeBoxNumbering(editor.state, boxId) : null;
   // The 编号 row reads as the box's own title would (变式1-1), and the 答案解析 row is for boxes holding questions.

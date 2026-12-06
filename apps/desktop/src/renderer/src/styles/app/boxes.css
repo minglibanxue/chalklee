@@ -318,3 +318,54 @@
 
 /* 页眉、页脚的样式缩略图：画成灰线的文字和正文，线条按实际样式画出。 */
 .chalklee-paper-style-thumb-paper > svg { display: block; width: 100%; height: 100%; }
+
+/* Template sample paper: read-only click-to-style preview without authoring handles or carets. */
+.chalklee-paper[data-layout-sample="true"] .chalklee-editor-content {
+  caret-color: transparent;
+  user-select: none;
+  cursor: pointer;
+}
+.chalklee-paper[data-layout-sample="true"] :is(
+  .chalklee-box-head,
+  .chalklee-question-actions,
+  .chalklee-question-object-actions,
+  .chalklee-question-outside-gap-target,
+  .chalklee-question-grip,
+  .chalklee-table-tools-anchor,
+  .chalklee-table-tools,
+  .chalklee-table-select-all,
+  .chalklee-table-column-selector-layer,
+  .chalklee-table-row-selector-layer,
+  .chalklee-table-row-resize-layer,
+  .chalklee-table-column-resize-layer,
+  .ProseMirror-gapcursor
+) {
+  display: none !important;
+}
+.chalklee-paper[data-layout-sample="true"] .chalklee-question-object:is(.selected, .ProseMirror-selectednode, .focused) {
+  outline: none;
+  box-shadow: none;
+}
+.chalklee-sample-hover-box {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px dashed rgb(var(--cm-theme-accent-rgb) / .65);
+  border-radius: 5px;
+  background: rgb(var(--cm-theme-accent-rgb) / .04);
+}
+.chalklee-sample-hover-box > span {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  transform: translateY(-100%);
+  padding: 1px 7px;
+  border-radius: 4px 4px 0 0;
+  background: var(--cm-theme-accent-strong);
+  color: var(--cm-theme-on-accent);
+  font: 500 var(--cm-font-size-small)/1.5 var(--cm-ui-font);
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .14);
+}
+@media print { .chalklee-sample-hover-box { display: none !important; } }

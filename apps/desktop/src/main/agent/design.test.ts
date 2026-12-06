@@ -215,4 +215,26 @@ li::marker, p::marker { content: "▸ "; }
     expect((await readChalkLeeArchive(await readFile(file))).document.content).toEqual(live.content);
     expect(commit).toHaveBeenCalledWith(expect.anything(), expect.anything(), [], "appearance", {}); expect(release).toHaveBeenCalledOnce();
   });
+  it("reads and restyles an in-memory layout sample without writing disk, and blocks content edits", async () => {
+    const samplePath = "chalklee:layout-sample/11111111-2222-4333-8444-555555555555";
+    const sampleDoc = (await readChalkLeeArchive(await readFile(file))).document;
+    const commit = vi.fn(async () => []), release = vi.fn(async () => {});
+    const snapshot = { document: sampleDoc, dirty: false, modifiedAt: Date.now() };
+    const editors = {
+      paths: () => [file, samplePath],
+      read: async (target: string) => target === samplePath ? [snapshot] : [],
+      prepare: async (target: string) => target === samplePath
+        ? { snapshots: [snapshot], assertLease: () => {}, save: async () => undefined, commit, release }
+        : { snapshots: [], assertLease: () => {}, save: async () => undefined, commit: vi.fn(async () => []), release: vi.fn(async () => {}) }
+    } as unknown as AgentEditorBridge;
+    const liveApi = service({ editors });
+    expect(liveApi.openDocuments()).toEqual([file]);
+    const style = await liveApi.readStyle(samplePath);
+    expect(style.source).toBe("editor");
+    const updated = await liveApi.updateStyle(samplePath, style.revision, { design: { css: "h1 { color: #1d4f91; }" } });
+    expect(updated).toMatchObject({ changed: true, saved: false });
+    expect(commit).toHaveBeenCalledWith(expect.objectContaining({ appearance: expect.objectContaining({ design: { css: "h1 { color: #1d4f91; }" } }) }), expect.anything(), [], "appearance", {});
+    expect(release).toHaveBeenCalledOnce();
+    await expect(liveApi.updateContent(samplePath, [{ find: "保留正文", replace: "改字" }])).rejects.toThrow("模板示例文档只用来预览样式");
+  });
 });

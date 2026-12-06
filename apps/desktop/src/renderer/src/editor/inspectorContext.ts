@@ -51,6 +51,9 @@ export interface ChalkLeeInspectorTarget {
   /** Cover, contents, header and footer, turned on and off in the paper settings. */
   paperElements?: ChalkLeePaperElements;
   changePaperElements?(patch: ChalkLeePaperElementsPatch): void;
+  /** Current preset labels of header and footer, and direct entry to their styles in template editing. */
+  runningLabels?: { header?: string | null; footer?: string | null };
+  openPaperElement?(element: "header" | "footer"): void;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
@@ -77,6 +80,8 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.box?.id === next.box?.id && current.box?.label === next.box?.label && current.boxes === next.boxes
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
+    && current.runningLabels?.header === next.runningLabels?.header && current.runningLabels?.footer === next.runningLabels?.footer
+    && current.openPaperElement === next.openPaperElement
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout ? current : next;
@@ -126,8 +131,8 @@ export const ChalkLeeInspectorContext = createContext<{
   /** The properties show, either page: what goes on both pages is drawn. */
   propertiesVisible: boolean;
   propertiesAvailable?: boolean;
-  /** Opens the properties at the selected question's or box's page, as the "属性" and "样式" commands on the paper ask. */
-  showProperties(kind: "question" | "box"): void;
+  /** Opens the properties at the requested page, as the paper's commands ask. */
+  showProperties(kind: ChalkLeeInspectorTab): void;
   /** A request to ChalkLee AI in the teacher's words; a draft waits in the message box. Absent without the assistant. */
   askAssistant?(text: string, options?: { draft?: boolean }): void;
   /** A template's sample paper: what its styles keep is the template's, not a document's. */
@@ -145,7 +150,7 @@ export const useChalkLeeInspector = () => useContext(ChalkLeeInspectorContext);
  * the paper needs for its "属性" and "样式" commands. Kept apart from the selection, so selecting something does not
  * redraw every question of a long paper.
  */
-export const ChalkLeePropertiesToggleContext = createContext<{ shownTab: ChalkLeeInspectorTab | null; propertiesAvailable?: boolean; showProperties(kind: "question" | "box"): void }>({
+export const ChalkLeePropertiesToggleContext = createContext<{ shownTab: ChalkLeeInspectorTab | null; propertiesAvailable?: boolean; showProperties(kind: ChalkLeeInspectorTab): void }>({
   shownTab: null, showProperties: () => undefined
 });
 export const useChalkLeePropertiesToggle = () => useContext(ChalkLeePropertiesToggleContext);

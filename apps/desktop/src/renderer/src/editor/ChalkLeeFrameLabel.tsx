@@ -29,13 +29,15 @@ function syncLabelText(element: HTMLElement, value: string) {
 }
 
 /** A box's printed title, edited where it is printed; the box keeps it in its own node. */
-export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
+export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, readOnly = false, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
   editor: Editor;
   frame: ChalkLeeBoxFrame;
   /** The count a numbered box prints after its title, as the 1 of 例1. */
   count?: string;
   /** Whether a numbered box prints its title and count in 【】. */
   brackets?: boolean;
+  /** Sample template preview: the title shows as part of the box without inline renaming. */
+  readOnly?: boolean;
   labelTransaction(state: EditorState, value: string): Transaction | null;
   bodyTransaction(state: EditorState): Transaction | null;
   /** What the editor's selection becomes while the title is edited; the body by default. */
@@ -45,8 +47,23 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, lab
   const initialLabel = useRef(frame.label);
   const composing = useRef(false);
   useEffect(() => {
-    if (textRef.current && !composing.current) syncLabelText(textRef.current, frame.label);
-  }, [frame.label]);
+    if (!readOnly && textRef.current && !composing.current) syncLabelText(textRef.current, frame.label);
+  }, [frame.label, readOnly]);
+
+  if (readOnly) {
+    return <span
+      className="chalklee-question-frame-label"
+      data-chalklee-frame-label=""
+      data-label-style={frame.labelStyle ?? "plain"}
+      data-label-empty={!frame.label.trim() ? "true" : undefined}
+      contentEditable={false}
+    >
+      {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="open">【</span> : null}
+      <span className="chalklee-question-frame-label-text">{frame.label}</span>
+      {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
+      {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
+    </span>;
+  }
 
   const persist = () => {
     const element = textRef.current;

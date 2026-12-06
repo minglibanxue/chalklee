@@ -77,7 +77,12 @@ export function assistantContextLines(context: AssistantUiContext, relative: (fi
     if (library?.selected) lines.push(`题库中选中：${chalkLeeQuestionNumberName(String(library.selected.number))}，《${library.selected.document}》${relative(library.selected.path)}，id ${library.selected.questionId}`);
   }
   if (context.activeDocument) {
-    lines.push(`当前文档：${relative(context.activeDocument.path)}（${context.activeDocument.kind.toUpperCase()}${context.activeDocument.dirty ? "，有未保存修改" : ""}）`);
+    const sample = context.activeDocument.template;
+    if (sample) {
+      lines.push(`正在编辑模板：模板“${sample.name}”${sample.builtIn ? "（内置模板副本，修改后由老师点“存为我的模板”保存）" : "（我的模板，修改后由老师点“保存模板”保存）"}，路径 ${context.activeDocument.path}。纸上是用来查看各类元素效果的示例文档，不要修改示例文字或增删内容，只用 document_style_read / document_style_update 调整样式（设计 CSS、盒子样式、题号、答案解析、页眉页脚、正文、纸张等），完成后可用 document_preview 查看效果；不要用 saveLayoutAs 代老师保存。`);
+    } else {
+      lines.push(`当前文档：${relative(context.activeDocument.path)}（${context.activeDocument.kind.toUpperCase()}${context.activeDocument.dirty ? "，有未保存修改" : ""}）`);
+    }
   } else if (context.place !== "library") lines.push("当前没有打开文档");
   if (context.selectedQuestion) lines.push(`选中题目：${context.selectedQuestion.label ? `${assistantQuestionLabel(context.selectedQuestion.label)}，` : ""}id ${context.selectedQuestion.id}`);
   const place = context.selection && assistantSelectionText(context.selection);

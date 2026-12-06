@@ -70,9 +70,9 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
   const paged = Boolean(isChalkLee && target);
   const heldQuestion = target?.question ?? null, heldBox = target?.box ?? null;
   const boxes = target?.boxes ?? NO_BOXES;
-  // The question and box pages show on a paper that has questions or boxes.
-  const tabs: ChalkLeeInspectorTab[] = paged ? ["document",
-    ...(!template && (target?.questionStats?.total || heldQuestion) ? ["question" as const] : []),
+  // A template's sample paper puts its looks, boxes and page layout in one single-page overview.
+  const tabs: ChalkLeeInspectorTab[] = paged ? template ? ["document"] : ["document",
+    ...(target?.questionStats?.total || heldQuestion ? ["question" as const] : []),
     ...(boxes.length || heldBox ? ["box" as const] : [])] : ["document"];
   const shownTab: ChalkLeeInspectorTab = tabs.includes(page) ? page : "document";
   const shownPage = chalkLeeInspectorPane(shownTab);
@@ -165,7 +165,8 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
           <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={tabs.length > 1 ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? template ? <ChalkLeeDocumentProperties key={file?.path} template page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} />
+                elements={target.paperElements} onElementsChange={target.changePaperElements}
+                runningLabels={target.runningLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
                 : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
                 paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} />

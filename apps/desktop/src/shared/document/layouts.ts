@@ -37,6 +37,8 @@ export type ChalkLeeLayout = {
   body?: ChalkLeeLayoutBody;
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
   boxStyleRef?: string;
+  /** Per-box-style matching keywords (`styleRef -> keywords[]`); overrides built-in semantic keywords when present. */
+  boxKeywords?: Record<string, string[]>;
   /** Absent: the plain page-count footer. `{}`: no header or footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   headingNumbering?: ChalkLeeHeadingNumbering;
@@ -112,6 +114,21 @@ const trimmed = (value: string | undefined) => (value ?? "").trim();
  * What a box or frame title is for, so 易错提醒 finds a layout's 注意 and 典例精讲 its 例题. Checked in this order;
  * a title that says none of these has no kind.
  */
+export const CHALKLEE_BOX_KEYWORD_LIMIT = 20;
+export const CHALKLEE_BOX_KEYWORD_MAX_LENGTH = 20;
+
+/** Default keywords for the six built-in handout box roles, in priority order. */
+export const CHALKLEE_BOX_ROLE_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+  note: ["注意", "易错", "易混", "警示", "提醒", "误区", "陷阱", "警告", "温馨", "提示"],
+  goal: ["目标", "要求", "课标", "考纲", "考点", "重难点", "重点难点"],
+  example: ["例"],
+  practice: ["练", "训练", "检测", "巩固", "变式", "作业", "提升", "拓展"],
+  method: ["方法", "技巧", "规律", "步骤", "总结", "小结", "归纳", "反思", "策略", "思路", "点拨", "解题"],
+  knowledge: ["定义", "定理", "性质", "公式", "概念", "知识", "要点", "梳理", "回顾", "结论", "法则", "推论", "基础"]
+};
+
+const ROLE_ORDER: readonly string[] = Object.keys(CHALKLEE_BOX_ROLE_KEYWORDS);
+
 const LABEL_KINDS: ReadonlyArray<[string, RegExp]> = [
   ["note", /注意|易错|易混|警示|提醒|误区|陷阱|警告|温馨|提示/],
   ["goal", /目标|要求|课标|考纲|考点|重难点|重点难点/],
@@ -125,21 +142,99 @@ export function chalkLeeLabelKind(label: string | undefined): string | null {
   return text ? LABEL_KINDS.find(([, pattern]) => pattern.test(text))?.[0] ?? null : null;
 }
 
-/** The style for a title: the one with the same title, else the first whose title means the same. */
-function styleForLabel(styles: Record<string, { frame?: { label?: string } }>, label: string): string | undefined {
+/** Cleans a keyword list: trims whitespace, drops empty items, deduplicates, and caps length and count. */
+export function normalizeChalkLeeBoxKeywords(keywords: readonly string[] | undefined): string[] {
+  if (!keywords?.length) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of keywords) {
+    const word = raw.replace(/\s+/g, " ").trim();
+    if (!word || Array.from(word).length > CHALKLEE_BOX_KEYWORD_MAX_LENGTH) continue;
+    const key = word.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(word);
+    if (result.length >= CHALKLEE_BOX_KEYWORD_LIMIT) break;
+  }
+  return result;
+}
+
+/** Default matching keywords for a template box role before the teacher customizes them. */
+export function chalkLeeDefaultBoxKeywords(label: string | null | undefined, matchesSimilar = true): string[] {
+  if (!matchesSimilar) return [];
+  const kind = chalkLeeLabelKind(label ?? undefined);
+  return kind ? [...CHALKLEE_BOX_ROLE_KEYWORDS[kind]] : [];
+}
+
+/** Effective matching keywords of a named style inside a template (custom list if set, else built-in default for first of kind). */
+export function chalkLeeEffectiveBoxKeywords(
+  styles: Record<string, { frame?: { label?: string } }>,
+  ref: string,
+  boxKeywords?: Readonly<Record<string, readonly string[]>>,
+  defaultRef?: string
+): string[] {
+  if (ref === defaultRef) return [];
+  if (boxKeywords && Object.prototype.hasOwnProperty.call(boxKeywords, ref)) {
+    return normalizeChalkLeeBoxKeywords(boxKeywords[ref]);
+  }
+  const label = trimmed(styles[ref]?.frame?.label);
+  const kind = chalkLeeLabelKind(label);
+  if (!kind) return [];
+  const first = Object.entries(styles).find(([key, style]) => key !== defaultRef && chalkLeeLabelKind(style.frame?.label) === kind);
+  return first?.[0] === ref ? [...CHALKLEE_BOX_ROLE_KEYWORDS[kind]] : [];
+}
+
+/** Explains in one sentence which boxes in a document will take this template box style when applied. */
+export function chalkLeeBoxMatchDescription(label: string | null | undefined, isDefault = false, keywords?: readonly string[]): string {
+  if (isDefault) return "未单独设样式的盒子、无标题盒子以及新插入的盒子默认使用此样式";
+  const text = trimmed(label ?? undefined);
+  if (!text) return "未单独设样式的盒子、无标题盒子以及新插入的盒子默认使用此样式";
+  const effective = keywords ?? chalkLeeDefaultBoxKeywords(text, true);
+  if (effective.length) {
+    const shown = effective.slice(0, 6).join("、");
+    return `套用模板时，标题为“${text}”或含${shown}${effective.length > 6 ? "等" : ""}的盒子自动使用`;
+  }
+  return `套用模板时，标题为“${text}”的盒子自动使用`;
+}
+
+/** The style for a title: exact title match first, then longest matching keyword (breaking ties by built-in role order). */
+function styleForLabel(
+  styles: Record<string, { frame?: { label?: string } }>,
+  label: string,
+  boxKeywords?: Readonly<Record<string, readonly string[]>>,
+  defaultRef?: string
+): string | undefined {
   const text = trimmed(label);
   if (!text) return undefined;
-  const entries = Object.entries(styles);
+  const entries = Object.entries(styles).filter(([ref]) => ref !== defaultRef);
   const same = entries.find(([, style]) => trimmed(style.frame?.label) === text);
   if (same) return same[0];
-  const kind = chalkLeeLabelKind(text);
-  return kind ? entries.find(([, style]) => chalkLeeLabelKind(style.frame?.label) === kind)?.[0] : undefined;
+  const lower = text.toLocaleLowerCase();
+  let best: { ref: string; custom: boolean; length: number; rank: number } | null = null;
+  for (let index = 0; index < entries.length; index++) {
+    const [ref, style] = entries[index];
+    const title = trimmed(style.frame?.label);
+    if (!title) continue;
+    const custom = Boolean(boxKeywords && Object.prototype.hasOwnProperty.call(boxKeywords, ref));
+    const keywords = chalkLeeEffectiveBoxKeywords(styles, ref, boxKeywords, defaultRef);
+    const kind = chalkLeeLabelKind(title);
+    const roleRank = kind ? ROLE_ORDER.indexOf(kind) : ROLE_ORDER.length + index;
+    for (const word of keywords) {
+      if (!lower.includes(word.toLocaleLowerCase())) continue;
+      const length = Array.from(word).length;
+      if (!best
+        || (custom !== best.custom ? custom : length !== best.length ? length > best.length : roleRank < best.rank)) {
+        best = { ref, custom, length, rank: roleRank };
+      }
+    }
+  }
+  return best?.ref;
 }
 
 /** The box style a layout gives a box with this title, as applying it would. */
-export function chalkLeeLayoutBoxStyle(layout: Pick<ChalkLeeLayout, "boxStyles" | "boxStyleRef">, label: string): ChalkLeeBoxStyle {
+export function chalkLeeLayoutBoxStyle(layout: Pick<ChalkLeeLayout, "boxStyles" | "boxStyleRef" | "boxKeywords">, label: string): ChalkLeeBoxStyle {
   const styles = layout.boxStyles ?? {};
-  const ref = styleForLabel(styles, label) ?? layout.boxStyleRef;
+  const ref = styleForLabel(styles, label, layout.boxKeywords, layout.boxStyleRef) ?? layout.boxStyleRef;
   return (ref ? styles[ref] : undefined) ?? CHALKLEE_DEFAULT_BOX_STYLE;
 }
 
@@ -179,7 +274,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
     if (node.type !== "box") continue;
     const current = chalkLeeDocumentBoxStyle(before, node.attrs.styleRef);
     const label = typeof node.attrs.label === "string" ? node.attrs.label : current.frame?.label ?? "";
-    let ref = styleForLabel(styles, label) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
+    let ref = styleForLabel(styles, label, layout.boxKeywords, defaultRef) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
     const numbering = chalkLeeFrameNumbering(current.frame);
     if (numbering && !sameChalkLeeValue(chalkLeeFrameNumbering(chalkLeeDocumentBoxStyle(after, ref).frame) ?? {}, numbering)) ref = numberedCopy(styles, ref ?? defaultRef, numbering);
     if (ref) node.attrs.styleRef = ref;

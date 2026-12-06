@@ -72,7 +72,7 @@ import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeeLayoutSampleDocument } from "../../../shared/document/layoutSample";
+import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
@@ -229,7 +229,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const releaseInspectorTarget = useCallback((owner: HTMLElement) => {
     setPublishedInspectorTarget(current => current?.owner === owner ? null : current);
   }, []);
-  const showQuestionProperties = useCallback((kind: "question" | "box") => {
+  const showQuestionProperties = useCallback((kind: ChalkLeeInspectorTab) => {
     chooseInspectorPage(kind);
     setRightPanel("inspector");
     setInspectorOpen(true);
@@ -1958,16 +1958,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout. */
   async function openLayoutSampleNow(layout: ChalkLeeLayout, builtIn: boolean) {
     const open = tabsRef.current.find(tab => tab.layoutSample?.name === layout.name && tab.layoutSample.builtIn === builtIn);
-    if (open) { setActiveTabId(open.file.fileId); showPlace("documents"); return; }
+    if (open) { setActiveTabId(open.file.fileId); showPlace("documents"); showQuestionProperties("document"); return; }
     try {
-      const [bytes] = await Promise.all([createChalkLeeArchive(chalkLeeLayoutSampleDocument(layout)), prepareDocumentViewer("chalklee")]);
+      const sampleDoc = chalkLeeLayoutSampleDocument(layout);
+      const boxKeywords = chalkLeeSampleBoxKeywords(sampleDoc, layout);
+      const [bytes] = await Promise.all([createChalkLeeArchive(sampleDoc), prepareDocumentViewer("chalklee")]);
       const archive = await openChalkLeeArchiveForEditing(bytes);
       const fileId = `${LAYOUT_SAMPLE_PREFIX}${crypto.randomUUID()}`;
       const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: layoutSampleTabName(layout.name), extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
-      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: { name: layout.name, builtIn } };
+      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: { name: layout.name, builtIn, ...(Object.keys(boxKeywords).length ? { boxKeywords } : {}) } };
       setTabs(current => [...current, tab]);
       setActiveTabId(fileId);
       showPlaceRef.current("documents");
+      showQuestionProperties("document");
     } catch (error) {
       notify(`无法打开模板：${errorMessage(error)}`, true);
     }
@@ -2880,8 +2883,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const paperInView = !libraryConditions && !pluginsPlace;
   const assistantContext = useMemo<AssistantUiContext>(() => ({
     workspaceRoot: workspace?.root.path ?? null,
-    activeDocument: paperInView && activeTab && !activeTab.layoutSample ? { path: activeTab.file.path, name: activeTab.file.name, kind: activeTab.file.extension, dirty: activeTab.dirty } : null,
-    selectedQuestion: paperInView && inspectorTarget?.questionId ? { id: inspectorTarget.questionId, label: inspectorTarget.questionLabel } : null,
+    activeDocument: paperInView && activeTab ? {
+      path: activeTab.file.path, name: activeTab.file.name, kind: activeTab.file.extension, dirty: activeTab.dirty,
+      ...(activeTab.layoutSample ? { template: activeTab.layoutSample } : {})
+    } : null,
+    selectedQuestion: paperInView && !activeTab?.layoutSample && inspectorTarget?.questionId ? { id: inspectorTarget.questionId, label: inspectorTarget.questionLabel } : null,
     pointedAt: paperInView ? inspectorTarget?.pointedAt ?? null : null,
     pageCount: previewState.pageCount,
     openDocuments: tabs.filter(tab => !tab.layoutSample).map(tab => ({ path: tab.file.path, name: tab.file.name, kind: tab.file.extension })),

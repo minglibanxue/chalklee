@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeePageDecorationIssues, chalkLeeSchemaErrors, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
-import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
 
 export const MAX_SAVED_LAYOUTS = 40;
 const NAME_LIMIT = 40;
@@ -116,6 +116,13 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.pageDecorations ? { pageDecorations: layout.pageDecorations } : {})
     }
   };
+  if (layout.boxKeywords !== undefined) {
+    if (!layout.boxKeywords || typeof layout.boxKeywords !== "object" || Array.isArray(layout.boxKeywords)) return false;
+    for (const [ref, words] of Object.entries(layout.boxKeywords)) {
+      if (!layout.boxStyles?.[ref] || !Array.isArray(words) || words.length > CHALKLEE_BOX_KEYWORD_LIMIT) return false;
+      if (words.some(word => typeof word !== "string" || !word.trim() || Array.from(word.trim()).length > CHALKLEE_BOX_KEYWORD_MAX_LENGTH)) return false;
+    }
+  }
   return chalkLeeSchemaErrors(probe).length === 0 && chalkLeePageDecorationIssues(layout.pageDecorations).length === 0
     && (!layout.boxStyleRef || Boolean(layout.boxStyles?.[layout.boxStyleRef]));
 }

@@ -25,7 +25,7 @@ export type AssistantPointedAt = { kind: "box"; id: string; label: string | null
 /** What the user is looking at, attached to each message so "this paper" needs no lookup. */
 export interface AssistantUiContext {
   workspaceRoot: string | null;
-  activeDocument: (AssistantDocumentRef & { dirty: boolean }) | null;
+  activeDocument: (AssistantDocumentRef & { dirty: boolean; template?: { name: string; builtIn: boolean } }) | null;
   selectedQuestion: { id: string; label: string | null } | null;
   /** The panel's chip only; the full description is read from the paper when sending. */
   pointedAt?: AssistantPointedAt | null;

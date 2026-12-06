@@ -2,7 +2,7 @@ import { Extension, Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Check, GripVertical, Palette, PanelTopDashed, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useChalkLeePropertiesToggle } from "../inspectorContext";
+import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "../inspectorContext";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -78,6 +78,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
   const inspector = useChalkLeePropertiesToggle();
+  const isTemplate = Boolean(useChalkLeeInspector().template);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Only when the pointer is on the box itself, not on a question in it, so their handles never both show.
@@ -133,7 +134,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     >
       {/* A box always has the decoration layer, so a style's own CSS can draw on it. */}
       <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} />
-      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets}
+      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets} readOnly={isTemplate}
         labelTransaction={(state, value) => chalkLeeBoxLabelTransaction(state, id, value)}
         bodyTransaction={state => chalkLeeBoxBodyTransaction(state, id)}
         focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />

@@ -29,4 +29,13 @@ describe("the teacher's templates", () => {
     await library.save({ name: "我的讲义" });
     await expect(library.rename("我的讲义", "标准")).rejects.toThrow("内置模板的名称");
   });
+
+  it("saves valid boxKeywords and rejects invalid ones", async () => {
+    directory = await mkdtemp(path.join(tmpdir(), "chalklee-layouts-"));
+    const library = new LayoutLibrary(path.join(directory, "layouts.json"));
+    const base = CHALKLEE_BUILTIN_LAYOUTS[3];
+    await library.save({ ...base, name: "物理讲义", boxKeywords: { "box.note": ["易错", "陷阱"], "box.method": [] } });
+    expect((await library.saved())[0].boxKeywords).toEqual({ "box.note": ["易错", "陷阱"], "box.method": [] });
+    await expect(library.save({ ...base, name: "坏模板", boxKeywords: { "box.missing": ["词"] } })).rejects.toThrow("无法保存");
+  });
 });

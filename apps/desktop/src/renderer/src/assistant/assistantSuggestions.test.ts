@@ -46,4 +46,13 @@ describe("assistant suggestions", () => {
     const missingAna = texts({ place: "library", questionLibrary: { conditions: ["答案解析：缺解析"], total: 7, solution: "missing-analysis", selected: null } });
     expect(missingAna[0]).toBe("给这 7 道题补解析");
   });
+
+  it("offers styling suggestions when editing a template sample", () => {
+    const templateDoc = { path: "chalklee:layout-sample/11111111-2222-4333-8444-555555555555", name: "编辑模板：蓝绿.chalklee", kind: "chalklee" as const, dirty: false, template: { name: "蓝绿", builtIn: true } };
+    const list = texts({ activeDocument: templateDoc });
+    expect(list[0]).toBe("把整套模板的主色调换成墨绿色");
+    expect(list).toHaveLength(4);
+    const boxed = texts({ activeDocument: templateDoc, pointedAt: { kind: "box", id: "b1", label: "注意" } });
+    expect(boxed[0]).toBe("给“注意”盒子换一种更协调的样式");
+  });
 });

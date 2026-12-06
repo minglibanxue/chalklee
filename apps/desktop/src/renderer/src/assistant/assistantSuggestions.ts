@@ -58,6 +58,18 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
   }
 
   const document = context.activeDocument;
+  if (document?.kind === "chalklee" && document.template) {
+    const pointed = context.pointedAt;
+    if (pointed?.kind === "box") {
+      const name = pointed.label ? `“${pointed.label}”盒子` : "这个盒子";
+      add(Palette, `给${name}换一种更协调的样式`);
+    }
+    add(Palette, "把整套模板的主色调换成墨绿色");
+    add(Palette, "改成黑白打印也清楚的简洁风格");
+    add(SquareDashed, "把所有盒子统一成轻盈的圆角卡片");
+    add(PencilLine, "把标题改成更大气的学术讲义风格");
+    return list;
+  }
   if (document?.kind === "chalklee") {
     const question = context.selectedQuestion, pointed = context.pointedAt;
     if (question) {

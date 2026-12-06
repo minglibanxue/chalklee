@@ -1,7 +1,10 @@
-import { PencilRuler } from "lucide-react";
+import { PencilRuler, Redo2, Undo2 } from "lucide-react";
 import { createContext } from "react";
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeLayoutFromSampleDocument, DEFAULT_SAMPLE_BOX_LABEL, isDefaultSampleBoxLabel, isLayoutSamplePath, LAYOUT_SAMPLE_PREFIX } from "../../../shared/document/layoutSample";
+
+export { DEFAULT_SAMPLE_BOX_LABEL, isDefaultSampleBoxLabel, isLayoutSamplePath, LAYOUT_SAMPLE_PREFIX };
 
 /**
  * A template's sample paper, open in a tab of its own to edit the template: kept in memory and saved back into the
@@ -10,11 +13,9 @@ import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFromDocument, type ChalkLeeLayo
 export interface ChalkLeeLayoutSample {
   name: string;
   builtIn: boolean;
+  /** Initial custom box-title matching keywords per sample box id when opening a template. */
+  boxKeywords?: Record<string, string[]>;
 }
-
-/** Sample tabs are named by this, so no workspace file can be taken for one. */
-export const LAYOUT_SAMPLE_PREFIX = "chalklee:layout-sample/";
-export const isLayoutSamplePath = (path: string) => path.startsWith(LAYOUT_SAMPLE_PREFIX);
 
 /** Opens a layout's sample paper, and names its tab after the layout it now saves into; absent where there are no tabs. */
 export const LayoutSampleContext = createContext<{
@@ -37,7 +38,11 @@ export interface ChalkLeeLayoutSavedDetail {
 }
 
 /** Where the sample's look goes: the layout itself, or for a built-in one a copy named “蓝绿 副本”. Returns where it went. */
-export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sample: ChalkLeeLayoutSample): Promise<{ sample: ChalkLeeLayoutSample; layout: ChalkLeeLayout }> {
+export async function saveChalkLeeLayoutSample(
+  document: ChalkLeeDocument,
+  sample: ChalkLeeLayoutSample,
+  boxKeywordsById?: Readonly<Record<string, readonly string[]>>
+): Promise<{ sample: ChalkLeeLayoutSample; layout: ChalkLeeLayout }> {
   let name = sample.name;
   const own = await window.chalkLee.listLayouts();
   if (sample.builtIn) {
@@ -48,7 +53,7 @@ export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sampl
   }
   // A template that brought its own body text keeps bringing it, even when set back to the standard one.
   const keepBody = !sample.builtIn && Boolean(own.find(layout => layout.name === sample.name)?.body);
-  const layout = chalkLeeLayoutFromDocument(document, name, { keepBody });
+  const layout = chalkLeeLayoutFromSampleDocument(document, name, { keepBody, boxKeywordsById });
   await window.chalkLee.saveLayout(layout);
   return { sample: { name, builtIn: false }, layout };
 }
@@ -56,18 +61,78 @@ export async function saveChalkLeeLayoutSample(document: ChalkLeeDocument, sampl
 /** The name of a template's editing tab. */
 export const layoutSampleTabName = (name: string) => `编辑模板：${name}.chalklee`;
 
-/** Above the sample paper: which template is being edited, and the button that saves it. */
-export function LayoutSampleBanner({ sample, saving, dirty, onSave }: { sample: ChalkLeeLayoutSample; saving: boolean; dirty: boolean; onSave(): void }) {
+/** What clicking a part of the template sample paper opens in the right pane. */
+export type LayoutSampleTarget =
+  | { kind: "box"; id: string; label: string; element: HTMLElement }
+  | { kind: "part"; part: "headings" | "body" | "numbers" | "solutions"; label: string; element: HTMLElement };
+
+/** Resolves a pointer event inside the sample paper into the template part it represents. */
+export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: HTMLElement | null): LayoutSampleTarget | null {
+  if (!(target instanceof Element) || !contentRoot || !contentRoot.contains(target)) return null;
+  const box = target.closest<HTMLElement>(".chalklee-box[data-node-id]");
+  if (box && contentRoot.contains(box) && box.dataset.nodeId) {
+    const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
+    const label = !title ? "盒子" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : `盒子：${title}`;
+    return { kind: "box", id: box.dataset.nodeId, label, element: box };
+  }
+  const solution = target.closest<HTMLElement>('[data-chalklee-region="answer"], [data-chalklee-region="analysis"]');
+  if (solution && contentRoot.contains(solution)) {
+    return { kind: "part", part: "solutions", label: "答案解析", element: solution };
+  }
+  const question = target.closest<HTMLElement>(".chalklee-question-object");
+  if (question && contentRoot.contains(question)) {
+    return { kind: "part", part: "numbers", label: "题号", element: question };
+  }
+  const heading = target.closest<HTMLElement>("h1, h2, h3, h4, h5, h6");
+  if (heading && contentRoot.contains(heading)) {
+    return { kind: "part", part: "headings", label: "标题", element: heading };
+  }
+  let block: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+  while (block && block.parentElement !== contentRoot) block = block.parentElement;
+  if (!block || block === contentRoot) return null;
+  // Skip the trailing empty paragraph left at the end of the sample document.
+  if (block.tagName === "P" && !block.textContent?.trim() && !block.querySelector("math-field, img, svg, table")) return null;
+  return { kind: "part", part: "body", label: "正文", element: block };
+}
+
+/** Element bounds in the unscaled paper coordinate space, for drawing the sample hover outline. */
+export function layoutSampleOverlayRect(element: HTMLElement, paper: HTMLElement, zoom: number): { top: number; left: number; width: number; height: number } | null {
+  const scale = zoom / 100;
+  if (scale <= 0) return null;
+  const box = element.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0) return null;
+  const root = paper.getBoundingClientRect();
+  return {
+    top: (box.top - root.top) / scale,
+    left: (box.left - root.left) / scale,
+    width: box.width / scale,
+    height: box.height / scale
+  };
+}
+
+/** Dedicated top bar of the template editor: template identity, undo/redo, and save. */
+export function LayoutSampleBanner({ sample, saving, dirty, canUndo, canRedo, onUndo, onRedo, onSave }: {
+  sample: ChalkLeeLayoutSample;
+  saving: boolean;
+  dirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo(): void;
+  onRedo(): void;
+  onSave(): void;
+}) {
   return (
     <div className="source-conversion-banner chalklee-layout-sample-banner" aria-label="编辑模板">
-      <span className="source-conversion-symbol" aria-hidden="true"><PencilRuler size={18} /></span>
+      <span className="source-conversion-symbol" aria-hidden="true"><PencilRuler size={17} /></span>
       <div className="source-conversion-copy" role="status">
         <strong>{sample.builtIn ? `编辑“${sample.name}”的副本` : `编辑模板“${sample.name}”`}</strong>
         <span className="source-conversion-detail"><span>{sample.builtIn
-          ? "内置模板保持原样"
-          : "示例内容只用来查看效果，不会保存"}</span></span>
+          ? "内置模板保持原样，点击纸上任意部分或右侧调整样式"
+          : "点击纸上任意部分或右侧调整样式，示例文字不保存"}</span></span>
       </div>
       <div className="source-conversion-actions">
+        <button type="button" className="is-icon is-quiet" aria-label="撤销" title="撤销" disabled={!canUndo} onClick={onUndo}><Undo2 size={15} /></button>
+        <button type="button" className="is-icon is-quiet" aria-label="重做" title="重做" disabled={!canRedo} onClick={onRedo}><Redo2 size={15} /></button>
         <button type="button" className="primary" disabled={saving || !dirty} onClick={onSave}>{sample.builtIn ? "存为我的模板" : "保存模板"}</button>
       </div>
     </div>
