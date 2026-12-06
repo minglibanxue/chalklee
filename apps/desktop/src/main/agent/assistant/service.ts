@@ -622,6 +622,24 @@ export class AssistantService {
         return reason ? { block: true, reason } : undefined;
       });
     };
+    // Some models call a tool the way a codemode script names it (tools.document_outline) or with
+    // a namespace (functions.x, mcp__chalklee__x); run the tool they meant instead of failing the step.
+    const toolNames = new Set([...tools.map(tool => tool.name), "codemode"]);
+    const bareToolNames: ExtensionFactory = pi => {
+      pi.on("message_end", event => {
+        const message = event.message;
+        if (message.role !== "assistant") return undefined;
+        let renamed = false;
+        const content = message.content.map(part => {
+          if (part.type !== "toolCall" || toolNames.has(part.name)) return part;
+          const bare = part.name.split(/\.|__/).pop() ?? "";
+          if (!toolNames.has(bare)) return part;
+          renamed = true;
+          return { ...part, name: bare };
+        });
+        return renamed ? { message: { ...message, content } } : undefined;
+      });
+    };
     const memory = await this.options.memory.prompt(), skills = skillsPrompt(await readSkills(conversation.root));
     const { modelRuntime, model } = await createPiModelRuntime(credentials, { signal, streamFn: this.options.streamFn });
     const settingsManager = SettingsManager.inMemory({
@@ -633,7 +651,7 @@ export class AssistantService {
       noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPromptOverride: () => ASSISTANT_SYSTEM_PROMPT, appendSystemPromptOverride: () => [],
       agentsFilesOverride: () => ({ agentsFiles: [...memory ? [{ path: "助手记忆", content: memory }] : [], ...skills ? [{ path: "技能", content: skills }] : []] }),
-      extensionFactories: [approvals, createCodemodeExtension({ mode: "on", models: false })]
+      extensionFactories: [bareToolNames, approvals, createCodemodeExtension({ mode: "on", models: false })]
     });
     await resourceLoader.reload();
     signal.throwIfAborted();

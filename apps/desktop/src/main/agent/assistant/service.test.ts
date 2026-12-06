@@ -283,6 +283,21 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(ui).not.toHaveBeenCalledWith(expect.objectContaining({ action: "file" }));
   });
 
+  it("runs the intended tool when the model calls it by its codemode or namespaced name", async () => {
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("tools.question_basket", { action: "list" }, { id: "call_dot" }), fauxToolCall("mcp__chalklee__question_basket", { action: "list" }, { id: "call_mcp" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage("选题篮是空的。")
+    ]);
+    const { conversationId } = await service.send({ text: "选题篮里有什么？", context });
+    const conversation = await settled(conversationId);
+    expect(ui).toHaveBeenCalledTimes(2);
+    const results = conversation.messages.filter(message => message.role === "toolResult");
+    expect(results).toEqual([expect.objectContaining({ toolName: "question_basket", isError: false }), expect.objectContaining({ toolName: "question_basket", isError: false })]);
+    // The transcript keeps the name that ran, so a reopened conversation and later requests agree.
+    const reopened = await make().open(conversationId);
+    expect(reopened.messages.filter(message => message.role === "toolResult").map(message => message.role === "toolResult" && message.toolName)).toEqual(["question_basket", "question_basket"]);
+  });
+
   it("runs codemode scripts against ChalkLee tools and still asks before destructive calls", async () => {
     const script = "const basket = await tools.question_basket({ action: \"list\" });\ntext(`篮子 ${JSON.parse(basket).basketCount}`);\nawait tools.file_trash({ path: \"旧试卷.chalklee\" });";
     faux.setResponses([
