@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight, History } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import type { DocumentVersion, DocumentVersions } from "../../../shared/document/versions";
+import { conversionModelLabel } from "../../../shared/conversion/tasks";
 import { ImportDialog } from "../conversion/SingleImport";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "操作失败，请重试。").replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
@@ -104,7 +105,7 @@ export function DocumentVersionsControls({ host, visible, file, relativePath, di
       </ul></section>)}
       {/* The conversion the document began with, and its record: the original, what was asked and what to check. */}
       {history.initial ? <section><h3>首次转换 · {versionDay(history.initial.createdAt)}</h3><ul className="ai-import-notices document-version-list">
-        {row("initial", history.initial.createdAt, "转换生成", [history.initial.model, history.initial.questionCount !== undefined ? `${history.initial.questionCount} 道题` : ""].filter(Boolean).join(" · "),
+        {row("initial", history.initial.createdAt, "转换生成", [conversionModelLabel(history.initial.model), history.initial.questionCount !== undefined ? `${history.initial.questionCount} 道题` : ""].filter(Boolean).join(" · "),
           showRecord ? <button type="button" onClick={showRecord}>转换记录</button> : null)}
       </ul></section> : showRecord ? <section><h3>首次转换</h3><ul className="ai-import-notices document-version-list">
         <li><span>由原稿转换生成</span><span className="document-version-actions"><button type="button" onClick={showRecord}>转换记录</button></span></li>

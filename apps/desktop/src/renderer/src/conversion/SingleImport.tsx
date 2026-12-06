@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, FileClock, FileText, Info, LoaderCircle, X, ListChecks } from "lucide-react";
 import type { ImportHistory } from "../../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
-import type { StartConversionRequest } from "../../../shared/conversion/tasks";
+import { conversionModelLabel, type StartConversionRequest } from "../../../shared/conversion/tasks";
 import { sourceFormat } from "../../../shared/document/kinds";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "操作失败，请重试。").replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
@@ -112,7 +112,7 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
       {history.record.conversion ? <p>本次转换请求 {history.record.conversion.calls.length} 次 · 接口报告用量 {history.record.conversion.calls.reduce((sum, call) => sum + call.totalTokens, 0).toLocaleString()} token{history.record.conversion.cachedUnits ? ` · 复用了 ${history.record.conversion.cachedUnits} 个已完成部分` : ""}</p> : null}
       {history.record.conversion?.agent ? <p>已生成 {history.record.conversion.agent.previewPages} 页排版预览{history.record.conversion.agent.resumed ? " · 从保存的整理进度继续" : ""}</p> : null}
       {history.record.conversion?.formulas ? <p>MathType 公式：直接提取 {history.record.conversion.formulas.native} 个 · 图像识别并校对 {history.record.conversion.formulas.recognized} 个 · 保留原图 {history.record.conversion.formulas.unresolved} 个</p> : null}
-      <ol className="ai-import-timeline"><li><strong>原稿</strong>{origin ? <><span>{origin.name}</span><button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(origin); }}>打开原稿</button></> : <span>{gone}</span>}</li><li><strong>首次转换</strong><span>{new Date(history.record.createdAt).toLocaleString()} · {history.record.model}</span></li></ol>
+      <ol className="ai-import-timeline"><li><strong>原稿</strong>{origin ? <><span>{origin.name}</span><button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(origin); }}>打开原稿</button></> : <span>{gone}</span>}</li><li><strong>首次转换</strong><span>{new Date(history.record.createdAt).toLocaleString()} · {conversionModelLabel(history.record.model)}</span></li></ol>
       {history.record.conversion?.requirements ? <section><h3>转换要求</h3>
         <p>{requirementSummary(history.record.conversion.requirements)}</p>
         {history.record.conversion.requirements.notDone.length ? <ul className="ai-import-notices">{history.record.conversion.requirements.notDone.map((item, index) => <li key={index}><span>{`“${item.requirement}”没有照做：${item.reason}`}</span></li>)}</ul> : null}

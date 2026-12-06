@@ -396,29 +396,24 @@ describe("source conversion banner", () => {
     expect(prompt()).toBeNull();
     expect([externalConnectionOf({ enabled: false }), externalConnectionOf({ enabled: true, error: "端口被占用" }), externalConnectionOf({ enabled: true })]).toEqual(["off", "failed", "ready"]);
   });
-  it("shows an agent's conversion as running with its last activity and lets the person stop it", async () => {
+  it("shows an external conversion generically with its last activity and lets the person stop it", async () => {
     const callbacks = render(task({ agent: "WorkBuddy", sessionId: "s1", updatedAt: Date.now() - 5 * 60_000 }));
-    expect(container.querySelector("strong")!.textContent).toBe("WorkBuddy 正在转换");
-    expect(detail()).toBe("进度在 WorkBuddy 中查看，最近活动 5 分钟前");
+    expect(container.querySelector("strong")!.textContent).toBe("外部 AI 正在转换");
+    expect(detail()).toBe("进度在外部 AI 应用中查看，最近活动 5 分钟前");
     expect(labels()).toEqual(["停止转换"]);
     await act(async () => button("停止转换")!.click());
     expect(callbacks.onStop).toHaveBeenCalledWith("t1");
     render(task({ agent: "WorkBuddy", sessionId: "s1" }));
     expect(container.textContent).not.toContain("最近活动");
   });
-  it.each(["外部 Agent", "rmcp"])("calls an unidentified client %s an outside AI app", agent => {
+  it.each(["外部 Agent", "rmcp", "executor-mcp", "quest-mcp-adaptor"])("keeps external client %s generic while converting", agent => {
     render(task({ agent, sessionId: "s1" }));
-    expect(container.querySelector("strong")!.textContent).toBe("外部 AI 应用正在转换");
+    expect(container.querySelector("strong")!.textContent).toBe("外部 AI 正在转换");
     expect(detail()).toBe("进度在外部 AI 应用中查看");
-    render(task({ agent: "外部 Agent", sessionId: "s1", status: "interrupted" }));
+    expect(container.textContent).not.toContain(agent);
+    render(task({ agent, sessionId: "s1", status: "interrupted" }));
     expect(container.querySelector("strong")!.textContent).toBe("转换已中断");
     expect(labels()).toEqual(["交给外部 AI 应用", "改用 ChalkLee AI 转换"]);
-  });
-  it("names Qwen Work in a saved task that contains its adapter name", () => {
-    render(task({ agent: "quest-mcp-adaptor", sessionId: "s1" }));
-    expect(container.querySelector("strong")!.textContent).toBe("千问办公正在转换");
-    expect(detail()).toBe("进度在千问办公中查看");
-    expect(container.textContent).not.toContain("quest-mcp-adaptor");
   });
   it("shows an idle external conversation as waiting and preserves the resume action", async () => {
     const callbacks = render(task({ agent: "DoubaoWork", sessionId: "s1", status: "interrupted", externalWait: "idle", error: "暂未收到新的转换进度，已保存的进度保留" }));

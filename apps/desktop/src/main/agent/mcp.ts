@@ -85,7 +85,7 @@ export function createChalkLeeMcp(service: ExternalImportService, context: { cli
       return reply;
     } catch (error) { return failure(error instanceof Error ? error.message : "操作失败。"); }
   });
-  server.registerResource("authoring", "chalklee://authoring", { description: "外部 Agent 转换流程、结构化片段格式和原稿核对要求", mimeType: "text/markdown" }, async uri => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: EXTERNAL_AGENT_GUIDE }] }));
+  server.registerResource("authoring", "chalklee://authoring", { description: "外部 AI 转换流程、.chalklee 文档交付与核对要求", mimeType: "text/markdown" }, async uri => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: EXTERNAL_AGENT_GUIDE }] }));
   server.registerPrompt("convert_document", { description: "使用 ChalkLee 转换 PDF/DOC/DOCX/LaTeX/Markdown 为 ChalkLee 并打开编辑器", argsSchema: { path: z.string() } }, async ({ path }) => ({ messages: [{ role: "user", content: { type: "text", text: `${EXTERNAL_AGENT_GUIDE}\n请转换这份文档：${path}` } }] }));
   return server;
 }

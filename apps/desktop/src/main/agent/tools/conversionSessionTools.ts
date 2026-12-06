@@ -3,33 +3,21 @@ import { Type } from "typebox";
 import guide from "../externalAgentGuide.md?raw";
 import documentFormat from "../../../../../../docs/chalklee-format.md?raw";
 import documentSchema from "../../../../../../packages/format/schema/document.schema.json?raw";
-import { SourceFragmentEditSchema } from "../../conversion/referenceSources";
-import { ExternalPdfSourcePageSchema } from "../../conversion/externalPdfSources";
-import type { PixelBox } from "../../conversion/crop";
-import { TRANSCRIBE_PROMPT } from "../../conversion/transcript";
-import { ASSEMBLY_LAYOUT_RULES, ASSEMBLY_STRUCTURE_RULES } from "../../conversion/assemblyRules";
 import { AGENT_DIFFICULTY } from "../content";
 import { MCP, defineTool, output, requireExternal, strict, type ChalkLeeTool } from "./toolKit";
 
-// The same recognition and assembly rules ChalkLee AI follows.
-export const EXTERNAL_AGENT_GUIDE = guide.replace("<!-- PDF_TRANSCRIBE_GUIDE -->", TRANSCRIBE_PROMPT)
-  .replace("<!-- ASSEMBLY_LAYOUT_RULES -->", ASSEMBLY_LAYOUT_RULES).replace("<!-- ASSEMBLY_STRUCTURE_RULES -->", ASSEMBLY_STRUCTURE_RULES);
+export const EXTERNAL_AGENT_GUIDE = guide;
 // Content-derived version changes whenever the bundled instructions change.
 export const EXTERNAL_AGENT_GUIDE_VERSION = `sha256:${createHash("sha256").update(EXTERNAL_AGENT_GUIDE).digest("hex")}`;
 
 const SessionId = Type.String({ pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" });
-const Identifier = Type.String({ pattern: "^[a-zA-Z0-9_-]{1,80}$" });
-// MCP clients may discard tools whose array items use tuple schemas. Image bounds and ordering are checked by pixelCropBox.
-const Box = Type.Unsafe<PixelBox>(Type.Array(Type.Integer({ minimum: 0 }), {
-  minItems: 4, maxItems: 4, description: "原像素坐标 [left, top, right, bottom]，right > left，bottom > top。"
-}));
 const withGuide = (value: object) => ({ ...value, guideTool: "conversion_guide", authoringGuideVersion: EXTERNAL_AGENT_GUIDE_VERSION });
 
-/** External page recognition and shared reference assembly in a resumable session. */
+/** External conversion sessions: the external AI reads the original on disk, builds a .chalklee file and delivers it here. */
 export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "conversion_guide", label: "转换指南", surfaces: MCP, kind: "read",
-    description: "用户要求将 PDF、DOC、DOCX、LaTeX 或 Markdown 转为 ChalkLee 时，先调用此工具读取当前应用的完整转换流程、内容格式与核对要求，仅用于转换；日常文档管理直接使用对应工具。自己写代码生成整份 .chalklee 时，part:\"document\" 读取文件格式说明，part:\"schema\" 读取 document.json 的 JSON Schema。",
+    description: "用户要求将 PDF、DOC、DOCX、LaTeX 或 Markdown 转为 ChalkLee 时，先调用此工具读取转换流程与核对要求，仅用于转换；日常文档管理直接使用对应工具。part:\"document\" 读取 .chalklee 文件格式说明，part:\"schema\" 读取 document.json 的 JSON Schema。",
     parameters: Type.Object({ part: Type.Optional(Type.Union([Type.Literal("document"), Type.Literal("schema")])) }, strict),
     execute: async ({ part }) => output(part === "document" ? { part, format: documentFormat }
       : part === "schema" ? { part, schema: documentSchema }
@@ -37,86 +25,54 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_open", label: "建立转换会话", surfaces: MCP, kind: "write",
-    description: "建立按原稿引用转换的可恢复会话，先读 conversion_guide。DOC/DOCX/LaTeX/Markdown 直接提供 ref；PDF 先通过 write_fragments.sourcePages 保存各页原生确认或视觉转录，全部固定后按 ref 组题。返回精简页目录、建议识别方式、准备进度及指南版本；完整指南只需读取一次。用自己的工具和代码做好整份文档时传 own:true，两次调用之间隔得久，老师那边也照常显示正在转换。普通打开用 document_open。",
-    parameters: Type.Object({ path: Type.String({ minLength: 1 }), own: Type.Optional(Type.Boolean()) }, strict),
-    execute: async ({ path, own }, host) => { const { service, agent } = requireExternal(host); return output(withGuide(await (own ? service.openDocument(path, agent, true) : service.openDocument(path, agent)))); }
+    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；你用自己的工具和代码直接读取 source 生成完整 .chalklee，再用 preview_document 检查、finish 交付。普通打开用 document_open。",
+    parameters: Type.Object({ path: Type.String({ minLength: 1 }) }, strict),
+    execute: async ({ path }, host) => { const { service, agent } = requireExternal(host); return output(withGuide(await service.openDocument(path, agent))); }
   }),
   defineTool({
     name: "list_import_sessions", label: "转换会话列表", surfaces: MCP, kind: "read",
-    description: "列出当前工作区的持久外部转换会话，便于中断后恢复；stopped 表示用户已在 ChalkLee 中停止，不能继续。",
+    description: "列出当前工作区的外部转换会话；stopped 表示用户已在 ChalkLee 中停止，不能继续写入。",
     parameters: Type.Object({}, strict),
     execute: async (_args, host) => output(await requireExternal(host).service.listSessions())
   }),
   defineTool({
-    name: "read_source", label: "读取原稿", surfaces: MCP, kind: "read",
-    description: "读取原稿：PDF 准备期间返回整页、候选文字和图片信息，sourcePages 全部固定后与 DOC/DOCX/LaTeX/Markdown 一样返回 ref、文字、版式标签和图片元数据；局部修订需要节点路径时加 includeContent:true 取得工作片段。按需指定 sourceImageId 查看实际原图（PDF 整页 ID 为 unitId）。box 只供局部放大，不能代替完整原页。坐标为原像素 [left,top,right,bottom]，实际图像每次最多三张，固定引用每次最多十二个部分。",
-    parameters: Type.Object({ sessionId: SessionId, sources: Type.Array(Type.Object({ unitId: Identifier, sourceImageId: Type.Optional(Identifier), box: Type.Optional(Box) }, strict), { minItems: 1, maxItems: 12 }),
-      includeContent: Type.Optional(Type.Boolean({ default: false })) }, strict),
-    execute: async ({ sessionId, sources, includeContent }, host) => output(await requireExternal(host).service.readSource(sessionId, sources, includeContent ?? false))
-  }),
-  defineTool({
-    name: "crop_figures", label: "裁取配图", surfaces: MCP, kind: "write",
-    description: "创建或替换配图，box 使用原像素 [left,top,right,bottom]。每个裁图结果包含裁片、红框对照、sourcePixelSize、cutEdges 和更新后的 revision，可直接用于下一次 write_fragments。文字、公式和表格不要截图。",
-    parameters: Type.Object({ sessionId: SessionId, figures: Type.Array(Type.Object({
-      id: Identifier, unitId: Identifier, sourceImageId: Type.Optional(Identifier), box: Box, alt: Type.String({ maxLength: 500 }), widthPt: Type.Optional(Type.Number({ minimum: 12, maximum: 1000 }))
-    }, strict), { minItems: 1, maxItems: 6 }) }, strict),
-    execute: async ({ sessionId, figures }, host) => output(await requireExternal(host).service.cropFigures(sessionId, figures))
-  }),
-  defineTool({
-    name: "write_fragments", label: "写入转换片段", surfaces: MCP, kind: "write",
-    description: '保存转换进度，失败整批回滚。PDF 先单独提交 sourcePages：native 确认原生文字/图片，或 transcript 提交完整页转录。全部固定后 read_source 读取 ref；各格式 fragments.blocks 都按 ref 组题，不重抄内容。sourceEdits 可在交付前修订工作片段，原图依据须先显式查看。expectedRevision 使用最新 revision；完整说明在 conversion_guide。',
-    parameters: Type.Object({
-      sessionId: SessionId, expectedRevision: Type.Integer({ minimum: 0 }),
-      sourcePages: Type.Optional(Type.Array(ExternalPdfSourcePageSchema, { minItems: 1, maxItems: 3 })),
-      fragments: Type.Optional(Type.Array(Type.Object({
-        key: Identifier, order: Type.Number(), unitIds: Type.Array(Identifier, { minItems: 1 }), blocks: Type.Array(Type.Record(Type.String(), Type.Unknown()), { minItems: 1 }),
-        continuesPrevious: Type.Optional(Type.Boolean({ default: false })), warnings: Type.Optional(Type.Array(Type.String({ maxLength: 1000 }), { default: [] }))
-      }, strict), { minItems: 1, maxItems: 6 })),
-      edits: Type.Optional(Type.Array(Type.Object({ key: Identifier, path: Type.Array(Type.Union([Type.String(), Type.Integer({ minimum: 0 })]), { minItems: 2, maxItems: 24 }), expected: Type.Unknown(), value: Type.Unknown() }, strict), { minItems: 1, maxItems: 30 })),
-      sourceEdits: Type.Optional(Type.Array(SourceFragmentEditSchema, { minItems: 1, maxItems: 30 })),
-      removeKeys: Type.Optional(Type.Array(Identifier, { minItems: 1 })),
-      layout: Type.Optional(Type.Object({
-        fontSizePt: Type.Optional(Type.Number({ minimum: 10, maximum: 16 })), lineHeight: Type.Optional(Type.Number({ minimum: 1.2, maximum: 2 })),
-        paragraphSpaceAfterPt: Type.Optional(Type.Number({ minimum: 0, maximum: 12 })), questionGapPt: Type.Optional(Type.Number({ minimum: 0, maximum: 18 }))
-      }, strict))
-    }, strict),
-    execute: async ({ sessionId, ...update }, host) => output(await requireExternal(host).service.writeFragments(sessionId, update as never))
-  }),
-  defineTool({
-    name: "read_draft", label: "读取转换草稿", surfaces: MCP, kind: "read",
-    description: "读取已保存的转换内容、revision、原稿目录、内容准备进度及剩余问题，供当前或另一个外部 AI 接手续转；先读 conversion_guide，沿用同一 sessionId，不另建会话。齐备时返回 tagging，按其中的题型名单、难度口径和知识点目录给题目标注题型、难度和知识点，随 finish 提交。keys 可指定片段。",
-    parameters: Type.Object({ sessionId: SessionId, keys: Type.Optional(Type.Array(Identifier)) }, strict),
-    execute: async ({ sessionId, keys }, host) => output(await requireExternal(host).service.readDraft(sessionId, keys))
-  }),
-  defineTool({
     name: "preview_document", label: "预览转换结果", surfaces: MCP, kind: "read",
-    description: "用真实 ChalkLee 编辑器生成成品 PDF，返回截图与渲染检查。audit 比对当前 ChalkLee 与打印结果，不验证原稿内容齐备。修改后重新渲染，每次最多三页。自己生成整份 .chalklee 时传 document（本机绝对路径），交付前查看它在 ChalkLee 中的真实页面：另返回总页数和全部页面的分页报告 layout，原稿中在文档里找不到的文字 missing，格式或结构有误时返回与 finish 相同的原因；html:true 另返回实际卷面 HTML，便于写文档 CSS。",
-    parameters: Type.Object({ sessionId: SessionId, pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
-      document: Type.Optional(Type.String({ minLength: 1 })), html: Type.Optional(Type.Boolean({ default: false })) }, strict),
-    execute: async ({ sessionId, pages, document, html }, host) => {
-      const { service } = requireExternal(host);
-      if (html && !document) throw new Error("html 只用于预览自己生成的整份文档。");
-      return output(document ? await service.previewOwn(sessionId, document, pages, html ?? false) : await service.preview(sessionId, pages));
-    }
+    description: "用真实 ChalkLee 编辑器和打印链路渲染自己生成的 .chalklee（传本机绝对路径 document），每次最多返回三页截图，同时返回总页数、audit、全部页面的分页报告 layout，以及原稿中在文档里找不到的文字 missing；格式或结构有误时返回与 finish 相同的原因；html:true 另返回实际卷面 HTML，便于写文档 CSS。",
+    parameters: Type.Object({
+      sessionId: SessionId,
+      document: Type.String({ minLength: 1, description: "自己生成的 .chalklee 文件的本机绝对路径，放在工作区外；格式见 conversion_guide({part:\"document\"})。" }),
+      pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
+      html: Type.Optional(Type.Boolean({ default: false }))
+    }, strict),
+    execute: async ({ sessionId, document, pages, html }, host) => output(await requireExternal(host).service.previewOwn(sessionId, document, pages, html ?? false))
   }),
   defineTool({
     name: "finish", label: "完成转换", surfaces: MCP, kind: "write",
-    description: "来源引用齐备后，自动渲染当前版本并检查排版，保存 ChalkLee 和转换记录，返回编辑 URL；无需逐页调用 preview_document。原稿旁已有这份原稿的 ChalkLee 时（conversion_open 返回 convertsInto），结果写回那一份，老师改过的内容保留。返回带 id 的问题时逐条处理，核对原稿后确属原稿如此的，在 keep 中写这一条的 id 和 reason。也可以用自己的工具和代码做好整份文档，把 .chalklee 的本机绝对路径传给 document：程序检查格式、真实排版，以及原稿的文字是否都在文档中（找不到的列出 id，补上或在 keep 中写原因），通过后同样保存到原稿旁边；checks 写自己没把握、要老师核对的地方，首次交付时 ChalkLee 返回 tagging，标好题型、难度和知识点后带 tags 再交。直接交付，不追加独立校对。用户另行明确要求校对时可再次完成旧会话，保留用户改过的题。draft:true 保存未完成的结果，原稿不隐藏。",
-    parameters: Type.Object({ sessionId: SessionId, agentName: Type.String({ minLength: 1, maxLength: 100 }), draft: Type.Optional(Type.Boolean({ default: false })),
-      document: Type.Optional(Type.String({ minLength: 1, description: "自己生成的 .chalklee 文件的本机绝对路径，放在工作区外；格式见 conversion_guide({part:\"document\"})。" })),
-      checks: Type.Optional(Type.Array(Type.Object({ nodeId: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })), question: Type.Optional(Type.String({ minLength: 1, maxLength: 20 })),
-        page: Type.Optional(Type.Integer({ minimum: 1 })), reason: Type.String({ minLength: 4, maxLength: 300 }) }, strict), { maxItems: 200 })),
-      keep: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^chk_[0-9a-f]{8}$" }), reason: Type.String({ minLength: 6, maxLength: 300 }) }, strict), { maxItems: 200 })),
-      tags: Type.Optional(Type.Object({ revision: Type.Optional(Type.Integer({ minimum: 0 })), tags: Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 3 })),
+    description: "交付自己生成的完整 .chalklee（传工作区外的本机绝对路径 document）。程序检查格式、结构、图片引用、真实排版，并核对原稿文字是否都在文档中（找不到的带 chk_ id 返回，补进文档或在 keep 中写 id 和原因）；通过后有题目时先返回 tagging，按其中说明标好题型、难度和知识点后再带 tags 交一次（都不标传 tags:{tags:{}}）。保存至原稿所在目录，原稿旁已有它的 ChalkLee 时写回那一份并保留老师改过的内容；checks 写自己没把握、要老师核对的地方。直接交付，不追加独立校对；用户另行要求校对时可再次 finish 同一会话。draft:true 保存未完成的结果，原稿不隐藏。",
+    parameters: Type.Object({
+      sessionId: SessionId,
+      agentName: Type.String({ minLength: 1, maxLength: 100 }),
+      document: Type.String({ minLength: 1, description: "自己生成的 .chalklee 文件的本机绝对路径，放在工作区外；格式见 conversion_guide({part:\"document\"})。" }),
+      draft: Type.Optional(Type.Boolean({ default: false })),
+      checks: Type.Optional(Type.Array(Type.Object({
+        nodeId: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
+        question: Type.Optional(Type.String({ minLength: 1, maxLength: 20 })),
+        page: Type.Optional(Type.Integer({ minimum: 1 })),
+        reason: Type.String({ minLength: 4, maxLength: 300 })
+      }, strict), { maxItems: 200 })),
+      keep: Type.Optional(Type.Array(Type.Object({
+        id: Type.String({ pattern: "^chk_[0-9a-f]{8}$" }),
+        reason: Type.String({ minLength: 6, maxLength: 300 })
+      }, strict), { maxItems: 200 })),
+      tags: Type.Optional(Type.Object({
+        tags: Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 3 })),
         groups: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 12 }))),
-        types: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 20 }))), difficulty: Type.Optional(Type.Record(Type.String(), AGENT_DIFFICULTY)),
-        course: Type.Optional(Type.String({ maxLength: 20, description: "tagging.course 为 null 时，从 tagging.courses 中选出的学段学科" })) }, strict)) }, strict),
-    execute: async ({ sessionId, agentName, draft, tags, keep, document, checks }, host) => {
-      const { service } = requireExternal(host);
-      if (!document && checks?.length) throw new Error("checks 只用于随 document 交付的整份文档；按步骤转换时，待核对的地方由程序检查后列出。");
-      const labels = tags && (({ revision: _revision, ...rest }) => rest)(tags);
-      return output(document ? await service.finishOwn(sessionId, agentName, { document, ...(checks ? { checks } : {}) }, draft ?? false, labels, keep)
-        : await service.finish(sessionId, agentName, draft ?? false, tags, keep));
-    }
+        types: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 20 }))),
+        difficulty: Type.Optional(Type.Record(Type.String(), AGENT_DIFFICULTY)),
+        course: Type.Optional(Type.String({ maxLength: 20, description: "tagging.course 为 null 时，从 tagging.courses 中选出的学段学科" }))
+      }, strict))
+    }, strict),
+    execute: async ({ sessionId, agentName, document, draft, tags, keep, checks }, host) =>
+      output(await requireExternal(host).service.finishOwn(sessionId, agentName, { document, ...(checks ? { checks } : {}) }, draft ?? false, tags, keep))
   })
 ];

@@ -6,7 +6,6 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isKeptOriginal, sameWorkspaceDirectory } from "../../../shared/workspace/paths";
 import { conversionActivity, conversionIdleText, conversionIsActive, conversionIsRunning, conversionNextStep, conversionPages, conversionPagesText, conversionStatusText, conversionUnfinished, proofreadPending, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, conversionFollowUp, conversionServiceText, conversionStoppedByService } from "../../../shared/conversion/tasks";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
-import { externalAgentLabel } from "../../../shared/conversion/externalAgent";
 import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
 import { ServiceSteps } from "./ServiceSteps";
@@ -17,10 +16,6 @@ import { AppSelect } from "../ui/AppSelect";
 
 /** Teachers know other AI apps, not "agents"; "外部" keeps them apart from ChalkLee's own conversion. */
 const EXTERNAL = "外部 AI 应用";
-
-/** Chinese text spaces off Latin names but not Chinese ones: "交给 WorkBuddy", "交给外部 AI 应用". */
-const phrase = (head: string, name: string, tail = "") =>
-  `${head}${head && /^\w/.test(name) ? " " : ""}${name}${tail && /\w$/.test(name) ? " " : ""}${tail}`;
 
 /** Whether an AI app outside ChalkLee can reach it now: the MCP switch is on and its server started. */
 export type ExternalConnection = "ready" | "off" | "failed";
@@ -128,16 +123,13 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const partsFirst = isPdf && (askPart || pageCount > LONG_ORIGINAL_PAGES);
   // A long scan read page by page by the model takes several times as long as with OCR: suggested where its pages are chosen.
   const suggestOcr = isPdf && scanned && ocrMissing && !!conversionModel && pageCount > LONG_ORIGINAL_PAGES;
-  // Only the app currently working is named. Any connected app may pick up saved progress.
-  const named = active ? externalAgentLabel(agent) : undefined;
-  const helper = named ?? EXTERNAL;
   const status = error ? "暂时无法转换"
     : unavailableResult ? existing ? "已转换为 ChalkLee" : "转换结果不可用"
-    : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : task.method === "rules" ? "正在按规则转换" : phrase("", agent ? helper : "ChalkLee AI", "正在转换") : conversionStatusText(task)
+    : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : task.method === "rules" ? "正在按规则转换" : agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换" : conversionStatusText(task)
     : submitting ? "正在开始转换" : inParts ? `已转换第 ${pageRangesText(pages!.parts)} 页` : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : note ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`;
   const pasteTo = resumeAgent ? "粘贴到任意已连接的外部 AI 应用中发送" : `粘贴到 WorkBuddy 等${EXTERNAL}中发送`;
   const description = error || (handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : "，进度会显示在这里"}`
-    : active && agent ? [phrase("进度在", helper, "中查看"), conversionIdleText(task, now)].filter(Boolean).join("，")
+    : active && agent ? [`进度在${EXTERNAL}中查看`, conversionIdleText(task, now)].filter(Boolean).join("，")
     : task?.status === "queued" ? "前面的转换完成后开始，可切换文档"
     : task?.status === "stopping" ? proofreading ? "初稿保持不变，可稍后继续校对" : "已完成的部分会保留，可稍后继续转换"
     : unavailableResult && !existing ? "ChalkLee 已被删除、移到别处或无法读取，原稿保留"
@@ -222,7 +214,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
       <strong title={status}>{status}</strong>
       <span className="source-conversion-detail"><span title={hint} aria-live={activity ? "off" : undefined}>{description}</span>
         {/* Without a known app the instruction may have nowhere to go yet. */}
-        {handedOff && !error && !named ? <button type="button" className="source-conversion-link" onClick={onSetUpAgent}>如何接入</button> : null}
+        {handedOff && !error ? <button type="button" className="source-conversion-link" onClick={onSetUpAgent}>如何接入</button> : null}
       </span>
     </div>
     <div className="source-conversion-actions">
@@ -268,7 +260,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split">
             {offered === "rules" ? <button type="button" className="primary" disabled={disabled || submitting} title="按原稿上的题号和标记整理，不用 AI；可以先看看整理结果" onClick={onConvertByRules}>{CONVERSION_METHOD_LABELS.rules}</button>
               : offered === "external" ? <button ref={handOffRef} type="button" className="primary" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
-                title={`复制一句转换指令，${phrase("到", named ?? `WorkBuddy、Codex 等${EXTERNAL}`, "中粘贴发送")}；它用自己的模型转换，结果保存在这个工作区`}
+                title={`复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`}
                 onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{CONVERSION_METHOD_LABELS.external}</button>
               : partsFirst || tooLong ? <ConvertPartButton label={askPart || pageCount > LONG_ORIGINAL_PAGES ? "先转一部分" : CONVERSION_METHOD_LABELS.ai} primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
                 startOpen={(askPart || partsAsked) && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={() => { setPartsAsked(false); onPartAsked?.(); }} />
@@ -283,7 +275,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           </span> : <>
             {/* An outside app converts an original whole, and can't add to a document begun in parts. */}
             {tooLong || task?.part ? null : <button ref={handOffRef} type="button" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
-              title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，${phrase("到", named ?? `WorkBuddy、Codex 等${EXTERNAL}`, "中粘贴发送")}；它用自己的模型转换，结果保存在这个工作区`}
+              title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`}
               onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}交给外部 AI 应用</button>}
             {/* Stopped before anything was handed over, for the balance, the Key or the model: what puts it right, then continuing. */}
             {!agent && unfinished?.service && nextStep === "settings" ? <ServiceSteps reason={unfinished.detail} topUp={topUp} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />

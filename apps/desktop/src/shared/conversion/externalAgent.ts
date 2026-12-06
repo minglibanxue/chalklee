@@ -4,7 +4,7 @@ const qwenAdapter = /^quest-mcp-adaptor$/i;
 export function informativeAgentName(name?: string): string {
   const value = name?.trim() ?? "";
   return /chalk[\s._-]*lee/i.test(value) || /^(?:rmcp|mcp|mcp[-_ ]?(?:client|sdk)|rust[-_ ]?sdk|外部 Agent)$/i.test(value)
-    || /(?:^|[-_ ])mcp[-_ ]adapt(?:o|e)r(?:$|[-_ ])/i.test(value) ? "" : value.slice(0, 100);
+    || /(?:^|[-_ ])(?:mcp[-_ ]adapt(?:o|e)r|executor[-_ ]mcp)(?:$|[-_ ])/i.test(value) ? "" : value.slice(0, 100);
 }
 
 const apps: [RegExp, string][] = [

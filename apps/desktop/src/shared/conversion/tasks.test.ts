@@ -6,12 +6,11 @@ describe("conversionInstruction", () => {
   it("tells an external agent to use ChalkLee MCP for new and interrupted conversions", () => {
     expect(conversionInstruction("数学/期中卷.pdf")).toBe("请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「./数学/期中卷.pdf」转换为 ChalkLee，完成后打开。");
     const resumed = conversionInstruction("数学/期中卷.pdf", true, "12345678-1234-4234-8234-123456789abc");
-    expect(resumed).toContain('read_draft({"sessionId":"12345678-1234-4234-8234-123456789abc"})');
     expect(resumed).toContain("conversion_guide");
-    expect(resumed).toContain("不需要之前 AI 的聊天记录");
-    expect(resumed).toContain("不要重新调用 conversion_open");
-    expect(resumed).toContain("写入时使用最新 revision");
-    expect(conversionInstruction("数学/期中卷.pdf", true)).toContain("list_import_sessions 查找 source 对应这份原稿且未停止、未交付的会话");
+    expect(resumed).toContain("12345678-1234-4234-8234-123456789abc");
+    expect(resumed).toContain("finish");
+    expect(resumed).toContain("conversion_open");
+    expect(conversionInstruction("数学/期中卷.pdf", true)).toContain("list_import_sessions");
   });
 });
 

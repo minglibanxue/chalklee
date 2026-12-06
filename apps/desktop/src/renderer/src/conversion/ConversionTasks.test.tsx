@@ -91,6 +91,7 @@ describe("workspace conversion tasks", () => {
       task("其他转换", "/other", { agent: "Codex" }), task("其他记录", "/other", { status: "completed" })];
     await render("/current");
     expect(rows()).toEqual(["内置转换.pdf", "Agent转换.pdf", "本区记录.pdf"]);
+    expect(document.querySelectorAll(".conversion-task-row small")[1]?.textContent).toBe("外部 AI 正在转换");
     expect(Array.from(document.querySelectorAll(".conversion-task-file")).map(item => item.getAttribute("title"))).toEqual(["查看原稿", "查看原稿", "打开转换后的文档"]);
     expect(trigger().getAttribute("aria-label")).toBe("转换任务，2 份转换中");
     expect(trigger().getAttribute("title")).toBe("转换任务，2 份转换中");

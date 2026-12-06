@@ -98,7 +98,7 @@ npm run mcp:config
 | 转换要求：读取、保存，按要求整理文档 | `conversion_requirements` |
 | 插件 | `plugins` |
 | 排版、页面预览和 PDF／Word 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
-| 转换原稿 | `conversion_guide`、`conversion_open`、`list_import_sessions`、`read_source`、`crop_figures`、`write_fragments`、`read_draft`、`preview_document`、`finish` |
+| 转换原稿 | `conversion_guide`、`conversion_open`、`list_import_sessions`、`preview_document`、`finish` |
 
 文档工具的 `path` 是相对于当前资料文件夹的路径；`document_import.sourcePath` 指定要复制导入的本机文件。查看、编辑和导出不需要建立转换会话。
 
@@ -207,43 +207,28 @@ Word 保留结构化内容、基础文字格式、图片、表格、常见公式
 
 ## 转换原稿
 
-外部 AI 应用可以用自己的模型转换 PDF、DOC、DOCX、LaTeX 和 Markdown，整个过程不调用 ChalkLee 设置中的模型。开始前先调用 `conversion_guide()`，读取与当前应用版本匹配的完整规则（也可以读取资源 `chalklee://authoring`）；每个指南版本只需读取一次。参数、引用格式、裁图坐标和完成检查都以指南为准，本节只介绍流程。
-
-有两种做法：按下面的步骤逐页、逐题交给 ChalkLee，由程序逐步核对；或者用自己的工具和代码做好整份文档再交付（见“自己做好整份文档”）。按步骤转换时也可以另用自己的工具辅助看清原稿。
+外部 AI 应用用自己的工具和模型转换 PDF、DOC、DOCX、LaTeX 和 Markdown，整个过程不调用 ChalkLee 设置中的模型。开始前先调用 `conversion_guide()`，读取与当前应用版本匹配的转换说明（也可以读取资源 `chalklee://authoring`）；每个指南版本只需读取一次。文档格式和 Schema 通过 `conversion_guide({ part: "document" })`、`conversion_guide({ part: "schema" })` 读取，也可参考 [ChalkLee 文档格式](chalklee-format.md)。
 
 ```text
-conversion_guide → conversion_open
-  PDF：read_source → write_fragments.sourcePages（逐页固定原稿内容）
-  各格式：read_source → write_fragments（按引用组题）
-        → read_draft → [preview_document 按需查看] → finish（自动渲染检查并保存）
+conversion_guide → conversion_open({ path })
+  → 直接读取磁盘上的 source、自己生成工作区外的 .chalklee
+  ⇄ preview_document({ sessionId, document }) 查看真实页面、分页与漏字
+  → finish({ sessionId, agentName, document }) → 返回 tagging → finish({ ..., tags })
 ```
 
-- **准备原稿**：DOC、DOCX、LaTeX 和 Markdown 打开后即可组题（LaTeX 的 `sourceKind` 为 `latex`）。PDF 需要先逐页固定内容，每次最多三页，每页确认原生文字或提交整页转录。全部页面准备好后才能组题，中断后已准备的页面不会重做。
-- **组题**：`write_fragments` 按引用把原稿内容组织成章节、题目、小问、题组和答案，每段原稿内容恰好使用一次；可以同时提交少量有原图依据的识别纠错。保存失败时整批回滚。
-- **检查进度**：`write_fragments` 和 `read_draft` 报告还没写入的引用和其他检查问题。引用齐备后，`read_draft.tagging` 提供标注题型、难度和知识点所需的题目、题型名单和已有标签，随 `finish` 一起提交。没认出学段学科时 `tagging.course` 为 `null`，按题目内容从 `tagging.courses` 中选一个写在 `tags.course`，它会记为文档的学科。
-- **完成**：`finish` 自动渲染当前版本并检查，通过后保存。结果另存在原稿所在的文件夹，重名时生成副本，原稿不变。漏写或重复使用原稿内容、内容或公式在组装后丢失或改变、未查看的原稿页、答案归属冲突等问题必须修正。其余问题带编号返回，核对原稿后确属原稿如此的，再次 `finish` 时在 `keep` 中写这一条的编号和理由（原稿哪里是这样印的）即可交付；保留的结构疑点和用 ChalkLee AI 转换时一样，在文档顶部逐处提示用户核对。`finish(draft: true)` 保存未完成的结果，保存后会话只读。
-
-### 自己做好整份文档
-
-有编程环境的 AI 应用可以不走上面的步骤：自己读原稿（渲染、OCR、切题、描摹或重画题图、用代码核对等都可以），按 [ChalkLee 文档格式](chalklee-format.md) 写出一份 `.chalklee`，放在资料文件夹之外，再交给 ChalkLee。格式说明和 Schema 也可以用 `conversion_guide({ part: "document" })`、`conversion_guide({ part: "schema" })` 读取。
-
-```text
-conversion_open({ path, own: true }) → （自己生成 .chalklee ⇄ preview_document({ document }) 查看真实页面）
-  → finish({ document: 绝对路径 }) → 返回 tagging → finish({ document, tags })
-```
-
-- 先用 `conversion_open` 建立会话并传 `own: true`，转换任务中显示正在转换，用户可以停止；AI 两次调用之间写代码的时间较长，15 分钟内没有调用也不算中断（连接断开仍立即提示）。原稿旁已有这份原稿的 ChalkLee 时返回 `convertsInto`，交付的结果写回那一份。PDF 的 `read_source` 仍可取用 ChalkLee 准备的整页图像、文字层和题图候选位置。
-- 交付前用 `preview_document` 传入 `document` 查看文档在 ChalkLee 中的真实页面，返回截图、总页数、`audit`、分页报告 `layout`，以及原稿中在文档里找不到的文字 `missing`；格式或结构有误时报出与 `finish` 相同的原因。
-- `finish` 传入 `document` 后，程序检查格式、结构、图片引用和真实排版，并按原稿的文字层（DOC、DOCX、LaTeX、Markdown 按原文段落）核对文字是否都在文档中，有问题时返回原因。找不到的文字带 `chk_` 开头的 ID：补进文档，或确实不该收的（页眉页脚、水印、印在图里的字等）在 `keep` 中写 ID 和原因，这些地方会列给用户核对。通过后，文档有题目时先返回 `tagging`，用题目自己的 ID 标好题型、难度和知识点，带 `tags` 再调用一次；都不标传 `tags: { tags: {} }`。
-- 结果与按步骤转换一样保存在原稿所在的文件夹；原稿已有转换出的 ChalkLee 时写回那一份，用户改过的内容保留，否则新建，重名时生成副本；原稿来源由 ChalkLee 写入，完整结果在目录中代替原稿。`provenance.anchors` 中 `sourceId` 为 `"original"` 的锚点保留，可用于对比原稿时按段落定位。
-- 扫描件没有文字层，公式和数字是否正确也不在核对之列，仍由 AI 自己对照原稿。没把握的地方写进 `checks`（`nodeId`、`question` 或 `page`，加 `reason`），用户在文档顶部逐处核对，交付后 `document_questions` 的 `toCheck` 也带着这些说明。`draft: true` 保存未完成的结果，原稿照常显示；之后在同一会话交完整的文档，写进同一份文档。
-- 交付后结果是工作区里的普通 ChalkLee，可以用文档工具继续查看和修改；再交一份整份文档时，按校对规则更新同一份文档，保留用户改过的题。
+- **建立会话**：先用 `conversion_open({ path })` 建立会话，返回 `sessionId`、原稿在磁盘上的绝对路径 `source`、页数或部分数等。建立后 ChalkLee 中显示“外部 AI 正在转换”，用户可以随时停止；两次调用之间写代码的时间较长，15 分钟内没有调用也不算中断（连接断开仍立即提示）。原稿旁已有这份原稿的 ChalkLee 时返回 `convertsInto`，交付的结果写回那一份。
+- **自己读原稿、做好整份 `.chalklee`**：外部 AI 直接从 `source` 路径读取原稿，渲染、OCR、解析文档、切题、裁图或重画题图（SVG `graphic`）、用代码核对都由自己决定，不需要经过 ChalkLee 读取原稿（没有本地解析工具时也可用通用工具 `document_preview` 查看原稿页面）。生成的 `.chalklee` 放在工作区外（如临时目录）。
+- **预览检查**：交付前用 `preview_document({ sessionId, document })` 查看文档在 ChalkLee 中的真实页面，返回截图、总页数、`audit`、全部页面的分页报告 `layout`，以及原稿中在文档里找不到的文字 `missing`；格式或结构有误时报出与 `finish` 相同的原因。`html: true` 另返回实际卷面 HTML，便于写文档 CSS。
+- **完成交付**：`finish({ sessionId, agentName, document })` 检查格式、结构、图片引用和真实排版，并按原稿文字层（DOC、DOCX、LaTeX、Markdown 按原文段落）核对文字是否都在文档中及题号顺序，有问题时返回原因。找不到的文字带 `chk_` 开头的 ID：补进文档，或确实不该收的（页眉页脚、水印、印在图里的字等）在 `keep` 中写 ID 和原因，这些地方会列给用户核对。通过后，文档有题目时先返回 `tagging`，用题目自己的 ID 标好题型、难度和知识点，带 `tags` 再调用一次；都不标传 `tags: { tags: {} }`。没认出学段学科时 `tagging.course` 为 `null`，按题目内容从 `tagging.courses` 中选一个写在 `tags.course`。
+- **保存与定位**：结果保存在原稿所在的文件夹；原稿已有转换出的 ChalkLee 时写回那一份，用户改过的内容保留，否则新建，重名时生成副本；原稿来源由 ChalkLee 写入，完整结果在目录中代替原稿。`provenance.anchors` 中 `sourceId` 为 `"original"` 的锚点保留，可用于对比原稿时按段落定位。
+- **待核对与草稿**：扫描件没有文字层，公式和数字是否正确也不在核对之列，仍由 AI 自己对照原稿。没把握的地方写进 `checks`（`nodeId`、`question` 或 `page`，加 `reason`），用户在文档顶部逐处核对，交付后 `document_questions` 的 `toCheck` 也带着这些说明。`draft: true` 保存未完成的结果，原稿照常显示；之后在同一会话交完整的文档，写进同一份文档。
+- **交付后**：结果是工作区里的普通 ChalkLee，可以用文档工具继续查看和修改；再交一份整份文档时，按校对规则更新同一份文档，保留用户改过的题。
 
 ### 中断与接手
 
-stdio 桥接每 15 秒上报一次心跳。断连、45 秒没有收到心跳，或 2 分钟没有转换调用且没有正在执行的转换工具时，任务显示为等待继续；后续的转换调用会接着已有进度继续。收到客户端的取消通知时，已经开始的保存仍会完整结束。
+stdio 桥接每 15 秒上报一次心跳。断连、45 秒没有收到心跳，或 15 分钟没有转换调用且没有正在执行的转换工具时，任务显示为等待继续；后续的转换调用会接着已有会话继续。收到客户端的取消通知时，已经开始的保存仍会完整结束。
 
-中断的转换可以交给另一款已连接的 AI 应用，不需要原来的聊天记录。ChalkLee 中“交给外部 AI 应用”复制的内容带有转换会话 ID：先读 `conversion_guide`，再用 `read_draft({sessionId})` 读取已有进度和剩余问题，沿用同一会话处理剩余内容，不要重新调用 `conversion_open`。没有会话 ID 时，用 `list_import_sessions` 查找对应原稿的会话。写入沿用最新的 `revision`，过期的版本会被拒绝；用户已停止的会话不能继续写入。
+中断后接手时，先读 `conversion_guide`；若之前已生成未完成的 `.chalklee`（或已通过 `draft: true` 交付），可沿用同一 `sessionId`（或用 `list_import_sessions` 查找未停止、未交付的会话）调用 `finish` 交付，否则直接调用 `conversion_open` 重新开始。用户已停止的会话不能继续写入。
 
 工具定义见 [`conversionSessionTools.ts`](../apps/desktop/src/main/agent/tools/conversionSessionTools.ts)。
 

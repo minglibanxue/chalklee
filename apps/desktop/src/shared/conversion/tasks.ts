@@ -3,7 +3,6 @@ import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
 import { conversionFailureText, conversionServiceProblem } from "./failure";
 import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
-import { externalAgentLabel } from "./externalAgent";
 
 /**
  * "drafted": the whole first draft is the result, waiting for the teacher to ask for proofreading or skip it.
@@ -259,9 +258,8 @@ export const EXTERNAL_OWN_DOCUMENT_IDLE_MS = 15 * 60_000;
 export const EXTERNAL_CONNECTION_HEARTBEAT_MS = 15_000;
 export const EXTERNAL_CONNECTION_TIMEOUT_MS = 45_000;
 export function conversionStatusText(task: ConversionTask): string {
-  const agent = externalAgentLabel(task.agent) ?? "外部 AI 应用";
   if (task.agent && task.status === "interrupted" && task.externalWait) return "等待继续转换";
-  if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `${agent}${/\w$/.test(agent) ? " " : ""}正在转换`;
+  if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return "外部 AI 正在转换";
   const pages = conversionPages(task);
   if (task.status === "completed" && pages?.left.length) return `已转换第 ${pageRangesText(pages.parts)} 页`;
   if (task.part && !task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `正在转换第 ${pageRangesText([task.part])} 页`;
@@ -273,6 +271,9 @@ export function conversionIdleText(task: Pick<ConversionTask, "updatedAt">, now 
   const minutes = Math.floor((now - task.updatedAt) / 60_000);
   return minutes < 2 ? "" : `最近活动 ${minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时`}前`;
 }
+/** Teacher-facing label for the model recorded on a conversion. */
+export const conversionModelLabel = (model?: string): string =>
+  !model ? "" : model.startsWith("external:") ? "外部 AI" : model === "rules" ? "按规则转换" : model;
 /**
  * Text a person pastes into their own agent; the agent resolves the workspace-relative path through ChalkLee MCP.
  * The leading "./" keeps a file at the workspace root from reading as a bare name to search for.
@@ -280,9 +281,9 @@ export function conversionIdleText(task: Pick<ConversionTask, "updatedAt">, now 
 export function conversionInstruction(relativePath: string, resume = false, sessionId?: string): string {
   const target = `./${relativePath}`;
   return resume
-    ? `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee。这份原稿已有保存在 ChalkLee 中的转换进度，不需要之前 AI 的聊天记录。先调用 conversion_guide 读取转换规则，${sessionId
-      ? `再调用 read_draft(${JSON.stringify({ sessionId })}) 读取已保存的内容和剩余任务，核对 source 对应这份原稿`
-      : "再调用 list_import_sessions 查找 source 对应这份原稿且未停止、未交付的会话，用其 sessionId 调用 read_draft 读取已保存的内容和剩余任务"}。沿用同一 sessionId，只处理剩余内容，不要重新调用 conversion_open，也不要重复识别或覆盖已经保存的片段。写入时使用最新 revision；完成后调用 finish 保存，并打开结果。若会话不存在、已停止或原稿不匹配，请说明原因，不要自行新建会话。`
+    ? `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。先调用 conversion_guide 读取转换规则；${sessionId
+      ? `上次转换的会话 ID 是 ${sessionId}`
+      : "可先用 list_import_sessions 查找对应原稿未停止、未交付的会话"}，若已有未完成的 .chalklee 可继续完善后沿用同一 sessionId 调用 finish 交付，否则直接调用 conversion_open 重新开始，完成后打开结果。`
     : `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。`;
 }
 /** Each step and each model reply reports progress, so this long without any means a request is likely stuck. */

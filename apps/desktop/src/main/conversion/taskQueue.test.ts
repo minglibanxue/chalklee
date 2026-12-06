@@ -599,7 +599,7 @@ describe("conversions driven by external agents", () => {
     await queue.trackExternal(open("a", "s1"));
     let [task] = queue.list();
     expect(task).toMatchObject({ status: "running", agent: "WorkBuddy", sessionId: "s1", attempt: 1 });
-    expect(conversionStatusText(task)).toBe("WorkBuddy 正在转换");
+    expect(conversionStatusText(task)).toBe("外部 AI 正在转换");
     const opened = task.updatedAt;
     await queue.expireExternal(opened + EXTERNAL_CONVERSION_IDLE_MS - 1);
     expect(queue.list()[0].status).toBe("running");
@@ -627,7 +627,7 @@ describe("conversions driven by external agents", () => {
     const [first, second] = queue.list();
     await queue.expireExternal(Math.max(first.updatedAt, second.updatedAt) + EXTERNAL_CONVERSION_IDLE_MS * 3);
     expect(queue.list().map(task => task.status)).toEqual(["running", "running"]);
-    expect(conversionStatusText(queue.list()[0])).toBe("WorkBuddy 正在转换");
+    expect(conversionStatusText(queue.list()[0])).toBe("外部 AI 正在转换");
     await queue.expireExternal(Math.max(first.updatedAt, second.updatedAt) + EXTERNAL_OWN_DOCUMENT_IDLE_MS);
     expect(queue.list().map(task => task.externalWait)).toEqual(["idle", "idle"]);
   });

@@ -16,8 +16,7 @@ const SHARED = [
 describe("ChalkLee tool catalog", () => {
   it("gives external agents the same everyday tools as ChalkLee AI, plus their own conversion sessions and file access", () => {
     expect(names("mcp")).toEqual([...SHARED,
-      "conversion_guide", "conversion_open", "crop_figures", "document_import", "document_info", "document_open", "document_read", "finish", "list_import_sessions", "preview_document",
-      "read_draft", "read_source", "write_fragments"
+      "conversion_guide", "conversion_open", "document_import", "document_info", "document_open", "document_read", "finish", "list_import_sessions", "preview_document"
     ].sort());
   });
 
@@ -69,28 +68,11 @@ describe("ChalkLee tool catalog", () => {
     }
   });
 
-  it("publishes source and crop boxes as fixed-length integer arrays for MCP clients", () => {
-    const sessionId = "12345678-1234-4234-8234-123456789abc";
-    for (const [name, field] of [["read_source", "sources"], ["crop_figures", "figures"]]) {
-      const tool = chalkLeeTools("mcp").find(tool => tool.name === name)!;
-      const schema = toolJsonSchema(tool) as any;
-      expect(schema.properties[field].items.properties.box).toMatchObject({
-        type: "array", items: { type: "integer", minimum: 0 }, minItems: 4, maxItems: 4
-      });
-      const item = name === "read_source" ? { unitId: "part_1" } : { unitId: "part_1", id: "figure_1", alt: "配图" };
-      const args = (box: number[]) => ({ sessionId, [field]: [{ ...item, box }] });
-      expect(toolArguments(tool, args([0, 0, 100, 100]))[field]).toHaveLength(1);
-      for (const box of [[0, 0, 100], [0, 0, 100, 100, 100], [-1, 0, 100, 100], [0, 0.5, 100, 100]]) {
-        expect(() => toolArguments(tool, args(box))).toThrow(`${name} 的参数无效`);
-      }
-    }
-  });
-
   it("fills declared defaults and explains invalid arguments the same way on both surfaces", () => {
-    const write = CHALKLEE_TOOLS.find(tool => tool.name === "write_fragments")!;
-    const fragment = { key: "p1", order: 1, unitIds: ["page_1"], blocks: [{ type: "paragraph", text: "正文" }] };
-    expect(toolArguments(write, { sessionId: "12345678-1234-4234-8234-123456789abc", expectedRevision: 1, fragments: [fragment] }).fragments)
-      .toEqual([{ ...fragment, continuesPrevious: false, warnings: [] }]);
+    const preview = CHALKLEE_TOOLS.find(tool => tool.name === "preview_document")!;
+    expect(toolArguments(preview, { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee" }))
+      .toMatchObject({ sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", html: false });
+    expect(() => toolArguments(preview, { sessionId: "12345678-1234-4234-8234-123456789abc", document: "/tmp/a.chalklee", pages: [0] })).toThrow("preview_document 的参数无效");
     const update = CHALKLEE_TOOLS.find(tool => tool.name === "question_update")!;
     expect(() => toolArguments(update, { path: "a.chalklee", edits: [{ questionId: "q1", patch: { attrs: { id: "x" } } }] })).toThrow("question_update 的参数无效");
     expect(toolArguments(update, { path: "a.chalklee", edits: [{ questionId: "q1", patch: { attrs: { score: null } } }] })).toMatchObject({ path: "a.chalklee" });

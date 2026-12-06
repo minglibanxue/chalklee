@@ -336,7 +336,7 @@ export class AgentWorkspaceService {
   async readDocument(candidate: string) {
     const info = await this.info(candidate);
     if (isMarkdownKind(info.kind)) throw new Error("Markdown 用 document_preview 读取完整原文和 revision，再用 html_update 修改。");
-    if (info.kind !== "chalklee") throw new Error(isHtmlKind(info.kind) ? "HTML 网页用 document_preview 查看截图，加 html:true 读取源码。" : "document_read 读取 ChalkLee 内容；PDF/DOC/DOCX/LaTeX/Markdown 原稿用 conversion_open、read_source，或 document_open 在浏览器预览。");
+    if (info.kind !== "chalklee") throw new Error(isHtmlKind(info.kind) ? "HTML 网页用 document_preview 查看截图，加 html:true 读取源码。" : "document_read 读取 ChalkLee 内容；PDF/DOC/DOCX/LaTeX/Markdown 原稿可直接从工作区路径读取，也可用 document_preview 查看页面或用 document_open 在浏览器预览。");
     const archive = await readChalkLeeArchive(await readFile(info.path));
     return { ...info, revision: await agentDocumentRevision(archive.document), document: archive.document, assets: archive.manifest.assets };
   }

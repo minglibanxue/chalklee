@@ -40,6 +40,10 @@ describe("conversion review presentation", () => {
     expect(sections).toHaveLength(1);
     expect(sections[0].querySelector("h3")?.textContent).toBe("转换提醒");
     expect(Array.from(sections[0].querySelectorAll("li span")).map(item => item.textContent)).toEqual(["第2题公式不清", "第2题选项不清", "页眉页脚保留在原稿中"]);
+    const external = { ...value, record: { ...value.record, model: "external:executor-mcp" } };
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={external} recordRequests={2} onStart={vi.fn()} onOpenSource={onOpenSource} />));
+    expect(document.querySelector(".ai-import-timeline")!.textContent).toContain("外部 AI");
+    expect(document.querySelector(".ai-import-timeline")!.textContent).not.toContain("executor-mcp");
   });
   it("keeps an unfinished conversion's record in sight, and shows no record for a request made before the document opened", () => {
     const value = history();
