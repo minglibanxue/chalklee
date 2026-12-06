@@ -1,3 +1,4 @@
+import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, Folder, ListFilter, PenLine, Presentation, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -138,7 +139,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     const key = questionKey(item);
     if (confirmingKey === key) return;
     setConfirmingKey(key);
-    const label = item.number ? `第 ${item.number} 题` : "这道题";
+    const label = item.number ? chalkLeeQuestionNumberName(item.number) : "这道题";
     void window.chalkLee.confirmQuestionAiSolutions(item.path, item.questionId)
       .then(result => {
         const extra = result.papers > 1 ? `，已同步到 ${result.papers} 份文档` : "";
@@ -704,7 +705,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       className={`question-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${shellLive ? "" : " question-card-placeholder"}`}
       role="option"
       aria-selected={selected}
-      aria-label={`${item.type}，${item.documentTitle}${item.number ? ` 第 ${item.number} 题` : ""}`}
+      aria-label={`${item.type}，${item.documentTitle}${item.number ? ` ${chalkLeeQuestionNumberName(item.number)}` : ""}`}
       tabIndex={0}
       data-question-key={questionKey(item)}
       style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + CARD_FOOT}px)`,

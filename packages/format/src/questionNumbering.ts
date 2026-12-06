@@ -76,6 +76,18 @@ export function chalkLeeQuestionLabelText(style: ChalkLeeQuestionNumberStyle, la
   return value === null ? label.trim() : chalkLeeQuestionNumberText(style, value);
 }
 
+/**
+ * How a teacher names a question by its number: 第 3 题 (题组 3 for a group), the number read however it was typed,
+ * "(3)" or "③"; a number with words in it names the question by itself, as 例1, 【变式1-1】 and A1 do.
+ */
+export function chalkLeeQuestionNumberName(label: string, group = false): string {
+  const written = label.trim();
+  if (/[\p{Script=Han}【】]/u.test(written) || /^[A-Za-z]+\d/.test(written)) return written;
+  const value = chalkLeeQuestionLabelValue(written);
+  const shown = value === null ? written : String(value);
+  return group ? `题组 ${shown}` : `第 ${shown} 题`;
+}
+
 type CountedNode = {
   type?: string;
   attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown; runtimeFrame?: unknown } | null;

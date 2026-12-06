@@ -315,10 +315,9 @@ describe("a page laid out by looking at it", () => {
     draft.fragments = [{ key: "page_1", order: 0, unitIds: ["page_1_left"], blocks: pageAgentDocumentBlocks([{ unitId: unit.id, blocks, figures: [] }]).map(entry => entry.node), continuesPrevious: false, warnings: [] }];
     const compiled = compileAutonomousDraft(input, createEmptyChalkLeeDocument("test"), draft);
     const content = compiled.document.content.content as any[];
-    // 例1 goes into a box numbered by its title.
-    expect(content.map(block => block.type)).toEqual(["heading", "question", "question", "box", "questionGroup"]);
+    expect(content.map(block => block.type)).toEqual(["heading", "question", "question", "question", "questionGroup"]);
     expect(content[2].content[1]).toMatchObject({ type: "optionGroup", attrs: { styleRef: "option.checkbox" }, content: [{ attrs: { label: "A" } }, { attrs: { label: "B" } }] });
-    const example = content[3].content[0];
+    const example = content[3];
     expect(example.content.map((region: any) => region.type)).toEqual(["questionStem", "questionAnalysis"]);
     expect(example.content[0].content[0].content[0]).toMatchObject({ type: "blank", attrs: { shape: "box" } });
     expect(content[4].content[1].content[0].content[0].content[0]).toMatchObject({ type: "table", attrs: {} });

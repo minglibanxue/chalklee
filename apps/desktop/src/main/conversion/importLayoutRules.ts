@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { chalkLeeMergeQuestions, type ChalkLeeGroupingBlock } from "../../shared/document/questionGrouping";
-import { boxImportExamples, boxImportFramedTables, numberImportLetteredQuestions } from "./importBoxes";
+import { boxImportFramedTables } from "./importBoxes";
+import { numberImportPrintedLabels } from "./importNumbers";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
@@ -217,6 +218,5 @@ export function applyImportLayoutRules(document: ChalkLeeDocument) {
   gatherImportGroupLeadIns(document.content.content);
   joinImportRouteLines(document.content.content);
   boxImportFramedTables(document);
-  boxImportExamples(document);
-  numberImportLetteredQuestions(document);
+  numberImportPrintedLabels(document);
 }

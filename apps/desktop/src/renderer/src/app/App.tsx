@@ -1,7 +1,7 @@
 import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
 import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
@@ -1730,7 +1730,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         }
         const cursorPlace = viewerController?.sourcePlace?.();
         const bannerPlace = followUpPlaceRef.current;
-        const onBannerQuestion = Boolean(bannerPlace?.question && inspectorTarget?.questionLabel === `第 ${bannerPlace.question} 题`);
+        const onBannerQuestion = Boolean(bannerPlace?.question && inspectorTarget?.questionLabel === chalkLeeQuestionNumberName(String(bannerPlace.question)));
         if (bannerPlace && (!cursorPlace || onBannerQuestion)) {
           openSourceBeside(activeTab, originalOf(bannerPlace.sourceId)!, bannerPlace, bannerPlace);
         } else {
@@ -2233,7 +2233,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         filePath: item.path,
         documentTitle: item.documentTitle,
         questionId: item.questionId,
-        label: item.number ? `第 ${item.number} 题` : null
+        label: item.number ? chalkLeeQuestionNumberName(item.number) : null
       }
     }));
   }, [library]);

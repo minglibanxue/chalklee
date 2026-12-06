@@ -292,5 +292,8 @@ describe("outline rail on the paper's edge", () => {
     expect(questionOutlinePresentation("题组 A · 阅读材料")).toEqual({ index: "A", text: "阅读材料", unnumbered: false });
     expect(questionOutlinePresentation("第 12 题")).toEqual({ index: "12", text: "第 12 题", unnumbered: false });
     expect(questionOutlinePresentation("题目 · 假如你是李华")).toEqual({ index: "–", text: "假如你是李华", unnumbered: true });
+    // A number with words in it, as a handout's 例1 or homework's A1, shows on the tile as printed.
+    expect(questionOutlinePresentation("例1 · 用不等式表示", "例1")).toEqual({ index: "例1", text: "用不等式表示", unnumbered: false });
+    expect(questionOutlinePresentation("A1", "A1")).toEqual({ index: "A1", text: "A1", unnumbered: false });
   });
 });

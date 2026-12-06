@@ -1,3 +1,4 @@
+import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
@@ -1427,7 +1428,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
           <button type="button" aria-label="不附带题库条件" title="不附带题库条件" onClick={excludeDocument}><X size={11} /></button>
         </span>
         {library.selected && include.question && !selectedIsPicked ? <span className="assistant-context-chip" title={`《${library.selected.document}》`}>
-          <span>{library.selected.number ? `第 ${library.selected.number} 题` : "选中的题目"}</span>
+          <span>{library.selected.number ? chalkLeeQuestionNumberName(library.selected.number) : "选中的题目"}</span>
           <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
         {documentChip ? <><span className="assistant-context-chip" title={context.activeDocument!.path}>

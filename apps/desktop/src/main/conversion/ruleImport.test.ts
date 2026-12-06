@@ -33,10 +33,10 @@ describe("converting by rules", () => {
     expect(result.record.conversion).toMatchObject({ strategy: "rules-v1", status: "converted", calls: [] });
     expect((await readdir(root)).sort()).toEqual([".chalklee", "讲义.chalklee", "讲义.md"]);
     const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
-    // The worked examples go into boxes numbered 例1, 例2.
-    expect(document.content.content.map(block => block.type)).toEqual(["heading", "box", "box"]);
-    const questions = document.content.content.flatMap((block: any) => block.type === "box" ? block.content : [block]).filter((block: any) => block.type === "question") as any[];
-    expect(questions).toHaveLength(2);
+    // The worked examples are numbered 例1, 例2 as printed.
+    expect(document.content.content.map(block => block.type)).toEqual(["heading", "question", "question"]);
+    const questions = document.content.content.filter((block: any) => block.type === "question") as any[];
+    expect(questions.map(question => question.attrs.number)).toEqual([{ mode: "fixed", label: "例1" }, { mode: "fixed", label: "例2" }]);
     expect(questions[0].content.find((part: any) => part.type === "optionGroup").content).toHaveLength(2);
     expect(importText(questions[1].content.find((part: any) => part.type === "questionAnalysis"))).toContain("凑十");
   });
@@ -122,23 +122,23 @@ describe("converting by rules", () => {
       expect(result.record.conversion?.followUp).toBeUndefined();
       const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
       const question = (block: any) => [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map((part: any) => importText(part).trim())];
-      // A box shows its own title, or none when it counts itself (例1, 例2).
-      return document.content.content.map((block: any) => block.type === "box" ? [`box${block.attrs.label ?? ""}`, ...question(block.content[0])] : block.type !== "question" ? block.type : question(block));
+      return document.content.content.map((block: any) => block.type !== "question" ? block.type : question(block));
     };
-    // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example goes into
-    // a box its label titles, and takes no number among the questions.
+    // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example is
+    // numbered by its label as printed.
     const marked = { version: 1 as const, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!] };
     expect(await convert(["例1．计算 1+1。", "【点拨】凑十。", "1. 计算 2+2。", "2. 计算 3+3。", "例2．计算 4+4。", "【点拨】凑十。", "1. 计算 5+5。", "2. 计算 6+6。"], marked))
-      .toEqual([["box", "auto", "计算 1+1。", "【点拨】凑十。"], ["1", "计算 2+2。"], ["2", "计算 3+3。"], ["box", "auto", "计算 4+4。", "【点拨】凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
+      .toEqual([["例1", "计算 1+1。", "【点拨】凑十。"], ["1", "计算 2+2。"], ["2", "计算 3+3。"], ["例2", "计算 4+4。", "【点拨】凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
     expect(await convert(["例3．计算 1+1。", "【解析】凑十。", "1. 计算 2+2。", "例4．计算 4+4。", "【解析】凑十。", "1. 计算 5+5。", "2. 计算 6+6。"]))
-      .toEqual([["box例3", "auto", "计算 1+1。", "凑十。"], ["1", "计算 2+2。"], ["box例4", "auto", "计算 4+4。", "凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
+      .toEqual([["例3", "计算 1+1。", "凑十。"], ["1", "计算 2+2。"], ["例4", "计算 4+4。", "凑十。"], ["1", "计算 5+5。"], ["2", "计算 6+6。"]]);
     // Steps numbered from the label's line, or below a label alone on its line, are the solution's.
     expect(await convert(["例1．计算 12×5。", "【解析】1. 先算 10×5=50。", "2. 再算 2×5=10。", "3. 相加得 60。", "例2．计算 13×5。", "【解析】", "1. 先算 10×5。", "2. 再算 3×5。", "例3．计算 14×5。"]))
-      .toEqual([["box", "auto", "计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["box", "auto", "计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["box", "auto", "计算 14×5。"]]);
-    // A handout's 辨 and 拓 after a solution open questions of their own, and its homework keeps A1, B1 as numbers.
+      .toEqual([["例1", "计算 12×5。", "1. 先算 10×5=50。 2. 再算 2×5=10。 3. 相加得 60。"], ["例2", "计算 13×5。", "1. 先算 10×5。 2. 再算 3×5。"], ["例3", "计算 14×5。"]]);
+    // A handout's 辨 and 拓 after a solution open questions of their own, and they and its homework's A1, B1 are the
+    // questions' numbers.
     expect(await convert(["辨1 判断：a 不小于 3 可以写成 a>3。（　）", "【解答】错。", "例1 解不等式 2x>4。", "【解答】x>2。", "拓1 比较 a 与 b 的大小。", "【解答】a>b。",
       "# 作业A", "A1 解不等式 3x<9。", "【解答】x<3。", "A2 解不等式 x+1>2。", "【解答】x>1。", "# 作业B", "B1 解不等式 -x>1。", "【解答】x<-1。", "B2 解不等式 -2x<4。", "【解答】x>-2。"]))
-      .toEqual([["box", "auto", "判断：a 不小于 3 可以写成 a>3。（　）", "错。"], ["box", "auto", "解不等式 2x>4。", "x>2。"], ["box拓", "auto", "比较 a 与 b 的大小。", "a>b。"],
+      .toEqual([["辨1", "判断：a 不小于 3 可以写成 a>3。（　）", "错。"], ["例1", "解不等式 2x>4。", "x>2。"], ["拓1", "比较 a 与 b 的大小。", "a>b。"],
         "heading", ["A1", "解不等式 3x<9。", "x<3。"], ["A2", "解不等式 x+1>2。", "x>1。"], "heading", ["B1", "解不等式 -x>1。", "x<-1。"], ["B2", "解不等式 -2x<4。", "x>-2。"]]);
   });
 

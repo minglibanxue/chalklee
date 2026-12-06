@@ -187,7 +187,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
         <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span></h2>
         {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel="当前文档目录">
           {outline.map(item => {
-            const question = item.kind === "question" ? questionOutlinePresentation(item.label) : null;
+            const question = item.kind === "question" ? questionOutlinePresentation(item.label, item.number) : null;
             const level = Math.min(3, Math.max(1, item.level || 1));
             const inBasket = Boolean(question && (basketQuestionIds?.has(item.id) || item.groupId && basketQuestionIds?.has(item.groupId) || item.childQuestionIds?.some(id => basketQuestionIds?.has(id))));
             const tooltip = [item.label, inBasket ? "已在选题篮" : null].filter(Boolean).join("\n");
@@ -376,15 +376,15 @@ function measureOutlineVisibility(scroller: HTMLElement, outline: readonly Outli
   return visible;
 }
 
-export function questionOutlinePresentation(label: string) {
+/** A question's tile shows the number the paper prints for it, 3 or 例1; its line, the start of its words. */
+export function questionOutlinePresentation(label: string, number?: string) {
   const [title, ...previewParts] = label.split(" · ");
-  const numberMatch = title.match(/^第\s*(.+?)\s*题$/);
-  const groupMatch = title.match(/^题组\s*(.+)$/);
   const preview = previewParts.join(" · ").trim();
+  const index = number?.trim() || title.match(/^第\s*(.+?)\s*题$/)?.[1] || title.match(/^题组\s*(.+)$/)?.[1];
   return {
     // An unnumbered question keeps a tile like the others, marked with a dash instead of a number.
-    index: numberMatch?.[1] ?? groupMatch?.[1] ?? "–",
+    index: index ?? "–",
     text: preview || title,
-    unnumbered: !numberMatch && !groupMatch
+    unnumbered: !index
   };
 }

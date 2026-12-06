@@ -105,6 +105,16 @@
   white-space: nowrap;
 }
 
+/* A number written in words, as 例1, 【变式1-1】 or A1, takes the room it needs: the first line's words start after it,
+   the lines below where every question's do. */
+.chalklee-question-object[data-number-written="true"] > .chalklee-question-object-head .chalklee-question-number,
+.chalklee-question-object[data-number-written="true"]:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
+.chalklee-question-object[data-number-written="true"].group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
+  width: auto;
+  min-width: var(--design-number-box, var(--chalklee-number-box, var(--chalklee-number-slot, 18pt)));
+  padding-right: .3em;
+}
+
 /* Numbers drawn on a first line sit in the space the line leaves for them, and never make that line taller. */
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
 .chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {

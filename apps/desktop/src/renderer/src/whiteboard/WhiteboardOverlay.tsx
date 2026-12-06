@@ -1,4 +1,4 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeQuestionNumberName, type ChalkLeeDocument } from "@chalklee/format";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -1551,7 +1551,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
               <ChevronLeft size={15} />
             </button>
             <span className="wb-bar-meta">
-              {loaded?.questionNumber ? `第 ${loaded.questionNumber} 题` : `${currentQuestionIndex + 1} / ${session.questionList.length}`}
+              {loaded?.questionNumber ? chalkLeeQuestionNumberName(String(loaded.questionNumber)) : `${currentQuestionIndex + 1} / ${session.questionList.length}`}
             </span>
             <button type="button" title="下一题" aria-label="下一题" disabled={currentQuestionIndex < 0 || currentQuestionIndex >= session.questionList.length - 1} onClick={() => void handleSwitchQuestion(1)}>
               <ChevronRight size={15} />

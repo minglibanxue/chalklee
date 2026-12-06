@@ -1,3 +1,4 @@
+import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ASSISTANT_CONTEXT_TAG, assistantPickedLabel, assistantQuestionLabel, assistantSelectionText, type AssistantUiContext } from "../../../shared/agent/assistant";
 
 export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 AI 助手，帮助老师管理教学资料、编辑试卷与讲义。ChalkLee 的工作区是本地文件夹：PDF/DOC/DOCX/LaTeX 是只读原稿，Markdown 是可直接编辑的笔记，HTML 是可交互的网页，ChalkLee 是可编辑的结构化试卷（标题、段落、题目、题组、公式、表格、图片、排版样式）。你可以通过工具完成用户在界面中能做的大部分操作：浏览和整理文件目录、查看 PDF/DOC/DOCX/LaTeX 原稿、阅读与修改 Markdown 笔记、阅读与修改题目和其他内容、新增/删除/调整题目顺序、新建试卷、调整排版和纸张、预览成品、导出 PDF（学生版/教师版）、搜索题库、管理选题篮并组卷、把 PDF/DOC/DOCX/LaTeX/Markdown 转为 ChalkLee 并核对转换疑点。
@@ -64,7 +65,7 @@ export function assistantContextBlock(context: AssistantUiContext, relative: (fi
   if (context.place === "library") {
     lines.push("老师正在看题库（中间是题目列表，不是试卷）");
     if (library) lines.push(`题库条件：${library.conditions.length ? library.conditions.join("；") : "全部题目"}${library.total != null ? `，共 ${library.total} 题` : ""}`);
-    if (library?.selected) lines.push(`题库中选中：第 ${library.selected.number} 题，《${library.selected.document}》${relative(library.selected.path)}，id ${library.selected.questionId}`);
+    if (library?.selected) lines.push(`题库中选中：${chalkLeeQuestionNumberName(String(library.selected.number))}，《${library.selected.document}》${relative(library.selected.path)}，id ${library.selected.questionId}`);
   }
   if (context.activeDocument) {
     lines.push(`当前文档：${relative(context.activeDocument.path)}（${context.activeDocument.kind.toUpperCase()}${context.activeDocument.dirty ? "，有未保存修改" : ""}）`);

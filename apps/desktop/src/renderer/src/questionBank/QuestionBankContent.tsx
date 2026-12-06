@@ -4,7 +4,7 @@ import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
 import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Star } from "lucide-react";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, type ChalkLeeDifficulty } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, chalkLeeQuestionNumberName, type ChalkLeeDifficulty } from "@chalklee/format";
 import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { highlightText } from "../ui/highlightText";
 import type { QuestionBankHighlight } from "./questionPresentation";
@@ -31,7 +31,7 @@ export const inQuestionBasket = (basket: readonly QuestionBasketItem[], location
 
 /** Paper name and question number, e.g. "高三开学考 · 第 7 题". */
 export function questionSourceLabel(entry: { documentTitle: string; number: string }) {
-  return `${entry.documentTitle}${entry.number ? ` · 第 ${entry.number} 题` : ""}`;
+  return `${entry.documentTitle}${entry.number ? ` · ${chalkLeeQuestionNumberName(entry.number)}` : ""}`;
 }
 
 export function QuestionTypeTag({ type }: { type: QuestionBankEntry["type"] }) {

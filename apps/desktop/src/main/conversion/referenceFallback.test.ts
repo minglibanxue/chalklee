@@ -24,7 +24,7 @@ const prepared = (texts: string[], splitRules?: SplitRules): PreparedImport => {
 };
 const template = (input: PreparedImport) => makeDocument("卷", input, "卷.docx");
 // A question with printed (1)(2) parts compiles to a group of them.
-const questions = (document: { content: { content: any[] } }) => document.content.content.flatMap(block => block.type === "box" ? block.content : [block]).filter(block => ["question", "questionGroup"].includes(block.type));
+const questions = (document: { content: { content: any[] } }) => document.content.content.filter(block => ["question", "questionGroup"].includes(block.type));
 
 describe("organizing what the agent left", () => {
   const paper = ["1. 下列正确的是（ ）", "A. 甲", "B. 乙", "【答案】A", "【解析】选甲。", "2. 求边长____。", "【答案】", "5", "【解析】", "解：略。", "3. 计算：", "（1）一；", "（2）二。", "【答案】略"];
@@ -129,8 +129,8 @@ describe("organizing what the agent left", () => {
       expect(filled.organized).toEqual(["例1", "例2"]);
       const document = compileUnfinishedReferenceDraft(input, base, filled.draft).document;
       const [first, second] = questions(document);
-      // A worked example's label becomes its box's title, the box numbering it.
-      expect(document.content.content.map((block: any) => block.type).slice(0, 2)).toEqual(["box", "box"]);
+      // A worked example's label becomes its own number, printed as written.
+      expect([first.attrs.number, second.attrs.number]).toEqual([{ mode: "fixed", label: "例1" }, { mode: "fixed", label: "例2" }]);
       expect(importText(first.content.find((region: any) => region.type === "questionStem"))).toBe("计算 3+5。");
       expect(importText(first.content.find((region: any) => region.type === "questionAnalysis"))).toContain("先算个位");
       expect(importText(second.content.find((region: any) => region.type === "questionAnalysis"))).toContain("凑十");

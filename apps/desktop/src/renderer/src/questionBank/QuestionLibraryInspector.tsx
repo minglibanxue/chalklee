@@ -1,6 +1,6 @@
 import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
-import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
@@ -174,7 +174,7 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
         <div className="chalklee-property-card">
           {visibleSources.map(source => {
             const section = source.copied ? "" : plainSection(source.section);
-            const where = [source.number ? `第 ${source.number} 题` : "", source.copied ? "从题库插入" : ""].filter(Boolean).join("，");
+            const where = [source.number ? chalkLeeQuestionNumberName(source.number) : "", source.copied ? "从题库插入" : ""].filter(Boolean).join("，");
             return <button key={`${source.path}\u0000${source.questionId}`} type="button" className="chalklee-property-row chalklee-property-link question-library-source-row"
               title={[`打开文档并选中这道题`, source.relativePath, section].filter(Boolean).join("\n")} onClick={() => onOpenPaper(source)}>
               <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{source.documentTitle}</span>

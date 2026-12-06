@@ -90,6 +90,15 @@ describe("a run of fixed numbers when questions are added or removed", () => {
     expect(labels(sections, ["1", "3", "|", { id: "s1", number: fixed("1") }, { id: "s2", number: fixed("2") }])).toEqual(["1", "2", "1", "2"]);
   });
 
+  it("runs on numbers written after a letter or words, each kind in its own run", () => {
+    expect(labels(["A1", "A2", "A3"], ["A1", "+", "A2", "A3"])).toEqual(["A1", "A2", "A3", "A4"]);
+    expect(labels(["例1", "例2", "例3"], ["例1", "例3"])).toEqual(["例1", "例2"]);
+    expect(labels(["【例1】", "【例2】"], ["【例1】", "【例2】", "+"])).toEqual(["【例1】", "【例2】", "【例3】"]);
+    // A new letter starts a run of its own; numbers with parts, as 变式1-1, stay as written.
+    expect(labels(["A1", "A2", "B1", "B2"], ["A1", "A2", "+", "B1", "B2"])).toEqual(["A1", "A2", "A3", "B1", "B2"]);
+    expect(labels(["变式1-1", "变式1-2"], ["变式1-1", "+", "变式1-2"])).toEqual(["变式1-1", "auto", "变式1-2"]);
+  });
+
   it("leaves automatic numbering alone", () => {
     expect(labels(["a"], ["a", "+"])).toEqual(["auto", "auto"]);
     expect(labels(["a", "13"], ["a", "+", "13"])).toEqual(["auto", "auto", "13"]);

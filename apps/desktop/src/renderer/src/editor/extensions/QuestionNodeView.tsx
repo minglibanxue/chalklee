@@ -15,7 +15,7 @@ import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -257,6 +257,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-linked-placeholder={linkedPlaceholder ? "true" : "false"}
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
       data-number-large={(fixedValue ?? autoValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
+      data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() ? "true" : undefined}
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
     >
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
@@ -713,7 +714,7 @@ function ContentPreview({ parts, empty }: { parts: ReturnType<typeof chalkLeeCon
 function formatQuestionLabel(number: unknown, isGroup: boolean) {
   if (number && typeof number === "object" && "mode" in number) {
     const value = number as { mode: string; label?: string };
-    if (value.mode === "fixed" && value.label) return isGroup ? `题组 ${value.label}` : `第 ${value.label} 题`;
+    if (value.mode === "fixed" && value.label) return chalkLeeQuestionNumberName(value.label, isGroup);
     if (value.mode === "none") return isGroup ? "题组" : "题目";
   }
   return isGroup ? "题组" : "自动编号题";

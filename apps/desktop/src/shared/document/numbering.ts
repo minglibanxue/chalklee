@@ -151,6 +151,7 @@ export interface ChalkLeeRunQuestion {
 
 /**
  * Fixed numbers that run on in order, such as an excerpt numbered 4, 5, 6, 7,
+ * or homework numbered A1, A2, A3 and examples 例1, 例2 one after another,
  * behave like automatic numbers when questions are added or removed: new
  * automatic questions beside the run join it (preferring the question just
  * above them), and the run is renumbered from its first number. Runs the edit
@@ -168,16 +169,16 @@ export function chalkLeeFixedNumberRunChanges(
    */
   continuing: ReadonlySet<string> = new Set()
 ): Array<{ index: number; label: string }> {
-  type Run = { start: number };
+  type Run = { start: number; before: string; after: string };
   const runOf = new Map<string, Run>();
   let run: Run | null = null;
   let previous = 0;
   for (const question of before) {
-    const number = fixedInteger(question.number);
-    if (number === null) { run = null; continue; }
-    if (!run || number !== previous + 1) run = { start: number };
+    const found = fixedRunNumber(question.number);
+    if (!found) { run = null; continue; }
+    if (!run || found.number !== previous + 1 || found.before !== run.before || found.after !== run.after) run = { start: found.number, before: found.before, after: found.after };
     runOf.set(question.id, run);
-    previous = number;
+    previous = found.number;
   }
   const beforeIds = new Set(before.map(question => question.id));
   const afterIds = new Set(after.map(question => question.id));
@@ -214,7 +215,8 @@ export function chalkLeeFixedNumberRunChanges(
     if (!joined || !affected.has(joined)) return;
     const number = next.get(joined) ?? joined.start;
     next.set(joined, number + 1);
-    if (fixedInteger(question.number) !== number) changes.push({ index, label: String(number) });
+    const label = `${joined.before}${number}${joined.after}`;
+    if ((question.number as { mode?: string; label?: unknown } | null)?.mode !== "fixed" || String((question.number as { label?: unknown }).label ?? "").trim() !== label) changes.push({ index, label });
   });
   return changes;
 }
@@ -303,10 +305,12 @@ function isAutomatic(value: unknown) {
   return number == null || number.mode === "auto";
 }
 
-function fixedInteger(value: unknown) {
+/** A fixed number that can run on: 4, or 4 after a letter or words, as A4 and 例4 are, 【例4】 in brackets too. */
+function fixedRunNumber(value: unknown): { before: string; number: number; after: string } | null {
   const number = value as { mode?: string; label?: unknown } | null | undefined;
-  const label = String(number?.label ?? "").trim();
-  return number?.mode === "fixed" && /^\d+$/.test(label) ? Number(label) : null;
+  const found = number?.mode === "fixed" ? String(number.label ?? "").trim().match(/^(【?[A-Za-z\p{Script=Han}]*)(\d{1,4})(】?)$/u) : null;
+  if (!found || found[1].startsWith("【") !== Boolean(found[3])) return null;
+  return { before: found[1], number: Number(found[2]), after: found[3] };
 }
 
 type PlacedNode = { type?: string; attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown } | null; content?: PlacedNode[] };

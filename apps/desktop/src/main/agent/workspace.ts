@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:f
 import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
-import { chalkLeeOwnAppearanceItems, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
+import { chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
@@ -497,7 +497,7 @@ export class AgentWorkspaceService {
       removed = [...new Set(ids)].map(id => {
         const entry = outline.find(block => block.id === id);
         const text = String(entry?.text ?? "").trim();
-        const label = entry?.type === "question" || entry?.type === "questionGroup" ? (entry.number ? `第 ${entry.number} 题` : "一道题")
+        const label = entry?.type === "question" || entry?.type === "questionGroup" ? (entry.number ? chalkLeeQuestionNumberName(String(entry.number)) : "一道题")
           : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”盒子` : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”` : "空行";
         return { id, type: String(entry?.type ?? "paragraph"), label };
       });
