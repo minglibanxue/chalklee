@@ -3,6 +3,7 @@ import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeSourceAnchor } from "
 import { chalkLeeMergeQuestions, type ChalkLeeGroupingBlock } from "../../shared/document/questionGrouping";
 import { boxImportFramedTables } from "./importBoxes";
 import { numberImportPrintedLabels } from "./importNumbers";
+import { arrangeItemRows } from "./itemRows";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
@@ -219,4 +220,5 @@ export function applyImportLayoutRules(document: ChalkLeeDocument) {
   joinImportRouteLines(document.content.content);
   boxImportFramedTables(document);
   numberImportPrintedLabels(document);
+  arrangeItemRows(document);
 }
