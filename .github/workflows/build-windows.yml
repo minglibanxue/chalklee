@@ -2,7 +2,8 @@ name: Build Windows
 
 on:
   push:
-    branches: [main]
+    # `upgrade-0.4.0` is the fork's default branch since the merge onto 0.4.0; `main` is the older line, kept as history.
+    branches: [main, upgrade-0.4.0]
     tags: ['v*']
   workflow_dispatch:
 
