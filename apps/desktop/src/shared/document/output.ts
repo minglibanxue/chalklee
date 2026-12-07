@@ -9,8 +9,12 @@ export interface DocumentOutputOptions {
   answerSpace?: boolean;
   /** The teacher's notes under questions; included unless false, and never in a student version. */
   notes?: boolean;
+  /** The paper chosen in the output dialog, which an exported file's default name tells. */
+  version?: "student" | "teacher";
   /** Exporting only: a student version without answers and analysis, with room to write in, is saved beside this one. */
   studentCopy?: boolean;
+  /** Exporting only: whether the student version saved beside this one leaves room to write in; it does unless false. */
+  studentAnswerSpace?: boolean;
 }
 
 export const outputSolutionsTitle = (options: DocumentOutputOptions) => options.answers === false ? "参考解析" : options.analysis === false ? "参考答案" : "参考答案与解析";

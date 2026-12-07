@@ -1,4 +1,4 @@
-import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName, studentExportName, TEACHER_EXPORT_SUFFIX, validatedPdfPage } from "./workspace/pdfExport";
+import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
 import { renderChalkLeeDocx } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
@@ -1614,7 +1614,7 @@ function registerIpc(): void {
       const archive = request.data instanceof ArrayBuffer ? new Uint8Array(request.data) : null;
       if (!markdown && !archive) throw new Error("未收到当前文档内容，请重新打开文档后再导出。");
       const studentCopy = Boolean(request.view?.studentCopy && archive && !markdown);
-      const suggestedPath = await availablePdfExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "pdf", studentCopy ? TEACHER_EXPORT_SUFFIX : undefined));
+      const suggestedPath = await availablePdfExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "pdf", markdown ? undefined : exportSuffix({ ...request.view, studentCopy })));
       const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_PDF_PATH : undefined;
       const saveResult = qaDestination
         ? { canceled: false, filePath: path.resolve(qaDestination) }
@@ -1643,7 +1643,7 @@ function registerIpc(): void {
       await writeFileAtomically(destination, pdf);
       if (!studentCopy || !archive) return { canceled: false, filePath: destination, byteLength: pdf.byteLength } as const;
       // The student version goes beside it under a free name, never over an existing file.
-      const student = await renderChalkLeePdf(archive, { ...request.view, answers: false, analysis: false, answerSpace: true, notes: false, studentCopy: false }, assistantPreviews.signal);
+      const student = await renderChalkLeePdf(archive, { ...request.view, version: "student", answers: false, analysis: false, answerSpace: request.view?.studentAnswerSpace !== false, notes: false, studentCopy: false }, assistantPreviews.signal);
       if (student.byteLength < 5 || student.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("学生版 PDF 生成结果无效，请重试。");
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
       const studentPath = await availablePdfExportPath(path.dirname(destination), studentExportName(destination));
@@ -1663,7 +1663,7 @@ function registerIpc(): void {
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
     const studentCopy = Boolean(request.studentCopy && (request.answers || request.analysis));
-    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "docx", studentCopy ? TEACHER_EXPORT_SUFFIX : undefined), "docx");
+    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "docx", exportSuffix({ version: request.version, studentCopy })), "docx");
     const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_DOCX_PATH : undefined;
     const result = qaDestination ? { canceled: false, filePath: path.resolve(qaDestination) } : await dialog.showSaveDialog(parentWindow, {
       title: "导出 ChalkLee 为 Word", buttonLabel: "导出 Word", defaultPath: suggestedPath,
@@ -1680,7 +1680,7 @@ function registerIpc(): void {
     await writeFileAtomically(destination, bytes);
     if (!studentCopy) return { canceled: false, filePath: destination, byteLength: bytes.byteLength } as const;
     // The student version goes beside it under a free name, never over an existing file.
-    const student = await renderChalkLeeDocx(archive, { ...request, answers: false, analysis: false, answerSpace: true, notes: false, studentCopy: false });
+    const student = await renderChalkLeeDocx(archive, { ...request, version: "student", answers: false, analysis: false, answerSpace: request.studentAnswerSpace !== false, notes: false, studentCopy: false });
     if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
     const studentPath = await availableExportPath(path.dirname(destination), studentExportName(destination), "docx");
     await assertNotChalkLeeOriginal(sourcePath, studentPath);
@@ -1694,7 +1694,7 @@ function registerIpc(): void {
     await resolveWorkspaceEntry(root, sourcePath);
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
-    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "md"), "md");
+    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "md", exportSuffix({ version: request.version })), "md");
     const result = await dialog.showSaveDialog(parentWindow, {
       title: "导出 ChalkLee 为 Markdown", buttonLabel: "导出 Markdown", defaultPath: suggestedPath,
       filters: [{ name: "Markdown 文档", extensions: ["md"] }], properties: ["createDirectory", "showOverwriteConfirmation"]

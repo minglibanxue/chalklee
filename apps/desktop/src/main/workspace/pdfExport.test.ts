@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName, studentExportName } from "./pdfExport";
+import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName } from "./pdfExport";
 
 let root: string;
 beforeEach(async () => { root = await realpath(await mkdtemp(path.join(os.tmpdir(), "chalklee-pdf-export-"))); });
@@ -75,5 +75,12 @@ describe("the student version beside a teacher's export", () => {
     expect(studentExportName("/a/期中（教师版）.pdf")).toBe("期中（学生版）.pdf");
     expect(studentExportName("/a/教师版讲义 教师版.docx")).toBe("教师版讲义 学生版.docx");
     expect(studentExportName("/a/第三讲.pdf")).toBe("第三讲（学生版）.pdf");
+  });
+
+  it("names a default export after the paper picked for it", () => {
+    expect(exportSuffix({ version: "student" })).toBe("（学生版）");
+    expect(exportSuffix({ version: "teacher" })).toBe("（教师版）");
+    expect(exportSuffix({ version: "teacher", studentCopy: true })).toBe("（教师版）");
+    expect(exportSuffix(undefined)).toBe("（导出）");
   });
 });

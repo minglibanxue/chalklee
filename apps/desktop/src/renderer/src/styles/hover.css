@@ -152,7 +152,8 @@
   :root[data-appearance] body :is(
     .question-library-match > button[aria-pressed="true"],
     .settings-segmented button.active,
-    .settings-tabs button.active
+    .settings-tabs button.active,
+    .chalklee-output-version button[aria-checked="true"]
   ):hover {
     background: var(--cm-ui-surface-raised);
   }

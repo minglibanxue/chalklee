@@ -1,6 +1,7 @@
 import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { ExportChalkLeePdfRequest } from "../../shared/contracts";
+import type { DocumentOutputOptions } from "../../shared/document/output";
 import { readWorkspaceConversionSources, readWorkspaceSourceHash, wholeSources } from "../conversion/workspaceLinks";
 
 /** Suggest a name the save dialog will not offer to replace; converted ChalkLee often share the original's name. */
@@ -17,8 +18,13 @@ export function safeExportName(value: unknown, format: "pdf" | "docx" | "md", su
   return `${safe || "未命名讲义"}${suffix}.${format}`;
 }
 
-/** Marks the teacher's file when a student version is exported with it. */
+/** Marks the teacher's file, chosen as such or exported with a student version. */
 export const TEACHER_EXPORT_SUFFIX = "（教师版）";
+
+/** A default name says whose paper an export is when the teacher picked one, else only that it is an export. */
+export function exportSuffix(view: Pick<DocumentOutputOptions, "version" | "studentCopy"> | undefined): string {
+  return view?.studentCopy || view?.version === "teacher" ? TEACHER_EXPORT_SUFFIX : view?.version === "student" ? "（学生版）" : EXPORT_SUFFIX;
+}
 
 /** The student version's name beside a teacher's file: “教师版” becomes “学生版”, otherwise “（学生版）” is added. */
 export function studentExportName(teacherPath: string): string {
