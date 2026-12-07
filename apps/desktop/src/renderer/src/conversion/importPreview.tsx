@@ -11,6 +11,7 @@ import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
 import { auditImportRender, inspectImportPrint } from "../../../shared/conversion/renderAudit";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
+import { studentAnswerSpace } from "../../../shared/document/answerSpace";
 import { disableQuestionStripesInThisWindow } from "../editor/questionStripes";
 
 /** Byte by byte: Uint8Array.from would first list every byte, which runs out of memory on a textbook-sized PDF. */
@@ -38,6 +39,8 @@ export function startImportPreview() {
     controller = null; failure = "";
     const data = typeof input === "string" ? decode(input).buffer : input;
     const editable = output && await openChalkLeeArchiveForEditing(data);
+    // An exported student version leaves its worked questions room to write in, paginated as the document's own.
+    if (editable) editable.archive = { ...editable.archive, document: studentAnswerSpace(editable.archive.document, output).document };
     const archive = editable?.archive ?? await readChalkLeeArchive(data);
     const props = { filePath: "/import-preview.chalklee", modifiedAt: null, active: true,
       onController, onError, onState: noop, onOutline: noop, onDirtyChange: noop, onSaved: noop };

@@ -554,7 +554,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write",
-    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
+    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出作答区且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有作答区的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),
       format: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx")], { default: "pdf" })),

@@ -1,4 +1,7 @@
+import type { ChalkLeeDocument } from "@chalklee/format";
 import { courseQuestionTypeName, questionShapeOf, questionTypeOf, questionTypeRole } from "../questionBank/questionTypes";
+import { toldQuestionTypes } from "../questionBank/settleTypes";
+import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "./output";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
@@ -122,20 +125,11 @@ const addRoom = (stem: Node, rows: number) => {
 };
 
 /**
- * Room to write in, for a question copied into another paper from the question bank, the basket or the ticked
- * questions: a question, or each subquestion of a group, of a type answered by writing out the working (解答题,
- * 计算题, 证明题 …) that is not answered on the paper itself and has no room yet gets blank rows at the end of its
- * stem, as many as its written answer takes, else by the parts it asks for. Conversion keeps only the lines an
- * original prints, so a converted question has none; a paper made of copies is mostly printed to be written on,
- * and elsewhere the teacher adds room question by question or asks ChalkLee AI. `typeGiven`: whether
- * the type was set on the question or named by its section heading. A type its shape alone suggests adds none:
- * every question without choices or blanks reads as a 解答题, also one answered by circling or joining on its figure.
- * Returns how many blocks of room were added.
+ * Gives a question of `type`, or each subquestion of a group of it, blank rows at the end of its stem when the type is
+ * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
+ * and has no room yet: as many as its written answer takes, else by the parts it asks for. `added` hears of each.
  */
-export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record<string, unknown> | null; content?: unknown[] }, typeGiven: boolean): number {
-  if (!typeGiven) return 0;
-  const question = copy as Node;
-  const type = questionTypeOf({ ...questionShapeOf(question), typeName: question.attrs?.typeName }, [], null);
+function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void): number {
   if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
@@ -151,8 +145,51 @@ export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record
   let reserved = 0;
   for (const { question, stem, group } of asked) {
     if (answeredInPlace(question, stem, group?.material)) continue;
-    addRoom(stem, answerRows(question, stem, !!group, group?.short ?? false));
+    const rows = answerRows(question, stem, !!group, group?.short ?? false);
+    addRoom(stem, rows);
+    added?.(stem, rows);
     reserved++;
   }
   return reserved;
+}
+
+/**
+ * Room to write in, for a question copied into another paper from the question bank, the basket or the ticked
+ * questions: a paper made of copies is mostly printed to be written on, and seen on screen it can be adjusted
+ * question by question. Conversion keeps only the lines an original prints, so a converted question has none.
+ * `typeGiven`: whether the type was set on the question or named by its section heading. A type its shape alone
+ * suggests adds none: every question without choices or blanks reads as a 解答题, also one answered by circling or
+ * joining on its figure. Returns how many blocks of room were added.
+ */
+export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record<string, unknown> | null; content?: unknown[] }, typeGiven: boolean): number {
+  if (!typeGiven) return 0;
+  const question = copy as Node;
+  return reserveAnswerSpace(question, questionTypeOf({ ...questionShapeOf(question), typeName: question.attrs?.typeName }, [], null));
+}
+
+/**
+ * The paper a student writes on, in PDF, Word or from the printer: room to write in, and no answers or analysis under
+ * the questions (left out, collected at the end, or never written). Its worked questions that have no room in the
+ * document get blank rows as a question put into another paper does, so the student has somewhere to write even under
+ * a converted paper's questions, which keep only the lines their original prints. The document itself is not changed:
+ * on screen it stays as the teacher keeps it, and the room it holds, added by the teacher or with the questions, is
+ * used as it is. Returns the document to print, the same one when nothing was added, and where the rows went, by stem.
+ */
+export function studentAnswerSpace<T extends ChalkLeeDocument>(document: T, options: DocumentOutputOptions): { document: T; rooms: { stemId: string; rows: number }[] } {
+  const unchanged = { document, rooms: [] };
+  if (options.answerSpace === false || !outputAnswerSpaceByDefault(outputSolutionsPresent(document.content), options)) return unchanged;
+  const told = toldQuestionTypes(document, "");
+  if (!told.size) return unchanged;
+  const copy = structuredClone(document), rooms: { stemId: string; rows: number }[] = [];
+  let added = 0;
+  const visit = (nodes: readonly Node[]) => {
+    for (const node of nodes) {
+      if (node.type === "question" || node.type === "questionGroup") {
+        const type = typeof node.attrs?.id === "string" ? told.get(node.attrs.id) : undefined;
+        if (type) added += reserveAnswerSpace(node, type, (stem, rows) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); });
+      } else if (node.content) visit(node.content);
+    }
+  };
+  visit(copy.content.content as Node[]);
+  return added ? { document: copy, rooms } : unchanged;
 }

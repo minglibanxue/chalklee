@@ -10,6 +10,27 @@ import { CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationAre
 import { CHALKLEE_RUNNING_RULE_PADDING_PT, chalkLeeRunningFontFamilies, chalkLeeRunningGapPt } from "./ChalkLeeRunningLines";
 import { chalkLeeChineseFont, chalkLeeContentHasMath, chalkLeeLatinFont, chalkLeeShownFontFamilies } from "./latinFont";
 
+/**
+ * Blank rows a student version adds under worked questions that hold no room (see `studentAnswerSpace`), at the end of
+ * their stems in the print copy, drawn as the editor draws blank answer space.
+ */
+export function addChalkLeePrintAnswerSpace(root: HTMLElement, rooms: readonly { stemId: string; rows: number }[]) {
+  for (const { stemId, rows } of rooms) {
+    const stem = root.querySelector<HTMLElement>(`section[data-chalklee-region="stem"][data-node-id="${CSS.escape(stemId)}"]`);
+    if (!stem) continue;
+    const room = stem.ownerDocument.createElement("div");
+    room.setAttribute("data-chalklee-answer-lines", "");
+    room.dataset.style = "blank";
+    for (let row = 0; row < rows; row++) {
+      const line = stem.ownerDocument.createElement("p");
+      line.className = "chalklee-answer-line";
+      line.setAttribute("data-chalklee-answer-line", "");
+      room.append(line);
+    }
+    stem.append(room);
+  }
+}
+
 /** The pages drawn before the body, in order. */
 const CHALKLEE_FRONT_PAGES = ".chalklee-cover, .chalklee-toc-page";
 

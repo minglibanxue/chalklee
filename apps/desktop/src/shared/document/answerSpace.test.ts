@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { reserveInsertedAnswerSpace } from "./answerSpace";
+import type { ChalkLeeDocument } from "@chalklee/format";
+import { reserveInsertedAnswerSpace, studentAnswerSpace } from "./answerSpace";
+import { createEmptyChalkLeeDocument } from "./newDocument";
 
 type Json = { type: string; attrs?: Record<string, unknown>; content?: Json[]; text?: string };
 
@@ -89,5 +91,49 @@ describe("room to write in for a question put into another paper", () => {
     expect(grid.content![1].content!.map(rows)).toEqual([0, 5]);
     const reading = group("阅读理解", [paragraph("He was ...")], [sub(["Why did he leave?"])]);
     expect(reserveInsertedAnswerSpace(reading, true)).toBe(0);
+  });
+});
+
+describe("room to write in on a student's paper", () => {
+  const heading = (text: string): Json => ({ type: "heading", attrs: { id: `h${next++}`, level: 2 }, content: [{ type: "text", text }] });
+  const paper = (blocks: Json[]) => {
+    const document = createEmptyChalkLeeDocument("期中考试", () => `node_${next++}`);
+    return { ...document, content: { ...document.content, content: blocks } } as unknown as ChalkLeeDocument;
+  };
+  const questionsOf = (document: ChalkLeeDocument) => (document.content.content as unknown as Json[]).filter(block => block.type === "question");
+
+  it("is left under worked questions without room when no answers or analysis follow them, without changing the document", () => {
+    const original = paper([
+      heading("一、选择题"), question(["下列计算正确的是"], [options, answer("B")]),
+      heading("二、解答题"), question(["已知函数 f(x)=x²，求 f(2) 的值。"], [answer("f(2)=4")]),
+      question(["证明：三角形内角和为 180°。"], [answer("过点 A 作 BC 的平行线……", "所以内角和为 180°。")])
+    ]);
+    const before = JSON.stringify(original);
+    const student = studentAnswerSpace(original, { answers: false, analysis: false, answerSpace: true });
+    expect(questionsOf(student.document).map(rows)).toEqual([0, 6, 3]);
+    expect(student.rooms.map(room => room.rows)).toEqual([6, 3]);
+    expect(student.rooms[0].stemId).toBe(questionsOf(original)[1].content![0].attrs!.id);
+    expect(JSON.stringify(original)).toBe(before);
+    // Answers collected at the end leave the questions their room too.
+    expect(studentAnswerSpace(original, { solutionPlacement: "end", answerSpace: true }).rooms).toHaveLength(2);
+    // A paper without answers is the student's as it is.
+    const unanswered = paper([heading("三、解答题"), question(["解方程：2x+1=5。"])]);
+    expect(questionsOf(studentAnswerSpace(unanswered, { answerSpace: true }).document).map(rows)).toEqual([6]);
+  });
+
+  it("leaves the teacher's version, room turned off, room already there and types the paper does not tell as they are", () => {
+    const answered = paper([heading("二、解答题"), question(["已知函数 f(x)=x²，求 f(2) 的值。"], [answer("f(2)=4")])]);
+    // Answers printed under the questions take the place a student would write in.
+    expect(studentAnswerSpace(answered, { answers: true, analysis: false, answerSpace: true }).document).toBe(answered);
+    expect(studentAnswerSpace(answered, { answers: false, analysis: false, answerSpace: false }).document).toBe(answered);
+    // Room the teacher sized, or the lines its original prints, are used as they are.
+    const roomed = question(["求 f(2) 的值。"], [], { typeName: "解答题" });
+    reserveInsertedAnswerSpace(roomed, true);
+    roomed.content![0].content!.at(-1)!.content!.splice(1);
+    const kept = paper([roomed]);
+    expect(studentAnswerSpace(kept, { answerSpace: true }).document).toBe(kept);
+    // Only its shape reads as worked: a workbook question answered on its page.
+    const untold = paper([question(["照样子，划去多余的三角形。"])]);
+    expect(studentAnswerSpace(untold, { answerSpace: true }).document).toBe(untold);
   });
 });

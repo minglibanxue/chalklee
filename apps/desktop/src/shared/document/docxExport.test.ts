@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { parseDocx, type WordBlock, type WordDocument } from "@chalklee/word";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { createChalkLeeDocx } from "./docxExport";
+import { createChalkLeeDocx, type DocxExportOptions } from "./docxExport";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
@@ -459,5 +459,20 @@ describe("editable Word export", () => {
     expect(XMLValidator.validate(body)).toBe(true);
     expect(body).toContain('<w:bdr w:val="single"');
     expect(text(await parseDocx(bytes))).toContain("○10−0");
+  });
+
+  it("leaves a student version's worked questions room to write in where the document holds none", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    document.content.content.push({ type: "heading", attrs: { id: "h", level: 2 }, content: [{ type: "text", text: "三、解答题" }] }, {
+      type: "question", attrs: { id: "worked", number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: "worked-stem" }, content: [paragraph("worked-p", "解方程：2x+1=5。")] },
+        { type: "questionAnswer", attrs: { id: "worked-answer" }, content: [paragraph("worked-a", "x=2")] }
+      ]
+    });
+    const rows = async (options: DocxExportOptions) => (await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), options, reader)))
+      .file("word/document.xml")!.async("string")).match(/<w:p[ >]/g)!.length;
+    const teacher = await rows({}), student = await rows({ answers: false, analysis: false, answerSpace: true });
+    expect(student - teacher).toBeGreaterThanOrEqual(6 - 2);
+    expect(await rows({ answers: false, analysis: false, answerSpace: false })).toBeLessThan(teacher);
   });
 });

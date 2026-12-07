@@ -33,7 +33,7 @@ export function DocumentOutputDialog({ action, initialOptions, solutionsPresent,
       <fieldset><legend>包含内容</legend>
         <label><input type="checkbox" checked={options.answers !== false} onChange={event => change({ ...options, answers: event.target.checked })} />答案</label>
         <label><input type="checkbox" checked={options.analysis !== false} onChange={event => change({ ...options, analysis: event.target.checked })} />解析</label>
-        {action !== "md" ? <label><input type="checkbox" checked={options.answerSpace !== false} onChange={event => setOptions({ ...options, answerSpace: event.target.checked })} />作答区</label> : null}
+        {action !== "md" ? <label title="题后不带答案和解析时，解答题等要写过程的题没有作答区的，自动留出空白"><input type="checkbox" checked={options.answerSpace !== false} onChange={event => setOptions({ ...options, answerSpace: event.target.checked })} />作答区</label> : null}
         {withNotes ? <label><input type="checkbox" checked={options.notes !== false} onChange={event => setOptions({ ...options, notes: event.target.checked })} />备注</label> : null}
       </fieldset>
       <label className="chalklee-output-placement"><span>答案与解析位置</span>

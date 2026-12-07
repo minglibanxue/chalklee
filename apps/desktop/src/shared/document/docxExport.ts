@@ -3,6 +3,7 @@ import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesN
 import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
+import { studentAnswerSpace } from "./answerSpace";
 import { printedCitation, questionCitation } from "./citation";
 import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
@@ -22,7 +23,8 @@ const color = (value: string | undefined, fallback = "000000") => /^#[a-f\d]{6}$
 
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
 export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader): Promise<Uint8Array> {
-  const zip = new JSZip(), document = archive.document, body = document.appearance.body;
+  // A student version leaves its worked questions room to write in, even where the document holds none.
+  const zip = new JSZip(), document = studentAnswerSpace(archive.document, options).document, body = document.appearance.body;
   const relationships: string[] = [], contentTypes = new Map<string, string>();
   let drawingId = 0;
   const relate = (type: string, target: string, external = false) => {

@@ -120,7 +120,7 @@ import { base64, ChalkLeeImageDisplayContext, chalkLeeImageClipboardExtension, c
 import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
-import { createChalkLeePrintRoot } from "./printRoot";
+import { addChalkLeePrintAnswerSpace, createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeShownDocument, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
@@ -129,6 +129,7 @@ import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../../shared/document/output";
+import { studentAnswerSpace } from "../../../shared/document/answerSpace";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
@@ -2418,8 +2419,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         await Promise.all([document.fonts.ready, waitForPageBackground()]);
         await nextPaint();
       }
-      const paginated = createChalkLeePaginatedPrintRoot(paper, currentDocument.appearance.page, options, { trimColumnFlow: true });
+      // A student version's added room is not on the sheets on screen: the copy flows again around it.
+      const { rooms } = studentAnswerSpace(currentDocument, options);
+      const paginated = rooms.length ? null : createChalkLeePaginatedPrintRoot(paper, currentDocument.appearance.page, options, { trimColumnFlow: true });
       printRoot = paginated ?? createChalkLeePrintRoot(paper, currentDocument.appearance.page, options, currentDocument);
+      if (rooms.length) addChalkLeePrintAnswerSpace(printRoot, rooms);
       const images = paginated && !paper.querySelector(PRINT_IMAGE_SELECTOR)
         ? []
         : Array.from(printRoot.querySelectorAll<HTMLImageElement>(PRINT_IMAGE_SELECTOR));
