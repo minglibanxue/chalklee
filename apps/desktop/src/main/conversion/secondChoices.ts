@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeQuestionNode } from "@chalklee/format";
 import { importText } from "../../shared/conversion/importDocument";
+import type { ImportNotice } from "../../shared/conversion/types";
 
 /**
  * A line that reads like the start of a question the rules did not claim — `（2）求…`, `二、…`, `3：…`. Such a line
@@ -18,15 +19,12 @@ type OptionGroup = Extract<Region, { type: "optionGroup" }>;
 
 const nodeId = () => `node_${randomUUID()}`;
 
-/** Where a second run of the same letters begins, or -1 when every choice carries its own letter. */
+/**
+ * Where the letters begin again from the first, or -1 when they do not. A letter read twice elsewhere ("A, B, B, C")
+ * is a slip within one set, not a second question.
+ */
 export function secondRunAt(labels: readonly string[]): number {
-  const seen = new Set<string>();
-  for (let at = 0; at < labels.length; at++) {
-    const label = labels[at];
-    if (label && seen.has(label)) return at;
-    if (label) seen.add(label);
-  }
-  return -1;
+  return labels[0] ? labels.indexOf(labels[0], 1) : -1;
 }
 
 /**
@@ -46,9 +44,10 @@ function splitQuestion(question: ChalkLeeQuestionNode): ChalkLeeQuestionNode | u
   const options = group.content as { attrs: { label?: string } }[];
   const cut = secondRunAt(options.map(option => option.attrs.label ?? ""));
   if (cut <= 0) return undefined;
-  // The line above the second set is that question's first line, not the tail of the one before it.
+  // The line above the second set is that question's first line, not the tail of the one before it; a stem of that
+  // one line is the first question's own ("（1）下列说法正确的是").
   const lines = stem.content as Block[], above = lines.at(-1);
-  const moved = above && UNCLAIMED_START.test(importText(above)) ? lines.pop() : undefined;
+  const moved = lines.length > 1 && above && UNCLAIMED_START.test(importText(above)) ? lines.pop() : undefined;
   const first: OptionGroup = { ...group, attrs: { ...group.attrs, id: nodeId() }, content: options.slice(0, cut) } as OptionGroup;
   const second: OptionGroup = { ...group, attrs: { ...group.attrs, id: nodeId() }, content: options.slice(cut) } as OptionGroup;
   // In place, so the question keeps its id, its number and its place in the original. What is printed after the
@@ -71,10 +70,10 @@ function splitQuestion(question: ChalkLeeQuestionNode): ChalkLeeQuestionNode | u
 /** What a split question is called in the notice: its printed number, or nothing when it had none. */
 function nameOf(question: ChalkLeeQuestionNode): string {
   const number = question.attrs.number;
-  return number.mode === "fixed" ? `第${number.label}题` : "有一道题";
+  return number.mode === "fixed" ? `第${number.label}题` : "一道题";
 }
 
-function splitBlocks(blocks: Block[], notices: string[]): Block[] {
+function splitBlocks(blocks: Block[], notices: ImportNotice[]): Block[] {
   const result: Block[] = [];
   for (const block of blocks) {
     if (block.type === "question") {
@@ -82,7 +81,8 @@ function splitBlocks(blocks: Block[], notices: string[]): Block[] {
       const second = splitQuestion(block);
       if (!second) continue;
       result.push(second);
-      notices.push(`${nameOf(block)}里出现了第二组选项，说明下一题的题号没有被识别；已把它切成单独的一道题。若切错了，请在切题规则里补上那一题的题号写法。`);
+      // Located on the question cut off, so the list of places to check leads the teacher there.
+      notices.push({ message: `${nameOf(block)}里有两组选项，已把第二组分成一道没有题号的题，请对照原稿检查。`, questionIds: [second.attrs.id] });
       continue;
     }
     // A passage's questions are questions too: the same slip happens inside a group.
@@ -100,8 +100,8 @@ function splitBlocks(blocks: Block[], notices: string[]): Block[] {
  * Runs after the choices have been taken back and before the numbering is read, so the new questions are counted,
  * numbered and anchored like any other.
  */
-export function splitSecondChoiceRuns(document: ChalkLeeDocument): string[] {
-  const notices: string[] = [];
+export function splitSecondChoiceRuns(document: ChalkLeeDocument): ImportNotice[] {
+  const notices: ImportNotice[] = [];
   document.content.content = splitBlocks(document.content.content as Block[], notices);
   return notices;
 }

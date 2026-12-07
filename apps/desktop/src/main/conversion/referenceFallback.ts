@@ -71,14 +71,17 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       // Several options printed on one line stay with the stem rather than being cut by guesswork.
       if (option?.[1] === String.fromCharCode(65 + open.options.length) && importOptionAnchors(entry.text).length <= 1)
         open.options.push({ label: option[1], content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] });
-      else if (option?.[1] === "A" && open.options.length && importOptionAnchors(entry.text).length <= 1) {
-        // The line above the run is the new question's first line, when it opens a question; without one there is no
-        // stem to give that question, so the run stays where it is and the question is asked about as before.
-        const above = entries[at - 1];
-        const head = above && above !== entry && open.entries.includes(above) && opensUnclaimedQuestion(above.text) ? above : undefined;
-        if (!head) { open.unclear = true; return; }
-        open.entries.splice(open.entries.indexOf(head), 1);
-        // The two runs explain each other: what looked unreadable a moment ago now reads as two questions.
+      else if (option?.[1] === "A" && open.options.length >= 2 && importOptionAnchors(entry.text).length <= 1) {
+        // A, B, then a line opening a question ("（2）求…"), then A again: the next question, its number unread. Only
+        // when nothing else came between: a stem whose words broke at "A、a 和" reads the same way, and stays for the
+        // teacher to check rather than become a question with words for choices.
+        const head = open.entries.at(-2), options = new Set(open.options.map(choice => choice.content[0].ref));
+        const first = open.entries.findIndex(line => options.has(line.ref));
+        if (!head || head !== entries[at - 1] || !opensUnclaimedQuestion(head.text) || !open.entries.slice(first, -2).every(line => options.has(line.ref))) {
+          open.unclear = true; return;
+        }
+        open.entries.splice(-2);
+        // Only that line made the question look unreadable, and it opens the next one.
         open.unclear = false;
         open = { number: "", at: at - 1, entries: [head, entry], stem: [{ ref: head.ref }],
           options: [{ label: "A", content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] }], answer: [], analysis: [] };

@@ -43,6 +43,8 @@ describe("a question that holds two sets of choices", () => {
     expect(secondRunAt([])).toBe(-1);
     // Matching sections repeat their letters on purpose, one row per pair: they are not split.
     expect(secondRunAt(["A", "B", "C", "D", "E", "F", "G"])).toBe(-1);
+    // A letter read twice within one set is not a second question.
+    expect(secondRunAt(["A", "B", "B", "C"])).toBe(-1);
   });
 
   it("makes a question of the second set, unnumbered because no number could be read", () => {
@@ -52,7 +54,8 @@ describe("a question that holds two sets of choices", () => {
     // The answer printed after the choices belongs to the question that ends there.
     expect(blocks[0].content.some((region: any) => region.type === "questionAnswer")).toBe(false);
     expect(blocks[1].content.filter((region: any) => ["questionAnswer", "questionAnalysis"].includes(region.type))).toHaveLength(1);
-    expect(notices).toEqual(["第3题里出现了第二组选项，说明下一题的题号没有被识别；已把它切成单独的一道题。若切错了，请在切题规则里补上那一题的题号写法。"]);
+    // On the list of places to check, at the question cut off.
+    expect(notices).toEqual([{ message: "第3题里有两组选项，已把第二组分成一道没有题号的题，请对照原稿检查。", questionIds: [blocks[1].attrs.id] }]);
   });
 
   it("takes the line above the second set as its stem when that line opens a question", () => {
@@ -64,6 +67,11 @@ describe("a question that holds two sets of choices", () => {
     const { blocks } = split(question("3", ["下列正确的是"], choices("ABAB")));
     expect(shape(blocks[0])).toBe("3|下列正确的是|AB");
     expect(shape(blocks[1])).toBe("—||AB");
+  });
+
+  it("leaves the first question its stem when that one line opens like a question", () => {
+    const { blocks } = split(question("(1)", ["（1）下列说法正确的是"], choices("ABAB")));
+    expect(blocks.map(shape)).toEqual(["(1)|（1）下列说法正确的是|AB", "—||AB"]);
   });
 
   it("leaves a question whose choices each have their own letter alone", () => {
@@ -85,7 +93,7 @@ describe("a question that holds two sets of choices", () => {
     const unnumbered = { ...question("3", ["下列正确的是"], choices("ABAB")) };
     unnumbered.attrs = { ...unnumbered.attrs, number: { mode: "none" } } as never;
     const { notices } = split(unnumbered);
-    expect(notices[0]).toContain("有一道题里出现了第二组选项");
+    expect(notices[0].message).toContain("一道题里有两组选项");
   });
 
   it("splits two questions in one document, each in its own place", () => {

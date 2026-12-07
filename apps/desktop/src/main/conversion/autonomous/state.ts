@@ -204,7 +204,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   document.content.content = document.content.content.flatMap(ungroupBareQuestions);
   takeBackChoices(document);
   // Two sets of choices in one question mean the number of the next question went unread: it is put back as a question.
-  notices.push(...splitSecondChoiceRuns(document).map(message => ({ message })));
+  notices.push(...splitSecondChoiceRuns(document));
   groupMaterials(document);
   applyImportScores(document); applyAutonomousLayout(document, draft.layout); normalizeImportLayout(document, input);
   joinBrokenLines(document);

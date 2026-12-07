@@ -67,6 +67,31 @@ describe("a question whose choices begin again", () => {
     expect(importText(questions[0].content[0])).not.toContain("（2）");
     expect(importText(questions[1].content[0])).toContain("（2）求这个函数的解析式");
   });
+
+  it("leaves a stem whose words broke at a letter for the teacher, rather than making its words choices", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-second-")));
+    const blank = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const line = (id: string, words: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: words }] });
+    // A biology stem printed across lines at "A、a 和 B、b", and again in its first part.
+    const blocks = [
+      line("p2_1", "1. 某植物的花色由两对等位基因"), line("p2_a", "A、a 和"), line("p2_b", "B、b 控制，相关实验如下。"), line("p2_t", "实验一：甲×乙"),
+      line("p2_head", "（1）据实验一分析，等位基因"), line("p2_c", "A、a 和"), line("p2_d", "B、b 的遗传符合自由组合定律"),
+      line("p2_3", "3. 第三题（  ）"), line("p2_e", "A．五"), line("p2_f", "B．六")
+    ];
+    const sourcePath = path.join(root, "卷.pdf"), bytes = new Uint8Array([37, 80, 68, 70]);
+    await writeFile(sourcePath, bytes);
+    const signal = new AbortController().signal;
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: blank, widthPt: 595, heightPt: 842 }],
+      pdfText: { candidate: false, reason: "", blocks: [], lines: [], omittedMargins: [], local: { reason: "", blocks,
+        lines: blocks.map((block, at) => ({ ref: block.attrs.id, text: block.content[0].text, box: [80, 100 + at * 40, 800, 30] })), regions: [] } } };
+    const input = { sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, warnings: [],
+      splitRules: compileMarkerRules({ version: 1, rules: [] }), units: [unit] };
+    const result = await importDocumentByRules(root, input as any, signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    const questions = (document.content.content as any[]).filter(block => block.type === "question");
+    expect(questions.map(question => question.attrs.number)).toEqual([{ mode: "fixed", label: "3" }]);
+    expect(importText(document.content as any)).toContain("（1）据实验一分析，等位基因");
+  });
 });
 
 describe("converting by rules", () => {
