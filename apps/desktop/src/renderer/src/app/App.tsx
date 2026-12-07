@@ -11,7 +11,7 @@ import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
-import { basketItemKey, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
+import { basketItemKey, questionBankHighlight, questionLocationOf, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
@@ -2586,7 +2586,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
-  async function insertPickedQuestions(placement?: QuestionInsertionPlacement) {
+  async function insertPickedQuestions() {
     const picks = questionPicks, tab = activeTab, controller = viewerController;
     if (!picks.length || !tab || !controller?.insertQuestions || pickBusy || insertingQuestions) return;
     setPickBusy(true);
@@ -2594,13 +2594,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const snapshots = await readPickedSnapshots(picks);
       if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，未插入题目"); return; }
       if (!snapshots.length) { notify("选择的题目都已删除或无法读取"); return; }
-      const result = controller.insertQuestions(snapshots, placement);
+      controller.insertQuestions(snapshots);
       showPlaceRef.current("documents");
       setQuestionPicks([]);
       // The paper reports the insertion itself; only questions left out need a word here.
-      if (snapshots.length < picks.length) notify(`已${result.replaced ? `替换${result.replaced}，放入` : "插入"} ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
+      if (snapshots.length < picks.length) notify(`已插入 ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
     } catch (error) {
-      notify(`未能${placement && "replaceId" in placement ? "替换" : "插入"}：${errorMessage(error)}`);
+      notify(`未能插入：${errorMessage(error)}`);
     } finally {
       setPickBusy(false);
     }
@@ -2964,8 +2964,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       : activeTab.stale || activeTab.missing
         ? { title: null, reason: "当前文档需要重新加载后才能插入" }
         : { title: withoutDocumentExtension(activeTab.file.name), reason: null };
-  // The question the caret is in on that paper, which a question picked in the basket or the library can take the place of.
-  const questionReplaceTarget: QuestionReplaceTarget | null = questionInsertTarget.title && activeTab && inspectorTarget?.caretQuestion
+  // The question the caret is in on that paper, which a basket question can take the place of. Only beside the paper, where
+  // that question can be seen: from the library the paper is out of sight, and nothing there says which question it is.
+  const questionReplaceTarget: QuestionReplaceTarget | null = documentsSection && questionInsertTarget.title && activeTab && inspectorTarget?.caretQuestion
     ? { ...inspectorTarget.caretQuestion, path: activeTab.file.path } : null;
   // Dropping a basket question works on the paper the basket would insert into.
   basketDropAcceptsRef.current = filePath => !insertingQuestions && questionInsertTarget.title !== null && activeTab?.file.path === filePath;
@@ -3013,8 +3014,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return rest.length ? { count: rest.length, title: `选择本文档的全部 ${paperPickable.length} 题` } : null;
     })();
   const pickInsertInto = questionInsertTarget.title && activeTab && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
-  const pickReplace = pickInsertInto && questionReplaceTarget && !questionPicks.some(item => item.path === questionReplaceTarget.path && item.questionId === questionReplaceTarget.id)
-    ? questionReplaceTarget : null;
   // Where the questions taken out are listed, the bar puts them back; everywhere else it takes them out.
   const pickRestores = libraryPlace && library.selection.scope === "removed";
   async function setPickedRemoved() {
@@ -3031,7 +3030,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       documents={pickedIdsByPath.size}
       pickAll={pickAll}
       insertInto={pickInsertInto}
-      replace={pickReplace ? replaceQuestionLabel(pickReplace.label) : null}
       removal={questionRemovals ? pickRestores ? "restore" : "remove" : null}
       busy={pickBusy || insertingQuestions}
       onPickAll={() => {
@@ -3044,7 +3042,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onAsk={askAboutPicked}
       onBasket={() => void basketPickedQuestions()}
       onInsert={() => void insertPickedQuestions()}
-      onReplace={() => { if (pickReplace) void insertPickedQuestions({ replaceId: pickReplace.id }); }}
       onRemoval={() => void setPickedRemoved()}
       onCompose={() => void composePickedPaper()}
       onClear={() => setQuestionPicks([])}
