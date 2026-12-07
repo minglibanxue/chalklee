@@ -11,7 +11,7 @@ export interface AppPreferences {
   closeToTray: boolean;
   dismissedUpdateVersion?: string;
 }
-const DEFAULT_PREFERENCES: AppPreferences = { mcpEnabled: true, closeToTray: true };
+const DEFAULT_PREFERENCES: AppPreferences = { mcpEnabled: true, closeToTray: false };
 const preferencesPath = () => path.join(app.getPath("userData"), "app-preferences.json");
 
 export async function readAppPreferences(): Promise<AppPreferences> {

@@ -7,8 +7,7 @@ function guard(options: { tray?: boolean; quitting?: boolean; closeToTray?: bool
     tray: vi.fn(() => state.tray),
     closeToTray: vi.fn(() => state.closeToTray),
     quitting: vi.fn(() => state.quitting),
-    hide: vi.fn(),
-    quit: vi.fn()
+    hide: vi.fn()
   };
   return { state, host, guard: createTrayCloseGuard(host) };
 }
@@ -18,7 +17,6 @@ describe("closing into the tray", () => {
     const { host, guard: closing } = guard();
     expect(closing.close()).toBe(true);
     expect(host.hide).toHaveBeenCalledOnce();
-    expect(host.quit).not.toHaveBeenCalled();
   });
 
   it("closes for real while the app is quitting", () => {
@@ -45,31 +43,6 @@ describe("closing into the tray", () => {
     state.closeToTray = false;
     expect(closing.close()).toBe(false);
     expect(host.hide).toHaveBeenCalledOnce();
-  });
-
-  it("keeps running with no window while the icon is there", () => {
-    const { host, guard: closing } = guard();
-    closing.allWindowsClosed();
-    expect(host.quit).not.toHaveBeenCalled();
-  });
-
-  it("ends the app when the last window is gone and no icon is left", () => {
-    const { host, guard: closing } = guard({ tray: false });
-    closing.allWindowsClosed();
-    expect(host.quit).toHaveBeenCalledOnce();
-  });
-
-  it("ends the app with the last window when the tray habit is off", () => {
-    const { host, guard: closing } = guard({ closeToTray: false });
-    closing.allWindowsClosed();
-    expect(host.quit).toHaveBeenCalledOnce();
-  });
-
-  it("says where the window went once per session", () => {
-    const { guard: closing } = guard();
-    expect(closing.takeHint()).toBe(true);
-    expect(closing.takeHint()).toBe(false);
-    expect(closing.takeHint()).toBe(false);
   });
 
   it("reads the state it is asked about, not the state at start", () => {

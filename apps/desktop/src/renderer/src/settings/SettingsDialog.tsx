@@ -7,7 +7,7 @@ import { useTextInputContextMenu } from "../ui/TextInputContextMenu";
 import { AiModelSettings, type AiRoute, type LeaveGuard } from "./AiModelSettings";
 import { McpSettings } from "./McpSettings";
 import { AboutSettings } from "./AboutSettings";
-import { GeneralSettings, type AppearanceControls } from "./GeneralSettings";
+import { GeneralSettings, closeToTrayOffered, type AppearanceControls } from "./GeneralSettings";
 import { SettingsPageHeader, settingsErrorMessage } from "./settingsControls";
 import {
   SETTINGS_PAGES, SETTINGS_SEARCH_ITEMS, searchSettings, serviceSearchItems, settingsPageLabel,
@@ -153,7 +153,10 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     setFocus({ anchor: target.anchor, fallback: FALLBACK_ANCHOR[target.page], nonce: Date.now() });
   });
 
-  const searchItems = useMemo(() => [...SETTINGS_SEARCH_ITEMS, ...serviceSearchItems(services?.services ?? [])], [services]);
+  const searchItems = useMemo(() => [
+    ...SETTINGS_SEARCH_ITEMS.filter(item => item.id !== "general-close-to-tray" || closeToTrayOffered()),
+    ...serviceSearchItems(services?.services ?? [])
+  ], [services]);
   const trimmed = query.trim();
   const results = useMemo(() => searchSettings(trimmed, searchItems), [trimmed, searchItems]);
   const words = trimmed.split(/\s+/).filter(Boolean);

@@ -54,7 +54,7 @@ import { conversionDeletable, conversionInstruction, conversionIsActive } from "
 import { handleDesktop, invokeDesktop } from "./desktopHandlers";
 import { createUnsavedCloseGuard } from "./unsavedClose";
 import { createTrayCloseGuard } from "./trayClose";
-import { createAppTray, type AppTray } from "./tray";
+import { createAppTray, trayAvailable, type AppTray } from "./tray";
 import { ExternalImportService } from "./conversion/externalSession";
 import { LocalAgentServer } from "./agent/localServer";
 import { DesktopDocumentLinks, resolveDesktopDocumentTarget } from "./workspace/documentLinks";
@@ -197,11 +197,11 @@ const unsavedClose = createUnsavedCloseGuard({
 /** The notification-area icon: with the window hidden it is the way back, and the only way to quit. */
 let appTray: AppTray | null = null;
 /** Settings → 通用 decides whether closing hides the window; read before the window exists and on every change. */
-let closeToTray = true;
+let closeToTray = false;
 /** The icon belongs to the habit: with the habit off, nothing is ever hidden, so nothing needs a way back. */
 function keepTrayFor(enabled: boolean): void {
-  closeToTray = enabled;
-  if (!enabled) {
+  closeToTray = enabled && trayAvailable;
+  if (!closeToTray) {
     appTray?.close();
     appTray = null;
     return;
@@ -217,8 +217,7 @@ const trayClose = createTrayCloseGuard({
   tray: () => appTray !== null,
   closeToTray: () => closeToTray,
   quitting: () => quitting,
-  hide: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); },
-  quit: () => app.quit()
+  hide: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); }
 });
 let localAgentServer: LocalAgentServer | undefined;
 let localAgentServerError: string | undefined;
@@ -495,15 +494,11 @@ function createWindow(): void {
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) { unsavedClose.reset(); desktopDocumentLinks.notReady(); assistantUi.notReady(); }
   });
-  // Closing the window only hides it: the documents stay open with their edits, so nothing is asked. Only a quit
-  // ends the session, and that question is the one that must not be hidden away.
+  // With the tray setting on, closing only hides the window: the documents stay open with their edits, so nothing is
+  // asked until a quit. Otherwise unsaved documents hold the close until the teacher decides in the app.
   mainWindow.on("close", event => {
     if (quitting) return;
-    if (!unsavedClose.asking && trayClose.close()) {
-      event.preventDefault();
-      if (trayClose.takeHint()) appTray?.hint();
-      return;
-    }
+    if (!unsavedClose.asking && trayClose.close()) { event.preventDefault(); return; }
     if (unsavedClose.hold("close")) event.preventDefault();
   });
   mainWindow.webContents.on("will-prevent-unload", event => { if (unsavedClose.approved) event.preventDefault(); });
@@ -514,6 +509,8 @@ function createWindow(): void {
     desktopDocumentLinks.notReady();
     assistantUi.notReady();
     mainWindow = null;
+    // Hidden helper windows such as the conversion worker would keep window-all-closed from firing.
+    if (process.platform !== "darwin") app.quit();
   });
   installQaHarness(mainWindow);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1924,7 +1921,7 @@ app.whenReady().then(async () => {
   registerIpc();
   // Read before the window exists, so the very first close already follows the teacher's choice; the icon too, since
   // a close at the first moment must find where to hide to.
-  keepTrayFor((await readAppPreferences()).closeToTray);
+  if (trayAvailable) keepTrayFor((await readAppPreferences()).closeToTray);
   createWindow();
   void startLocalAgentServer().catch(error => console.error("[chalklee-mcp] 服务启动失败", error));
   if (!process.env.CHALKLEE_DISABLE_AUTO_UPDATE) {
@@ -1935,17 +1932,13 @@ app.whenReady().then(async () => {
     startupUpdateTimer.unref();
   }
   app.on("activate", () => {
-    // The window may be hidden rather than gone: the Dock icon brings it back either way.
     if (!mainWindow) createWindow();
-    else revealMainWindow();
   });
   app.on("browser-window-focus", () => conversionAnnouncer.seen());
 });
 
 app.on("window-all-closed", () => {
-  // The icon keeps ChalkLee running with no window, which is the whole point of hiding there; without one — the
-  // image failed to load — nothing could ever show a window again, so the app ends the way it used to.
-  if (process.platform !== "darwin") trayClose.allWindowsClosed();
+  if (process.platform !== "darwin") app.quit();
 });
 
 // The main window reports its own page; these are conversion workers, previews and plugin pages.

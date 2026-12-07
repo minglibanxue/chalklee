@@ -7,6 +7,9 @@ import { chineseFontOptions, latinFontOptions } from "./fontOptions";
 import { THEME_COLOR_OPTIONS, getThemeColorOption, getThemeVariant, type EffectiveAppearance, type ThemeColor, type ThemeMode } from "../theme/themes";
 import { SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage } from "./settingsControls";
 
+/** On macOS the app already stays in the Dock with its window closed, so there is no tray to close into. */
+export const closeToTrayOffered = () => window.chalkLee.platform !== "darwin";
+
 export interface AppearanceControls {
   mode: ThemeMode;
   color: ThemeColor;
@@ -38,6 +41,7 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
   const [windowSaving, setWindowSaving] = useState(false);
   const [windowError, setWindowError] = useState("");
   useEffect(() => {
+    if (!closeToTrayOffered()) return;
     let current = true;
     window.chalkLee.getCloseToTray().then(value => { if (current) setCloseToTray(value); })
       .catch(error => { if (current) setWindowError(settingsErrorMessage(error)); });
@@ -80,14 +84,11 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
         </div>
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="窗口">
-      <SettingsRow id="general-close-to-tray" label="关闭窗口时收进托盘" error={windowError || undefined}
-        description={closeToTray === false
-          ? "点关闭就退出 ChalkLee，有未保存的文档时会先询问。"
-          : "点关闭只是把窗口收进任务栏的通知区域，转换和未保存的文档都照旧；要彻底退出，右键托盘图标选「退出 ChalkLee」。"}>
-        <SettingsSwitch checked={closeToTray ?? true} disabled={closeToTray === null || windowSaving} label="关闭窗口时收进托盘" onChange={toggleCloseToTray} />
+    {closeToTrayOffered() && <SettingsGroup title="窗口">
+      <SettingsRow id="general-close-to-tray" label="关闭窗口时收进托盘" description="转换在后台继续，右键托盘图标退出" error={windowError || undefined}>
+        <SettingsSwitch checked={closeToTray === true} disabled={closeToTray === null || windowSaving} label="关闭窗口时收进托盘" onChange={toggleCloseToTray} />
       </SettingsRow>
-    </SettingsGroup>
+    </SettingsGroup>}
     <SettingsGroup title="文档默认字体" footnote="文档在“样式 › 正文”里另选过的，以文档为准。">
       <SettingsRow id="general-chinese-font" label="中文字体">
         <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={chineseOptions}
