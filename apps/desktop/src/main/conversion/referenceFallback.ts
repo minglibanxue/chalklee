@@ -1,8 +1,9 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
+import { opensUnclaimedQuestion } from "./secondChoices";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
+import { compileOptionalSplitRules, headingLevelAt, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnalysisLabel, wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
@@ -70,6 +71,23 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       // Several options printed on one line stay with the stem rather than being cut by guesswork.
       if (option?.[1] === String.fromCharCode(65 + open.options.length) && importOptionAnchors(entry.text).length <= 1)
         open.options.push({ label: option[1], content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] });
+      // A fresh run of choices from A while this question already has some means the number of the next question went
+      // unread, not that this one is unreadable: the run starts a question of its own, taking the line above it when
+      // that line opens a question ("（2）求…"), so the paper is not lost over a number the reading could not see.
+      else if (option?.[1] === "A" && open.options.length && importOptionAnchors(entry.text).length <= 1) {
+        // The line above the run is the new question's first line, when it opens a question; without one there is no
+        // stem to give that question, so the run stays where it is and the question is asked about as before.
+        const above = entries[at - 1];
+        const head = above && above !== entry && open.entries.includes(above) && opensUnclaimedQuestion(above.text) ? above : undefined;
+        if (!head) { open.unclear = true; return; }
+        open.entries.splice(open.entries.indexOf(head), 1);
+        // The two runs explain each other: what looked unreadable a moment ago now reads as two questions.
+        open.unclear = false;
+        open = { number: "", at: at - 1, entries: [head, entry], stem: [{ ref: head.ref }],
+          options: [{ label: "A", content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] }], answer: [], analysis: [] };
+        found.push(open);
+        return;
+      }
       else if (open.options.length) open.unclear = true;
       else {
         open.stem.push({ ref: entry.ref });
@@ -459,7 +477,14 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const candidates: Candidate[] = [];
   const rules = compileOptionalSplitRules(input.splitRules);
   const compiled = rules && withLetteredRuns(rules, entries.map(entry => entry.text));
-  const found = questionCandidates(entries, placed, compiled), numbers = new Set(found.map(candidate => candidate.number));
+  // A line the teacher marked as a heading opens a section: it is never read as a question, whatever number it prints.
+  const headingLevels = new Map<string, number>();
+  if (compiled) for (const entry of entries) {
+    const level = headingLevelAt(entry.text, compiled);
+    if (level) headingLevels.set(entry.ref, level);
+  }
+  const found = questionCandidates(entries, headingLevels.size ? new Set([...placed, ...headingLevels.keys()]) : placed, compiled),
+    numbers = new Set(found.map(candidate => candidate.number));
   // A number with nothing after it but a solution ("1." over "【参考答案】C" and "解析：……"), where a question so numbered
   // is printed before it, is that question's entry in a key, not the question again: it goes to the question as the
   // answers of a key do. The questions the model wrote count as printed before.
@@ -487,10 +512,14 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     key: `program_${candidate.number.replace(/[^\w-]/g, "")}_${candidate.at}`, order: candidate.at, unitIds: [...new Set(candidate.entries.map(entry => entry.unitId))],
     blocks: [keyed.has(candidate) ? keyEntry(candidate) : questionBlock(candidate)], continuesPrevious: false, warnings: []
   });
-  // "二、填空题" keeps working as a section in the outline and the question numbering.
-  const sections = entries.flatMap((entry, at): AutonomousFragment[] => placed.has(entry.ref) || entry.role !== "heading" || !importSectionLabel(entry.text) || entry.text.trim().length > 30 ? [] : [{
-    key: `program_section_${at}`, order: at, unitIds: [entry.unitId], blocks: [{ ref: entry.ref, as: "heading", level: 2 }], continuesPrevious: false, warnings: []
-  }]);
+  // "二、填空题" keeps working as a section in the outline and the question numbering; so does a line the teacher
+  // marked as a heading, whatever it prints and however long it is.
+  const sections = entries.flatMap((entry, at): AutonomousFragment[] => {
+    if (placed.has(entry.ref)) return [];
+    const marked = headingLevels.get(entry.ref);
+    if (!marked && (entry.role !== "heading" || !importSectionLabel(entry.text) || entry.text.trim().length > 30)) return [];
+    return [{ key: `program_section_${at}`, order: at, unitIds: [entry.unitId], blocks: [{ ref: entry.ref, as: "heading", level: marked ?? 2 }], continuesPrevious: false, warnings: [] }];
+  });
   const withFragments = (fragments: AutonomousFragment[]) => ({ ...base, fragments: [...base.fragments, ...sections, ...fragments] });
   // A question the compiler cannot take stays as text and does not hold back the others. Halving finds it in a few
   // compiles, and the time limit keeps a very long paper from holding up the app.
