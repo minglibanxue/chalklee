@@ -432,19 +432,44 @@
 .chalklee-editor-content strong { font-weight: 700; }
 
 /* Alternate shading, a reading aid on screen only: every second question as the teacher counts them, a pale band
-   reaching halfway into the spacing around it and out to where the editing frame is drawn. The band is the wrapper's
-   own background and shadows, so no layout moves, the text stays above it, and page gaps cover it at a page break. */
+   reaching halfway into the spacing (capped so wide spacing never balloons) and stopping at the inner edge of the
+   2px editing frame so its outline stays crisp and the outer radius stays concentric. The band is the wrapper's own
+   background and shadows, so no layout moves, the text stays above it, and page gaps cover it at a page break. */
 .chalklee-editor-content [data-question-stripe="true"] {
-  --chalklee-stripe-spread: calc(var(--chalklee-question-spacing, 6pt) / 2);
-  border-radius: 6px;
-  background-color: var(--cm-document-paper-stripe);
+  --chalklee-stripe-fill: var(--cm-document-paper-stripe);
+  --chalklee-stripe-x: 8px;
+  --chalklee-stripe-radius: 8px;
+  --chalklee-stripe-y: min(calc(var(--chalklee-question-spacing, 6pt) / 2), var(--chalklee-stripe-x), 6px);
+  --chalklee-stripe-spread: var(--chalklee-stripe-y);
+  --chalklee-stripe-offset-y: 0px;
+  border-radius: max(2px, calc(var(--chalklee-stripe-radius) - var(--chalklee-stripe-spread)));
+  background-color: var(--chalklee-stripe-fill);
   box-shadow:
-    calc(var(--chalklee-stripe-spread) - 10px) 0 0 var(--chalklee-stripe-spread) var(--cm-document-paper-stripe),
-    calc(10px - var(--chalklee-stripe-spread)) 0 0 var(--chalklee-stripe-spread) var(--cm-document-paper-stripe);
+    calc(var(--chalklee-stripe-spread) - var(--chalklee-stripe-x)) var(--chalklee-stripe-offset-y) 0 var(--chalklee-stripe-spread) var(--chalklee-stripe-fill),
+    calc(var(--chalklee-stripe-x) - var(--chalklee-stripe-spread)) var(--chalklee-stripe-offset-y) 0 var(--chalklee-stripe-spread) var(--chalklee-stripe-fill);
+}
+/* Without a preceding question there is no inter-question gap above: keep the top edge flush so it never crowds a heading or paragraph. */
+.chalklee-editor-content [data-question-stripe="true"][data-stripe-top="flush"] {
+  --chalklee-stripe-spread: calc(var(--chalklee-stripe-y) / 2);
+  --chalklee-stripe-offset-y: var(--chalklee-stripe-spread);
+}
+/* Inside a box, tuck the band in from the frame border and derive a matching tint from the box's own fill. */
+.chalklee-box [data-question-stripe="true"] {
+  --chalklee-stripe-x: 6px;
+  --chalklee-stripe-fill: color-mix(in srgb, var(--chalklee-frame-surface, var(--cm-document-paper-bg)) 93%, var(--cm-document-paper-ink));
+}
+/* Multi-column layouts have tighter gutters: keep the band symmetrical so adjacent columns never touch. */
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-editor-content [data-question-stripe="true"] {
+  --chalklee-stripe-x: 4px;
+  --chalklee-stripe-radius: 6px;
+}
+/* Whole-question selection keeps its theme tint across the full shaded band instead of being covered by grey. */
+.chalklee-editor-content [data-question-stripe="true"]:has(> .chalklee-question-object.selected.is-editing) {
+  --chalklee-stripe-fill: color-mix(in srgb, var(--cm-theme-accent) 5%, var(--chalklee-frame-surface, var(--cm-document-paper-bg)));
 }
 /* A scanned figure's white ground takes the shade instead of standing out as a white block. The question itself is
    shaded too, since one being edited is a stacking context of its own and its figures blend only within it. */
-.chalklee-editor-content [data-question-stripe="true"] > .chalklee-question-object { background-color: var(--cm-document-paper-stripe); }
+.chalklee-editor-content [data-question-stripe="true"] > .chalklee-question-object { background-color: var(--chalklee-stripe-fill); }
 .chalklee-editor-content [data-question-stripe="true"] img { mix-blend-mode: multiply; }
 :is(#chalklee-print-root, #chalklee-paginated-print-root, .chalklee-presentation-paper) [data-question-stripe="true"] {
   background-color: transparent;

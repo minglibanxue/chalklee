@@ -196,7 +196,8 @@
   }
 
   /* Controls that already rest on the grey fill step up one alpha shade. */
-  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet, .figure-notice-secondary):hover:not(:disabled) {
+  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet, .figure-notice-secondary):hover:not(:disabled),
+  :root[data-appearance] .question-card.striped:not(.selected, .editing, .question-card-placeholder):hover {
     background: var(--cm-ui-fill-hover);
   }
 

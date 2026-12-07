@@ -119,6 +119,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-ui-tooltip-border": light ? neutral[11] : neutral[5],
     "--cm-ui-surface": surface,
     "--cm-ui-surface-soft": light ? "var(--cm-neutral-step-2)" : "var(--cm-neutral-step-3)",
+    // Alternate list row shading: Radix step 3 in both appearances so cards separate cleanly on bright surfaces while hover steps up to --cm-ui-fill-hover.
+    "--cm-ui-stripe-surface": "var(--cm-neutral-step-3)",
     "--cm-ui-unified-fill": "var(--cm-ui-surface-soft)",
     "--cm-ui-surface-raised": light ? "#ffffff" : "var(--cm-neutral-step-4)",
     "--cm-ui-surface-bright": light ? "#ffffff" : surface,
@@ -139,7 +141,7 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-document-paper-note-bg": yellow.yellow3,
     "--cm-document-paper-note-border": yellow.yellow7,
     "--cm-document-paper-note-label": yellow.yellow11,
-    // Alternate shading on the white paper, light in either appearance. Step 2 is lost among the paper's white.
+    // Alternate shading on the white paper, light in either appearance. Step 2 and intermediate tints wash out on white.
     "--cm-document-paper-stripe": slate.slate3,
     "--cm-folder-icon-front": light ? folder.amber8 : folder.amber11,
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,

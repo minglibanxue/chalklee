@@ -10,15 +10,23 @@ const STRIPED_NODES = new Set(["question", "questionGroup"]);
  * Each question as the teacher counts them: questions at the top level and in boxes, in reading order, a group
  * counting once with its subquestions inside it.
  */
-function forEachCountedQuestion(doc: ProseMirrorNode, visit: (node: ProseMirrorNode, position: number) => boolean | void) {
+function forEachCountedQuestion(
+  doc: ProseMirrorNode,
+  visit: (node: ProseMirrorNode, position: number, afterQuestion: boolean) => boolean | void
+) {
   let stopped = false;
   const walk = (parent: ProseMirrorNode, contentStart: number) => {
+    let previousSibling: ProseMirrorNode | null = null;
     parent.forEach((child, offset) => {
       if (stopped) return;
       const position = contentStart + offset;
       if (STRIPED_NODES.has(child.type.name)) {
-        if (visit(child, position) === false) stopped = true;
-      } else if (child.type.name === "box") walk(child, position + 1);
+        const afterQuestion = previousSibling !== null && STRIPED_NODES.has(previousSibling.type.name);
+        if (visit(child, position, afterQuestion) === false) stopped = true;
+      } else if (child.type.name === "box") {
+        walk(child, position + 1);
+      }
+      previousSibling = child;
     });
   };
   walk(doc, 0);
@@ -31,12 +39,17 @@ export function chalkLeeDocumentHasStripeChoice(doc: ProseMirrorNode) {
   return count >= 2;
 }
 
-/** Every second question gets a shade, counted through boxes so the shading alternates down the whole paper. */
+/** Every second question gets a shade across the whole paper; questions not preceded by another question keep a flush top edge. */
 export function chalkLeeQuestionStripeDecorations(doc: ProseMirrorNode) {
   const decorations: Decoration[] = [];
   let index = 0;
-  forEachCountedQuestion(doc, (node, position) => {
-    if (index++ % 2 === 1) decorations.push(Decoration.node(position, position + node.nodeSize, { "data-question-stripe": "true" }));
+  forEachCountedQuestion(doc, (node, position, afterQuestion) => {
+    if (index++ % 2 === 1) {
+      decorations.push(Decoration.node(position, position + node.nodeSize, {
+        "data-question-stripe": "true",
+        ...(afterQuestion ? {} : { "data-stripe-top": "flush" })
+      }));
+    }
   });
   return DecorationSet.create(doc, decorations);
 }
