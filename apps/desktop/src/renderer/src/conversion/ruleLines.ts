@@ -90,8 +90,8 @@ export function markerSuggestions(lines: readonly RuleLine[], rows: readonly Mar
 const PLACEHOLDERS = /^(?:［(?:图片|公式|表格)］\s*)+/;
 
 /**
- * What a line can be marked by, and as what: the marker it begins with, as any of the four; a short line read as a
- * question, a title such as "1.一次函数综合" over a lesson, as no question, by the whole line. A picture or a formula
+ * What a line can be marked by, and as what: the marker it begins with, as any kind; a short line read as a question,
+ * a title such as "1.一次函数综合" over a lesson, as a heading or no question, by the whole line. A picture or a formula
  * standing first is not printed as its placeholder, so it marks nothing.
  */
 export function lineMarker(line: RuleLine): { marker: string; kinds: MarkerKind[] } | undefined {
@@ -100,6 +100,6 @@ export function lineMarker(line: RuleLine): { marker: string; kinds: MarkerKind[
   const title = line.kind === "question" && !/［(?:图片|公式|表格)］|\$/.test(text) && squash(text).length <= 20 && squash(text).replace(/^[\d.．、]+/, "").length >= 3 ? text.trim() : "";
   const words = printed ?? title;
   if (squash(words).length < 2) return undefined;
-  const kinds = MARKER_KINDS.filter(kind => (printed || kind === "ignore") && !!markerRuleFromExample(kind, words));
+  const kinds = MARKER_KINDS.filter(kind => (printed || kind === "heading" || kind === "ignore") && !!markerRuleFromExample(kind, words));
   return kinds.length ? { marker: words, kinds } : undefined;
 }

@@ -37,9 +37,9 @@ describe("the lines of an original read by rules", () => {
     expect(markLine(Array.from({ length: 32 }, (_, index) => ({ id: `r${index}`, kind: "answer" as const, text: `答${index}：` })), "【点拨】", "analysis", "b")).toHaveLength(32);
   });
 
-  it("offers a line's printed marker as any of the four, and a short line read as a question as no question", () => {
-    expect(lineMarker(line("【点拨】由题意可知"))).toEqual({ marker: "【点拨】", kinds: ["question", "answer", "analysis", "ignore"] });
-    expect(lineMarker(line("1.一次函数综合", { kind: "question", label: "1" }))).toEqual({ marker: "1.一次函数综合", kinds: ["ignore"] });
+  it("offers a line's printed marker as any kind, and a short line read as a question as a heading or no question", () => {
+    expect(lineMarker(line("【点拨】由题意可知"))).toEqual({ marker: "【点拨】", kinds: ["question", "answer", "analysis", "heading", "ignore"] });
+    expect(lineMarker(line("1.一次函数综合", { kind: "question", label: "1" }))).toEqual({ marker: "1.一次函数综合", kinds: ["heading", "ignore"] });
     // A question as printed, too long or too short to be a title, or with a formula, is not offered.
     expect(lineMarker(line("3.（2025海曙大讲堂）如图表示甲、乙两名选手在一次自行车越野赛中", { kind: "question", label: "3" }))).toBeUndefined();
     expect(lineMarker(line("2. 将 $x^2-9$ 因式分解", { kind: "question", label: "2" }))).toBeUndefined();
