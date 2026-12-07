@@ -859,6 +859,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!sameQuestionStats(questionStatsRef.current, counted)) questionStatsRef.current = counted;
     return questionStatsRef.current;
   }, [active, editorDoc, inspector.propertiesVisible]);
+  // Stripes mark where one question ends, which is what a converted paper needs; one typed by hand has its own
+  // headings to go by.
+  const conversionStripes = Boolean(archive.document.provenance?.sources?.length);
   // The question each of “没有答案” and “没有解析” last went to.
   const lastWithoutRef = useRef<Record<"answer" | "analysis", string | null>>({ answer: null, analysis: null });
   const revealQuestion = useCallback((questionId: string, terms?: { words: readonly string[]; tokens: readonly string[] }) => {
@@ -3854,7 +3857,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   );
   const noticeHasError = Boolean(editorNotice && /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice));
   return (
-    <section className="chalklee-editor-pane">
+    <section className="chalklee-editor-pane" data-question-stripes={conversionStripes ? "true" : undefined}>
       {outputAction ? <DocumentOutputDialog action={outputAction}
         initialOptions={{ notes: showNotes, ...outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, answerSpace: showAnswerSpace, solutionPlacement: "after-question" } }}
         solutionsPresent={outputDialogSolutions}
