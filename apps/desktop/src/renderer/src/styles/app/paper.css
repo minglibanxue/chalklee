@@ -307,7 +307,8 @@
   z-index: 4;
 }
 
-/* A clear, softly lifted focus frame without changing the document's layout. */
+/* The active question wears the question library's card ring: a 1.5px theme edge with a pale halo just outside it,
+   no drop shadow and no fill of its own. Nothing here changes the document's layout. */
 .chalklee-question-object::before {
   content: "";
   position: absolute;
@@ -315,9 +316,9 @@
   /* Vertically the frame sits in the middle of the spacing between questions. */
   inset: calc(var(--chalklee-question-spacing, 6pt) / -2) -10px;
   box-sizing: border-box;
-  border: 2px solid rgb(var(--cm-theme-accent-rgb) / .46);
+  border: 1.5px solid rgb(var(--cm-theme-accent-rgb) / .42);
   border-radius: 10px;
-  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .05), 0 4px 14px rgb(var(--cm-theme-accent-rgb) / .05);
+  box-shadow: 0 0 0 3.5px rgb(var(--cm-theme-accent-rgb) / .07);
   opacity: 0;
   pointer-events: none;
   transition: opacity .14s ease;
@@ -330,11 +331,11 @@
   opacity: 1;
 }
 
-/* Whole-question selection reuses the rounded frame with a stronger edge. */
+/* Whole-question selection reuses the same ring with a firmer edge and a slightly wider halo. */
 .chalklee-question-object.selected.is-editing:not([data-question-drop])::before {
   opacity: 1;
-  border-color: rgb(var(--cm-theme-accent-rgb) / .68);
-  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
+  border-color: rgb(var(--cm-theme-accent-rgb) / .6);
+  box-shadow: 0 0 0 4px rgb(var(--cm-theme-accent-rgb) / .11);
 }
 
 #chalklee-print-root .chalklee-question-object::before {
@@ -342,14 +343,15 @@
 }
 
 /* Outline follows every native fragment; an absolute pseudo-element would
-   cover the union of unrelated columns when a long question is active. */
+   cover the union of unrelated columns when a long question is active.
+   Same 1.5px weight as the single-column ring; an outline cannot carry the halo. */
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object::before { display: none; }
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-editing:not(.selected):not([data-question-drop]) {
-  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
+  outline: 1.5px solid rgb(var(--cm-theme-accent-rgb) / .42);
   outline-offset: 3px;
 }
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.selected.is-editing {
-  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .62);
+  outline: 1.5px solid rgb(var(--cm-theme-accent-rgb) / .6);
   outline-offset: 3px;
 }
 
