@@ -4569,7 +4569,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <div ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />
       </div>
-      {editor && footerStats ? <div className="chalklee-editor-question-stats-bar" role="status" aria-live="polite">
+      {editor && !isSample && footerStats ? <div className="chalklee-editor-question-stats-bar" role="status" aria-live="polite">
         <span className="chalklee-editor-question-stats-label">试题识别</span>
         <span><strong>{footerStats.total}</strong> 道</span>
         <span className="chalklee-editor-question-stats-sep" aria-hidden="true" />
