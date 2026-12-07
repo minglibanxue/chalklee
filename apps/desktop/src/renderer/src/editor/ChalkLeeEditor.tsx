@@ -859,6 +859,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!sameQuestionStats(questionStatsRef.current, counted)) questionStatsRef.current = counted;
     return questionStatsRef.current;
   }, [active, editorDoc, inspector.propertiesVisible]);
+  // The foot of the paper keeps its own counts, so they do not depend on the properties pane being open. They come
+  // from a settled document: a large paper would otherwise be counted again for every letter typed.
+  const [footerStats, setFooterStats] = useState<ChalkLeeQuestionStats>();
+  useEffect(() => {
+    if (!editorDoc) { setFooterStats(undefined); return; }
+    const timer = setTimeout(() => setFooterStats(chalkLeeQuestionStats(editorDoc)), 400);
+    return () => clearTimeout(timer);
+  }, [editorDoc]);
+  // Stripes mark where one question ends, which is what a converted paper needs; one typed by hand has its own
+  // headings to go by.
+  const conversionStripes = Boolean(archive.document.provenance?.sources?.length);
   // The question each of “没有答案” and “没有解析” last went to.
   const lastWithoutRef = useRef<Record<"answer" | "analysis", string | null>>({ answer: null, analysis: null });
   const revealQuestion = useCallback((questionId: string, terms?: { words: readonly string[]; tokens: readonly string[] }) => {
@@ -3854,7 +3865,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   );
   const noticeHasError = Boolean(editorNotice && /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice));
   return (
-    <section className="chalklee-editor-pane">
+    <section className="chalklee-editor-pane" data-question-stripes={conversionStripes ? "true" : undefined}>
       {outputAction ? <DocumentOutputDialog action={outputAction}
         initialOptions={{ notes: showNotes, ...outputOptionsRef.current ?? { answers: showAnswers, analysis: showAnalysis, answerSpace: showAnswerSpace, solutionPlacement: "after-question" } }}
         solutionsPresent={outputDialogSolutions}
@@ -4558,6 +4569,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <div ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />
       </div>
+      {editor && footerStats ? <div className="chalklee-editor-question-stats-bar" role="status" aria-live="polite">
+        <span className="chalklee-editor-question-stats-label">试题识别</span>
+        <span><strong>{footerStats.total}</strong> 道</span>
+        <span className="chalklee-editor-question-stats-sep" aria-hidden="true" />
+        <span>有答案 <strong className="is-ok">{footerStats.withAnswer}</strong></span>
+        <span>有解析 <strong className="is-ok">{footerStats.withAnalysis}</strong></span>
+        <span>无答案 <strong className={footerStats.withoutAnswer ? "is-warn" : undefined}>{footerStats.withoutAnswer}</strong></span>
+        <span>无解析 <strong className={footerStats.withoutAnalysis ? "is-warn" : undefined}>{footerStats.withoutAnalysis}</strong></span>
+        {conversionStripes ? <span className="chalklee-editor-question-stats-hint">题目之间以交替底纹分开</span> : null}
+      </div> : null}
     </section>
   );
 });
