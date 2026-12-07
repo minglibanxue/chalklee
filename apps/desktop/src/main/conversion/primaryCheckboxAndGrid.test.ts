@@ -205,6 +205,35 @@ describe("primary-school checkbox options and borderless grids", () => {
     expect(stem?.type === "questionStem" && stem.content.filter(block => block.type === "blockMath").length).toBe(4);
   });
 
+  it("puts back in the question the lines a model lettered as choices of a question that is no choice", () => {
+    const compare = ["0.56 \\bigcirc 0.65", "0.8 \\bigcirc 0.79", "43700 \\bigcirc 45700"];
+    const unit: ImportUnit = {
+      id: "page_1", label: "第 1 页", page: 1, nativeReferences: true, images: [],
+      blocks: [
+        { type: "paragraph", attrs: { id: "s1" }, content: [{ type: "text", text: "7. 在○里填上“>”“<”或“=”。" }] },
+        ...compare.map((latex, index): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id: `c${index}` }, content: [{ type: "mathInline", attrs: { latex } }] })),
+        { type: "paragraph", attrs: { id: "s2" }, content: [{ type: "text", text: "12. 下面各数中的“9”表示的意义与8.09中的“9”相同的是( )。" }] },
+        { type: "paragraph", attrs: { id: "a" }, content: [{ type: "text", text: "A. 0.309" }] },
+        { type: "paragraph", attrs: { id: "b" }, content: [{ type: "text", text: "B. 0.92" }] },
+        { type: "paragraph", attrs: { id: "s3" }, content: [{ type: "text", text: "13. 与0.5相等的数是( )。" }] },
+        { type: "paragraph", attrs: { id: "a2" }, content: [{ type: "text", text: "A. 0.50" }] },
+        { type: "paragraph", attrs: { id: "b2" }, content: [{ type: "text", text: "B. 0.05" }] }
+      ]
+    };
+    const lettered = (refs: string[]) => refs.map((ref, index) => ({ label: String.fromCharCode(65 + index), content: [{ ref }] }));
+    const reply = { continuesPrevious: false, warnings: [], blocks: [
+      { type: "question", number: "7", kind: "fill-blank", stem: [{ ref: "s1", stripPrefix: "7." }], options: lettered(["c0", "c1", "c2"]) },
+      // A choice keeps its printed choices; so would one the model called a fill-in, with "A." printed.
+      { type: "question", number: "12", kind: "single-choice", stem: [{ ref: "s2", stripPrefix: "12." }], options: lettered(["a", "b"]) },
+      { type: "question", number: "13", kind: "fill-blank", stem: [{ ref: "s3", stripPrefix: "13." }], options: lettered(["a2", "b2"]) }
+    ] };
+    const [compared, choice, printed] = prepareReply(reply, unit, undefined, 0).blocks as any[];
+    expect(compared.content.map((part: any) => part.type)).toEqual(["questionStem"]);
+    expect(compared.content[0].content.map((block: any) => wordSourceText(block))).toEqual(["在○里填上“>”“<”或“=”。", ...compare.map(latex => `$${latex}$`)]);
+    expect(choice.content.some((part: any) => part.type === "optionGroup")).toBe(true);
+    expect(printed.content.some((part: any) => part.type === "optionGroup")).toBe(true);
+  });
+
   it("accounts for stripped mathInline checkbox markers so autonomous finish passes formula conservation", () => {
     const unit: ImportUnit = {
       id: "page_1_left",

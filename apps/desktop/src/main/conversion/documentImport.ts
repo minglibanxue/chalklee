@@ -10,7 +10,7 @@ import path from "node:path";
 import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
 import { compactConvertedPictures } from "./compactPictures";
 import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
-import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKinds, readChalkLeeArchive } from "@chalklee/format";
+import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKind, canonicalChalkLeeKinds, readChalkLeeArchive } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { MAX_IMPORT_UNITS } from "../../shared/conversion/parts";
 import type { ImportExecutionOptions, ImportHistory, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
@@ -93,6 +93,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   }
   const originals = new Map<string, Record<string, any>>();
   walk(unit.blocks, node => { if (node.attrs?.id) originals.set(node.attrs.id, node); });
+  reply.blocks = unletteredOptionsInStems(reply.blocks, ref => originals.get(ref));
   const assets: ChalkLeeArchiveAssetInput[] = unit.images.filter(image => !unit.page || image.id !== unit.id).map(image => ({
     id: image.id, path: `assets/${image.id}.png`, mediaType: "image/png", data: Buffer.from(image.dataUrl.split(",")[1], "base64")
   }));
@@ -310,6 +311,32 @@ function stripTrailingOptionCheckbox(option: Record<string, any>, removedFormula
   while (lastBlock.content.length && lastBlock.content.at(-1)?.type === "text" && !lastBlock.content.at(-1).text.trim()) {
     lastBlock.content.pop();
   }
+}
+
+/** A choice's letter as printed before it, "A.", "（B）" or "①", or a box to tick it in. */
+const PRINTED_CHOICE = /^\s*(?:[A-Ha-h]\s*[.．、:：)）]|[（(]\s*[A-Ha-h]\s*[)）]|[①-⑳])|[□☐]/;
+
+/**
+ * Options a model lettered itself in a question it does not call a choice are the question's own lines: a row of
+ * pairs to compare or of sums to work out, printed side by side with no letters, read "A" to "H". Each goes back to the
+ * stem, where items printed side by side are set out in rows. Options with a printed letter, a box or a picture stay.
+ */
+export function unletteredOptionsInStems(blocks: unknown[], original: (ref: string) => Record<string, any> | undefined): unknown[] {
+  const marked = (node: any): boolean => ["image", "imageInline"].includes(node?.type) || node?.type === "blank" && node.attrs?.shape === "box" || (node?.content ?? []).some(marked);
+  const unlettered = (option: any) => !option?.images?.length && Array.isArray(option?.content) && option.content.length > 0 && option.content.every((part: any) => {
+    const printed = typeof part?.ref === "string" && !part.stripPrefix ? original(part.ref) : undefined;
+    const text = printed && importText(printed).trim();
+    return !!text && !PRINTED_CHOICE.test(text) && !marked(printed);
+  });
+  const settle = (block: any): any => {
+    if (!block || typeof block !== "object") return block;
+    if (block.type === "questionGroup" && Array.isArray(block.questions)) return { ...block, questions: block.questions.map(settle) };
+    if (block.type !== "question" || !Array.isArray(block.options) || block.options.length < 2 || block.optionMarker
+      || /choice|true-false/.test(canonicalChalkLeeKind(block.kind, false, { options: true })) || !block.options.every(unlettered)) return block;
+    const { options, optionLayout: _layout, ...question } = block;
+    return { ...question, stem: [...(Array.isArray(block.stem) ? block.stem : block.stem == null ? [] : [block.stem]), ...options.flatMap((option: any) => option.content)] };
+  };
+  return blocks.map(settle);
 }
 
 /** Every option is a single equation left open after its "=", as in a row of mental-arithmetic problems. */
