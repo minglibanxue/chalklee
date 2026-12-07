@@ -4,6 +4,7 @@ import { importAppearance } from "../../../shared/conversion/importDocument";
 import type { ImportPart, PreparedImport } from "../../../shared/conversion/types";
 import type { SplitRules } from "../../../shared/conversion/splitRules";
 import { pendingRemoteImages, remoteImageWarnings, resolveRemoteImages, type FetchRemoteImage } from "../../../shared/markdown/remoteImages";
+import { localImageWarnings, pendingLocalImages, resolveLocalImages, type ReadLocalImage } from "../../../shared/markdown/localImages";
 import { MAX_PART_PAGES, pageRangeProblem } from "../../../shared/conversion/parts";
 import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
@@ -35,7 +36,8 @@ const hashOf = async (data: ArrayBuffer) => Array.from(new Uint8Array(await cryp
 
 /** `joined`: originals converted after this one into the same ChalkLee, as its answers printed in a file of their own. */
 export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart,
-  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules, fetchImage?: FetchRemoteImage): Promise<PreparedImport> {
+  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules, fetchImage?: FetchRemoteImage,
+  readLocalImage?: ReadLocalImage): Promise<PreparedImport> {
   if ([data, ...joined.map(item => item.data)].reduce((sum, item) => sum + item.byteLength, 0) > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
   const sourceHash = await hashOf(data);
   const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [], ...(splitRules ? { splitRules } : {}) };
@@ -228,7 +230,17 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
     progress("正在提取 Markdown 的文字、公式、图片和表格");
     // Pictures written as web addresses become the paper's own pictures once downloaded; a reader without a
     // downloader keeps the text form, as a preview should not reach the network.
-    const document = parseMarkdownDocument(data, signal, { keepRemoteImages: fetchImage !== undefined });
+    const document = parseMarkdownDocument(data, signal, { keepRemoteImages: fetchImage !== undefined, keepLocalImages: readLocalImage !== undefined });
+    // Pictures the lesson keeps as files beside itself are read first: no network, and they are usually most of them.
+    if (readLocalImage) {
+      const waiting = pendingLocalImages(document).length;
+      if (waiting) {
+        progress(`正在读取 ${waiting} 张本地图片`);
+        const { read, failures } = await resolveLocalImages(document, readLocalImage, signal);
+        if (read) progress(`已读入 ${read} 张本地图片`);
+        result.warnings.push(...localImageWarnings(failures));
+      }
+    }
     if (fetchImage) {
       const pending = pendingRemoteImages(document).length;
       if (pending) {

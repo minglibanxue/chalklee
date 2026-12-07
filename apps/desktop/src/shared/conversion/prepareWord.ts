@@ -97,6 +97,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
             output.push({ type: "text", text: `[图片：${inline.alt || "图片"}] (${asset.remote})` });
             continue;
           }
+          if (asset?.local && !asset.bytes.length) {
+            output.push({ type: "text", text: `[图片：${inline.alt || "图片"}] (${asset.local})` });
+            continue;
+          }
           try {
             const assetId = await addImage(inline);
             if (assetId === null) {

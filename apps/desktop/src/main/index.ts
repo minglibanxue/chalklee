@@ -45,6 +45,7 @@ import { proofreadAutonomousDocument } from "./conversion/autonomous/run";
 import { ConversionAnnouncer } from "./conversion/announcer";
 import { ConversionWorkerHost } from "./conversion/workerHost";
 import { downloadRemoteImage } from "./workspace/remoteImages";
+import { readLocalImage } from "./workspace/localImages";
 import { setPdfFigureRenderer } from "./conversion/sharpFigures";
 import { conversionPartRequest, snapshotConversionSource, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
@@ -613,6 +614,18 @@ function registerRemoteImageIpc(): void {
       return { ok: true as const, mediaType, data };
     } catch (error) {
       return { ok: false as const, reason: error instanceof Error ? error.message : "网络图片下载失败。" };
+    }
+  });
+  // A Markdown original's pictures beside it are read here: the conversion window can only read the document's own
+  // bytes, and the workspace boundary is known here.
+  ipcMain.handle("local-image:read", async (event, sourcePath: unknown, value: unknown) => {
+    if (!conversionWorker.owns(event.sender)) throw new Error("本地图片仅用于文档转换。");
+    if (!workspaceRoot) return { ok: false as const, reason: "没有打开的工作区。" };
+    try {
+      const { mediaType, data } = await readLocalImage(String(sourcePath ?? ""), String(value ?? ""), workspaceRoot);
+      return { ok: true as const, mediaType, data };
+    } catch (error) {
+      return { ok: false as const, reason: error instanceof Error ? error.message : "本地图片读取失败。" };
     }
   });
 }
