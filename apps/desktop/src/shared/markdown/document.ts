@@ -2,6 +2,7 @@ import MarkdownIt from "markdown-it";
 import type Token from "markdown-it/lib/token.mjs";
 import { convertLatexToMathMl } from "mathlive";
 import { markdownMath } from "./math";
+import { isLocalPicturePath, writtenPath } from "./localImages";
 import { readMarkdownSource } from "./source";
 import { defaultPage, paragraph, type TextStyle, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
 
@@ -12,6 +13,8 @@ const escapeXml = (text: string) => text.replace(/[<>&"]/g, c => ({ "<": "&lt;",
 export interface MarkdownDocumentOptions {
   /** Keep a web-address picture as an image node whose bytes are still to be downloaded, instead of degrading it here. */
   keepRemoteImages?: boolean;
+  /** Keep a picture written as a path as an image node whose bytes are still to be read from disk. */
+  keepLocalImages?: boolean;
 }
 
 export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, options: MarkdownDocumentOptions = {}): WordDocument {
@@ -23,6 +26,8 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, op
   const id = () => `markdown_${++sequence}`;
   /** One download per address: a picture printed several times is stored once. */
   const remoteAssets = new Map<string, number>();
+  /** The same for a picture written as a path, so a figure printed twice is read once. */
+  const localAssets = new Map<string, number>();
   const math = (latex: string): WordInline => {
     let markup: string;
     try { markup = convertLatexToMathMl(latex); }
@@ -65,7 +70,19 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, op
           result.push({ kind: "image", asset, alt });
           continue;
         }
-        text(`[图片：${alt}] (${src})`);
+        // A path beside the original stays a picture too, with its bytes to be read from disk before the document is
+        // built; a reader that cannot reach the file system, such as a preview, asks for the text form instead.
+        if (options.keepLocalImages && isLocalPicturePath(src)) {
+          const path = writtenPath(src);
+          let asset = localAssets.get(path);
+          if (asset === undefined) {
+            asset = model.assets.push({ bytes: new Uint8Array(0), mime: "", local: path }) - 1;
+            localAssets.set(path, asset);
+          }
+          result.push({ kind: "image", asset, alt });
+          continue;
+        }
+        text(`[图片：${alt}] (${isLocalPicturePath(src) ? writtenPath(src) : src})`);
         warnings.add("Markdown 外链图片保留为图片说明和原始地址，请对照原稿补充图片。");
       } else text(token.content, token.type === "code_inline" ? { font: "Courier New" } : {});
     }

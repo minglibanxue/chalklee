@@ -55,6 +55,7 @@ export function installBrowserApi() {
     onConversionTasks: listener => on("conversion:changed", listener), onConversionReveal: () => () => {},
     onConversionPreparation: () => () => {}, reportConversionPreparation: () => {}, conversionPreparationReady: () => {},
     fetchRemoteImage: async () => ({ ok: false, reason: "浏览器中不能转换原稿。" }),
+    readLocalImage: async () => ({ ok: false, reason: "浏览器中不能读取本地图片。" }),
     getConversionRules: () => invoke("conversion:rules"), saveConversionRules: rules => invoke("conversion:save-rules", rules),
     previewRuleConversion: (sourcePath, rules) => invoke("conversion:rule-preview", sourcePath, rules),
     endRuleConversionPreview: () => invoke("conversion:rule-preview-end"), onRuleConversionPreviewProgress: () => () => {},

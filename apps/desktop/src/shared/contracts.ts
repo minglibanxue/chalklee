@@ -299,6 +299,8 @@ export interface ChalkLeeDesktopApi {
   /** How far reading a PDF for trying markers has got. */
   onRuleConversionPreviewProgress(listener: (progress: { sourcePath: string; message: string }) => void): () => void;
   fetchRemoteImage(url: string): Promise<{ ok: true; mediaType: string; data: Uint8Array } | { ok: false; reason: string }>;
+  /** A picture a Markdown original names by path, read beside that original inside the workspace. */
+  readLocalImage(sourcePath: string, path: string): Promise<{ ok: true; mediaType: string; data: Uint8Array } | { ok: false; reason: string }>;
   conversionPreparationReady(): void;
   getAiSettings(): Promise<AiSettings>;
   testAiConnection(): Promise<string>;

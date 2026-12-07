@@ -158,8 +158,8 @@ export interface WordSection {
   pageNumberFormat?: WordNumberFormat;
   breakType?: "nextPage" | "continuous" | "evenPage" | "oddPage";
 }
-/** A picture's bytes, or — for a picture written as a web address — where to download them. */
-export interface WordAsset { bytes: Uint8Array; mime: string; remote?: string }
+/** A picture's bytes, or — before they are read — where they come from: a web address, or a path beside the original. */
+export interface WordAsset { bytes: Uint8Array; mime: string; remote?: string; local?: string }
 export interface WordDocument {
   format: "doc" | "docx" | "markdown" | "latex";
   sections: WordSection[];
