@@ -68,3 +68,38 @@ it("leaves lines of words, a lone bracket, rows that keep to no columns and item
   arrangeItemRows(document);
   expect(stemOf(document).map((block: any) => block.attrs.id)).toEqual(stem.map(block => block.attrs.id));
 });
+
+it("sets a diagram beside the formula it shows on the row they share, but not one that words or other lines are printed beside", () => {
+  const picture = (id: string, widthPt = 110): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "imageInline", attrs: { id: `${id}_image`, assetId: id, widthPt, heightPt: 40 } }] });
+  const formula = (id: string, latex: string): any => ({ type: "blockMath", attrs: { id, latex } });
+  const lead = paragraph("lead", undefined, "20. 分数乘法和分数除法是相关联的。请根据算式用图表示结果。(4分)");
+  const found = paragraph("found", "\\frac{3}{7}\\div2(\\quad)\\frac{3}{7}\\times\\frac{1}{2}");
+  // "3/7÷2" cropped with its diagram, then "3/7×1/2" and its diagram, on one row; "我发现" just under them.
+  const stem = [lead, picture("left"), formula("product", "\\frac{3}{7} \\times \\frac{1}{2}"), picture("right", 73), found];
+  const document = documentOf(stem, { lead: [54, 75, 641, 13], left: [94, 96.2, 186.4, 66.5], product: [515, 133.4, 67, 26.8], right: [640.6, 112.2, 122.6, 56.4], found: [82, 167, 530, 26.2] });
+  arrangeItemRows(document);
+  const [first, table, last, ...rest] = stemOf(document);
+  expect([first.attrs.id, last.attrs.id, rest]).toEqual(["lead", "found", []]);
+  expect(cells(table)).toEqual([["left", "product", "right"]]);
+  // Each picture fits its column, all made smaller by as much.
+  const widths: number[] = table.attrs.columnWidthsPt;
+  const shown = table.content[0].content.map((cell: any) => cell.content[0].content?.[0].attrs.widthPt);
+  expect(shown[0] / 110).toBeCloseTo(shown[2] / 73, 3);
+  expect(shown[0]).toBeLessThanOrEqual(widths[0] - 12);
+  expect(shown[2]).toBeLessThanOrEqual(widths[2] - 12);
+
+  // Words beside a picture wrap round it; a picture beside the line under its row too is printed beside both; two
+  // pictures alone are for the pictures' own rows.
+  const others = [
+    paragraph("words", undefined, "如图，求阴影部分的面积。"), picture("wrapped"),
+    paragraph("sum1", "\\frac{1}{2} + \\frac{1}{3} ="), picture("tall"), paragraph("sum2", "\\frac{1}{4} + \\frac{1}{5} ="),
+    picture("one"), picture("two")
+  ];
+  const other = documentOf(others, {
+    words: [86, 100, 300, 13], wrapped: [600, 95, 200, 40],
+    sum1: [86, 200, 150, 26], tall: [600, 195, 200, 90], sum2: [86, 240, 150, 26],
+    one: [86, 400, 200, 60], two: [500, 400, 200, 60]
+  });
+  arrangeItemRows(other);
+  expect(stemOf(other).map((block: any) => block.attrs.id)).toEqual(others.map(block => block.attrs.id));
+});

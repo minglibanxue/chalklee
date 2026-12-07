@@ -214,6 +214,9 @@ export function placeSourceBlocks(blocks: readonly ChalkLeeBlockNode[], images: 
     for (let at = next, skipped = 0, matched = false; at < lines.length && skipped <= SKIPPED; at++) {
       const how = lines[at].ref ? undefined : fit(block.words, lines[at].key);
       if (!how) { if (matched) break; skipped++; continue; }
+      // A line holding all of the block after lines that were part of it says it again: "3/7×1/2" printed on its own,
+      // then "我发现，3/7÷2（ ）3/7×1/2" under it. It is the next block's.
+      if (how === "holds" && matched) break;
       block.read.push(at); matched = true;
       // A line holding this block may hold the next one too.
       if (how === "holds") { next = at; break; }

@@ -62,6 +62,17 @@ describe("where each block of a page lies on it", () => {
     expect([boxes.a, boxes.b, boxes.c, boxes.d]).toEqual([[110, 356, 190, 10], [500, 356, 190, 10], [110, 384, 210, 10], [500, 384, 150, 10]]);
   });
 
+  it("leaves to the next block a line that says again all of a block already found", () => {
+    const formula = { type: "blockMath", attrs: { id: "product", latex: "\\frac{3}{7} \\times \\frac{1}{2}" } } as unknown as ChalkLeeBlockNode;
+    const blocks = [paragraph("stem", "20. 请根据算式用图表示结果。(4分)"), paragraph("left", "", "f1"), formula, paragraph("right", "", "f2"),
+      paragraph("found", "我发现，$\\frac{3}{7}\\div2(\\quad)\\frac{3}{7}\\times\\frac{1}{2}$。")];
+    const placed: { text: string; box: [number, number, number, number] }[] = [{ text: "20. 请根据算式用图表示结果。(4分)", box: [54, 72, 641, 17] },
+      { text: "$$\\frac{3}{7} \\times \\frac{1}{2}$$", box: [515, 130, 67, 31] }, { text: "我发现， $\\frac{3}{7}\\div2(\\quad)\\frac{3}{7}\\times\\frac{1}{2}$ 。", box: [82, 164, 530, 30] }];
+    const boxes = placeSourceBlocks(blocks, [image("f1", [94, 96, 187, 65]), image("f2", [640, 112, 123, 54])], placed);
+    expect(boxes.product).toEqual([515, 130, 67, 31]);
+    expect(boxes.found).toEqual([82, 164, 530, 30]);
+  });
+
   it("puts the places on a half of a spread on the whole page", () => {
     const boxes = placeSourceBlocks([paragraph("s1", "", "f1")], [image("f1", [200, 100, 400, 300])], [], [.5, 0, .5, 1]);
     expect(boxes.s1).toEqual([600, 100, 200, 300]);
