@@ -227,8 +227,9 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
   if (/\.(md|markdown)$/i.test(sourcePath)) {
     progress("正在提取 Markdown 的文字、公式、图片和表格");
     // Pictures written as web addresses become the paper's own pictures once downloaded; a reader without a
-    // downloader keeps the text form, as a preview should not reach the network.
-    const document = parseMarkdownDocument(data, signal, { keepRemoteImages: fetchImage !== undefined });
+    // downloader keeps the text form, as a preview should not reach the network. Pictures in the workspace come
+    // read with the original.
+    const document = parseMarkdownDocument(data, signal, { keepRemoteImages: fetchImage !== undefined, localImages: companions ?? {} });
     if (fetchImage) {
       const pending = pendingRemoteImages(document).length;
       if (pending) {

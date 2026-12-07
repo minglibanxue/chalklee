@@ -2,6 +2,7 @@ import MarkdownIt from "markdown-it";
 import type Token from "markdown-it/lib/token.mjs";
 import { convertLatexToMathMl } from "mathlive";
 import { markdownMath } from "./math";
+import { imageMediaType, localImagePaths } from "./localImages";
 import { readMarkdownSource } from "./source";
 import { defaultPage, paragraph, type TextStyle, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
 
@@ -12,6 +13,8 @@ const escapeXml = (text: string) => text.replace(/[<>&"]/g, c => ({ "<": "&lt;",
 export interface MarkdownDocumentOptions {
   /** Keep a web-address picture as an image node whose bytes are still to be downloaded, instead of degrading it here. */
   keepRemoteImages?: boolean;
+  /** The pictures the note shows from its folder, keyed by their addresses as markdown-it reads them (main/workspace/markdownImages.ts). */
+  localImages?: Readonly<Record<string, Uint8Array>>;
 }
 
 export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, options: MarkdownDocumentOptions = {}): WordDocument {
@@ -23,6 +26,9 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, op
   const id = () => `markdown_${++sequence}`;
   /** One download per address: a picture printed several times is stored once. */
   const remoteAssets = new Map<string, number>();
+  /** A picture file shown several times, under one address or several, is stored once. */
+  const localAssets = new Map<Uint8Array, number>();
+  let missingLocal = 0;
   const math = (latex: string): WordInline => {
     let markup: string;
     try { markup = convertLatexToMathMl(latex); }
@@ -54,6 +60,14 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, op
             continue;
           } catch { /* Keep the original reference visible when decoding fails. */ }
         }
+        const local = options.localImages && Object.hasOwn(options.localImages, src) ? options.localImages[src] : undefined;
+        const mime = local && imageMediaType(local, src);
+        if (local && mime) {
+          let asset = localAssets.get(local);
+          if (asset === undefined) { asset = model.assets.push({ bytes: local, mime }) - 1; localAssets.set(local, asset); }
+          result.push({ kind: "image", asset, alt });
+          continue;
+        }
         // A web address stays a picture, with its bytes to be downloaded before the document is built; the caller
         // that cannot download (a plain preview) asks for the text form instead.
         if (options.keepRemoteImages && /^https?:\/\/\S+$/i.test(src)) {
@@ -65,8 +79,13 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, op
           result.push({ kind: "image", asset, alt });
           continue;
         }
-        text(`[图片：${alt}] (${src})`);
-        warnings.add("Markdown 外链图片保留为图片说明和原始地址，请对照原稿补充图片。");
+        // markdown-it %-escapes the address; the teacher reads it as written.
+        let shown = src;
+        try { shown = decodeURI(src); } catch { /* Shown as it is. */ }
+        text(`[图片：${alt}] (${shown})`);
+        // Only a reader given the note's pictures knows that one of them is missing.
+        if (options.localImages && localImagePaths(src).length) missingLocal++;
+        else warnings.add("Markdown 外链图片保留为图片说明和原始地址，请对照原稿补充图片。");
       } else text(token.content, token.type === "code_inline" ? { font: "Courier New" } : {});
     }
     return result;
@@ -118,6 +137,7 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, op
   }
   if (!blocks.length) blocks.push(paragraph(id()));
   model.sections.push({ blocks, page: defaultPage(), header: [], footer: [] });
+  if (missingLocal) warnings.add(`有 ${missingLocal} 张图片在工作区中没有找到或无法读取，已保留原路径，请对照原稿补上。`);
   model.warnings = [...warnings];
   return model;
 }

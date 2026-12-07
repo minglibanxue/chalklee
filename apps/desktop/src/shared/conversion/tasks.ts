@@ -78,7 +78,7 @@ export interface StartConversionRequest { method?: ConversionMethod; part?: Conv
 export type ConversionBatchAction = "stop" | "resume" | "proofread" | "skip-proofread";
 /** A figure's place on a PDF page, in pixels of the page image the conversion cropped it from. */
 export interface PdfFigureRegion { page: number; rect: { x: number; y: number; width: number; height: number }; sourceRegion?: [number, number, number, number] }
-/** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder. `part`: the pages to prepare. */
+/** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder; for a Markdown original, the pictures it shows from its folder, keyed by their addresses. `part`: the pages to prepare. */
 export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array>; part?: ImportPart; joined?: { sourcePath: string; data: ArrayBuffer }[]; splitRules?: SplitRules } | { requestId: string; cancel: true }
   | { requestId: string; figures: { data: ArrayBuffer; regions: PdfFigureRegion[] } } | { requestId: string; pages: ArrayBuffer[] };
 /** `figures`: each region rendered again as a PNG data URL, in order; null where it would not be sharper. `pageCounts`: each PDF's pages. */

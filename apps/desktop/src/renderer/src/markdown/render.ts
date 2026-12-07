@@ -31,13 +31,20 @@ function taskItems(state: StateCore, target: Target) {
 }
 
 /**
- * Markdown as the teacher reads it. Images never load and HTML never runs; a single line break stays a line break
+ * Markdown as the teacher reads it. HTML never runs and nothing loads from the network; a picture is a label that
+ * images.ts replaces on screen with the picture from the note's folder. A single line break stays a line break
  * where whole documents are rendered, as each line shows in the editor.
  */
 function renderer(target: Target, breaks: boolean) {
   const md = new MarkdownIt({ html: false, breaks }).use(markdownMath);
   const escape = escapeHtml;
-  md.renderer.rules.image = (tokens, index) => `<span class="markdown-image">图片：${escape(tokens[index].content)}（${escape(tokens[index].attrGet("src") ?? "")}）</span>`;
+  md.renderer.rules.image = (tokens, index) => {
+    const raw = tokens[index].attrGet("src") ?? "", alt = escape(tokens[index].content), src = escape(raw);
+    // markdown-it %-escapes the address; the label reads it as written.
+    let shown = raw;
+    try { shown = decodeURI(raw); } catch { /* Shown as it is. */ }
+    return `<span class="markdown-image"${target === "screen" ? ` data-src="${src}" data-alt="${alt}"` : ""}>图片：${alt}（${escape(shown)}）</span>`;
+  };
   if (target === "screen") {
     md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content, false);
     md.renderer.rules.math_block = (tokens, index) => `<div class="markdown-math-block">${renderMath(tokens[index].content, true)}</div>`;

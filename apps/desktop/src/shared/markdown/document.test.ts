@@ -74,6 +74,17 @@ describe("Markdown originals", () => {
     expect(model.warnings).toEqual([]);
   });
 
+  it("puts the pictures read from the note's folder in the document and names the ones not found", () => {
+    const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const model = parseMarkdownDocument(bytes("![甲](图片/a.png)\n\n![甲再次](./%E5%9B%BE%E7%89%87/a.png)\n\n![乙](图片/missing.png)\n\n![丙](https://example.com/c.png)"),
+      signal(), { localImages: { "%E5%9B%BE%E7%89%87/a.png": png, "./%E5%9B%BE%E7%89%87/a.png": png } });
+    // One file shown twice is one picture in the document.
+    expect(model.assets).toEqual([{ bytes: png, mime: "image/png" }]);
+    expect((JSON.stringify(model.sections).match(/"kind":"image"/g) ?? [])).toHaveLength(2);
+    expect(JSON.stringify(model.sections)).toContain("[图片：乙] (图片/missing.png)");
+    expect(model.warnings).toEqual(["Markdown 外链图片保留为图片说明和原始地址，请对照原稿补充图片。", "有 1 张图片在工作区中没有找到或无法读取，已保留原路径，请对照原稿补上。"]);
+  });
+
   it("does not mistake escaped delimiters, code or money for formulas", () => {
     const model = parse("`$x$`、\\$5 和 $10、$x+1$ 与 \\[y^2\\]");
     const block = model.sections[0].blocks[0];

@@ -103,8 +103,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
               if (!inline.mathType) continue;
               throw new Error("公式原图不可用。");
             }
+            // A Markdown picture names no size: it keeps its own, at most the width of the text, as the note shows it.
+            const own = markdown && inline.width === undefined ? images.find(image => image.id === assetId)?.widthPt : undefined;
             output.push({ type: "imageInline", attrs: {
-              id: id(), assetId, widthPt: (inline.width ?? 160) * .75,
+              id: id(), assetId, widthPt: own ? Math.min(own, contentWidthPt) : (inline.width ?? 160) * .75,
               ...(inline.mathType ? { alt: "公式原图（尚不可编辑）" } : {})
             } });
             continue;

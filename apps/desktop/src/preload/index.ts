@@ -161,6 +161,7 @@ const api: ChalkLeeDesktopApi = {
   splitWorkspaceEntry: (entryPath, parts) => ipcRenderer.invoke("workspace:split-entry", entryPath, parts),
   pathForFile: file => webUtils.getPathForFile(file),
   readDocument: (path) => ipcRenderer.invoke("document:read", path),
+  readMarkdownImage: (path, src) => ipcRenderer.invoke("document:read-image", path, src),
   htmlPageUrl: path => ipcRenderer.invoke("document:html-page-url", path),
   openDocumentInApp: request => ipcRenderer.invoke("document:open-in-app", request),
   activateDocumentWorkspace: requestId => ipcRenderer.invoke("document:activate-workspace", requestId),

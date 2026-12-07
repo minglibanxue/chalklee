@@ -1,11 +1,16 @@
-import { Prec, StateEffect, StateField, type EditorState, type Extension, type Range, type SelectionRange, type Text, type Transaction } from "@codemirror/state";
+import { Facet, Prec, StateEffect, StateField, type EditorState, type Extension, type Range, type SelectionRange, type Text, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type Command, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 import { searchPanelOpen } from "@codemirror/search";
 import { renderMarkdownBlock, renderMath } from "./render";
+import { markdownPicture, showMarkdownImages, type MarkdownImages } from "./images";
+import { localImagePaths } from "../../../shared/markdown/localImages";
 
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 export type PreviewBlock = { from: number; to: number; kind: "properties" | "table" | "math" };
+
+/** Reads the pictures the note shows from its folder; without it pictures show as their labels. */
+export const markdownImages = Facet.define<MarkdownImages, MarkdownImages | null>({ combine: values => values[0] ?? null });
 
 const setFocus = StateEffect.define<boolean>();
 /** Source shows only where a focused editor's selection is: a document just opened reads clean. */
@@ -177,6 +182,8 @@ class BlockPreview extends WidgetType {
     if (this.kind === "properties") inner.textContent = this.source.split("\n").slice(1, -1).join("\n");
     else inner.innerHTML = renderMarkdownBlock(this.source);
     element.append(inner);
+    const images = view.state.facet(markdownImages);
+    if (images && this.kind === "table") void showMarkdownImages(inner, images, () => view.requestMeasure());
     element.addEventListener("mousedown", event => {
       if (event.button !== 0) return;
       // The preview never loads or navigates; a click opens the source where it landed.
@@ -231,10 +238,32 @@ class Rule extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-class ImageText extends WidgetType {
-  constructor(readonly alt: string, readonly src: string) { super(); }
-  eq(other: ImageText) { return other.alt === this.alt && other.src === this.src; }
-  toDOM() { const text = document.createElement("span"); text.className = "cm-md-image"; text.textContent = `图片：${this.alt}（${this.src}）`; return text; }
+/**
+ * A picture from the note's folder, or its label while it is read and when there is none. `under`: shown below
+ * the address being edited, as nothing until the picture is there.
+ */
+class ImagePreview extends WidgetType {
+  constructor(readonly alt: string, readonly src: string, readonly under = false) { super(); }
+  eq(other: ImagePreview) { return other.alt === this.alt && other.src === this.src && other.under === this.under; }
+  toDOM(view: EditorView) {
+    const box = document.createElement("span"), images = view.state.facet(markdownImages);
+    const show = (picture: HTMLImageElement) => { box.className = this.under ? "cm-md-picture cm-md-picture-under" : "cm-md-picture"; box.replaceChildren(picture); };
+    box.className = "cm-md-image";
+    if (!this.under) box.textContent = `图片：${this.alt}（${this.src.replace(/^<|>$/g, "")}）`;
+    const known = images?.peek(this.src);
+    if (known) {
+      // Read already: drawn at once, so moving the cursor past a picture does not make it flicker.
+      const picture = new Image(); picture.className = "markdown-picture"; picture.alt = this.alt; picture.draggable = false;
+      picture.addEventListener("load", () => view.requestMeasure(), { once: true });
+      picture.src = known; show(picture);
+    } else if (images) {
+      void images.load(this.src).then(url => url ? markdownPicture(url, this.alt) : null).then(picture => {
+        if (!picture) return;
+        show(picture); view.requestMeasure();
+      });
+    }
+    return box;
+  }
   ignoreEvent() { return false; }
 }
 
@@ -358,8 +387,11 @@ export function inlinePreview(state: EditorState, visible: readonly { from: numb
     }
     if (name === "Autolink") { if (!touched(state, node.from, node.to)) hideMarks(node.node, /^LinkMark$/); return false; }
     if (name === "Image") {
-      const image = /^!\[([^\]]*)\]\(\s*<?([^\s>)]*)/.exec(doc.sliceString(node.from, node.to));
-      if (!touched(state, node.from, node.to)) replace(node.from, node.to, Decoration.replace({ widget: new ImageText(image?.[1] ?? "", image?.[2] ?? "") }));
+      const marks = node.node.getChildren("LinkMark"), url = node.node.getChild("URL");
+      const alt = marks.length >= 2 ? doc.sliceString(marks[0].to, marks[1].from) : "", src = url ? doc.sliceString(url.from, url.to) : "";
+      if (!touched(state, node.from, node.to)) replace(node.from, node.to, Decoration.replace({ widget: new ImagePreview(alt, src) }));
+      // Its address shows while the teacher edits it, and the picture stays below it.
+      else if (state.facet(markdownImages) && localImagePaths(src).length) out.push(Decoration.widget({ widget: new ImagePreview(alt, src, true), side: 1 }).range(node.to));
       return false;
     }
     if (name === "Escape") { if (!touched(state, node.from, node.to)) replace(node.from, node.from + 1); return false; }

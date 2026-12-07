@@ -13,7 +13,8 @@ import { decodeMarkdownFile, encodeMarkdownFile, markdownRevision } from "../../
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "../editor/autoSave";
 import { registerWorkspaceEditor, prepareWorkspaceEditors } from "../workspace/editorSessions";
 import type { ViewerCallbacks, PreviewController } from "../viewers/types";
-import { frontmatterEnd, livePreview, previewFocus } from "./livePreview";
+import { frontmatterEnd, livePreview, markdownImages, previewFocus } from "./livePreview";
+import { createMarkdownImages, showMarkdownImages, type MarkdownImages } from "./images";
 import { insertFormula, insertLink, insertRule, insertTable, markdownFormat, setBlockStyle, toggleInline, toggleList, toggleQuote, type MarkdownFormat } from "./formatting";
 import { htmlToMarkdown } from "./paste";
 import { markdownFind, markdownTextRange, openFind } from "./find";
@@ -54,7 +55,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
   onSaved(result: WriteDocumentResult, automatic: boolean): void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const runtime = useRef<{ view: EditorView; save(automatic?: boolean): Promise<void>; modifiedAt(): number | null; applyReadOnly(): void } | null>(null);
+  const runtime = useRef<{ view: EditorView; images: MarkdownImages; save(automatic?: boolean): Promise<void>; modifiedAt(): number | null; applyReadOnly(): void } | null>(null);
   const conversionRef = useRef(conversion); conversionRef.current = conversion;
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
   const locked = useRef(new Compartment()).current;
@@ -84,6 +85,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
       setSaveState(published);
     };
     const editable = new Compartment();
+    const images = createMarkdownImages(src => window.chalkLee.readMarkdownImage(filePath, src));
     const text = () => view.state.sliceDoc();
     const schedule = () => {
       clearTimeout(timer);
@@ -135,7 +137,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
         { tag: tags.strikethrough, textDecoration: "line-through" },
         { tag: [tags.processingInstruction, tags.meta], color: "var(--cm-ui-muted)" },
         { tag: tags.link, color: "var(--cm-theme-accent-ink)" }
-      ])), livePreview, EditorView.lineWrapping, editable.of(EditorView.editable.of(!readOnlyRef.current)), locked.of(EditorState.readOnly.of(readOnlyRef.current)),
+      ])), livePreview, markdownImages.of(images), EditorView.lineWrapping, editable.of(EditorView.editable.of(!readOnlyRef.current)), locked.of(EditorState.readOnly.of(readOnlyRef.current)),
       EditorView.contentAttributes.of({ "aria-label": "Markdown 编辑器", spellcheck: "false" }),
       keymap.of([{ key: "Mod-s", run: () => { void save().catch(() => undefined); return true; } }, { key: "Mod-b", run: formatting(state => toggleInline(state, "bold")) }, { key: "Mod-i", run: formatting(state => toggleInline(state, "italic")) }, ...searchKeymap.filter(binding => binding.key !== "Mod-f"), ...defaultKeymap, ...historyKeymap]),
       EditorView.domEventHandlers({ copy: copyWithFormat, cut: copyWithFormat, paste(event, editor) {
@@ -191,7 +193,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     // Enter and Backspace through.
     const applyReadOnly = () => view.dispatch({ effects: [editable.reconfigure(EditorView.editable.of(!paused && !readOnlyRef.current)),
       locked.reconfigure(EditorState.readOnly.of(readOnlyRef.current))] });
-    runtime.current = { view, save, modifiedAt: () => diskModifiedAt, applyReadOnly };
+    runtime.current = { view, images, save, modifiedAt: () => diskModifiedAt, applyReadOnly };
     publish();
     outline(); callbacks.current.onState({ currentPage: 1, pageCount: 0, zoom: 100 });
     const noop = () => undefined;
@@ -253,7 +255,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     register(); const heartbeat = setInterval(register, 5000);
     const preferences = () => { autoSaveRef.current = readChalkLeeAutoSavePreference(); setAutoSave(autoSaveRef.current); publish(); schedule(); };
     window.addEventListener("storage", preferences); window.addEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences);
-    return () => { viewPositions.set(filePath, { scroll: view.scrollDOM.scrollTop, anchor: view.state.selection.main.anchor }); view.scrollDOM.removeEventListener("scroll", syncScrolled); pane?.removeAttribute("data-scrolled"); disposed = true; clearTimeout(outlineTimer); clearTimeout(timer); clearInterval(heartbeat); release(); off(); unregister(); window.removeEventListener("storage", preferences); window.removeEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences); void window.chalkLee.unregisterAgentEditor(editorId).catch(() => undefined); runtime.current = null; view.destroy(); callbacks.current.onController(null); };
+    return () => { viewPositions.set(filePath, { scroll: view.scrollDOM.scrollTop, anchor: view.state.selection.main.anchor }); view.scrollDOM.removeEventListener("scroll", syncScrolled); pane?.removeAttribute("data-scrolled"); disposed = true; clearTimeout(outlineTimer); clearTimeout(timer); clearInterval(heartbeat); release(); off(); unregister(); window.removeEventListener("storage", preferences); window.removeEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences); void window.chalkLee.unregisterAgentEditor(editorId).catch(() => undefined); runtime.current = null; view.destroy(); images.dispose(); callbacks.current.onController(null); };
   }, [data, filePath]);
   useEffect(() => { if (active) { const frame = requestAnimationFrame(() => runtime.current?.view.requestMeasure()); return () => cancelAnimationFrame(frame); } }, [active]);
   useEffect(() => {
@@ -263,8 +265,8 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
   }, [notice]);
   /** Prints or exports the note as it reads in the editor, unsaved edits included, as a ChalkLee document does. */
   const print = async (action: "print" | "pdf") => {
-    const view = runtime.current?.view;
-    if (!view || outputRef.current) return;
+    const view = runtime.current?.view, images = runtime.current?.images;
+    if (!view || !images || outputRef.current) return;
     outputRef.current = action; setOutput(action);
     const root = createMarkdownPrintRoot(view.state.sliceDoc(frontmatterEnd(view.state.doc)));
     const previousTitle = document.title, name = (filePath.split(/[\\/]/).pop() ?? "").replace(/\.(md|markdown)$/i, "");
@@ -272,7 +274,8 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     document.documentElement.classList.add("chalklee-pdf-export");
     document.body.append(root);
     try {
-      await document.fonts.ready;
+      // The pictures print as they show in the editor.
+      await Promise.all([document.fonts.ready, showMarkdownImages(root, images)]);
       await nextPaint();
       if (action === "print") window.print();
       else {

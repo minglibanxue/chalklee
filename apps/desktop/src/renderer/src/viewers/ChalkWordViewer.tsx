@@ -1,4 +1,5 @@
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
+import { readMarkdownLocalImages } from "../markdown/images";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, ViewerCallbacks, WordBlockPlace, ZoomPoint } from "./types";
 import { intersectWithPage } from "../conversion/sourceCapture";
@@ -43,7 +44,7 @@ export interface ChalkWordViewerProps extends ViewerCallbacks {
 
 /** Read-only Word preview with asynchronous parsing, pagination and viewport rendering. */
 export function ChalkWordViewer(props: ChalkWordViewerProps) {
-  const { data, fileName, onController, onState, onOutline, onError, onViewAnchor } = props;
+  const { data, filePath, fileName, onController, onState, onOutline, onError, onViewAnchor } = props;
   const markdown = /\.(md|markdown)$/i.test(fileName);
   const format = markdown ? "Markdown" : "Word";
   const host = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null), shell = useRef<HTMLDivElement>(null), pagesRoot = useRef<HTMLDivElement>(null);
@@ -65,7 +66,9 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     const measure = host.current; if (!measure) return;
     setLayout(null); setPaginating(false); setPhase(`正在读取 ${format} 原稿…`); onOutline([]);
     void (async () => {
-      const model = markdown ? parseMarkdownDocument(data, controller.signal) : await loadWord(data, controller.signal); controller.signal.throwIfAborted();
+      // A Markdown original shows its pictures from its folder, as the document converted from it does.
+      const localImages = markdown ? await readMarkdownLocalImages(data, src => window.chalkLee.readMarkdownImage(filePath, src)) : undefined; controller.signal.throwIfAborted();
+      const model = markdown ? parseMarkdownDocument(data, controller.signal, { localImages }) : await loadWord(data, controller.signal); controller.signal.throwIfAborted();
       for (const asset of model.assets) urls.push(URL.createObjectURL(new Blob([Uint8Array.from(asset.bytes)], { type: asset.mime })));
       setPhase("正在排版…");
       setPaginating(true);
@@ -77,7 +80,7 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
       setLayout(result); setPaginating(false); onOutline(result.outline); onState({ pageCount: result.pages.length });
     })().catch(error => { if (!controller.signal.aborted) { setPaginating(false); setPhase(`${format} 预览未能完成。`); onError(error instanceof Error ? error.message : `${format} 预览失败。`); } });
     return () => { controller.abort(); measure.replaceChildren(); for (const url of urls) URL.revokeObjectURL(url); onController(null); };
-  }, [data, markdown, format, layoutWord, onController, onError, onOutline, onState]);
+  }, [data, filePath, markdown, format, layoutWord, onController, onError, onOutline, onState]);
 
   useEffect(() => {
     const viewport = scroll.current, frame = shell.current, root = pagesRoot.current, x = thumbX.current, y = thumbY.current;

@@ -45,6 +45,9 @@
 .markdown-editor-host .cm-md-task-done { color: var(--cm-ui-muted); }
 .markdown-editor-host .cm-md-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: 0.5px solid var(--cm-ui-divider); }
 .markdown-editor-host .cm-md-image, .markdown-editor-host .markdown-image { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+/* Pictures from the note's folder (images.ts) at their own size, never wider than the text; below an address being edited. */
+.markdown-editor-host .markdown-picture { max-width: 100%; height: auto; vertical-align: bottom; }
+.markdown-editor-host .cm-md-picture-under { display: block; padding-top: 4px; }
 .markdown-editor-host .cm-md-block { display: flow-root; padding: 6px 0; white-space: normal; overflow-wrap: anywhere; cursor: text; }
 .markdown-editor-host .cm-md-properties > div { padding: 12px 16px; border: .5px solid var(--cm-ui-border); border-radius: 8px; background: var(--cm-ui-surface-soft); font-family: ui-monospace, monospace; font-size: var(--cm-font-size-small); white-space: pre-wrap; }
 .markdown-editor-host .cm-md-block table { width: 100%; margin: 0; border-collapse: collapse; }
@@ -86,4 +89,5 @@
 .markdown-print hr { margin: 1em 0; border: 0; border-top: 0.5px solid #b9bbc6; }
 .markdown-print a { color: inherit; }
 .markdown-print .markdown-image { color: #60646c; font-size: 0.9em; }
+.markdown-print .markdown-picture { max-width: 100%; height: auto; break-inside: avoid; }
 .markdown-print .markdown-math-block { padding: 0.3em 0; text-align: center; break-inside: avoid; }

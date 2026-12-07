@@ -403,6 +403,8 @@ export interface ChalkLeeDesktopApi {
   /** The disk path of a dropped file; empty for content that is not a file on disk. */
   pathForFile(file: File): string;
   readDocument(path: string): Promise<DocumentBytes>;
+  /** A picture a Markdown note shows from its folder, by its address in the note; null when the workspace has no such picture. */
+  readMarkdownImage(path: string, src: string): Promise<{ data: ArrayBuffer; mediaType: string } | null>;
   /** Where the desktop app serves a workspace HTML page; null where pages run from their bytes instead. */
   htmlPageUrl(path: string): Promise<string | null>;
   openDocumentInApp(request: OpenDocumentInAppRequest): Promise<void>;

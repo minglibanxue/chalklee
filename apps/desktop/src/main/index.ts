@@ -45,6 +45,7 @@ import { proofreadAutonomousDocument } from "./conversion/autonomous/run";
 import { ConversionAnnouncer } from "./conversion/announcer";
 import { ConversionWorkerHost } from "./conversion/workerHost";
 import { downloadRemoteImage } from "./workspace/remoteImages";
+import { readMarkdownImage } from "./workspace/markdownImages";
 import { setPdfFigureRenderer } from "./conversion/sharpFigures";
 import { conversionPartRequest, snapshotConversionSource, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
@@ -1186,6 +1187,10 @@ function registerIpc(): void {
   handleDesktop("document:read", async (_event, filePath: string) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     return readWorkspaceDocument(workspaceRoot, filePath);
+  });
+  handleDesktop("document:read-image", async (_event, filePath: string, src: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return readMarkdownImage(workspaceRoot, String(filePath ?? ""), String(src ?? ""));
   });
   handleDesktop("document:html-page-url", (_event, filePath: string) => htmlPages.pageUrl(filePath));
 

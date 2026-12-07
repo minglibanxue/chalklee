@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { readConversionSource } from "./originals";
 import { readLatexCompanions } from "./latexCompanions";
+import { readMarkdownImages } from "../workspace/markdownImages";
 import { compileMarkerRules } from "../../shared/conversion/markerRules";
 import { readMarkerRules } from "../workspace/conversionRules";
 import type { PreparedImport } from "../../shared/conversion/types";
@@ -74,7 +75,9 @@ export class ConversionWorkerHost {
     // The original itself, at its path or wherever the same content now is; a changed original stops here.
     const { path: sourceFile, bytes: source } = await readConversionSource(task.workspaceRoot, task.snapshot.path, task.sourceHash);
     signal.throwIfAborted();
-    const companions = /\.tex$/i.test(sourceFile) ? await readLatexCompanions(task.workspaceRoot, sourceFile, new Uint8Array(source.data)) : undefined;
+    // The files it names beside it: a .tex original's inputs and pictures, a Markdown original's pictures.
+    const companions = /\.tex$/i.test(sourceFile) ? await readLatexCompanions(task.workspaceRoot, sourceFile, new Uint8Array(source.data))
+      : /\.(md|markdown)$/i.test(sourceFile) ? await readMarkdownImages(task.workspaceRoot, sourceFile, new Uint8Array(source.data)) : undefined;
     // Its answers in a file of their own, read the same way: a changed answer file stops here too.
     const joined: { sourcePath: string; data: ArrayBuffer }[] = [];
     for (const entry of task.joined ?? []) {
