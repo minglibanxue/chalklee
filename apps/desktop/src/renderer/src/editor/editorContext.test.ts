@@ -11,7 +11,7 @@ import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { setQuestionChoiceAnswer } from "./extensions/questionCommands";
 import { chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
-import { chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
+import { chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -136,6 +136,17 @@ describe("ChalkLee editing context and region navigation", () => {
     expect(selectedChalkLeeQuestionContext(state)).toMatchObject({ id: "nested", region: "questionStem", label: "第 1 题第 1 小题" });
     state = state.apply(chalkLeeQuestionRegionTransaction(state, "group", "questionMaterial")!);
     expect(selectedChalkLeeQuestionContext(state)).toMatchObject({ id: "group", region: "questionMaterial", label: "第 1 题" });
+  });
+
+  it("takes a subquestion's whole group as the question of the paper, which replacing takes out", () => {
+    const group = createQuestionGroupTemplate();
+    group.attrs = { ...group.attrs, id: "group" };
+    const child = group.content?.find((node) => node.type === "subQuestionList")?.content?.[0];
+    child!.attrs = { ...child!.attrs, id: "nested" };
+    const state = stateFor([question("first"), group]);
+    expect(findChalkLeeWholeQuestionContext(state.doc, "nested")).toMatchObject({ id: "group", label: "第 2 题" });
+    expect(findChalkLeeWholeQuestionContext(state.doc, "first")).toMatchObject({ id: "first", label: "第 1 题" });
+    expect(findChalkLeeWholeQuestionContext(state.doc, "gone")).toBeNull();
   });
 
   it("names a subquestion numbered as it prints, (2), without its brackets", () => {

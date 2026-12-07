@@ -111,10 +111,15 @@ export interface QuestionInsertionResult {
   appended: boolean;
   /** New ids of the inserted questions, in order. */
   questionIds: string[];
+  /** The name the replaced question went by, as 第 3 题, when they took its place. */
+  replaced?: string;
 }
 
-/** Default: after the caret's block when the editor has been focused, otherwise at the end. */
-export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true };
+/**
+ * Default: after the caret's block when the editor has been focused, otherwise at the end. `replaceId` puts them in
+ * place of that question, a subquestion's whole group, keeping its number.
+ */
+export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true } | { replaceId: string };
 
 export interface SourceCaptureRect {
   left: number;

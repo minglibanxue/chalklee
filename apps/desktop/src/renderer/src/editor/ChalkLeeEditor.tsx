@@ -20,7 +20,7 @@ import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
 import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
-import { prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { chalkLeeElementScale } from "./viewport";
@@ -44,7 +44,7 @@ import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
-import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext } from "./editorContext";
+import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
 import { CHALKLEE_PAPER_ELEMENT_NAMES, ChalkLeeInspectorContext, sameChalkLeeInspectorSubject, useChalkLeeInspector, type ChalkLeeInspectorBox, type ChalkLeeInspectorSubject } from "./inspectorContext";
 import { InspectorSubpage } from "./InspectorSubpage";
 import { CHALKLEE_LAYOUT_SAVED_EVENT, DEFAULT_SAMPLE_BOX_LABEL, findLayoutSampleTarget, isDefaultSampleBoxLabel, LayoutSampleBanner, LayoutSampleContext, layoutSampleOverlayRect, saveChalkLeeLayoutSample, type ChalkLeeLayoutSample, type ChalkLeeLayoutSavedDetail } from "./layoutSampleTab";
@@ -854,6 +854,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const questionContext = useMemo(() => active && editorDoc && selectedQuestionId
     ? findChalkLeeQuestionContext(editorDoc, selectedQuestionId) : null, [active, editorDoc, selectedQuestionId]);
   const questionId = questionContext?.id ?? null;
+  // The question of the paper the caret is in, once the teacher has placed it, as an insertion goes after it: what a
+  // question picked in the basket or the library replaces. Unlike the selected question, pressing the library or the
+  // bar of picked questions leaves it.
+  const [caretQuestionId, setCaretQuestionId] = useState<string | null>(null);
+  const caretQuestionContext = useMemo(() => active && caretQuestionId && editorDoc ? findChalkLeeQuestionContext(editorDoc, caretQuestionId) : null, [active, caretQuestionId, editorDoc]);
+  const caretQuestionLabel = caretQuestionContext?.label ?? null, caretQuestionFound = caretQuestionContext?.id ?? null;
+  const caretQuestion = useMemo(() => caretQuestionFound && caretQuestionLabel ? { id: caretQuestionFound, label: caretQuestionLabel } : null, [caretQuestionFound, caretQuestionLabel]);
   // Counted again with each change while the properties show, so they follow typing and undo; the same counts keep
   // their object, so the properties stay as they are.
   const questionStatsRef = useRef<ChalkLeeQuestionStats>();
@@ -1337,13 +1344,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const hasQuestions = Boolean(questionStats?.total);
   useLayoutEffect(() => {
     if (!editor || !active) return;
-    inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, subject,
+    inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
       paperElements, changePaperElements,
       ...(isSample ? { runningLabels, openPaperElement: openTemplateRunningElement } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, questionStats, revealQuestionWithout });
-  }, [active, editor, filePath, questionId, questionContext?.label, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, questionStats, revealQuestionWithout, inspector.updateTarget]);
+  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -2911,6 +2918,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.on("focus", markFocused);
     return () => { editor.off("focus", markFocused); };
   }, [editor]);
+  useEffect(() => {
+    if (!editor || !active) return;
+    const sync = () => {
+      if (editor.isDestroyed) return;
+      const context = editorFocusedRef.current ? selectedChalkLeeQuestionContext(editor.state) : null;
+      setCaretQuestionId(context ? findChalkLeeWholeQuestionContext(editor.state.doc, context.id)?.id ?? null : null);
+    };
+    sync();
+    editor.on("focus", sync);
+    editor.on("selectionUpdate", sync);
+    editor.on("update", sync);
+    return () => { editor.off("focus", sync); editor.off("selectionUpdate", sync); editor.off("update", sync); };
+  }, [active, editor]);
 
   const insertQuestions = useCallback((snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult => {
     if (!editor || editor.isDestroyed) throw new Error("文档尚未就绪，请稍后再试。");
@@ -2927,24 +2947,35 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) },
       document: { ...current.document, provenance: prepared.provenance }
     };
-    const content = prepareInsertedEditorContent(prepared.nodes, nextArchive.document);
     const { doc } = editor.state;
+    // Taking a question's place: the whole question, wherever it is (in a box too), goes in the same step.
+    const replacing = placement && "replaceId" in placement ? findChalkLeeWholeQuestionContext(doc, placement.replaceId) : null;
+    if (placement && "replaceId" in placement && !replacing) throw new Error("找不到要替换的题目，它可能已被删除。");
+    if (replacing) keepReplacedQuestionPlace(prepared.nodes, { type: replacing.node.type.name, attrs: replacing.node.attrs });
+    const content = prepareInsertedEditorContent(prepared.nodes, nextArchive.document);
     const inBox = editorFocusedRef.current && !placement ? chalkLeeBoxQuestionRange(editor.state.selection.$to) : null;
     let position = inBox?.to ?? topLevelInsertPosition(editor);
+    let replacementEnd = position;
     let appended = position >= doc.content.size;
-    if (placement && !("atEnd" in placement)) {
+    if (replacing) {
+      position = replacing.position;
+      replacementEnd = position + replacing.node.nodeSize;
+      appended = false;
+    } else if (placement && !("atEnd" in placement) && !("replaceId" in placement)) {
       const anchor = questionInsertionAnchorPosition(doc, placement);
       if (anchor === null) throw new Error("找不到插入位置对应的题目或段落，请重新读取文档结构。");
-      position = anchor;
+      position = replacementEnd = anchor;
       appended = false;
     } else if (!editorFocusedRef.current || placement) {
       const last = doc.lastChild;
-      position = last?.type.name === "paragraph" && last.content.size === 0 ? doc.content.size - last.nodeSize : doc.content.size;
+      position = replacementEnd = last?.type.name === "paragraph" && last.content.size === 0 ? doc.content.size - last.nodeSize : doc.content.size;
       appended = true;
     }
     archiveRef.current = nextArchive;
-    if (!insertContentsAt(editor, position, content, 0, "node")) throw new Error("题目插入失败，请重试。");
-    setEditorNotice(`已插入 ${content.length} 道题${appended ? "到文末" : ""}，可撤销`);
+    if (!insertContentsAt(editor, position, content, 0, "node", replacementEnd)) throw new Error(replacing ? "题目替换失败，请重试。" : "题目插入失败，请重试。");
+    setEditorNotice(replacing
+      ? `已${content.length > 1 ? `用 ${content.length} 道题` : ""}替换${replacing.label}，可撤销`
+      : `已插入 ${content.length} 道题${appended ? "到文末" : ""}，可撤销`);
     // The first inserted question is selected; show its properties as an outline jump would.
     const firstId = prepared.questionIds[0];
     editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: firstId } }));
@@ -2954,7 +2985,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         .find(element => element.dataset.nodeId === firstId)
         ?.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 120);
-    return { inserted: content.length, appended, questionIds: prepared.questionIds };
+    return { inserted: content.length, appended, questionIds: prepared.questionIds, ...(replacing ? { replaced: replacing.label } : {}) };
   }, [editor]);
 
   const present = useCallback(() => {

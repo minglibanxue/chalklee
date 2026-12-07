@@ -172,6 +172,12 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     expect(await result("question_search", { query: "函数" })).toMatchObject({ total: 1, questions: [{ path: "期中.chalklee", questionId: "q1", type: "选择题" }] });
     expect(await result("question_insert", { path: "组卷.chalklee", questions: [{ path: "期中.chalklee", questionId: "q1" }] })).toMatchObject({ path: "组卷.chalklee", inserted: 1 });
     expect(insertUi).toHaveBeenCalledWith(expect.objectContaining({ action: "insert-bank-questions", path: path.join(root, "组卷.chalklee"), questions: [{ path: path.join(root, "期中.chalklee"), questionId: "q1" }] }));
+    // Swapping an old question of a handout for one from the bank is one step in the window.
+    await result("question_insert", { path: "组卷.chalklee", questions: [{ path: "期中.chalklee", questionId: "q1" }], replace: "old" });
+    expect(insertUi).toHaveBeenLastCalledWith(expect.objectContaining({ action: "insert-bank-questions", replaceQuestionId: "old" }));
+    const both = await windowed.callTool({ name: "question_insert", arguments: { path: "组卷.chalklee", questions: [{ path: "期中.chalklee", questionId: "q1" }], replace: "old", after: "h1" } }) as { isError?: boolean; content: Array<{ text: string }> };
+    expect(both.isError).toBe(true);
+    expect(insertUi).toHaveBeenCalledTimes(2);
     await windowed.close();
   });
 

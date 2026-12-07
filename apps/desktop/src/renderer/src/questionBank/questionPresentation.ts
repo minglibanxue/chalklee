@@ -15,3 +15,9 @@ export const questionLocationOf = (entry: QuestionBankEntry): QuestionBankLocati
 });
 
 export const basketItemKey = (item: { relativePath: string; questionId: string }) => `${item.relativePath}\u0000${item.questionId}`;
+
+/** The question the caret is in on the paper behind, which a question picked in the basket or the library can take the place of. */
+export interface QuestionReplaceTarget { id: string; label: string; path: string }
+
+/** “替换第 3 题”, “替换例1”: replacing that question, by the name it goes by on its paper. */
+export const replaceQuestionLabel = (label: string) => label === "题目" || label === "题组" ? "替换选中的题" : `替换${label}`;

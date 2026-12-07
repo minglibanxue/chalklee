@@ -47,6 +47,18 @@ export function findChalkLeeQuestionContext(doc: ProseMirrorNode, id: string): C
   return { id, position, node, label: index.names.get(id) ?? (node.type.name === "questionGroup" ? "题组" : "题目"), region: null };
 }
 
+/** The question of the paper a question is part of: a subquestion's group, otherwise the question itself. */
+export function findChalkLeeWholeQuestionContext(doc: ProseMirrorNode, id: string): ChalkLeeQuestionContext | null {
+  const context = findChalkLeeQuestionContext(doc, id);
+  if (!context) return null;
+  const resolved = doc.resolve(context.position);
+  for (let depth = 1; depth <= resolved.depth; depth += 1) {
+    const ancestor = resolved.node(depth);
+    if (isQuestion(ancestor) && ancestor.attrs.id) return findChalkLeeQuestionContext(doc, String(ancestor.attrs.id));
+  }
+  return context;
+}
+
 /** A cross-question text selection must never be treated as a single question. */
 export function selectedChalkLeeQuestionContext(state: EditorState): ChalkLeeQuestionContext | null {
   const { selection } = state;

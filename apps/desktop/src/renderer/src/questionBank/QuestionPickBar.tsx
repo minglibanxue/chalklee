@@ -1,4 +1,4 @@
-import { CornerDownLeft, FilePlus2, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
+import { CornerDownLeft, FilePlus2, Replace, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 export interface QuestionPickBarProps {
@@ -9,11 +9,14 @@ export interface QuestionPickBarProps {
   pickAll: { count: number; title: string } | null;
   /** The open paper they can go into, absent when there is none or every one comes from it. */
   insertInto: string | null;
+  /** “替换第 3 题”: the question the caret is in on that paper, which the ticked ones can take the place of. */
+  replace: string | null;
   busy: boolean;
   onPickAll(): void;
   onAsk(): void;
   onBasket(): void;
   onInsert(): void;
+  onReplace(): void;
   onCompose(): void;
   onClear(): void;
 }
@@ -22,14 +25,14 @@ export interface QuestionPickBarProps {
 const MARGIN = 32;
 
 /** What to do with the ticked questions, floating over the middle wherever they are being picked. */
-export function QuestionPickBar({ count, documents, pickAll, insertInto, busy, onPickAll, onAsk, onBasket, onInsert, onCompose, onClear }: QuestionPickBarProps) {
+export function QuestionPickBar({ count, documents, pickAll, insertInto, replace, busy, onPickAll, onAsk, onBasket, onInsert, onReplace, onCompose, onClear }: QuestionPickBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   // Where the middle is too narrow for every label, the other actions keep only their icons, named in their
   // tooltips; the main one keeps its words. The width with every label is measured, not guessed.
   const [compact, setCompact] = useState(false);
   const [, setRoom] = useState(0);
   const fullWidth = useRef(0);
-  const content = `${count}\u0000${documents}\u0000${pickAll ? 1 : 0}\u0000${insertInto ?? ""}`;
+  const content = `${count}\u0000${documents}\u0000${pickAll ? 1 : 0}\u0000${insertInto ?? ""}\u0000${replace ?? ""}`;
   useLayoutEffect(() => { setCompact(false); }, [content]);
   useLayoutEffect(() => {
     const bar = ref.current, host = bar?.parentElement;
@@ -66,6 +69,9 @@ export function QuestionPickBar({ count, documents, pickAll, insertInto, busy, o
       </button>
       {insertInto ? <>
         {compose(false)}
+        {replace ? <button type="button" disabled={busy} title={`${count > 1 ? `用这 ${count} 道题` : "用这道题"}${replace}，可撤销`} aria-label={replace} onClick={onReplace}>
+          <Replace size={15} aria-hidden="true" /><span>{replace}</span>
+        </button> : null}
         <button type="button" className="question-pick-primary" disabled={busy} title={`插在《${insertInto}》光标所在题之后，可撤销`} aria-label={`插入到《${insertInto}》`} onClick={onInsert}>
           <CornerDownLeft size={15} aria-hidden="true" /><span>插入到《<em>{insertInto}</em>》</span>
         </button>

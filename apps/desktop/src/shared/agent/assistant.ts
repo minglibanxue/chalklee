@@ -246,7 +246,7 @@ export type AssistantUiAction =
   | { action: "conversion-mark"; path: string; needed: boolean }
   | { action: "conversion-delete"; id: string }
   | { action: "context" }
-  | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; afterQuestionId?: string }
+  | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; afterQuestionId?: string; replaceQuestionId?: string }
   | { action: "version"; operation: "list" | "copy" | "restore"; path: string; versionId?: string }
   | { action: "figures"; path: string; request: FigureAgentRequest }
   | { action: "assistant-draft"; text: string }

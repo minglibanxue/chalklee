@@ -117,7 +117,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
       const only = renames.length === 1 && Array.isArray(renames[0].tags) ? renames[0] : null;
       return only ? `将${(only.tags as string[]).map(tag => `“${tag}”`).join("")}${only.tags!.length > 1 ? "合并为" : "改名为"}“${only.to ?? ""}”` : renames.length ? "整理标签（改名与合并）" : "整理标签分组";
     }
-    case "question_insert": return `向${quoted(args.path)}插入 ${count(args.questions)} 道题`;
+    case "question_insert": return args.replace ? `替换${quoted(args.path)}中的一道题` : `向${quoted(args.path)}插入 ${count(args.questions)} 道题`;
     case "conversion_start": {
       const paths = Array.isArray(args.paths) ? args.paths as string[] : [];
       const single = args.path ?? (paths.length === 1 ? paths[0] : undefined);

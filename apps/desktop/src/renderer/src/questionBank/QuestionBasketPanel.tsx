@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, ShoppingBasket, SquareLibrary, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, Replace, ShoppingBasket, SquareLibrary, X } from "lucide-react";
 import { draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
 import { CHALKLEE_BASKET_DRAG_TYPE } from "../editor/questionBasket";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
@@ -8,9 +8,14 @@ import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { compareQuestionTypes } from "../../../shared/questionBank/questionTypes";
 import { printedCitation } from "../../../shared/document/citation";
 import { DifficultyStars, QuestionBankText, QuestionPreview, QuestionSnapshotView, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
-import { basketItemKey, questionLocationOf } from "./questionPresentation";
+import { basketItemKey, questionLocationOf, replaceQuestionLabel, type QuestionReplaceTarget } from "./questionPresentation";
 
-export interface QuestionBasketInsertTarget { title: string | null; reason: string | null }
+export interface QuestionBasketInsertTarget {
+  title: string | null;
+  reason: string | null;
+  /** The question the caret is in on that paper, which a question of the basket can take the place of. */
+  replace?: QuestionReplaceTarget | null;
+}
 
 export interface QuestionBasketPanelProps {
   basket: QuestionBasketItem[];
@@ -19,6 +24,8 @@ export interface QuestionBasketPanelProps {
   onChange(items: QuestionBasketItem[]): void;
   /** `keys` limits the insertion to some items; all usable items otherwise. */
   onInsert(keys?: readonly string[]): void;
+  /** Puts this question in place of the one the caret is in on the paper. */
+  onReplace(key: string): void;
   /** Creates a new paper holding every usable question in basket order. */
   onCompose(): void;
   onLocate(location: QuestionBankLocation): void;
@@ -130,7 +137,8 @@ function BasketThumb({ path, questionId, contentHash }: { path: string; question
 }
 
 /** Collected questions from any paper or search, in the right pane beside the paper they go into. */
-export function QuestionBasketPanel({ basket, target, inserting, onChange, onInsert, onCompose, onLocate, onSearch }: QuestionBasketPanelProps) {
+export function QuestionBasketPanel({ basket, target, inserting, onChange, onInsert, onReplace, onCompose, onLocate, onSearch }: QuestionBasketPanelProps) {
+  const replace = target.title ? target.replace ?? null : null;
   const [confirmClear, setConfirmClear] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -266,6 +274,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                   </div>
                   <div className="question-basket-row-actions">
                     {canPreview ? <button type="button" title={target.title ? `插入到《${target.title}》` : target.reason ?? "插入到当前文档"} aria-label="插入这道题" disabled={!target.title || inserting} onClick={() => onInsert([key])}><CornerDownLeft size={13} /></button> : null}
+                    {canPreview && replace && !(location?.path === replace.path && location.questionId === replace.id) ? <button type="button" title={`${replaceQuestionLabel(replace.label)}，可撤销`} aria-label={replaceQuestionLabel(replace.label)} disabled={inserting} onClick={() => onReplace(key)}><Replace size={13} /></button> : null}
                     {location ? <button type="button" title="在文档中定位" aria-label="在文档中定位" onClick={() => onLocate(location)}><LocateFixed size={13} /></button> : null}
                     <button type="button" title="移出选题篮" aria-label="移出选题篮" onClick={() => onChange(basket.filter(candidate => basketItemKey(candidate) !== key))}><X size={13} /></button>
                   </div>

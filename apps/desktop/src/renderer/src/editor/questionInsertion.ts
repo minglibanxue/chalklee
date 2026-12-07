@@ -39,6 +39,25 @@ export function questionInsertionAnchorPosition(doc: ProseMirrorNode, placement:
 }
 
 /**
+ * What a question taken out keeps for the questions put in its place: its number, typed (例1) or left out, for the
+ * first of them; with one in its place, its score and question style too, which belong to the paper's layout and
+ * total. Tags, difficulty, citation and note describe the old question and go with it.
+ */
+export function keepReplacedQuestionPlace(nodes: JSONContent[], replaced: { type: string; attrs: Record<string, unknown> }) {
+  const [first] = nodes;
+  if (!first) return;
+  const attrs: Record<string, unknown> = { ...first.attrs };
+  const number = replaced.attrs.number as { mode?: string } | null | undefined;
+  // Only a group can carry the paper's numbering on through its subquestions.
+  if (number?.mode && number.mode !== "auto" && (number.mode !== "continue" || first.type === "questionGroup")) attrs.number = structuredClone(number);
+  if (nodes.length === 1) {
+    if (typeof replaced.attrs.score === "number" && replaced.type === "question" && first.type === "question") attrs.score = replaced.attrs.score;
+    if (typeof replaced.attrs.styleRef === "string" && replaced.attrs.styleRef) attrs.styleRef = replaced.attrs.styleRef;
+  }
+  first.attrs = attrs;
+}
+
+/**
  * Copy saved questions into another document as independent snapshots: fresh
  * IDs, auto numbering, the target's own styles, deduplicated images, room to
  * write in under worked questions that have none, and a provenance anchor back

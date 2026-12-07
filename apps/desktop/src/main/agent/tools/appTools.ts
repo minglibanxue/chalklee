@@ -268,17 +268,19 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_insert", label: "插入题库题目", surfaces: BOTH, kind: "write",
-    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、选择题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。",
+    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、选择题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。",
     parameters: Type.Object({
       path: Type.String({ minLength: 1, description: "目标 ChalkLee" }), questions: Type.Array(QuestionRef, { minItems: 1, maxItems: 60 }),
-      after: Type.Optional(Type.String({ minLength: 1, description: "插在这个标题、段落或题目之后（id 来自 document_outline，题组内的小题除外）" }))
+      after: Type.Optional(Type.String({ minLength: 1, description: "插在这个标题、段落或题目之后（id 来自 document_outline，题组内的小题除外）" })),
+      replace: Type.Optional(Type.String({ minLength: 1, description: "换掉这道题，新题放在原处（id 来自 document_outline 或界面中选中的题；给小题时换掉整个题组）：沿用原题的题号写法（如“例1”），只放一道题时也沿用分值和题目样式；标签、难度、出处和备注随新题。与 after 二选一" }))
     }, strict),
-    execute: async ({ path: candidate, questions, after: afterQuestionId }, host) => {
+    execute: async ({ path: candidate, questions, after: afterQuestionId, replace: replaceQuestionId }, host) => {
       const target = await absolute(host, candidate);
       if (!target.toLowerCase().endsWith(".chalklee")) throw new Error("只能插入到 ChalkLee 文档。");
+      if (afterQuestionId && replaceQuestionId) throw new Error("after 和 replace 只能给一个。");
       // Through the window, as from the basket, so an open paper takes the questions with its unsaved work and undo.
       if (!host.app) throw new Error("插入题库题目需要打开 ChalkLee 窗口。");
-      const value = await host.app.ui<BankInsertResult>({ action: "insert-bank-questions", path: target, questions: await resolveQuestions(host, questions), afterQuestionId });
+      const value = await host.app.ui<BankInsertResult>({ action: "insert-bank-questions", path: target, questions: await resolveQuestions(host, questions), afterQuestionId, replaceQuestionId });
       return output({ path: relative(host.root, target), ...value }, { documents: [documentRef(target, value.questionIds?.[0])] });
     }
   }),

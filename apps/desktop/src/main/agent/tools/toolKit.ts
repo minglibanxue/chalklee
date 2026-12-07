@@ -77,7 +77,7 @@ export interface ToolHost {
   progress?(activity: string | null): void;
 }
 
-export interface BankInsertResult { inserted: number; skipped: number; questionIds: string[] }
+export interface BankInsertResult { inserted: number; skipped: number; questionIds: string[]; /** The name the replaced question went by. */ replaced?: string }
 
 export interface ToolOutput { value: unknown; images?: ImageContent[]; details?: AssistantToolDetails }
 export type ToolConfirmation = Omit<AssistantApproval, "id" | "toolCallId">;

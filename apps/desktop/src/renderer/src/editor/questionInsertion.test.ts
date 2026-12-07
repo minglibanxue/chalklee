@@ -6,7 +6,7 @@ import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, 
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
-import { createQuestionPaper, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 
 const sha = (character: string) => character.repeat(64);
 const bytes = (value: number) => new Uint8Array([value, value, value]).buffer;
@@ -174,6 +174,39 @@ describe("question bank insertion", () => {
     expect((prepared.nodes[0] as any).attrs.number).toEqual({ mode: "auto" });
     expect(prepared.provenance.sources.map(source => source.relativePath)).toEqual(["甲.chalklee"]);
     expect(prepared.provenance.anchors).toEqual([]);
+  });
+});
+
+describe("replacing a question", () => {
+  const old = { type: "question", attrs: { id: "old", number: { mode: "fixed", label: "例1" }, score: 5, styleRef: "page-break", tags: ["旧"], note: "去年讲过", citation: "2019 中考", difficulty: "hard" } };
+
+  it("keeps the old question's number, score and style for the one question taking its place, and none of what describes it", () => {
+    const { nodes } = prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1"))], target());
+    keepReplacedQuestionPlace(nodes, old);
+    expect(nodes[0].attrs).toMatchObject({ number: { mode: "fixed", label: "例1" }, score: 5, styleRef: "page-break", tags: ["函数"] });
+    expect(nodes[0].attrs).not.toHaveProperty("note");
+    expect(nodes[0].attrs).not.toHaveProperty("citation");
+    expect(nodes[0].attrs).not.toHaveProperty("difficulty");
+  });
+
+  it("numbers only the first of several questions as the old one, each keeping its own score", () => {
+    const { nodes } = prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1")), snapshot("乙.chalklee", "q2", choice("q2"))], target());
+    keepReplacedQuestionPlace(nodes, old);
+    expect(nodes.map(node => [node.attrs?.number, node.attrs?.score])).toEqual([[{ mode: "fixed", label: "例1" }, 3], [{ mode: "auto" }, 3]]);
+  });
+
+  it("keeps automatic numbering, and a group's numbering carried through its subquestions only for a group", () => {
+    const auto = prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1"))], target()).nodes;
+    keepReplacedQuestionPlace(auto, { type: "question", attrs: { id: "old", number: { mode: "auto" } } });
+    expect(auto[0].attrs?.number).toEqual({ mode: "auto" });
+    const continuing = { type: "questionGroup", attrs: { id: "old", number: { mode: "continue" }, score: 10 } };
+    const single = prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1"))], target()).nodes;
+    keepReplacedQuestionPlace(single, continuing);
+    expect(single[0].attrs).toMatchObject({ number: { mode: "auto" }, score: 3 });
+    const grouped = prepareQuestionInsertion([snapshot("乙.chalklee", "g", group)], target()).nodes;
+    keepReplacedQuestionPlace(grouped, continuing);
+    expect(grouped[0].attrs?.number).toEqual({ mode: "continue" });
+    expect(grouped[0].attrs).not.toHaveProperty("score");
   });
 });
 
