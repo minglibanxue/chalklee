@@ -1,4 +1,4 @@
-import { amber, amberDark, crimson, crimsonDark, grass, grassDark, green, greenDark, indigo, indigoDark, red, redDark, slateA, slateDarkA, teal, tealDark, tomato, tomatoDark, orange, orangeDark, violet, violetDark, whiteA, yellow } from "@radix-ui/colors";
+import { amber, amberDark, crimson, crimsonDark, grass, grassDark, green, greenDark, indigo, indigoDark, red, redDark, slate, slateA, slateDarkA, teal, tealDark, tomato, tomatoDark, orange, orangeDark, violet, violetDark, whiteA, yellow } from "@radix-ui/colors";
 import {
   getNeutralScale,
   getTintSteps,
@@ -139,6 +139,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-document-paper-note-bg": yellow.yellow3,
     "--cm-document-paper-note-border": yellow.yellow7,
     "--cm-document-paper-note-label": yellow.yellow11,
+    // Alternate shading on the white paper, light in either appearance. Step 2 is lost among the paper's white.
+    "--cm-document-paper-stripe": slate.slate3,
     "--cm-folder-icon-front": light ? folder.amber8 : folder.amber11,
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,
     "--cm-pdf-icon-accent": light ? pdf.red9 : pdf.red11,

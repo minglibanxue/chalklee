@@ -59,6 +59,8 @@ export interface PreviewState {
   showAnswerSpace?: boolean;
   /** The teacher's notes under questions; absent when no question has one. */
   showNotes?: boolean;
+  /** Every second question shaded, to tell them apart while reading; absent with fewer than two questions. */
+  showQuestionStripes?: boolean;
 }
 
 export function displayZoomPercent(zoom: number): number {
@@ -204,6 +206,7 @@ export interface PreviewController {
   setAnalysisVisible?(visible: boolean): void;
   setAnswerSpaceVisible?(visible: boolean): void;
   setNotesVisible?(visible: boolean): void;
+  setQuestionStripesVisible?(visible: boolean): void;
   goToPage(page: number): void;
   /** Word and Markdown originals: go to these printed words and mark them, the `occurrence`-th time they are printed
    * counting from 0 (the first time when printed fewer times); false when they are not in the document. */

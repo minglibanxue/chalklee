@@ -430,3 +430,29 @@
 /* Bold is a plain bold. In a heading, already bold, "bolder" would reach 900: CJK fonts with a black face change
    while Latin fonts without one do not, so the same bold would look different inside one title. */
 .chalklee-editor-content strong { font-weight: 700; }
+
+/* Alternate shading, a reading aid on screen only: every second question as the teacher counts them, a pale band
+   reaching halfway into the spacing around it and out to where the editing frame is drawn. The band is the wrapper's
+   own background and shadows, so no layout moves, the text stays above it, and page gaps cover it at a page break. */
+.chalklee-editor-content [data-question-stripe="true"] {
+  --chalklee-stripe-spread: calc(var(--chalklee-question-spacing, 6pt) / 2);
+  border-radius: 6px;
+  background-color: var(--cm-document-paper-stripe);
+  box-shadow:
+    calc(var(--chalklee-stripe-spread) - 10px) 0 0 var(--chalklee-stripe-spread) var(--cm-document-paper-stripe),
+    calc(10px - var(--chalklee-stripe-spread)) 0 0 var(--chalklee-stripe-spread) var(--cm-document-paper-stripe);
+}
+/* A scanned figure's white ground takes the shade instead of standing out as a white block. The question itself is
+   shaded too, since one being edited is a stacking context of its own and its figures blend only within it. */
+.chalklee-editor-content [data-question-stripe="true"] > .chalklee-question-object { background-color: var(--cm-document-paper-stripe); }
+.chalklee-editor-content [data-question-stripe="true"] img { mix-blend-mode: multiply; }
+:is(#chalklee-print-root, #chalklee-paginated-print-root, .chalklee-presentation-paper) [data-question-stripe="true"] {
+  background-color: transparent;
+  box-shadow: none;
+}
+:is(#chalklee-print-root, #chalklee-paginated-print-root, .chalklee-presentation-paper) [data-question-stripe="true"] > .chalklee-question-object { background-color: transparent; }
+:is(#chalklee-print-root, #chalklee-paginated-print-root, .chalklee-presentation-paper) [data-question-stripe="true"] img { mix-blend-mode: normal; }
+@media print {
+  [data-question-stripe="true"], [data-question-stripe="true"] > .chalklee-question-object { background-color: transparent !important; box-shadow: none !important; }
+  [data-question-stripe="true"] img { mix-blend-mode: normal !important; }
+}

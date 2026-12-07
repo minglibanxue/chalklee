@@ -65,6 +65,7 @@ import { ChalkLeeCoverLayer } from "./ChalkLeeCover";
 import { ChalkLeeTableOfContentsLayer } from "./ChalkLeeTableOfContents";
 import { chalkLeeEditorTocEntries } from "./tableOfContents";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, chalkLeeDocumentHasQuestionNotes } from "./ChalkLeeQuestionNote";
+import { chalkLeeDocumentHasStripeChoice, setChalkLeeQuestionStripes, useQuestionStripesPreference } from "./questionStripes";
 import { chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
 import { chalkLeePaperLead, chalkLeePaperSettings, chalkLeePaperSettingsTransaction, withChalkLeePaperSettings, type ChalkLeePaperSettings } from "./paperSettings";
 import { AppSelect } from "../ui/AppSelect";
@@ -452,6 +453,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const solutionVisibilityRef = useRef({ answers: showAnswers, analysis: showAnalysis });
   useEffect(() => { solutionVisibilityRef.current = { answers: showAnswers, analysis: showAnalysis }; }, [showAnswers, showAnalysis]);
   const [showNotes, setShowNotes] = useState(initialDormantView?.showNotes ?? initialSolutionVisibility?.notes !== false);
+  // Alternate shading is one choice for every paper; a template's sample paper shows as it prints.
+  const [stripePreference, setStripePreference] = useQuestionStripesPreference();
+  const showStripes = !layoutSample && stripePreference;
   const [zoom, setZoom] = useState(initialDormantView?.zoom ?? 100);
   const zoomScheduler = useMemo(() => createChalkLeeFrameTaskScheduler(
     window.requestAnimationFrame.bind(window),
@@ -939,6 +943,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const selectToc = useCallback(() => setPaperElement("toc"), []);
   // The note switch shows only on a paper whose questions have notes.
   const hasQuestionNotes = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasQuestionNotes(editorDoc)), [editorDoc]);
+  // The shading switch shows once there are two questions to tell apart.
+  const hasStripeChoice = useMemo(() => !layoutSample && Boolean(editorDoc && chalkLeeDocumentHasStripeChoice(editorDoc)), [editorDoc, layoutSample]);
+  useEffect(() => {
+    if (editor) setChalkLeeQuestionStripes(editor, showStripes);
+  }, [editor, showStripes]);
   useEffect(() => {
     if (!editor) return;
     const dom = editor.view.dom;
@@ -3636,6 +3645,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setAnalysisVisible: analysis => changeSolutionVisibility({ analysis }),
     setAnswerSpaceVisible: setShowAnswerSpace,
     setNotesVisible: setShowNotes,
+    setQuestionStripesVisible: setStripePreference,
     goToPage: (requestedPage) => {
       const scroller = scrollerRef.current;
       const paper = paperRef.current;
@@ -3773,7 +3783,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, changeSolutionVisibility, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, changeSolutionVisibility, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.
@@ -3784,8 +3794,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0, showAnswers, showAnalysis, showAnswerSpace,
-      showNotes: hasQuestionNotes ? showNotes : undefined });
-  }, [active, onState, pageMetrics, paginationReady, showAnalysis, showAnswers, showAnswerSpace, showNotes, hasQuestionNotes, zoom, zoomMode]);
+      showNotes: hasQuestionNotes ? showNotes : undefined, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
+  }, [active, onState, pageMetrics, paginationReady, showAnalysis, showAnswers, showAnswerSpace, showNotes, hasQuestionNotes, showStripes, hasStripeChoice, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);

@@ -11,6 +11,7 @@ import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
 import { auditImportRender, inspectImportPrint } from "../../../shared/conversion/renderAudit";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
+import { disableQuestionStripesInThisWindow } from "../editor/questionStripes";
 
 /** Byte by byte: Uint8Array.from would first list every byte, which runs out of memory on a textbook-sized PDF. */
 const decode = (value: string) => {
@@ -24,6 +25,7 @@ const noop = () => {};
 /** Isolated renderer: the shipping editor and print DOM, without workspace IPC. */
 export function startImportPreview() {
   GlobalWorkerOptions.workerSrc = workerUrl;
+  disableQuestionStripesInThisWindow();
   const editorHost = document.getElementById("root")!;
   const root = createRoot(editorHost);
   let controller: PreviewController | null = null, failure = "", serial = 0;

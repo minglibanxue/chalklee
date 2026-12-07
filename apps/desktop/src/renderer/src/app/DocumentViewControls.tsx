@@ -5,21 +5,24 @@ import { isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
 
-function SolutionVisibilityToggles({ answer, analysis, space, notes, disabled, onAnswer, onAnalysis, onSpace, onNotes }: {
+function SolutionVisibilityToggles({ answer, analysis, space, notes, stripes, disabled, onAnswer, onAnalysis, onSpace, onNotes, onStripes }: {
   answer: boolean;
   analysis: boolean;
   /** Absent where the paper has no such switch. */
   space?: boolean;
   /** Absent where no question has a note. */
   notes?: boolean;
+  /** Absent with fewer than two questions. */
+  stripes?: boolean;
   disabled: boolean;
   onAnswer(visible: boolean): void;
   onAnalysis(visible: boolean): void;
   onSpace(visible: boolean): void;
   onNotes(visible: boolean): void;
+  onStripes(visible: boolean): void;
 }) {
   return (
-    <span className="chalklee-global-visibility-controls" aria-label={typeof notes === "boolean" ? "答案、解析、作答区与备注显示" : "答案、解析与作答区显示"}>
+    <span className="chalklee-global-visibility-controls" aria-label="卷面显示">
       <label title={answer ? "隐藏答案" : "显示答案"}>
         <input type="checkbox" checked={answer} disabled={disabled} aria-label="显示答案" onChange={(event) => onAnswer(event.currentTarget.checked)} />
         <span>答案</span>
@@ -35,6 +38,10 @@ function SolutionVisibilityToggles({ answer, analysis, space, notes, disabled, o
       {typeof notes === "boolean" ? <label title={notes ? "隐藏备注" : "显示备注"}>
         <input type="checkbox" checked={notes} disabled={disabled} aria-label="显示备注" onChange={(event) => onNotes(event.currentTarget.checked)} />
         <span>备注</span>
+      </label> : null}
+      {typeof stripes === "boolean" ? <label title={stripes ? "去掉交替底色" : "隔一道题加浅灰底色，方便区分题目"}>
+        <input type="checkbox" checked={stripes} disabled={disabled} aria-label="题目交替底色" onChange={(event) => onStripes(event.currentTarget.checked)} />
+        <span>交替底色</span>
       </label> : null}
     </span>
   );
@@ -125,9 +132,10 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
       {file?.extension === "chalklee" && typeof state.showAnswers === "boolean" && typeof state.showAnalysis === "boolean" ? (
-        <SolutionVisibilityToggles answer={state.showAnswers} analysis={state.showAnalysis} space={state.showAnswerSpace} notes={state.showNotes} disabled={!controller}
+        <SolutionVisibilityToggles answer={state.showAnswers} analysis={state.showAnalysis} space={state.showAnswerSpace} notes={state.showNotes} stripes={state.showQuestionStripes} disabled={!controller}
           onAnswer={visible => controller?.setAnswersVisible?.(visible)} onAnalysis={visible => controller?.setAnalysisVisible?.(visible)}
-          onSpace={visible => controller?.setAnswerSpaceVisible?.(visible)} onNotes={visible => controller?.setNotesVisible?.(visible)} />
+          onSpace={visible => controller?.setAnswerSpaceVisible?.(visible)} onNotes={visible => controller?.setNotesVisible?.(visible)}
+          onStripes={visible => controller?.setQuestionStripesVisible?.(visible)} />
       ) : null}
       <span className="app-global-zoom-controls">
         <button type="button" title="缩小" disabled={!controller} onClick={() => controller?.zoomOut()}><ZoomOut size={14} /></button>

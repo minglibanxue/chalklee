@@ -82,7 +82,7 @@ const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -331,9 +331,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const tagConditionCount = tagConditions.length + (selection.scope === "untagged" ? 1 : 0);
   const currentSort = QUESTION_BANK_SORTS.find(option => option.value === sort) ?? QUESTION_BANK_SORTS[0];
   // Lit once the cards show other than by default: citations show unless turned off.
-  const displayActive = expandLong || showSolutions || !showCitations;
+  const displayActive = expandLong || showSolutions || !showCitations || cardStripes;
   const displayTitle = displayActive
-    ? `显示：${[expandLong ? "展开长题" : "", showSolutions ? "展开答案与解析" : "", showCitations ? "" : "不显示出处"].filter(Boolean).join("、")}`
+    ? `显示：${[expandLong ? "展开长题" : "", showSolutions ? "展开答案与解析" : "", showCitations ? "" : "不显示出处", cardStripes ? "交替底色" : ""].filter(Boolean).join("、")}`
     : "显示设置";
 
   return (
@@ -412,16 +412,18 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 menuWidth={184}
                 triggerIcon={<><Settings2 size={14} aria-hidden="true" /><span>显示</span><ChevronDown size={12} aria-hidden="true" /></>}
                 value={expandLong ? "expand-long" : showSolutions ? "show-solutions" : ""}
-                selectedValues={[...(expandLong ? ["expand-long"] : []), ...(showSolutions ? ["show-solutions"] : []), ...(showCitations ? ["show-citations"] : [])]}
+                selectedValues={[...(expandLong ? ["expand-long"] : []), ...(showSolutions ? ["show-solutions"] : []), ...(showCitations ? ["show-citations"] : []), ...(cardStripes ? ["card-stripes"] : [])]}
                 options={[
                   { value: "expand-long", label: "展开长题", title: "长题直接完整展示，不折叠收起", toggle: true },
                   { value: "show-solutions", label: "展开答案与解析", title: "在题目卡片中默认显示答案与解析", toggle: true },
-                  { value: "show-citations", label: "显示出处", title: "在题号后显示题目出处，如（2018 蛟川二模）", toggle: true }
+                  { value: "show-citations", label: "显示出处", title: "在题号后显示题目出处，如（2018 蛟川二模）", toggle: true },
+                  { value: "card-stripes", label: "交替底色", title: "隔一道题加浅灰底色，方便区分题目", toggle: true }
                 ]}
                 onChange={value => {
                   if (value === "expand-long") setExpandLong(!expandLong);
                   else if (value === "show-solutions") setShowSolutions(!showSolutions);
                   else if (value === "show-citations") setShowCitations(!showCitations);
+                  else if (value === "card-stripes") setCardStripes(!cardStripes);
                 }}
               />
             </div>
@@ -479,7 +481,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>
               : !items.length ? <EmptyLibrary response={response} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
               : <>
-                {items.map(item => {
+                {items.map((item, index) => {
                   const key = questionKey(item);
                   return (
                     <QuestionCard
@@ -502,6 +504,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       foldLong={!expandLong}
                       defaultShowSolutions={showSolutions}
                       showCitations={showCitations}
+                      striped={cardStripes && index % 2 === 1}
                       editing={editingKey === key}
                       editNote={editOutcome?.key === key ? editOutcome : null}
                       onEdit={caret => startEditing(item, caret)}
@@ -563,12 +566,14 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
   defaultShowSolutions: boolean;
   showCitations: boolean;
+  /** Every second card shaded, when the teacher has the library alternate them. */
+  striped: boolean;
   editing: boolean;
   editNote: { text: string; undoId: string | null } | null;
   reviewAi: boolean;
@@ -707,7 +712,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   return (
     <article
       ref={ref}
-      className={`question-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${shellLive ? "" : " question-card-placeholder"}`}
+      className={`question-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${striped ? " striped" : ""}${shellLive ? "" : " question-card-placeholder"}`}
       role="option"
       aria-selected={selected}
       aria-label={`${item.type}，${item.documentTitle}${item.number ? ` ${chalkLeeQuestionNumberName(item.number)}` : ""}`}
