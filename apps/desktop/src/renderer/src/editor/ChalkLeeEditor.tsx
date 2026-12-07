@@ -4577,7 +4577,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <span>有解析 <strong className="is-ok">{footerStats.withAnalysis}</strong></span>
         <span>无答案 <strong className={footerStats.withoutAnswer ? "is-warn" : undefined}>{footerStats.withoutAnswer}</strong></span>
         <span>无解析 <strong className={footerStats.withoutAnalysis ? "is-warn" : undefined}>{footerStats.withoutAnalysis}</strong></span>
-        {conversionStripes ? <span className="chalklee-editor-question-stats-hint">题目之间以交替底纹分开</span> : null}
+        {conversionStripes ? <span className="chalklee-editor-question-stats-hint">题目左侧以竖线分开</span> : null}
       </div> : null}
     </section>
   );

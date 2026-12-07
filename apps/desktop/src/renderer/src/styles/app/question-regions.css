@@ -1115,25 +1115,27 @@
 }
 .chalklee-solution-thumb i { flex: 1; height: 2px; border-radius: 1px; background: #cdced6; }
 
-/* A converted paper marks where each question ends: an alternating tint makes a mis-split question visible at a
-   glance. The left rule is an inset shadow rather than a border, so it costs no width and pagination stays put.
-   Printed pages keep plain paper. */
+/* A converted paper reads like the question library's cards instead of alternating tints. Every question keeps one
+   rule on its left, and the three states carry the difference: plain paper, a neutral grey under the pointer, a pale
+   theme tint with a theme rule on the question being edited. The rule stays an inset shadow rather than a border, so
+   it costs no width and pagination stays put. Printed pages keep plain paper. */
 .chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup) > .chalklee-question-object {
   border-radius: 4px;
   background-clip: padding-box;
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--cm-ui-heading) 14%, transparent);
   transition: background-color 140ms ease, box-shadow 140ms ease;
 }
-.chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup):nth-child(odd of .node-question, .node-questionGroup) > .chalklee-question-object {
-  background-color: color-mix(in srgb, var(--cm-ui-heading) 4%, transparent);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--cm-ui-heading) 14%, transparent);
-}
-.chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup):nth-child(even of .node-question, .node-questionGroup) > .chalklee-question-object {
-  background-color: color-mix(in srgb, var(--cm-ui-heading) 9%, transparent);
-}
+/* 悬停/聚焦：中性浅灰（对应题库卡片悬停的灰色），竖线略转深。 */
 .chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup) > .chalklee-question-object:hover,
 .chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup) > .chalklee-question-object:focus-within {
-  background-color: color-mix(in srgb, var(--cm-theme-accent) 5%, transparent);
-  box-shadow: inset 3px 0 0 var(--cm-theme-accent);
+  background-color: color-mix(in srgb, var(--cm-ui-heading) 5%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--cm-ui-heading) 26%, transparent);
+}
+/* 当前题：淡主题色底 + 主题色竖线（对应题库选中卡的描边与淡光晕），放在悬停之后。 */
+.chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup) > .chalklee-question-object.selected,
+.chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup) > .chalklee-question-object.is-editing {
+  background-color: color-mix(in srgb, var(--cm-theme-accent) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--cm-theme-accent);
 }
 @media print {
   .chalklee-editor-pane[data-question-stripes="true"] .chalklee-editor-content > :is(.node-question, .node-questionGroup) > .chalklee-question-object {
