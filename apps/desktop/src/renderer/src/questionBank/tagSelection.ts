@@ -7,8 +7,9 @@ export type TagNodeRef = { kind: "group"; id: string } | { kind: "tag"; name: st
 /**
  * What the tag tree narrows the library to. Each picked node is one condition: a tag,
  * or a group met by any tag below it (so tags added to the group later count too).
+ * `removed` lists the questions taken out of the library instead.
  */
-export interface TagSelection { scope: "all" | "untagged" | "tags"; nodes: TagNodeRef[] }
+export interface TagSelection { scope: "all" | "untagged" | "tags" | "removed"; nodes: TagNodeRef[] }
 export const ALL_QUESTIONS: TagSelection = { scope: "all", nodes: [] };
 
 export const nodeKey = (ref: TagNodeRef) => ref.kind === "group" ? `g:${ref.id}` : `t:${ref.name}`;

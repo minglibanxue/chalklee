@@ -76,6 +76,7 @@ import { resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "
 import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/editorSessions";
 import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, type ChalkLeeQuestionPickBinding, type PickedQuestion } from "../questionBank/questionPicks";
+import { ChalkLeeQuestionRemovalBindingContext, QuestionRemovalContext, type ChalkLeeQuestionRemovalBinding } from "../questionBank/questionRemoval";
 import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
@@ -1600,6 +1601,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   } : null, [pickControls, editor, filePath]);
   const pickBindingRef = useRef(pickBinding);
   pickBindingRef.current = pickBinding;
+  // 移出题库 from the question's menu: the library stops listing it, the paper keeps it.
+  const removalContext = useContext(QuestionRemovalContext);
+  const removalControls = layoutSample ? null : removalContext;
+  const removalBinding = useMemo<ChalkLeeQuestionRemovalBinding | null>(() => removalControls ? {
+    has: questionId => removalControls.has(filePath, questionId),
+    set: (questionId, removed, label) => void removalControls.set([{ path: filePath, questionId }], removed, { label })
+  } : null, [removalControls, filePath]);
   // ⌘-click (Ctrl-click) anywhere on a question ticks it, as in Finder; the paper's own node selection gives way.
   useEffect(() => {
     const scroller = scrollerRef.current, content = editor?.view.dom;
@@ -4550,6 +4558,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               </div>
               <ChalkLeeInspectorContext.Provider value={sampleInspector}>
               <ChalkLeeQuestionPickBindingContext.Provider value={pickBinding}>
+              <ChalkLeeQuestionRemovalBindingContext.Provider value={removalBinding}>
               <ChalkLeeQuestionBasketBindingContext.Provider value={basketBinding}>
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
@@ -4568,6 +4577,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 </ChalkLeeQuestionAssistantBindingContext.Provider>
                 </ChalkLeeQuestionWhiteboardBindingContext.Provider>
               </ChalkLeeQuestionBasketBindingContext.Provider>
+              </ChalkLeeQuestionRemovalBindingContext.Provider>
               </ChalkLeeQuestionPickBindingContext.Provider>
               </ChalkLeeInspectorContext.Provider>
               {isSample && sampleHover ? <div className="chalklee-sample-hover-box" aria-hidden="true" style={{

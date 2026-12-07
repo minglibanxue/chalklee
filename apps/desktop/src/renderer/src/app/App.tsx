@@ -14,6 +14,7 @@ import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
+import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
 import type { AssistantPanelRequest } from "../assistant/AssistantPanel";
 import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "../assistant/SimilarQuestions";
@@ -595,6 +596,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     clear: () => setQuestionPicks([]),
     idsIn: path => pickedIdsByPath.get(path) ?? NO_PICKED_IDS
   } : null, [basketWorkspaceRoot, pickedKeys, pickedIdsByPath]);
+  // 移出题库: questions the teacher took out of the library. Open papers are saved first, as for the basket, so every
+  // copy of each question is known; the library reports what happened above its list, elsewhere a toast does.
+  const libraryPlaceRef = useRef(libraryPlace);
+  libraryPlaceRef.current = libraryPlace;
+  const questionRemovals = useQuestionRemovals(basketWorkspaceRoot, async paths => {
+    const releases: Array<() => void> = [];
+    try {
+      for (const path of paths) if (workspaceEditorDirty(path, false)) releases.push(await prepareWorkspaceEditors(path, true));
+    } catch (error) {
+      releases.reverse().forEach(release => release());
+      throw error;
+    }
+    return () => releases.reverse().forEach(release => release());
+  }, change => { if (!libraryPlaceRef.current) notify(removalChangeText(change), Boolean(change.error)); });
   const workspaceIndex = workspaceEntries(workspace?.root);
   const skillFolders = useMemo(() => workspace ? skillFoldersOf(workspaceIndex.files
     .filter(file => /[/\\]skill\.md$/i.test(file.path))
@@ -2389,6 +2404,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const searchLibraryRef = useRef(searchLibrary);
   searchLibraryRef.current = searchLibrary;
 
+  /** Lists one document's questions in the library, in its order, saved first so the list is what the paper shows. */
+  async function showDocumentInLibrary(file: WorkspaceFileNode) {
+    const root = workspace?.root.path;
+    if (!root) return;
+    if (workspaceEditorDirty(file.path, false)) {
+      try { (await prepareWorkspaceEditors(file.path, true))(); }
+      catch (error) { notify(errorMessage(error), true); return; }
+    }
+    library.showDocument({ path: workspaceRelativePath(root, file.path), title: withoutDocumentExtension(file.name) });
+    showPlace("library");
+  }
+
   /** The assistant's search, listed in the library under the same conditions; the conversation stays open. */
   function showAssistantSearch(search: AssistantQuestionSearch) {
     library.showSearch(search);
@@ -2988,6 +3015,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const pickInsertInto = questionInsertTarget.title && activeTab && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
   const pickReplace = pickInsertInto && questionReplaceTarget && !questionPicks.some(item => item.path === questionReplaceTarget.path && item.questionId === questionReplaceTarget.id)
     ? questionReplaceTarget : null;
+  // Where the questions taken out are listed, the bar puts them back; everywhere else it takes them out.
+  const pickRestores = libraryPlace && library.selection.scope === "removed";
+  async function setPickedRemoved() {
+    const picks = questionPicks;
+    if (!picks.length || !questionRemovals || pickBusy) return;
+    setPickBusy(true);
+    try {
+      if (await questionRemovals.set(picks, !pickRestores)) setQuestionPicks([]);
+    } finally { setPickBusy(false); }
+  }
   const pickBar = picksShown ? (
     <QuestionPickBar
       count={questionPicks.length}
@@ -2995,6 +3032,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       pickAll={pickAll}
       insertInto={pickInsertInto}
       replace={pickReplace ? replaceQuestionLabel(pickReplace.label) : null}
+      removal={questionRemovals ? pickRestores ? "restore" : "remove" : null}
       busy={pickBusy || insertingQuestions}
       onPickAll={() => {
         if (libraryPlace) pickLibraryQuestions(libraryItems ?? []);
@@ -3007,6 +3045,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onBasket={() => void basketPickedQuestions()}
       onInsert={() => void insertPickedQuestions()}
       onReplace={() => { if (pickReplace) void insertPickedQuestions({ replaceId: pickReplace.id }); }}
+      onRemoval={() => void setPickedRemoved()}
       onCompose={() => void composePickedPaper()}
       onClear={() => setQuestionPicks([])}
     />
@@ -3233,6 +3272,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   return (
     <QuestionBasketContext.Provider value={questionBasketControls}>
     <QuestionPickContext.Provider value={questionPickControls}>
+    <QuestionRemovalContext.Provider value={questionRemovals}>
     <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
     <LayoutSampleContext.Provider value={documentOnly ? null : layoutSamples}>
@@ -3898,7 +3938,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)}
           onSelect={(kind, id) => viewerController?.selectForProperties?.(kind, id) ?? false} rowHosts={propertyRowHosts}
-          conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
+          conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)}
+          library={questionRemovals && activeTab?.file.extension === "chalklee" && !activeTab.layoutSample
+            ? { removed: questionRemovals.countIn(activeTab.file.path), show: () => void showDocumentInLibrary(activeTab.file) } : undefined} /> : null}
         {basketShown ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
             <Suspense fallback={<LoadingState label="正在打开选题篮…" />}>
@@ -3995,6 +4037,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </LayoutSampleContext.Provider>
     </QuestionAssistantContext.Provider>
     </QuestionWhiteboardContext.Provider>
+    </QuestionRemovalContext.Provider>
     </QuestionPickContext.Provider>
     </QuestionBasketContext.Provider>
   );

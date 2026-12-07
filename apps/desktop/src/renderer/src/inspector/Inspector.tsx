@@ -42,6 +42,8 @@ interface InspectorProps {
   rowHosts?: { conversion(host: HTMLDivElement | null): void; versions(host: HTMLDivElement | null): void };
   /** What a Markdown note was converted to, the ones made before it was last edited marked. */
   conversions?: Array<{ file: WorkspaceFileNode; edited: boolean }>;
+  /** A workspace ChalkLee's questions in the library: how many are out of it, and a way to list them all there. */
+  library?: { removed: number; show(): void };
   onOpenFile?(file: WorkspaceFileNode): void;
 }
 
@@ -56,7 +58,7 @@ interface InspectorProps {
  * A template's sample paper shows only what the template keeps: its looks, paper, header and footer, and its boxes.
  * Its questions are sample text, so they have no page, and it has no file to have a record or versions of.
  */
-export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelect, rowHosts, conversions, onOpenFile }: InspectorProps) {
+export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelect, rowHosts, conversions, onOpenFile, library }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
@@ -167,7 +169,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
               {isChalkLee ? (target ? template ? <ChalkLeeDocumentProperties key={file?.path} template page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements}
                 runningLabels={target.runningLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
-                : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
+                : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} library={library} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
                 paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />

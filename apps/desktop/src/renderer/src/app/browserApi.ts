@@ -114,6 +114,7 @@ export function installBrowserApi() {
     saveQuestionContent: (file, questionId, before, after, pictures) => invoke("question-bank:update-content", file, questionId, before, after, pictures),
     confirmQuestionAiSolutions: (file, questionId) => invoke("question-bank:confirm-ai-solutions", file, questionId),
     undoQuestionContent: undoId => invoke("question-bank:undo-content-edit", undoId),
+    readRemovedQuestions: () => invoke("question-bank:removed"), setQuestionsRemoved: (questions, removed) => invoke("question-bank:set-removed", questions, removed),
     readQuestionTagTree: () => invoke("question-tags:read"), writeQuestionTagTree: tree => invoke("question-tags:write", tree),
     onQuestionBankChange: listener => on("question-bank:changed", listener)
   } satisfies ChalkLeeDesktopApi;

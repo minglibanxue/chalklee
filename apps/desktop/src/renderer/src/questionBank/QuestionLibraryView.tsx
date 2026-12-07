@@ -1,5 +1,5 @@
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
-import { ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, Folder, ListFilter, PenLine, Presentation, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, FileText, Folder, ListFilter, PenLine, Presentation, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS,
@@ -30,6 +30,7 @@ import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, editableQuestionSnapshot, type QuestionSnapshotLoader } from "./questionSnapshotCache";
 import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
+import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
 import {
   LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
   type QuestionLibrary, type QuestionLibraryFilterKey, type QuestionLibraryFilters
@@ -82,7 +83,7 @@ const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -109,9 +110,12 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editCaret, setEditCaret] = useState<{ x: number; y: number } | null>(null);
   const [editOutcome, setEditOutcome] = useState<{ key: string; text: string; undoId: string | null } | null>(null);
-  // Confirming an AI-written answer drops the card from the "AI 写的" list, so its undo stays above the list.
+  // Confirming an AI-written answer drops the card from the "AI 写的" list, and taking a question out of the library
+  // drops it from every list, so their undo stays above the list.
   const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
-  const [confirmNotice, setConfirmNotice] = useState<{ text: string; undoId: string | null; error?: boolean } | null>(null);
+  const [listNotice, setListNotice] = useState<{ text: string; undo?: () => void; error?: boolean } | null>(null);
+  const removal = useQuestionRemoval();
+  const showingRemoved = selection.scope === "removed";
   const startEditing = (item: QuestionBankResult, caret: { x: number; y: number } | null) => {
     const key = questionKey(item);
     if (editingKey === key) return;
@@ -144,19 +148,35 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
       .then(result => {
         const extra = result.papers > 1 ? `，已同步到 ${result.papers} 份文档` : "";
         const failed = result.failed.length ? `，${result.failed.map(name => `《${name}》`).join("、")}未能同步` : "";
-        setConfirmNotice({ text: result.papers ? `已核对${label}${extra}${failed}` : `${label}已核对过`, undoId: result.undoId });
+        const undoId = result.undoId;
+        setListNotice({ text: result.papers ? `已核对${label}${extra}${failed}` : `${label}已核对过`, ...(undoId ? { undo: () => undoConfirm(undoId) } : {}) });
       })
-      .catch(reason => setConfirmNotice({ text: `未能核对${label}：${reason instanceof Error ? reason.message : String(reason)}`, undoId: null, error: true }))
+      .catch(reason => setListNotice({ text: `未能核对${label}：${reason instanceof Error ? reason.message : String(reason)}`, error: true }))
       .finally(() => setConfirmingKey(current => current === key ? null : current));
   };
   const undoConfirm = (undoId: string) => {
-    setConfirmNotice({ text: "正在撤销…", undoId: null });
+    setListNotice({ text: "正在撤销…" });
     window.chalkLee.undoQuestionContent(undoId)
-      .then(result => setConfirmNotice({ undoId: null, text: !result.kept.length ? "已撤销核对，恢复“答案（AI）”标记"
+      .then(result => setListNotice({ text: !result.kept.length ? "已撤销核对，恢复“答案（AI）”标记"
         : `${result.restored ? "已撤销核对，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` }))
-      .catch(reason => setConfirmNotice({ undoId: null, error: true, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
+      .catch(reason => setListNotice({ error: true, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
   };
-  useEffect(() => { setConfirmNotice(null); }, [searchId, filters.solution]);
+  /** Takes a question out of the library or puts it back; the documents keep it either way. */
+  const setRemoved = (item: QuestionBankResult, removed: boolean) => {
+    void removal?.set([questionLocationOf(item)], removed, { label: item.number ? chalkLeeQuestionNumberName(item.number) : "这道题" });
+  };
+  useEffect(() => { setListNotice(null); }, [searchId, filters.solution, selection.scope]);
+  // Whatever took questions out or put them back while the list is shown, a card or the bar, says so above it with the undo.
+  const lastRemoval = removal?.lastChange ?? null;
+  const shownRemoval = useRef(lastRemoval?.id ?? 0);
+  useEffect(() => {
+    if (!lastRemoval || lastRemoval.id === shownRemoval.current) return;
+    shownRemoval.current = lastRemoval.id;
+    if (!active) return;
+    const change = lastRemoval;
+    setListNotice({ text: removalChangeText(change), error: Boolean(change.error),
+      ...(change.error || change.undo ? {} : { undo: () => void removal?.set(change.questions, !change.removed, { label: change.label, undo: true }) }) });
+  }, [lastRemoval, active]);
   useLayoutEffect(() => {
     if (shownSearchRef.current === searchId) return;
     shownSearchRef.current = searchId;
@@ -250,7 +270,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const tagConditions = selection.scope === "tags" ? selection.nodes : [];
   const filterConditions = FILTER_ROWS.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
   const queryText = query.trim();
-  const conditionCount = tagConditions.length + filterConditions.length + (selection.scope === "untagged" ? 1 : 0);
+  const scopeCondition = selection.scope === "untagged" || selection.scope === "removed";
+  const conditionCount = tagConditions.length + filterConditions.length + (scopeCondition ? 1 : 0) + (documentCondition ? 1 : 0);
   const barConditionCount = conditionCount + (queryText ? 1 : 0);
   const strict = matchAll && units.length > 1;
 
@@ -432,9 +453,12 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
           {filtersOpen ? <div className="question-library-filters">{FILTER_ROWS.map(row => filterRow(row.key, row.label))}</div> : null}
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
+              {documentCondition ? <ConditionChip icon={<FileText size={11} aria-hidden="true" />} label={`《${documentCondition.title}》`} title={`只看这份文档的题：${documentCondition.path}`} onRemove={() => setDocument(null)} /> : null}
+              {documentCondition && (queryText || conditionCount > 1) ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {queryText ? <ConditionChip label={`关键词：${queryText}`} onRemove={clearQuery} /> : null}
-              {queryText && conditionCount ? <span className="question-library-divider" aria-hidden="true" /> : null}
+              {queryText && conditionCount - (documentCondition ? 1 : 0) ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {selection.scope === "untagged" ? <ConditionChip icon={<Tag size={11} aria-hidden="true" />} label="未打标签" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
+              {selection.scope === "removed" ? <ConditionChip icon={<ArchiveX size={11} aria-hidden="true" />} label="已移出题库" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
               {tagConditions.map((ref, index) => (
                 <span key={nodeKey(ref)} className="question-library-condition-item">
                   {index ? <span className="question-library-joint">{strict ? "且" : "或"}</span> : null}
@@ -451,7 +475,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                   <button type="button" aria-pressed={matchAll} title="题目要带有每一个所选标签；勾选整个分组时，带有该分组下任一标签即算" onClick={() => setMatchAll(true)}>严格匹配</button>
                 </div>
               ) : null}
-              {(tagConditions.length || selection.scope === "untagged") && filterConditions.length ? <span className="question-library-divider" aria-hidden="true" /> : null}
+              {(tagConditions.length || scopeCondition) && filterConditions.length ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {filterConditions.map(condition => (
                 <ConditionChip key={condition.key} label={`${FILTER_ROWS.find(row => row.key === condition.key)!.label}：${filterLabel(condition.key, condition.value)}`}
                   onRemove={() => setFilter(condition.key, null)} />
@@ -460,11 +484,11 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               {foundText ? <small className="question-library-count" aria-live="polite">{foundText}</small> : null}
             </div>
           ) : null}
-          {confirmNotice ? (
-            <div className={`question-library-confirm-note${confirmNotice.error ? " is-error" : ""}`} role={confirmNotice.error ? "alert" : "status"} aria-live="polite">
-              <span>{confirmNotice.text}</span>
-              {confirmNotice.undoId ? <button type="button" className="question-library-confirm-undo" onClick={() => undoConfirm(confirmNotice.undoId!)}>撤销</button> : null}
-              <button type="button" className="question-bank-icon-button question-library-confirm-close" aria-label="关闭提示" onClick={() => setConfirmNotice(null)}><X size={12} /></button>
+          {listNotice ? (
+            <div className={`question-library-confirm-note${listNotice.error ? " is-error" : ""}`} role={listNotice.error ? "alert" : "status"} aria-live="polite">
+              <span>{listNotice.text}</span>
+              {listNotice.undo ? <button type="button" className="question-library-confirm-undo" onClick={listNotice.undo}>撤销</button> : null}
+              <button type="button" className="question-bank-icon-button question-library-confirm-close" aria-label="关闭提示" onClick={() => setListNotice(null)}><X size={12} /></button>
             </div>
           ) : null}
         </div>
@@ -479,7 +503,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
             {!library.workspaceRoot ? <div className="question-bank-empty"><SquareLibrary size={26} /><span>打开工作区后，即可在这里浏览其中所有 ChalkLee 的题目</span></div>
               : error ? <div className="question-bank-empty"><span>{error}</span></div>
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>
-              : !items.length ? <EmptyLibrary response={response} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
+              : !items.length ? <EmptyLibrary response={response} searching={Boolean(query.trim())} filtered={conditionCount > 0} removedList={showingRemoved} onClear={library.clearConditions} />
               : <>
                 {items.map((item, index) => {
                   const key = questionKey(item);
@@ -513,6 +537,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       reviewAi={filters.solution === "ai"}
                       confirmingAi={confirmingKey === key}
                       onConfirmAi={() => confirmAiSolutions(item)}
+                      removed={showingRemoved}
+                      onSetRemoved={removal ? () => setRemoved(item, !showingRemoved) : undefined}
                       onToggleBasket={() => onToggleBasket(questionLocationOf(item), copiesOf(item))}
                       onOpenPaper={() => onOpenPaper(questionLocationOf(item), highlight)}
                       onShowSources={() => onShowSources(item)}
@@ -544,8 +570,9 @@ function ConditionChip({ icon, label, title, onRemove }: { icon?: ReactNode; lab
   );
 }
 
-function EmptyLibrary({ response, searching, filtered, onClear }: { response: NonNullable<QuestionLibrary["response"]>; searching: boolean; filtered: boolean; onClear(): void }) {
+function EmptyLibrary({ response, searching, filtered, removedList, onClear }: { response: NonNullable<QuestionLibrary["response"]>; searching: boolean; filtered: boolean; removedList: boolean; onClear(): void }) {
   if (response.status.state === "indexing") return <div className="question-bank-empty"><span className="loading-spinner" /><span>正在建立索引，已读完的文档可以先看</span></div>;
+  if (removedList && !searching && !filtered) return <div className="question-bank-empty"><ArchiveX size={26} /><span>没有移出题库的题</span></div>;
   if (!response.status.questionCount) return <div className="question-bank-empty"><SquareLibrary size={26} /><span>工作区中还没有 ChalkLee 题目</span><small>PDF、Word、Markdown 转换为 ChalkLee 后，其中的题目会出现在这里</small></div>;
   return (
     <div className="question-bank-empty">
@@ -566,7 +593,7 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
@@ -579,6 +606,10 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   reviewAi: boolean;
   confirmingAi: boolean;
   onConfirmAi(): void;
+  /** Listed among the questions taken out of the library, so the card offers to put it back. */
+  removed: boolean;
+  /** Takes the question out of the library, or puts it back where it is listed as taken out. */
+  onSetRemoved?(): void;
   observeNear: ReturnType<typeof useQuestionCardViewport>["observeNear"];
   editCaret: { x: number; y: number } | null;
   onEdit(caret: { x: number; y: number } | null): void;
@@ -781,6 +812,11 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
             </button>
           ) : null}
           <div className="question-card-actions">
+            {!editing && onSetRemoved && !removed ? (
+              <button type="button" className="question-card-remove" title="移出题库，文档里的题不变" aria-label="移出题库" onClick={onSetRemoved}>
+                <ArchiveX size={14} />
+              </button>
+            ) : null}
             {!editing && onAskSimilar ? (
               <button type="button" className="question-card-similar" title="用 ChalkLee AI 出相似题" aria-label="用 ChalkLee AI 出相似题" onClick={onAskSimilar}>
                 <CopyPlus size={14} />
@@ -793,6 +829,11 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
             ) : null}
             {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button>
               : <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这道题" onClick={() => onEdit(null)}><PenLine size={14} /></button>}
+            {!editing && onSetRemoved && removed ? (
+              <button type="button" className="question-card-confirm" title="放回题库，搜题时又能找到" aria-label="放回题库" onClick={onSetRemoved}>
+                <ArchiveRestore size={13} strokeWidth={2.2} aria-hidden="true" /><span>放回题库</span>
+              </button>
+            ) : null}
             {canConfirmAi ? (
               <button type="button" className="question-card-confirm" disabled={confirmingAi} title="核对无误，去掉答案和解析的 AI 标记" aria-label="核对无误，去掉答案和解析的 AI 标记" onClick={onConfirmAi}>
                 <Check size={13} strokeWidth={2.2} aria-hidden="true" /><span>核对无误</span>

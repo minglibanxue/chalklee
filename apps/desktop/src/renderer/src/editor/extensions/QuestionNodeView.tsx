@@ -5,13 +5,14 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
+import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
@@ -72,6 +73,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const inspector = useChalkLeePropertiesToggle();
   const basket = useChalkLeeQuestionBasket();
   const picks = useChalkLeeQuestionPicks();
+  const removal = useChalkLeeQuestionRemoval();
   const askAssistant = useChalkLeeQuestionAssistant();
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -96,6 +98,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const pickable = Boolean(picks) && position !== false && !isNestedQuestion(editor, position);
   const picked = pickable && picks!.has(String(node.attrs.id));
   const picking = pickable && picks!.picking;
+  // Whole questions and groups go out of the library and back, as the library lists them.
+  const removable = Boolean(removal) && position !== false && !isNestedQuestion(editor, position);
+  const removedFromLibrary = removable && removal!.has(String(node.attrs.id));
   const toggleBasket = () => {
     if (!basket || basketBusy) return;
     setBasketBusy(true);
@@ -390,6 +395,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           {openWhiteboard && position !== false && !isNestedQuestion(editor, position) ? (
             <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
               <Presentation size={14} /><span>讲解白板</span>
+            </button>
+          ) : null}
+          {removable && !confirmDelete ? (
+            <button type="button" title={removedFromLibrary ? "放回题库，搜题时又能找到" : "移出题库，文档里的题不变"} aria-label={removedFromLibrary ? "放回题库" : "移出题库"}
+              onClick={run(() => removal!.set(String(node.attrs.id), !removedFromLibrary,
+                autoValue !== undefined ? chalkLeeQuestionNumberName(String(autoValue), isGroup) : numberMode === "fixed" || frameNumber ? questionLabel : isGroup ? "这道题组" : "这道题"), true)}>
+              {removedFromLibrary ? <ArchiveRestore size={14} /> : <ArchiveX size={14} />}<span>{removedFromLibrary ? "放回题库" : "移出题库"}</span>
             </button>
           ) : null}
           {confirmDelete ? (

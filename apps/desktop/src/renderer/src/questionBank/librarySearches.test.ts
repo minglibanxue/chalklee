@@ -71,4 +71,16 @@ describe("saved search tabs", () => {
     storage.set("chalklee.question-library.searches:/w", "{");
     expect(loadLibrarySearches("/w", false).searches).toHaveLength(1);
   });
+
+  it("keeps a tab's document and the questions taken out of the library, each a search of its own", () => {
+    const document = { path: "初三/期中.chalklee", title: "期中" };
+    let state = stateOf("");
+    state = showLibrarySearch(state, conditions("", { document, sort: "document" }));
+    state = showLibrarySearch(state, conditions("", { selection: { scope: "removed", nodes: [] } }));
+    expect(state.searches.map(search => [search.document?.title ?? null, search.selection.scope])).toEqual([["期中", "all"], [null, "removed"]]);
+    expect(showLibrarySearch(state, conditions("", { document, sort: "document" })).activeId).toBe(state.searches[0].id);
+    saveLibrarySearches(state);
+    const loaded = loadLibrarySearches("/w", false);
+    expect(loaded.searches.map(search => [search.document, search.selection.scope, search.sort])).toEqual([[document, "all", "document"], [null, "removed", "default"]]);
+  });
 });

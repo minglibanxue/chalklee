@@ -79,7 +79,7 @@ await chalklee.storage.keys();
 
 | 方法 | 权限 | 说明 |
 |---|---|---|
-| `bank.search({ query, year, grade, type, difficulty, tags, limit })` | `question-bank.read` | 搜索当前工作区的题库；`type`、`difficulty` 传 `"unset"` 找没标题型、没标难度的题 |
+| `bank.search({ query, year, grade, type, difficulty, tags, limit })` | `question-bank.read` | 搜索当前工作区的题库；`type`、`difficulty` 传 `"unset"` 找没标题型、没标难度的题；老师移出题库的题不在结果中 |
 | `basket.add([{ path, questionId }])` | `basket.write` | 加入选题篮 |
 
 `type` 用老师看到的题型名称，如 `选择题`、`实验探究题`、`阅读理解`，与题库“题型”筛选一致；结果中每道题的 `type` 也是这样的名称。

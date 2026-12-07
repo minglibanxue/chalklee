@@ -26,7 +26,7 @@ const browserChannels = new Set([
   "workspace:file-clipboard", "workspace:set-file-clipboard", "workspace:clear-file-clipboard", "workspace:paste-entry", "workspace:duplicate-entry", "workspace:rename-entry", "workspace:trash-entry",
   "document:read", "document:read-image", "document:html-page-url", "document:write", "document:open-in-app", "document:create-chalklee", "workspace:create-directory", "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md",
   "question-bank:search", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-basket:read", "question-basket:write",
-  "question-tags:read", "question-tags:write", "question-bank:update-question", "question-bank:undo-question-edit",
+  "question-tags:read", "question-tags:write", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
   "box-styles:list", "box-styles:save", "box-styles:rename", "box-styles:delete", "layouts:list", "layouts:save", "layouts:rename", "layouts:delete"
 ]);

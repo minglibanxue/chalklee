@@ -183,12 +183,13 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
       solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
       untagged: Type.Optional(Type.Boolean({ description: "只看未打标签的题目" })),
+      removed: Type.Optional(Type.Boolean({ description: "只看老师移出题库的题" })),
       tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, default: 20 }))
     }, strict),
     execute: async ({ limit, ...filters }, host) => {

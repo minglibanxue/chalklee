@@ -8,13 +8,17 @@ export interface QuestionLibraryFilters { year: number | null; grade: number | n
 export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null };
 export const LIBRARY_PAGE = 100;
 
-/** What a search tab lists: the words, the filter rows, the tag tree's picks and the result order. */
+/** One ChalkLee whose questions a tab lists: its workspace-relative path and the name it showed when picked. */
+export interface LibraryDocumentCondition { path: string; title: string }
+
+/** What a search tab lists: the words, the filter rows, the tag tree's picks, one document and the result order. */
 export interface LibrarySearchConditions {
   query: string;
   filters: QuestionLibraryFilters;
   selection: TagSelection;
   matchAll: boolean;
   sort?: QuestionBankSort;
+  document?: LibraryDocumentCondition | null;
 }
 
 /** One search tab: its conditions, the last list it showed and the question picked in it. */
@@ -50,12 +54,13 @@ export function createLibrarySearch(conditions: Partial<LibrarySearchConditions>
     selection: conditions.selection ?? ALL_QUESTIONS,
     matchAll: conditions.matchAll ?? false,
     sort: conditions.sort ?? "default",
+    document: conditions.document ?? null,
     limit: LIBRARY_PAGE, response: null, responseKey: null, error: null, selected: null
   };
 }
 
 export function hasConditions(search: LibrarySearchConditions): boolean {
-  return Boolean(search.query.trim()) || search.selection.scope !== "all" || Object.values(search.filters).some(value => value != null);
+  return Boolean(search.query.trim()) || search.selection.scope !== "all" || Object.values(search.filters).some(value => value != null) || Boolean(search.document);
 }
 
 export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchConditions): boolean {
@@ -65,6 +70,7 @@ export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchCondi
     && tagsA.length === tagsB.length && tagsA.every((key, index) => key === tagsB[index])
     && (tagsA.length < 2 || a.matchAll === b.matchAll)
     && (a.sort ?? "default") === (b.sort ?? "default")
+    && (a.document?.path ?? null) === (b.document?.path ?? null)
     && (Object.keys(EMPTY_LIBRARY_FILTERS) as Array<keyof QuestionLibraryFilters>).every(key => a.filters[key] === b.filters[key]);
 }
 
@@ -130,8 +136,8 @@ export function saveLibrarySearches(state: LibrarySearchState) {
   if (!state.root) return;
   const searches = state.searches.slice(0, MAX_SAVED_SEARCHES);
   const record = {
-    searches: searches.map(({ query, filters, selection, matchAll, sort }) => ({
-      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {})
+    searches: searches.map(({ query, filters, selection, matchAll, sort, document }) => ({
+      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {}), ...(document ? { document } : {})
     })),
     active: Math.max(0, searches.findIndex(search => search.id === state.activeId))
   };
@@ -150,7 +156,8 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
     if (ref?.kind === "group" && typeof ref.id === "string" && ref.id) return [{ kind: "group", id: ref.id }];
     return [];
   });
-  const scope = selection.scope === "untagged" ? "untagged" : selection.scope === "tags" && nodes.length ? "tags" : "all";
+  const scope = selection.scope === "untagged" || selection.scope === "removed" ? selection.scope : selection.scope === "tags" && nodes.length ? "tags" : "all";
+  const document = item.document && typeof item.document === "object" ? item.document as Record<string, unknown> : null;
   return {
     query: typeof item.query === "string" ? item.query.slice(0, MAX_QUERY_LENGTH) : "",
     filters: {
@@ -162,6 +169,9 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
     },
     selection: scope === "tags" ? { scope, nodes } : { scope, nodes: [] },
     matchAll: item.matchAll === true,
-    sort: typeof item.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, item.sort) ? item.sort as QuestionBankSort : "default"
+    sort: typeof item.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, item.sort) ? item.sort as QuestionBankSort : "default",
+    document: typeof document?.path === "string" && document.path && document.path.length <= 1000
+      ? { path: document.path, title: typeof document.title === "string" && document.title ? document.title.slice(0, 200) : document.path.split("/").pop()!.replace(/\.chalklee$/i, "") }
+      : null
   };
 }

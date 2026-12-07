@@ -96,6 +96,8 @@ export interface AssistantQuestionSearch {
   difficulty?: QuestionDifficultyFilter;
   solution?: QuestionSolutionFilter;
   untagged?: boolean;
+  /** The questions the teacher took out of the library. */
+  removed?: boolean;
   /** Every one of them, as in question_search. */
   tags?: string[];
   total: number;

@@ -109,7 +109,7 @@
 .question-tag-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .question-tag-row.group > .question-tag-name { color: var(--cm-ui-heading); font-weight: 500; }
 .question-tag-untagged-icon { flex: none; color: var(--cm-ui-muted); }
-.question-tag-row.untagged.active > .question-tag-untagged-icon { color: var(--cm-theme-accent-ink); }
+.question-tag-row:is(.untagged, .removed).active > .question-tag-untagged-icon { color: var(--cm-theme-accent-ink); }
 .question-tag-row.active > .question-tag-name { color: var(--cm-theme-accent-ink); font-weight: 500; }
 .question-tag-row.empty:not(.group) > .question-tag-name { color: var(--cm-ui-muted); }
 /* Drop targets while regrouping: a line between rows, or the group itself. */
@@ -414,7 +414,7 @@
   color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface); font: inherit; font-size: var(--cm-font-size-small); font-weight: 500; white-space: nowrap; cursor: pointer;
 }
 .question-card-confirm:disabled { opacity: .5; cursor: default; }
-.question-card-edit, .question-card-similar, .question-card-whiteboard {
+.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove {
   flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0; box-sizing: border-box;
   border: 0; border-radius: 8px; color: var(--cm-ui-muted); background: transparent; cursor: pointer; opacity: 0;
 }
@@ -422,9 +422,9 @@
   flex: none; height: 26px; display: inline-flex; align-items: center; gap: 3px; padding: 0 10px 0 8px; box-sizing: border-box;
   border: 0; border-radius: 6px; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
-.question-card:hover :is(.question-card-edit, .question-card-similar, .question-card-whiteboard),
-.question-card:focus-within :is(.question-card-edit, .question-card-similar, .question-card-whiteboard),
-.question-card.selected :is(.question-card-edit, .question-card-similar, .question-card-whiteboard) { opacity: 1; }
+.question-card:hover :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove),
+.question-card:focus-within :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove),
+.question-card.selected :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove) { opacity: 1; }
 .question-card-sheet { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 /* The same sheet for reading and editing, so nothing moves when a question opens. Light mode merges directly
    into the white list canvas with no frame; dark mode keeps the white paper fill so ink and figures stay crisp. */

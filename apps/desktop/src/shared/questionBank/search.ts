@@ -168,6 +168,10 @@ export interface QuestionBankFilters {
   tagMatch?: "any" | "all";
   /** Only questions without tags (year and grade tags do not count). */
   untagged?: boolean;
+  /** Only the questions the teacher took out of the library; otherwise they are left out. */
+  removed?: boolean;
+  /** Only questions in this ChalkLee, by its workspace-relative path; each card shows that document's copy. */
+  document?: string | null;
 }
 
 export interface QuestionBankSearchRequest extends QuestionBankFilters {
@@ -217,6 +221,8 @@ export interface QuestionBankFacets {
   tags: QuestionBankCount[];
   /** Counts for the library's tag tree; present when the workspace's tag groups are known. */
   tagTree?: QuestionBankTagTreeCounts;
+  /** Questions taken out of the library that the search and the other filters would list, before any tag condition. */
+  removed?: number;
 }
 
 /** Each count is over the search and the other filters, before any tag condition, one per question. */
@@ -263,6 +269,14 @@ export interface QuestionBankOverview {
 }
 
 export interface QuestionBankChange { revision: number; status: QuestionBankIndexStatus }
+
+/** The questions out of the library after taking some out or putting them back. */
+export interface QuestionBankRemovals {
+  /** How many questions the request named, each counted once however many copies it has. */
+  questions: number;
+  /** Every saved copy of a question out of the library, so a document can tell which of its questions are. */
+  removed: Array<{ path: string; questionId: string }>;
+}
 
 export interface QuestionSnapshotAsset { id: string; path: string; mediaType: string; sha256: string; data: ArrayBuffer }
 
@@ -388,6 +402,8 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     tagUnits: tagUnits.length ? tagUnits : null,
     tagMatch: value.tagMatch === "all" ? "all" : "any",
     untagged: value.untagged === true,
+    ...(value.removed === true ? { removed: true } : {}),
+    ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
     sort: typeof value.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, value.sort) ? value.sort as QuestionBankSort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
@@ -1614,10 +1630,18 @@ const universeCache = new WeakMap<readonly IndexedQuestion[], {
   /** Whether some question has no difficulty, some a type given and some none. */
   unrated: boolean; typed: boolean; untyped: boolean;
 }>();
-/** Questions count once per duplicate group; a group is recent only when every copy sits in a recent document. */
-export function summarizeQuestionBank(questions: readonly IndexedQuestion[], recentPaths: ReadonlySet<string>) {
+/**
+ * Questions count once per duplicate group; a group is recent only when every copy sits in a recent document.
+ * Questions taken out of the library do not count.
+ */
+export function summarizeQuestionBank(questions: readonly IndexedQuestion[], recentPaths: ReadonlySet<string>, removed?: (question: IndexedQuestion) => boolean) {
   const groups = new Map<string, boolean>();
-  for (const question of questions) groups.set(question.duplicateGroup, (groups.get(question.duplicateGroup) ?? true) && recentPaths.has(question.path));
+  const out = new Set<string>();
+  for (const question of questions) {
+    groups.set(question.duplicateGroup, (groups.get(question.duplicateGroup) ?? true) && recentPaths.has(question.path));
+    if (removed?.(question)) out.add(question.duplicateGroup);
+  }
+  for (const group of out) groups.delete(group);
   return { questions: groups.size, recentQuestions: [...groups.values()].filter(Boolean).length, tags: facetUniverse(questions).tags.length };
 }
 
@@ -1680,7 +1704,7 @@ const difficultyRank = (difficulty: QuestionDifficulty | null, direction: 1 | -1
 export function searchQuestionBank(
   questions: readonly IndexedQuestion[],
   request: QuestionBankSearchRequest,
-  context: { root: string; revision: number; status: QuestionBankIndexStatus; documentOrder?: (path: string) => number; documentModifiedAt?: (path: string) => number; tagTree?: QuestionTagTree }
+  context: { root: string; revision: number; status: QuestionBankIndexStatus; documentOrder?: (path: string) => number; documentModifiedAt?: (path: string) => number; tagTree?: QuestionTagTree; removed?: (question: IndexedQuestion) => boolean }
 ): QuestionBankSearchResponse {
   const prepared = prepareQuestionBankSearch(questions, request, context);
   return { revision: context.revision, ...prepared.page(request.limit), status: context.status };
@@ -1694,7 +1718,8 @@ export interface PreparedQuestionBankSearch {
 export function prepareQuestionBankSearch(
   questions: readonly IndexedQuestion[],
   request: QuestionBankSearchRequest,
-  context: { documentOrder?: (path: string) => number; documentModifiedAt?: (path: string) => number; tagTree?: QuestionTagTree }
+  /** `removed`: whether the teacher took this copy out of the library, which takes the whole question out. */
+  context: { documentOrder?: (path: string) => number; documentModifiedAt?: (path: string) => number; tagTree?: QuestionTagTree; removed?: (question: IndexedQuestion) => boolean }
 ): PreparedQuestionBankSearch {
   const tokens = normalizeQuestionQuery(request.query);
   const hasTokens = tokens.length > 0;
@@ -1708,12 +1733,17 @@ export function prepareQuestionBankSearch(
   const typeCounts = new Map<QuestionBankType, number>(), difficultyCounts = new Map<QuestionDifficulty | null, number>();
   const solutionCounts = new Map<QuestionSolutionFilter, number>();
   const tagCounts = new Map<string, number>();
+  let removedCount = 0;
+  const removedOf = context.removed;
   const count = <T>(counts: Map<T, number>, value: T) => counts.set(value, (counts.get(value) ?? 0) + 1);
   const countEach = <T>(counts: Map<T, number>, values: readonly T[]) => {
     if (values.length === 1) count(counts, values[0]);
     else if (values.length > 1) for (const value of new Set(values)) count(counts, value);
   };
   for (const group of questionGroups(questions).groups) {
+    // One document's questions show the copy in that document, found by words in any copy.
+    const documentCopy = request.document ? group.copies.find(copy => copy.relativePath === request.document) : undefined;
+    if (request.document && !documentCopy) continue;
     const first = group.copies[0];
     let best = hasTokens ? score(first, tokens) : 1;
     let copyToShow = best ? first : null;
@@ -1728,6 +1758,9 @@ export function prepareQuestionBankSearch(
       best = Math.max(best, value);
     }
     if (!copyToShow) continue;
+    if (documentCopy) copyToShow = documentCopy;
+    const groupRemoved = Boolean(removedOf && group.copies.some(removedOf));
+    if (request.removed && !groupRemoved) continue;
     // When filtering by unchecked AI answers, surface any copy carrying `origin: "ai"` so none is hidden behind a complete original copy.
     const activeCopy = request.solution === "ai" && aiCopy ? aiCopy : copyToShow;
     const { type } = activeCopy, difficulty = activeCopy.difficulty ?? group.difficulty;
@@ -1739,6 +1772,9 @@ export function prepareQuestionBankSearch(
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
     const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches);
+    if (groupRemoved && !misses) removedCount++;
+    // A question taken out of the library shows only where they are listed, and then nothing else does.
+    if (groupRemoved !== Boolean(request.removed)) continue;
     // Each facet ignores its own filter. Two misses rule out every facet.
     if (misses > 1) continue;
     if (tagTreeCounter && !misses) {
@@ -1788,7 +1824,8 @@ export function prepareQuestionBankSearch(
 
   const facets = {
     years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, rated: universe.rated,
-    ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {})
+    ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {}),
+    ...(removedOf ? { removed: removedCount } : {})
   };
   const documentOrder = context.documentOrder ?? (() => 0);
   const sort = request.sort ?? "default";

@@ -11,7 +11,7 @@ import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResul
 import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
-import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
+import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -481,6 +481,13 @@ export interface ChalkLeeDesktopApi {
   /** Clears `origin: "ai"` on the question's answers/analyses and on matching copies, returning an undo id. */
   confirmQuestionAiSolutions(path: string, questionId: string): Promise<QuestionContentSaveResult>;
   undoQuestionContent(undoId: string): Promise<QuestionAttributeUndoResult>;
+  /** Every saved copy of the questions the teacher took out of the library. */
+  readRemovedQuestions?(): Promise<QuestionBankRemovals>;
+  /**
+   * Takes questions out of the library or puts them back, each with every copy the library shows as the same
+   * question. The documents keep their questions; only the library's record in the workspace changes.
+   */
+  setQuestionsRemoved?(questions: Array<{ path: string; questionId: string }>, removed: boolean): Promise<QuestionBankRemovals>;
   /** The question library's tag groups for the open workspace. */
   readQuestionTagTree(): Promise<QuestionTagTree>;
   /** Saves the tag groups; resolves with the tree as stored (normalized). */

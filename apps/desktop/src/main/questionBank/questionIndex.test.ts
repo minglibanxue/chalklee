@@ -519,6 +519,83 @@ describe("workspace question bank index", () => {
     reopened.close();
     await expect(reopened.writeTagTree({ groups: [], tags: [] })).rejects.toThrow("尚未打开工作区");
   });
+
+  it("takes a question out of the library with every copy, leaving the documents as they are, and puts it back", async () => {
+    const stem = "已知二次函数的图象经过原点和点 (2, 0)，求它的顶点坐标";
+    const first = path.join(root, "初三", "期中.chalklee"), second = path.join(root, "初三", "期中（讲评）.chalklee");
+    await writePaper(first, [question("d1", stem), question("d4", "一元二次方程根的判别式与根的个数")]);
+    await writePaper(second, [question("d2", stem)]);
+    const bytes = async () => [await readFile(first), await readFile(second)].map(data => createHash("sha256").update(data).digest("hex"));
+    const before = await bytes();
+    const index = await openIndex();
+    expect(index.search({ query: "顶点坐标 原点" }).items[0].duplicates).toHaveLength(1);
+    const total = index.search({ query: "" }).total;
+    expect((await index.overview()).questions).toBe(total);
+
+    const taken = await index.setRemoved([{ path: first, questionId: "d1" }], true);
+    expect(taken.questions).toBe(1);
+    expect(taken.removed.map(item => item.questionId).sort()).toEqual(["d1", "d2"]);
+    expect(index.search({ query: "顶点坐标 原点" }).total).toBe(0);
+    const listed = index.search({ query: "" });
+    expect(listed.total).toBe(total - 1);
+    expect(listed.facets.removed).toBe(1);
+    expect((await index.overview()).questions).toBe(total - 1);
+    const out = index.search({ query: "", removed: true });
+    expect(out.items.map(item => item.questionId)).toEqual(["d1"]);
+    expect(out.facets.removed).toBe(1);
+    expect(index.search({ query: "", removed: true, document: "初三/期中（讲评）.chalklee" }).items.map(item => item.questionId)).toEqual(["d2"]);
+    const stored = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "removed.json"), "utf8"));
+    expect(stored.items.map((item: { relativePath: string }) => item.relativePath).sort()).toEqual(["初三/期中.chalklee", "初三/期中（讲评）.chalklee"]);
+    expect(await bytes()).toEqual(before);
+
+    // Put back from the other copy: every record of the question goes.
+    const back = await index.setRemoved([{ path: second, questionId: "d2" }], false);
+    expect(back.removed).toEqual([]);
+    expect(index.search({ query: "顶点坐标 原点" }).total).toBe(1);
+    expect(index.search({ query: "" }).facets.removed).toBe(0);
+    expect(await bytes()).toEqual(before);
+  });
+
+  it("keeps a question out after the workspace reopens, its document moves and a new copy of it is saved", async () => {
+    const index = await openIndex();
+    const paper = path.join(root, "高三", "数列卷.chalklee");
+    await index.setRemoved([{ path: paper, questionId: "q3" }, { path: path.join(root, "..", "outside.chalklee"), questionId: "x" }], true);
+    expect(index.search({ query: "等比" }).total).toBe(0);
+    index.close();
+
+    const reopened = await openIndex();
+    expect(reopened.search({ query: "等比" }).total).toBe(0);
+    expect((await reopened.readRemoved()).removed).toEqual([{ path: paper, questionId: "q3" }]);
+    const moved = path.join(root, "数列卷（终版）.chalklee");
+    await rename(paper, moved);
+    await reopened.remove(paper);
+    await reopened.update(moved);
+    await reopened.flush();
+    expect(reopened.search({ query: "等比" }).total).toBe(0);
+    expect(reopened.search({ query: "等比", removed: true }).items.map(item => item.relativePath)).toEqual(["数列卷（终版）.chalklee"]);
+    const stored = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "removed.json"), "utf8"));
+    expect(stored.items.map((item: { relativePath: string }) => item.relativePath)).toEqual(["数列卷（终版）.chalklee"]);
+
+    // A paper converted later with the same question merges with it, so it stays out too.
+    const later = path.join(root, "高三", "复习卷.chalklee");
+    await writePaper(later, [question("q8", "等比数列的前 n 项和")]);
+    await reopened.update(later);
+    await reopened.flush();
+    expect(reopened.search({ query: "等比" }).total).toBe(0);
+    expect((await reopened.readRemoved()).removed.map(item => item.questionId).sort()).toEqual(["q3", "q8"]);
+  });
+
+  it("lists one document's questions, showing that document's copy", async () => {
+    const stem = "已知等差数列的首项为 1，公差为 2，求第 10 项";
+    await writePaper(path.join(root, "高三", "复习卷.chalklee"), [question("r1", stem), question("r2", "数学归纳法证明不等式的基本步骤")]);
+    await writePaper(path.join(root, "高三", "周测.chalklee"), [question("r3", stem)]);
+    const index = await openIndex();
+    const listed = index.search({ query: "", document: "高三/周测.chalklee", sort: "document" });
+    expect(listed.items.map(item => [item.questionId, item.relativePath])).toEqual([["r3", "高三/周测.chalklee"]]);
+    expect(listed.items[0].duplicates.map(copy => copy.questionId)).toEqual(["r1"]);
+    expect(index.search({ query: "", document: "高三/复习卷.chalklee", sort: "document" }).items.map(item => item.questionId)).toEqual(["r1", "r2"]);
+    expect(index.search({ query: "归纳", document: "高三/复习卷.chalklee" }).items.map(item => item.questionId)).toEqual(["r2"]);
+  });
 });
 
 describe("ChalkLee provenance pruning", () => {

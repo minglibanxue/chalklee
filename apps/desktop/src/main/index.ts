@@ -1517,6 +1517,8 @@ function registerIpc(): void {
     } finally { await reindex(written); }
     return { restored: written.size, kept };
   }));
+  handleDesktop("question-bank:removed", () => questionBank.readRemoved());
+  handleDesktop("question-bank:set-removed", (_event, questions: unknown, removed: unknown) => questionBank.setRemoved(questions, removed));
   handleDesktop("question-tags:read", () => questionBank.readTagTree());
   handleDesktop("question-tags:write", (_event, tree: unknown) => questionBank.writeTagTree(tree));
 

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleDashed, FolderMinus, FolderPlus, LibraryBig, Minus, Pencil, Search, Sparkles, Trash2, X } from "lucide-react";
+import { ArchiveX, Check, ChevronDown, CircleDashed, FolderMinus, FolderPlus, LibraryBig, Minus, Pencil, Search, Sparkles, Trash2, X } from "lucide-react";
 import { ListChevronsDownUp, ListChevronsUpDown, TagPlus } from "../ui/lucideBackports";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -64,7 +64,7 @@ function likelyStage(grades: ReadonlyArray<{ value: number; count: number }>): P
   return count ? stage : "初中";
 }
 
-/** The library's left pane: the teacher's tag groups, tags outside every group, then untagged questions. */
+/** The library's left pane: the teacher's tag groups, tags outside every group, then untagged questions and those taken out. */
 export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant }: { library: QuestionLibrary; notify(message: string): void; workspaceSwitcher: ReactNode; onAskAssistant?(text: string): void }) {
   const { tree, tagTree, selection, setSelection, collapsed, toggleCollapsed, setCollapsed, editTagTree, response } = library;
   const counts = response?.facets.tagTree;
@@ -323,6 +323,22 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   }
 
   const scope = selection.scope;
+  // Questions taken out of the library wait at the end, like a bin; the row shows once there are some.
+  const removedCount = response?.facets.removed ?? 0;
+  const removedRow = query || (!removedCount && scope !== "removed") ? null : (
+    <>
+      <div className={`question-tag-row removed${scope === "removed" ? " active" : ""}${removedCount ? "" : " empty"}`}>
+        <span className="question-tag-twist" aria-hidden="true" />
+        <ArchiveX size={14} className="question-tag-untagged-icon" aria-hidden="true" />
+        <button type="button" className="question-tag-name" aria-pressed={scope === "removed"}
+          title={scope === "removed" ? "再点一次显示全部题目" : "移出题库的题，文档里仍保留，可以放回"}
+          onClick={() => setSelection(scope === "removed" ? ALL_QUESTIONS : { scope: "removed", nodes: [] })}>
+          <span>已移出题库</span>
+        </button>
+        <em>{removedCount}</em>
+      </div>
+    </>
+  );
   /** The one node 只看 is on, if any; clicking it again lists every question. */
   const solo = scope === "tags" && selection.nodes.length === 1 ? nodeKey(selection.nodes[0]) : null;
   const topTagNaming = naming?.kind === "tag" && naming.groupId === null
@@ -463,6 +479,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
             </div>
           </>
         )}
+        {removedRow}
         {empty && !naming && !query ? (
           <div className="question-tag-empty">
             <strong>还没有标签</strong>

@@ -63,6 +63,8 @@ export class QuestionBankService {
   documentsWithTags(...args: QuestionBankArguments<"documentsWithTags">) { return this.call("documentsWithTags", ...args); }
   readTagTree() { return this.call("readTagTree"); }
   writeTagTree(...args: QuestionBankArguments<"writeTagTree">) { return this.call("writeTagTree", ...args); }
+  readRemoved() { return this.call("readRemoved"); }
+  setRemoved(...args: QuestionBankArguments<"setRemoved">) { return this.call("setRemoved", ...args); }
   flush() { return this.call("flush"); }
 
   dispose(): Promise<void> {

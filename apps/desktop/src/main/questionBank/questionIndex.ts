@@ -24,6 +24,7 @@ import {
   type QuestionBankEntry,
   type QuestionBankIndexStatus,
   type QuestionBankOverview,
+  type QuestionBankRemovals,
   type QuestionBankSearchRequest,
   type QuestionBankSearchResponse,
   type QuestionBasketDraft,
@@ -39,6 +40,10 @@ import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
 import { standaloneQuestion, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
 import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
+import {
+  REMOVED_QUESTIONS_VERSION, addRemovedQuestions, followRemovedQuestions, removedQuestionMatcher, restoreRemovedQuestions, sanitizeRemovedQuestions,
+  type RemovedQuestionCopy, type RemovedQuestionRecord
+} from "./removedQuestions";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
 const CACHE_VERSION = 16;
@@ -131,6 +136,13 @@ export class QuestionBankIndex {
   private tagTree: QuestionTagTree = EMPTY_QUESTION_TAG_TREE;
   private tagTreeLoad: Promise<unknown> = Promise.resolve();
   private tagTreeWrite: Promise<unknown> = Promise.resolve();
+  /** Questions the teacher took out of the library; the documents keep them. */
+  private removed: RemovedQuestionRecord[] = [];
+  private removedMatch = removedQuestionMatcher([]);
+  private removedLoad: Promise<unknown> = Promise.resolve();
+  private removedWrite: Promise<unknown> = Promise.resolve();
+  private removedRevision = 0;
+  private readonly isRemoved = (question: IndexedQuestion) => this.removedMatch(question);
   private archives = new Map<string, { fingerprint: string; bytes: number; pending: boolean; archive: Promise<ChalkLeeArchiveReader> }>();
   private pendingUpdates = new Map<string, IndexUpdate>();
   private activeUpdates = new Map<string, IndexUpdate>();
@@ -166,10 +178,12 @@ export class QuestionBankIndex {
     this.figureAspects.clear();
     this.tagTree = EMPTY_QUESTION_TAG_TREE;
     this.tagTreeLoad = this.loadTagTree(root).then(tagTree => this.updateTagTree(tagTree, generation));
+    this.setRemovedRecords([]);
+    this.removedLoad = readWorkspaceRemovedQuestions(root).then(records => { if (generation === this.generation) this.setRemovedRecords(records); });
     const files = chalkLeeFiles(tree);
     this.status = { state: "indexing", indexedDocuments: 0, totalDocuments: files.length, questionCount: 0, failedDocuments: 0 };
-    const [{ documents: cache, figures, aspects, state }, , verifiedArchives] = await Promise.all([
-      this.readCache(root), this.tagTreeLoad,
+    const [{ documents: cache, figures, aspects, state }, , , verifiedArchives] = await Promise.all([
+      this.readCache(root), this.tagTreeLoad, this.removedLoad,
       validationCacheDirectory ? openWorkspaceArchiveValidationCache(validationCacheDirectory, root) : undefined
     ]);
     if (generation !== this.generation) return;
@@ -231,6 +245,7 @@ export class QuestionBankIndex {
     this.figurePrints.clear();
     this.figureAspects.clear();
     this.tagTree = EMPTY_QUESTION_TAG_TREE;
+    this.setRemovedRecords([]);
     this.status = { state: "idle", indexedDocuments: 0, totalDocuments: 0, questionCount: 0, failedDocuments: 0 };
   }
 
@@ -315,6 +330,7 @@ export class QuestionBankIndex {
     } else {
       prepared = prepareQuestionBankSearch(this.questions, request, {
         tagTree: this.tagTree,
+        removed: this.isRemoved,
         documentModifiedAt: filePath => this.documents.get(filePath)?.modifiedAt ?? 0
       });
       if (key !== null && prepared.total <= SEARCH_CACHE_MATCHES) this.rememberSearch(key, prepared);
@@ -323,7 +339,7 @@ export class QuestionBankIndex {
   }
 
   private get searchVersion() {
-    return `${this.generation}:${this.revision}:${this.tagRevision}`;
+    return `${this.generation}:${this.revision}:${this.tagRevision}:${this.removedRevision}`;
   }
 
   searchIfChanged(input: unknown, knownVersion: string): QuestionBankSearchResponse | null {
@@ -371,7 +387,7 @@ export class QuestionBankIndex {
       }
     }
     if (pending.length) await Promise.all(pending);
-    const value = { documents, recentDocuments: recent.size, ...summarizeQuestionBank(questions, recent) };
+    const value = { documents, recentDocuments: recent.size, ...summarizeQuestionBank(questions, recent, this.isRemoved) };
     // Waiting for disk may overlap a workspace switch or an index change.
     if (!pending.length) this.overviewCache = { calculatedAt: now, expiresAt, value };
     return { ...value };
@@ -506,6 +522,87 @@ export class QuestionBankIndex {
   }
 
   private loadTagTree(root: string): Promise<QuestionTagTree> { return readWorkspaceTagTree(root); }
+
+  /** Every saved copy of the questions out of the library, and those taken out before they were saved. */
+  async readRemoved(): Promise<QuestionBankRemovals> {
+    await this.removedLoad;
+    return { questions: 0, removed: this.removedCopies() };
+  }
+
+  /**
+   * Takes questions out of the library (`removed` true) or puts them back, each with every copy the library shows
+   * as the same question. Only the library's record changes; the documents stay as they are.
+   */
+  async setRemoved(input: unknown, removed: unknown): Promise<QuestionBankRemovals> {
+    const root = this.requireRoot(), generation = this.generation;
+    await this.removedLoad;
+    if (generation !== this.generation) throw new Error("工作区已切换。");
+    const targets = (Array.isArray(input) ? input : []).slice(0, 2000).flatMap(item => {
+      const { path: filePath, questionId } = (item ?? {}) as Record<string, unknown>;
+      if (typeof filePath !== "string" || typeof questionId !== "string" || !questionId || questionId.length > 200) return [];
+      const relativePath = this.relative(filePath);
+      return relativePath && !relativePath.startsWith("../") && !path.isAbsolute(relativePath) ? [{ filePath, questionId, relativePath }] : [];
+    });
+    // A paper saved just now is read first, so each question is taken out with every copy the library knows of it.
+    if (this.status.state === "ready") {
+      await Promise.all([...new Set(targets.map(target => target.filePath))].map(filePath => this.update(filePath)));
+      if (generation !== this.generation) throw new Error("工作区已切换。");
+      if (this.rebuildTimer) this.rebuild();
+    }
+    const copies: RemovedQuestionCopy[] = [];
+    const questions = new Set<string>();
+    for (const target of targets) {
+      const own = this.findEntry(target.filePath, target.questionId);
+      const group = questionCopies(this.questions, target.filePath, target.questionId);
+      const found = [...(own ? [own] : []), ...group.filter(copy => copy.key !== own?.key)];
+      questions.add(group[0]?.duplicateGroup ?? `${target.relativePath}\u0000${target.questionId}`);
+      if (!found.length) copies.push({ relativePath: target.relativePath, questionId: target.questionId });
+      for (const copy of found) copies.push({ relativePath: copy.relativePath, questionId: copy.questionId, contentHash: copy.contentHash });
+    }
+    const next = removed === true ? addRemovedQuestions(this.removed, copies) : restoreRemovedQuestions(this.removed, copies);
+    if (next !== this.removed) {
+      this.setRemovedRecords(next);
+      this.revision++;
+      this.options.changed?.({ revision: this.revision, status: this.status });
+      await this.saveRemoved(root, next);
+    }
+    return { questions: questions.size, removed: this.removedCopies() };
+  }
+
+  private setRemovedRecords(records: RemovedQuestionRecord[]) {
+    this.removed = records;
+    this.removedMatch = removedQuestionMatcher(records);
+    this.searches.clear();
+    this.overviewCache = undefined;
+    this.removedRevision++;
+  }
+
+  private saveRemoved(root: string, records: readonly RemovedQuestionRecord[]) {
+    const write = this.removedWrite.then(async () => {
+      const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
+      await writeAtomic(path.join(directory, "removed.json"), JSON.stringify({ version: REMOVED_QUESTIONS_VERSION, items: records }));
+    });
+    this.removedWrite = write.catch(() => undefined);
+    return write;
+  }
+
+  private removedCopies(): Array<{ path: string; questionId: string }> {
+    if (!this.removed.length || !this.root) return [];
+    const result = new Map<string, { path: string; questionId: string }>();
+    const add = (filePath: string, questionId: string) => result.set(`${filePath}\u0000${questionId}`, { path: filePath, questionId });
+    const groups = new Set<string>();
+    for (const question of this.questions) {
+      if (!this.removedMatch(question) || groups.has(question.duplicateGroup)) continue;
+      groups.add(question.duplicateGroup);
+      for (const copy of questionCopies(this.questions, question.path, question.questionId)) add(copy.path, copy.questionId);
+    }
+    // A question just saved, or not yet saved at all, is known by its own record until the index catches up.
+    for (const document of this.documents.values()) for (const question of document.questions) {
+      if (this.removedMatch(question)) add(question.path, question.questionId);
+    }
+    for (const record of this.removed) add(joinWorkspacePath(this.root, record.relativePath), record.questionId);
+    return [...result.values()];
+  }
 
   private updateTagTree(tagTree: QuestionTagTree, generation: number) {
     if (generation !== this.generation) return;
@@ -709,6 +806,12 @@ export class QuestionBankIndex {
     this.questions = questions;
     this.overviewCache = undefined;
     this.searches.clear();
+    // Records follow their questions into moved documents and through edits.
+    const followed = this.root ? followRemovedQuestions(this.removed, questions) : null;
+    if (followed && this.root) {
+      this.setRemovedRecords(followed);
+      void this.saveRemoved(this.root, followed).catch(() => undefined);
+    }
     if (unread.size) this.printFigures(unread, questions);
     this.revision++;
     const failedDocuments = [...this.documents.values()].filter(document => document.failed).length;
@@ -786,6 +889,7 @@ export class QuestionBankIndex {
     await this.cacheWrite;
     await this.basketWrite;
     await this.tagTreeWrite;
+    await this.removedWrite;
   }
 
   /** User-authored basket and tag changes must finish. An unfinished search index
@@ -800,7 +904,7 @@ export class QuestionBankIndex {
       }
     } finally {
       this.close();
-      await Promise.all([this.cacheWrite, this.basketWrite, this.tagTreeWrite]);
+      await Promise.all([this.cacheWrite, this.basketWrite, this.tagTreeWrite, this.removedWrite]);
     }
   }
 
@@ -1080,6 +1184,15 @@ export async function readWorkspaceTagTree(root: string): Promise<QuestionTagTre
 export async function writeWorkspaceTagTree(root: string, tagTree: QuestionTagTree): Promise<void> {
   const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
   await writeAtomic(path.join(directory, "tags.json"), JSON.stringify({ version: TAG_TREE_VERSION, groups: tagTree.groups, tags: tagTree.tags }));
+}
+
+async function readWorkspaceRemovedQuestions(root: string): Promise<RemovedQuestionRecord[]> {
+  try {
+    const file = path.join(await workspaceStorageDirectory(root, ["question-bank"], false), "removed.json");
+    const parsed = JSON.parse(await readFile(file, "utf8"));
+    if (parsed?.version === REMOVED_QUESTIONS_VERSION) return sanitizeRemovedQuestions(parsed.items);
+  } catch { /* Nothing taken out yet, or an unreadable file: every question stays in. */ }
+  return [];
 }
 
 async function writeAtomic(filePath: string, text: string) {
