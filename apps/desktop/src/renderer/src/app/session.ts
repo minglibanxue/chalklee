@@ -4,6 +4,10 @@ import type { RecentDocument } from "./tabs";
 
 export const SESSION_KEY = "chalklee.session";
 export const EXPANDED_KEY = "chalklee.expanded";
+/** Whether 收藏夹 above the tree is open or folded to its own row, on this computer and in every workspace. */
+export const FAVORITES_OPEN_KEY = "chalklee.favorites-open";
+/** Folders opened under 收藏夹, by workspace, apart from those opened in the tree. */
+export const FAVORITES_EXPANDED_KEY = "chalklee.favorites-expanded";
 export const RECENT_DOCUMENTS_KEY = "chalklee.recent-documents";
 export const SIDEBAR_WIDTHS_KEY = "chalklee.sidebar-widths";
 export const MAX_RECENT_DOCUMENTS = 8;
@@ -54,9 +58,9 @@ export function loadSidebarWidths(): SidebarWidths {
   }
 }
 
-export function loadExpanded(rootPath: string): Set<string> {
+export function loadExpanded(rootPath: string, key = EXPANDED_KEY): Set<string> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(`${EXPANDED_KEY}:${rootPath}`) ?? "[]") as unknown;
+    const parsed = JSON.parse(localStorage.getItem(`${key}:${rootPath}`) ?? "[]") as unknown;
     return new Set([rootPath, ...(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [])]);
   } catch {
     return new Set([rootPath]);

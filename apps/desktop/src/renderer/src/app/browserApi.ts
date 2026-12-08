@@ -81,6 +81,7 @@ export function installBrowserApi() {
     chooseWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")),
     listRecentWorkspaces: async () => [], openWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")), restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
     revealWorkspaceEntry: file => invoke("workspace:reveal-entry", file), setOriginalConversionNeeded: (file, needed) => invoke("workspace:set-conversion-needed", file, needed), copyWorkspacePath: (file, relative) => invoke("workspace:copy-path", file, relative),
+    listWorkspaceFavorites: () => invoke("workspace:favorites"), setWorkspaceFavorites: (paths, favorite) => invoke("workspace:set-favorites", paths, favorite),
     getWorkspaceFileClipboard: () => invoke("workspace:file-clipboard"), setWorkspaceFileClipboard: (file, operation) => invoke("workspace:set-file-clipboard", file, operation),
     clearWorkspaceFileClipboard: () => invoke("workspace:clear-file-clipboard"), pasteWorkspaceEntry: directory => invoke("workspace:paste-entry", directory),
     duplicateWorkspaceEntry: file => invoke("workspace:duplicate-entry", file), renameWorkspaceEntry: (file, name) => invoke("workspace:rename-entry", file, name),

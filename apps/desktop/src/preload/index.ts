@@ -151,6 +151,8 @@ const api: ChalkLeeDesktopApi = {
   revealWorkspaceEntry: path => ipcRenderer.invoke("workspace:reveal-entry", path),
   setOriginalConversionNeeded: (path, needed) => ipcRenderer.invoke("workspace:set-conversion-needed", path, needed),
   copyWorkspacePath: (path, relative = false) => ipcRenderer.invoke("workspace:copy-path", path, relative),
+  listWorkspaceFavorites: () => ipcRenderer.invoke("workspace:favorites"),
+  setWorkspaceFavorites: (paths, favorite) => ipcRenderer.invoke("workspace:set-favorites", paths, favorite),
   getWorkspaceFileClipboard: () => ipcRenderer.invoke("workspace:file-clipboard"),
   setWorkspaceFileClipboard: (path, operation) => ipcRenderer.invoke("workspace:set-file-clipboard", path, operation),
   clearWorkspaceFileClipboard: () => ipcRenderer.invoke("workspace:clear-file-clipboard"),

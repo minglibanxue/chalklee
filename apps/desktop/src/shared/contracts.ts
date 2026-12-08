@@ -387,6 +387,10 @@ export interface ChalkLeeDesktopApi {
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
   setOriginalConversionNeeded(path: string, needed: boolean): Promise<WorkspaceSnapshot>;
   copyWorkspacePath(path: string, relative?: boolean): Promise<void>;
+  /** Folders and files kept in 收藏夹 above the tree, as absolute paths; some may no longer be there. */
+  listWorkspaceFavorites(): Promise<string[]>;
+  /** Adds entries or removes them; returns the new list. */
+  setWorkspaceFavorites(paths: string[], favorite: boolean): Promise<string[]>;
   getWorkspaceFileClipboard(): Promise<WorkspaceFileClipboard | null>;
   setWorkspaceFileClipboard(path: string, operation: "copy" | "cut"): Promise<WorkspaceFileClipboard>;
   clearWorkspaceFileClipboard(): Promise<void>;

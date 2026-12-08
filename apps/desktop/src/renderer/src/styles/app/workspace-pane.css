@@ -350,6 +350,31 @@
   background: var(--cm-theme-step-5);
 }
 
+/* Kept entries of the same name: the folder each is in, at the right of the row. */
+.app-shell .tree-row-place { flex: none; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-sidebar-meta-font-size); font-style: normal; white-space: nowrap; }
+.app-shell .tree-folder-label > .tree-row-place { margin-right: 8px; }
+.app-shell .tree-file.source.has-place { display: flex; align-items: center; }
+.app-shell .tree-file.source.has-place > span:not(.tree-row-star) { flex: 1 1 auto; min-width: 0; }
+/* The star at the right end of a row, lined up from row to row: filled for a kept entry, an outline on hover for others.
+   Under 收藏夹, where every entry is kept, it shows on hover too. Scoped to the tree to come above the rule showing a row's spans. */
+.app-shell .workspace-tree .tree-row-star { flex: none; display: none; place-items: center; width: 20px; height: 20px; margin: 0 4px 0 auto; border-radius: 5px; color: var(--cm-ui-subtle); cursor: pointer; }
+.app-shell .workspace-tree .tree-row-star.on,
+.app-shell .workspace-tree :is(.tree-file, .tree-folder-label):hover > .tree-row-star { display: grid; }
+/* Its place is kept there, so the folder named beside it stays put. */
+.app-shell .tree-file[data-kept-path]:not(:hover) > .tree-row-star,
+.app-shell [data-kept-path] > .tree-folder-label:not(:hover) > .tree-row-star { visibility: hidden; }
+.app-shell .workspace-tree .tree-folder-label > .tree-row-place + .tree-row-star { margin-left: -2px; }
+.app-shell .tree-row-star:not(.on)::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 2.3L9.62 6.38L13.99 6.65L10.62 9.45L11.7 13.7L8 11.35L4.3 13.7L5.38 9.45L2.01 6.65L6.38 6.38Z' fill='none' stroke='%23000' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+.app-shell .tree-file.source > .tree-row-star { position: absolute; top: 3px; right: 10px; margin: 0; }
+.app-shell .tree-file.source:not(.has-place):is(.starred:not([data-kept-path]), :hover) { padding-right: 32px; }
+.app-shell .tree-file.source.has-place > .tree-row-star { position: static; margin: 0 4px; }
+
 .app-shell .workspace-tree.drop-target {
   border-radius: 8px;
   box-shadow: inset 0 0 0 1.5px var(--cm-theme-accent-ink);

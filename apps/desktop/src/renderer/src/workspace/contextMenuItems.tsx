@@ -1,4 +1,4 @@
-import { Copy, Combine, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Trash2, FolderRoot } from "lucide-react";
+import { Copy, Combine, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
@@ -54,6 +54,14 @@ export interface WorkspaceContextMenuActions {
   onSwitchWorkspace?(): void;
   /** Converting the originals in a folder, or one original, to ChalkLee. */
   conversion?: WorkspaceTreeConversion;
+  /** Keeping folders and files at the top of the tree. */
+  favorites?: WorkspaceTreeFavorites;
+}
+
+export interface WorkspaceTreeFavorites {
+  has(path: string): boolean;
+  /** Adds the entries to the end of the list, or removes them. */
+  onSet(nodes: WorkspaceNode[], favorite: boolean): void;
 }
 
 export interface WorkspaceTreeConversion {
@@ -69,7 +77,7 @@ export interface WorkspaceTreeConversion {
   onSetNeeded?(node: WorkspaceFileNode, needed: boolean): void;
 }
 
-export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion }: WorkspaceContextMenuActions & {
+export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
   root: WorkspaceDirectoryNode; node: WorkspaceNode; canManage?: boolean;
 }): AppContextMenuItem[] {
   const contextItems: AppContextMenuItem[] = [];
@@ -105,6 +113,11 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
     contextItems.push({ value: "conversion-needed", label: needed ? "需要转换" : "不需要转换", icon: needed ? <Undo2 size={14} /> : <FileX size={14} />,
       disabled: editing, onSelect: () => conversion.onSetNeeded!(node, needed) });
   }
+  if (favorites && node.path !== root.path) {
+    const favorite = favorites.has(node.path);
+    contextItems.push({ value: "favorite", label: favorite ? "取消收藏" : "收藏", icon: favorite ? <StarOff size={14} /> : <Star size={14} />,
+      onSelect: () => favorites.onSet([node], !favorite) });
+  }
   if (canManage && fileActions) {
     const editable = node.path !== root.path;
     const directory = workspaceCreationDirectory(root, node.path);
@@ -137,8 +150,8 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
 }
 
 /** Several entries selected in the tree: only what can be done to them together. */
-export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conversion }: {
-  nodes: WorkspaceNode[]; naming?: boolean; fileActions?: WorkspaceTreeFileActions; conversion?: WorkspaceTreeConversion;
+export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conversion, favorites }: {
+  nodes: WorkspaceNode[]; naming?: boolean; fileActions?: WorkspaceTreeFileActions; conversion?: WorkspaceTreeConversion; favorites?: WorkspaceTreeFavorites;
 }): AppContextMenuItem[] {
   const items: AppContextMenuItem[] = [];
   const mac = window.chalkLee.platform === "darwin";
@@ -150,6 +163,12 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
     disabled: editing, onSelect: () => conversion!.onConvertEntries!(nodes) });
   const merging = fileActions?.onMerge ? mergeableFiles(nodes) : null;
   if (merging) items.push({ value: "merge", label: "合并为一份", icon: <Combine size={14} />, disabled: editing, onSelect: () => fileActions!.onMerge!(merging) });
+  // All of them kept already: the item takes them off; otherwise it adds those not yet kept, in the order of the tree.
+  if (favorites) {
+    const kept = nodes.every(node => favorites.has(node.path));
+    items.push({ value: "favorite", label: kept ? "取消收藏" : "收藏", icon: kept ? <StarOff size={14} /> : <Star size={14} />,
+      onSelect: () => favorites.onSet(kept ? nodes : nodes.filter(node => !favorites.has(node.path)), !kept) });
+  }
   if (fileActions) items.push({ value: "trash", label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />,
     shortcut: mac ? "⌘⌫" : "Delete", tone: "danger", separatorBefore: items.length > 0, disabled: editing, onSelect: () => fileActions.onTrash(nodes) });
   return items;

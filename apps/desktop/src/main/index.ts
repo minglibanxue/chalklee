@@ -23,6 +23,7 @@ import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspec
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
+import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
 import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
@@ -972,8 +973,10 @@ function registerIpc(): void {
         await conversionQueue.relocatePaths(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:conversion-paths]", error));
         await relocateQuestionWhiteboards(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:whiteboard-paths]", error));
         await relocateNoteMarks(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:note-marks]", error));
+        await relocateFavorites(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:favorites]", error));
       }
     }
+    if (result.kind === "trash") await dropFavorites(root, result.sourcePath).catch(error => console.error("[workspace:favorites]", error));
     // The disk operation has succeeded even if a concurrent external change makes the full scan fail.
     return { ...result, snapshot: await scanWorkspace(root).catch(() => undefined) };
   };
@@ -1220,6 +1223,16 @@ function registerIpc(): void {
     if (entry.kind !== "file") throw new Error("只能标记单份原稿。");
     await setOriginalConversionNeeded(workspaceRoot, { path: entry.path, size: (await stat(entry.path)).size }, needed === true);
     return scanWorkspace(workspaceRoot);
+  });
+
+  const favoriteEntries = (value: unknown) => {
+    if (!Array.isArray(value) || !value.length || value.length > 500 || !value.every(item => typeof item === "string")) throw new Error("请选择要收藏的文件或文件夹。");
+    return value as string[];
+  };
+  handleDesktop("workspace:favorites", () => workspaceRoot ? listFavorites(workspaceRoot) : []);
+  handleDesktop("workspace:set-favorites", (_event, entries: unknown, favorite: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return setFavorites(workspaceRoot, favoriteEntries(entries), favorite === true);
   });
 
   handleDesktop("workspace:copy-path", async (_event, entryPath: string, relative = false) => {

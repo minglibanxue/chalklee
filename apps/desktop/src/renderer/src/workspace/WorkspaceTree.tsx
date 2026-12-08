@@ -12,7 +12,7 @@ import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { workspaceCreationDirectory } from "./creation";
 import { canPasteWorkspaceEntry } from "./mutations";
-import { workspaceContextMenuItems, workspaceSelectionMenuItems, type WorkspaceTreeConversion, type WorkspaceTreeFileActions } from "./contextMenuItems";
+import { workspaceContextMenuItems, workspaceSelectionMenuItems, type WorkspaceTreeConversion, type WorkspaceTreeFavorites, type WorkspaceTreeFileActions } from "./contextMenuItems";
 import { sameWorkspaceDirectory, workspacePathContains } from "../../../shared/workspace/paths";
 import { createTextHighlighter } from "../ui/highlightText";
 import { documentNoteExcerpt, documentSearchWords, matchDocumentSearch } from "../../../shared/document/note";
@@ -22,6 +22,8 @@ import { readChalkLeeArchiveMetadata } from "@chalklee/format";
 import { WORKSPACE_ENTRY_DRAG_TYPE, writeWorkspaceEntryDrag } from "./drag";
 import { outermostEntries, visibleTreeEntries, type VisibleTreeEntry } from "./selection";
 import { useTreeFileViewport } from "./treeFileIcons";
+import { workspaceFavoriteEntries } from "./favoriteEntries";
+import { FavoriteStar, TreeFavorites, type WorkspaceTreeFavoriteList } from "./TreeFavorites";
 export { sortNodes } from "./sorting";
 
 export interface WorkspaceTreeRevealRequest {
@@ -29,6 +31,8 @@ export interface WorkspaceTreeRevealRequest {
   path: string;
   /** False when the item opens for editing, so the editor keeps the focus. */
   focus?: boolean;
+  /** The row under this kept entry in 收藏夹, not the tree's own. */
+  kept?: string;
 }
 
 interface WorkspaceTreeProps {
@@ -43,13 +47,17 @@ interface WorkspaceTreeProps {
   creationControls?: WorkspaceTreeCreationControls;
   renameControls?: WorkspaceTreeRenameControls;
   fileActions?: WorkspaceTreeFileActions;
-  onSelectPath?(path: string): void;
+  /** `kept` is the entry kept under 收藏夹 that the row was picked under, so what follows shows there too. */
+  onSelectPath?(path: string, kept?: string): void;
   onCreate?(kind: WorkspaceCreationKind, targetPath: string): void;
   onRefresh?(): void;
   onReveal?(path: string): void;
   onCopyPath?(path: string, relative: boolean): void;
   onSwitchWorkspace?(): void;
   conversion?: WorkspaceTreeConversion;
+  favorites?: WorkspaceTreeFavorites;
+  /** 收藏夹 above the folders, shown once something is kept. */
+  favoriteList?: WorkspaceTreeFavoriteList;
   /** Files whose conversion is actively running right now; their row icon spins instead of showing the file kind. */
   convertingPaths?: ReadonlySet<string>;
   /** Documents with pictures being redrawn, open or closed; their row icon spins as well. */
@@ -60,16 +68,20 @@ interface WorkspaceTreeProps {
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
 }
 
-export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, convertingPaths, redrawingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
+export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
   const treeRef = useRef<HTMLElement>(null);
   const contextOriginRef = useRef<HTMLElement | null>(null);
   const contextIdRef = useRef(0);
-  /** `nodes` holds several entries when the menu is for a selection. */
-  const [contextMenu, setContextMenu] = useState<{ id: number; node: WorkspaceNode; nodes?: WorkspaceNode[]; x: number; y: number } | null>(null);
+  /** `nodes` holds several entries when the menu is for a selection; `kept` when it is for a row under 收藏夹. */
+  const [contextMenu, setContextMenu] = useState<{ id: number; node: WorkspaceNode; nodes?: WorkspaceNode[]; kept?: boolean; x: number; y: number } | null>(null);
   const [pendingTrash, setPendingTrash] = useState<WorkspaceNode[] | null>(null);
   const [pendingCombine, setPendingCombine] = useState<{ merge: WorkspaceFileNode[] } | { split: WorkspaceFileNode } | null>(null);
   const [dropDirectory, setDropDirectory] = useState<string | null>(null);
+  /** Entries dragged over the heading of 收藏夹, which would be kept rather than moved. */
+  const [dropFavorites, setDropFavorites] = useState(false);
+  /** The folder a drop lands in is shown under 收藏夹 rather than in the tree below. */
+  const [dropInFavorites, setDropInFavorites] = useState(false);
   /** The entries being dragged within the tree; a drag's data cannot be read until it drops. */
   const [dragging, setDragging] = useState<WorkspaceNode[] | null>(null);
   /** Rows picked with Shift- or ⌘／Ctrl-click; empty while the tree only shows the open file. */
@@ -99,8 +111,22 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     };
   }, [sort, forceExpanded, renamingPath]);
   const visibleChildren = listChildren(matchedChildren);
+  /** Rows under 收藏夹 are the kept entries themselves; its heading, and the space around them, keeps what is dropped on it. */
+  const inFavorites = (element: Element) => Boolean(element.closest(".tree-favorites"));
+  const onFavoritesHeading = (target: EventTarget) => inFavorites(target as HTMLElement) && !(target as HTMLElement).closest("[data-workspace-path]");
+  /** The kept entry a row under 收藏夹 belongs to: the same folder may show under two kept entries. */
+  const keptRootOf = (target: EventTarget) => (target as HTMLElement).closest<HTMLElement>("[data-kept-path]")?.dataset.keptPath;
+  const favoritePaths = favoriteList?.paths;
+  /** Kept entries show a filled star at the right of their rows, which takes them off; others show one on hover to keep them. */
+  const starredPaths = useMemo(() => new Set(favoritePaths ?? []), [favoritePaths]);
+  const starring = Boolean(favorites && favoriteList);
+  const favoriteEntries = useMemo(() => favoritePaths?.length ? workspaceFavoriteEntries(root, favoritePaths, sort) : [], [root, favoritePaths, sort]);
+  // A search lists what it found in the folders alone.
+  const showFavorites = Boolean(favoriteList && favoriteEntries.length && !requestedQuery);
   const highlightName = useMemo(() => createTextHighlighter(searchWords), [searchWords]);
-  const creationPath = creationControls?.creation.directoryPath;
+  // A name entered under 收藏夹 leaves the tree below as it is.
+  const keptCreation = creationControls?.creation.kept, keptRename = renameControls?.kept;
+  const creationPath = keptCreation ? undefined : creationControls?.creation.directoryPath;
   const visibleExpanded = useMemo(() => creationPath
     ? new Set([...expanded, ...(findWorkspaceDirectoryTrail(root, creationPath) ?? [])])
     : expanded, [root, expanded, creationPath]);
@@ -161,11 +187,12 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     const origin = row ?? treeRef.current!;
     const rect = origin.getBoundingClientRect();
     contextOriginRef.current = origin;
-    onSelectPath?.(node.path);
-    // Right-clicking within a selection acts on all of it; anywhere else drops the selection.
-    const nodes = multiple && selectedPaths.has(node.path) ? selected : undefined;
+    // Right-clicking within a selection acts on all of it; anywhere else, and under 收藏夹, drops the selection.
+    const kept = inFavorites(element);
+    onSelectPath?.(node.path, kept ? keptRootOf(element) : undefined);
+    const nodes = !kept && multiple && selectedPaths.has(node.path) ? selected : undefined;
     if (!nodes) clearSelection();
-    setContextMenu({ id: ++contextIdRef.current, node, nodes, x: point?.x ?? rect.left + 24, y: point?.y ?? rect.bottom });
+    setContextMenu({ id: ++contextIdRef.current, node, nodes, kept, x: point?.x ?? rect.left + 24, y: point?.y ?? rect.bottom });
   }
 
   /** Every move to the trash from the tree is confirmed first, for one entry or a selection. */
@@ -176,11 +203,12 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     ...(fileActions.split && fileActions.readForSplit ? { onSplit: (file: WorkspaceFileNode) => setPendingCombine({ split: file }) } : {})
   } : undefined;
   const naming = Boolean(creationControls || renameControls);
+  const contextFavorites = favorites ? { ...favorites, onSet: (nodes: WorkspaceNode[], favorite: boolean) => { clearSelection(); favorites.onSet(nodes, favorite); } } : undefined;
   const contextConversion = conversion?.onConvertEntries ? { ...conversion, onConvertEntries: (nodes: WorkspaceNode[]) => { clearSelection(); conversion.onConvertEntries!(outermostEntries(nodes)); },
     countEntries: (nodes: WorkspaceNode[]) => conversion.countEntries?.(outermostEntries(nodes)) ?? 0 } : conversion;
   const contextItems = !contextMenu ? [] : contextMenu.nodes
-    ? workspaceSelectionMenuItems({ nodes: contextMenu.nodes, naming, fileActions: contextFileActions, conversion: contextConversion })
-    : workspaceContextMenuItems({ root, node: contextMenu.node, naming, fileActions: contextFileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion });
+    ? workspaceSelectionMenuItems({ nodes: contextMenu.nodes, naming, fileActions: contextFileActions, conversion: contextConversion, favorites: contextFavorites })
+    : workspaceContextMenuItems({ root, node: contextMenu.node, naming, fileActions: contextFileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites });
 
   /** Plain clicks open as before; Shift picks a run of rows from the last one clicked, ⌘／Ctrl adds or removes one. */
   const clickRow = ({ node, index }: VisibleTreeEntry, event: React.MouseEvent) => {
@@ -200,6 +228,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     }
     clearSelection();
     anchorRef.current = node.path;
+    onSelectPath?.(node.path);
     if (node.kind === "file") onOpen(node);
     else onToggle(node.path);
   };
@@ -207,7 +236,10 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   const importing = Boolean(onImport && !fileActions?.busy && !creationControls && !renameControls);
   /** The folder a drop at this point lands in: a folder row itself, a file's folder, or the workspace. */
   const dropTarget = (target: EventTarget) => {
-    const path = (target as HTMLElement).closest<HTMLElement>("[data-workspace-path]")?.dataset.workspacePath;
+    const row = (target as HTMLElement).closest<HTMLElement>("[data-workspace-path]");
+    const path = row?.dataset.workspacePath;
+    // Rows under 收藏夹 are not among the tree's rows; their folder comes from the workspace itself.
+    if (path && inFavorites(row!)) return workspaceCreationDirectory(root, path).path;
     const entry = path ? rowsByPath.get(path) : undefined;
     if (!entry) return root.path;
     return entry.node.kind === "directory" ? entry.node.path : entry.parentPath;
@@ -228,27 +260,53 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     }
     return allowed;
   };
-  const endDrag = () => { setDragging(null); setDropDirectory(null); };
+  const endDrag = () => { setDragging(null); setDropDirectory(null); setDropFavorites(false); setDropInFavorites(false); };
+  const favoritesToAdd = () => dragging && favorites ? dragging.filter(node => !favorites.has(node.path)) : [];
   const toggleRef = useRef(onToggle);
   toggleRef.current = onToggle;
+  const favoriteToggleRef = useRef(favoriteList?.onToggle);
+  favoriteToggleRef.current = favoriteList?.onToggle;
+  const keptExpanded = favoriteList?.expanded;
   const rowState: TreeRowState = {
     expanded: visibleExpanded, activePath: selection.length ? null : activePath, selectedPaths,
-    contextPath: contextMenu && !contextMenu.nodes ? contextMenu.node.path : undefined,
-    dropPath: dropDirectory, cutPath: fileActions?.clipboard?.operation === "cut" ? fileActions.clipboard.path : undefined,
-    convertingPaths, redrawingPaths, renameControls, creationControls, forceExpanded, listChildren, highlightName, searchWords, notes, nearbyFiles, fileIcon
+    contextPath: contextMenu && !contextMenu.nodes && !contextMenu.kept ? contextMenu.node.path : undefined,
+    dropPath: dropInFavorites ? null : dropDirectory, cutPath: fileActions?.clipboard?.operation === "cut" ? fileActions.clipboard.path : undefined,
+    convertingPaths, redrawingPaths, renameControls: keptRename ? undefined : renameControls, creationControls: keptCreation ? undefined : creationControls,
+    forceExpanded, listChildren, highlightName, searchWords, notes, nearbyFiles, fileIcon, starredPaths, starring
   };
-  // Hovering a closed folder while moving opens it, so deeper folders can be reached.
+  // Under 收藏夹 folders open apart from the tree, and the few icons are drawn at once.
+  const keptFileIcon = useMemo(() => {
+    const icons = new Map<DocumentKind, ReturnType<typeof documentFileIconReference>>();
+    return (kind: DocumentKind) => {
+      let icon = icons.get(kind);
+      if (!icon) { icon = documentFileIconReference(kind, iconPrefix, false); icons.set(kind, icon); }
+      return icon;
+    };
+  }, [iconPrefix]);
+  const keptRowState: TreeRowState = {
+    ...rowState, expanded: keptExpanded ?? NO_PATHS, activePath, selectedPaths: NO_PATHS,
+    contextPath: contextMenu?.kept ? contextMenu.node.path : undefined, dropPath: dropInFavorites ? dropDirectory : null,
+    renameControls: undefined, creationControls: undefined, forceExpanded: false, nearbyFiles: undefined, fileIcon: keptFileIcon
+  };
+  /** A name being entered under 收藏夹 shows under the kept entry it was started from, once. */
+  const keptStateOf = (path: string): TreeRowState => keptCreation !== path && keptRename !== path ? keptRowState : {
+    ...keptRowState, creationControls: keptCreation === path ? creationControls : undefined, renameControls: keptRename === path ? renameControls : undefined
+  };
+  // Hovering a closed folder while moving opens it, so deeper folders can be reached; under 收藏夹 it opens there.
   useEffect(() => {
-    if (!dragging || !dropDirectory || dropDirectory === root.path || expanded.has(dropDirectory)) return;
-    const timer = window.setTimeout(() => toggleRef.current(dropDirectory), 700);
+    const open = dropInFavorites ? keptExpanded : expanded;
+    if (!dragging || !dropDirectory || dropDirectory === root.path || open?.has(dropDirectory)) return;
+    const timer = window.setTimeout(() => (dropInFavorites ? favoriteToggleRef.current : toggleRef.current)?.(dropDirectory), 700);
     return () => window.clearTimeout(timer);
-  }, [dragging, dropDirectory, expanded, root.path]);
+  }, [dragging, dropDirectory, dropInFavorites, expanded, keptExpanded, root.path]);
 
   useEffect(() => {
     if (!revealRequest || creationControls || renameControls) return;
     const frame = window.requestAnimationFrame(() => {
+      // The row in the tree itself, or under 收藏夹 the one under the kept entry asked for.
       const target = Array.from(treeRef.current?.querySelectorAll<HTMLElement>("[data-workspace-path]") ?? [])
-        .find((element) => element.dataset.workspacePath === revealRequest.path);
+        .find((element) => element.dataset.workspacePath === revealRequest.path
+          && (revealRequest.kept ? inFavorites(element) && keptRootOf(element) === revealRequest.kept : !inFavorites(element)));
       if (!target) return;
       target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
       if (revealRequest.focus !== false) target.focus({ preventScroll: true });
@@ -266,6 +324,15 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       writeWorkspaceEntryDrag(event.dataTransfer, nodes.map(item => ({ path: item.path, name: item.name, kind: item.kind === "directory" ? "directory" : item.extension })));
       setDragging(nodes);
     }} onDragEnd={endDrag} onDragOver={event => {
+      if (onFavoritesHeading(event.target)) {
+        setDropDirectory(null);
+        const adding = event.dataTransfer.types.includes(WORKSPACE_ENTRY_DRAG_TYPE) && favoritesToAdd().length > 0;
+        setDropFavorites(adding);
+        if (adding) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }
+        return;
+      }
+      setDropFavorites(false);
+      setDropInFavorites(inFavorites(event.target as HTMLElement));
       if (dragging && event.dataTransfer.types.includes(WORKSPACE_ENTRY_DRAG_TYPE)) {
         const directory = dropTarget(event.target);
         if (!moving || !canMoveInto(directory)) { setDropDirectory(null); return; }
@@ -279,13 +346,24 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       event.dataTransfer.dropEffect = "copy";
       setDropDirectory(dropTarget(event.target));
     }} onDragLeave={event => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropDirectory(null);
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDropDirectory(null); setDropFavorites(false); setDropInFavorites(false); }
     }} onDrop={event => {
+      if (onFavoritesHeading(event.target)) {
+        const adding = event.dataTransfer.types.includes(WORKSPACE_ENTRY_DRAG_TYPE) ? favoritesToAdd() : [];
+        if (adding.length) { event.preventDefault(); contextFavorites!.onSet(adding, true); }
+        endDrag();
+        return;
+      }
       if (dragging && event.dataTransfer.types.includes(WORKSPACE_ENTRY_DRAG_TYPE)) {
         event.preventDefault();
         const directory = dropTarget(event.target);
         endDrag();
-        if (moving && canMoveInto(directory)) { clearSelection(); fileActions!.onMove(dragging.filter(node => !alreadyIn(node, directory)), directory); }
+        if (moving && canMoveInto(directory)) {
+          clearSelection();
+          // What is moved shows where it was dropped: under 收藏夹 when dropped on a folder there.
+          onSelectPath?.(directory, inFavorites(event.target as HTMLElement) ? keptRootOf(event.target) : undefined);
+          fileActions!.onMove(dragging.filter(node => !alreadyIn(node, directory)), directory);
+        }
         return;
       }
       if (!importing || !event.dataTransfer.types.includes("Files")) return;
@@ -295,7 +373,25 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       if (paths.length) onImport!(paths, dropTarget(event.target));
     }} onClick={event => {
       const target = event.target as HTMLElement;
-      if (target.closest(".workspace-tree-creation")) return;
+      // The star keeps the row's entry or takes it off, and does not open it.
+      if (target.closest(".tree-row-star")) {
+        const path = target.closest<HTMLElement>("[data-workspace-path]")?.dataset.workspacePath;
+        const node = path ? findWorkspaceNode(root, path) : null;
+        if (node && contextFavorites) contextFavorites.onSet([node], !contextFavorites.has(node.path));
+        return;
+      }
+      if (target.closest(".workspace-tree-creation") || onFavoritesHeading(target)) return;
+      if (inFavorites(target)) {
+        // Under 收藏夹 a folder opens in place and a file opens, as in the tree but apart from its selection.
+        const path = target.closest<HTMLElement>("[data-workspace-path]")?.dataset.workspacePath;
+        const node = path ? findWorkspaceNode(root, path) : null;
+        if (!node) return;
+        clearSelection();
+        onSelectPath?.(node.path, keptRootOf(target));
+        if (node.kind === "file") onOpen(node);
+        else favoriteList?.onToggle(node.path);
+        return;
+      }
       const path = target.closest<HTMLElement>("[data-workspace-path]")?.dataset.workspacePath;
       const row = path ? rowsByPath.get(path) : undefined;
       if (row) clickRow(row, event);
@@ -305,14 +401,15 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     }} onAuxClick={event => {
       if (event.button !== 1) return;
       const path = (event.target as HTMLElement).closest<HTMLElement>("button.tree-file")?.dataset.workspacePath;
-      const file = path ? rowsByPath.get(path)?.node : undefined;
+      const file = path ? findWorkspaceNode(root, path) : undefined;
       if (file?.kind === "file") onOpen(file, true);
     }} onContextMenu={event => {
       if ((event.target as HTMLElement).closest(".workspace-tree-creation")) return;
       event.preventDefault(); event.stopPropagation();
+      if (onFavoritesHeading(event.target)) return;
       showContextMenu(event.target, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined);
     }} onKeyDown={event => {
-      if ((event.target as HTMLElement).closest(".workspace-tree-creation")) return;
+      if ((event.target as HTMLElement).closest(".workspace-tree-creation") || onFavoritesHeading(event.target)) return;
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
         event.preventDefault(); event.stopPropagation(); showContextMenu(event.target); return;
       }
@@ -340,10 +437,19 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
         if (key === "f2") action = () => fileActions.onRename(node);
         if (trashKey) action = () => requestTrash([node]);
       }
-      if (action) { event.preventDefault(); event.stopPropagation(); action(); }
+      if (!action) return;
+      event.preventDefault(); event.stopPropagation();
+      // A shortcut on a row under 收藏夹 shows its result there, as for a click.
+      if (row && inFavorites(row)) onSelectPath?.(node.path, keptRootOf(row));
+      action();
     }}>
       <DocumentFileIconSprite prefix={iconPrefix} />
-      {creationControls?.creation.directoryPath === root.path ? <WorkspaceTreeCreateRow key={creationControls.creation.id} {...creationControls} depth={0} /> : null}
+      {showFavorites ? <TreeFavorites open={favoriteList!.open} dropTarget={dropFavorites} onOpenChange={favoriteList!.onOpenChange}>
+        {favoriteEntries.map(({ node, place, relative }) => node.kind === "directory"
+          ? <TreeFolder key={node.id} node={node} depth={1} state={keptStateOf(node.path)} place={place} skills={relative === SKILLS_FOLDER} kept />
+          : <KeptFileRow key={node.id} node={node} place={place} state={keptStateOf(node.path)} />)}
+      </TreeFavorites> : null}
+      {!keptCreation && creationControls?.creation.directoryPath === root.path ? <WorkspaceTreeCreateRow key={creationControls.creation.id} {...creationControls} depth={0} /> : null}
       <TreeRows nodes={visibleChildren} {...rowState} />
       {visibleChildren.length === 0 && !creationControls ? <div className="tree-empty">没有找到 ChalkLee、Word、PDF 或 Markdown</div> : null}
     </SidebarOverlayScrollArea>
@@ -362,7 +468,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
 }
 
 interface TreeRowState {
-  expanded: Set<string>;
+  expanded: ReadonlySet<string>;
   activePath: string | null;
   selectedPaths: ReadonlySet<string>;
   contextPath?: string;
@@ -379,17 +485,22 @@ interface TreeRowState {
   notes?: ReadonlyMap<string, string>;
   nearbyFiles?: ReadonlySet<string>;
   fileIcon(kind: DocumentKind): ReturnType<typeof documentFileIconReference>;
+  /** Kept entries, whose star is filled. */
+  starredPaths: ReadonlySet<string>;
+  /** Whether rows offer the star at all. */
+  starring: boolean;
 }
 
 const FILES_PER_GROUP = 64;
+const NO_PATHS: ReadonlySet<string> = new Set();
 
 const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes: WorkspaceNode[]; depth?: number } & TreeRowState) {
-  const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, highlightName, searchWords, notes, nearbyFiles, forceExpanded, fileIcon } = state;
+  const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, highlightName, searchWords, notes, nearbyFiles, forceExpanded, fileIcon, starredPaths, starring } = state;
   const showAllIcons = nearbyFiles === undefined;
   // Keep stable elements and keys for ordinary files while selection or a folder's drop target changes.
   const plainFiles = useMemo(() => nodes.map(node => node.kind === "file"
-    ? <TreeFileRow key={node.id} path={node.path} name={node.name} extension={node.extension} icon={showAllIcons ? fileIcon(node.extension) : undefined} />
-    : null), [nodes, fileIcon, showAllIcons]);
+    ? <TreeFileRow key={node.id} path={node.path} name={node.name} extension={node.extension} star={starring} icon={showAllIcons ? fileIcon(node.extension) : undefined} />
+    : null), [nodes, fileIcon, showAllIcons, starring]);
   const files = useMemo(() => plainFiles.map((row, index) => {
     if (!row) return null;
     const node = nodes[index];
@@ -404,12 +515,13 @@ const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes:
     // A document found by its note shows the part of the note that matched.
     const noteText = forceExpanded ? notes?.get(path) : undefined;
     const note = noteText && matchDocumentSearch(searchWords, node.name, noteText).note ? documentNoteExcerpt(noteText, searchWords) : undefined;
-    if (!active && !selected && !contextTarget && !cut && !converting && !redrawing && !mark && !note) return row;
+    const starred = starredPaths.has(path);
+    if (!active && !selected && !contextTarget && !cut && !converting && !redrawing && !mark && !note && !starred) return row;
     return cloneElement(row, {
-      active, selected, contextTarget, cut, converting, redrawing, highlightName: mark, note,
+      active, selected, contextTarget, cut, converting, redrawing, highlightName: mark, note, starred,
       icon: near ? fileIcon(node.extension) : undefined
     });
-  }), [nodes, plainFiles, activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, forceExpanded, highlightName, searchWords, notes, nearbyFiles, fileIcon, depth]);
+  }), [nodes, plainFiles, activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, forceExpanded, highlightName, searchWords, notes, nearbyFiles, fileIcon, starredPaths, depth]);
 
   // Siblings are sorted with folders first. Wide lists keep their native buttons
   // and tab order while the browser lays out only nearby groups of file rows.
@@ -430,25 +542,30 @@ const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes:
   return <>{folders}{groups}</>;
 });
 
-function TreeFolder({ node, depth, state }: { node: WorkspaceDirectoryNode; depth: number; state: TreeRowState }) {
+/** `kept` marks a folder kept under 收藏夹: `place` tells apart those of the same name, `skills` marks the workspace's skills folder there. */
+function TreeFolder({ node, depth, state, place, skills, kept }: { node: WorkspaceDirectoryNode; depth: number; state: TreeRowState; place?: string; skills?: boolean; kept?: boolean }) {
   const { expanded, selectedPaths, contextPath, dropPath, cutPath, renameControls, creationControls, forceExpanded, highlightName } = state;
   const renaming = renameControls?.node.path === node.path;
   const cut = Boolean(cutPath && workspacePathContains(cutPath, node.path));
   const selected = selectedPaths.has(node.path);
   const contextTarget = contextPath === node.path;
   const isOpen = forceExpanded || expanded.has(node.path);
+  const starred = state.starredPaths.has(node.path);
   return (
-    <section className={`tree-folder${dropPath === node.path ? " drop-target" : ""}`} style={{ "--tree-depth": depth } as React.CSSProperties}>
+    <section className={`tree-folder${dropPath === node.path ? " drop-target" : ""}`} style={{ "--tree-depth": depth } as React.CSSProperties} data-kept-path={kept ? node.path : undefined}>
       {renaming ? <WorkspaceTreeRenameRow {...renameControls!} depth={depth} open={isOpen} /> : <button
         type="button"
         className={`tree-folder-label tree-folder-button${selected ? " selected" : ""}${contextTarget ? " context-target" : ""}${cut ? " tree-cut" : ""}`}
         data-workspace-path={node.path}
         draggable
         aria-expanded={isOpen}
+        aria-label={place ? `${node.name}，在“${place}”中` : starred ? `${node.name}，已收藏` : undefined}
       >
         <ChevronDown size={13} className={isOpen ? "" : "collapsed"} />
-        <WorkspaceFolderIcon open={isOpen} skills={depth === 0 && node.name === SKILLS_FOLDER} />
+        <WorkspaceFolderIcon open={isOpen} skills={skills ?? (depth === 0 && node.name === SKILLS_FOLDER)} />
         <strong data-overflow-tooltip={node.name}>{highlightName(node.name)}</strong>
+        {place ? <em className="tree-row-place">{place}</em> : null}
+        {state.starring ? <TreeRowStar starred={starred} /> : null}
       </button>}
       {isOpen ? (
         <div className="tree-folder-children" style={{ "--tree-depth": depth + 1 } as React.CSSProperties}>
@@ -460,18 +577,40 @@ function TreeFolder({ node, depth, state }: { node: WorkspaceDirectoryNode; dept
   );
 }
 
-const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, selected, contextTarget, cut, converting, redrawing, highlightName, note, icon }: {
-  path: string; name: string; extension: DocumentKind; note?: string;
+const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, selected, contextTarget, cut, converting, redrawing, highlightName, note, place, kept, star, starred, icon }: {
+  path: string; name: string; extension: DocumentKind; note?: string; place?: string; kept?: boolean; star?: boolean; starred?: boolean;
   active?: boolean; selected?: boolean; contextTarget?: boolean; cut?: boolean; converting?: boolean; redrawing?: boolean;
   highlightName?: TreeRowState["highlightName"]; icon?: ReturnType<typeof documentFileIconReference>;
 }) {
-  return <button type="button" className={`tree-file source${note ? " has-note" : ""}${active ? " active" : ""}${selected ? " selected" : ""}${contextTarget ? " context-target" : ""}${cut ? " tree-cut" : ""}${converting ? " converting" : ""}`}
-    aria-label={converting ? `${name}，转换中` : redrawing ? `${name}，正在重画题图` : name} aria-description={note ? `备注：${note}` : undefined} data-workspace-path={path} data-document-kind={extension} draggable>
+  return <button type="button" className={`tree-file source${note ? " has-note" : ""}${place ? " has-place" : ""}${starred ? " starred" : ""}${active ? " active" : ""}${selected ? " selected" : ""}${contextTarget ? " context-target" : ""}${cut ? " tree-cut" : ""}${converting ? " converting" : ""}`}
+    aria-label={converting ? `${name}，转换中` : redrawing ? `${name}，正在重画题图` : place ? `${name}，在“${place}”中` : starred ? `${name}，已收藏` : name} aria-description={note ? `备注：${note}` : undefined} data-workspace-path={path} data-kept-path={kept ? path : undefined} data-document-kind={extension} draggable>
     {converting || redrawing ? <LoaderCircle size={16} className="tree-file-converting ai-import-spinner" aria-hidden="true" /> : icon}
     <span data-overflow-tooltip={name}>{highlightName ? highlightName(name) : name}</span>
     {note ? <small className="tree-file-note" data-overflow-tooltip={`备注：${note}`}>备注：{highlightName ? highlightName(note) : note}</small> : null}
+    {place ? <em className="tree-row-place">{place}</em> : null}
+    {star ? <TreeRowStar starred={starred} /> : null}
   </button>;
 });
+
+/**
+ * The star at the right end of a row, clicked to keep the entry or take it off: filled for one kept, else shown on hover.
+ * Not a button of its own inside the row's; the tree handles its click, and the menu offers the same for the keyboard.
+ */
+function TreeRowStar({ starred }: { starred?: boolean }) {
+  return <span className={`tree-row-star${starred ? " on" : ""}`} title={starred ? "取消收藏" : "收藏"} aria-hidden="true">
+    {starred ? <FavoriteStar size={12} /> : null}
+  </span>;
+}
+
+/** A file kept under 收藏夹, shown as in the tree. */
+function KeptFileRow({ node, place, state }: { node: WorkspaceFileNode; place?: string; state: TreeRowState }) {
+  const { path } = node;
+  if (state.renameControls?.node.path === path) return <WorkspaceTreeRenameRow {...state.renameControls} depth={1} />;
+  const converting = Boolean(state.convertingPaths?.has(path));
+  return <TreeFileRow path={path} name={node.name} extension={node.extension} place={place} kept star={state.starring} starred={state.starredPaths.has(path)} icon={state.fileIcon(node.extension)}
+    active={state.activePath === path} contextTarget={state.contextPath === path} cut={Boolean(state.cutPath && workspacePathContains(state.cutPath, path))}
+    converting={converting} redrawing={!converting && Boolean(state.redrawingPaths?.has(path))} />;
+}
 
 function matchesTreeFile(node: WorkspaceFileNode, words: readonly string[], renamingPath?: string, notes?: ReadonlyMap<string, string>) {
   if (words.length && !matchDocumentSearch(words, node.name, notes?.get(node.path)).matched) return false;
