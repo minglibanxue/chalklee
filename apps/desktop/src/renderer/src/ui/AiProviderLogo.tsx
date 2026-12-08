@@ -59,12 +59,16 @@ export function AiProviderLogo({ provider }: { provider: AiProviderId }) {
     fallback={preset.id === "custom" ? <Settings2 /> : <span>{preset.mark}</span>} />;
 }
 
-/** Shared logo sizing, dark appearance and load-failure handling for models and services. */
-export function AiBrandLogo({ src, monochrome, fallback }: { src?: string; monochrome?: boolean; fallback: ReactNode }) {
+/**
+ * Shared logo sizing, dark appearance and load-failure handling for models and services. A brand with its own dark
+ * version gives it as `darkSrc`, for a mark whose colors must not be inverted with the rest.
+ */
+export function AiBrandLogo({ src, darkSrc, monochrome, fallback }: { src?: string; darkSrc?: string; monochrome?: boolean; fallback: ReactNode }) {
   const [failedSrc, setFailedSrc] = useState<string>();
   return <span className="ai-provider-logo" aria-hidden="true">
-    {src && src !== failedSrc
-      ? <img src={src} alt="" className={monochrome ? "ai-provider-logo-monochrome" : undefined} onError={() => setFailedSrc(src)} />
-      : fallback}
+    {src && src !== failedSrc ? <>
+      <img src={src} alt="" className={monochrome ? "ai-provider-logo-monochrome" : darkSrc ? "ai-provider-logo-light" : undefined} onError={() => setFailedSrc(src)} />
+      {darkSrc ? <img src={darkSrc} alt="" className="ai-provider-logo-dark" onError={() => setFailedSrc(src)} /> : null}
+    </> : fallback}
   </span>;
 }

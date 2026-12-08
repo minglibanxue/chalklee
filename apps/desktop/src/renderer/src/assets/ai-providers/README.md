@@ -23,13 +23,18 @@ under the same MIT license, with unmodified artwork.
 from the npm package [`@lobehub/icons-static-svg` 1.106.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.106.0.tgz),
 under the same MIT license, with unmodified artwork.
 
-`baiducloud-color.svg` and `bocha-color.svg` identify Baidu AI Cloud OCR and
-Bocha Search. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
+`baiducloud-color.svg`, `bocha-color.svg` and `doc2x-color.svg` identify Baidu AI
+Cloud OCR, Bocha Search and Doc2X OCR. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
 under the same MIT license, with unmodified artwork.
 
 `mineru.svg` identifies MinerU's hosted and self-hosted OCR services. Its
 symbol is isolated from the official [MinerU wordmark](https://webpub.shlab.tech/MinerU/static/image/mineru-logo.svg)
 linked by [mineru.net](https://mineru.net/), retaining the original path geometry
 and black fill. It is brand artwork, not a Lobe Icons asset.
+
+`somark-light.svg` and `somark-dark.svg` identify SoMark's OCR service, in the
+light and dark appearance. They are the official favicons served by
+[somark.cn](https://somark.cn/), with unmodified artwork. They are brand
+artwork, not Lobe Icons assets.
 
 Logos identify their respective services. Trademarks belong to their owners.

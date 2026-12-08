@@ -8,6 +8,9 @@ import { AiBrandLogo, AiProviderLogo } from "../ui/AiProviderLogo";
 import baiducloud from "../assets/ai-providers/baiducloud-color.svg";
 import mineru from "../assets/ai-providers/mineru.svg";
 import bocha from "../assets/ai-providers/bocha-color.svg";
+import doc2x from "../assets/ai-providers/doc2x-color.svg";
+import somarkLight from "../assets/ai-providers/somark-light.svg";
+import somarkDark from "../assets/ai-providers/somark-dark.svg";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { SettingsRow } from "./settingsControls";
 
@@ -52,6 +55,8 @@ export function ServiceIcon({ value }: { value: string }) {
   if (provider === "qwen-ocr") return <AiProviderLogo provider="bailian" />;
   if (type === "ocr" && provider === "baidu-paddleocr-vl") return <AiBrandLogo src={baiducloud} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && (provider === "mineru" || provider === "mineru-local")) return <AiBrandLogo src={mineru} monochrome fallback={<ScanText className="settings-service-glyph" />} />;
+  if (type === "ocr" && provider === "somark") return <AiBrandLogo src={somarkLight} darkSrc={somarkDark} fallback={<ScanText className="settings-service-glyph" />} />;
+  if (type === "ocr" && provider === "doc2x") return <AiBrandLogo src={doc2x} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider !== "deepseek") return <ScanText size={16} className="settings-service-glyph" />;
   if (type === "search" && provider === "doubao") return <AiProviderLogo provider="volcengine" />;
   if (type === "search" && provider === "bocha") return <AiBrandLogo src={bocha} fallback={<Globe className="settings-service-glyph" />} />;
