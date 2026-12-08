@@ -78,7 +78,7 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
+import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService } from "./agent/workspace";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
@@ -294,6 +294,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     webSearch: (request, signal) => webSearch.run(request, signal),
     searchQuestions: request => questionBank.search(request),
     questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
+    orphanQuestions: async paths => { sameWorkspace(); const { ready, questions } = await questionBank.orphans(paths); return { ready, count: questions.length }; },
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
@@ -1439,6 +1440,26 @@ function registerIpc(): void {
     });
     await reindex([saved.path]);
     return saved;
+  }));
+  // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
+  const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);
+  handleDesktop("question-bank:orphans", async (_event, entries: unknown) => {
+    if (!workspaceRoot) return { ready: true, count: 0 };
+    const { ready, questions } = await questionBank.orphans(trashEntries(entries));
+    return { ready, count: questions.length };
+  });
+  handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    const { questions } = await questionBank.orphans(trashEntries(entries), true);
+    if (!questions.length) return { kept: 0 };
+    const snapshots = await Promise.all(questions.map(question => questionBank.snapshot(question.path, question.questionId, true)));
+    const saved = await libraryDocuments(root).keepQuestions(snapshots.map((snapshot, index) => {
+      const tags = Array.isArray(snapshot.node.attrs.tags) ? snapshot.node.attrs.tags.filter((tag): tag is string => typeof tag === "string") : [];
+      return { snapshot, tags: keptQuestionTags(tags, questions[index].years, questions[index].grades) };
+    }));
+    await reindex([saved.path]);
+    return { kept: questions.length, ...saved };
   }));
   handleDesktop("question-bank:locate", (_event, questionIds: unknown) =>
     questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));

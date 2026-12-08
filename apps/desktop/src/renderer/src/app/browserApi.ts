@@ -109,6 +109,8 @@ export function installBrowserApi() {
     searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readDocumentNotes: () => invoke("question-bank:document-notes"), readQuestionSnapshot: (file, questionId, includeSolutionAssets) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
     readQuestionBasket: () => invoke("question-basket:read"), writeQuestionBasket: items => invoke("question-basket:write", items),
     collectQuestion: node => invoke("question-bank:collect", node),
+    countOrphanQuestions: paths => invoke("question-bank:orphans", paths),
+    keepOrphanQuestions: paths => invoke("question-bank:keep-orphans", paths),
     locateQuestions: questionIds => invoke("question-bank:locate", questionIds),
     updateQuestionAttributes: (file, questionId, attrs) => invoke("question-bank:update-question", file, questionId, attrs),
     undoQuestionAttributes: undoId => invoke("question-bank:undo-question-edit", undoId),

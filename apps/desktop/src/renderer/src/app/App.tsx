@@ -21,7 +21,7 @@ import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "..
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
@@ -1362,14 +1362,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    * Several selected entries, moved or trashed one after another by the same rules as one, with one notice at the end.
    * Stops at the first that fails; an original that already went along with its ChalkLee is not handled again.
    */
-  async function mutateTreeEntries(nodes: WorkspaceNode[], kind: "move" | "trash", operation: (path: string) => Promise<WorkspaceFileMutation>) {
+  async function mutateTreeEntries(nodes: WorkspaceNode[], kind: "move" | "trash", operation: (path: string) => Promise<WorkspaceFileMutation>, note = "") {
     const handled = new Set<string>();
     const kept: string[] = [];
     let count = 0;
     const trash = window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站";
     const summary = () => {
       const keptNames = kept.map(item => `《${item.split(/[\\/]/).pop()}》`).join("、");
-      return kind === "trash" ? `已将 ${count} 项移到${trash}${window.chalkLee.platform === "darwin" ? "，可在 Finder 中恢复" : ""}`
+      return kind === "trash" ? `已将 ${count} 项移到${trash}${note || (window.chalkLee.platform === "darwin" ? "，可在 Finder 中恢复" : "")}`
         : `已移动 ${count} 项${keptNames ? `；原稿${keptNames}没能一起移动，仍在原文件夹` : ""}`;
     };
     const rootPath = workspaceSnapshotRef.current?.root.path;
@@ -1388,6 +1388,36 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
     }
     notify(summary());
+  }
+
+  /**
+   * Before entries go to the bin, the questions only they hold are copied to 收录题目, all at once so a question two
+   * of them share is kept once; open documents are saved first, so what is kept is what the teacher sees. When that
+   * fails nothing goes to the bin.
+   */
+  async function keepQuestionsOf(paths: readonly string[]): Promise<KeptQuestions> {
+    if (!window.chalkLee.keepOrphanQuestions) return { kept: 0 };
+    if (fileMutationRef.current || creatingEntryRef.current) throw new Error("请等待当前文件操作完成。");
+    fileMutationRef.current = true;
+    setFileMutationBusy(true);
+    try {
+      for (const path of paths) (await prepareWorkspaceEditors(path, true))();
+      return await window.chalkLee.keepOrphanQuestions([...paths]);
+    } catch (error) {
+      throw new Error(`题目没能存进“${QUESTION_COLLECTION_FOLDER}”，没有删除：${errorMessage(error)}`);
+    } finally {
+      fileMutationRef.current = false;
+      setFileMutationBusy(false);
+    }
+  }
+  const keptQuestionsNote = (kept: KeptQuestions) => kept.kept ? `，${kept.kept} 道题已存进“${QUESTION_COLLECTION_FOLDER}”` : "";
+
+  /** Entries chosen in the tree go to the bin, their questions first kept when the teacher left that ticked. */
+  async function trashTreeEntries(nodes: WorkspaceNode[], keepQuestions: boolean) {
+    const trash = (path: string) => window.chalkLee.trashWorkspaceEntry(path);
+    const note = keepQuestions ? keptQuestionsNote(await keepQuestionsOf(nodes.map(node => node.path))) : "";
+    if (nodes.length > 1) return mutateTreeEntries(nodes, "trash", trash, note);
+    await mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path), note ? () => `已移到${window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站"}${note}` : undefined);
   }
 
   /**
@@ -2939,10 +2969,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       },
       onRename: startTreeRename,
       onDuplicate: node => { void mutateTreeEntry(node.path, true, () => window.chalkLee.duplicateWorkspaceEntry(node.path)).catch(error => notify(errorMessage(error))); },
-      onTrash: nodes => {
-        const trash = (path: string) => window.chalkLee.trashWorkspaceEntry(path);
-        void (nodes.length === 1 ? mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path)) : mutateTreeEntries(nodes, "trash", trash)).catch(error => notify(errorMessage(error)));
-      },
+      onTrash: (nodes, keepQuestions = false) => { void trashTreeEntries(nodes, keepQuestions).catch(error => notify(errorMessage(error))); },
       onCancelCut: () => { void window.chalkLee.clearWorkspaceFileClipboard().then(() => setFileClipboard(null)).catch(error => notify(errorMessage(error))); },
       merge: async (paths, name) => { await combineTreeEntries("merge", () => window.chalkLee.mergeWorkspaceEntries(paths, name)); },
       split: async (path, parts) => { await combineTreeEntries("split", () => window.chalkLee.splitWorkspaceEntry(path, parts)); },
@@ -3220,13 +3247,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     if (action.action === "file") {
       let mutation: WorkspaceFileMutation | undefined;
+      let kept: KeptQuestions = { kept: 0 };
       const track = (operation: () => Promise<WorkspaceFileMutation>) => async () => (mutation = await operation());
       const directory = action.directory ?? "";
       if (action.operation === "rename") await mutateTreeEntry(action.path, false, track(() => window.chalkLee.renameWorkspaceEntry(action.path, action.name ?? "")));
       else if (action.operation === "move") await mutateTreeEntry(action.path, false, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "cut")));
       else if (action.operation === "copy") await mutateTreeEntry(action.path, true, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "copy")));
-      else await mutateTreeEntry(action.path, true, track(() => window.chalkLee.trashWorkspaceEntry(action.path)));
-      return { kind: mutation?.kind, targetPath: mutation?.targetPath };
+      else {
+        // As in the tree, where keeping them is ticked unless the teacher unticks it.
+        kept = action.keepQuestions === false ? kept : await keepQuestionsOf([action.path]);
+        const note = keptQuestionsNote(kept);
+        await mutateTreeEntry(action.path, true, track(() => window.chalkLee.trashWorkspaceEntry(action.path)),
+          note ? () => `已移到${window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站"}${note}` : undefined);
+      }
+      return { kind: mutation?.kind, targetPath: mutation?.targetPath, ...(kept.kept ? { keptQuestions: kept.kept, keptIn: kept.relativePath } : {}) };
     }
     if (action.action === "combine") {
       const result = action.operation === "merge"

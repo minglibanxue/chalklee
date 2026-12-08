@@ -16,8 +16,8 @@ export interface WorkspaceTreeFileActions {
   onMove(nodes: WorkspaceNode[], directoryPath: string): void;
   onRename(node: WorkspaceNode): void;
   onDuplicate(node: WorkspaceNode): void;
-  /** One entry, or several selected together. */
-  onTrash(nodes: WorkspaceNode[]): void;
+  /** One entry, or several selected together; `keepQuestions` first copies the questions only they hold to 收录题目. */
+  onTrash(nodes: WorkspaceNode[], keepQuestions?: boolean): void;
   onCancelCut(): void;
   /** Several PDFs, or several ChalkLee, as one new file beside the first. */
   merge?(paths: string[], name: string): Promise<void>;

@@ -454,7 +454,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       {visibleChildren.length === 0 && !creationControls ? <div className="tree-empty">没有找到 ChalkLee、Word、PDF 或 Markdown</div> : null}
     </SidebarOverlayScrollArea>
     {contextMenu && contextItems.length > 0 ? <AppContextMenu key={contextMenu.id} x={contextMenu.x} y={contextMenu.y} label={contextMenu.nodes ? `所选 ${contextMenu.nodes.length} 项的操作` : `${contextMenu.node.name}的操作`} items={contextItems} onClose={closeContextMenu} /> : null}
-    {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={() => { clearSelection(); fileActions?.onTrash(pendingTrash); setPendingTrash(null); }} /> : null}
+    {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={keepQuestions => { clearSelection(); fileActions?.onTrash(pendingTrash, keepQuestions); setPendingTrash(null); }} /> : null}
     {pendingCombine && fileActions ? "merge" in pendingCombine
       ? <MergeDialog root={root} files={pendingCombine.merge} onClose={() => setPendingCombine(null)}
         onConfirm={async (paths, name) => { await fileActions.merge!(paths, name); setPendingCombine(null); }} />
