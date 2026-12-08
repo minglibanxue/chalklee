@@ -135,6 +135,18 @@ it("keeps a SoMark API Key and service address, with the key bound to that addre
   expect(await readFile(file(), "utf8")).not.toContain("sk-somark");
 });
 
+it("keeps a Doc2X API Key and service address, with the key bound to that address", async () => {
+  const { configs: [doc2x] } = await saveOcrConfig({ provider: "doc2x", apiKey: "sk-doc2x" });
+  expect(doc2x).toEqual({ id: doc2x.id, name: "Doc2X", provider: "doc2x", hasApiKey: true, hasSecretKey: false, baseUrl: "https://v2.doc2x.noedgeai.com" });
+  expect(await conversionOcr()).toEqual({ provider: "doc2x", apiKey: "sk-doc2x", baseUrl: "https://v2.doc2x.noedgeai.com" });
+  expect(await ocrDraftConnection({ provider: "doc2x", apiKey: "sk-draft", baseUrl: " https://v2.doc2x.noedgeai.com/api/v2 " }))
+    .toEqual({ provider: "doc2x", apiKey: "sk-draft", baseUrl: "https://v2.doc2x.noedgeai.com/api/v2" });
+  await expect(ocrDraftConnection({ id: doc2x.id, baseUrl: "https://proxy.example.org" })).rejects.toThrow("更换服务地址后，请重新填写或清空 API Key");
+  expect(await ocrDraftConnection({ id: doc2x.id })).toEqual({ provider: "doc2x", apiKey: "sk-doc2x", baseUrl: "https://v2.doc2x.noedgeai.com" });
+  await expect(saveOcrConfig({ provider: "doc2x" })).rejects.toThrow("请填写 API Key");
+  expect(await readFile(file(), "utf8")).not.toContain("sk-doc2x");
+});
+
 it("keeps a self-hosted MinerU's address, with an optional key that only goes to the address it was entered for", async () => {
   const { configs: [local] } = await saveOcrConfig({ provider: "mineru-local" });
   expect(local).toEqual({ id: local.id, name: "MinerU 本地部署", provider: "mineru-local", hasApiKey: false, hasSecretKey: false, baseUrl: "http://127.0.0.1:8000" });

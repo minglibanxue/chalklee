@@ -7,6 +7,7 @@ import {
 } from "../../shared/settings/ocr";
 import { checkBaiduOcrAccess } from "../conversion/baiduOcr";
 import { checkDeepSeekKey } from "../conversion/deepseekOcr";
+import { Doc2xPageRecognizer } from "../conversion/doc2xOcr";
 import { MineruLocalPageRecognizer } from "../conversion/mineruLocalOcr";
 import { pageRecognizer, type ConversionOcr } from "../conversion/pageOcr";
 import { SoMarkPageRecognizer } from "../conversion/somarkOcr";
@@ -121,6 +122,7 @@ function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string
       const baseUrl = normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl).replace(/\/api$/i, "");
       return { provider, apiKey: required("apiKey"), baseUrl };
     }
+    case "doc2x": return { provider, apiKey: required("apiKey"), baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl) };
     default: return { provider, apiKey: required("apiKey") };
   }
 }
@@ -175,6 +177,7 @@ export async function testOcrConnection(draft: OcrConfigDraft): Promise<OcrConne
   else if (ocr.provider === "baidu-paddleocr-vl") await checkBaiduOcrAccess(ocr.credentials, signal);
   else if (ocr.provider === "mineru-local") await new MineruLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "somark") await new SoMarkPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
+  else if (ocr.provider === "doc2x") await new Doc2xPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else await pageRecognizer(ocr).recognize(OCR_TEST_PAGE, "chalklee-ocr-test.png", signal);
   return { latencyMs: Date.now() - started };
 }

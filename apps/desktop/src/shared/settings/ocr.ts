@@ -1,5 +1,5 @@
 /** OCR models, each added with its own keys. */
-export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "mineru-local" | "somark";
+export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "mineru-local" | "somark" | "doc2x";
 export type OcrKeyField = "apiKey" | "secretKey";
 export interface OcrProvider {
   id: OcrProviderId; label: string; keys: readonly OcrKeyField[];
@@ -56,6 +56,13 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   keyUrl: "https://docs.somark.cn/api-reference",
   baseUrl: "https://somark.cn",
   note: "使用 /api/v1/parse/sync 同步解析，按页消耗额度。"
+}, {
+  id: "doc2x",
+  label: "Doc2X",
+  keys: ["apiKey"],
+  keyUrl: "https://open.noedgeai.com/",
+  baseUrl: "https://v2.doc2x.noedgeai.com",
+  note: "异步 PDF 解析：单页会上传一页 PDF 并轮询结果；未充值账户同时只能运行一个任务。"
 }];
 export const QWEN_OCR_MODEL = "qwen-vl-ocr-2026-09-28";
 export const QWEN_OCR_WORKSPACE_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
