@@ -5,7 +5,7 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
@@ -13,6 +13,7 @@ import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
 import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
+import { chalkLeeQuestionReplaceRequest, useChalkLeeQuestionReplace } from "../questionReplace";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
@@ -74,6 +75,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const basket = useChalkLeeQuestionBasket();
   const picks = useChalkLeeQuestionPicks();
   const removal = useChalkLeeQuestionRemoval();
+  const replace = useChalkLeeQuestionReplace();
   const askAssistant = useChalkLeeQuestionAssistant();
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -101,6 +103,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // Whole questions and groups go out of the library and back, as the library lists them.
   const removable = Boolean(removal) && position !== false && !isNestedQuestion(editor, position);
   const removedFromLibrary = removable && removal!.has(String(node.attrs.id));
+  // A whole question or group can be replaced by one from the library; a subquestion goes with its group.
+  const replaceable = Boolean(replace) && position !== false && !isNestedQuestion(editor, position);
+  const replaceTarget = Boolean(replace?.target) && replace!.target === node.attrs.id;
   const toggleBasket = () => {
     if (!basket || basketBusy) return;
     setBasketBusy(true);
@@ -246,7 +251,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   return (
     <NodeViewWrapper
       as="section"
-      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}`}
+      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}`}
       data-node-id={node.attrs.id}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
@@ -375,6 +380,15 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             <button type="button" title={`${pickModifierLabel()} 点击题目也可多选`} aria-label="多选"
               onClick={run(() => picks!.toggle(String(node.attrs.id)), true, false)}>
               <SquareCheck size={14} /><span>多选</span>
+            </button>
+          ) : null}
+          {replaceable ? (
+            <button type="button" title="在旁边打开题库，挑一道题替换它" aria-label="替换"
+              onClick={run(() => {
+                const request = chalkLeeQuestionReplaceRequest(editor.state, String(node.attrs.id));
+                if (request) replace!.open(request);
+              }, true, false)}>
+              <Replace size={14} /><span>替换</span>
             </button>
           ) : null}
           {canSplit ? <button type="button" title="拆成单独的题，材料留在原处，题号不变" aria-label="拆开" onClick={run(() => withPosition(value => {

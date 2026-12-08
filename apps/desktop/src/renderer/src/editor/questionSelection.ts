@@ -31,7 +31,7 @@ export function trackChalkLeeQuestionSelection(
     ? element.closest<HTMLElement>(".chalklee-question-object[data-node-id]")?.dataset.nodeId ?? null : null;
   const isControl = (element: Element) => Boolean(
     inspectorHost()?.closest(".workspace-inspector")?.contains(element)
-    || element.closest(".assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer")
+    || element.closest(".assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer, .question-bank-beside-frame")
     || (pane?.contains(element) && (
       !element.closest(".chalklee-editor-scroll-shell") || Boolean(element.closest(".chalklee-line-insert, .chalklee-question-merge, .chalklee-indent-ruler"))
     ))

@@ -337,6 +337,14 @@
   box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
 }
 
+/* The question the library beside the paper replaces keeps the strong frame while the library is open, wherever the
+   teacher clicks in it. */
+.chalklee-question-object.is-replace-target:not([data-question-drop])::before {
+  opacity: 1;
+  border-color: rgb(var(--cm-theme-accent-rgb) / .68);
+  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
+}
+
 #chalklee-print-root .chalklee-question-object::before {
   display: none;
 }
@@ -348,7 +356,8 @@
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
   outline-offset: 3px;
 }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.selected.is-editing {
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.selected.is-editing,
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-replace-target {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .62);
   outline-offset: 3px;
 }

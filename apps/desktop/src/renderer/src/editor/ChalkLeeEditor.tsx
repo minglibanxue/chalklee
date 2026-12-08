@@ -86,6 +86,7 @@ import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
+import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
 import type { WhiteboardQuestionDescriptor } from "../whiteboard/WhiteboardOverlay";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
@@ -1609,6 +1610,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     has: questionId => removalControls.has(filePath, questionId),
     set: (questionId, removed, label) => void removalControls.set([{ path: filePath, questionId }], removed, { label })
   } : null, [removalControls, filePath]);
+  // 替换 from a question's menu: the caret goes into the question, and the library opens beside the paper to replace it.
+  const replaceContext = useContext(QuestionReplaceContext);
+  const replaceControls = layoutSample ? null : replaceContext;
+  const replaceTargetId = replaceControls?.target?.path === filePath ? replaceControls.target.id : null;
+  const replaceBinding = useMemo<ChalkLeeQuestionReplaceBinding | null>(() => replaceControls ? {
+    target: replaceTargetId,
+    open: request => {
+      revealQuestion(request.id);
+      replaceControls.open(filePath, request);
+      // The paper narrows for the library and lays out again; the question is brought back into view once it has.
+      window.setTimeout(() => {
+        Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+          .find(element => element.dataset.nodeId === request.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 260);
+    }
+  } : null, [replaceControls, replaceTargetId, filePath, revealQuestion]);
   // ⌘-click (Ctrl-click) anywhere on a question ticks it, as in Finder; the paper's own node selection gives way.
   useEffect(() => {
     const scroller = scrollerRef.current, content = editor?.view.dom;
@@ -3701,6 +3718,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       scroller.scrollTo({ top: Math.max(0, pageTopInScroll - 14), behavior: "smooth" });
     },
     revealQuestion,
+    questionReplaceRequest: (questionId: string) => editor && !editor.isDestroyed ? chalkLeeQuestionReplaceRequest(editor.state, questionId) : null,
     revealConversionPlace: ({ question, page, nodeId, assetId, whole }) => {
       if (!editor) return false;
       // The picture or paragraph itself, while the teacher has it; else its question.
@@ -4563,6 +4581,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <ChalkLeeInspectorContext.Provider value={sampleInspector}>
               <ChalkLeeQuestionPickBindingContext.Provider value={pickBinding}>
               <ChalkLeeQuestionRemovalBindingContext.Provider value={removalBinding}>
+              <ChalkLeeQuestionReplaceBindingContext.Provider value={replaceBinding}>
               <ChalkLeeQuestionBasketBindingContext.Provider value={basketBinding}>
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
@@ -4581,6 +4600,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 </ChalkLeeQuestionAssistantBindingContext.Provider>
                 </ChalkLeeQuestionWhiteboardBindingContext.Provider>
               </ChalkLeeQuestionBasketBindingContext.Provider>
+              </ChalkLeeQuestionReplaceBindingContext.Provider>
               </ChalkLeeQuestionRemovalBindingContext.Provider>
               </ChalkLeeQuestionPickBindingContext.Provider>
               </ChalkLeeInspectorContext.Provider>

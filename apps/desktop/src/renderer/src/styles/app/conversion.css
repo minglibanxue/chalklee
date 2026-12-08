@@ -208,6 +208,12 @@
 .rule-conversion-panel button.rule-conversion-start:disabled { opacity: 1; color: var(--cm-ui-subtle); background: var(--cm-ui-surface-soft); box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }
 /* The original beside its document: a card beside the document with an 8px drag gutter between them. */
 .source-beside-frame { flex: 1 1 0; }
+/* The library beside a paper, in the same card: the title says which question a card replaces; while the caret is in
+   none, a short line says how to choose one. */
+.app-shell .question-bank-beside-header > small {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small);
+}
 .app-shell.app-shell:not(.document-only-shell) .unified-document-frame.is-source-framing {
   border-color: var(--cm-theme-selection-border);
 }

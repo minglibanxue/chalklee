@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X, Link2 } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
@@ -8,10 +8,12 @@ import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
 import { ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
-import { libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import { EMPTY_LIBRARY_FILTERS, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import { ALL_QUESTIONS } from "../questionBank/tagSelection";
+import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
-import { basketItemKey, questionBankHighlight, questionLocationOf, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
+import { basketItemKey, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
@@ -386,6 +388,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourcePageRequest, setSourcePageRequest] = useState<{ fileId: string; page?: number; text?: string } | null>(null);
   // The original open beside its document while the teacher checks places against it.
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
+  // The library beside a paper, opened from a question's 替换 to put another question in its place.
+  const [bankBeside, setBankBeside] = useState<BankBeside | null>(null);
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
   const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
   const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
@@ -533,12 +537,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const inspectorShown = rightPanel === "inspector" && inspectorVisible;
   const besideShown = !!sourceBeside && sourceBeside.ownerId === activeTabId && place === "documents";
-  const minCenterWidth = besideShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
+  const bankShown = !!bankBeside && bankBeside.ownerId === activeTabId && place === "documents";
+  // The original or the library takes the right half of the middle, one at a time.
+  const pairShown = besideShown || bankShown;
+  const minCenterWidth = pairShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
   if (assistantSection && !assistantMounted) setAssistantMounted(true);
   // The library takes the middle and right panes too; the papers stay open behind it.
   const library = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: libraryPlace, notify });
+  // Beside a paper the library lists one passing search of its own; the library's tabs stay as they are.
+  const bankLibrary = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: bankShown, notify, persist: false });
   const [libraryMounted, setLibraryMounted] = useState(false);
   if (libraryPlace && !libraryMounted) setLibraryMounted(true);
   // The strip holds the papers in 文档 and the searches in 本地搜题; each place reorders its own tabs.
@@ -1705,6 +1714,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (sourceBeside && !besideShown) closeSourceBeside();
   }, [besideShown]);
+  useEffect(() => {
+    if (bankBeside && !bankShown) closeBankBeside();
+  }, [bankShown]);
   // Trying rules belongs to its original: leaving it, or choosing another pane, ends it.
   useEffect(() => {
     if (!rulesFor) return;
@@ -1721,7 +1733,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // While comparing, opening a sidebar on demand keeps it open: both stay where all four panes fit, otherwise the
   // opposite sidebar makes way; only when even one sidebar crowds the pair does the original close.
   useEffect(() => {
-    if (!besideShown || resizingSidebar) {
+    if (!pairShown || resizingSidebar) {
       prevBesideSidebarsRef.current = { left: sidebarVisible, right: inspectorVisible };
       return;
     }
@@ -1732,11 +1744,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!rightOpened && !leftOpened) return;
     const openedSide: SidebarSide = rightOpened ? "right" : "left";
     // The teacher took over this sidebar during comparison, so closing comparison keeps their choice.
-    setSourceBeside(current => current ? {
+    const keepChoice = <T extends BesideSidebars>(current: T | null): T | null => current ? {
       ...current,
       restoreLeft: leftOpened ? false : current.restoreLeft,
       restoreRight: rightOpened ? null : current.restoreRight
-    } : current);
+    } : current;
+    if (besideShown) setSourceBeside(keepChoice);
+    else setBankBeside(keepChoice);
     const width = productBodyRef.current?.clientWidth ?? bodyWidth;
     const action = planSourceBesideSidebar({
       bodyWidth: width,
@@ -1750,9 +1764,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (openedSide === "right") setSidebarOpen(false);
       else hideRightPane();
     } else if (action === "close-beside") {
-      closeSourceBeside(false);
+      if (besideShown) closeSourceBeside(false);
+      else closeBankBeside(false);
     }
-  }, [besideShown, sidebarVisible, inspectorVisible, resizingSidebar, bodyWidth, sidebarWidths.left, rightWidth]);
+  }, [pairShown, sidebarVisible, inspectorVisible, resizingSidebar, bodyWidth, sidebarWidths.left, rightWidth]);
 
   /**
    * Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both.
@@ -1775,14 +1790,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     const tab: OpenTab = { ...createTab(file), loading: true };
     const switchingOriginal = besideShown && sourceBeside.ownerId === owner.file.fileId;
+    // The library beside the document gives way to the original, which brings back the sidebars it would have.
+    const fromLibrary = !switchingOriginal && bankShown ? bankBeside : null;
     setSourceCaptureActive(false);
     setSourceBeside({
       ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) },
-      restoreLeft: switchingOriginal ? sourceBeside.restoreLeft : sidebarVisible,
-      restoreRight: switchingOriginal ? sourceBeside.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
+      restoreLeft: switchingOriginal ? sourceBeside.restoreLeft : fromLibrary ? fromLibrary.restoreLeft : sidebarVisible,
+      restoreRight: switchingOriginal ? sourceBeside.restoreRight : fromLibrary ? fromLibrary.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
     });
+    if (fromLibrary) setBankBeside(null);
     setBesideRuntime(null);
-    if (!switchingOriginal) {
+    if (!switchingOriginal && !fromLibrary) {
       // Give the document and its original the full window first; either sidebar can be opened on demand.
       prevBesideSidebarsRef.current = { left: false, right: false };
       if (sidebarVisible) setSidebarOpen(false);
@@ -1833,15 +1851,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
     return { options, files };
   }, [activeSourceOriginals]);
-  const splitAvailableWidth = besideShown
+  const splitAvailableWidth = pairShown
     ? Math.max(0, bodyWidth - FIXED_LAYOUT_WIDTH - SOURCE_BESIDE_GUTTER - (sidebarVisible ? sidebarWidths.left : 0) - (inspectorVisible ? rightWidth : 0))
     : 0;
-  const activeSplitRatio = besideShown ? clampSourceSplitRatio(sourceSplitRatio, splitAvailableWidth) : SOURCE_SPLIT_DEFAULT;
+  const activeSplitRatio = pairShown ? clampSourceSplitRatio(sourceSplitRatio, splitAvailableWidth) : SOURCE_SPLIT_DEFAULT;
   useLayoutEffect(() => {
-    if (resizingSourceSplit || !besideShown) return;
+    if (resizingSourceSplit || !pairShown) return;
     if (documentFrameRef.current) documentFrameRef.current.style.flexGrow = String(activeSplitRatio);
     if (sourceFrameRef.current) sourceFrameRef.current.style.flexGrow = String(1 - activeSplitRatio);
-  }, [resizingSourceSplit, besideShown, activeSplitRatio]);
+  }, [resizingSourceSplit, pairShown, activeSplitRatio]);
   const originalOf = (sourceId?: string) => (sourceId ? activeSourceOriginals.get(sourceId) : undefined) ?? activeSourceOriginal;
   // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
   // the block printed where the teacher clicks the original. Scrolling either one scrolls the other, level by the blocks
@@ -2003,6 +2021,80 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setSourceCaptureActive(false);
     setSourceBeside(null);
     setBesideRuntime(null);
+  }
+
+  /**
+   * 替换 on a question: the library opens beside its paper, listing questions with the same topics and of the same type,
+   * any of which takes its place. Asked again from another question, the list starts over from that one.
+   */
+  function openBankBeside(path: string, request: QuestionReplaceRequest) {
+    const owner = activeTab;
+    if (documentOnly || place !== "documents" || !owner || owner.file.path !== path) return;
+    listLike(path, request);
+    if (bankShown) return;
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
+      notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
+      return;
+    }
+    // In place of the original beside the paper, bringing back what it would have when closed.
+    const fromOriginal = besideShown ? sourceBeside : null;
+    if (fromOriginal) closeSourceBeside(false);
+    setBankBeside({
+      ownerId: owner.file.fileId,
+      restoreLeft: fromOriginal ? fromOriginal.restoreLeft : sidebarVisible,
+      restoreRight: fromOriginal ? fromOriginal.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
+    });
+    if (!fromOriginal) {
+      // The paper and the library get the window first, as an original does; either sidebar can be opened on demand.
+      prevBesideSidebarsRef.current = { left: false, right: false };
+      if (sidebarVisible) setSidebarOpen(false);
+      if (inspectorVisible) hideRightPane();
+    }
+  }
+  const openBankBesideRef = useRef(openBankBeside);
+  openBankBesideRef.current = openBankBeside;
+  /**
+   * The list beside the paper as it lists for a question: the question, the conditions it was given (and widened to),
+   * and the questions put on the paper from it since. While the teacher leaves the conditions alone they are the
+   * question's, and follow the caret to another one.
+   */
+  const bankAutoRef = useRef<{ searchId: string; request: QuestionReplaceRequest; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string> } | null>(null);
+  const bankConditionsKey = JSON.stringify([bankLibrary.query.trim(), bankLibrary.selection, bankLibrary.filters, bankLibrary.matchAll, bankLibrary.sort]);
+  /** Questions with the same topics, any one of them, and of the same type. */
+  function listLike(path: string, request: QuestionReplaceRequest) {
+    const searchId = bankLibrary.startSearch({
+      selection: request.tags.length ? { scope: "tags", nodes: request.tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
+      filters: { ...EMPTY_LIBRARY_FILTERS, type: request.type },
+      // Any one of its topics is enough to be worth a look; the teacher can ask for all of them.
+      matchAll: false
+    });
+    bankAutoRef.current = { searchId, request, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
+  }
+  // Nothing but the question itself having its topics and type, the list lets go of the type, then of the topics
+  // (keeping the type), rather than open with nothing to choose; the condition bar shows what is left.
+  useEffect(() => {
+    const auto = bankAutoRef.current, response = bankLibrary.response;
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !bankShown) bankAutoRef.current = null; return; }
+    if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
+    auto.seen = response;
+    auto.conditions.add(bankConditionsKey);
+    const itself = response.items.some(item => [questionLocationOf(item), ...item.duplicates].some(copy => copy.path === auto.path && copy.questionId === auto.request.id)) ? 1 : 0;
+    const byTopics = bankLibrary.selection.scope === "tags", byType = bankLibrary.filters.type != null;
+    if (response.total > itself || bankLibrary.query.trim()) auto.widening = false;
+    else if (byTopics && byType) bankLibrary.setFilter("type", null);
+    else if (byTopics && auto.request.type) { bankLibrary.setSelection(ALL_QUESTIONS); bankLibrary.setFilter("type", auto.request.type); }
+    else auto.widening = false;
+  }, [bankShown, bankLibrary.response, bankLibrary.pending, bankLibrary.currentSearchId]);
+
+  function closeBankBeside(restoreSidebars = true) {
+    if (restoreSidebars) {
+      if (bankBeside?.restoreLeft) setSidebarOpen(true);
+      if (bankBeside?.restoreRight) {
+        setInspectorOpen(true);
+        setInspectorExplicitOpen(bankBeside.restoreRight.explicit);
+      }
+    }
+    setBankBeside(null);
   }
 
   useEffect(() => {
@@ -2728,6 +2820,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
+  /** A question from the library beside the paper, in place of the question the caret is in, or after it. */
+  async function putBesideQuestion(item: QuestionBankResult, mode: "replace" | "insert") {
+    const tab = activeTab, controller = viewerController, target = questionReplaceTarget;
+    if (!tab || !controller?.insertQuestions || insertingQuestions || !questionInsertTarget.title || (mode === "replace" && !target)) return;
+    setInsertingQuestions(true);
+    try {
+      const snapshots = await readPickedSnapshots([libraryPick(item)]);
+      if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，题目没有放进去"); return; }
+      if (!snapshots.length) { notify("这道题已删除或无法读取"); return; }
+      // The paper says what it did, with its undo; the caret goes to what went in, which the list does not follow.
+      const auto = bankAutoRef.current;
+      const placed = controller.insertQuestions(snapshots, mode === "replace" ? { replaceId: target!.id } : target ? { afterId: target.id } : undefined);
+      if (auto) placed.questionIds.forEach(id => auto.placed.add(id));
+    } catch (error) {
+      notify(errorMessage(error));
+    } finally {
+      setInsertingQuestions(false);
+    }
+  }
+
   async function basketPickedQuestions() {
     const picks = questionPicks, root = workspace?.root.path;
     if (!picks.length || !root || pickBusy) return;
@@ -3087,6 +3199,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // that question can be seen: from the library the paper is out of sight, and nothing there says which question it is.
   const questionReplaceTarget: QuestionReplaceTarget | null = documentsSection && questionInsertTarget.title && activeTab && inspectorTarget?.caretQuestion
     ? { ...inspectorTarget.caretQuestion, path: activeTab.file.path } : null;
+  const besideQuestionIds = useMemo(() => new Set(bankShown ? outline.flatMap(item => item.kind === "question" && typeof item.target === "string" ? [item.target] : []) : []), [bankShown, outline]);
+  // While the library is open beside the paper, the question it replaces is marked there.
+  const replaceTargetPath = bankShown ? questionReplaceTarget?.path ?? null : null, replaceTargetId = bankShown ? questionReplaceTarget?.id ?? null : null;
+  // The caret gone to another question, the list follows it while it is still the one it was opened with; not to a
+  // question just put there from the list, so the teacher can try one after another in the same place.
+  useEffect(() => {
+    const auto = bankAutoRef.current, target = questionReplaceTarget;
+    if (!bankShown || !auto || !target || target.path !== auto.path || target.id === auto.request.id || auto.placed.has(target.id)) return;
+    if (auto.widening || bankLibrary.currentSearchId !== auto.searchId || !auto.conditions.has(bankConditionsKey)) return;
+    const request = viewerController?.questionReplaceRequest?.(target.id);
+    if (request) listLike(target.path, request);
+  }, [bankShown, questionReplaceTarget?.id]);
+  const questionReplaceControls = useMemo<QuestionReplaceControls | null>(() => documentOnly ? null : {
+    target: replaceTargetPath && replaceTargetId ? { path: replaceTargetPath, id: replaceTargetId } : null,
+    open: (path, request) => openBankBesideRef.current(path, request)
+  }, [documentOnly, replaceTargetPath, replaceTargetId]);
   // Dropping a basket question works on the paper the basket would insert into.
   basketDropAcceptsRef.current = filePath => !insertingQuestions && questionInsertTarget.title !== null && activeTab?.file.path === filePath;
 
@@ -3396,6 +3524,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <QuestionBasketContext.Provider value={questionBasketControls}>
     <QuestionPickContext.Provider value={questionPickControls}>
     <QuestionRemovalContext.Provider value={questionRemovals}>
+    <QuestionReplaceContext.Provider value={questionReplaceControls}>
     <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
     <LayoutSampleContext.Provider value={documentOnly ? null : layoutSamples}>
@@ -3784,7 +3913,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         <section
           ref={documentFrameRef}
           className={`unified-document-frame${besideShown && sourceCaptureActive ? " is-source-framing" : ""}`}
-          style={{ ...(libraryPlace || pluginsPlace ? { display: "none" } : {}), ...(besideShown ? { flexGrow: activeSplitRatio, flexBasis: 0 } : {}) }}
+          style={{ ...(libraryPlace || pluginsPlace ? { display: "none" } : {}), ...(pairShown ? { flexGrow: activeSplitRatio, flexBasis: 0 } : {}) }}
         >
           <section className="unified-document-content">
             {activeTab || tabs.length ? (
@@ -3886,7 +4015,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onOutline={item => viewerController?.goToOutline(item.target)} /> : null}
           </section>
         </section>
-        {besideShown && sourceBeside ? (
+        {pairShown ? (
           <SplitPaneResizer
             ratio={activeSplitRatio}
             measureTotalWidth={() => (documentFrameRef.current?.getBoundingClientRect().width ?? 0) + (sourceFrameRef.current?.getBoundingClientRect().width ?? 0)}
@@ -4013,6 +4142,46 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 />
               ) : null}
             </section>
+          </section>
+        ) : null}
+
+        {bankShown && activeTab ? (
+          <section
+            ref={sourceFrameRef}
+            className="unified-document-frame source-beside-frame question-bank-beside-frame"
+            style={{ flexGrow: 1 - activeSplitRatio, flexBasis: 0 }}
+            aria-label="题库"
+            onKeyDown={event => {
+              // Esc steps back: out of a card to the search box, clears the words there, and then closes the library.
+              if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              closeBankBeside();
+            }}
+          >
+            <header className="sidebar-pane-header source-beside-header question-bank-beside-header">
+              <Replace size={15} aria-hidden="true" />
+              <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
+              {!questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : null}
+              <span className="sidebar-pane-actions">
+                <button type="button" title="在本地搜题中打开，可按标签树筛选" aria-label="在本地搜题中打开" onClick={() => {
+                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort });
+                  selectPlace("library");
+                }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
+                <button type="button" title="关闭题库（Esc）" aria-label="关闭题库" onClick={() => closeBankBeside()}><X size={15} aria-hidden="true" /></button>
+              </span>
+            </header>
+            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
+              <QuestionLibraryView library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
+                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
+                beside={{
+                  documentPath: activeTab.file.path,
+                  documentQuestionIds: besideQuestionIds,
+                  target: questionReplaceTarget,
+                  busy: insertingQuestions || !questionInsertTarget.title,
+                  onReplace: item => void putBesideQuestion(item, "replace"),
+                  onInsert: item => void putBesideQuestion(item, "insert")
+                }} />
+            </Suspense>
           </section>
         ) : null}
 
@@ -4162,6 +4331,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </LayoutSampleContext.Provider>
     </QuestionAssistantContext.Provider>
     </QuestionWhiteboardContext.Provider>
+    </QuestionReplaceContext.Provider>
     </QuestionRemovalContext.Provider>
     </QuestionPickContext.Provider>
     </QuestionBasketContext.Provider>
@@ -4170,6 +4340,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
 /** The original beside its document is only read, never saved. */
 const ignoreDocumentChange = () => {};
+
+/** Sidebars hidden automatically for what opened beside the document, to come back when it closes. */
+interface BesideSidebars {
+  restoreRight: { explicit: boolean } | null;
+  restoreLeft: boolean;
+}
+
+interface BankBeside extends BesideSidebars {
+  /** The document it was opened from. */
+  ownerId: string;
+}
 
 interface SourceBeside {
   /** The document it was opened from. */

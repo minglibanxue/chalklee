@@ -1,5 +1,5 @@
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
-import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, FileText, Folder, ListFilter, PenLine, Presentation, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS,
@@ -22,7 +22,7 @@ import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote"
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
 import { flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight, questionPaperHeightKey } from "./questionCardFold";
-import { questionBankHighlight, questionLocationOf, type QuestionBankHighlight } from "./questionPresentation";
+import { insertAfterQuestionLabel, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
 import { LibraryFilterRow } from "./LibraryFilterRow";
@@ -50,7 +50,9 @@ export interface QuestionLibraryViewProps {
   /** Opens the paper in 文档, selects the question and marks the matched words. */
   onOpenPaper(location: QuestionBankLocation, highlight: QuestionBankHighlight): void;
   /** Selects the question and shows its properties, where every paper holding it is listed. */
-  onShowSources(item: QuestionBankResult): void;
+  onShowSources?(item: QuestionBankResult): void;
+  /** Shown beside a paper to put questions in it, in place of the one the caret is in. */
+  beside?: QuestionLibraryBeside;
   /** Opens ChalkLee AI's similar-question generator for this question. */
   onAskSimilar?(item: QuestionBankResult): void;
   /** Opens the full-window teaching whiteboard for the question's currently displayed document. */
@@ -64,6 +66,24 @@ export interface QuestionLibraryViewProps {
   onClearPicks?(): void;
   /** Writes the note of the copy a card shows to its document; null removes it. */
   onSaveNote?(item: QuestionBankResult, note: string | null): Promise<void>;
+}
+
+/**
+ * The list beside a paper is for choosing what goes in it: each card takes the place of the question the caret is in,
+ * or goes after it. Taking questions out of the library, editing them where they came from and asking ChalkLee AI about
+ * them stay in 本地搜题.
+ */
+export interface QuestionLibraryBeside {
+  /** The paper's path: a card holding a copy of one of its questions says so. */
+  documentPath: string;
+  /** The questions on the paper as it is now, saved or not; the library knows it as last saved. */
+  documentQuestionIds: ReadonlySet<string>;
+  /** The question the caret is in on the paper; null while it is in none. */
+  target: { id: string; label: string } | null;
+  busy: boolean;
+  onReplace(item: QuestionBankResult): void;
+  /** After the target, or where the caret is while there is none. */
+  onInsert(item: QuestionBankResult): void;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -82,7 +102,7 @@ const CARD_COLUMN_SLACK = 4;
 const ROOM_UPDATE_DELAY_MS = 160;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote, beside }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -311,7 +331,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
       else if (event.key === "ArrowUp") inputRef.current?.focus();
     } else if (event.key === "Enter") {
       event.preventDefault();
-      onOpenPaper(questionLocationOf(item), highlight);
+      // Beside a paper the card is there to go in it; Enter puts it in place of the question the caret is in.
+      if (!beside) onOpenPaper(questionLocationOf(item), highlight);
+      else if (beside.target && !beside.busy && !copiesOf(item).some(copy => copy.path === beside.documentPath && copy.questionId === beside.target!.id)) beside.onReplace(item);
     } else if (event.key === " ") {
       event.preventDefault();
       onToggleBasket(questionLocationOf(item), copiesOf(item));
@@ -368,7 +390,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 ref={inputRef}
                 type="search"
                 value={input}
-                placeholder="搜索题干、选项、公式、文档名或标签，多个词用空格分开"
+                placeholder={beside ? "搜索题干、公式、文档名或标签" : "搜索题干、选项、公式、文档名或标签，多个词用空格分开"}
                 aria-label="搜索题目"
                 autoComplete="off"
                 spellCheck={false}
@@ -507,6 +529,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               : <>
                 {items.map((item, index) => {
                   const key = questionKey(item);
+                  const here = beside ? copiesOf(item).filter(copy => copy.path === beside.documentPath && beside.documentQuestionIds.has(copy.questionId)) : [];
                   return (
                     <QuestionCard
                       key={`${searchId}\u0000${key}`}
@@ -541,9 +564,17 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       onSetRemoved={removal ? () => setRemoved(item, !showingRemoved) : undefined}
                       onToggleBasket={() => onToggleBasket(questionLocationOf(item), copiesOf(item))}
                       onOpenPaper={() => onOpenPaper(questionLocationOf(item), highlight)}
-                      onShowSources={() => onShowSources(item)}
+                      onShowSources={onShowSources ? () => onShowSources(item) : undefined}
                       onAskSimilar={onAskSimilar ? () => onAskSimilar(item) : undefined}
                       onOpenWhiteboard={onOpenWhiteboard ? () => onOpenWhiteboard(item) : undefined}
+                      besideCard={beside ? {
+                        target: beside.target,
+                        busy: beside.busy,
+                        isTarget: Boolean(beside.target) && here.some(copy => copy.questionId === beside.target!.id),
+                        inDocument: here.length > 0,
+                        onReplace: () => beside.onReplace(item),
+                        onInsert: () => beside.onInsert(item)
+                      } : null}
                       onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
                       onKeyDown={event => onCardKeyDown(event, item)}
                       onSaveNote={onSaveNote ? note => onSaveNote(item, note) : undefined}
@@ -593,7 +624,7 @@ function contentEditText(result: QuestionContentSaveResult) {
   ].filter(Boolean).join("，");
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, besideCard }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
@@ -630,12 +661,21 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   onSelect(): void;
   onToggleBasket(): void;
   onOpenPaper(): void;
-  onShowSources(): void;
+  onShowSources?(): void;
   onAskSimilar?(): void;
   onOpenWhiteboard?(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
   onSaveNote?(note: string | null): Promise<void>;
+  /** Beside a paper: the card goes in it rather than being edited, and says when it is the question to replace or already there. */
+  besideCard: {
+    target: { id: string; label: string } | null;
+    busy: boolean;
+    isTarget: boolean;
+    inDocument: boolean;
+    onReplace(): void;
+    onInsert(): void;
+  } | null;
 }) {
   const ref = useRef<HTMLElement>(null);
   // The note on the card writes to the copy shown; going into it selects the card, so its properties show.
@@ -776,7 +816,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       onKeyDown={onKeyDown}
       onDoubleClick={event => {
         // Double-clicking a word in the note selects it there, without opening the question for editing.
-        if (editing || (event.target as HTMLElement).closest("button, header, footer, [data-chalklee-question-note]")) return;
+        if (besideCard || editing || (event.target as HTMLElement).closest("button, header, footer, [data-chalklee-question-note]")) return;
         window.getSelection()?.removeAllRanges();
         onEdit({ x: event.clientX, y: event.clientY });
       }}
@@ -806,12 +846,32 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
         </button>
         <div className="question-card-head-end">
-          {item.duplicates.length ? (
+          {item.duplicates.length ? onShowSources ? (
             <button type="button" className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题，点击查看`} onClick={onShowSources}>
               另 {item.duplicates.length} 份
             </button>
-          ) : null}
-          <div className="question-card-actions">
+          ) : <span className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题`}>另 {item.duplicates.length} 份</span> : null}
+          {besideCard ? (
+            <div className="question-card-actions">
+              {besideCard.isTarget ? <span className="question-card-here">就是这道题</span> : besideCard.inDocument ? <span className="question-card-here" title="这份文档里已经有这道题">已在本文档</span> : null}
+              <button type="button" className="question-card-insert" disabled={besideCard.busy}
+                title={besideCard.target ? `${insertAfterQuestionLabel(besideCard.target.label)}，可撤销` : "插到光标处，可撤销"}
+                aria-label={besideCard.target ? insertAfterQuestionLabel(besideCard.target.label) : "插到光标处"} onClick={besideCard.onInsert}>
+                <CornerDownLeft size={14} />
+              </button>
+              <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
+                title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
+                <ShoppingBasket size={15} />
+              </button>
+              {!besideCard.isTarget ? (
+                <button type="button" className="question-card-confirm question-card-replace" disabled={besideCard.busy || !besideCard.target}
+                  title={besideCard.target ? `${replaceQuestionLabel(besideCard.target.label)}，可撤销` : "先在文档里点一下要替换的题"}
+                  aria-label={besideCard.target ? replaceQuestionLabel(besideCard.target.label) : "替换"} onClick={besideCard.onReplace}>
+                  <Replace size={13} strokeWidth={2.2} aria-hidden="true" /><span>替换</span>
+                </button>
+              ) : null}
+            </div>
+          ) : <div className="question-card-actions">
             {!editing && onSetRemoved && !removed ? (
               <button type="button" className="question-card-remove" title="移出题库，文档里的题不变" aria-label="移出题库" onClick={onSetRemoved}>
                 <ArchiveX size={14} />
@@ -843,7 +903,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
               title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
               <ShoppingBasket size={15} />
             </button>
-          </div>
+          </div>}
         </div>
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
