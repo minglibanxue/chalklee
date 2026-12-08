@@ -65,7 +65,14 @@ function likelyStage(grades: ReadonlyArray<{ value: number; count: number }>): P
 }
 
 /** The library's left pane: the teacher's tag groups, tags outside every group, then untagged questions and those taken out. */
-export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant }: { library: QuestionLibrary; notify(message: string): void; workspaceSwitcher: ReactNode; onAskAssistant?(text: string): void }) {
+export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant, revealSelection = false }: {
+  library: QuestionLibrary;
+  notify(message: string): void;
+  workspaceSwitcher: ReactNode;
+  onAskAssistant?(text: string): void;
+  /** Beside a paper, where the list is set for a question: its chosen tags are brought into view. */
+  revealSelection?: boolean;
+}) {
   const { tree, tagTree, selection, setSelection, collapsed, toggleCollapsed, setCollapsed, editTagTree, response } = library;
   const counts = response?.facets.tagTree;
   const usedTags = useMemo(() => new Set(counts?.used ?? []), [counts]);
@@ -119,6 +126,15 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   const anyOpen = allGroupIds.some(id => !collapsed.has(id));
   const empty = !tree.nodes.length;
 
+  const selectionKey = JSON.stringify(selection);
+  const shownSelectionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!revealSelection || shownSelectionRef.current === selectionKey) return;
+    const first = scrollRef.current?.querySelector<HTMLElement>(".question-tag-row.active");
+    if (!first && selection.scope === "tags") return;
+    shownSelectionRef.current = selectionKey;
+    first?.scrollIntoView({ block: "nearest" });
+  });
   useEffect(() => { setMenu(null); }, [tagTree]);
   // The undo only holds while the tree is still as the add left it.
   useEffect(() => { if (presetNotice && tagTree !== presetNotice.after && tagTree !== presetNotice.before) setPresetNotice(null); }, [tagTree]);

@@ -9,6 +9,7 @@ import { useTabReorder } from "./useTabReorder";
 import { ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { EMPTY_LIBRARY_FILTERS, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import type { LibrarySearchConditions } from "../questionBank/librarySearches";
 import { ALL_QUESTIONS } from "../questionBank/tagSelection";
 import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
@@ -390,6 +391,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
   // The library beside a paper, opened from a question's 替换 to put another question in its place.
   const [bankBeside, setBankBeside] = useState<BankBeside | null>(null);
+  // The card brought from 本地搜题, shown once the list beside the paper has it.
+  const [bankReveal, setBankReveal] = useState<{ key: string; request: number } | null>(null);
+  // The tag tree in the library beside a paper, as the teacher last left it.
+  const [bankTagsOpen, setBankTagsOpen] = useState(() => { try { return localStorage.getItem(BANK_TAGS_KEY) !== "0"; } catch { return true; } });
+  const toggleBankTags = () => setBankTagsOpen(open => { try { localStorage.setItem(BANK_TAGS_KEY, open ? "0" : "1"); } catch { /* Preference only. */ } return !open; });
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
   const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
   const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
@@ -2026,11 +2032,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /**
    * 替换 on a question: the library opens beside its paper, listing questions with the same topics and of the same type,
    * any of which takes its place. Asked again from another question, the list starts over from that one.
+   * From a card in 本地搜题 it opens beside the paper open in 文档 with that search, the card shown as the chosen one.
    */
-  function openBankBeside(path: string, request: QuestionReplaceRequest) {
+  function openBankBeside(path: string, start: { request: QuestionReplaceRequest } | { conditions: LibrarySearchConditions; chosen: QuestionBankResult }) {
     const owner = activeTab;
-    if (documentOnly || place !== "documents" || !owner || owner.file.path !== path) return;
-    listLike(path, request);
+    if (documentOnly || !owner || owner.file.path !== path || ("request" in start && place !== "documents")) return;
+    if ("request" in start) listLike(path, start.request);
+    else {
+      bankLibrary.startSearch(start.conditions);
+      bankLibrary.select(start.chosen);
+      bankAutoRef.current = null;
+      setBankReveal(current => ({ key: questionKeyOf(start.chosen), request: (current?.request ?? 0) + 1 }));
+    }
     if (bankShown) return;
     if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
       notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
@@ -2085,6 +2098,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     else if (byTopics && auto.request.type) { bankLibrary.setSelection(ALL_QUESTIONS); bankLibrary.setFilter("type", auto.request.type); }
     else auto.widening = false;
   }, [bankShown, bankLibrary.response, bankLibrary.pending, bankLibrary.currentSearchId]);
+
+  /** 本地搜题's card for the paper open in 文档: back to the paper, with the same search beside it and the card chosen. */
+  function replaceFromLibrary(item: QuestionBankResult) {
+    const paper = activeTab;
+    if (!paper || !questionInsertTarget.title) return;
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
+      notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
+      return;
+    }
+    selectPlace("documents");
+    openBankBeside(paper.file.path, {
+      conditions: { query: library.query, filters: library.filters, selection: library.selection, matchAll: library.matchAll, sort: library.sort, document: library.document },
+      chosen: item
+    });
+  }
 
   function closeBankBeside(restoreSidebars = true) {
     if (restoreSidebars) {
@@ -3213,7 +3241,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [bankShown, questionReplaceTarget?.id]);
   const questionReplaceControls = useMemo<QuestionReplaceControls | null>(() => documentOnly ? null : {
     target: replaceTargetPath && replaceTargetId ? { path: replaceTargetPath, id: replaceTargetId } : null,
-    open: (path, request) => openBankBesideRef.current(path, request)
+    open: (path, request) => openBankBesideRef.current(path, { request })
   }, [documentOnly, replaceTargetPath, replaceTargetId]);
   // Dropping a basket question works on the paper the basket would insert into.
   basketDropAcceptsRef.current = filePath => !insertingQuestions && questionInsertTarget.title !== null && activeTab?.file.path === filePath;
@@ -3896,6 +3924,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
                 onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
+                replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
             {libraryPlace ? pickBar : null}
@@ -4170,18 +4199,27 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 <button type="button" title="关闭题库（Esc）" aria-label="关闭题库" onClick={() => closeBankBeside()}><X size={15} aria-hidden="true" /></button>
               </span>
             </header>
-            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
-              <QuestionLibraryView library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
-                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
-                beside={{
-                  documentPath: activeTab.file.path,
-                  documentQuestionIds: besideQuestionIds,
-                  target: questionReplaceTarget,
-                  busy: insertingQuestions || !questionInsertTarget.title,
-                  onReplace: item => void putBesideQuestion(item, "replace"),
-                  onInsert: item => void putBesideQuestion(item, "insert")
-                }} />
-            </Suspense>
+            <div className="question-bank-beside-body">
+              <Suspense fallback={<LoadingState label="正在打开题库…" />}>
+                {bankTagsOpen ? (
+                  <aside className="question-bank-beside-tags">
+                    <QuestionTagTreePanel library={bankLibrary} notify={notify} revealSelection workspaceSwitcher={<strong className="question-bank-beside-tags-title">标签</strong>} />
+                  </aside>
+                ) : null}
+                <QuestionLibraryView library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
+                  tagSidebarVisible={bankTagsOpen} onToggleTagSidebar={toggleBankTags}
+                  onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
+                  beside={{
+                    documentPath: activeTab.file.path,
+                    documentQuestionIds: besideQuestionIds,
+                    target: questionReplaceTarget,
+                    busy: insertingQuestions || !questionInsertTarget.title,
+                    onReplace: item => void putBesideQuestion(item, "replace"),
+                    onInsert: item => void putBesideQuestion(item, "insert"),
+                    reveal: bankReveal
+                  }} />
+              </Suspense>
+            </div>
           </section>
         ) : null}
 
@@ -4337,6 +4375,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </QuestionBasketContext.Provider>
   );
 }
+
+const BANK_TAGS_KEY = "chalklee.question-bank-beside.tags";
 
 /** The original beside its document is only read, never saved. */
 const ignoreDocumentChange = () => {};

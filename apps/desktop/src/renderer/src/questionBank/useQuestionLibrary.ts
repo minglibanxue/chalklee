@@ -15,6 +15,9 @@ export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
 
 const MATCH_KEY = "chalklee.question-library.match-all";
 const COLLAPSED_KEY = "chalklee.question-library.collapsed";
+/** Tag groups saved from one list reach the other open in the window: 本地搜题 and the library beside a paper. */
+const savedTrees = new EventTarget();
+interface SavedTree { root: string; tree: QuestionTagTree; from: object }
 const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
 const EXPAND_LONG_KEY = "chalklee.question-library.expand-long";
 const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
@@ -117,6 +120,16 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     if (treeRootRef.current !== workspaceRoot) return;
     savedTreeRef.current = next; tagTreeRef.current = next; setTagTree(next); setTreeSaves(value => value + 1);
   }), [workspaceRoot]);
+  const treeOwner = useRef({}).current;
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const saved = (event as CustomEvent<SavedTree>).detail;
+      if (saved.from === treeOwner || saved.root !== workspaceRoot || treeRootRef.current !== workspaceRoot) return;
+      savedTreeRef.current = saved.tree; tagTreeRef.current = saved.tree; setTagTree(saved.tree); setTreeSaves(value => value + 1);
+    };
+    savedTrees.addEventListener("saved", listener);
+    return () => savedTrees.removeEventListener("saved", listener);
+  }, [workspaceRoot]);
   useEffect(() => {
     const timer = window.setTimeout(() => { try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed])); } catch { /* Preference only. */ } }, 200);
     return () => window.clearTimeout(timer);
@@ -220,7 +233,11 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     setTagTree(next);
     const write = treeWriteRef.current.then(() => window.chalkLee.writeQuestionTagTree(next));
     treeWriteRef.current = write.catch(() => undefined);
-    write.then(saved => { savedTreeRef.current = saved; setTreeSaves(value => value + 1); })
+    const root = treeRootRef.current;
+    write.then(saved => {
+      savedTreeRef.current = saved; setTreeSaves(value => value + 1);
+      if (root) savedTrees.dispatchEvent(new CustomEvent<SavedTree>("saved", { detail: { root, tree: saved, from: treeOwner } }));
+    })
       .catch(reason => {
         notify(`未能保存标签分组：${reason instanceof Error ? reason.message : String(reason)}`);
         tagTreeRef.current = savedTreeRef.current;

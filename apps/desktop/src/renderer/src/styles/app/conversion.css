@@ -214,6 +214,11 @@
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small);
 }
+/* Its tag tree on the left of the list, as in 本地搜题, folded away from the list's 标签 button. */
+.question-bank-beside-body { flex: 1; min-height: 0; display: flex; }
+.question-bank-beside-body > .question-library { min-width: 0; }
+.question-bank-beside-tags { flex: 0 0 232px; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: .5px solid var(--cm-ui-divider); }
+.app-shell .question-bank-beside-tags .question-tag-tree-header > .question-bank-beside-tags-title { padding-left: 6px; font-weight: 600; }
 .app-shell.app-shell:not(.document-only-shell) .unified-document-frame.is-source-framing {
   border-color: var(--cm-theme-selection-border);
 }
