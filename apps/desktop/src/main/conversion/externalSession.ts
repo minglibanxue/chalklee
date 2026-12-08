@@ -20,7 +20,7 @@ import { conversionStorageDirectory, conversionStorageNames, openConversionStora
 import { autonomousIssueId } from "./autonomous/state";
 import { ImportPreviewHost, type PreviewView } from "./previewHost";
 import { recognizeSourcePages } from "./sourceOcr";
-import { conversionOcr } from "../settings/ocr";
+import { externalOcr } from "../settings/ocr";
 import { isIgnoredName, resolveWorkspaceEntry } from "../workspace/files";
 import { ownDocumentGaps } from "./ownDocumentGaps";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
@@ -155,7 +155,7 @@ export class ExternalImportService {
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
-      recognizeSource: async (pdf, pages, root, signal) => recognizeSourcePages({ pdf, pages, root, ocr: await conversionOcr(), signal,
+      recognizeSource: async (pdf, pages, root, signal) => recognizeSourcePages({ pdf, pages, root, ocr: (await externalOcr())?.ocr, signal,
         render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) }),
       history: async file => readImportHistory(await options.workspace(), file),
       agentName: () => "外部 Agent"

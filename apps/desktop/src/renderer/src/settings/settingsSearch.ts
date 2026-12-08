@@ -76,6 +76,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-test", "测试连接", "向所选模型发送一条简短消息，检查 Key、地址和模型是否可用", ["测试", "连接", "检查", "test"], "current"),
   mcp("mcp-enabled", "允许外部 AI 应用连接", "WorkBuddy、豆包工作、千问办公、Codex 等连接并使用 ChalkLee", ["mcp", "开关", "开启", "关闭", "打开", "agent", "外部", "连接"]),
   mcp("mcp-status", "连接状态", "本机连接服务的地址和运行状态", ["状态", "端口", "地址", "127.0.0.1", "status", "port"]),
+  mcp("mcp-ocr", "外部 AI 的文字识别（OCR）", "外部 AI 应用转换扫描件时，可用添加的 OCR 模型识别", ["ocr", "文字识别", "扫描", "扫描件", "图片版", "识别", "外部", "workbuddy", "codex", "转换"]),
   mcp("mcp-workbuddy", "在 WorkBuddy 中添加", "连接器 → 自定义连接器 → 添加 MCP", ["workbuddy", "codebuddy", "腾讯", "连接器"], "workbuddy"),
   mcp("mcp-doubao-work", "在豆包工作中添加", "插件 → 添加 → 新建自定义连接器，选择 STDIO", ["doubao", "豆包", "字节", "插件", "连接器", "stdio"], "doubao-work"),
   mcp("mcp-qwen-work", "在千问办公中添加", "扩展 → 连接器 → 添加 → 粘贴 JSON 配置", ["qwenwork", "qwen", "千问", "阿里", "连接器"], "qwen-work"),

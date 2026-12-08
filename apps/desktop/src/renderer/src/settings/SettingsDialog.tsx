@@ -186,7 +186,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     }}
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
-  else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} tab={mcpTab} onTab={setMcpTab} onSettings={setMcp} />;
+  else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} tab={mcpTab} onTab={setMcpTab} onSettings={setMcp} leaveGuard={leaveGuard} />;
   else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} tips={tips} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>

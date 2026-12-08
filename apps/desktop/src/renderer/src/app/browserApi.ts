@@ -64,7 +64,7 @@ export function installBrowserApi() {
     // Settings change keys and agent access; the browser editor cannot reach them.
     listAiServices: desktopOnly, saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectAiModel: desktopOnly, selectConversionModel: desktopOnly, setConversionTags: desktopOnly, setConversionRequirements: desktopOnly, setAiReasoning: desktopOnly,
     getSearchSettings: desktopOnly, chooseSearch: desktopOnly, saveSearchConfig: desktopOnly, deleteSearchConfig: desktopOnly, revealSearchKey: desktopOnly, testSearchConnection: desktopOnly,
-    getOcrSettings: desktopOnly, chooseOcr: desktopOnly, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
+    getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
     getAboutInfo: desktopOnly, getAppUpdateState: desktopOnly, checkAppUpdate: desktopOnly, dismissAppUpdate: desktopOnly, openAppUpdateDownload: desktopOnly, onAppUpdateState: () => () => {},

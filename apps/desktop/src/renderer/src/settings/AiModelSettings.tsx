@@ -19,7 +19,7 @@ import {
   ADD_CHOICE, AddServiceMenu, ChoiceRow, deleteQuestion, OCR_PREFIX, providerOptions, SEARCH_PREFIX, SERVICE_TYPE_LABELS, ServiceIcon, serviceType,
   type Job, type ServiceType
 } from "./addedServices";
-import { OcrForm } from "./OcrSettings";
+import { newOcrProviderId, OcrForm } from "./OcrSettings";
 import { REQUIREMENTS_MAX_LENGTH } from "../../../shared/conversion/requirements";
 import { SearchForm } from "./SearchSettings";
 
@@ -78,7 +78,8 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
     return () => { current = false; };
   }, [services, listed]);
   const jobsOf = (kind: "model" | "ocr" | "search", id: string): Job[] => {
-    if (kind === "ocr") return ocr?.choice === id ? ["ocr"] : [];
+    // External AI applications are named only when they read with it alone; reading with ChalkLee AI's choice is that job too.
+    if (kind === "ocr") return ocr?.choice === id ? ["ocr"] : ocr?.external === id ? ["external"] : [];
     if (kind === "search") return search?.choice === id ? ["search"] : [];
     const model = services?.services.find(item => item.id === id);
     const jobs: (Job | false)[] = [
@@ -127,7 +128,7 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
 }
 
 /** A new OCR model: DeepSeek OCR while there is none, otherwise PaddleOCR-VL. */
-const newOcrProvider = (ocr: OcrSettingsView | null) => `${OCR_PREFIX}${ocr?.configs.some(item => item.provider === "deepseek") ? "baidu-paddleocr-vl" : "deepseek"}`;
+const newOcrProvider = (ocr: OcrSettingsView | null) => `${OCR_PREFIX}${newOcrProviderId(ocr)}`;
 /** The provider a type's form starts on. */
 function firstProvider(type: ServiceType, ocr: OcrSettingsView | null) {
   if (type === "ocr") return newOcrProvider(ocr);

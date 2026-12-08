@@ -315,6 +315,8 @@ export interface ChalkLeeDesktopApi {
   getOcrSettings(): Promise<OcrSettingsView>;
   /** The conversion model, DeepSeek OCR or an added model's id. */
   chooseOcr(choice: string): Promise<OcrSettingsView>;
+  /** What external AI applications may read scanned pages with. */
+  chooseExternalOcr(choice: string): Promise<OcrSettingsView>;
   saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView>;
   deleteOcrConfig(id: string): Promise<OcrSettingsView>;
   revealOcrKey(id: string, field: OcrKeyField): Promise<string>;

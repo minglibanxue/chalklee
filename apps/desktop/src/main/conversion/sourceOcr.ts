@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { OCR_PROVIDERS } from "../../shared/settings/ocr";
-import { conversionOcr } from "../settings/ocr";
+import { externalOcr } from "../settings/ocr";
 import { openConversionStorage } from "./cacheStorage";
 import type { OcrBox, OcrReference, PageRecognizer } from "./ocrReference";
 import { ocrPageTranscript } from "./ocrTranscript";
@@ -29,7 +29,7 @@ export interface SourceOcrOptions {
   pages?: number[];
   /** The workspace, for where conversion caches are kept. */
   root: string;
-  /** The OCR chosen in settings; none when the teacher has not added one. */
+  /** The OCR external AI applications may read with; none when the teacher has not added one or chose none. */
   ocr: ConversionOcr | undefined;
   render(pdf: Uint8Array, pages: number[], signal: AbortSignal): Promise<SourcePages>;
   signal?: AbortSignal;
@@ -37,10 +37,10 @@ export interface SourceOcrOptions {
   recognizer?: PageRecognizer;
 }
 
-/** The name of the OCR chosen for conversions, when there is one. */
+/** The service external AI applications may read with, chosen on the 外部连接 page, when there is one. */
 export async function chosenOcrService(): Promise<string | undefined> {
-  const ocr = await conversionOcr();
-  return ocr && (OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider);
+  const chosen = await externalOcr();
+  return chosen && (OCR_PROVIDERS.find(provider => provider.id === chosen.ocr.provider)?.label ?? chosen.ocr.provider);
 }
 
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -98,12 +98,12 @@ function transcribed(page: number, reading: OcrReference): SourceOcrPage {
 }
 
 /**
- * Reads pages of an original PDF with the OCR the teacher chose for conversions, as a conversion sends them.
+ * Reads pages of an original PDF with the OCR the teacher chose for external AI applications, as a conversion sends them.
  * Each page read is kept with the conversion caches, so asking again for it costs nothing.
  */
 export async function recognizeSourcePages(options: SourceOcrOptions): Promise<SourceOcrResult> {
   const { ocr, pages, signal } = options;
-  if (!ocr) throw new Error("ChalkLee 还没有设置文字识别（OCR）：老师可在 ChalkLee 设置的“AI”中添加并选用文字识别服务；没有时请看 document_preview 的页面截图。");
+  if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部连接”中选用；现在请看 document_preview 的页面截图。");
   if (pages && (!pages.length || pages.length > MOST_OCR_PAGES || pages.some(page => !Number.isInteger(page) || page < 1))) throw new Error(`每次识别 1–${MOST_OCR_PAGES} 页，页码从 1 开始。`);
   let wanted = [...new Set(pages ?? [1, 2, 3])].sort((a, b) => a - b);
   const service = OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider;

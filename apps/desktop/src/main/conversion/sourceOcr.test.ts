@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OcrReference } from "./ocrReference";
 
 vi.mock("electron", () => ({ nativeImage: {}, safeStorage: {}, app: {} }));
-vi.mock("../settings/ocr", () => ({ conversionOcr: async () => undefined }));
+vi.mock("../settings/ocr", () => ({ externalOcr: async () => undefined }));
 
 const { recognizeSourcePages } = await import("./sourceOcr");
 const { OcrError } = await import("./ocrReference");
@@ -33,7 +33,7 @@ function service(count = 2) {
 describe("reading an original's pages with the teacher's OCR", () => {
   it("says how to set one up when there is none", async () => {
     const { render } = service();
-    await expect(recognizeSourcePages({ pdf, pages: [1], root, ocr: undefined, render })).rejects.toThrow("设置文字识别");
+    await expect(recognizeSourcePages({ pdf, pages: [1], root, ocr: undefined, render })).rejects.toThrow("外部连接");
     expect(render).not.toHaveBeenCalled();
   });
 

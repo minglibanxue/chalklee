@@ -65,8 +65,8 @@ export function ServiceIcon({ value }: { value: string }) {
 }
 
 /** What a service is used for, said before it is deleted; the page's groups show it the rest of the time. */
-export type Job = "chat" | "conversion" | "ocr" | "search";
-const JOB_PHRASES: Record<Job, string> = { chat: "对话", conversion: "转换原稿", ocr: "文字识别", search: "联网搜索" };
+export type Job = "chat" | "conversion" | "ocr" | "search" | "external";
+const JOB_PHRASES: Record<Job, string> = { chat: "对话", conversion: "转换原稿", ocr: "文字识别", search: "联网搜索", external: "外部 AI 转换" };
 export function deleteQuestion(name: string, jobs: readonly Job[], hasKey: boolean) {
   const use = jobs.length ? `它正在用于${jobs.map(job => JOB_PHRASES[job]).join("、")}` : "";
   return `删除“${name}”？${[use, hasKey ? "已保存的 Key 也会一并删除" : ""].filter(Boolean).join("，")}${use || hasKey ? "。" : ""}`;

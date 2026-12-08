@@ -28,20 +28,27 @@ const services: AiServicesView = {
 function addedServices(deepSeek: boolean) {
   const ocr = {
     choice: deepSeek ? "ocr-deepseek" as string | undefined : undefined,
+    external: undefined as string | undefined,
     configs: deepSeek ? [{ id: "ocr-deepseek", name: "DeepSeek OCR", provider: "deepseek" as const, hasApiKey: true, hasSecretKey: false }] : [] as OcrConfigView[]
   };
   const search = {
     choice: deepSeek ? "search-deepseek" as string | undefined : undefined,
     configs: deepSeek ? [{ id: "search-deepseek", name: "DeepSeek 搜索", provider: "deepseek" as const, hasApiKey: true, searchBaseUrl: DEFAULT_SEARCH_BASE_URL, fetchBaseUrl: DEFAULT_FETCH_BASE_URL }] : [] as SearchConfigView[]
   };
-  const ocrView = (): OcrSettingsView => ({ choice: activeChoice(ocr.choice, { none: "conversion", ids: ocr.configs.map(item => item.id) }), configs: ocr.configs });
+  const ocrView = (): OcrSettingsView => {
+    const choice = activeChoice(ocr.choice, { none: "conversion", ids: ocr.configs.map(item => item.id) });
+    const external = ocr.external === "conversion" || ocr.configs.some(item => item.id === ocr.external) ? ocr.external! : choice !== "conversion" ? choice : ocr.configs[0]?.id ?? "conversion";
+    return { choice, configs: ocr.configs, external };
+  };
   const searchView = (): SearchSettingsView => ({ choice: activeChoice(search.choice, { none: "off", ids: ["chat-model", ...search.configs.map(item => item.id)] }), configs: search.configs });
   return {
     getOcrSettings: vi.fn(async () => ocrView()),
     chooseOcr: vi.fn(async (choice: string) => { ocr.choice = choice; return ocrView(); }),
-    saveOcrConfig: vi.fn(async ({ id, name = "", provider = "baidu-paddleocr-vl" }: OcrConfigDraft) => {
+    chooseExternalOcr: vi.fn(async (choice: string) => { ocr.external = choice; return ocrView(); }),
+    saveOcrConfig: vi.fn(async ({ id, name = "", provider = "baidu-paddleocr-vl", external }: OcrConfigDraft) => {
       const config = { id: id ?? `ocr-${ocr.configs.length + 1}`, name: name || "百度智能云 PaddleOCR-VL", provider, hasApiKey: true, hasSecretKey: provider !== "deepseek" };
       if (id) ocr.configs = ocr.configs.map(item => item.id === id ? config : item);
+      else if (external) { ocr.configs = [...ocr.configs, config]; ocr.external = config.id; }
       else { ocr.configs = [...ocr.configs, config]; ocr.choice = config.id; }
       return ocrView();
     }),
@@ -253,6 +260,33 @@ describe("settings window", () => {
     await click(container.querySelector('[data-setting-id="ocr-ocr-deepseek"]')!);
     await flush();
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
+  });
+
+  it("chooses on 外部连接 what external AI applications read scans with, apart from ChalkLee AI, and adds an OCR model there", async () => {
+    const { chalkLee } = await mount(api(true));
+    await click(button("外部连接"));
+    await flush();
+    // Until chosen here, they read with what ChalkLee AI converts with.
+    expect(trigger("mcp-ocr").textContent).toBe("DeepSeek OCR");
+    expect(await menu("mcp-ocr")).toEqual(["不用 OCR", "DeepSeek OCR", "添加文字识别…"]);
+    await pick("不用 OCR");
+    await flush();
+    expect(chalkLee.chooseExternalOcr).toHaveBeenLastCalledWith("conversion");
+    expect(chalkLee.chooseOcr).not.toHaveBeenCalled();
+    expect(trigger("mcp-ocr").textContent).toBe("不用 OCR");
+    await menu("mcp-ocr");
+    await pick("添加文字识别…");
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("添加文字识别配置");
+    expect(container.querySelector(".settings-back")?.textContent).toBe("外部连接");
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-api-key"] input')!, "ak");
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-secret-key"] input')!, "sk");
+    await click(button("保存"));
+    await flush();
+    expect(chalkLee.saveOcrConfig).toHaveBeenLastCalledWith(expect.objectContaining({ provider: "baidu-paddleocr-vl", external: true }));
+    expect(container.querySelector("h1")?.textContent).toBe("外部连接");
+    expect(trigger("mcp-ocr").textContent).toBe("百度智能云 PaddleOCR-VL");
+    expect((await chalkLee.getOcrSettings()).choice).toBe("ocr-deepseek");
   });
 
   it("adds, changes and deletes OCR models in the same list as models, and the new one does the job", async () => {
@@ -533,7 +567,7 @@ describe("settings window", () => {
     ];
     let ocrChoice = "deepseek";
     const chalkLee = { ...api(), listAiServices: vi.fn(async () => both),
-      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs })),
+      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs, external: "deepseek" })),
       selectConversionModel: vi.fn(async (serviceId: string, model: string) => {
         ocrChoice = "conversion";
         return { ...both, conversion: { serviceId, model } };

@@ -87,10 +87,17 @@ export interface OcrSettingsView {
   /** Who recognizes scanned pages now: the conversion model, or an added model by its id. */
   choice: string;
   configs: OcrConfigView[];
+  /**
+   * The added model external AI applications may read scanned pages with, or none. Until chosen on the 外部连接 page it
+   * is the one ChalkLee AI converts with, else the first added.
+   */
+  external: string;
 }
 export interface OcrConfigDraft {
   /** Omit to add a model, which then becomes the choice. */
   id?: string;
+  /** A model added from the 外部连接 page becomes the external AI applications' choice instead. */
+  external?: boolean;
   name?: string;
   /** A new model's provider; a saved one keeps its own. */
   provider?: OcrProviderId;

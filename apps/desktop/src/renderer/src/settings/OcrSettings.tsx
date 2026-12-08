@@ -14,15 +14,21 @@ import {
 import { SettingsBackLink, SettingsDisclosure, SettingsGroup, SettingsPageHeader, SettingsRow, settingsErrorMessage } from "./settingsControls";
 
 const KEY_LABELS: Record<OcrKeyField, string> = { apiKey: "API Key", secretKey: "Secret Key" };
+/** The provider a new OCR model starts from: DeepSeek OCR until there is one, then PaddleOCR-VL. */
+export const newOcrProviderId = (view: OcrSettingsView | null): OcrProviderId => view?.configs.some(item => item.provider === "deepseek") ? "baidu-paddleocr-vl" : "deepseek";
 
 /** Adds an OCR model, which then recognizes scanned pages, or changes or deletes one. */
-export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGuard, onBack }: {
+export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGuard, onBack, from = "ChalkLee AI", external = false }: {
   view: OcrSettingsView;
   config?: OcrConfigView;
   provider: OcrProviderId;
   jobs: readonly Job[];
   leaveGuard: MutableRefObject<LeaveGuard | null>;
   onBack(): void;
+  /** The page the form goes back to. */
+  from?: string;
+  /** Added from the 外部连接 page: it becomes what external AI applications read with. */
+  external?: boolean;
 }) {
   const id = useId();
   const [provider, setProvider] = useState<OcrProviderId>(config?.provider ?? initialProvider);
@@ -49,7 +55,7 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
     && (!service.baseUrl || Boolean(baseUrl.trim()));
   const fail = (error: unknown) => setStatus({ ok: false, message: settingsErrorMessage(error) });
   const draft = (): OcrConfigDraft => ({
-    ...(config ? { id: config.id } : {}), name: shownName.trim(), provider,
+    ...(config ? { id: config.id } : external ? { external: true } : {}), name: shownName.trim(), provider,
     ...(provider === "qwen-ocr" ? { workspaceId: workspaceId.trim() } : {}),
     ...(service.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
     ...Object.fromEntries(service.keys.filter(field => keys[field].touched).map(field => [field, keys[field].value]))
@@ -104,7 +110,7 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
       : provider === "mineru-local" ? "识别一页测试图片"
         : provider === "doc2x" ? "检查 Key 和上传权限，不消耗识别额度" : "识别一页测试图片，可能消耗识别额度";
   return <div className="settings-form settings-ocr-form">
-    <SettingsBackLink label="ChalkLee AI" onClick={onBack} />
+    <SettingsBackLink label={from} onClick={onBack} />
     <SettingsPageHeader title={config ? "修改文字识别配置" : "添加文字识别配置"} description="专用的 OCR 模型识别更快，题图裁得更准。" />
     <SettingsGroup id="ocr-keys" footnote={footnote}>
       <SettingsRow id="ocr-provider" label="提供商">

@@ -90,6 +90,7 @@ const api: ChalkLeeDesktopApi = {
   testSearchConnection: draft => ipcRenderer.invoke("search:test", draft),
   getOcrSettings: () => ipcRenderer.invoke("ocr:settings"),
   chooseOcr: choice => ipcRenderer.invoke("ocr:choose", choice),
+  chooseExternalOcr: choice => ipcRenderer.invoke("ocr:choose-external", choice),
   saveOcrConfig: draft => ipcRenderer.invoke("ocr:save", draft),
   deleteOcrConfig: id => ipcRenderer.invoke("ocr:delete", id),
   revealOcrKey: (id, field) => ipcRenderer.invoke("ocr:reveal-key", id, field),

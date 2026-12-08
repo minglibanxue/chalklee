@@ -104,7 +104,7 @@ import { readChalkLeeArchive, readChalkLeeArchiveMetadata } from "@chalklee/form
 import { chooseSearch, deleteSearchConfig, getSearchSettings, revealSearchKey, saveSearchConfig, searchCredentials, searchDraftCredentials } from "./settings/search";
 import { publicWebUrl, WebSearchService } from "./agent/webSearch";
 import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/webSearch";
-import { chooseOcr, deleteOcrConfig, getOcrSettings, revealOcrKey, saveOcrConfig, testOcrConnection } from "./settings/ocr";
+import { chooseExternalOcr, chooseOcr, deleteOcrConfig, getOcrSettings, revealOcrKey, saveOcrConfig, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { flushLogs, installLogging, removeOldCrashDumps } from "./diagnostics/log";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
@@ -818,12 +818,16 @@ function registerSettingsIpc(): void {
     return { results: result.sources.length, latencyMs: Date.now() - started };
   });
   const ocrDraft = (value: unknown): OcrConfigDraft => {
-    const draft = fields(value, "文字识别设置无效。", ["id", "name", "provider", "apiKey", "secretKey", "workspaceId", "baseUrl"]);
+    const draft = fields(value, "文字识别设置无效。", ["id", "name", "provider", "apiKey", "secretKey", "workspaceId", "baseUrl"]) as OcrConfigDraft;
+    const external = (value as { external?: unknown }).external;
+    if (external !== undefined && typeof external !== "boolean") throw new Error("文字识别设置无效。");
+    if (external) draft.external = true;
     if (draft.provider !== undefined && !isOcrProvider(draft.provider)) throw new Error("暂不支持这个识别服务。");
     return draft as OcrConfigDraft;
   };
   ipcMain.handle("ocr:settings", event => { fromWindow(event); return getOcrSettings(); });
   ipcMain.handle("ocr:choose", (event, choice: unknown) => { fromWindow(event); return chooseOcr(id(choice, "请选择识别方式。")); });
+  ipcMain.handle("ocr:choose-external", (event, choice: unknown) => { fromWindow(event); return chooseExternalOcr(id(choice, "请选择识别方式。")); });
   ipcMain.handle("ocr:save", (event, value: unknown) => { fromWindow(event); return saveOcrConfig(ocrDraft(value)); });
   ipcMain.handle("ocr:delete", (event, value: unknown) => { fromWindow(event); return deleteOcrConfig(id(value, "请选择要删除的 OCR 模型。")); });
   ipcMain.handle("ocr:reveal-key", (event, value: unknown, field: unknown) => {
