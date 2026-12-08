@@ -252,6 +252,17 @@
   flex-shrink: 0;
 }
 
+.workspace-tree-shell {
+  --cm-sidebar-font-size: var(--cm-font-size-body);
+  --cm-tree-row-height: 26px;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .app-shell .workspace-tree {
   --cm-sidebar-font-size: var(--cm-font-size-body);
   --cm-tree-row-height: 26px;
@@ -337,33 +348,31 @@
 }
 
 /* The current file, and rows picked with Shift- or ⌘／Ctrl-click, sit on the white card as a pale theme tint lifted by a hairline shadow. */
-.app-shell .workspace-tree .tree-file.active,
-.app-shell .workspace-tree :is(.tree-file, .tree-folder-label).selected {
+.app-shell :is(.workspace-tree, .tree-favorites) .tree-file.active,
+.app-shell :is(.workspace-tree, .tree-favorites) :is(.tree-file, .tree-folder-label).selected {
   color: var(--cm-ui-selected-fg);
   background: var(--cm-ui-selected-bg);
   box-shadow: var(--cm-ui-selected-shadow);
 }
 
 /* Files dragged in from outside, or moved within the tree: the folder they land in. */
-.app-shell .workspace-tree .tree-folder.drop-target {
+.app-shell :is(.workspace-tree, .tree-favorites) .tree-folder.drop-target {
   border-radius: 7px;
   background: var(--cm-theme-step-5);
 }
 
-/* Kept entries of the same name: the folder each is in, at the right of the row. */
-.app-shell .tree-row-place { flex: none; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-sidebar-meta-font-size); font-style: normal; white-space: nowrap; }
-.app-shell .tree-folder-label > .tree-row-place { margin-right: 8px; }
+/* Kept entries of the same name: the folder each is in, right after the name in the lighter meta face, as a path follows a file name. */
+.app-shell .tree-row-place { flex: none; max-width: 45%; overflow: hidden; padding-left: 6px; color: var(--cm-ui-subtle); font-size: var(--cm-sidebar-meta-font-size); font-style: normal; white-space: nowrap; text-overflow: ellipsis; }
 .app-shell .tree-file.source.has-place { display: flex; align-items: center; }
-.app-shell .tree-file.source.has-place > span:not(.tree-row-star) { flex: 1 1 auto; min-width: 0; }
+.app-shell .tree-file.source.has-place > span:not(.tree-row-star) { flex: 0 1 auto; min-width: 0; }
 /* The star at the right end of a row, lined up from row to row: filled for a kept entry, an outline on hover for others.
    Under 收藏夹, where every entry is kept, it shows on hover too. Scoped to the tree to come above the rule showing a row's spans. */
-.app-shell .workspace-tree .tree-row-star { flex: none; display: none; place-items: center; width: 20px; height: 20px; margin: 0 4px 0 auto; border-radius: 5px; color: var(--cm-ui-subtle); cursor: pointer; }
-.app-shell .workspace-tree .tree-row-star.on,
-.app-shell .workspace-tree :is(.tree-file, .tree-folder-label):hover > .tree-row-star { display: grid; }
+.app-shell :is(.workspace-tree, .tree-favorites) .tree-row-star { flex: none; display: none; place-items: center; width: 20px; height: 20px; margin: 0 4px 0 auto; border-radius: 5px; color: var(--cm-ui-subtle); cursor: pointer; }
+.app-shell :is(.workspace-tree, .tree-favorites) .tree-row-star.on,
+.app-shell :is(.workspace-tree, .tree-favorites) :is(.tree-file, .tree-folder-label):hover > .tree-row-star { display: grid; }
 /* Its place is kept there, so the folder named beside it stays put. */
 .app-shell .tree-file[data-kept-path]:not(:hover) > .tree-row-star,
 .app-shell [data-kept-path] > .tree-folder-label:not(:hover) > .tree-row-star { visibility: hidden; }
-.app-shell .workspace-tree .tree-folder-label > .tree-row-place + .tree-row-star { margin-left: -2px; }
 .app-shell .tree-row-star:not(.on)::before {
   content: "";
   width: 12px;
@@ -373,11 +382,171 @@
 }
 .app-shell .tree-file.source > .tree-row-star { position: absolute; top: 3px; right: 10px; margin: 0; }
 .app-shell .tree-file.source:not(.has-place):is(.starred:not([data-kept-path]), :hover) { padding-right: 32px; }
-.app-shell .tree-file.source.has-place > .tree-row-star { position: static; margin: 0 4px; }
+.app-shell .tree-file.source.has-place > .tree-row-star { position: static; margin: 0 4px 0 auto; }
 
 .app-shell .workspace-tree.drop-target {
   border-radius: 8px;
   box-shadow: inset 0 0 0 1.5px var(--cm-theme-accent-ink);
+}
+
+/* Collapsible 收藏夹 drawer docked at the foot of the workspace tree. */
+.tree-favorites {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: .5px solid var(--cm-ui-border);
+  background: var(--cm-ui-surface-soft);
+}
+
+/* Folded, its row takes the surface of the pane's foot below, the two making one base. */
+.tree-favorites:not(.is-open) {
+  background: var(--cm-ui-surface);
+}
+
+.tree-favorites.is-open {
+  max-height: min(var(--favorites-drawer-max-height, 42%), calc(100% - 96px));
+  box-shadow: 0 -2px 8px rgb(var(--cm-theme-shadow-rgb) / .045);
+}
+
+/* Tree items scrolling beneath the drawer soften before its top edge. */
+.tree-favorites::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 1px);
+  height: 14px;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--cm-ui-surface-bright));
+}
+
+.tree-favorites.drop-target {
+  border-top-color: var(--cm-theme-accent);
+  background: var(--cm-theme-step-3);
+}
+
+.tree-favorites.drop-target .tree-favorites-label {
+  color: var(--cm-theme-accent-ink);
+}
+
+.tree-favorites-resizer {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.tree-favorites-resizer-line {
+  width: 24px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--cm-ui-border-strong);
+  opacity: .72;
+  transition: width 250ms ease-out, opacity 250ms ease-out, background-color 250ms ease-out;
+  pointer-events: none;
+}
+
+.tree-favorites-resizer:hover > .tree-favorites-resizer-line,
+.tree-favorites.is-resizing .tree-favorites-resizer-line {
+  width: 38px;
+  background: var(--cm-theme-accent);
+  opacity: .9;
+}
+
+.tree-favorites-header {
+  flex: none;
+  padding: 4px 8px;
+}
+
+.tree-favorites.is-open > .tree-favorites-header {
+  padding-bottom: 2px;
+}
+
+.tree-favorites-label {
+  width: 100%;
+  height: 27px;
+  display: flex;
+  align-items: center;
+  /* The star in the column of the folder icons below, the name in theirs, the chevron in the column of their stars. */
+  gap: 7px;
+  padding: 0 14px 0 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cm-ui-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tree-favorites.is-open .tree-favorites-label {
+  color: var(--cm-ui-heading);
+}
+
+.tree-favorites-icon {
+  flex: none;
+}
+
+.tree-favorites-label > strong {
+  font-size: var(--cm-font-size-small);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.tree-favorites-count {
+  font-size: var(--cm-font-size-small);
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--cm-ui-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-favorites-chevron {
+  margin-left: auto;
+  flex: none;
+  color: var(--cm-ui-subtle);
+  transition: transform 250ms ease-out;
+}
+
+.tree-favorites-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.tree-favorites-body {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tree-favorites-body > .sidebar-overlay-scroll-shell {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+.tree-favorites-body > .sidebar-overlay-scroll-shell > .sidebar-overlay-scroll-area {
+  position: static !important;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+
+.app-shell .tree-favorites-list {
+  padding: 2px 8px 12px;
 }
 
 .workspace-tree-creation { --workspace-name-error: var(--cm-ui-danger); }

@@ -56,7 +56,7 @@ interface WorkspaceTreeProps {
   onSwitchWorkspace?(): void;
   conversion?: WorkspaceTreeConversion;
   favorites?: WorkspaceTreeFavorites;
-  /** 收藏夹 above the folders, shown once something is kept. */
+  /** Collapsible 收藏夹 drawer at the foot of the tree, shown once something is kept. */
   favoriteList?: WorkspaceTreeFavoriteList;
   /** Files whose conversion is actively running right now; their row icon spins instead of showing the file kind. */
   convertingPaths?: ReadonlySet<string>;
@@ -70,6 +70,7 @@ interface WorkspaceTreeProps {
 
 export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
+  const shellRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
   const contextOriginRef = useRef<HTMLElement | null>(null);
   const contextIdRef = useRef(0);
@@ -304,7 +305,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     if (!revealRequest || creationControls || renameControls) return;
     const frame = window.requestAnimationFrame(() => {
       // The row in the tree itself, or under 收藏夹 the one under the kept entry asked for.
-      const target = Array.from(treeRef.current?.querySelectorAll<HTMLElement>("[data-workspace-path]") ?? [])
+      const target = Array.from(shellRef.current?.querySelectorAll<HTMLElement>("[data-workspace-path]") ?? [])
         .find((element) => element.dataset.workspacePath === revealRequest.path
           && (revealRequest.kept ? inFavorites(element) && keptRootOf(element) === revealRequest.kept : !inFavorites(element)));
       if (!target) return;
@@ -315,7 +316,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   }, [revealRequest, creationControls, renameControls]);
 
   return (
-    <><SidebarOverlayScrollArea ref={treeRef} as="nav" className={`workspace-tree${dropDirectory === root.path ? " drop-target" : ""}`} ariaLabel="文件夹目录" tabIndex={0} onDragStart={event => {
+    <><div ref={shellRef} className="workspace-tree-shell" onDragStart={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>("[data-workspace-path]");
       const node = row ? findWorkspaceNode(root, row.dataset.workspacePath!) : null;
       if (!node || node.path === root.path) return;
@@ -444,15 +445,17 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       action();
     }}>
       <DocumentFileIconSprite prefix={iconPrefix} />
-      {showFavorites ? <TreeFavorites open={favoriteList!.open} dropTarget={dropFavorites} onOpenChange={favoriteList!.onOpenChange}>
+      <SidebarOverlayScrollArea ref={treeRef} as="nav" className={`workspace-tree${dropDirectory === root.path ? " drop-target" : ""}`} ariaLabel="文件夹目录" tabIndex={0}>
+        {!keptCreation && creationControls?.creation.directoryPath === root.path ? <WorkspaceTreeCreateRow key={creationControls.creation.id} {...creationControls} depth={0} /> : null}
+        <TreeRows nodes={visibleChildren} {...rowState} />
+        {visibleChildren.length === 0 && !creationControls ? <div className="tree-empty">没有找到 ChalkLee、Word、PDF 或 Markdown</div> : null}
+      </SidebarOverlayScrollArea>
+      {showFavorites ? <TreeFavorites open={favoriteList!.open} count={favoriteEntries.length} dropTarget={dropFavorites} onOpenChange={favoriteList!.onOpenChange} onDockedChange={favoriteList!.onDockedChange}>
         {favoriteEntries.map(({ node, place, relative }) => node.kind === "directory"
-          ? <TreeFolder key={node.id} node={node} depth={1} state={keptStateOf(node.path)} place={place} skills={relative === SKILLS_FOLDER} kept />
+          ? <TreeFolder key={node.id} node={node} depth={0} state={keptStateOf(node.path)} place={place} skills={relative === SKILLS_FOLDER} kept />
           : <KeptFileRow key={node.id} node={node} place={place} state={keptStateOf(node.path)} />)}
       </TreeFavorites> : null}
-      {!keptCreation && creationControls?.creation.directoryPath === root.path ? <WorkspaceTreeCreateRow key={creationControls.creation.id} {...creationControls} depth={0} /> : null}
-      <TreeRows nodes={visibleChildren} {...rowState} />
-      {visibleChildren.length === 0 && !creationControls ? <div className="tree-empty">没有找到 ChalkLee、Word、PDF 或 Markdown</div> : null}
-    </SidebarOverlayScrollArea>
+    </div>
     {contextMenu && contextItems.length > 0 ? <AppContextMenu key={contextMenu.id} x={contextMenu.x} y={contextMenu.y} label={contextMenu.nodes ? `所选 ${contextMenu.nodes.length} 项的操作` : `${contextMenu.node.name}的操作`} items={contextItems} onClose={closeContextMenu} /> : null}
     {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={keepQuestions => { clearSelection(); fileActions?.onTrash(pendingTrash, keepQuestions); setPendingTrash(null); }} /> : null}
     {pendingCombine && fileActions ? "merge" in pendingCombine
@@ -605,7 +608,7 @@ function TreeRowStar({ starred }: { starred?: boolean }) {
 /** A file kept under 收藏夹, shown as in the tree. */
 function KeptFileRow({ node, place, state }: { node: WorkspaceFileNode; place?: string; state: TreeRowState }) {
   const { path } = node;
-  if (state.renameControls?.node.path === path) return <WorkspaceTreeRenameRow {...state.renameControls} depth={1} />;
+  if (state.renameControls?.node.path === path) return <WorkspaceTreeRenameRow {...state.renameControls} depth={0} />;
   const converting = Boolean(state.convertingPaths?.has(path));
   return <TreeFileRow path={path} name={node.name} extension={node.extension} place={place} kept star={state.starring} starred={state.starredPaths.has(path)} icon={state.fileIcon(node.extension)}
     active={state.activePath === path} contextTarget={state.contextPath === path} cut={Boolean(state.cutPath && workspacePathContains(state.cutPath, path))}

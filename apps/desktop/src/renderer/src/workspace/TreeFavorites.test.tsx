@@ -51,7 +51,7 @@ function dispatch(target: Element, type: string, values = {}) {
   act(() => { target.dispatchEvent(event); });
   return event;
 }
-const keptRows = () => Array.from(container.querySelectorAll<HTMLElement>(".tree-favorites > .tree-folder-children > * [data-workspace-path], .tree-favorites > .tree-folder-children > [data-workspace-path]"), row => row.textContent);
+const keptRows = () => Array.from(container.querySelectorAll<HTMLElement>(".tree-favorites-list [data-workspace-path]"), row => row.textContent);
 const kept = (path: string) => container.querySelector<HTMLElement>(`.tree-favorites [data-workspace-path="${path}"]`)!;
 const heading = () => container.querySelector<HTMLButtonElement>(".tree-favorites-label");
 /** The row in the tree below, not its copy under 收藏夹. */
@@ -78,8 +78,8 @@ function dragFrom(path: string) {
   return transfer;
 }
 
-describe("收藏夹 above the tree", () => {
-  it("shows only once something still in the workspace is kept, and not during a search", () => {
+describe("收藏夹 drawer at the foot of the tree", () => {
+  it("shows only once something still in the workspace is kept, docked after the tree, and not during a search", () => {
     mount([]);
     expect(heading()).toBeNull();
     mount(["/workspace/讲义"]);
@@ -87,7 +87,11 @@ describe("收藏夹 above the tree", () => {
     mount(["/workspace/教学计划.chalklee"], { query: "计划" });
     expect(heading()).toBeNull();
     mount(["/workspace/教学计划.chalklee"]);
-    expect(heading()?.textContent).toBe("收藏夹");
+    expect(heading()?.querySelector("strong")?.textContent).toBe("收藏夹");
+    expect(heading()?.querySelector(".tree-favorites-count")?.textContent).toBe("1");
+    const shell = container.querySelector(".workspace-tree-shell")!;
+    const drawer = container.querySelector(".tree-favorites")!;
+    expect(shell.lastElementChild).toBe(drawer);
   });
 
   it("lists what is kept in the tree's order, leaving out what is no longer there", () => {

@@ -287,6 +287,17 @@
   background: linear-gradient(transparent, var(--cm-ui-surface-bright));
 }
 
+/* Below the 收藏夹 drawer: folded, its row and this foot make one base, with no fade over the row and no rule between;
+   open, the kept entries fade into the drawer's own surface before the rule. */
+.workspace-left-footer.below-favorites:not(.favorites-open)::before,
+.workspace-left-footer.below-favorites:not(.favorites-open)::after {
+  display: none;
+}
+
+.workspace-left-footer.below-favorites.favorites-open::before {
+  background: linear-gradient(transparent, var(--cm-ui-surface-soft));
+}
+
 .workspace-left-footer::after {
   content: "";
   position: absolute;

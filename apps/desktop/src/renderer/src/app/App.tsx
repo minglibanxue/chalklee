@@ -310,10 +310,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const creatingEntryRef = useRef(false);
   const workspaceRootRef = useRef(workspace?.root.path);
   workspaceRootRef.current = workspace?.root.path;
-  /** Folders and files kept in 收藏夹 above the tree, stored with the workspace. */
+  /** Folders and files kept in the 收藏夹 drawer at the foot of the tree, stored with the workspace. */
   const [favorites, setFavorites] = useState<string[]>([]);
   const [favoritesOpen, setFavoritesOpen] = useState(() => localStorage.getItem(FAVORITES_OPEN_KEY) !== "false");
   useEffect(() => { localStorage.setItem(FAVORITES_OPEN_KEY, String(favoritesOpen)); }, [favoritesOpen]);
+  /** Whether the drawer is at the foot of the tree now, for the pane's foot below it. */
+  const [favoritesDocked, setFavoritesDocked] = useState(false);
   /** Folders opened under 收藏夹, kept apart from the tree's so a folder opened there is not opened twice. */
   const [favoriteExpanded, setFavoriteExpanded] = useState<Set<string>>(() => new Set());
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
@@ -644,9 +646,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry}
     onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspaceFolder()} />;
   const treeDirectoryPaths = workspaceIndex.directoryPaths;
-  const anyTreeDirectoryExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
-  // An open 收藏夹 counts as something to fold.
-  const anyTreeExpanded = anyTreeDirectoryExpanded || (favoritesOpen && favorites.length > 0);
+  const anyTreeExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
   const effectiveAppearance = resolveAppearance(themePreference.mode, systemPrefersDark);
   const selectedTheme = getThemeColorOption(themePreference.color);
   const themedLogoSource = useMemo(
@@ -2325,8 +2325,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   function toggleAllDirectories() {
     if (!workspace) return;
-    if (favorites.length) setFavoritesOpen(!anyTreeExpanded);
-    if (anyTreeExpanded) setFavoriteExpanded(new Set());
     setExpanded((current) => {
       const next = new Set(current);
       if (anyTreeExpanded) {
@@ -3667,7 +3665,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     type="button"
                     title={anyTreeExpanded ? "全部折叠" : "全部展开"}
                     aria-label={anyTreeExpanded ? "全部折叠" : "全部展开"}
-                    disabled={!workspace || (treeDirectoryPaths.length === 0 && favorites.length === 0)}
+                    disabled={!workspace || treeDirectoryPaths.length === 0}
                     onClick={toggleAllDirectories}
                   >
                     {anyTreeExpanded ? <ListChevronsDownUp size={15} /> : <ListChevronsUpDown size={15} />}
@@ -3688,7 +3686,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     onCreate={workspaceContextActions.onCreate} onRefresh={workspaceContextActions.onRefresh}
                     onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
                     favorites={{ has: path => favoriteSet.has(path), onSet: setFavoriteEntries }}
-                    favoriteList={{ paths: favorites, open: favoritesOpen, onOpenChange: setFavoritesOpen, expanded: favoriteExpanded, onToggle: toggleFavoriteFolder }} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
+                    favoriteList={{ paths: favorites, open: favoritesOpen, onOpenChange: setFavoritesOpen, expanded: favoriteExpanded, onToggle: toggleFavoriteFolder, onDockedChange: setFavoritesDocked }} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }} />
                 </>
               ) : (
@@ -3707,7 +3705,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           {pluginsPlace && (sidebarOpen || resizingSidebar === "left") ? <PluginCenterSidebar plugins={pluginCenter.plugins} removedBuiltins={pluginCenter.removedBuiltins} selectedId={pluginCenter.selectedId} onSelect={pluginCenter.setSelectedId}
             onImport={pluginCenter.importPackage} onImportFile={pluginCenter.importFile} onOpenFolder={pluginCenter.openFolder} onCreate={() => askAssistant("帮我做一个插件：", { draft: true })}
             onShare={pluginCenter.share} onRemove={pluginCenter.setRemoving} /> : null}
-          <footer className="workspace-left-footer">
+          <footer className={`workspace-left-footer${favoritesDocked ? ` below-favorites${favoritesOpen ? " favorites-open" : ""}` : ""}`}>
             <button type="button" className="workspace-brand" title={aboutBrandTitle} aria-label={aboutBrandTitle} onClick={() => setSettingsPage("about")}>
               <img src={themedLogoSource} alt="" draggable={false} />
             </button>
