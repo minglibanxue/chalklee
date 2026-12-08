@@ -19,6 +19,7 @@ import { QUESTION_DIFFICULTY_GUIDE } from "../../../shared/questionBank/search";
 import { QUESTION_TYPE_MAX_LENGTH } from "../../../shared/questionBank/questionTypes";
 import { HTML_PAGE_MAX_CHARS, HTML_PAGE_MAX_STEPS } from "../../workspace/htmlPages";
 import { isWorkspaceSkill } from "../../workspace/skills";
+import { MOST_OCR_PAGES } from "../../conversion/sourceOcr";
 import {
   BOTH, MCP, PathParam, RevisionParam, WITH_PLUGINS, defineTool, displayName, documentRef, output, pictureSources, relative, requireApp, requireExternal, strict, written,
   type ChalkLeeTool, type ToolHost
@@ -539,6 +540,19 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         ...(preview.layout ? { layout: preview.layout } : {}), ...(preview.unmatchedCss?.length ? { unmatchedCss: preview.unmatchedCss } : {}),
         ...(html ? { renderedHtml: preview.renderedHtml, htmlTruncated: preview.htmlTruncated } : {}), ...(host.surface === "mcp" && preview.previewUrl ? { previewUrl: preview.previewUrl } : {})
       }, { documents: [documentRef(preview.path)] }, images);
+    }
+  }),
+  defineTool({
+    name: "document_ocr", label: "文字识别", surfaces: MCP, kind: "read",
+    description: `用老师在 ChalkLee 中设置的文字识别（OCR）识别 PDF 原稿的页面，适合扫描件等没有文字层的页面。每次 1–${MOST_OCR_PAGES} 页，页码从 1 开始，省略 pages 识别前 3 页。每页返回 markdown（公式写成 $...$，表格为 Markdown 或 HTML，[[figure_N]] 是题图所在位置）和 figures（题图在这一页的范围 crop，按整页 0–1000 计的 [x,y,宽,高]，可直接用于 {"type":"image","path":"原稿.pdf","page":页码,"crop":[…]}）；识别失败的页返回 error。识别结果未经核对，公式、数字和题图范围要对照原稿检查。识别过的页保存在本机，再识别同一页不再调用识别服务。老师没有设置文字识别时返回说明，这时看 document_preview 的页面截图。`,
+    parameters: Type.Object({
+      path: PathParam,
+      pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: MOST_OCR_PAGES, description: "PDF 页码，按 PDF 的页数算" }))
+    }, strict),
+    execute: async ({ path: candidate, pages }, host, signal) => {
+      const result = await host.documents.recognizeSource(candidate, pages, signal);
+      signal?.throwIfAborted();
+      return output({ path: relative(host.root, result.path), service: result.service, pageCount: result.pageCount, pages: result.pages }, { documents: [documentRef(result.path)] });
     }
   }),
   defineTool({

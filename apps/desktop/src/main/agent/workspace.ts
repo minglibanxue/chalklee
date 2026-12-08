@@ -29,6 +29,7 @@ import type { ImportHistory } from "../../shared/conversion/types";
 import type { DocumentVersionReason } from "../../shared/document/versions";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import type { PreviewView, SourcePages } from "../conversion/previewHost";
+import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
@@ -56,6 +57,8 @@ export interface AgentWorkspaceOptions {
   renderDocx?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   /** Page images and text of an original PDF. */
   renderSource?(pdf: Uint8Array, pages: number[], signal?: AbortSignal): Promise<SourcePages>;
+  /** Words and figure places of an original PDF's pages, read by the OCR chosen in settings. */
+  recognizeSource?(pdf: Uint8Array, pages: number[] | undefined, root: string, signal?: AbortSignal): Promise<SourceOcrResult>;
   /** Screens of a workspace HTML page as it runs, with the errors it reported. */
   renderPage?(file: string, screens?: number[], steps?: HtmlPageStep[]): Promise<HtmlPageShots>;
   /** Built-in and saved layouts, for document_style_read and applying one by name. */
@@ -896,6 +899,18 @@ export class AgentWorkspaceService {
       if (pages?.some(page => page > rendered.count)) throw new Error(`原稿共 ${rendered.count} 页，请选择有效页码。`);
       return { path: info.path, kind: info.kind, pageCount: rendered.count, images: rendered.images };
     });
+  }
+  /** Reads pages of an original PDF with the OCR chosen in settings; the reading itself waits for no other tool. */
+  async recognizeSource(candidate: string, pages?: number[], signal?: AbortSignal) {
+    const recognize = this.options.recognizeSource;
+    if (!recognize) throw new Error("当前应用未启用文字识别。");
+    const { info, root, data } = await this.run(async () => {
+      const info = await this.info(candidate);
+      if (info.kind !== "pdf") throw new Error("文字识别只用于 PDF 原稿；DOC、DOCX、LaTeX 和 Markdown 原稿的文字用 document_preview 读取。");
+      const root = await this.options.workspace();
+      return { info, root, data: new Uint8Array((await readWorkspaceDocument(root, info.path)).data) };
+    });
+    return { path: info.path, ...await recognize(data, pages, root, signal) };
   }
   /** Export current editor content next to the ChalkLee under a new name. */
   exportDocument(candidate: string, options: AgentExportOptions) {

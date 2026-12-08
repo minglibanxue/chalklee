@@ -26,6 +26,7 @@ conversion_guide({part:"document"|"schema"})              ← 首次按需读取
 ## 2. 自己读原稿并生成 `.chalklee`
 
 - 直接读取 `conversion_open` 返回的 `source` 绝对路径，不需要经过 ChalkLee 读原稿。怎么读 PDF / DOC / DOCX / LaTeX / Markdown（渲染页面、放大、OCR、解析文档、切题、裁图、描摹或重画题图、用代码核对算式和答案）完全由你决定，需要的依赖自行安装。如果没有本地解析工具需要看几页原稿，也可以用通用工具 `document_preview`。
+- `conversion_open` 返回 `ocr` 时，老师在 ChalkLee 中设置了这个文字识别服务：扫描件或文字层不全的 PDF 页面可用 `document_ocr` 识别，得到带公式的文字和题图范围（`crop` 按整页 0–1000 计）。识别过的页保存在本机，同一页再识别不会重复花老师的额度；结果未经核对，公式、数字和题图范围仍要对照原稿页面检查。
 - 在工作区外（如临时目录）写出完整的 `.chalklee`（ZIP 容器：`mimetype`、`manifest.json`、`document.json`、`assets/`）。格式说明用 `conversion_guide({part:"document"})` 读取（“最小示例”可直接照着写），`document.json` 的 JSON Schema 用 `conversion_guide({part:"schema"})` 读取。
 - 内容与结构要求：
   - **文字、公式和表格保持可编辑**，不能把题目、公式或普通表格整块截图；行内公式用 `mathInline`，独立公式用 `blockMath`；表格用真正的 `table`。

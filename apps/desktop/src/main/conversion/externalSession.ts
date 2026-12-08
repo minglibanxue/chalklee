@@ -19,6 +19,8 @@ import { finalizeImportDocument, makeDocument, readImportHistory, saveImportDocu
 import { conversionStorageDirectory, conversionStorageNames, openConversionStorage } from "./cacheStorage";
 import { autonomousIssueId } from "./autonomous/state";
 import { ImportPreviewHost, type PreviewView } from "./previewHost";
+import { recognizeSourcePages } from "./sourceOcr";
+import { conversionOcr } from "../settings/ocr";
 import { isIgnoredName, resolveWorkspaceEntry } from "../workspace/files";
 import { ownDocumentGaps } from "./ownDocumentGaps";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
@@ -132,10 +134,10 @@ export async function renderChalkLeePdf(bytes: Uint8Array, view: PreviewView, si
   return host.exportPdf(bytes, AbortSignal.any([signal, AbortSignal.timeout(120_000)]), view);
 }
 
-/** Page images and text of an original PDF. */
-export async function renderSourcePages(pdf: Uint8Array, pages: number[], shutdown: AbortSignal, stop?: AbortSignal) {
+/** Page images and text of an original PDF; `forOcr` renders them as a conversion sends them to OCR. */
+export async function renderSourcePages(pdf: Uint8Array, pages: number[], shutdown: AbortSignal, stop?: AbortSignal, forOcr = false) {
   const host = new ImportPreviewHost();
-  try { return await host.source(pdf, pages, AbortSignal.any([shutdown, ...(stop ? [stop] : []), AbortSignal.timeout(60_000)])); }
+  try { return await host.source(pdf, pages, AbortSignal.any([shutdown, ...(stop ? [stop] : []), AbortSignal.timeout(60_000)]), forOcr); }
   finally { host.close(); }
 }
 
@@ -153,6 +155,8 @@ export class ExternalImportService {
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
+      recognizeSource: async (pdf, pages, root, signal) => recognizeSourcePages({ pdf, pages, root, ocr: await conversionOcr(), signal,
+        render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) }),
       history: async file => readImportHistory(await options.workspace(), file),
       agentName: () => "外部 Agent"
     });
