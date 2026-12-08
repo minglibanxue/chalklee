@@ -1,4 +1,4 @@
-import { ChevronUp } from "lucide-react";
+import { ChevronUp, Star } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FAVORITES_HEIGHT_KEY } from "../app/session";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -43,13 +43,18 @@ function saveDrawerHeight(height: number | null) {
   }
 }
 
-/** The gold star of 收藏夹, also marking the kept entries in the tree. */
-export function FavoriteStar({ size = 16, className }: { size?: number; className?: string }) {
+/** The warm amber star of 收藏夹, also marking the kept entries in the tree. */
+export function FavoriteStar({ size = 15, className }: { size?: number; className?: string }) {
   return (
-    <svg className={className} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d="M8 2.3L9.62 6.38L13.99 6.65L10.62 9.45L11.7 13.7L8 11.35L4.3 13.7L5.38 9.45L2.01 6.65L6.38 6.38Z"
-        fill="var(--cm-folder-icon-front)" stroke="var(--cm-folder-icon-back)" strokeWidth={1} strokeLinejoin="round" />
-    </svg>
+    <Star
+      size={size}
+      strokeWidth={1.5}
+      fill="var(--cm-favorite-star-fill)"
+      stroke="var(--cm-favorite-star-stroke)"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    />
   );
 }
 

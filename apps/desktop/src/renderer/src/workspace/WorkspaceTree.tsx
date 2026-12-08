@@ -601,7 +601,7 @@ const TreeFileRow = memo(function TreeFileRow({ path, name, extension, active, s
  */
 function TreeRowStar({ starred }: { starred?: boolean }) {
   return <span className={`tree-row-star${starred ? " on" : ""}`} title={starred ? "取消收藏" : "收藏"} aria-hidden="true">
-    {starred ? <FavoriteStar size={12} /> : null}
+    {starred ? <FavoriteStar size={13} /> : null}
   </span>;
 }
 

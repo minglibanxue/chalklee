@@ -287,15 +287,9 @@
   background: linear-gradient(transparent, var(--cm-ui-surface-bright));
 }
 
-/* Below the 收藏夹 drawer: folded, its row and this foot make one base, with no fade over the row and no rule between;
-   open, the kept entries fade into the drawer's own surface before the rule. */
-.workspace-left-footer.below-favorites:not(.favorites-open)::before,
-.workspace-left-footer.below-favorites:not(.favorites-open)::after {
+/* Below the inset 收藏夹 card: keep the footer's hairline rule steady and drop the upward fade so the card's bottom edge stays crisp. */
+.workspace-left-footer.below-favorites::before {
   display: none;
-}
-
-.workspace-left-footer.below-favorites.favorites-open::before {
-  background: linear-gradient(transparent, var(--cm-ui-surface-soft));
 }
 
 .workspace-left-footer::after {

@@ -146,6 +146,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-document-paper-stripe": slate.slate3,
     "--cm-folder-icon-front": light ? folder.amber8 : folder.amber11,
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,
+    "--cm-favorite-star-fill": folder.amber9,
+    "--cm-favorite-star-stroke": folder.amber10,
     "--cm-pdf-icon-accent": light ? pdf.red9 : pdf.red11,
     "--cm-pdf-icon-strong": light ? pdf.red11 : pdf.red9,
     "--cm-docx-icon-accent": light ? docx.teal9 : docx.teal11,
