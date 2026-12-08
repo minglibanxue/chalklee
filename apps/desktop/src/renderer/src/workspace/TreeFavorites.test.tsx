@@ -18,6 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("Node", window.Node);
   vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("getComputedStyle", () => ({ marginTop: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" }));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.HTMLElement.prototype.focus = vi.fn();
   window.HTMLElement.prototype.scrollIntoView = vi.fn();

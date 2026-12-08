@@ -450,7 +450,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
         <TreeRows nodes={visibleChildren} {...rowState} />
         {visibleChildren.length === 0 && !creationControls ? <div className="tree-empty">没有找到 ChalkLee、Word、PDF 或 Markdown</div> : null}
       </SidebarOverlayScrollArea>
-      {showFavorites ? <TreeFavorites open={favoriteList!.open} count={favoriteEntries.length} dropTarget={dropFavorites} onOpenChange={favoriteList!.onOpenChange} onDockedChange={favoriteList!.onDockedChange}>
+      {showFavorites ? <TreeFavorites open={favoriteList!.open} count={favoriteEntries.length} expanded={favoriteList!.expanded} dropTarget={dropFavorites} onOpenChange={favoriteList!.onOpenChange} onDockedChange={favoriteList!.onDockedChange}>
         {favoriteEntries.map(({ node, place, relative }) => node.kind === "directory"
           ? <TreeFolder key={node.id} node={node} depth={0} state={keptStateOf(node.path)} place={place} skills={relative === SKILLS_FOLDER} kept />
           : <KeptFileRow key={node.id} node={node} place={place} state={keptStateOf(node.path)} />)}

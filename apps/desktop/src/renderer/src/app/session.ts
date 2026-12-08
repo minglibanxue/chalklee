@@ -6,8 +6,8 @@ export const SESSION_KEY = "chalklee.session";
 export const EXPANDED_KEY = "chalklee.expanded";
 /** Whether the 收藏夹 drawer at the foot of the tree is open, on this computer and in every workspace. */
 export const FAVORITES_OPEN_KEY = "chalklee.favorites-open";
-/** Maximum height of the open 收藏夹 drawer when resized by the user, on this computer. */
-export const FAVORITES_HEIGHT_KEY = "chalklee.favorites-height";
+/** Height of the open 收藏夹 drawer once dragged by its top edge, on this computer. */
+export const FAVORITES_HEIGHT_KEY = "chalklee.favorites-drawer-height";
 /** Folders opened under 收藏夹, by workspace, apart from those opened in the tree. */
 export const FAVORITES_EXPANDED_KEY = "chalklee.favorites-expanded";
 export const RECENT_DOCUMENTS_KEY = "chalklee.recent-documents";
