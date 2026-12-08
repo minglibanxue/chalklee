@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { mineruContentBlocks, zipText } from "./mineruOcr";
 import { OcrError, type OcrReference, type PageRecognizer } from "./ocrReference";
 import { structuredOcrPage, type StructuredBlock } from "./structuredOcr";
+import { serviceTurns } from "./serviceTurns";
 
 const LABEL = "MinerU 本地服务";
 const NO_SERVICE = "这个地址没有找到 MinerU 解析服务，请检查服务地址。";
@@ -19,33 +20,7 @@ type Api = "tasks" | "file_parse";
 /** A parsed page before its blocks are checked, with the scale of their boxes. */
 interface ParsedPage { blocks: StructuredBlock[]; size?: { width: number; height: number } }
 
-/** Turns at a service: each conversion's pages, and a connection test meanwhile, share them. */
-const turns = new Map<string, <T>(signal: AbortSignal, task: () => Promise<T>) => Promise<T>>();
-function turnsAt(baseUrl: string) {
-  let turn = turns.get(baseUrl);
-  if (!turn) {
-    let active = 0;
-    const waiting: (() => void)[] = [];
-    turn = async (signal, task) => {
-      signal.throwIfAborted();
-      if (active < PAGES_AT_ONCE) active++;
-      else await new Promise<void>((resolve, reject) => {
-        const start = () => { signal.removeEventListener("abort", cancel); resolve(); };
-        const cancel = () => { waiting.splice(waiting.indexOf(start) >>> 0, 1); reject(signal.reason); };
-        waiting.push(start);
-        signal.addEventListener("abort", cancel, { once: true });
-      });
-      try { return await task(); }
-      finally {
-        // The turn passes straight to the next page, if one is waiting.
-        const next = waiting.shift();
-        if (next) next(); else active--;
-      }
-    };
-    turns.set(baseUrl, turn);
-  }
-  return turn;
-}
+const turnAt = serviceTurns(PAGES_AT_ONCE);
 
 async function errorCode(response: Response): Promise<string> {
   try {
@@ -132,7 +107,7 @@ export class MineruLocalPageRecognizer implements PageRecognizer {
     const page = Buffer.from(png, "base64");
     // The service keeps only the file's name, and refuses paths.
     const name = fileName.replace(/[\\/:\p{Cc}]/gu, "_") || "page.png";
-    return turnsAt(this.connection.baseUrl)(signal, async () => {
+    return turnAt(this.connection.baseUrl, signal, async () => {
       const timeout = AbortSignal.timeout(PAGE_TIMEOUT);
       const taskSignal = AbortSignal.any([signal, timeout]);
       try {

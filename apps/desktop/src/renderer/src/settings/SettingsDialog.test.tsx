@@ -275,7 +275,7 @@ describe("settings window", () => {
     await click(trigger("ocr-provider"));
     await pick("Doc2X");
     expect(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!.value).toBe("https://v2.doc2x.noedgeai.com");
-    expect(button("测试连接").title).toBe("检查 Key 与上传权限，不解析文档");
+    expect(button("测试连接").title).toBe("检查 Key 和上传权限，不消耗识别额度");
     // A self-hosted MinerU needs its address; its key is only for a service that set one.
     await click(trigger("ocr-provider"));
     await pick("MinerU 本地部署");

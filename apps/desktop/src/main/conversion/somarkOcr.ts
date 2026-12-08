@@ -2,42 +2,19 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { OcrError, type OcrReference, type PageRecognizer } from "./ocrReference";
 import { structuredOcrPage, type StructuredBlock } from "./structuredOcr";
+import { serviceTurns } from "./serviceTurns";
 
 const LABEL = "SoMark";
 /** SoMark allows four requests a second per account; three concurrent pages leave room for a connection test. */
 const PAGES_AT_ONCE = 3;
 const RETRIES = 3;
 const TIMEOUT = 180_000;
-const ACCOUNT_CODES = new Set([1107, 1108, 1123]);
 const RATE_CODES = new Set([1101, 1124]);
 
 export interface SoMarkConnection { apiKey: string; baseUrl: string; fetch?: typeof fetch }
 
 /** The account keeps one small queue per address; a retry or a connection test passes through it too. */
-const gates = new Map<string, { active: number; waiting: (() => void)[] }>();
-function release(gate: { active: number; waiting: (() => void)[] }): void {
-  const next = gate.waiting.shift();
-  if (next) next(); else gate.active--;
-}
-async function takeTurn(baseUrl: string, signal: AbortSignal): Promise<() => void> {
-  let gate = gates.get(baseUrl);
-  if (!gate) gates.set(baseUrl, gate = { active: 0, waiting: [] });
-  if (gate.active < PAGES_AT_ONCE) { gate.active++; return () => release(gate!); }
-  return await new Promise<() => void>((resolve, reject) => {
-    const start = () => {
-      signal.removeEventListener("abort", cancel);
-      // The finished task's slot passes straight to this one; active stays at the limit.
-      resolve(() => release(gate!));
-    };
-    const cancel = () => {
-      const at = gate!.waiting.indexOf(start);
-      if (at >= 0) gate!.waiting.splice(at, 1);
-      reject(signal.reason);
-    };
-    gate!.waiting.push(start);
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-}
+const turnAt = serviceTurns(PAGES_AT_ONCE);
 
 /** Accepts the documented base URL with `/api/v1`, its domain alone, and a full `/parse/sync` address. */
 export function somarkUrl(baseUrl: string): string {
@@ -163,42 +140,43 @@ export class SoMarkPageRecognizer implements PageRecognizer {
       }) },
       { name: "file", value: image, fileName: name, contentType: "image/png" }
     ]);
-    const timeout = AbortSignal.timeout(TIMEOUT);
-    const taskSignal = AbortSignal.any([signal, timeout]);
-    const done = await takeTurn(this.connection.baseUrl, taskSignal);
-    try {
-      for (let waits = 0; ; waits++) {
-        let response: Response;
-        try {
-          response = await (this.connection.fetch ?? fetch)(somarkUrl(this.connection.baseUrl), {
-            method: "POST", body: form.body, redirect: "error", headers: { "Content-Type": form.type }, signal: taskSignal
-          });
-        } catch {
-          signal.throwIfAborted();
-          if (timeout.aborted) throw new OcrError("SoMark 识别超时。");
-          throw new OcrError("无法连接 SoMark，请检查网络后重试。");
+    return turnAt(this.connection.baseUrl, signal, async () => {
+      const timeout = AbortSignal.timeout(TIMEOUT);
+      const taskSignal = AbortSignal.any([signal, timeout]);
+      try {
+        for (let waits = 0; ; waits++) {
+          let response: Response;
+          try {
+            response = await (this.connection.fetch ?? fetch)(somarkUrl(this.connection.baseUrl), {
+              method: "POST", body: form.body, redirect: "error", headers: { "Content-Type": form.type }, signal: taskSignal
+            });
+          } catch {
+            signal.throwIfAborted();
+            if (timeout.aborted) throw new OcrError("SoMark 识别超时。");
+            throw new OcrError("无法连接 SoMark，请检查网络后重试。");
+          }
+          if (response.status === 429 && waits < RETRIES) {
+            await response.body?.cancel();
+            await delay(1000 * 2 ** waits, undefined, { signal: taskSignal });
+            continue;
+          }
+          if (response.status === 401 || response.status === 403) throw new OcrError("SoMark API Key 无效或服务未开通，请检查设置。", true);
+          if (!response.ok) throw new OcrError(`${LABEL} 请求失败（HTTP ${response.status}）。`);
+          let reply: any;
+          try { reply = await response.json(); }
+          catch { signal.throwIfAborted(); throw new OcrError("SoMark 返回了无法读取的结果。"); }
+          if (RATE_CODES.has(codeOf(reply)) && waits < RETRIES) {
+            await delay(1000 * 2 ** waits, undefined, { signal: taskSignal });
+            continue;
+          }
+          if (codeOf(reply) !== 0) throw serviceError(reply, this.connection.apiKey);
+          return somarkBlocks(reply);
         }
-        if (response.status === 429 && waits < RETRIES) {
-          await response.body?.cancel();
-          await delay(1000 * 2 ** waits, undefined, { signal: taskSignal });
-          continue;
-        }
-        if (response.status === 401 || response.status === 403) throw new OcrError("SoMark API Key 无效或服务未开通，请检查设置。", true);
-        if (!response.ok) throw new OcrError(`${LABEL} 请求失败（HTTP ${response.status}）。`);
-        let reply: any;
-        try { reply = await response.json(); }
-        catch { signal.throwIfAborted(); throw new OcrError("SoMark 返回了无法读取的结果。"); }
-        if (RATE_CODES.has(codeOf(reply)) && waits < RETRIES) {
-          await delay(1000 * 2 ** waits, undefined, { signal: taskSignal });
-          continue;
-        }
-        if (codeOf(reply) !== 0) throw serviceError(reply, this.connection.apiKey);
-        return somarkBlocks(reply);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (timeout.aborted) throw new OcrError("SoMark 等待解析结果超时。");
+        throw error;
       }
-    } catch (error) {
-      signal.throwIfAborted();
-      if (timeout.aborted) throw new OcrError("SoMark 等待解析结果超时。");
-      throw error;
-    } finally { done(); }
+    });
   }
 }

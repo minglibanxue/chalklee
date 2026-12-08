@@ -2,6 +2,7 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import { setTimeout as delay } from "node:timers/promises";
 import { OcrError, type OcrReference, type PageRecognizer } from "./ocrReference";
 import { structuredOcrPage, type StructuredBlock } from "./structuredOcr";
+import { serviceTurns } from "./serviceTurns";
 
 const LABEL = "Doc2X";
 /** An unpaid Doc2X account runs one parse at a time; pages wait here rather than collide on the same account. */
@@ -10,7 +11,6 @@ const RETRIES = 3;
 const POLL_MS = 3000;
 const PARSE_TIMEOUT = 15 * 60_000;
 const KEY_TIMEOUT = 60_000;
-const ACCOUNT_CODES = new Set(["unauthorized", "parse_quota_limit", "parse_task_limit_exceeded", "parse_concurrency_limit", "capability_concurrency_limit", "parse_status_not_found", "parse_history_not_found"]);
 const RETRY_CODES = new Set(["parse_concurrency_limit", "capability_concurrency_limit"]);
 
 export interface Doc2xConnection { apiKey: string; baseUrl: string; fetch?: typeof fetch }
@@ -31,31 +31,8 @@ export function doc2xUrl(baseUrl: string, path: string): string {
   return url.href;
 }
 
-/** One parse at a time per address; a connection test takes its turn too. */
-const gates = new Map<string, { active: number; waiting: (() => void)[] }>();
-function release(gate: { active: number; waiting: (() => void)[] }): void {
-  const next = gate.waiting.shift();
-  if (next) next(); else gate.active--;
-}
-async function takeTurn(baseUrl: string, signal: AbortSignal): Promise<() => void> {
-  let gate = gates.get(baseUrl);
-  if (!gate) gates.set(baseUrl, gate = { active: 0, waiting: [] });
-  if (gate.active < PARSES_AT_ONCE) { gate.active++; return () => release(gate!); }
-  return await new Promise<() => void>((resolve, reject) => {
-    const start = () => {
-      signal.removeEventListener("abort", cancel);
-      // The finished task's slot passes straight to this one.
-      resolve(() => release(gate!));
-    };
-    const cancel = () => {
-      const at = gate!.waiting.indexOf(start);
-      if (at >= 0) gate!.waiting.splice(at, 1);
-      reject(signal.reason);
-    };
-    gate!.waiting.push(start);
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-}
+/** One parse at a time per address. */
+const turnAt = serviceTurns(PARSES_AT_ONCE);
 
 function serviceError(reply: any, apiKey: string): OcrError {
   const code = String(reply?.code ?? "");
@@ -147,31 +124,32 @@ export class Doc2xPageRecognizer implements PageRecognizer {
 
   async recognize(png: string, fileName: string, signal: AbortSignal): Promise<OcrReference> {
     const { pdf, size } = await onePagePdf(png, fileName);
-    const timeout = AbortSignal.timeout(PARSE_TIMEOUT);
-    const taskSignal = AbortSignal.any([signal, timeout]);
-    const done = await takeTurn(this.connection.baseUrl, taskSignal);
-    try {
-      const preuploaded = await this.api("/api/v2/parse/preupload", { method: "POST" }, taskSignal);
-      const uid = preuploaded?.data?.uid, uploadUrl = preuploaded?.data?.url;
-      if (typeof uid !== "string" || !uid || typeof uploadUrl !== "string" || !uploadUrl) throw new OcrError("Doc2X 没有返回上传地址。");
-      await this.upload(uploadUrl, pdf, taskSignal);
-      for (;;) {
-        await delay(POLL_MS, undefined, { signal: taskSignal });
-        const status = await this.api(`/api/v2/parse/status?uid=${encodeURIComponent(uid)}`, { method: "GET" }, taskSignal);
-        const data = status?.data;
-        if (data?.status === "failed") throw new OcrError(`Doc2X 未能解析这一页${typeof data.detail === "string" && data.detail ? `（${data.detail.slice(0, 200)}）` : ""}。`);
-        if (data?.status === "success") {
-          const [page] = doc2xReferences(data?.result, [size]);
-          if (!page) throw new OcrError("Doc2X 没有识别出这一页的内容。");
-          return page;
+    return turnAt(this.connection.baseUrl, signal, async () => {
+      const timeout = AbortSignal.timeout(PARSE_TIMEOUT);
+      const taskSignal = AbortSignal.any([signal, timeout]);
+      try {
+        const preuploaded = await this.api("/api/v2/parse/preupload", { method: "POST" }, taskSignal);
+        const uid = preuploaded?.data?.uid, uploadUrl = preuploaded?.data?.url;
+        if (typeof uid !== "string" || !uid || typeof uploadUrl !== "string" || !uploadUrl) throw new OcrError("Doc2X 没有返回上传地址。");
+        await this.upload(uploadUrl, pdf, taskSignal);
+        for (;;) {
+          await delay(POLL_MS, undefined, { signal: taskSignal });
+          const status = await this.api(`/api/v2/parse/status?uid=${encodeURIComponent(uid)}`, { method: "GET" }, taskSignal);
+          const data = status?.data;
+          if (data?.status === "failed") throw new OcrError(`Doc2X 未能解析这一页${typeof data.detail === "string" && data.detail ? `（${data.detail.slice(0, 200)}）` : ""}。`);
+          if (data?.status === "success") {
+            const [page] = doc2xReferences(data?.result, [size]);
+            if (!page) throw new OcrError("Doc2X 没有识别出这一页的内容。");
+            return page;
+          }
+          if (data?.status !== "processing") throw new OcrError("Doc2X 返回了未知的解析状态。");
         }
-        if (data?.status !== "processing") throw new OcrError("Doc2X 返回了未知的解析状态。");
+      } catch (error) {
+        signal.throwIfAborted();
+        if (timeout.aborted) throw new OcrError("Doc2X 等待解析结果超时。");
+        throw error;
       }
-    } catch (error) {
-      signal.throwIfAborted();
-      if (timeout.aborted) throw new OcrError("Doc2X 等待解析结果超时。");
-      throw error;
-    } finally { done(); }
+    });
   }
 
   /** Preupload alone checks the Key and upload permission without starting a billed parse. */
