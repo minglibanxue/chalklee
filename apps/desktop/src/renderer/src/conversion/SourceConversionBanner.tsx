@@ -13,6 +13,7 @@ import { outOfBalance, type TopUpPlace } from "./topUp";
 import { useConversionClock, useCopiedFlag } from "./hooks";
 import { CONVERSION_METHOD_LABELS, setConversionMethod, useConversionMethod, type ConversionMethodChoice } from "./conversionMethod";
 import { AppSelect } from "../ui/AppSelect";
+import type { RuleReadiness } from "./useRuleReadiness";
 
 /** Teachers know other AI apps, not "agents"; "外部" keeps them apart from ChalkLee's own conversion. */
 const EXTERNAL = "外部 AI 应用";
@@ -27,7 +28,7 @@ export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "er
  * "按规则转换" reads the original by the markers it prints, without a model. One button offers the way used last; the
  * others are under its arrow.
  */
-export function SourceConversionBanner({ file, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onConvertByRules }: {
+export function SourceConversionBanner({ file, task, pageCount = 0, scanned = false, ocrMissing = false, ruleCheck, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onConvertByRules }: {
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
   /** How many pages the PDF on show has; 0 until it is known. */
   pageCount?: number;
@@ -35,6 +36,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   scanned?: boolean;
   /** Scans would be read by the conversion model itself: no OCR is set up. */
   ocrMissing?: boolean;
+  /** A quiet local check of whether markers can read this original; only shown as a hint. */
+  ruleCheck?: RuleReadiness;
   /** Opens the settings where OCR is chosen. */
   onSetUpOcr?(): void;
   /** Where the conversion model's balance is topped up, for the services whose console ChalkLee knows. */
@@ -192,6 +195,10 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   // An outside app converts an original whole, and can't add to a document begun in parts; the rules read it whole too,
   // and only from a text layer, which a scan has not.
   const externalPossible = !tooLong && !task?.part, rulesPossible = !!onConvertByRules && !tooLong && !(isPdf && scanned);
+  // A local check is only a hint: shown where a conversion has not begun, and never replacing the real status.
+  const ruleHint = !task && !error && !submitting && !existing && !earlier && !kept && !notNeeded
+    && ruleCheck?.ok && rulesPossible && !partsFirst
+    ? `检测到文字可直接读取，按规则转换无需等待模型，通常几秒完成（约 ${ruleCheck.questions} 道题）` : "";
   const offered: ConversionMethodChoice = method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
   // Converting anew: an earlier conversion by rules, or a result that is gone, gives way to this one.
   const startWithAi = () => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(task || unavailableResult ? { force: true } : {}) }));
@@ -212,7 +219,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     <span className="source-conversion-symbol" aria-hidden="true">{active || submitting ? task?.status === "queued" ? <Clock3 size={18} /> : activity?.stalled ? <AlertCircle size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" /> : error || unfinished || stopped || task?.status === "failed" ? <AlertCircle size={18} /> : done ? <Check size={18} /> : <DocumentFileIcon kind={file.extension} size={20} />}</span>
     <div className="source-conversion-copy" role="status">
       <strong title={status}>{status}</strong>
-      <span className="source-conversion-detail"><span title={hint} aria-live={activity ? "off" : undefined}>{description}</span>
+      <span className="source-conversion-detail"><span title={ruleHint ? `${description}\n${ruleHint}` : hint} aria-live={activity ? "off" : undefined}>{description}</span>
+        {ruleHint ? <span className="source-conversion-rule-hint"><Check size={12} aria-hidden="true" />{ruleHint}</span> : null}
         {/* Without a known app the instruction may have nowhere to go yet. */}
         {handedOff && !error ? <button type="button" className="source-conversion-link" onClick={onSetUpAgent}>如何接入</button> : null}
       </span>
@@ -270,7 +278,9 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
               triggerIcon={<ChevronDown size={14} />} options={[
                 { value: "ai", label: CONVERSION_METHOD_LABELS.ai, action: true },
                 { value: "external", label: CONVERSION_METHOD_LABELS.external, action: true, disabled: !externalPossible },
-                ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）`, action: true, disabled: !rulesPossible, ...(isPdf && scanned ? { title: "扫描件的文字不能直接读取，请用 ChalkLee AI 转换" } : {}) }] : [])
+                ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）${ruleCheck?.ok ? " · 推荐" : ""}`, action: true, disabled: !rulesPossible,
+                  ...(ruleCheck?.ok ? { title: `检测到文字可直接读取，约 ${ruleCheck.questions} 道题无需等待模型，通常几秒完成` }
+                    : isPdf && scanned ? { title: "扫描件的文字不能直接读取，请用 ChalkLee AI 转换" } : {}) }] : [])
               ]} onChange={value => choose(value as ConversionMethodChoice)} />
           </span> : <>
             {/* An outside app converts an original whole, and can't add to a document begun in parts. */}

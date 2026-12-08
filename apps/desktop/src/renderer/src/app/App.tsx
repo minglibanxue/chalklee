@@ -57,6 +57,7 @@ import { linkWordSource, wordNodeAt, wordPlaceOf, wordPlacesOf, type DocumentTex
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
+import { useRuleReadiness } from "../conversion/useRuleReadiness";
 import { RuleConversionPanel, type RulePanelPoint } from "../conversion/RuleConversionPanel";
 import { setConversionMethod } from "../conversion/conversionMethod";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
@@ -440,6 +441,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [fileMutationBusy]);
 
   const activeTab = tabs.find((tab) => tab.file.fileId === activeTabId) ?? null;
+  // A quiet, local check of whether this PDF's text can be read by rules, shown only as a hint in the banner.
+  const ruleReadiness = useRuleReadiness(activeTab?.file, !documentOnly);
   /** Open Markdown notes by whether they read like a paper for students (MarkdownEditor), for ChalkLee AI's suggestions. */
   const [paperNotes, setPaperNotes] = useState<Record<string, boolean>>({});
   const handleMarkdownPaper = useCallback((filePath: string, paper: boolean) => {
@@ -3666,7 +3669,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 {activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
                   noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
                   pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
-                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp}
+                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} ruleCheck={ruleReadiness} topUp={conversionTopUp}
                   onSetUpOcr={() => { ocrReturnRef.current = activeTab.file.path; setSettingsAiSection("ocr"); setSettingsPage("ai"); }}
                   askPart={partAskedFor === activeTab.file.path} onPartAsked={() => setPartAskedFor(undefined)}
                   onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}

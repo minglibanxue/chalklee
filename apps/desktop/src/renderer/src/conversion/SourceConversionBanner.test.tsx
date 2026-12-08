@@ -6,6 +6,7 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import type { ConversionTask } from "../../../shared/conversion/tasks";
 import { externalConnectionOf, SourceConversionBanner, type ExternalConnection } from "./SourceConversionBanner";
 import { setConversionMethod } from "./conversionMethod";
+import type { RuleReadiness } from "./useRuleReadiness";
 
 let root: Root;
 let container: HTMLElement;
@@ -13,7 +14,7 @@ const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fil
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const handlers = () => ({ onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string } } = {}) => {
+const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; ruleCheck?: RuleReadiness; onSetUpOcr?(): void; topUp?: { label: string; url: string } } = {}) => {
   act(() => root.render(<SourceConversionBanner file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
 };
@@ -70,6 +71,27 @@ describe("source conversion banner", () => {
     await chooseMethod("用 ChalkLee AI 转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: doc.path, expectedModifiedAt: doc.modifiedAt, priority: true });
     expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
+  });
+
+  it("marks rule conversion as recommended when a local check says the text is readable", () => {
+    const callbacks = { ...handlers(), onConvertByRules: vi.fn() } as ReturnType<typeof handlers>;
+    render(undefined, callbacks, file, { ruleCheck: { ok: true, questions: 12 } });
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用", "按规则转换（不用 AI） · 推荐"]);
+    expect(detail()).toContain("文字可直接读取");
+    expect(detail()).toContain("约 12 道题");
+    expect(container.querySelector(".source-conversion-rule-hint")).not.toBeNull();
+  });
+
+  it("keeps choices unchanged when the local check says the original is not readable", () => {
+    const callbacks = { ...handlers(), onConvertByRules: vi.fn() } as ReturnType<typeof handlers>;
+    render(undefined, callbacks, file, { ruleCheck: { ok: false, reason: "扫描件" } });
+    expect(methods()).toEqual(["用 ChalkLee AI 转换", "交给外部 AI 应用", "按规则转换（不用 AI）"]);
+    expect(container.querySelector(".source-conversion-rule-hint")).toBeNull();
+  });
+
+  it("hides the recommendation while a conversion is running", () => {
+    render(task({ status: "running" }), handlers(), file, { ruleCheck: { ok: true, questions: 12 } });
+    expect(container.querySelector(".source-conversion-rule-hint")).toBeNull();
   });
 
   it("converts by rules from under the arrow, and offers it first after that", async () => {

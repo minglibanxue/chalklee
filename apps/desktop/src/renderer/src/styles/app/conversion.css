@@ -63,6 +63,8 @@
 /* The detail truncates while a link after it stays whole; clip, so focusing the link never scrolls the text sideways. */
 .source-conversion-copy > .source-conversion-detail { display: flex; align-items: baseline; gap: 2px; overflow: clip; }
 .source-conversion-detail > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A quiet local hint that markers can read this original without waiting for a model. */
+.source-conversion-rule-hint { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--cm-theme-accent-ink); }
 .source-conversion-link { flex: none; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; font-weight: 500; cursor: pointer; }
 .source-conversion-link:disabled { opacity: .6; cursor: default; }
 /* Asked under the hand-off button before copying an instruction that could not reach ChalkLee. */
