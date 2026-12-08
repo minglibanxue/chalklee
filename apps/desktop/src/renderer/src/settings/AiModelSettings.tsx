@@ -19,7 +19,7 @@ import {
   ADD_CHOICE, AddServiceMenu, ChoiceRow, deleteQuestion, OCR_PREFIX, providerOptions, SEARCH_PREFIX, SERVICE_TYPE_LABELS, ServiceIcon, serviceType,
   type Job, type ServiceType
 } from "./addedServices";
-import { newOcrProviderId, OcrForm } from "./OcrSettings";
+import { newOcrProviderId, OcrForm, ocrJobs } from "./OcrSettings";
 import { REQUIREMENTS_MAX_LENGTH } from "../../../shared/conversion/requirements";
 import { SearchForm } from "./SearchSettings";
 
@@ -78,8 +78,7 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
     return () => { current = false; };
   }, [services, listed]);
   const jobsOf = (kind: "model" | "ocr" | "search", id: string): Job[] => {
-    // External AI applications are named only when they read with it alone; reading with ChalkLee AI's choice is that job too.
-    if (kind === "ocr") return ocr?.choice === id ? ["ocr"] : ocr?.external === id ? ["external"] : [];
+    if (kind === "ocr") return ocrJobs(ocr, id);
     if (kind === "search") return search?.choice === id ? ["search"] : [];
     const model = services?.services.find(item => item.id === id);
     const jobs: (Job | false)[] = [

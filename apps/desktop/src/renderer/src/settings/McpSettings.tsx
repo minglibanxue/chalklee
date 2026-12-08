@@ -9,7 +9,7 @@ import type { McpClientTab } from "./settingsSearch";
 import { OCR_BUILT_IN_LABELS, OCR_NONE, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
 import type { LeaveGuard } from "./AiModelSettings";
 import { ChoiceRow, OCR_PREFIX } from "./addedServices";
-import { newOcrProviderId, OcrForm } from "./OcrSettings";
+import { newOcrProviderId, OcrForm, ocrJobs } from "./OcrSettings";
 import { SettingsCopyBlock, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage } from "./settingsControls";
 
 const TABS: readonly { id: McpClientTab; label: string; anchor: string; logo?: string }[] = [
@@ -43,14 +43,19 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings, leave
   // The OCR models are the ones in ChalkLee AI's list; which one external AI applications may use is chosen here.
   const [ocr, setOcr] = useState<OcrSettingsView | null>(null);
   const [ocrError, setOcrError] = useState("");
-  const [addingOcr, setAddingOcr] = useState<OcrProviderId | null>(null);
+  // This page has no list of services, so the chosen one is changed or deleted from its row.
+  const [ocrForm, setOcrForm] = useState<{ provider: OcrProviderId } | { configId: string } | null>(null);
   useEffect(() => {
-    if (addingOcr) return;
+    if (ocrForm) return;
     let current = true;
     window.chalkLee.getOcrSettings().then(value => { if (current) setOcr(value); }, error => { if (current) setOcrError(settingsErrorMessage(error)); });
     return () => { current = false; };
-  }, [addingOcr]);
-  if (addingOcr && ocr) return <OcrForm view={ocr} provider={addingOcr} jobs={[]} leaveGuard={leaveGuard} from="外部连接" external onBack={() => setAddingOcr(null)} />;
+  }, [ocrForm]);
+  if (ocrForm && ocr) {
+    const config = "configId" in ocrForm ? ocr.configs.find(item => item.id === ocrForm.configId) : undefined;
+    if (config || "provider" in ocrForm) return <OcrForm key={config?.id ?? "new"} view={ocr} config={config} provider={config?.provider ?? (ocrForm as { provider: OcrProviderId }).provider}
+      jobs={config ? ocrJobs(ocr, config.id) : []} leaveGuard={leaveGuard} from="外部连接" external={!config} onBack={() => setOcrForm(null)} />;
+  }
   const chooseOcr = (choice: string) => {
     setOcrError("");
     window.chalkLee.chooseExternalOcr(choice).then(setOcr, error => setOcrError(settingsErrorMessage(error)));
@@ -150,7 +155,7 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings, leave
       <ChoiceRow id="mcp-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr && { choice: ocr.external, configs: ocr.configs }}
         prefix={OCR_PREFIX} addLabel="添加文字识别…" error={ocrError}
         none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
-        onChoose={chooseOcr} onAdd={() => setAddingOcr(newOcrProviderId(ocr))} />
+        onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
     </SettingsGroup>
     <SettingsGroup title="在外部 AI 应用中添加 ChalkLee" plain footnote="配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后请重新复制。">
       <div className="settings-tabs" role="tablist" aria-label="外部 AI 应用">

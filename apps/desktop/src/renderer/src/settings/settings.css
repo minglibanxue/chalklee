@@ -322,6 +322,11 @@
   background: transparent;
 }
 .settings-select { width: 260px; }
+/* Beside a compact choice, the same height and corners without a fill until the pointer is over it. */
+.settings-dialog .settings-row-edit {
+  width: 30px; height: 30px; display: grid; place-items: center; flex: none; padding: 0;
+  border: 0; border-radius: 7px; color: var(--cm-ui-muted); background: transparent; cursor: pointer;
+}
 /* In a short row beside switches, a choice reads as a small filled button sized to its text. */
 .settings-select.compact { width: auto; max-width: 260px; }
 .settings-select.compact > .app-select-trigger {

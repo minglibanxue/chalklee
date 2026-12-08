@@ -14,6 +14,11 @@ import {
 import { SettingsBackLink, SettingsDisclosure, SettingsGroup, SettingsPageHeader, SettingsRow, settingsErrorMessage } from "./settingsControls";
 
 const KEY_LABELS: Record<OcrKeyField, string> = { apiKey: "API Key", secretKey: "Secret Key" };
+/**
+ * What an OCR model is doing, said before it is deleted. External AI applications are named only when they read with it
+ * alone; reading with ChalkLee AI's choice is that job too.
+ */
+export const ocrJobs = (view: OcrSettingsView | null, id: string): Job[] => view?.choice === id ? ["ocr"] : view?.external === id ? ["external"] : [];
 /** The provider a new OCR model starts from: DeepSeek OCR until there is one, then PaddleOCR-VL. */
 export const newOcrProviderId = (view: OcrSettingsView | null): OcrProviderId => view?.configs.some(item => item.provider === "deepseek") ? "baidu-paddleocr-vl" : "deepseek";
 

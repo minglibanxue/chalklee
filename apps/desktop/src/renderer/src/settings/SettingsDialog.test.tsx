@@ -287,6 +287,24 @@ describe("settings window", () => {
     expect(container.querySelector("h1")?.textContent).toBe("外部连接");
     expect(trigger("mcp-ocr").textContent).toBe("百度智能云 PaddleOCR-VL");
     expect((await chalkLee.getOcrSettings()).choice).toBe("ocr-deepseek");
+    // The page has no list of services: the chosen one is changed or deleted from its row.
+    const edit = () => container.querySelector<HTMLButtonElement>('[data-setting-id="mcp-ocr"] .settings-row-edit');
+    expect(edit()?.getAttribute("aria-label")).toBe("修改或删除“百度智能云 PaddleOCR-VL”");
+    await click(edit()!);
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("修改文字识别配置");
+    expect(container.querySelector(".settings-back")?.textContent).toBe("外部连接");
+    await click(button("删除"));
+    expect(container.querySelector(".settings-confirm")?.textContent).toContain("删除“百度智能云 PaddleOCR-VL”？它正在用于外部 AI 转换，已保存的 Key 也会一并删除。");
+    await click(Array.from(container.querySelectorAll(".settings-confirm button")).find(item => item.textContent === "删除")!);
+    await flush();
+    expect(chalkLee.deleteOcrConfig).toHaveBeenLastCalledWith("ocr-2");
+    expect(container.querySelector("h1")?.textContent).toBe("外部连接");
+    expect(trigger("mcp-ocr").textContent).toBe("DeepSeek OCR");
+    await menu("mcp-ocr");
+    await pick("不用 OCR");
+    await flush();
+    expect(edit()).toBeNull();
   });
 
   it("adds, changes and deletes OCR models in the same list as models, and the new one does the job", async () => {
