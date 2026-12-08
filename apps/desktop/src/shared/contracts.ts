@@ -384,6 +384,8 @@ export interface ChalkLeeDesktopApi {
   restoreWorkspace(): Promise<WorkspaceSnapshot | null>;
   refreshWorkspace(): Promise<WorkspaceSnapshot>;
   revealWorkspaceEntry(path: string): Promise<void>;
+  /** Opens a file ChalkLee cannot read, such as an EE document, with the program the system opens it with. */
+  openInDefaultApp(path: string): Promise<void>;
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
   setOriginalConversionNeeded(path: string, needed: boolean): Promise<WorkspaceSnapshot>;
   copyWorkspacePath(path: string, relative?: boolean): Promise<void>;

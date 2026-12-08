@@ -121,12 +121,13 @@ describe("finding a ChalkLee's originals from the directory menu", () => {
   });
 });
 
-describe("files that are visible but not openable", () => {
-  it("offers no open actions for a WSD file", () => {
+describe("an EE document in the tree", () => {
+  it("opens like any file, where its tab says it cannot be read, and offers nothing to convert", () => {
     const onOpen = vi.fn();
     const wsd: WorkspaceFileNode = { ...file("/w/讲义.wsd"), name: "讲义.wsd", extension: "wsd" };
-    const items = workspaceContextMenuItems({ root, node: wsd, onOpen });
-    expect(items.some(item => item.value === "open" || item.value === "open-new-tab")).toBe(false);
+    const items = workspaceContextMenuItems({ root: folder("/w", [wsd]), node: wsd, onOpen, conversion: { count: node => conversionTargets(node, []).start.length, onConvert: vi.fn(), onSetNeeded: vi.fn() } });
+    expect(items.map(item => item.value)).toEqual(expect.arrayContaining(["open", "open-new-tab"]));
+    expect(items.some(item => item.value.startsWith("convert") || item.value === "conversion-needed")).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 import { partProgress } from "./conversionPlan";
-import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
+import { isConvertibleKind, isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
@@ -23,6 +23,9 @@ import {
   BOTH, MCP, PathParam, RevisionParam, WITH_PLUGINS, defineTool, displayName, documentRef, output, pictureSources, relative, requireApp, requireExternal, strict, written,
   type ChalkLeeTool, type ToolHost
 } from "./toolKit";
+
+/** What an AI is told of an EE document, the one kind in the workspace no one in the app can read. */
+const UNREADABLE = "这是 EE 文档（.wsd），ChalkLee 读不了它的内容。需要用到时，请老师在 EE 中导出为 PDF，再转换为 ChalkLee。";
 
 const Revision = Type.String({ pattern: "^sha256:[a-f0-9]{64}$" });
 /** Enough source for any page an agent writes, without flooding a turn with an oversized one. */
@@ -229,7 +232,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       const info = await host.documents.info(candidate);
       if (info.kind !== "chalklee") return output({ path: relative(host.root, info.path), kind: info.kind, note: isHtmlKind(info.kind)
         ? "这是 HTML 网页，没有 ChalkLee 结构。用 document_preview 查看截图，加 html:true 读取源码，用 html_update 修改。"
-        : "这是只读原稿，不能直接编辑。用 document_preview 查看原稿内容；需要编辑时先转换为 ChalkLee。" }, { documents: [documentRef(info.path)] });
+        : isUnsupportedKind(info.kind) ? UNREADABLE
+          : "这是只读原稿，不能直接编辑。用 document_preview 查看原稿内容；需要编辑时先转换为 ChalkLee。" }, { documents: [documentRef(info.path)] });
       const outline = await host.documents.readOutline(info.path);
       return output({ ...outline, path: relative(host.root, outline.path), ...(outline.original ? { original: relative(host.root, outline.original) } : {}) }, { documents: [documentRef(info.path)] });
     }
@@ -493,6 +497,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }, strict),
     execute: async ({ path: candidate, pages, expectedRevision, html, sourceOffset, steps }, host, signal) => {
       const info = await host.documents.info(candidate);
+      if (isUnsupportedKind(info.kind)) throw new Error(UNREADABLE);
       if (isHtmlKind(info.kind)) {
         if (sourceOffset && steps) throw new Error("sourceOffset 只读源码，不能和 steps 同时使用。");
         // Later parts of the source need no new screenshots.

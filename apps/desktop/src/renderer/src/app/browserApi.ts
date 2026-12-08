@@ -80,7 +80,7 @@ export function installBrowserApi() {
     restoreDocumentVersion: (file, versionId, expectedModifiedAt) => invoke("document-versions:restore", file, versionId, expectedModifiedAt),
     chooseWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")),
     listRecentWorkspaces: async () => [], openWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")), restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
-    revealWorkspaceEntry: file => invoke("workspace:reveal-entry", file), setOriginalConversionNeeded: (file, needed) => invoke("workspace:set-conversion-needed", file, needed), copyWorkspacePath: (file, relative) => invoke("workspace:copy-path", file, relative),
+    revealWorkspaceEntry: file => invoke("workspace:reveal-entry", file), openInDefaultApp: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开。")), setOriginalConversionNeeded: (file, needed) => invoke("workspace:set-conversion-needed", file, needed), copyWorkspacePath: (file, relative) => invoke("workspace:copy-path", file, relative),
     listWorkspaceFavorites: () => invoke("workspace:favorites"), setWorkspaceFavorites: (paths, favorite) => invoke("workspace:set-favorites", paths, favorite),
     getWorkspaceFileClipboard: () => invoke("workspace:file-clipboard"), setWorkspaceFileClipboard: (file, operation) => invoke("workspace:set-file-clipboard", file, operation),
     clearWorkspaceFileClipboard: () => invoke("workspace:clear-file-clipboard"), pasteWorkspaceEntry: directory => invoke("workspace:paste-entry", directory),

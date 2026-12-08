@@ -70,7 +70,7 @@ import { conversionItemFor, type ConversionItem } from "../../../shared/conversi
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
 import { DocumentVersionsControls } from "../workspace/DocumentVersions";
-import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, isOpenableKind } from "../../../shared/document/kinds";
+import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
@@ -674,7 +674,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       ? { ...tab, file, loading: true, error: null, missing: false }
       : tab));
     try {
-      const [{ data, size, modifiedAt }] = await Promise.all([window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
+      // Its tab only says it cannot be read, so its bytes are not loaded.
+      const [{ data, size, modifiedAt }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), size: file.size, modifiedAt: file.modifiedAt }
+        : window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
       // Keep the editable archive, so the original file buffer can be released.
       const content: TabContent = { value: file.extension === "chalklee" ? { archive: await openChalkLeeArchiveForEditing(data) } : { bytes: data } };
       setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
@@ -2112,7 +2114,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [documentOnly, startTreeCreation]);
 
   function openFile(file: WorkspaceFileNode) {
-    if (!isOpenableKind(file.extension)) return;
     setTreeSelectedPath(file.path);
     rememberRecentFiles([file]);
     // A file opened from the blank tab takes its place at the end of the strip.
@@ -2160,7 +2161,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** Directory clicks show the file in the current tab; only "+" or ⌘-click adds a tab. */
   async function openFileInCurrentTab(file: WorkspaceFileNode, newTab = false) {
-    if (!isOpenableKind(file.extension)) return;
     const current = tabsRef.current.find(tab => tab.file.fileId === activeTabIdRef.current);
     const request = ++replaceTabRequestRef.current;
     setReplacingTab(null);

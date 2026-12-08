@@ -16,7 +16,7 @@ import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
 import { installQaHarness } from "./dev/qaHarness";
 import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
-import { isHtmlKind, isMarkdownKind } from "../shared/document/kinds";
+import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../shared/document/kinds";
 import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
@@ -1215,6 +1215,15 @@ function registerIpc(): void {
       const error = await shell.openPath(entry.path);
       if (error) throw new Error(`无法打开文件夹：${error}`);
     } else shell.showItemInFolder(entry.path);
+  });
+
+  // Only for a file ChalkLee cannot read itself, such as an EE document; whatever the system opens it with takes it.
+  handleDesktop("workspace:open-in-default-app", async (_event, entryPath: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const entry = await resolveWorkspaceEntry(workspaceRoot, entryPath);
+    if (entry.kind !== "file" || !isUnsupportedKind(documentKind(entry.path) ?? "")) throw new Error("这个文件请在 ChalkLee 中打开。");
+    const error = await shell.openPath(entry.path);
+    if (error) throw new Error(`无法打开：${error}`);
   });
 
   handleDesktop("workspace:set-conversion-needed", async (_event, entryPath: string, needed: boolean) => {

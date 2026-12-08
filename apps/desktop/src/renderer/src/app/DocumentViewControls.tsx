@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Fullscreen, ScanEye, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
-import { isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
+import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
 
@@ -123,7 +123,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     pendingPageTimerRef.current = window.setTimeout(clearPendingPage, 2500);
   }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
 
-  if (file && isMarkdownKind(file.extension) && !original) return null;
+  if (file && (isMarkdownKind(file.extension) && !original || isUnsupportedKind(file.extension))) return null;
   return (
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">

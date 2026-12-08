@@ -100,6 +100,11 @@ function DocumentFileGlyph({ kind, id }: { kind: DocumentKind; id: string }) {
           d="M36 76H62M49 76V110M70 80L92 108M92 80L70 108"
           stroke={`url(#${main})`} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round"
         />
+      ) : kind === "wsd" ? (
+        <path
+          d="M36 72H60V80H45V88H58V96H45V104H60V112H36ZM68 72H92V80H77V88H90V96H77V104H92V112H68Z"
+          fill={`url(#${main})`}
+        />
       ) : isHtmlKind(kind) ? (
         <path
           d="M51 77L38 92L51 107M79 77L92 92L79 107M69.5 73L60.5 111"

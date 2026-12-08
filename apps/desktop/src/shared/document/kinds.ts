@@ -17,9 +17,12 @@ export const isOriginalKind = (kind: string) => kind === "pdf" || kind === "doc"
 /** "不需要转换" is for originals kept only for reading, like a textbook; a LaTeX source is the teacher's own and has no such use. */
 export const canSkipConversion = (kind: string) => isOriginalKind(kind) && !isLatexKind(kind);
 export const isConvertibleKind = (kind: string) => isOriginalKind(kind) || isMarkdownKind(kind);
-/** Visible in the tree only: a WSD file is neither opened nor converted. */
-export const isOpenableKind = (kind: string) => kind !== "wsd";
+/**
+ * Another program's own format, listed so the teacher sees it with the rest of the folder: its tab says ChalkLee
+ * cannot read it, and nothing in the app reads, converts or hands its content to an AI.
+ */
+export const isUnsupportedKind = (kind: string) => kind === "wsd";
 export const sourceFormat = (file: string): "pdf" | "doc" | "docx" | "markdown" | "latex" => /\.pdf$/i.test(file) ? "pdf" : /\.(md|markdown)$/i.test(file) ? "markdown" : /\.tex$/i.test(file) ? "latex" : /\.doc$/i.test(file) ? "doc" : "docx";
 /** .md/.markdown and .html/.htm are one type each when sorting and filtering. */
 export const documentKindFamily = (kind: string) => isMarkdownKind(kind) ? "markdown" : isHtmlKind(kind) ? "html" : kind;
-export const documentKindLabel = (kind: string) => isMarkdownKind(kind) ? "Markdown" : isHtmlKind(kind) ? "HTML" : isLatexKind(kind) ? "LaTeX" : kind.toUpperCase();
+export const documentKindLabel = (kind: string) => isMarkdownKind(kind) ? "Markdown" : isHtmlKind(kind) ? "HTML" : isLatexKind(kind) ? "LaTeX" : kind === "wsd" ? "EE 文档" : kind.toUpperCase();

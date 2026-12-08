@@ -170,6 +170,16 @@ describe("independent browser document view", () => {
     expect(document.querySelector('.app-global-statusbar img[alt="ChalkLee"]')).not.toBeNull();
   });
 
+  it("tells what to do with an EE document instead of reading it", async () => {
+    const ee: WorkspaceFileNode = { kind: "file", id: "ee", fileId: "/workspace/讲义.wsd", path: "/workspace/讲义.wsd", name: "讲义.wsd", extension: "wsd", size: 10, modifiedAt: 1, status: "unparsed" };
+    Object.assign((window as any).chalkLee, { restoreWorkspace: async () => ({ ...snapshot, root: { ...snapshot.root, children: [...snapshot.root.children, ee] } }) });
+    window.location.search = "?file=%2Fworkspace%2F讲义.wsd&view=document";
+    await mount();
+    expect(readDocument).not.toHaveBeenCalled();
+    expect(document.querySelector(".cached-document-viewer .center-state strong")?.textContent).toBe("ChalkLee 打不开 EE 文档");
+    expect(document.querySelector('[data-testid=pdf-viewer], [data-testid=conversion-banner]')).toBeNull();
+  });
+
   it("keeps the document tab usable when its viewer fails to load", async () => {
     const prepare = vi.spyOn(preview, "prepareDocumentViewer").mockRejectedValueOnce(new Error("预览模块加载失败"));
     try {
