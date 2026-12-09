@@ -315,7 +315,7 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
     if (node.text !== undefined) next.text = node.text;
     if (node.attrs) {
       const attrs = Object.fromEntries(Object.entries(withUnknownAttrs(node.attrs))
-        .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "src"].includes(key)
+        .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "runtimeAuto", "src"].includes(key)
           && item !== null && item !== undefined
           // A question's note and citation are kept only with words in them.
           && !((key === "note" || key === "citation") && typeof item === "string" && !item.trim())));
@@ -327,7 +327,10 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
         .filter(([, item]) => item !== null && item !== undefined)) : undefined;
       return [{ type: mark.type, ...(attrs && Object.keys(attrs).length ? { attrs } : {}) }];
     });
-    if (node.content?.length) next.content = node.content.map(visit);
+    // What the paper lays out as it prints is not part of the document: the room it gives while it shows no answers
+    // (transientAnswerSpace.ts) and the solutions it collects at its end (solutionsAppendix.ts).
+    const content = node.content?.filter(child => child.attrs?.runtimeAuto == null && child.type !== "outputAppendix");
+    if (content?.length) next.content = content.map(visit);
     else if (node.content || chalkLeeEmptyContentContainers.has(String(node.type))) next.content = [];
     return next;
   };

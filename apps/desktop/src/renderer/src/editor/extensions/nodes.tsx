@@ -235,9 +235,13 @@ export const ChalkLeePageBreakNode = Node.create({
   name: "pageBreak",
   group: "block",
   atom: true,
-  addAttributes: () => ({ id: { default: null } }),
+  addAttributes: () => ({
+    id: { default: null },
+    // The break the solutions collected at the end of the paper start after: the editor's alone (see solutionsAppendix.ts).
+    runtimeAuto: { default: null, rendered: false, parseHTML: () => null }
+  }),
   parseHTML: () => [{ tag: "div[data-chalklee-page-break]" }, { tag: "hr[data-chalklee-page-break]" }],
-  renderHTML: ({ node }) => ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id }, ["span", {}, "分页符 · 下一页"]]
+  renderHTML: ({ node }) => ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id, ...(node.attrs.runtimeAuto ? { "data-output": "" } : {}) }, ["span", {}, "分页符 · 下一页"]]
 });
 
 /** A thin rule across the text width; a pasted `<hr>` becomes one unless it marks a page break. */
@@ -280,6 +284,8 @@ export const ChalkLeeAnswerLinesNode = Node.create({
   isolating: true,
   addAttributes: () => ({
     ...commonIdAttribute,
+    // Rows the paper gave a worked question while it shows no answers: the editor's alone (see transientAnswerSpace.ts).
+    runtimeAuto: { default: null, rendered: false, parseHTML: () => null },
     spacingPt: { default: null, parseHTML: (element: HTMLElement) => element.hasAttribute("data-spacing") ? answerLineSpacing(element.getAttribute("data-spacing")) : null },
     style: { default: null, parseHTML: (element: HTMLElement) => answerLinesBlank(element.getAttribute("data-style")) ? "blank" : null }
   }),

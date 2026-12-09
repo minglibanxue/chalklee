@@ -1,44 +1,67 @@
-import { ChevronLeft, ChevronRight, Fullscreen, ScanEye, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Fullscreen, ScanEye, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
+import { AppSelect } from "../ui/AppSelect";
+import type { AppSelectOption } from "../ui/appSelectBehavior";
+import { changePaperView, outputSolutionsShown, type PaperView } from "../editor/outputChoice";
 
-function SolutionVisibilityToggles({ answer, analysis, space, notes, stripes, disabled, onAnswer, onAnalysis, onSpace, onNotes, onStripes }: {
-  answer: boolean;
-  analysis: boolean;
-  /** Absent where the paper has no such switch. */
-  space?: boolean;
-  /** Absent where no question has a note. */
-  notes?: boolean;
+/** The details of the version shown, as the output dialog offers them under that version. */
+function paperViewDetails(view: PaperView, present: { answers: boolean; analysis: boolean }, notes: boolean): AppSelectOption[] {
+  const room: AppSelectOption = { value: "answerSpace", label: "作答区", title: "题后不带答案和解析时，解答题等要写过程的题没有作答区的，自动留出空白", toggle: true };
+  if (view.version === "student") return [room];
+  // The teacher's paper prints answers or analysis: the last of them cannot be left out.
+  const solution = (kind: "answers" | "analysis", label: string): AppSelectOption[] => present[kind]
+    ? [{ value: kind, label, toggle: true, disabled: view[kind] && changePaperView(view, { [kind]: false }, present) === view }] : [];
+  // Where answers and analysis print: chosen like the output dialog's, and shown on the paper as they print.
+  const placement = (value: PaperView["placement"], label: string): AppSelectOption => ({ value: `placement:${value}`, label, group: "答案与解析位置" });
+  return [...solution("answers", "答案"), ...solution("analysis", "解析"), room,
+    ...notes ? [{ value: "notes", label: "备注", toggle: true }] : [],
+    placement("after-question", "每道题后"), placement("end", "文档末尾")];
+}
+
+/**
+ * How the paper shows, which is what it prints and exports as: the teacher's or the student's paper, and the details
+ * of the one shown, the same as the output dialog offers under it. A paper without answers or analysis is one paper,
+ * with its room to write in and notes. The shading only helps reading on screen and never prints.
+ */
+function PaperViewSwitches({ view, present, notes, stripes, disabled, onChange, onStripes }: {
+  view: PaperView;
+  present: { answers: boolean; analysis: boolean };
+  /** Some question has a note. */
+  notes: boolean;
   /** Absent with fewer than two questions. */
   stripes?: boolean;
   disabled: boolean;
-  onAnswer(visible: boolean): void;
-  onAnalysis(visible: boolean): void;
-  onSpace(visible: boolean): void;
-  onNotes(visible: boolean): void;
+  onChange(change: Partial<PaperView>): void;
   onStripes(visible: boolean): void;
 }) {
+  const versions = outputSolutionsShown(present);
+  const details = paperViewDetails(view, present, notes);
+  const toggle = (key: "answerSpace" | "notes", label: string, shown: string, hidden: string) => <label key={key} title={view[key] ? hidden : shown}>
+    <input type="checkbox" checked={view[key]} disabled={disabled} aria-label={shown} onChange={event => onChange({ [key]: event.currentTarget.checked })} />
+    <span>{label}</span>
+  </label>;
   return (
     <span className="chalklee-global-visibility-controls" aria-label="卷面显示">
-      <label title={answer ? "隐藏答案" : "显示答案"}>
-        <input type="checkbox" checked={answer} disabled={disabled} aria-label="显示答案" onChange={(event) => onAnswer(event.currentTarget.checked)} />
-        <span>答案</span>
-      </label>
-      <label title={analysis ? "隐藏解析" : "显示解析"}>
-        <input type="checkbox" checked={analysis} disabled={disabled} aria-label="显示解析" onChange={(event) => onAnalysis(event.currentTarget.checked)} />
-        <span>解析</span>
-      </label>
-      {typeof space === "boolean" ? <label title={space ? "隐藏作答区" : "显示作答区"}>
-        <input type="checkbox" checked={space} disabled={disabled} aria-label="显示作答区" onChange={(event) => onSpace(event.currentTarget.checked)} />
-        <span>作答区</span>
-      </label> : null}
-      {typeof notes === "boolean" ? <label title={notes ? "隐藏备注" : "显示备注"}>
-        <input type="checkbox" checked={notes} disabled={disabled} aria-label="显示备注" onChange={(event) => onNotes(event.currentTarget.checked)} />
-        <span>备注</span>
-      </label> : null}
+      {versions ? <>
+        <span className="chalklee-paper-version" role="radiogroup" aria-label="版本">
+          {(["teacher", "student"] as const).map(version => <button key={version} type="button" role="radio" aria-checked={view.version === version}
+            disabled={disabled} onClick={() => onChange({ version })}>{version === "teacher" ? "教师版" : "学生版"}</button>)}
+        </span>
+        <AppSelect className="chalklee-paper-view-details" label={view.version === "teacher" ? "教师版显示内容" : "学生版显示内容"}
+          title="显示内容" disabled={disabled} menuAlign="end" menuWidth={132}
+          triggerIcon={<ChevronDown size={12} aria-hidden="true" />}
+          value="" selectedValues={details.filter(option => option.value === `placement:${view.placement}` || view[option.value as keyof PaperView] === true).map(option => option.value)}
+          options={details}
+          onChange={key => onChange(key.startsWith("placement:") ? { placement: key.slice("placement:".length) as PaperView["placement"] }
+            : { [key]: !view[key as "answers" | "analysis" | "answerSpace" | "notes"] })} />
+      </> : <>
+        {toggle("answerSpace", "作答区", "显示作答区", "隐藏作答区")}
+        {notes ? toggle("notes", "备注", "显示备注", "隐藏备注") : null}
+      </>}
       {typeof stripes === "boolean" ? <label title={stripes ? "去掉交替底色" : "隔一道题加浅灰底色，方便区分题目"}>
         <input type="checkbox" checked={stripes} disabled={disabled} aria-label="题目交替底色" onChange={(event) => onStripes(event.currentTarget.checked)} />
         <span>交替底色</span>
@@ -131,10 +154,10 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
         <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={`第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.pageCount || "—"}</span>
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
-      {file?.extension === "chalklee" && typeof state.showAnswers === "boolean" && typeof state.showAnalysis === "boolean" ? (
-        <SolutionVisibilityToggles answer={state.showAnswers} analysis={state.showAnalysis} space={state.showAnswerSpace} notes={state.showNotes} stripes={state.showQuestionStripes} disabled={!controller}
-          onAnswer={visible => controller?.setAnswersVisible?.(visible)} onAnalysis={visible => controller?.setAnalysisVisible?.(visible)}
-          onSpace={visible => controller?.setAnswerSpaceVisible?.(visible)} onNotes={visible => controller?.setNotesVisible?.(visible)}
+      {file?.extension === "chalklee" && state.paperView ? (
+        <PaperViewSwitches view={state.paperView} present={state.solutionsPresent ?? { answers: false, analysis: false }} notes={Boolean(state.notesPresent)}
+          stripes={state.showQuestionStripes} disabled={!controller}
+          onChange={change => controller?.changePaperView?.(change)}
           onStripes={visible => controller?.setQuestionStripesVisible?.(visible)} />
       ) : null}
       <span className="app-global-zoom-controls">

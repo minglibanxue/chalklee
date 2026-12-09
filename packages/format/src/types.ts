@@ -361,6 +361,11 @@ export type ChalkLeeQuestionAttrs = {
    * of the paper, not a subquestion; it stays with the copy and is not part of what the question says.
    */
   citation?: string;
+  /**
+   * `none`: the teacher took away the room a student's paper gives this question to work it out, and it gets none.
+   * Omitted, a worked question with no room of its own gets blank rows when a paper is shown or put out without answers.
+   */
+  answerSpace?: "none";
 };
 
 /**

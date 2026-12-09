@@ -18,10 +18,23 @@
 .ai-import-dialog .chalklee-output-version button[aria-checked="true"] { color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); box-shadow: var(--cm-current-card-shadow); font-weight: 600; }
 .ai-import-dialog .chalklee-output-options fieldset label:has(input:disabled) { color: var(--cm-ui-muted); cursor: default; }
 .chalklee-output-note { margin: 16px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+/* What is chosen shows on the paper behind at once: the paper stays in sight, only lightly set back. */
+.chalklee-dialog-backdrop:has(> .chalklee-output-dialog) { background: rgb(var(--cm-theme-shadow-rgb) / .1); backdrop-filter: none; }
+.chalklee-output-pages { margin-right: auto; align-self: center; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 #chalklee-print-root .chalklee-print-appendix { break-before: page; }
 #chalklee-print-root .chalklee-print-appendix :is(h2, h3, h4) { break-after: avoid-page; }
-#chalklee-print-root .chalklee-print-solution-entry { display: flow-root; margin-bottom: 12pt; break-inside: auto; }
-#chalklee-print-root .chalklee-print-solution-entry > [data-chalklee-region] { position: relative; }
+#chalklee-print-root .chalklee-print-solution-entry,
+.chalklee-paper .chalklee-print-solution-entry { display: flow-root; margin-bottom: 12pt; break-inside: auto; }
+#chalklee-print-root .chalklee-print-solution-entry > [data-chalklee-region],
+.chalklee-paper .chalklee-print-solution-entry > .chalklee-output-appendix-contents > [data-chalklee-region] { position: relative; }
+/* The solutions the paper collects at its end are laid out as they print, read only: they are changed under their questions. */
+.chalklee-output-appendix { cursor: default; }
+.chalklee-output-appendix-contents { display: contents; }
+.chalklee-print-solution-entry > h3[hidden] { display: none; }
+[data-chalklee-page-break][data-output] { height: 0; margin: 0; overflow: hidden; }
+[data-chalklee-page-break][data-output]::before,
+[data-chalklee-page-break][data-output]::after,
+[data-chalklee-page-break][data-output] > span { display: none; }
 .chalklee-image-tools .app-select { width: 112px; flex: none; }
 .chalklee-image-tools .app-select > .app-select-trigger { height: 26px; padding: 0 5px; border: 0; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
 @media print { .app-select-menu { display: none !important; } }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { reserveInsertedAnswerSpace, studentAnswerSpace } from "./answerSpace";
+import { reserveInsertedAnswerSpace, studentAnswerRooms, studentAnswerSpace } from "./answerSpace";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 
 type Json = { type: string; attrs?: Record<string, unknown>; content?: Json[]; text?: string };
@@ -119,6 +119,18 @@ describe("room to write in on a student's paper", () => {
     // A paper without answers is the student's as it is.
     const unanswered = paper([heading("三、解答题"), question(["解方程：2x+1=5。"])]);
     expect(questionsOf(studentAnswerSpace(unanswered, { answerSpace: true }).document).map(rows)).toEqual([6]);
+  });
+
+  it("tells the paper on screen where the room goes without copying it, and gives none where the teacher took it away", () => {
+    const taken = question(["证明：三角形内角和为 180°。"], [answer("过点 A 作 BC 的平行线……")]);
+    const original = paper([heading("二、解答题"), question(["已知函数 f(x)=x²，求 f(2) 的值。"], [answer("f(2)=4")]), taken]);
+    const before = JSON.stringify(original);
+    expect(studentAnswerRooms(original, { answers: false, analysis: false })).toEqual(studentAnswerSpace(original, { answers: false, analysis: false }).rooms);
+    expect(JSON.stringify(original)).toBe(before);
+    expect(studentAnswerRooms(original, { answers: true, analysis: true })).toEqual([]);
+    taken.attrs!.answerSpace = "none";
+    expect(studentAnswerRooms(original, { answers: false, analysis: false }).map(room => room.rows)).toEqual([6]);
+    expect(questionsOf(studentAnswerSpace(original, { answers: false, analysis: false }).document).map(rows)).toEqual([6, 0]);
   });
 
   it("leaves the teacher's version, room turned off, room already there and types the paper does not tell as they are", () => {

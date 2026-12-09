@@ -762,7 +762,9 @@
   .chalklee-paper.hide-analysis [data-chalklee-region="analysis"],
   .chalklee-paper.hide-answers.hide-analysis .chalklee-group-solution,
   .chalklee-paper.hide-answers .chalklee-group-solution:not(:has([data-chalklee-region="analysis"])),
-  .chalklee-paper.hide-analysis .chalklee-group-solution:not(:has([data-chalklee-region="answer"])) {
+  .chalklee-paper.hide-analysis .chalklee-group-solution:not(:has([data-chalklee-region="answer"])),
+  /* Collected at the end of the paper: not under the questions. */
+  .chalklee-paper.solutions-at-end .chalklee-question-object :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution) {
     display: none !important;
   }
 }

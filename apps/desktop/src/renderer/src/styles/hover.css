@@ -82,6 +82,8 @@
   :root[data-appearance] .chalklee-toolbar-combo:not(.active):not(:has(> input:focus)):not(:has(> input:disabled)):hover,
   :root[data-appearance] .unified-tab-menu-row:not(.active):hover,
   :root[data-appearance] .chalklee-global-visibility-controls > label:not(:has(input:checked)):hover,
+  :root[data-appearance] .chalklee-paper-version > button:not([aria-checked="true"]):not(:disabled):hover,
+  :root[data-appearance] .chalklee-paper-view-details > .app-select-trigger:not([aria-expanded="true"]):not(:disabled):hover,
   :root[data-appearance] .complete-version-switcher:hover,
   :root[data-appearance] .question-tag-row:not(.active):hover,
   :root[data-appearance] .question-card:not(.selected, .editing, .question-card-placeholder):hover,

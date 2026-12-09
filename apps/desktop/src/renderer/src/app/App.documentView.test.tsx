@@ -18,7 +18,7 @@ vi.mock("@chalklee/format", async importOriginal => ({
 
 vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
   const inspector = useChalkLeeInspector();
-  useEffect(() => { if (active) { reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2, showAnswers: true, showAnalysis: true }); } }, [active, onState]);
+  useEffect(() => { if (active) { reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
   useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
   return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button></div>;
 } }));

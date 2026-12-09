@@ -65,7 +65,8 @@ const Question = Node.create({
     tags: { default: null },
     styleRef: { default: null },
     note: { default: null, rendered: false },
-    citation: { default: null, rendered: false }
+    citation: { default: null, rendered: false },
+    answerSpace: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-question": "", "data-node-id": node.attrs.id }, 0],

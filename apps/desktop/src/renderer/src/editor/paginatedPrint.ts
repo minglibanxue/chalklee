@@ -12,7 +12,8 @@ export function createChalkLeePaginatedPrintRoot(
   options: DocumentOutputOptions = {},
   { trimColumnFlow = false }: { trimColumnFlow?: boolean } = {}
 ): HTMLElement | null {
-  if (options.solutionPlacement === "end"
+  // The paper lays out the solutions collected at its end as they print (see solutionsAppendix.ts).
+  if ((options.solutionPlacement === "end") !== paper.classList.contains("solutions-at-end")
     || options.answers !== undefined && options.answers === paper.classList.contains("hide-answers")
     || options.analysis !== undefined && options.analysis === paper.classList.contains("hide-analysis")
     || options.answerSpace !== undefined && options.answerSpace === paper.classList.contains("hide-answer-space")
@@ -52,6 +53,7 @@ export function createChalkLeePaginatedPrintRoot(
   if (trimColumnFlow && !decorations.length) {
     if (paper.classList.contains("hide-answers")) hiddenRegions.push('[data-chalklee-region="answer"]');
     if (paper.classList.contains("hide-analysis")) hiddenRegions.push('[data-chalklee-region="analysis"]');
+    if (paper.classList.contains("solutions-at-end")) hiddenRegions.push('.chalklee-question-object :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])');
   }
   const hiddenRegionSelector = hiddenRegions.join(", ");
   // Keep the region wrappers for spacing between solutions. Their hidden

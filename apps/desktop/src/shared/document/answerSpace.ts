@@ -129,7 +129,7 @@ const addRoom = (stem: Node, rows: number) => {
  * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
  * and has no room yet: as many as its written answer takes, else by the parts it asks for. `added` hears of each.
  */
-function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void): number {
+function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true): number {
   if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
@@ -144,9 +144,10 @@ function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, r
   }
   let reserved = 0;
   for (const { question, stem, group } of asked) {
-    if (answeredInPlace(question, stem, group?.material)) continue;
+    // The teacher took away the room the paper gave it.
+    if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
     const rows = answerRows(question, stem, !!group, group?.short ?? false);
-    addRoom(stem, rows);
+    if (apply) addRoom(stem, rows);
     added?.(stem, rows);
     reserved++;
   }
@@ -177,19 +178,37 @@ export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record
  */
 export function studentAnswerSpace<T extends ChalkLeeDocument>(document: T, options: DocumentOutputOptions): { document: T; rooms: { stemId: string; rows: number }[] } {
   const unchanged = { document, rooms: [] };
-  if (options.answerSpace === false || !outputAnswerSpaceByDefault(outputSolutionsPresent(document.content), options)) return unchanged;
+  if (!studentAnswerSpaceApplies(document, options)) return unchanged;
+  const copy = structuredClone(document);
+  const rooms = reserveStudentAnswerSpace(copy, true);
+  return rooms.length ? { document: copy, rooms } : unchanged;
+}
+
+/** Whether a paper put out with these options gives its worked questions room: see studentAnswerSpace. */
+function studentAnswerSpaceApplies(document: ChalkLeeDocument, options: DocumentOutputOptions) {
+  return options.answerSpace !== false && outputAnswerSpaceByDefault(outputSolutionsPresent(document.content), options);
+}
+
+function reserveStudentAnswerSpace(document: ChalkLeeDocument, apply: boolean): { stemId: string; rows: number }[] {
   const told = toldQuestionTypes(document, "");
-  if (!told.size) return unchanged;
-  const copy = structuredClone(document), rooms: { stemId: string; rows: number }[] = [];
-  let added = 0;
+  if (!told.size) return [];
+  const rooms: { stemId: string; rows: number }[] = [];
   const visit = (nodes: readonly Node[]) => {
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
         const type = typeof node.attrs?.id === "string" ? told.get(node.attrs.id) : undefined;
-        if (type) added += reserveAnswerSpace(node, type, (stem, rows) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); });
+        if (type) reserveAnswerSpace(node, type, (stem, rows) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); }, apply);
       } else if (node.content) visit(node.content);
     }
   };
-  visit(copy.content.content as Node[]);
-  return added ? { document: copy, rooms } : unchanged;
+  visit(document.content.content as Node[]);
+  return rooms;
+}
+
+/**
+ * Where the paper on screen shows the room studentAnswerSpace gives, by stem, without copying the document: the
+ * student's paper and any other that prints no solutions under its questions shows what it puts out.
+ */
+export function studentAnswerRooms(document: ChalkLeeDocument, options: DocumentOutputOptions): { stemId: string; rows: number }[] {
+  return studentAnswerSpaceApplies(document, options) ? reserveStudentAnswerSpace(document, false) : [];
 }

@@ -266,6 +266,42 @@
   transform: rotate(45deg);
 }
 
+/* Whose paper shows: the two versions as the switches beside them, the shown one selected; its details in a menu. */
+.chalklee-paper-version { display: inline-flex; align-items: center; gap: 2px; }
+.chalklee-paper-version > button,
+.chalklee-paper-view-details > .app-select-trigger {
+  flex: none;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  white-space: nowrap;
+  color: var(--cm-ui-muted);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  transition: color 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.chalklee-paper-version > button[aria-checked="true"],
+.chalklee-paper-view-details > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-paper-version > button:disabled,
+.chalklee-paper-view-details > .app-select-trigger:disabled { cursor: default; opacity: .5; }
+.chalklee-paper-version > button:focus-visible,
+.chalklee-paper-view-details > .app-select-trigger:focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .38);
+  outline-offset: 1px;
+}
+.chalklee-paper-view-details { width: auto; flex: none; }
+.chalklee-paper-view-details > .app-select-trigger { width: 22px; padding: 0; }
+
 .chalklee-global-visibility-controls input:focus-visible {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .38);
   outline-offset: 2px;

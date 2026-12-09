@@ -11,7 +11,6 @@ import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
 import { auditImportRender, inspectImportPrint } from "../../../shared/conversion/renderAudit";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
-import { studentAnswerSpace } from "../../../shared/document/answerSpace";
 import { disableQuestionStripesInThisWindow } from "../editor/questionStripes";
 import { importPdfPageImageScale, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
@@ -72,9 +71,8 @@ export function startImportPreview() {
     document.documentElement.classList.remove("chalklee-pdf-export");
     controller = null; failure = "";
     const data = typeof input === "string" ? decode(input).buffer : input;
+    // Opened as the paper shows what is put out: a student's paper with its worked questions' room, paginated as on screen.
     const editable = output && await openChalkLeeArchiveForEditing(data);
-    // An exported student version leaves its worked questions room to write in, paginated as the document's own.
-    if (editable) editable.archive = { ...editable.archive, document: studentAnswerSpace(editable.archive.document, output).document };
     const archive = editable?.archive ?? await readChalkLeeArchive(data);
     const props = { filePath: "/import-preview.chalklee", modifiedAt: null, active: true,
       onController, onError, onState: noop, onOutline: noop, onDirtyChange: noop, onSaved: noop };
@@ -108,10 +106,8 @@ export function startImportPreview() {
     },
     async load(base64: string, view: DocumentOutputOptions = {}) {
       const { archive, current } = await openPaper(base64);
-      // The same toggles as the toolbar, so an exported student copy paginates without answers.
-      if (view.answers === false) current.setAnswersVisible?.(false);
-      if (view.analysis === false) current.setAnalysisVisible?.(false);
-      if (view.notes === false) current.setNotesVisible?.(false);
+      // The paper as the output shows it, as the switches under it put it, so a student's copy paginates without answers.
+      current.showOutput?.(view);
       await document.fonts.ready;
       await Promise.all([...document.querySelectorAll<HTMLImageElement>(".chalklee-editor img")].map(image => image.decode().catch(() => undefined)));
       await pause(700);
