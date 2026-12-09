@@ -63,8 +63,9 @@ export type ChalkLeeCssVariables = ReadonlyMap<string, string>;
 /** The faces of a value, with variables declared in the same CSS read for what they hold. */
 function resolvedItems(value: string, variables?: ChalkLeeCssVariables): string[] {
   let resolved = value;
-  for (let round = 0; variables?.size && round < 3 && /var\(/.test(resolved); round++) {
-    resolved = resolved.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, (whole, name: string, fallback?: string) => variables.get(name) ?? fallback ?? whole);
+  // A variable the CSS does not declare reads as its fallback, if it gives one.
+  for (let round = 0; round < 3 && /var\(/.test(resolved); round++) {
+    resolved = resolved.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, (whole, name: string, fallback?: string) => variables?.get(name) ?? fallback ?? whole);
   }
   return familyItems(resolved);
 }

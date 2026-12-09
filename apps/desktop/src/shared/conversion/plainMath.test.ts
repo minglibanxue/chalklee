@@ -47,8 +47,10 @@ describe("plain typed mathematics in a mathematics paper", () => {
     expect(written("计算：sin 30° + cos 60° = 1").text).toBe("计算：$\\sin 30^{\\circ}+\\cos 60^{\\circ}=1$");
     expect(written("求 sin x + cos y 的值").text).toBe("求$\\sin x+\\cos y$的值");
     expect(written("tan α = 2，log a = 1，f (x)=2x+1").text).toBe("$\\tan \\alpha =2$，$\\log a=1$，$f(x)=2x+1$");
-    // A bracket opened or closed outside the run stays text.
+    // A bracket opened or closed outside the run stays text, and what stands on its other side is read too.
     expect(written("求AB(2分)").text).toBe("求$AB$(2分)");
+    expect(written("求AB(2x+1=3，见图)的值").text).toBe("求$AB$($2x+1=3$，见图)的值");
+    expect(written("如图(AB=2，CD=3)").text).toBe("如图($AB=2$，$CD=3$)");
   });
 
   it("reads ratios, coordinates, roots, primes, sets and the variants Word and OCR type", () => {
@@ -63,6 +65,9 @@ describe("plain typed mathematics in a mathematics paper", () => {
 
   it("sets the units in the formulas already there upright, as the units written as text are", () => {
     expect(written(math("AB = 12cm"), "，", math("x(cm/s)"), "，", math("2m+1")).text).toBe("$AB = 12\\mathrm{cm}$，$x(\\mathrm{cm/s})$，$2m+1$");
+    expect(written(math("v = 12m/s"), "，", math("V = 8m^3"), "，", math("\\text{速度为5cm/s}")).text).toBe("$v = 12\\mathrm{m/s}$，$V = 8m^3$，$\\text{速度为5cm/s}$");
+    // As text, 2m/s is a measure like 2cm/s.
+    expect(written("速度为2m/s，10m/min，5g/L，v=2m/s").text).toBe("速度为2m/s，10m/min，5g/L，$v=2\\mathrm{m}/\\mathrm{s}$");
   });
 
   it("reads exponents and indices, as marks or as characters", () => {
@@ -83,6 +88,10 @@ describe("plain typed mathematics in a mathematics paper", () => {
     // Letters the paper's formulas use as a name are that name everywhere, as is a sequence written with an operator.
     expect(written("过点P作PM⊥AB于M，连接PM，求PM的长").text).toBe("过点$P$作$PM\\perp AB$于$M$，连接$PM$，求$PM$的长");
     expect(written("an=2n+1，in=5").text).toBe("$an=2n+1$，$in=5$");
+    // Words in a formula's text are not names.
+    const words = paper(paragraph(math("\\text{PM2.5}=75")), paragraph("PM的浓度"));
+    writePlainMathAsFormulas(words, shown);
+    expect(read(words.content.content[1])).toBe("PM的浓度");
   });
 
   it("keeps a subquestion's number and the formatting it cannot carry", () => {
@@ -92,12 +101,13 @@ describe("plain typed mathematics in a mathematics paper", () => {
   });
 
   it("leaves the letters that name choices", () => {
-    const document = paper(choice([paragraph("点A在直线BC上")], [paragraph("AC")], [paragraph("A．错误，因为AB=2；故选C")]));
+    const document = paper(choice([paragraph("点A在直线BC上")], [paragraph("AC")], [paragraph("A．错误，因为AB=2；故选C"), paragraph("A：错误，B：正确，C、错误")]));
     writePlainMathAsFormulas(document, shown);
     const [stem, , answer, analysis] = (document.content.content[0] as any).content;
     expect(read(stem.content[0])).toBe("点$A$在直线$BC$上");
     expect(read(answer.content[0])).toBe("AC");
     expect(read(analysis.content[0])).toBe("A．错误，因为$AB=2$；故选C");
+    expect(read(analysis.content[1])).toBe("A：错误，B：正确，C、错误");
   });
 
   it("tells a mathematics paper by its subject, or by its words when it names none", () => {

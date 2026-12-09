@@ -57,7 +57,11 @@ const ENGLISH = new Set(["am", "an", "as", "at", "be", "by", "do", "go", "he", "
 const VERTICES_BEFORE = /(?:边形|棱柱|棱锥|棱台|多面体|正方体|长方体|立方体)\s*$/;
 const WIDE_ASCII = /[０-９Ａ-Ｚａ-ｚ＋－＝＜＞／]/;
 /** Characters typed for the ones a paper means: the minus, degree, right triangle and congruence as Word and OCR give them. */
-const VARIANTS: Record<string, string> = { "−": "-", "˚": "°", "º": "°", "⊿": "△", "≅": "≌", "，": ",", "∶": ":" };
+const VARIANTS: Record<string, string> = { "−": "-", "˚": "°", "º": "°", "⊿": "△", "≅": "≌", "∶": ":" };
+/** What a coordinate or an interval holds between its commas: “A（1，2）”, “(−∞，2]”. */
+const SIMPLE_TERM = /^[A-Za-z0-9.\s+\-√'′∞π]$/;
+/** Units a single letter may be before “/” after a number: 2m/s, 5g/L. */
+const UNITS_BEFORE_PER = new Set(["m", "g", "t", "L"]);
 /** Exponents and indices typed as characters of their own: x², a₁. */
 const SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹", SUBSCRIPTS = "₀₁₂₃₄₅₆₇₈₉";
 /** Marks round a radicand written in brackets, which the root's bar takes the place of; the check reads them as brackets. */
@@ -128,7 +132,12 @@ function readTokens(tokens: readonly Token[], context: LettersContext): Parts | 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     let piece = "";
-    if (token.type === "letters") {
+    const next = tokens[index + 1], after = tokens[index + 2];
+    if (token.type === "letters" && UNITS_BEFORE_PER.has(token.text) && previous?.type === "number" && next?.type === "operator" && next.text === "/" && after?.type === "letters" && PER_UNITS.has(after.text)) {
+      // 2m/s, 5g/L: a unit, upright as cm/s is.
+      piece = `\\mathrm{${token.text}}`;
+      previousUnit = true;
+    } else if (token.type === "letters") {
       const read = readLetters(token.text, previous, previousUnit, context);
       if (!read) return null;
       piece = read.map(part => part.latex).join("");
@@ -191,7 +200,7 @@ function readRun(tokens: readonly Token[], context: { before: string; after: str
   if (onlyLetters && words.length === 1 && /^[A-H]{1,4}$/.test(words[0].text)) {
     const labels = context.place.choiceLabels;
     if (labels && context.place.region === "answer" && [...words[0].text].every(letter => labels.has(letter))) return null;
-    if (words[0].text.length === 1 && (/(?:选|选项|答案|答|排除|故选|应选)\s*[:：]?\s*$/.test(context.before) || /^\s*(?:选项|项|正确|错误|不正确|符合|不符合)/.test(context.after))) return null;
+    if (words[0].text.length === 1 && (/(?:选|选项|答案|答|排除|故选|应选)\s*[:：]?\s*$/.test(context.before) || /^\s*[:：、.．]?\s*(?:选项|项|正确|错误|不正确|符合|不符合|说法)/.test(context.after))) return null;
     if (labels && context.place.region !== "stem" && context.atStart && /^\s*[、:：]/.test(context.after)) return null;
     // “A．2  B．3”: choices not yet set as options.
     if (words[0].text.length === 1 && /(?:^|\s)$/.test(context.before) && /^[.．]/.test(context.after)) return null;
@@ -234,17 +243,6 @@ function wideParens(chars: readonly Char[]): Set<number> {
   return kept;
 }
 
-/** The first bracket left open and the last one closed without opening, between `start` and `end`. */
-function unmatched(tokens: readonly Token[], start: number, end: number): { open: number; close: number } {
-  const opened: number[] = [];
-  let close = -1;
-  for (let index = start; index < end; index++) {
-    if (tokens[index].type === "open") opened.push(index);
-    else if (tokens[index].type === "close") { if (opened.length) opened.pop(); else close = index; }
-  }
-  return { open: opened[0] ?? -1, close };
-}
-
 function trimRun(tokens: Token[], context: { mathBefore: boolean; mathAfter: boolean }): Token[] {
   let start = 0, end = tokens.length;
   const skip = () => {
@@ -260,13 +258,25 @@ function trimRun(tokens: Token[], context: { mathBefore: boolean; mathAfter: boo
     const unary = (tokens[start].text === "-" || tokens[start].text === "+") && ["letters", "number", "open", "sqrt", "sign"].includes(tokens[start + 1]?.type ?? "");
     if (tokens[start].type === "operator" && !context.mathBefore && !unary) { start++; changed = true; skip(); }
     if (end > start && tokens[end - 1].type === "operator" && !context.mathAfter && !PRIMES.has(tokens[end - 1].text)) { end--; changed = true; skip(); }
-    if (end <= start) break;
-    // A bracket that opens or closes outside the run stays outside it: “AB(2分)” keeps “(2” as text.
-    const loose = unmatched(tokens, start, end);
-    if (loose.close >= 0) { if (loose.close === end - 1) end--; else start = loose.close + 1; changed = true; skip(); }
-    else if (loose.open >= 0) { if (loose.open === start) start++; else end = loose.open; changed = true; skip(); }
   }
   return tokens.slice(start, end);
+}
+
+/**
+ * Splits a run at the brackets that open or close outside it, which stay text: “AB(2分)” keeps “(2” as text, and
+ * “AB(2x+1=3，见图)” is AB and 2x+1=3.
+ */
+function splitAtLooseBrackets(tokens: Token[]): Token[][] {
+  const loose = new Set<number>(), opened: number[] = [];
+  tokens.forEach((token, index) => {
+    if (token.type === "open") opened.push(index);
+    else if (token.type === "close") { if (opened.length) opened.pop(); else loose.add(index); }
+  });
+  for (const index of opened) loose.add(index);
+  if (!loose.size) return [tokens];
+  const runs: Token[][] = [[]];
+  tokens.forEach((token, index) => { if (loose.has(index)) runs.push([]); else runs[runs.length - 1].push(token); });
+  return runs.filter(run => run.length);
 }
 
 /**
@@ -307,6 +317,21 @@ function writeParagraph(content: Inline[], place: Place, paper: Paper, validLate
       }
     } else items.push({ kind: "node", node });
   }
+  // “A（1，2）”, “(x，y)”: a full-width comma between simple terms in brackets is a coordinate's; between equations,
+  // “(AB=2，CD=3)”, it stays the paper's comma.
+  items.forEach((item, open) => {
+    if (item.kind !== "char" || !["(", "（", "["].includes(item.value.char)) return;
+    const commas: Char[] = [];
+    let close = open + 1;
+    for (; close < items.length; close++) {
+      const inner = items[close];
+      if (inner.kind !== "char" || [")", "）", "]"].includes(inner.value.char)) break;
+      if (inner.value.raw === "，") commas.push(inner.value);
+      else if (!SIMPLE_TERM.test(inner.value.char) && inner.value.char !== ",") return;
+    }
+    const closing = items[close];
+    if (closing?.kind === "char" && [")", "）", "]"].includes(closing.value.char)) for (const comma of commas) comma.char = ",";
+  });
   // “AB：CD=2：3”: a full-width colon between letters or digits is a ratio, not the colon after “解”.
   items.forEach((item, index) => {
     if (item.kind !== "char" || item.value.raw !== "：") return;
@@ -335,7 +360,7 @@ function writeParagraph(content: Inline[], place: Place, paper: Paper, validLate
       // Offsets of each token in the run, to map the kept tokens back to characters.
       const offsets: number[] = [];
       tokens.reduce((offset, token) => { offsets.push(offset); return offset + token.text.length; }, 0);
-      for (const part of splitAtWordSpaces(tokens)) {
+      for (const part of splitAtWordSpaces(tokens).flatMap(splitAtLooseBrackets)) {
         if (!part.length) continue;
         const partStart = offsets[tokens.indexOf(part[0])];
         const partEnd = offsets[tokens.indexOf(part[part.length - 1])] + part[part.length - 1].text.length;
@@ -413,25 +438,45 @@ function writeParagraph(content: Inline[], place: Place, paper: Paper, validLate
   return { content: next.filter(node => node.type !== "text" || node.text), written };
 }
 
-/** Units after a number in a formula, italic as a formula sets letters: $AB=12cm$, $v=2cm/s$, $x(cm/s)$. */
-const FORMULA_UNIT = /(\d)(\s*(?:\\[,;: ]|~)?\s*)(cm|mm|km|dm|kg|mg|mL|ml)(\s*\/\s*(?:s|h|min))?(?![A-Za-z])/g;
+/**
+ * Units after a number in a formula, italic as a formula sets letters: $AB=12cm$, $v=2cm/s$, $v=12m/s$, $x(cm/s)$. A
+ * single m or g is a unit only before “/”: $2m+1$ and $8m^3$ are letters.
+ */
+const FORMULA_UNIT = /(\d)(\s*(?:\\[,;: ]|~)?\s*)((?:cm|mm|km|dm|kg|mg|mL|ml)(?:\s*\/\s*(?:s|h|min|L))?|(?:m|g)\s*\/\s*(?:s|h|min|L))(?![A-Za-z])/g;
+/** Groups whose letters are upright text already, which units inside are left in. */
+const TEXT_GROUP = /\\(?:text|textrm|textit|textbf|mathrm|mathit|mathbf|mathsf|operatorname|mbox)\s*\{/g;
+
+/** Applies `change` to the parts of a formula outside text groups, and `group` to the groups. */
+function outsideTextGroups(latex: string, change: (part: string) => string, group = (text: string) => text): string {
+  let result = "", from = 0;
+  for (const match of latex.matchAll(TEXT_GROUP)) {
+    if (match.index! < from) continue;
+    let depth = 0, end = match.index! + match[0].length - 1;
+    for (; end < latex.length; end++) { depth += latex[end] === "{" ? 1 : latex[end] === "}" ? -1 : 0; if (!depth) break; }
+    result += change(latex.slice(from, match.index)) + group(latex.slice(match.index, end + 1));
+    from = end + 1;
+  }
+  return result + change(latex.slice(from));
+}
 const FORMULA_UNIT_IN_BRACKETS = /\((\s*)(cm|mm|km|dm|kg|mL|cm\/s|m\/s|km\/h|m\/min|cm\^2|m\^2|cm\^3|m\^3)(\s*)\)/g;
 
 /** A formula with its units upright, as the units written as text are; null when nothing changes. */
 function uprightUnits(latex: string): string | null {
   const unit = (text: string) => `\\mathrm{${text.replace(/\s+/g, "")}}`;
-  const next = latex
-    .replace(FORMULA_UNIT, (_, digit: string, gap: string, name: string, per = "") => `${digit}${gap}${unit(name + per)}`)
+  const next = outsideTextGroups(latex, part => part
+    .replace(FORMULA_UNIT, (_, digit: string, gap: string, name: string) => `${digit}${gap}${unit(name)}`)
     .replace(FORMULA_UNIT_IN_BRACKETS, (_, before: string, name: string, after: string) => {
       const power = /\^(\d)$/.exec(name);
       return `(${before}${power ? `${unit(name.slice(0, -2))}^${power[1]}` : unit(name)}${after})`;
-    });
+    }));
   return next === latex ? null : next;
 }
 
 /** The letter groups a formula uses as names: PM and AB in “PM\perp AB”. */
 function formulaNames(latex: string, names: Set<string>) {
-  for (const name of latex.replace(/\\[A-Za-z]+/g, " ").match(/[A-Z]{2,5}/g) ?? []) names.add(name);
+  // \text{PM2.5} and \mathrm{GDP} are words, not names.
+  const letters = outsideTextGroups(latex, part => part, () => " ");
+  for (const name of letters.replace(/\\[A-Za-z]+/g, " ").match(/[A-Z]{2,5}/g) ?? []) names.add(name);
 }
 
 function walkPaper(document: ChalkLeeDocument, paragraph: (node: { content: Inline[] }, place: Place) => void, formula: (node: Inline) => void) {
