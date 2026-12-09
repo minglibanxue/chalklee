@@ -3,7 +3,8 @@ import type { EditorState } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight } from "lucide-react";
 import { chalkLeeSetBlockStyleTransaction, chalkLeeToggleListTransaction } from "./numberedBlocks";
-import { applyChalkLeeTextStyleAttributeToRange, mergeChalkLeeTextStyleAttribute, type ChalkLeeTextStyleAttribute } from "./editing";
+import { applyChalkLeeTextStyleAttributeToRange, mergeChalkLeeTextStyleAttribute, type ChalkLeeTextStyleAttribute, type ChalkLeeTextStyleValue } from "./editing";
+import { chalkLeeChosenSpanFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeIsAlignedPartLine, chalkLeeIsWritingPromptOpening } from "./regionExit";
 
 export function setSelectedBlockStyle(editor: Editor, value: string) {
@@ -59,7 +60,7 @@ export function currentTextBlock(editor: Editor) {
   return selectedTextBlocks(editor.state)[0]?.node ?? null;
 }
 
-export function setTextStyleAttribute(editor: Editor, attribute: ChalkLeeTextStyleAttribute, value: string | number | null) {
+export function setTextStyleAttribute(editor: Editor, attribute: ChalkLeeTextStyleAttribute, value: ChalkLeeTextStyleValue) {
   const { selection, schema } = editor.state;
   const markType = schema.marks.textStyle;
   if (!markType) return;
@@ -78,6 +79,15 @@ export function setTextStyleAttribute(editor: Editor, attribute: ChalkLeeTextSty
   }
   if (transaction.docChanged) editor.view.dispatch(transaction.scrollIntoView());
   editor.view.focus();
+}
+
+/**
+ * The toolbar's font for the selection, span by span as Word does: a Chinese face changes Chinese text, a Latin one
+ * letters, each span keeping its face for the other; `null` puts that script back on the document's font.
+ */
+export function setTextFontFamily(editor: Editor, choice: string | null, script: "chinese" | "latin") {
+  setTextStyleAttribute(editor, "fontFamily", current =>
+    chalkLeeChosenSpanFontFamily(typeof current?.fontFamily === "string" ? current.fontFamily : null, choice, script));
 }
 
 type ChalkLeeListType = "bullet" | "ordered";

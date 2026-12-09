@@ -41,7 +41,7 @@ import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
 import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
-import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
+import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoiceScript, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
@@ -138,7 +138,7 @@ import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLee
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
-import { setSelectedBlockStyle, isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
+import { setSelectedBlockStyle, isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } from "./imageFiles";
 
 /**
@@ -559,11 +559,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const chineseFont = useChalkLeeChineseFont();
   // A template pointed at in the gallery shows its body text on the paper too.
   const shownBodyAppearance = lookPreview?.body ?? bodyAppearance;
+  // Whether the paper has formulas now, for the Latin face under “自动”: a blank document goes to Computer Modern once
+  // a formula is typed or questions with formulas are inserted, as it would on opening again.
+  const [contentHasMath, setContentHasMath] = useState(() => chalkLeeContentHasMath(archive.document.content));
   const layoutDocument = useMemo<ChalkLeeDocument>(() => chalkLeeShownDocument({
     ...archive.document,
     appearance: { ...archive.document.appearance, page: pageAppearance, body: shownBodyAppearance }
-  }, latinFont, chineseFont), [archive.document, pageAppearance, shownBodyAppearance, latinFont, chineseFont]);
-  const contentHasMath = useMemo(() => chalkLeeContentHasMath(archive.document.content), [archive.document.content]);
+  }, latinFont, chineseFont, contentHasMath), [archive.document, pageAppearance, shownBodyAppearance, latinFont, chineseFont, contentHasMath]);
   const shownBodyFor = useCallback((body: ChalkLeeTextAppearance) => ({ ...body,
     fontFamilies: chalkLeeShownFontFamilies(body.fontFamilies, latinFont, chineseFont, latinFont === "auto" && contentHasMath) }), [latinFont, chineseFont, contentHasMath]);
   // The document's own body text as shown, not a template's pointed at, for the gallery's thumbnails.
@@ -1100,6 +1102,27 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.on("selectionUpdate", sync);
     editor.on("update", sync);
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
+  }, [editor]);
+  // Formulas typed, inserted or deleted since opening, looked for once typing pauses: the first one ends the search.
+  useEffect(() => {
+    if (!editor) return;
+    let timer: number | undefined;
+    const look = () => {
+      let found = false;
+      editor.state.doc.descendants(node => {
+        if (found) return false;
+        if (node.type.name === "mathInline" || node.type.name === "blockMath") found = true;
+        return !found;
+      });
+      setContentHasMath(found);
+    };
+    const changed = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(look, 300);
+    };
+    editor.on("update", changed);
+    return () => { editor.off("update", changed); window.clearTimeout(timer); };
   }, [editor]);
   // A box selected whole (from its handle) shows its own properties.
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
@@ -4186,11 +4209,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }}
             onCommit={(value) => {
               if (!editor || value === displayedFontFamily) return;
-              setTextStyleAttribute(
-                editor,
-                "fontFamily",
-                value === defaultFontFamily ? null : value
-              );
+              // The document's font for the script under the caret, or a face for the script it is for.
+              if (value === defaultFontFamily) setTextFontFamily(editor, null, selectionFontScript);
+              else setTextFontFamily(editor, value, chalkLeeFontChoiceScript(value, fontFamilyOptions));
             }}
           />
           ))}

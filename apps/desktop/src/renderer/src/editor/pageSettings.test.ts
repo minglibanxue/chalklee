@@ -157,10 +157,13 @@ describe("the body text of the whole document", () => {
   it("changes the fonts even where the template's CSS set them on the whole page", () => {
     const css = ':root { --design-primary: #1f4e8c; font-family: "Songti SC", serif !important; }';
     let { state } = withBody(css);
+    // 正文 says so until a face is chosen.
+    expect(chalkLeeShownBody(state.doc.attrs.runtimeBody, css).cssFontFamily).toBe('"Songti SC", serif');
     const fontFamilies = chalkLeeDocumentFontFamilies(state.doc.attrs.runtimeBody.fontFamilies, { chinese: "kaiti" });
     state = state.apply(chalkLeeBodySettingsTransaction(state, { fontFamilies })!);
     const next = state.doc.attrs.runtimeDesign.css as string;
     expect(next).not.toContain("font-family");
+    expect(chalkLeeShownBody(state.doc.attrs.runtimeBody, next).cssFontFamily).toBeNull();
     expect(next).toContain("--design-primary: #1f4e8c");
     expect(state.doc.attrs.runtimeBody.fontFamilies).toEqual(fontFamilies);
   });

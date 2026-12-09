@@ -67,6 +67,9 @@ describe("plain typed mathematics in a mathematics paper", () => {
     expect(written(math("AB = 12cm"), "，", math("x(cm/s)"), "，", math("2m+1")).text).toBe("$AB = 12\\mathrm{cm}$，$x(\\mathrm{cm/s})$，$2m+1$");
     expect(written(math("v = 12m/s"), "，", math("V = 8m^3"), "，", math("\\text{速度为5cm/s}"), "，", math("\\text{a\\}12cm}")).text)
       .toBe("$v = 12\\mathrm{m/s}$，$V = 8m^3$，$\\text{速度为5cm/s}$，$\\text{a\\}12cm}$");
+    // A unit alone in brackets, its power written either way; a single letter may be a name.
+    expect(written(math("S(cm^{2})"), "，", math("V(dm^3)"), "，", math("v(km / h)"), "，", math("t(s)")).text)
+      .toBe("$S(\\mathrm{cm}^{2})$，$V(\\mathrm{dm}^3)$，$v(\\mathrm{km/h})$，$t(s)$");
     // As text, 2m/s is a measure like 2cm/s.
     expect(written("速度为2m/s，10m/min，5g/L，v=2m/s").text).toBe("速度为2m/s，10m/min，5g/L，$v=2\\mathrm{m}/\\mathrm{s}$");
   });

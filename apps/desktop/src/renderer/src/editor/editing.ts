@@ -276,12 +276,15 @@ export function chalkLeeFixedQuestionBlankLabels(questions: JSONContent[]): Reco
   return Object.fromEntries(entries);
 }
 
+/** A value for a text style attribute, or how to make it from the span's own: a font keeps the span's other script. */
+export type ChalkLeeTextStyleValue = string | number | null | ((current: Record<string, unknown> | undefined) => string | number | null);
+
 export function mergeChalkLeeTextStyleAttribute(
   current: Record<string, unknown> | undefined,
   attribute: ChalkLeeTextStyleAttribute,
-  value: string | number | null
+  value: ChalkLeeTextStyleValue
 ): Record<string, unknown> | null {
-  const next = { ...(current ?? {}), [attribute]: value };
+  const next = { ...(current ?? {}), [attribute]: typeof value === "function" ? value(current) : value };
   const present = Object.fromEntries(Object.entries(next)
     .filter(([, item]) => item !== null && item !== undefined && item !== ""));
   return Object.keys(present).length ? present : null;
@@ -293,7 +296,7 @@ export function applyChalkLeeTextStyleAttributeToRange(
   to: number,
   markType: MarkType,
   attribute: ChalkLeeTextStyleAttribute,
-  value: string | number | null
+  value: ChalkLeeTextStyleValue
 ) {
   transaction.doc.nodesBetween(from, to, (node, position) => {
     if (!node.isText) return;

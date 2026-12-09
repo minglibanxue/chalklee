@@ -80,6 +80,27 @@ export function chalkLeeFontFamilyWithLatin(value: string, variables?: ChalkLeeC
   return lettersFallToChinese(resolvedItems(value, variables)) ? `${DOCUMENT_LATIN_FACE}, ${value.trim()}` : value;
 }
 
+/**
+ * The other way round, a span the teacher set in a Latin face (Arial, from the toolbar) keeps the document's Chinese
+ * face for the Chinese text in it, as in Word, where a Latin face applies to letters; without it, Chinese would fall to
+ * whatever face the generic family behind it is. The paper names that face in this variable.
+ */
+export const CHALKLEE_CHINESE_FONT_VARIABLE = "--chalklee-chinese-font";
+
+/**
+ * The fonts of a span the teacher set: letters in the document's Latin face where it names Chinese faces only, as any
+ * list (see `chalkLeeFontFamilyWithLatin`), and Chinese text in the document's Chinese face where it names Latin faces
+ * only. Only for spans: a template's CSS writing `Arial, sans-serif` means sans-serif Chinese.
+ */
+export function chalkLeeSpanFontFamily(value: string): string {
+  const items = familyItems(value).map(item => item.trim()).filter(Boolean);
+  const isGeneric = (item: string) => GENERIC.has(unquoted(item).toLowerCase());
+  const faces = items.filter(item => !isGeneric(item));
+  if (!faces.length || !faces.every(isLatinFontFamily)) return chalkLeeFontFamilyWithLatin(value);
+  const generic = items.filter(isGeneric).join(", ") || "serif";
+  return `${faces.join(", ")}, var(${CHALKLEE_CHINESE_FONT_VARIABLE}, ${generic})`;
+}
+
 const FONT_SIZE = /^[+-]?(?:\d*\.)?\d+(?:px|pt|pc|em|rem|ex|ch|%|in|cm|mm|q|vw|vh|vmin|vmax|lh|rlh)$|^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$/i;
 
 /** The same for the `font` shorthand: the faces come after its size and line height. */

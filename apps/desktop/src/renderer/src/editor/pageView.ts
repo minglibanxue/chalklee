@@ -1,28 +1,25 @@
-import { CHALKLEE_LATIN_FONT_VARIABLE, chalkLeeFontFamilyWithLatin, type ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeDocument } from "@chalklee/format";
 import type { ZoomPoint } from "../viewers/types";
 import { DOCUMENT_PAGE_GAP_PX, DOCUMENT_PAGE_STYLE } from "../viewers/pageAppearance";
 import { viewportCenter } from "../viewers/zoomAnchor";
 import { chalkLeePageBackgroundSize } from "./editing";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 import { spacingCss } from "./editorContent";
-import { chalkLeeFormulaTextFont } from "./latinFont";
-import { chalkLeeLatinFaceCss } from "../../../shared/document/bodyFonts";
+import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 
 export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.CSSProperties {
   const size = pageSizePx(document);
   const page = document.appearance.page;
   const body = document.appearance.body;
   const columns = chalkLeeColumnLayout(page);
-  const formulaTextFont = chalkLeeFormulaTextFont(body.fontFamilies);
-  const latinFace = chalkLeeLatinFaceCss(body.fontFamilies);
   return {
     ...DOCUMENT_PAGE_STYLE,
     width: `${size.width}px`,
     minHeight: `${pageCount * size.height + (pageCount - 1) * DOCUMENT_PAGE_GAP_PX}px`,
     padding: spacingCss(page.marginsPt),
     color: body.color,
-    // A body list of Chinese faces alone, or of serif, still sets letters in the Latin face.
-    fontFamily: chalkLeeFontFamilyWithLatin(body.fontFamilies.join(", ")),
+    // Letters keep the Latin face and Chinese text the Chinese one in faces named for the other script.
+    ...chalkLeePaperFontStyle(body.fontFamilies),
     fontSize: `${body.fontSizePt}pt`,
     lineHeight: body.lineHeight,
     "--chalklee-paragraph-space-after": `${body.paragraphSpaceAfterPt ?? 0}pt`,
@@ -34,9 +31,6 @@ export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.
     "--chalklee-column-row-gap": `${(page.marginsPt.top + page.marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX}px`,
     "--chalklee-page-top-margin": `${page.marginsPt.top * 4 / 3}px`,
     "--chalklee-page-background": page.background.type === "solid" ? page.background.color : page.background.fallbackColor,
-    ...(formulaTextFont ? { "--chalklee-formula-text-font": formulaTextFont } : {}),
-    // Faces the document CSS names for Chinese text keep this one for letters and digits.
-    [CHALKLEE_LATIN_FONT_VARIABLE]: latinFace
   } as React.CSSProperties & Record<string, string | number>;
 }
 

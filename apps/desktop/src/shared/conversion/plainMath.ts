@@ -463,7 +463,8 @@ function outsideTextGroups(latex: string, change: (part: string) => string, grou
   }
   return result + change(latex.slice(from));
 }
-const FORMULA_UNIT_IN_BRACKETS = /\((\s*)(cm|mm|km|dm|kg|mL|cm\/s|m\/s|km\/h|m\/min|cm\^2|m\^2|cm\^3|m\^3)(\s*)\)/g;
+/** A unit alone in brackets, as a quantity names its unit: $S(cm^{2})$, $v(m/s)$; a single letter, $t(s)$, may be a name. */
+const FORMULA_UNIT_IN_BRACKETS = /\((\s*)((?:cm|mm|km|dm|kg|mg|mL|ml)|(?:cm|mm|km|dm|m)\s*\/\s*(?:s|h|min)|(?:g|kg|mg)\s*\/\s*(?:L|mL)|(?:cm|mm|km|dm|m)\^(?:[23]|\{\s*[23]\s*\}))(\s*)\)/g;
 
 /** A formula with its units upright, as the units written as text are; null when nothing changes. */
 function uprightUnits(latex: string): string | null {
@@ -471,8 +472,8 @@ function uprightUnits(latex: string): string | null {
   const next = outsideTextGroups(latex, part => part
     .replace(FORMULA_UNIT, (_, digit: string, gap: string, name: string) => `${digit}${gap}${unit(name)}`)
     .replace(FORMULA_UNIT_IN_BRACKETS, (_, before: string, name: string, after: string) => {
-      const power = /\^(\d)$/.exec(name);
-      return `(${before}${power ? `${unit(name.slice(0, -2))}^${power[1]}` : unit(name)}${after})`;
+      const power = /\^(?:\d|\{\s*\d\s*\})$/.exec(name);
+      return `(${before}${power ? `${unit(name.slice(0, power.index))}${power[0]}` : unit(name)}${after})`;
     }));
   return next === latex ? null : next;
 }

@@ -185,8 +185,11 @@
 [data-chalklee-inline-math],
 [data-chalklee-block-math] {
   color: inherit;
-  font-family: var(--chalklee-formula-text-font, "Times New Roman"), "STIX Two Math", serif;
+  font-family: "Times New Roman", "STIX Two Math", serif;
 }
+/* On the paper and in question cards, words in a formula (\text{为奇数}, \text{cm}) take the faces of the text
+   around them, as in LaTeX: the document's fonts, a heading's or a span's. */
+:is(.chalklee-editor-content, .question-bank-rich) :is([data-chalklee-inline-math], [data-chalklee-block-math]) { font-family: inherit; }
 
 /* Drawings in the flow: as wide as their share of the text, proportions from their own viewBox. */
 .chalklee-graphic-node { position: relative; display: block; box-sizing: border-box; max-width: 100%; margin-block: 6pt; }

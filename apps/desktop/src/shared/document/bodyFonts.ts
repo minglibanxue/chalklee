@@ -1,4 +1,4 @@
-import { CHALKLEE_STANDARD_APPEARANCE, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFontFamilyWithLatin, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 
 export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
 export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
@@ -78,6 +78,44 @@ export function chalkLeeLatinFaces(fontFamilies: readonly string[]): string[] {
 
 /** The same as CSS. */
 export const chalkLeeLatinFaceCss = (fontFamilies: readonly string[]) => chalkLeeLatinFaces(fontFamilies).map(quoteCssFontFamily).join(", ");
+
+/**
+ * The fonts a page of this body text sets its text in, as CSS: the body list, and the faces letters and Chinese text
+ * keep in faces named for the other script only (`CHALKLEE_LATIN_FONT_VARIABLE`, `CHALKLEE_CHINESE_FONT_VARIABLE`).
+ * For the paper and everything drawn like it: thumbnails, question cards.
+ */
+export function chalkLeePaperFontStyle(fontFamilies: readonly string[]): Record<string, string> {
+  const fontFamily = chalkLeeFontFamilyWithLatin(fontFamilies.map(quoteCssFontFamily).join(", "));
+  const chinese = documentFontParts(fontFamilies).chinese;
+  return {
+    fontFamily,
+    [CHALKLEE_LATIN_FONT_VARIABLE]: chalkLeeLatinFaceCss(fontFamilies),
+    [CHALKLEE_CHINESE_FONT_VARIABLE]: (chinese.length ? chinese : STANDARD_CHINESE).map(quoteCssFontFamily).join(", ")
+  };
+}
+
+const fontItems = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
+const isGenericFamily = (item: string) => !isLatinFontFamily(item) && !isChineseFontFamily(item);
+
+/**
+ * A span's fonts once the teacher picks `choice` in the toolbar, as Word does: a face for Chinese text replaces the
+ * Chinese part and one for letters the Latin part, each span keeping the other part it had. `script` is what the choice
+ * is for; `null` (the document's font) for it takes that part off. `null` back when nothing of the span's own is left.
+ */
+export function chalkLeeChosenSpanFontFamily(current: string | null | undefined, choice: string | null, script: "chinese" | "latin"): string | null {
+  const own = fontItems(current ?? "");
+  const at = own.findIndex(isChineseFontFamily);
+  const ownLatin = (at < 0 ? own : own.slice(0, at)).filter(isLatinFontFamily);
+  const ownChinese = at < 0 ? [] : own.slice(at);
+  const picked = choice === null ? [] : fontItems(choice);
+  const chinese = script === "chinese";
+  const latin = chinese ? ownLatin : picked.filter(item => !isGenericFamily(item));
+  const rest = chinese ? picked : ownChinese;
+  if (!latin.length && !rest.length) return null;
+  // A part of its own alone keeps the generic family it came with, for the characters its faces lack.
+  if (!rest.length) return choice ?? latin.join(", ");
+  return [...latin, ...rest].join(", ");
+}
 
 /** The Latin face a choice prints in. */
 export function chalkLeeLatinFamily(value: ChalkLeeLatinFont): string {

@@ -135,9 +135,10 @@ export function chalkLeeShownFontFamilies(fontFamilies: string[], latin: ChalkLe
 }
 
 /** The document as shown: its body fonts with the chosen default faces. Only for display; never saved. */
-export function chalkLeeShownDocument(document: ChalkLeeDocument, latin: ChalkLeeLatinFont, chinese: ChalkLeeChineseFont = "song"): ChalkLeeDocument {
+export function chalkLeeShownDocument(document: ChalkLeeDocument, latin: ChalkLeeLatinFont, chinese: ChalkLeeChineseFont = "song", math?: boolean): ChalkLeeDocument {
   const body = document.appearance.body;
-  const fontFamilies = chalkLeeShownFontFamilies(body.fontFamilies, latin, chinese, latin === "auto" && chalkLeeContentHasMath(document.content));
+  // `math`, from the open editor, follows formulas typed or inserted since the document was opened.
+  const fontFamilies = chalkLeeShownFontFamilies(body.fontFamilies, latin, chinese, latin === "auto" && (math ?? chalkLeeContentHasMath(document.content)));
   return fontFamilies === body.fontFamilies ? document : { ...document, appearance: { ...document.appearance, body: { ...body, fontFamilies } } };
 }
 
@@ -146,7 +147,3 @@ export function chalkLeeWordDocument(document: ChalkLeeDocument, chinese: ChalkL
   return chalkLeeShownDocument(document, "times", chinese);
 }
 
-/** Words inside a formula (`\text{cm}`) take Computer Modern with the text around them; otherwise they stay in Times. */
-export function chalkLeeFormulaTextFont(fontFamilies: string[]): string | undefined {
-  return fontFamilies[0] === COMPUTER_MODERN ? COMPUTER_MODERN : undefined;
-}

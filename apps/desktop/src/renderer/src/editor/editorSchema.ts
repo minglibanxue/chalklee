@@ -3,7 +3,7 @@ import { ChalkLeeGroupSolutionsExtension } from "./groupSolutions";
 import { Extension, Mark } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TextStyle } from "@tiptap/extension-text-style";
-import { chalkLeeFontFamilyWithLatin } from "@chalklee/format";
+import { chalkLeeSpanFontFamily } from "@chalklee/format";
 import { chalkLeeToggleBold } from "./boldToggle";
 import Superscript from "@tiptap/extension-superscript";
 import Subscript from "@tiptap/extension-subscript";
@@ -45,7 +45,7 @@ const ChalkLeeTextStyle = TextStyle.extend({
   },
   renderHTML({ HTMLAttributes }) {
     const styles = [
-      HTMLAttributes.fontFamily ? `font-family:${chalkLeeFontFamilyWithLatin(HTMLAttributes.fontFamily)}` : "",
+      HTMLAttributes.fontFamily ? `font-family:${chalkLeeSpanFontFamily(HTMLAttributes.fontFamily)}` : "",
       HTMLAttributes.fontSizePt ? `font-size:${HTMLAttributes.fontSizePt}pt` : "",
       HTMLAttributes.color ? `color:${HTMLAttributes.color}` : "",
       HTMLAttributes.backgroundColor ? `background-color:${HTMLAttributes.backgroundColor}` : "",

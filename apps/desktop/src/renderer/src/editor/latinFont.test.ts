@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeShownLatinLabel, chalkLeeFormulaTextFont, chalkLeeLatinFamily, chalkLeeShownDocument, chalkLeeWordDocument } from "./latinFont";
+import { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeShownLatinLabel, chalkLeeLatinFamily, chalkLeeShownDocument, chalkLeeWordDocument } from "./latinFont";
 import { pageStyle } from "./pageView";
 import { chalkLeeFontFamilyLabel } from "./toolbar";
 
@@ -10,8 +10,8 @@ describe("Default document font preferences", () => {
     const document = createEmptyChalkLeeDocument("数学");
     const cmSong = chalkLeeShownDocument(document, "computer-modern");
     expect(cmSong.appearance.body.fontFamilies).toEqual(["KaTeX_Main", "Songti SC", "SimSun", "Noto Serif SC", "serif"]);
-    expect(chalkLeeFormulaTextFont(cmSong.appearance.body.fontFamilies)).toBe("KaTeX_Main");
-    expect(pageStyle(cmSong, 1)).toMatchObject({ "--chalklee-formula-text-font": "KaTeX_Main" });
+    // The paper names its faces for spans set for one script: letters in Computer Modern, Chinese in 宋体.
+    expect(pageStyle(cmSong, 1)).toMatchObject({ "--chalklee-latin-font": "KaTeX_Main", "--chalklee-chinese-font": "Songti SC, SimSun, Noto Serif SC, serif" });
 
     const timesKaiti = chalkLeeShownDocument(document, "times", "kaiti");
     expect(timesKaiti.appearance.body.fontFamilies).toEqual(["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
@@ -38,10 +38,16 @@ describe("Default document font preferences", () => {
     expect(chalkLeeShownDocument(math, "times")).toBe(math);
   });
 
+  it("follows formulas the open editor has now, not only those the file had", () => {
+    const blank = createEmptyChalkLeeDocument("新建");
+    expect(chalkLeeShownDocument(blank, "auto", "song").appearance.body.fontFamilies[0]).toBe("Times New Roman");
+    expect(chalkLeeShownDocument(blank, "auto", "song", true).appearance.body.fontFamilies[0]).toBe("KaTeX_Main");
+    expect(chalkLeeShownDocument(blank, "times", "song", true).appearance.body.fontFamilies[0]).toBe("Times New Roman");
+  });
+
   it("keeps standard defaults and fonts a document chose itself", () => {
     const document = createEmptyChalkLeeDocument("英语");
     expect(chalkLeeShownDocument(document, "times", "song")).toBe(document);
-    expect(pageStyle(document, 1)).not.toHaveProperty("--chalklee-formula-text-font");
     document.appearance.body.fontFamilies = ["Arial", "Heiti SC", "sans-serif"];
     expect(chalkLeeShownDocument(document, "computer-modern", "kaiti")).toBe(document);
     expect(chalkLeeWordDocument(document, "kaiti")).toBe(document);
@@ -111,7 +117,6 @@ describe("Default document font preferences", () => {
     const shown = chalkLeeShownDocument(math, "auto", "song").appearance.body.fontFamilies;
     expect(shown[0]).toBe("Times New Roman");
     expect(chalkLeeShownLatinLabel(shown)).toBe("Times New Roman");
-    expect(chalkLeeFormulaTextFont(shown)).toBeUndefined();
     // Computer Modern chosen on purpose stays where the default is Times New Roman.
     math.appearance.body.fontFamilies = chalkLeeDocumentFontFamilies(math.appearance.body.fontFamilies, { latin: "computer-modern" });
     expect(chalkLeeDocumentLatinFont(math.appearance.body.fontFamilies)).toBe("computer-modern");

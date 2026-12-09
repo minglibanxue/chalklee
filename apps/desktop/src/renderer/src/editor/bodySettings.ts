@@ -33,11 +33,11 @@ function rootValue(css: string, property: string): string | null {
  * CSS: that is what the teacher sees, so that is what 正文 shows. `null` where the CSS says it some other way than
  * these settings can, such as a line height in points.
  */
-export function chalkLeeShownBody(body: ChalkLeeTextAppearance, css: string | undefined): { fontSizePt: number | null; lineHeight: number | null; paragraphSpaceAfterPt: number } {
+export function chalkLeeShownBody(body: ChalkLeeTextAppearance, css: string | undefined): { fontSizePt: number | null; lineHeight: number | null; paragraphSpaceAfterPt: number; cssFontFamily: string | null } {
   const size = css ? rootValue(css, "font-size") : null, line = css ? rootValue(css, "line-height") : null;
   const points = size == null ? body.fontSizePt : /^[\d.]+pt$/i.test(size) ? parseFloat(size) : /^[\d.]+px$/i.test(size) ? Math.round(parseFloat(size) * .75 * 100) / 100 : null;
   const lineHeight = line == null ? body.lineHeight : /^[\d.]+$/.test(line) ? Number(line) : null;
-  return { fontSizePt: points, lineHeight, paragraphSpaceAfterPt: body.paragraphSpaceAfterPt ?? 0 };
+  return { fontSizePt: points, lineHeight, paragraphSpaceAfterPt: body.paragraphSpaceAfterPt ?? 0, cssFontFamily: css ? rootValue(css, "font-family") : null };
 }
 
 /**

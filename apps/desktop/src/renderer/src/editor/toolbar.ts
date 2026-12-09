@@ -1,3 +1,4 @@
+import { chalkLeeFamiliesWithLatin, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { localFontFallback, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 
 export { localFontFallback, quoteCssFontFamily };
@@ -132,22 +133,22 @@ export function localFontEntry(raw: string): { family: string; label: string; ch
   return { family, label, chinese: isChineseFontName(family) || isChineseFontName(label) };
 }
 
-/** Extracts the leading non-Chinese face from a document's default font chain (e.g. Times New Roman or KaTeX_Main). */
-export function chalkLeeLeadingLatinFont(fontFamilies: readonly string[]): string | null {
-  for (const raw of fontFamilies) {
-    const family = raw.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
-    if (!family || GENERIC_FONT_FAMILIES.has(family.toLowerCase())) continue;
-    if (isChineseFontName(family)) return null;
-    return family;
-  }
-  return null;
+/**
+ * Whether a span's own fonts set the text of a script, or it shows in the document's face: Chinese text in a span set
+ * in Latin faces only, and letters in one set in Chinese faces whose letters do not go with Latin text (楷体, not 微软雅黑).
+ */
+function setsScript(value: string, script: "chinese" | "latin"): boolean {
+  const families = splitFontFamilies(value);
+  if (script === "chinese") return families.some(isChineseFontFamily);
+  const document = "\u0000";
+  return families.some(isLatinFontFamily) || (families.some(isChineseFontFamily) && chalkLeeFamiliesWithLatin(families, [document])[0] !== document);
 }
 
-function withLeadingLatin(value: string, leadingLatin: string | null): string {
-  if (!leadingLatin) return value;
-  const families = splitFontFamilies(value);
-  if (families[0]?.toLowerCase() === leadingLatin.toLowerCase()) return value;
-  return `${quoteCssFontFamily(leadingLatin)}, ${value}`;
+/** What a face typed or picked in the toolbar is for: the option's script, else read from its first named face. */
+export function chalkLeeFontChoiceScript(value: string, options: readonly ChalkLeeFontFamilyPreset[]): "chinese" | "latin" {
+  const option = options.find(item => item.value === value);
+  if (option?.script) return option.script;
+  return splitFontFamilies(value).some(isChineseFontFamily) ? "chinese" : "latin";
 }
 
 const CJK_SCRIPT_CHAR = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
@@ -209,15 +210,14 @@ export function chalkLeeFontFamilyOptions(
 ): { options: ChalkLeeFontFamilyPreset[]; selectedValue: string } {
   const defaultFontFamily = defaultFontFamilies.join(", ");
   const defaultLabel = chalkLeeFontFamilyLabel(defaultFontFamily, "chinese");
-  const leadingLatin = chalkLeeLeadingLatinFont(defaultFontFamilies);
 
   const presetOptions: ChalkLeeFontFamilyPreset[] = [
     { value: defaultFontFamily, label: defaultLabel }
   ];
   for (const preset of CHALKLEE_FONT_FAMILY_PRESETS) {
     if (preset.label === defaultLabel) continue;
-    const value = preset.script === "chinese" ? withLeadingLatin(preset.value, leadingLatin) : preset.value;
-    presetOptions.push({ ...preset, value });
+    // A Chinese face is saved alone: letters in it keep the document's Latin face, whatever that becomes.
+    presetOptions.push(preset);
   }
 
   const seenLabels = new Set(presetOptions.map((item) => item.label.toLowerCase()));
@@ -230,7 +230,7 @@ export function chalkLeeFontFamilyOptions(
     seenLabels.add(label.toLowerCase());
     const cssFamily = quoteCssFontFamily(family);
     const fallback = localFontFallback(`${family} ${label}`);
-    const value = chinese ? withLeadingLatin(`${cssFamily}, ${fallback}`, leadingLatin) : cssFamily;
+    const value = chinese ? `${cssFamily}, ${fallback}` : cssFamily;
     (chinese ? localCjk : localLatin).push({ label, value, script: chinese ? "chinese" : "latin" });
   }
   localCjk.sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
@@ -243,7 +243,8 @@ export function chalkLeeFontFamilyOptions(
     ...localOptions.map((item) => ({ ...item, group: "本机字体" }))
   ];
 
-  const displayed = activeFontFamily || defaultFontFamily;
+  // A span set for one script shows the document's face for the other, as the paper does.
+  const displayed = activeFontFamily && setsScript(activeFontFamily, script) ? activeFontFamily : defaultFontFamily;
   const displayedLabel = chalkLeeFontFamilyLabel(displayed, script);
   if (script === "latin") {
     const byLabel = options.find((item) => item.label.toLowerCase() === displayedLabel.toLowerCase());

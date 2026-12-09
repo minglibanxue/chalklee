@@ -1,7 +1,7 @@
-import { CHALKLEE_LATIN_FONT_VARIABLE, compileChalkLeeDesign, chalkLeeFontFamilyWithLatin, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { CopyPlus, Ellipsis, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { chalkLeeLatinFaceCss, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
@@ -83,7 +83,7 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
     <span className="chalklee-look-sheet-frame" aria-hidden="true">
       <style>{css.design}{css.boxes}</style>
       <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} {...numbers.attributes}
-        style={{ ...numbers.style, fontFamily: chalkLeeFontFamilyWithLatin(body.fontFamilies.map(quoteCssFontFamily).join(", ")), [CHALKLEE_LATIN_FONT_VARIABLE]: chalkLeeLatinFaceCss(body.fontFamilies),
+        style={{ ...numbers.style, ...chalkLeePaperFontStyle(body.fontFamilies),
           fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color } as React.CSSProperties}>
         {header ? <span className="chalklee-look-sheet-header" style={{
           color: header.color, fontSize: `${header.fontSizePt}pt`, fontWeight: header.fontWeight, letterSpacing: `${header.letterSpacingEm}em`,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileChalkLeeBoxStyleCss, compileChalkLeeDesign } from "./design";
-import { chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, isChineseFontFamily } from "./fontFamilies";
+import { chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, isChineseFontFamily } from "./fontFamilies";
 
 const LATIN = 'var(--chalklee-latin-font, "Times New Roman")';
 
@@ -34,6 +34,16 @@ describe("letters keep the document's Latin face", () => {
     expect(compileChalkLeeBoxStyleCss('[data-chalklee-box] { font-family: var(--unknown, "Songti SC", serif); }', "x", "[data-paper]")).toContain(`font-family: ${LATIN}, var(--unknown`);
     const box = compileChalkLeeBoxStyleCss('[data-chalklee-box] > [data-chalklee-frame-label] { font-family: "Songti SC", "STSong", "SimSun", serif; }', "label", "[data-paper]");
     expect(box).toContain(`font-family: ${LATIN}, "Songti SC"`);
+  });
+
+  it("keeps the document's face for the other script in a span set for one", () => {
+    // Arial from the toolbar: Chinese in it in the document's Chinese face, not whatever sans-serif is.
+    expect(chalkLeeSpanFontFamily("Arial, Liberation Sans, sans-serif")).toBe("Arial, Liberation Sans, var(--chalklee-chinese-font, sans-serif)");
+    expect(chalkLeeSpanFontFamily('"Courier New"')).toBe('"Courier New", var(--chalklee-chinese-font, serif)');
+    // 楷体 alone: letters in the document's Latin face; both named: as named.
+    expect(chalkLeeSpanFontFamily("Kaiti SC, KaiTi, STKaiti, serif")).toBe(`${LATIN}, Kaiti SC, KaiTi, STKaiti, serif`);
+    expect(chalkLeeSpanFontFamily("Arial, Kaiti SC, serif")).toBe("Arial, Kaiti SC, serif");
+    expect(chalkLeeSpanFontFamily("Microsoft YaHei, sans-serif")).toBe("Microsoft YaHei, sans-serif");
   });
 
   it("gives a list of faces the Latin faces in front", () => {
