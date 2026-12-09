@@ -1,0 +1,57 @@
+name: Build Windows x64 and publish
+
+# Only this branch builds. Pushing here or running by hand produces a fresh
+# Windows x64 installer and attaches it to a GitHub Release.
+on:
+  push:
+    branches: [build-win-release]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows x64 installer
+        run: npm run package:win
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path dist -Filter '*.exe' -File | Where-Object { $_.Name -notlike '*uninstaller*' } | Select-Object -First 1
+          if (-not $exe) { throw 'No installer was produced in dist/.' }
+          Write-Host "Installer: $($exe.Name) ($([math]::Round($exe.Length / 1MB, 1)) MB)"
+          "EXE_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_NAME=$($exe.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # Reuse one release per version so re-runs replace the asset instead of
+      # piling up duplicates. A tag is created on first publish.
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-x64-latest
+          name: ChalkLee Windows x64 (latest build)
+          body: |
+            Automatic Windows x64 build from the `build-win-release` branch.
+
+            - Installer: ${{ env.EXE_NAME }}
+            - Commit: ${{ github.sha }}
+            - Built: ${{ github.event.repository.updated_at }}
+
+            The installer is unsigned; Windows may show a "unknown publisher" warning.
+          files: ${{ env.EXE_PATH }}
+          fail_on_assets_missing: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
