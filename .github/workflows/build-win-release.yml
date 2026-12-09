@@ -36,6 +36,15 @@ jobs:
           "EXE_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "EXE_NAME=$($exe.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      # Also keep the installer on the run itself, for a quick download without
+      # going through Releases. GitHub keeps artifacts for 90 days by default.
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChalkLee-win-x64-installer
+          path: ${{ env.EXE_PATH }}
+          if-no-files-found: error
+
       # Reuse one release per version so re-runs replace the asset instead of
       # piling up duplicates. A tag is created on first publish.
       - name: Publish release
