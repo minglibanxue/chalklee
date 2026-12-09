@@ -8,10 +8,10 @@ import { requirementContent } from "./requirements";
  * the plain typed mathematics as formulas too, as a teacher's 转换要求 “数学式写成行内公式” asks, without a model.
  *
  * Only what is clearly mathematics changes: point names and single letters, letters with operators, and the
- * geometry signs (∠ △ ⊥ ∥ ≌). Units stay upright text (“2cm/s”), as do counted numbers (题号、年份、分值), the
- * letters that name a choice (“故选A”, “A、正确”), English words and abbreviations (“GDP”, “PM2.5”) and roman
- * section numbers (“第II卷”). Every change keeps the characters as they were, checked the same way as the edits
- * made by the 转换要求; one that would not is left as text.
+ * geometry and set signs (∠ △ ⊥ ∥ ≌ ∈ ∩). Units stay upright (“2cm/s”), in the formulas already there as well, as
+ * do counted numbers (题号、年份、分值), the letters that name a choice (“故选A”, “A、正确”), English words and
+ * abbreviations (“GDP”, “PM2.5”) and roman section numbers (“第II卷”). Every change keeps the characters as they
+ * were, checked the same way as the edits made by the 转换要求; one that would not is left as text.
  */
 
 type Mark = { type: string; attrs?: unknown };
@@ -21,18 +21,22 @@ type Char = { char: string; raw: string; script: Script; marks?: Mark[] };
 type Item = { kind: "char"; value: Char } | { kind: "node"; node: Inline };
 type Region = "body" | "stem" | "answer" | "analysis";
 interface Place { region: Region; choiceLabels: ReadonlySet<string> | null }
+/** What holds for the whole paper: letter groups its formulas use as names, such as PM in “PM⊥AB”. */
+interface Paper { names: ReadonlySet<string> }
 
 /** Text with these marks only may become a formula: letters slanted by hand and their exponents and indices. */
 const LOOSE_MARKS = new Set(["italic", "superscript", "subscript"]);
 
 const OPERATORS: Record<string, string> = {
-  "=": "=", "+": "+", "-": "-", "<": "<", ">": ">", "/": "/", "×": "\\times ", "÷": "\\div ", "·": "\\cdot ", "±": "\\pm ",
-  "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "≈": "\\approx ", "'": "'", "′": "'", "″": "''"
+  "=": "=", "+": "+", "-": "-", "<": "<", ">": ">", "/": "/", ":": ":", "×": "\\times ", "÷": "\\div ", "·": "\\cdot ", "±": "\\pm ",
+  "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "≈": "\\approx ", "'": "'", "′": "'", "″": "''",
+  "∈": "\\in ", "∉": "\\notin ", "⊆": "\\subseteq ", "⊂": "\\subset ", "⊇": "\\supseteq ", "⊃": "\\supset ", "∩": "\\cap ", "∪": "\\cup ", "→": "\\to "
 };
-const RELATIONS = new Set(["=", "<", ">", "≤", "≥", "≠", "≈"]);
+const RELATIONS = new Set(["=", "<", ">", ":", "≤", "≥", "≠", "≈", "∈", "∉", "⊆", "⊂", "⊇", "⊃", "∩", "∪", "→"]);
+const PRIMES = new Set(["'", "′", "″"]);
 const SIGNS: Record<string, string> = {
   "∠": "\\angle ", "△": "\\triangle ", "⊙": "\\odot ", "⊥": "\\perp ", "∥": "\\parallel ", "≌": "\\cong ", "∽": "\\backsim ",
-  "°": "^{\\circ}", "π": "\\pi "
+  "°": "^{\\circ}", "π": "\\pi ", "∞": "\\infty ", "∅": "\\varnothing "
 };
 const GREEK: Record<string, string> = {
   "α": "\\alpha ", "β": "\\beta ", "γ": "\\gamma ", "δ": "\\delta ", "θ": "\\theta ", "λ": "\\lambda ", "μ": "\\mu ",
@@ -44,19 +48,26 @@ const FUNCTION_COMMAND = new RegExp(String.raw`\\(${FUNCTIONS.join("|")})(?![A-Z
 const UNITS = new Set(["cm", "mm", "km", "dm", "nm", "kg", "mg", "ml", "mL", "min", "ms"]);
 /** Units that follow “/” after another unit: “cm/s”, “km/h”. */
 const PER_UNITS = new Set(["s", "h", "m", "g", "t", "L", "min", "ms", "cm", "km", "kg"]);
-/** Abbreviations a word problem may use, which are not point names unless an operator makes them so. */
+/** Abbreviations a word problem may use, which are not point names unless an operator or the paper's formulas make them so. */
 const ABBREVIATIONS = new Set(["AI", "APP", "ATM", "BMI", "CCTV", "CEO", "CPI", "CPU", "DIY", "DNA", "GDP", "GPS", "HIV", "ID", "IQ", "KTV", "LED", "MBA", "NBA", "OK", "PK", "PM", "PPT", "QQ", "RNA", "SUV", "TV", "UFO", "USB", "VIP", "VR", "WIFI", "WHO"]);
 /** Short English words, which a paper writes as words rather than as a product of letters. */
 const ENGLISH = new Set(["am", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it", "me", "my", "no", "of", "ok", "on", "or", "so", "to", "up", "us", "we",
   "the", "and", "for", "not", "are", "was", "you", "can", "but", "has", "had", "all", "any", "one", "two", "six", "ten", "yes", "how", "why", "who", "its", "our", "out", "see", "say", "get", "got", "let", "may", "new", "now", "old", "put", "run", "set", "use", "way", "big", "top", "day", "boy", "cat", "dog", "pen", "box", "bag", "bus", "car", "cup", "his", "her", "she", "him"]);
+/** Solids and polygons, after which six or more capitals name their vertices: 六边形ABCDEF. */
+const VERTICES_BEFORE = /(?:边形|棱柱|棱锥|棱台|多面体|正方体|长方体|立方体)\s*$/;
 const WIDE_ASCII = /[０-９Ａ-Ｚａ-ｚ＋－＝＜＞／]/;
+/** Characters typed for the ones a paper means: the minus, degree, right triangle and congruence as Word and OCR give them. */
+const VARIANTS: Record<string, string> = { "−": "-", "˚": "°", "º": "°", "⊿": "△", "≅": "≌", "，": ",", "∶": ":" };
 /** Exponents and indices typed as characters of their own: x², a₁. */
 const SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹", SUBSCRIPTS = "₀₁₂₃₄₅₆₇₈₉";
+/** Marks round a radicand written in brackets, which the root's bar takes the place of; the check reads them as brackets. */
+const ROOT_OPEN = "\u0001", ROOT_CLOSE = "\u0002";
 
-/** The character a paper means: full-width letters and digits as ASCII, the minus and ring above as − and °. */
-const narrow = (char: string) => WIDE_ASCII.test(char) ? String.fromCharCode(char.charCodeAt(0) - 0xfee0) : char === "−" ? "-" : char === "˚" ? "°" : char;
+/** The character a paper means: full-width letters and digits as ASCII, and the variants above. */
+const narrow = (char: string) => WIDE_ASCII.test(char) ? String.fromCharCode(char.charCodeAt(0) - 0xfee0) : VARIANTS[char] ?? char;
 const isLetter = (char: string) => /[A-Za-z]/.test(char) || char in GREEK;
 const isDigit = (char: string) => /[0-9]/.test(char);
+const OPENS = new Set(["(", "[", "（", "{"]), CLOSES = new Set([")", "]", "）", "}"]);
 
 type Token =
   | { type: "letters"; text: string; script: Script }
@@ -70,7 +81,7 @@ function tokenize(chars: readonly Char[]): Token[] {
     const { char, script } = chars[index];
     const last = tokens[tokens.length - 1];
     const type: Token["type"] = isLetter(char) ? "letters" : isDigit(char) || char === "." ? "number" : char in OPERATORS ? "operator" : char in SIGNS ? "sign"
-      : char === "√" ? "sqrt" : char === "|" ? "bar" : char === "(" || char === "[" || char === "（" ? "open" : char === ")" || char === "]" || char === "）" ? "close" : char === "," ? "comma" : "space";
+      : char === "√" ? "sqrt" : char === "|" ? "bar" : OPENS.has(char) ? "open" : CLOSES.has(char) ? "close" : char === "," ? "comma" : "space";
     // Greek letters and signs stand alone; Latin letters and digits run on.
     if (last && last.type === type && last.script === script && (type === "number" || type === "space" || type === "letters" && !(char in GREEK) && !(last.text.at(-1)! in GREEK))) last.text += char;
     else tokens.push({ type, text: char, script } as Token);
@@ -78,10 +89,20 @@ function tokenize(chars: readonly Char[]): Token[] {
   return tokens;
 }
 
-type Reading = { latex: string; variable: boolean } | null;
+/** The index of the bracket closing the one at `open`, or -1. */
+function closing(tokens: readonly Token[], open: number): number {
+  let depth = 0;
+  for (let index = open; index < tokens.length; index++) {
+    depth += tokens[index].type === "open" ? 1 : tokens[index].type === "close" ? -1 : 0;
+    if (!depth) return index;
+  }
+  return -1;
+}
+
+interface LettersContext { hasOperator: boolean; vertices: boolean; paper: Paper }
 
 /** What a run of letters is: a function, a unit, point names or a product of letters; null when it is a word. */
-function readLetters(text: string, before: Token | undefined, beforeUnit: boolean, hasOperator: boolean): { latex: string; variable: boolean }[] | null {
+function readLetters(text: string, before: Token | undefined, beforeUnit: boolean, context: LettersContext): { latex: string; variable: boolean }[] | null {
   if (text in GREEK) return [{ latex: GREEK[text], variable: true }];
   if (UNITS.has(text) || before?.type === "operator" && before.text === "/" && beforeUnit && PER_UNITS.has(text)) return [{ latex: `\\mathrm{${text}}`, variable: false }];
   if (text === "Rt") return [{ latex: "\\mathrm{Rt}", variable: false }];
@@ -90,14 +111,79 @@ function readLetters(text: string, before: Token | undefined, beforeUnit: boolea
     const rest = text.slice(fn.length);
     return [{ latex: `\\${fn} `, variable: true }, ...(rest ? [{ latex: rest, variable: true }] : [])];
   }
-  if (/^[A-Z]{1,5}$/.test(text)) return ABBREVIATIONS.has(text) && !hasOperator ? null : [{ latex: text, variable: true }];
+  if (/^[A-Z]{1,5}$/.test(text)) return ABBREVIATIONS.has(text) && !context.hasOperator && !context.paper.names.has(text) ? null : [{ latex: text, variable: true }];
+  // 六边形ABCDEF: each vertex once.
+  if (/^[A-Z]{6,10}$/.test(text) && new Set(text).size === text.length && (context.hasOperator || context.vertices)) return [{ latex: text, variable: true }];
   if (/^[a-z]$/.test(text)) return [{ latex: text, variable: true }];
-  if (/^[a-z]{2,3}$/.test(text)) return ENGLISH.has(text) ? null : [{ latex: text, variable: true }];
+  // “an=2n+1” is a formula, “an apple” words.
+  if (/^[a-z]{2,3}$/.test(text)) return ENGLISH.has(text) && !context.hasOperator ? null : [{ latex: text, variable: true }];
   return null;
 }
 
+interface Parts { latex: string; variable: boolean; number: boolean; sign: boolean }
+
+/** The formula for tokens that are all mathematics, or null when some are not. */
+function readTokens(tokens: readonly Token[], context: LettersContext): Parts | null {
+  let latex = "", variable = false, number = false, sign = false, previous: Token | undefined, previousUnit = false, braces = 0;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    let piece = "";
+    if (token.type === "letters") {
+      const read = readLetters(token.text, previous, previousUnit, context);
+      if (!read) return null;
+      piece = read.map(part => part.latex).join("");
+      variable ||= read.some(part => part.variable);
+      previousUnit = read.every(part => !part.variable && part.latex.startsWith("\\mathrm"));
+    } else {
+      if (token.type === "number") {
+        if (!/^\d+(?:\.\d+)?$/.test(token.text)) return null;
+        number = true; piece = token.text;
+      } else if (token.type === "operator") piece = OPERATORS[token.text];
+      else if (token.type === "sign") { sign ||= token.text !== "°" && token.text !== "π"; piece = SIGNS[token.text]; }
+      else if (token.type === "open") { piece = token.text === "（" ? "(" : token.text === "{" ? "\\{" : token.text; if (token.text === "{") braces++; }
+      else if (token.type === "close") { piece = token.text === "）" ? ")" : token.text === "}" ? "\\}" : token.text; if (token.text === "}") braces--; }
+      else if (token.type === "comma") piece = ",";
+      // In a set, {x|x>0}, the bar divides.
+      else if (token.type === "bar") piece = braces > 0 ? "\\mid " : "|";
+      else if (token.type === "sqrt") {
+        const next = tokens[index + 1];
+        if (!next || next.script !== token.script) return null;
+        if (next.type === "open" && next.text !== "{") {
+          // √(x+1): the bar covers what the brackets held.
+          const close = closing(tokens, index + 1);
+          const inner = close > index + 2 ? readTokens(tokens.slice(index + 2, close), context) : null;
+          if (!inner) return null;
+          piece = `\\sqrt{${ROOT_OPEN}${inner.latex}${ROOT_CLOSE}}`;
+          variable ||= inner.variable; number ||= inner.number;
+          index = close;
+        } else if (next.type === "number" || next.type === "letters") {
+          // √3x is √3 times x; √ab takes both letters, as 基本不等式 writes it.
+          const read = next.type === "letters" ? readLetters(next.text, token, false, { ...context, hasOperator: true }) : null;
+          if (next.type === "letters" && (!read || read.some(part => !part.variable || part.latex.startsWith("\\")))) return null;
+          piece = `\\sqrt{${read ? read.map(part => part.latex).join("").trim() : next.text}}`;
+          variable ||= next.type === "letters"; number ||= next.type === "number";
+          index++;
+        } else return null;
+        sign = true;
+      }
+      if (token.type !== "space" && !(token.type === "operator" && token.text === "/")) previousUnit = false;
+    }
+    if (token.script) {
+      // An exponent or index goes with what comes before it, as one group.
+      const group = token.script === "sup" ? "^" : "_";
+      if (!latex || token.type === "space") return null;
+      latex = previous?.script === token.script && new RegExp(`\\${group}\\{[^{}]*\\}$`).test(latex) ? `${latex.slice(0, -1)}${piece.trim()}}` : `${latex}${group}{${piece.trim()}}`;
+    } else latex += piece;
+    if (token.type !== "space") previous = token;
+  }
+  return { latex, variable, number, sign };
+}
+
+/** A formula, and the same with a root's brackets kept, to check it against the characters it replaces. */
+type Reading = { latex: string; check: string } | null;
+
 /** The formula for a run of tokens, or null when it is not clearly mathematics. */
-function readRun(tokens: readonly Token[], context: { before: string; after: string; nextToMath: boolean; continues: boolean; place: Place; atStart: boolean }): Reading {
+function readRun(tokens: readonly Token[], context: { before: string; after: string; nextToMath: boolean; continues: boolean; place: Place; atStart: boolean; paper: Paper }): Reading {
   const hasOperator = tokens.some(token => token.type === "operator" && RELATIONS.has(token.text) || token.type === "sign" && token.text !== "π" || token.type === "sqrt");
   const words = tokens.filter(token => token.type === "letters");
   const onlyLetters = tokens.every(token => token.type === "letters" || token.type === "space");
@@ -116,60 +202,27 @@ function readRun(tokens: readonly Token[], context: { before: string; after: str
   if (onlyLetters && words.length === 1 && (/^[IVX]+$/.test(words[0].text) && /第\s*$/.test(context.before) || /^\s*[卷版型]/.test(context.after))) return null;
   // A letter among English words is a word too.
   if (onlyLetters && words.length === 1 && (/[A-Za-z]\s+$/.test(context.before) || /^\s+[A-Za-z]/.test(context.after))) return null;
-  // Absolute value bars come in pairs.
-  if (tokens.filter(token => token.type === "bar").length % 2) return null;
-  let latex = "", variable = false, number = false, sign = false, previous: Token | undefined, previousUnit = false;
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index];
-    let piece = "";
-    if (token.type === "letters") {
-      const read = readLetters(token.text, previous, previousUnit, hasOperator);
-      if (!read) return null;
-      piece = read.map(part => part.latex).join("");
-      variable ||= read.some(part => part.variable);
-      previousUnit = read.every(part => !part.variable && part.latex.startsWith("\\mathrm"));
-    } else {
-      if (token.type === "number") {
-        if (!/^\d+(?:\.\d+)?$/.test(token.text)) return null;
-        number = true; piece = token.text;
-      } else if (token.type === "operator") piece = OPERATORS[token.text];
-      else if (token.type === "sign") { sign ||= token.text !== "°" && token.text !== "π"; piece = SIGNS[token.text]; }
-      else if (token.type === "open") piece = token.text === "（" ? "(" : token.text;
-      else if (token.type === "close") piece = token.text === "）" ? ")" : token.text;
-      else if (token.type === "comma") piece = ",";
-      else if (token.type === "bar") piece = "|";
-      else if (token.type === "sqrt") {
-        const next = tokens[index + 1];
-        if (!next || next.script !== token.script || next.type !== "number" && !(next.type === "letters" && next.text.length === 1)) return null;
-        const read = next.type === "letters" ? readLetters(next.text, token, false, true) : null;
-        piece = `\\sqrt{${read ? read[0].latex.trim() : next.text}}`;
-        variable ||= next.type === "letters"; number ||= next.type === "number"; sign = true;
-        index++;
-      }
-      if (token.type !== "space" && !(token.type === "operator" && token.text === "/")) previousUnit = false;
-    }
-    if (token.script) {
-      // An exponent or index goes with what comes before it, as one group.
-      const group = token.script === "sup" ? "^" : "_";
-      if (!latex || token.type === "space") return null;
-      latex = previous?.script === token.script && new RegExp(`\\${group}\\{[^{}]*\\}$`).test(latex) ? `${latex.slice(0, -1)}${piece.trim()}}` : `${latex}${group}{${piece.trim()}}`;
-    } else latex += piece;
-    if (token.type !== "space") previous = token;
-  }
+  // Absolute value bars come in pairs; a bar inside a set's braces divides it.
+  let braces = 0, bars = 0;
+  for (const token of tokens) { braces += token.text === "{" ? 1 : token.text === "}" ? -1 : 0; if (token.type === "bar" && !braces) bars++; }
+  if (bars % 2) return null;
+  const parts = readTokens(tokens, { hasOperator, vertices: VERTICES_BEFORE.test(context.before), paper: context.paper });
+  if (!parts) return null;
   // Numbers alone stay text, unless they carry on a formula beside them (“$AB$=3”) or go with a geometry sign.
-  if (!variable && !(sign && (number || context.nextToMath)) && !(context.continues && number)) return null;
-  return { latex: latex.replace(/\s+/g, " ").trim(), variable };
+  if (!parts.variable && !(parts.sign && (parts.number || context.nextToMath)) && !(context.continues && parts.number)) return null;
+  const latex = parts.latex.replace(/\s+/g, " ").trim();
+  return { latex: latex.replace(/[\u0001\u0002]/g, ""), check: latex.replace(/\u0001/g, "(").replace(/\u0002/g, ")") };
 }
 
-/** Whether a character may be part of typed mathematics, given the parentheses open so far. */
+/** Whether a character may be part of typed mathematics, given the brackets open so far. */
 function mathCharacter(char: Char, depth: number, wideParen: boolean): boolean {
   const c = char.char;
   if (char.script) return isLetter(c) || isDigit(c) || c in OPERATORS || c === "(" || c === ")";
-  return isLetter(c) || isDigit(c) || c in OPERATORS || c in SIGNS || c === "√" || c === "(" || c === ")" || c === "[" || c === "]" || c === "." || c === " "
-    || c === "|" || c === "," && depth > 0 || wideParen;
+  return isLetter(c) || isDigit(c) || c in OPERATORS || c in SIGNS || c === "√" || c === "(" || c === ")" || c === "[" || c === "]" || c === "{" || c === "}"
+    || c === "." || c === " " || c === "|" || c === "," && depth > 0 || wideParen;
 }
 
-/** Full-width brackets that are a function's or a point's own: “f（x）”, right after a letter and holding only mathematics. */
+/** Full-width brackets that are a function's or a point's own: “f（x）”, “A（1，2）”, right after a letter and holding only mathematics. */
 function wideParens(chars: readonly Char[]): Set<number> {
   const kept = new Set<number>();
   for (let open = 1; open < chars.length; open++) {
@@ -179,6 +232,17 @@ function wideParens(chars: readonly Char[]): Set<number> {
     if (close > open + 1 && inside.some(char => char.char.trim()) && inside.every(char => mathCharacter(char, 1, false))) { kept.add(open); kept.add(close); }
   }
   return kept;
+}
+
+/** The first bracket left open and the last one closed without opening, between `start` and `end`. */
+function unmatched(tokens: readonly Token[], start: number, end: number): { open: number; close: number } {
+  const opened: number[] = [];
+  let close = -1;
+  for (let index = start; index < end; index++) {
+    if (tokens[index].type === "open") opened.push(index);
+    else if (tokens[index].type === "close") { if (opened.length) opened.pop(); else close = index; }
+  }
+  return { open: opened[0] ?? -1, close };
 }
 
 function trimRun(tokens: Token[], context: { mathBefore: boolean; mathAfter: boolean }): Token[] {
@@ -195,21 +259,29 @@ function trimRun(tokens: Token[], context: { mathBefore: boolean; mathAfter: boo
     // An operator at either end belongs to a formula beside it, or to nothing.
     const unary = (tokens[start].text === "-" || tokens[start].text === "+") && ["letters", "number", "open", "sqrt", "sign"].includes(tokens[start + 1]?.type ?? "");
     if (tokens[start].type === "operator" && !context.mathBefore && !unary) { start++; changed = true; skip(); }
-    if (end > start && tokens[end - 1].type === "operator" && !context.mathAfter && tokens[end - 1].text !== "'" && tokens[end - 1].text !== "′") { end--; changed = true; skip(); }
-    let depth = 0, lowest = 0;
-    for (const token of tokens.slice(start, end)) { depth += token.type === "open" ? 1 : token.type === "close" ? -1 : 0; lowest = Math.min(lowest, depth); }
-    if (lowest < 0 && end > start && tokens[end - 1].type === "close") { end--; changed = true; skip(); }
-    else if (depth > 0 && tokens[start]?.type === "open") { start++; changed = true; skip(); }
+    if (end > start && tokens[end - 1].type === "operator" && !context.mathAfter && !PRIMES.has(tokens[end - 1].text)) { end--; changed = true; skip(); }
+    if (end <= start) break;
+    // A bracket that opens or closes outside the run stays outside it: “AB(2分)” keeps “(2” as text.
+    const loose = unmatched(tokens, start, end);
+    if (loose.close >= 0) { if (loose.close === end - 1) end--; else start = loose.close + 1; changed = true; skip(); }
+    else if (loose.open >= 0) { if (loose.open === start) start++; else end = loose.open; changed = true; skip(); }
   }
   return tokens.slice(start, end);
 }
 
-/** Splits a run where a space stands between two things to be multiplied: “AB CD” is two runs, not ABCD. */
+/**
+ * Splits a run where a space stands between two things to be multiplied: “AB CD” is two runs, not ABCD. A function
+ * and what it is of stay together: “sin 30°”, “f (x)”.
+ */
 function splitAtWordSpaces(tokens: Token[]): Token[][] {
   const runs: Token[][] = [[]];
   const operand = (token: Token | undefined, side: "left" | "right") => !!token && (token.type === "letters" || token.type === "number" || token.type === (side === "left" ? "close" : "open"));
+  const applied = (index: number) => {
+    const left = tokens[index - 1], right = tokens[index + 1];
+    return left?.type === "letters" && (FUNCTIONS.includes(left.text) || /^[A-Za-z]$/.test(left.text) && right?.type === "open" && closing(tokens, index + 1) >= 0);
+  };
   tokens.forEach((token, index) => {
-    if (token.type === "space" && operand(tokens[index - 1], "left") && operand(tokens[index + 1], "right")) runs.push([]);
+    if (token.type === "space" && operand(tokens[index - 1], "left") && operand(tokens[index + 1], "right") && !applied(index)) runs.push([]);
     else runs[runs.length - 1].push(token);
   });
   return runs;
@@ -218,8 +290,12 @@ function splitAtWordSpaces(tokens: Token[]): Token[][] {
 /** The characters as typed, read for the check: the minus, ring and primes as a formula writes them. */
 const typed = (chars: readonly Char[]) => chars.map(char => char.char === "′" ? "'" : char.char === "″" ? "''" : char.char).join("");
 
+/** A formula ending in something that takes a right-hand side, and one starting with something that takes a left. */
+const TAKES_RIGHT = /(?:[=+\-<>:/,]|\\(?:angle|triangle|odot|perp|parallel|cong|backsim|times|div|cdot|pm|le|ge|ne|approx|in|notin|subseteq|subset|supseteq|supset|cap|cup|to|mid))$/;
+const TAKES_LEFT = /^(?:[=+\-<>:/^_']|\\(?:perp|parallel|cong|backsim|times|div|cdot|pm|le|ge|ne|approx|in|notin|subseteq|subset|supseteq|supset|cap|cup|to|mid)(?![A-Za-z]))/;
+
 /** Writes a paragraph's plain typed mathematics as formulas; how many places changed. */
-function writeParagraph(content: Inline[], place: Place, validLatex: (latex: string) => boolean): { content: Inline[]; written: number } {
+function writeParagraph(content: Inline[], place: Place, paper: Paper, validLatex: (latex: string) => boolean): { content: Inline[]; written: number } {
   const items: Item[] = [];
   for (const node of content) {
     if (node.type === "text" && (node.marks ?? []).every(mark => LOOSE_MARKS.has(mark.type))) {
@@ -231,6 +307,12 @@ function writeParagraph(content: Inline[], place: Place, validLatex: (latex: str
       }
     } else items.push({ kind: "node", node });
   }
+  // “AB：CD=2：3”: a full-width colon between letters or digits is a ratio, not the colon after “解”.
+  items.forEach((item, index) => {
+    if (item.kind !== "char" || item.value.raw !== "：") return;
+    const near = (other: Item | undefined) => other?.kind === "char" && /^[A-Za-z0-9]$/.test(other.value.char);
+    if (near(items[index - 1]) && near(items[index + 1])) item.value.char = ":";
+  });
   const text = items.map(item => item.kind === "char" ? item.value.char : "￼").join("");
   const formulas = new Map<number, { end: number; latex: string }>();
   let written = 0;
@@ -244,7 +326,7 @@ function writeParagraph(content: Inline[], place: Place, validLatex: (latex: str
       let depth = 0, to = from;
       while (to < chars.length && mathCharacter(chars[to], depth, wide.has(to)) && (chars[to].char !== "." || isDigit(chars[to - 1]?.char ?? "") && isDigit(chars[to + 1]?.char ?? ""))) {
         const c = chars[to].char;
-        depth += c === "(" || c === "[" || c === "（" ? 1 : c === ")" || c === "]" || c === "）" ? -1 : 0;
+        depth += OPENS.has(c) ? 1 : CLOSES.has(c) ? -1 : 0;
         to++;
       }
       if (to === from) { from++; continue; }
@@ -273,11 +355,11 @@ function writeParagraph(content: Inline[], place: Place, validLatex: (latex: str
           before: text.slice(0, keptStart), after: text.slice(keptEnd),
           nextToMath: neighbour(keptStart - 1, -1)?.type === "mathInline" || neighbour(keptEnd, 1)?.type === "mathInline",
           continues: kept[0].type === "operator" && neighbour(keptStart - 1, -1)?.type === "mathInline" || kept[kept.length - 1].type === "operator" && neighbour(keptEnd, 1)?.type === "mathInline",
-          place, atStart: !text.slice(0, keptStart).trim()
+          place, atStart: !text.slice(0, keptStart).trim(), paper
         });
         if (!reading || !validLatex(reading.latex)) continue;
         const original = typed(items.slice(keptStart, keptEnd).map(item => (item as { value: Char }).value));
-        if (requirementContent(original) !== requirementContent(`$${reading.latex.replace(FUNCTION_COMMAND, "$1")}$`)) continue;
+        if (requirementContent(original) !== requirementContent(`$${reading.check.replace(FUNCTION_COMMAND, "$1")}$`)) continue;
         formulas.set(keptStart, { end: keptEnd, latex: reading.latex });
         written++;
       }
@@ -305,15 +387,21 @@ function writeParagraph(content: Inline[], place: Place, validLatex: (latex: str
       madeText.add(node); next.push(node);
     }
   }
-  // A formula written next to one already there joins it: “△” and $ABC$ read as one.
+  // A formula written next to one already there joins it: “△” and $ABC$ read as one, also with a space between
+  // where one side takes the other (“$AB$ =3”), but not two names a space keeps apart.
   for (let index = next.length - 1; index > 0; index--) {
-    const left = next[index - 1], right = next[index];
+    const right = next[index];
+    const spaced = next[index - 1]?.type === "text" && madeText.has(next[index - 1]) && !next[index - 1].text!.trim() && index > 1;
+    const left = spaced ? next[index - 2] : next[index - 1];
     if (left.type !== "mathInline" || right.type !== "mathInline" || !created.has(left) && !created.has(right)) continue;
-    const latex = `${left.attrs!.latex}${/\\[A-Za-z]+$/.test(left.attrs!.latex) ? " " : ""}${right.attrs!.latex}`;
+    const leftLatex = String(left.attrs!.latex).trim(), rightLatex = String(right.attrs!.latex).trim();
+    if (spaced && !TAKES_RIGHT.test(leftLatex) && !TAKES_LEFT.test(rightLatex)) continue;
+    const latex = `${leftLatex}${/\\[A-Za-z]+$/.test(leftLatex) ? " " : ""}${rightLatex}`;
     if (!validLatex(latex)) continue;
     const joined = { type: "mathInline", attrs: { latex } };
     created.add(joined);
-    next.splice(index - 1, 2, joined);
+    next.splice(spaced ? index - 2 : index - 1, spaced ? 3 : 2, joined);
+    if (spaced) index--;
   }
   // Spaces between a new formula and Chinese go: the paper leaves room around every formula by itself.
   const chinese = (char: string | undefined) => !!char && /[\p{Script=Han}，。、；：？！“”‘’（）《》【】]/u.test(char);
@@ -325,19 +413,36 @@ function writeParagraph(content: Inline[], place: Place, validLatex: (latex: str
   return { content: next.filter(node => node.type !== "text" || node.text), written };
 }
 
-/**
- * Writes the plain typed mathematics of a mathematics paper as formulas, in place; how many places changed. Headings
- * keep their text. `validLatex` says whether a formula can be shown.
- */
-export function writePlainMathAsFormulas(document: ChalkLeeDocument, validLatex: (latex: string) => boolean): number {
-  let written = 0;
+/** Units after a number in a formula, italic as a formula sets letters: $AB=12cm$, $v=2cm/s$, $x(cm/s)$. */
+const FORMULA_UNIT = /(\d)(\s*(?:\\[,;: ]|~)?\s*)(cm|mm|km|dm|kg|mg|mL|ml)(\s*\/\s*(?:s|h|min))?(?![A-Za-z])/g;
+const FORMULA_UNIT_IN_BRACKETS = /\((\s*)(cm|mm|km|dm|kg|mL|cm\/s|m\/s|km\/h|m\/min|cm\^2|m\^2|cm\^3|m\^3)(\s*)\)/g;
+
+/** A formula with its units upright, as the units written as text are; null when nothing changes. */
+function uprightUnits(latex: string): string | null {
+  const unit = (text: string) => `\\mathrm{${text.replace(/\s+/g, "")}}`;
+  const next = latex
+    .replace(FORMULA_UNIT, (_, digit: string, gap: string, name: string, per = "") => `${digit}${gap}${unit(name + per)}`)
+    .replace(FORMULA_UNIT_IN_BRACKETS, (_, before: string, name: string, after: string) => {
+      const power = /\^(\d)$/.exec(name);
+      return `(${before}${power ? `${unit(name.slice(0, -2))}^${power[1]}` : unit(name)}${after})`;
+    });
+  return next === latex ? null : next;
+}
+
+/** The letter groups a formula uses as names: PM and AB in “PM\perp AB”. */
+function formulaNames(latex: string, names: Set<string>) {
+  for (const name of latex.replace(/\\[A-Za-z]+/g, " ").match(/[A-Z]{2,5}/g) ?? []) names.add(name);
+}
+
+function walkPaper(document: ChalkLeeDocument, paragraph: (node: { content: Inline[] }, place: Place) => void, formula: (node: Inline) => void) {
   const visit = (node: any, place: Place) => {
     if (!node || typeof node !== "object") return;
     if (node.type === "heading") return;
+    if (node.type === "blockMath") { formula(node); return; }
     if (node.type === "paragraph") {
       if (!Array.isArray(node.content) || !node.content.length) return;
-      const result = writeParagraph(node.content, place, validLatex);
-      if (result.written) { node.content = result.content; written += result.written; }
+      for (const child of node.content) if (child.type === "mathInline") formula(child);
+      paragraph(node, place);
       return;
     }
     let next = place;
@@ -350,5 +455,44 @@ export function writePlainMathAsFormulas(document: ChalkLeeDocument, validLatex:
     for (const child of node.content ?? []) visit(child, next);
   };
   for (const node of document.content.content) visit(node, { region: "body", choiceLabels: null });
+}
+
+/**
+ * Writes the plain typed mathematics of a mathematics paper as formulas, and the units in its formulas upright, in
+ * place; how many places changed. Headings keep their text. `validLatex` says whether a formula can be shown.
+ */
+export function writePlainMathAsFormulas(document: ChalkLeeDocument, validLatex: (latex: string) => boolean): number {
+  let written = 0;
+  walkPaper(document, () => {}, node => {
+    const latex = typeof node.attrs?.latex === "string" ? uprightUnits(node.attrs.latex) : null;
+    if (latex && validLatex(latex) && requirementContent(`$${latex}$`) === requirementContent(`$${node.attrs!.latex}$`)) { node.attrs!.latex = latex; written++; }
+  });
+  // Names come from the formulas already there and from those the paper's own operators make (PM in “PM⊥AB”), so the
+  // same letters elsewhere (“连接PM”) are names too, not the abbreviation.
+  const names = new Set<string>();
+  walkPaper(document, (node, place) => {
+    for (const child of writeParagraph(node.content, place, { names }, validLatex).content) if (child.type === "mathInline") formulaNames(String(child.attrs?.latex ?? ""), names);
+  }, node => formulaNames(String(node.attrs?.latex ?? ""), names));
+  walkPaper(document, (node, place) => {
+    const result = writeParagraph(node.content, place, { names }, validLatex);
+    if (result.written) { node.content = result.content; written += result.written; }
+  }, () => {});
   return written;
+}
+
+/** Words of mathematics, and of the sciences whose letters are often units (m, s, g), to tell a paper's subject by. */
+const MATHEMATICS_WORDS = /三角形|四边形|平行四边形|矩形|菱形|正方形|梯形|多边形|全等|相似三角形|勾股|角平分线|垂直平分线|中位线|圆心|半径|直径|切线|扇形|弧长|一次函数|二次函数|反比例函数|函数|抛物线|对称轴|坐标系|象限|数轴|方程组|方程|不等式|解集|因式分解|多项式|单项式|整式|分式|根式|二次根式|实数|有理数|无理数|绝对值|相反数|互为倒数|平方根|立方根|概率|平均数|中位数|众数|方差|子集|交集|并集|补集|空集|数列|等差数列|等比数列|向量|导数|对数|指数函数|正弦|余弦|正切|定义域|值域|单调递增|单调递减|单调性|奇函数|偶函数|椭圆|双曲线|射线|线段|对顶角|同位角|内错角|同旁内角|圆柱|圆锥|棱柱|棱锥|求证|化简求值|合并同类项|通分|约分/g;
+const SCIENCE_WORDS = /电流|电压|电阻|电路|电功|功率|焦耳|欧姆|牛顿|压强|浮力|密度|重力|摩擦力|加速度|动能|势能|机械能|磁场|电磁|透镜|折射|比热容|内能|热量|化学|元素|分子|原子|离子|化合物|溶液|溶质|氧化|还原|催化剂|摩尔|试管|烧杯|实验装置|细胞|基因|蛋白质|光合作用|生态/g;
+
+/**
+ * Whether a paper is a mathematics paper: by the subject it names (`named`), or, naming none (八下期中复习.docx), by its
+ * words: many of mathematics and few of the sciences.
+ */
+export function isMathematicsPaper(document: ChalkLeeDocument, named: string | null): boolean {
+  if (named) return named === "数学";
+  const textOf = (node: any): string => node.text ?? (node.content ?? []).map(textOf).join("\n");
+  const text = textOf(document.content);
+  const distinct = (pattern: RegExp) => new Set(text.match(pattern) ?? []).size;
+  const mathematics = distinct(MATHEMATICS_WORDS), science = distinct(SCIENCE_WORDS);
+  return mathematics >= 3 && 2 * mathematics >= 3 * science;
 }

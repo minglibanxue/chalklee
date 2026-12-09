@@ -31,7 +31,7 @@ import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, 
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { resolveWordFormulaImages, usableFormulaLatex } from "./wordFormulas";
-import { writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
+import { isMathematicsPaper, writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
 import { questionPaperSubject } from "../../shared/questionBank/search";
 import { answerEntryPlan, reconcileImportAnswers, type ImportAnswerEntry } from "./answers";
 import { associateQuestionNotices } from "../../shared/conversion/questionReview";
@@ -1185,9 +1185,10 @@ export async function saveImportDocument(
     } else finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
   }
   // A mathematics paper's letters and expressions typed as plain text are written as formulas, as its other formulas
-  // are, on the delivered copy; the first version keeps them as converted.
+  // are, and the units in its formulas upright, on the delivered copy; the first version keeps them as converted. A
+  // paper naming no subject is told by its words, as converting by rules gives it none.
   let plainMath = 0;
-  if (conversion.status !== "draft" && questionPaperSubject(tagged, path.relative(root, input.sourcePath).split(path.sep).join("/")) === "数学") {
+  if (conversion.status !== "draft" && isMathematicsPaper(tagged, questionPaperSubject(tagged, path.relative(root, input.sourcePath).split(path.sep).join("/")))) {
     const before = structuredClone(tagged);
     const written = writePlainMathAsFormulas(tagged, usableFormulaLatex);
     if (written) {
