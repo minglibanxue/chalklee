@@ -117,6 +117,28 @@ describe("converting by rules", () => {
     expect(importText(questions[1].content.find((part: any) => part.type === "questionAnalysis"))).toContain("凑十");
   });
 
+  it("writes a mathematics paper's plainly typed letters and expressions as formulas, keeping the first version as converted", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
+    const text = "例1．在矩形ABCD中，AE=AD=2，则AC的长是( )\n\nA. 2\n\nB. 4\n\n【点拨】点P以2cm/s的速度运动，故选B。\n";
+    const bytes = new TextEncoder().encode(text), sourcePath = path.join(root, "八年级数学练习.md");
+    await writeFile(sourcePath, bytes);
+    const splitRules = compileMarkerRules({ version: 1, rules: [markerRuleFromExample("question", "例1．")!, markerRuleFromExample("analysis", "【点拨】")!] });
+    const signal = new AbortController().signal;
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules },
+      parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    expect(result.record.conversion?.plainMath).toBe(4);
+    const reading = (block: any): string => block.type === "mathInline" ? `$${block.attrs.latex}$` : block.text ?? (block.content ?? []).map(reading).join("");
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    const question = document.content.content.find((block: any) => block.type === "question") as any;
+    expect(reading(question.content[0])).toBe("在矩形$ABCD$中，$AE=AD=2$，则$AC$的长是( )");
+    // Units and the letter naming a choice stay text.
+    expect(reading(question.content.find((part: any) => part.type === "questionAnalysis"))).toBe("【点拨】点$P$以2cm/s的速度运动，故选B。");
+    const history = path.join(root, ".chalklee", "history", document.id, "initial.chalklee");
+    const initial = (await readChalkLeeArchive(new Uint8Array(await readFile(history)))).document;
+    expect(reading((initial.content.content.find((block: any) => block.type === "question") as any).content[0])).toBe("在矩形ABCD中，AE=AD=2，则AC的长是( )");
+  });
+
   it("reads a question whose number the rules miss as one without a number, and leaves an analysis by option alone", async () => {
     const convert = async (lines: string[]) => {
       root && await rm(root, { recursive: true, force: true });

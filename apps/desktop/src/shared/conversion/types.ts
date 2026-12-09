@@ -211,6 +211,8 @@ export interface ImportRecord {
     tags?: { course: string | null; questions: number; early?: number };
     /** What tidying by the teacher's 转换要求 did: places changed, requirements left alone and why, edits not taken. */
     requirements?: { changed: number; notDone: Array<{ requirement: string; reason: string }>; rejected: number };
+    /** Places in a mathematics paper where plain typed letters and expressions were written as formulas. */
+    plainMath?: number;
     timing?: ImportTiming };
 }
 

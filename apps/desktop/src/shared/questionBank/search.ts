@@ -896,6 +896,12 @@ const SUBJECTS: Array<[string, RegExp]> = [
   ["生物学", /生物/], ["历史", /历史/], ["地理", /地理/], ["道德与法治", /道德与法治|道法/], ["思想政治", /思想政治|政治/], ["科学", /科学/]
 ];
 
+/** The subject of a paper: the one set on it, else the one its opening lines, title or path name. */
+export function questionPaperSubject(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): string | null {
+  const subject = document.metadata.subject;
+  return (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(questionPaperOpening(document), document.metadata.title ?? "", relativePath);
+}
+
 /** The subjects a teacher can name a paper's, in the presets' order. */
 export const QUESTION_SUBJECTS = SUBJECTS.map(([subject]) => subject);
 

@@ -316,7 +316,8 @@ const SYMBOLS: Record<string, string> = {
   "\\times": "×", "\\div": "÷", "\\le": "≤", "\\ge": "≥", "\\ne": "≠", "\\pm": "±", "\\mp": "∓", "\\cdot": "·", "\\circ": "°", "\\pi": "π",
   "\\angle": "∠", "\\triangle": "△", "\\perp": "⊥", "\\parallel": "∥", "\\infty": "∞", "\\sqrt": "√", "\\%": "%", "\\in": "∈", "\\cup": "∪", "\\cap": "∩",
   "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\theta": "θ", "\\lambda": "λ", "\\mu": "μ", "\\rho": "ρ", "\\omega": "ω", "\\Omega": "Ω", "\\Delta": "Δ", "\\sim": "∼",
-  "\\rightarrow": "→", "\\to": "→", "\\Rightarrow": "⇒", "\\Leftrightarrow": "⇔", "\\because": "∵", "\\therefore": "∴", "\\cong": "≌", "\\approx": "≈"
+  "\\rightarrow": "→", "\\to": "→", "\\Rightarrow": "⇒", "\\Leftrightarrow": "⇔", "\\because": "∵", "\\therefore": "∴", "\\cong": "≌", "\\approx": "≈",
+  "\\backsim": "∽", "\\odot": "⊙", "\\delta": "δ", "\\sigma": "σ", "\\varphi": "φ"
 };
 
 /**
