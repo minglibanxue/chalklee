@@ -2,6 +2,7 @@ import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import { outputSolutionEntries, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
+import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeePageSizePt, isChalkLeeCompactGroup, measureChalkLeeGapHeightAbove } from "./pagination";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
@@ -324,7 +325,8 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
         : part.field === "title" ? cssString(document.metadata.title) : part.field === "pages" && pages ? cssString(String(pages)) : `counter(${part.field})`).join(" ") || '""';
       const declarations = [
         `content: ${value}`,
-        `font-family: ${fontFamilies.map(cssString).join(", ")}`,
+        // Generic families such as serif stay keywords; a quoted "serif" names no face.
+        `font-family: ${fontFamilies.map(quoteCssFontFamily).join(", ")}`,
         `font-size: ${look.fontSizePt}pt`,
         `font-weight: ${look.fontWeight === "bold" ? 700 : 400}`,
         ...(look.letterSpacingEm ? [`letter-spacing: ${look.letterSpacingEm}em`] : []),

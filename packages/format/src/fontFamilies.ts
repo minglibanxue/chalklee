@@ -51,21 +51,38 @@ function lettersFallToChinese(families: string[]): boolean {
   return isChineseFontFamily(first) && !MATCHED_LATIN.test(first);
 }
 
+/** Whether a face sets letters in Latin glyphs of its own: not a Chinese face, a generic family or a variable. */
+export function isLatinFontFamily(name: string): boolean {
+  const family = unquoted(name);
+  return !!family && !isChineseFontFamily(family) && !GENERIC.has(family.toLowerCase()) && !/^var\(|^(inherit|initial|unset|revert|revert-layer)$/i.test(family);
+}
+
+/** The CSS variables a sheet declares, by name; the last one declared wins, as in a single rule set. */
+export type ChalkLeeCssVariables = ReadonlyMap<string, string>;
+
+/** The faces of a value, with variables declared in the same CSS read for what they hold. */
+function resolvedItems(value: string, variables?: ChalkLeeCssVariables): string[] {
+  let resolved = value;
+  for (let round = 0; variables?.size && round < 3 && /var\(/.test(resolved); round++) {
+    resolved = resolved.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, (whole, name: string, fallback?: string) => variables.get(name) ?? fallback ?? whole);
+  }
+  return familyItems(resolved);
+}
+
 /** A list of faces with the Latin faces given in front, where letters would otherwise fall to the Chinese face. */
 export function chalkLeeFamiliesWithLatin(families: readonly string[], latin: readonly string[]): string[] {
   return latin.length && lettersFallToChinese([...families]) ? [...latin, ...families] : [...families];
 }
 
 /** A font-family value with the document's Latin face in front, where letters would otherwise fall to the Chinese face. */
-export function chalkLeeFontFamilyWithLatin(value: string): string {
-  const families = familyItems(value);
-  return lettersFallToChinese(families) ? `${DOCUMENT_LATIN_FACE}, ${value.trim()}` : value;
+export function chalkLeeFontFamilyWithLatin(value: string, variables?: ChalkLeeCssVariables): string {
+  return lettersFallToChinese(resolvedItems(value, variables)) ? `${DOCUMENT_LATIN_FACE}, ${value.trim()}` : value;
 }
 
 const FONT_SIZE = /^[+-]?(?:\d*\.)?\d+(?:px|pt|pc|em|rem|ex|ch|%|in|cm|mm|q|vw|vh|vmin|vmax|lh|rlh)$|^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$/i;
 
 /** The same for the `font` shorthand: the faces come after its size and line height. */
-export function chalkLeeFontShorthandWithLatin(value: string): string {
+export function chalkLeeFontShorthandWithLatin(value: string, variables?: ChalkLeeCssVariables): string {
   const nodes = valueParser(value).nodes;
   const size = nodes.findIndex(node => node.type === "word" && FONT_SIZE.test(node.value));
   if (size < 0) return value;
@@ -77,12 +94,22 @@ export function chalkLeeFontShorthandWithLatin(value: string): string {
   }
   const families = value.slice(end);
   if (!families.trim()) return value;
-  const rewritten = chalkLeeFontFamilyWithLatin(families);
+  const rewritten = chalkLeeFontFamilyWithLatin(families, variables);
   return rewritten === families ? value : `${value.slice(0, end)} ${rewritten}`;
 }
 
-/** A declaration's value with the document's Latin face in front where it sets letters in a Chinese face. */
-export function chalkLeeDeclarationWithLatin(property: string, value: string): string {
+/**
+ * A declaration's value with the document's Latin face in front where it sets letters in a Chinese face, also when it
+ * names the face through a variable the CSS declares (`--design-font: "Songti SC", serif`).
+ */
+export function chalkLeeDeclarationWithLatin(property: string, value: string, variables?: ChalkLeeCssVariables): string {
   const name = property.toLowerCase();
-  return name === "font-family" ? chalkLeeFontFamilyWithLatin(value) : name === "font" ? chalkLeeFontShorthandWithLatin(value) : value;
+  return name === "font-family" ? chalkLeeFontFamilyWithLatin(value, variables) : name === "font" ? chalkLeeFontShorthandWithLatin(value, variables) : value;
+}
+
+/** The variables a parsed sheet declares. */
+export function chalkLeeCssVariables(sheet: { walkDecls: (callback: (decl: { prop: string; value: string }) => void) => void }): ChalkLeeCssVariables {
+  const variables = new Map<string, string>();
+  sheet.walkDecls(decl => { if (decl.prop.startsWith("--")) variables.set(decl.prop, decl.value); });
+  return variables;
 }

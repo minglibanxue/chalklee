@@ -368,7 +368,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const cover = document.appearance.cover;
   const coverSection = cover ? await (async () => {
     const look = chalkLeeCoverLook(cover.style);
-    const coverFonts = look.fontFamilies?.length ? docxRunFonts(look.fontFamilies) : null;
+    const coverFonts = look.fontFamilies?.length ? docxRunFonts(look.fontFamilies, docxRunFonts(body.fontFamilies).ascii) : null;
     const fonts = coverFonts ? `<w:rFonts w:ascii="${xml(coverFonts.ascii)}" w:hAnsi="${xml(coverFonts.ascii)}" w:eastAsia="${xml(coverFonts.eastAsia)}"/>` : "";
     const text = (value: string, sizePt: number, ink: string, bold = false, ownFonts = "") =>
       `<w:r><w:rPr>${ownFonts}${bold ? "<w:b/>" : ""}<w:sz w:val="${Math.round(sizePt * 2)}"/><w:color w:val="${color(ink, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
@@ -487,13 +487,17 @@ function normalizeDocxFontFamilies(fontFamilies: readonly string[] | undefined):
     .map(name => /^katex_main$/i.test(name) ? "Times New Roman" : name);
 }
 
-/** Splits a CSS fallback list into Word's Latin and East Asian body faces. */
-function docxRunFonts(fontFamilies: readonly string[] | undefined): { ascii: string; eastAsia: string } {
+/**
+ * Splits a CSS fallback list into Word's Latin and East Asian body faces. A Chinese face alone sets Chinese text and
+ * letters keep `latin`, as on the paper, unless its letters are drawn for Latin text (微软雅黑).
+ */
+function docxRunFonts(fontFamilies: readonly string[] | undefined, latinFallback = "Times New Roman"): { ascii: string; eastAsia: string } {
   const concrete = normalizeDocxFontFamilies(fontFamilies);
   const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
   const latin = concrete.find(name => !(name in DOCX_EAST_ASIA_NAMES) && !/[\u4e00-\u9fff]/.test(name));
-  const ascii = latin ?? eastAsia ?? "宋体";
-  return { ascii, eastAsia: eastAsia ?? ascii };
+  const ownLetters = !!eastAsia && chalkLeeFamiliesWithLatin([eastAsia], ["latin"])[0] !== "latin";
+  const ascii = latin ?? (ownLetters ? eastAsia! : latinFallback);
+  return { ascii, eastAsia: eastAsia ?? latin ?? "宋体" };
 }
 
 /** Splits an inline CSS font-family value into valid Word rFonts attributes. */

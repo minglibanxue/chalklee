@@ -1,4 +1,4 @@
-import { CHALKLEE_LATIN_FONT_VARIABLE, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_LATIN_FONT_VARIABLE, chalkLeeFontFamilyWithLatin, type ChalkLeeDocument } from "@chalklee/format";
 import type { ZoomPoint } from "../viewers/types";
 import { DOCUMENT_PAGE_GAP_PX, DOCUMENT_PAGE_STYLE } from "../viewers/pageAppearance";
 import { viewportCenter } from "../viewers/zoomAnchor";
@@ -21,7 +21,8 @@ export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.
     minHeight: `${pageCount * size.height + (pageCount - 1) * DOCUMENT_PAGE_GAP_PX}px`,
     padding: spacingCss(page.marginsPt),
     color: body.color,
-    fontFamily: body.fontFamilies.join(", "),
+    // A body list of Chinese faces alone, or of serif, still sets letters in the Latin face.
+    fontFamily: chalkLeeFontFamilyWithLatin(body.fontFamilies.join(", ")),
     fontSize: `${body.fontSizePt}pt`,
     lineHeight: body.lineHeight,
     "--chalklee-paragraph-space-after": `${body.paragraphSpaceAfterPt ?? 0}pt`,
@@ -35,7 +36,7 @@ export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.
     "--chalklee-page-background": page.background.type === "solid" ? page.background.color : page.background.fallbackColor,
     ...(formulaTextFont ? { "--chalklee-formula-text-font": formulaTextFont } : {}),
     // Faces the document CSS names for Chinese text keep this one for letters and digits.
-    ...(latinFace ? { [CHALKLEE_LATIN_FONT_VARIABLE]: latinFace } : {})
+    [CHALKLEE_LATIN_FONT_VARIABLE]: latinFace
   } as React.CSSProperties & Record<string, string | number>;
 }
 

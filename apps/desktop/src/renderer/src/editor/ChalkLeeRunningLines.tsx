@@ -7,7 +7,7 @@ import {
 } from "@chalklee/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
-import { documentFontParts } from "../../../shared/document/bodyFonts";
+import { chalkLeeLatinFaces } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
 
@@ -23,7 +23,7 @@ export function chalkLeeRunningGapPt(marginPt: number) {
 /** Header and footer use their own fonts when set, else the body's. */
 export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, body: ChalkLeeTextAppearance) {
   // Faces named for Chinese text alone keep the body's Latin face for page numbers and letters.
-  return headerFooter.fontFamilies?.length ? chalkLeeFamiliesWithLatin(headerFooter.fontFamilies, documentFontParts(body.fontFamilies).latin) : body.fontFamilies;
+  return chalkLeeFamiliesWithLatin(headerFooter.fontFamilies?.length ? headerFooter.fontFamilies : body.fontFamilies, chalkLeeLatinFaces(body.fontFamilies));
 }
 
 /** Space between the text and each rule. */

@@ -4,7 +4,8 @@ import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
 import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Star } from "lucide-react";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, chalkLeeQuestionNumberName, type ChalkLeeDifficulty } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_LATIN_FONT_VARIABLE, chalkLeeFontFamilyWithLatin, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, chalkLeeQuestionNumberName, type ChalkLeeDifficulty } from "@chalklee/format";
+import { chalkLeeLatinFaceCss } from "../../../shared/document/bodyFonts";
 import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { highlightText } from "../ui/highlightText";
 import type { QuestionBankHighlight } from "./questionPresentation";
@@ -82,7 +83,7 @@ const NEAR_BLACK = /^(#0{3}(0{3})?|black|rgb\(0,\s*0,\s*0\))$/i;
 /** The look a text run carries on the paper. Plain black follows the card, so it stays readable in dark appearance. */
 function textRunStyle(attrs: Record<string, any> | undefined, bodySizePt: number | undefined): CSSProperties {
   const style: CSSProperties = {};
-  if (attrs?.fontFamily) style.fontFamily = String(attrs.fontFamily);
+  if (attrs?.fontFamily) style.fontFamily = chalkLeeFontFamilyWithLatin(String(attrs.fontFamily));
   if (attrs?.fontWeight === "normal") style.fontWeight = 400;
   if (attrs?.fontSizePt && bodySizePt) style.fontSize = `${Number(attrs.fontSizePt) / bodySizePt}em`;
   if (attrs?.color && !NEAR_BLACK.test(String(attrs.color))) style.color = String(attrs.color);
@@ -266,8 +267,11 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     </>;
   };
 
-  const paperType = snapshot.paper?.fontFamilies.length ? { fontFamily: chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont,
-    chalkLeeContentHasMath(snapshot.node as JSONContent)).join(", ") } : undefined;
+  const shownFonts = snapshot.paper?.fontFamilies.length
+    ? chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont, chalkLeeContentHasMath(snapshot.node as JSONContent)) : null;
+  // As on the paper: text in a Chinese face alone keeps the paper's Latin face for its letters.
+  const paperType = shownFonts
+    ? { fontFamily: chalkLeeFontFamilyWithLatin(shownFonts.join(", ")), [CHALKLEE_LATIN_FONT_VARIABLE]: chalkLeeLatinFaceCss(shownFonts) } as CSSProperties : undefined;
   return <div className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;
 }
 
