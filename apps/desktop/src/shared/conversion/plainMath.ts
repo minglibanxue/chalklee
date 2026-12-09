@@ -58,8 +58,8 @@ const VERTICES_BEFORE = /(?:边形|棱柱|棱锥|棱台|多面体|正方体|长�
 const WIDE_ASCII = /[０-９Ａ-Ｚａ-ｚ＋－＝＜＞／]/;
 /** Characters typed for the ones a paper means: the minus, degree, right triangle and congruence as Word and OCR give them. */
 const VARIANTS: Record<string, string> = { "−": "-", "˚": "°", "º": "°", "⊿": "△", "≅": "≌", "∶": ":" };
-/** What a coordinate or an interval holds between its commas: “A（1，2）”, “(−∞，2]”. */
-const SIMPLE_TERM = /^[A-Za-z0-9.\s+\-√'′∞π]$/;
+/** What a coordinate or an interval holds between its commas: “A（1，2）”, “P（1/2，3）”, “(−∞，2]”. */
+const SIMPLE_TERM = /^[A-Za-z0-9.\s+\-/√'′∞π]$/;
 /** Units a single letter may be before “/” after a number: 2m/s, 5g/L. */
 const UNITS_BEFORE_PER = new Set(["m", "g", "t", "L"]);
 /** Exponents and indices typed as characters of their own: x², a₁. */
@@ -452,7 +452,12 @@ function outsideTextGroups(latex: string, change: (part: string) => string, grou
   for (const match of latex.matchAll(TEXT_GROUP)) {
     if (match.index! < from) continue;
     let depth = 0, end = match.index! + match[0].length - 1;
-    for (; end < latex.length; end++) { depth += latex[end] === "{" ? 1 : latex[end] === "}" ? -1 : 0; if (!depth) break; }
+    for (; end < latex.length; end++) {
+      // \{ and \} are braces printed, not a group's.
+      if (latex[end] === "\\") { end++; continue; }
+      depth += latex[end] === "{" ? 1 : latex[end] === "}" ? -1 : 0;
+      if (!depth) break;
+    }
     result += change(latex.slice(from, match.index)) + group(latex.slice(match.index, end + 1));
     from = end + 1;
   }

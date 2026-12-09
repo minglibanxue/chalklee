@@ -55,7 +55,7 @@ describe("plain typed mathematics in a mathematics paper", () => {
 
   it("reads ratios, coordinates, roots, primes, sets and the variants Word and OCR type", () => {
     expect(written("AB:CD=2:3，AB：CD=2：3，解：x=2").text).toBe("$AB:CD=2:3$，$AB:CD=2:3$，解：$x=2$");
-    expect(written("点A（1，2），点B(3，4)").text).toBe("点$A(1,2)$，点$B(3,4)$");
+    expect(written("点A（1，2），点B(3，4)，点P（1/2，3）").text).toBe("点$A(1,2)$，点$B(3,4)$，点$P(1/2,3)$");
     expect(written("√(x+1)+√ab≤3").text).toBe("$\\sqrt{x+1}+\\sqrt{ab}\\le 3$");
     expect(written("点C落在C″处").text).toBe("点$C$落在$C''$处");
     expect(written("已知集合A={1,2,3}，B={x|x>0}，求A∩B，a∈A").text).toBe("已知集合$A=\\{1,2,3\\}$，$B=\\{x\\mid x>0\\}$，求$A\\cap B$，$a\\in A$");
@@ -65,7 +65,8 @@ describe("plain typed mathematics in a mathematics paper", () => {
 
   it("sets the units in the formulas already there upright, as the units written as text are", () => {
     expect(written(math("AB = 12cm"), "，", math("x(cm/s)"), "，", math("2m+1")).text).toBe("$AB = 12\\mathrm{cm}$，$x(\\mathrm{cm/s})$，$2m+1$");
-    expect(written(math("v = 12m/s"), "，", math("V = 8m^3"), "，", math("\\text{速度为5cm/s}")).text).toBe("$v = 12\\mathrm{m/s}$，$V = 8m^3$，$\\text{速度为5cm/s}$");
+    expect(written(math("v = 12m/s"), "，", math("V = 8m^3"), "，", math("\\text{速度为5cm/s}"), "，", math("\\text{a\\}12cm}")).text)
+      .toBe("$v = 12\\mathrm{m/s}$，$V = 8m^3$，$\\text{速度为5cm/s}$，$\\text{a\\}12cm}$");
     // As text, 2m/s is a measure like 2cm/s.
     expect(written("速度为2m/s，10m/min，5g/L，v=2m/s").text).toBe("速度为2m/s，10m/min，5g/L，$v=2\\mathrm{m}/\\mathrm{s}$");
   });
