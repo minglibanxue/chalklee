@@ -1,6 +1,6 @@
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS,
   isQuestionContextTag,
@@ -25,7 +25,9 @@ import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNF
 import { insertAfterQuestionLabel, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
+import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { LibraryFilterRow } from "./LibraryFilterRow";
+import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, editableQuestionSnapshot, type QuestionSnapshotLoader } from "./questionSnapshotCache";
@@ -80,14 +82,16 @@ export interface QuestionLibraryBeside {
   documentPath: string;
   /** The questions on the paper as it is now, saved or not; the library knows it as last saved. */
   documentQuestionIds: ReadonlySet<string>;
+  /** Questions placed onto this paper from the library in this session (cardKey -> questionIds still on the paper). */
+  placedByCard: ReadonlyMap<string, readonly string[]>;
   /** The question the caret is in on the paper; null while it is in none. */
   target: { id: string; label: string } | null;
   busy: boolean;
   onReplace(item: QuestionBankResult): void;
   /** After the target, or where the caret is while there is none. */
   onInsert(item: QuestionBankResult): void;
-  /** A card brought from 本地搜题 to take a question's place: shown once its list is in, as the chosen card. */
-  reveal: { key: string; request: number } | null;
+  /** A card brought from 本地搜题 to take a question's place: pinned at the top of the list until the search changes. */
+  pinned: QuestionBankResult | null;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -122,7 +126,14 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const { observe, observeNear, revealVisible } = useQuestionCardViewport();
   const [papers] = useState(() => createQuestionPaperQueue(() => listRef.current));
   useEffect(() => () => papers.dispose(), [papers]);
-  const items = response?.items ?? [];
+  const rawItems = response?.items ?? [];
+  const pinned = beside?.pinned ?? null;
+  const items = useMemo(() => {
+    if (!pinned) return rawItems;
+    const pinnedKey = questionKey(pinned);
+    const match = rawItems.find(candidate => questionKey(candidate) === pinnedKey);
+    return [match ?? pinned, ...rawItems.filter(candidate => questionKey(candidate) !== pinnedKey)];
+  }, [rawItems, pinned]);
   // Each search tab comes back where it was scrolled to.
   const searchId = library.currentSearchId;
   const currentSearchRef = useRef(searchId);
@@ -320,15 +331,15 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     observer.observe(controls);
     return () => observer.disconnect();
   }, []);
-  const revealedRef = useRef(0);
-  const reveal = beside?.reveal ?? null;
+  const pinnedKey = pinned ? questionKey(pinned) : null;
+  const pinnedScrollRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!active || !reveal || reveal.request === revealedRef.current || pending || !items.some(item => questionKey(item) === reveal.key)) return;
-    revealedRef.current = reveal.request;
-    // After the cards above it have laid out, so it stays where it was brought to.
-    const timer = window.setTimeout(() => findQuestionCard(listContentRef.current, reveal.key)?.scrollIntoView({ block: "start" }), 120);
-    return () => window.clearTimeout(timer);
-  }, [active, reveal, pending, items]);
+    if (!active || !pinnedKey) { pinnedScrollRef.current = null; return; }
+    const token = `${searchId}\u0000${pinnedKey}`;
+    if (pinnedScrollRef.current === token) return;
+    pinnedScrollRef.current = token;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [active, searchId, pinnedKey]);
   const choose = (item: QuestionBankResult, focus = false) => { select(item); if (focus) focusCard(questionKey(item)); };
   const copiesOf = (item: QuestionBankResult) => [questionLocationOf(item), ...item.duplicates];
   const isPicked = (item: QuestionBankResult) => Boolean(pickedKeys?.size) && copiesOf(item).some(copy => pickedKeys!.has(pickKey(copy.path, copy.questionId)));
@@ -358,7 +369,14 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
       event.preventDefault();
       // Beside a paper the card is there to go in it; Enter puts it in place of the question the caret is in.
       if (!beside) onOpenPaper(questionLocationOf(item), highlight);
-      else if (beside.target && !beside.busy && !copiesOf(item).some(copy => copy.path === beside.documentPath && copy.questionId === beside.target!.id)) beside.onReplace(item);
+      else {
+        const key = questionKey(item);
+        const isTarget = Boolean(beside.target) && (
+          copiesOf(item).some(copy => copy.path === beside.documentPath && copy.questionId === beside.target!.id)
+          || (beside.placedByCard.get(key)?.includes(beside.target!.id) ?? false)
+        );
+        if (beside.target && !beside.busy && !isTarget) beside.onReplace(item);
+      }
     } else if (event.key === " ") {
       event.preventDefault();
       onToggleBasket(questionLocationOf(item), copiesOf(item));
@@ -431,7 +449,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               {input ? <button type="button" className="question-bank-icon-button" title="清空关键词" aria-label="清空关键词" onClick={clearQuery}><X size={13} /></button> : null}
             </label>
             <div className="question-library-search-actions">
-              {onToggleTagSidebar ? (
+              {beside ? (
+                <BesideTagPicker library={library} active={active} count={tagConditionCount} />
+              ) : onToggleTagSidebar ? (
                 <button
                   type="button"
                   className="question-library-filter-toggle"
@@ -554,7 +574,10 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               : <>
                 {items.map((item, index) => {
                   const key = questionKey(item);
-                  const here = beside ? copiesOf(item).filter(copy => copy.path === beside.documentPath && beside.documentQuestionIds.has(copy.questionId)) : [];
+                  const hereIds = beside ? [
+                    ...copiesOf(item).filter(copy => copy.path === beside.documentPath && beside.documentQuestionIds.has(copy.questionId)).map(copy => copy.questionId),
+                    ...(beside.placedByCard.get(key) ?? [])
+                  ] : [];
                   return (
                     <QuestionCard
                       key={`${searchId}\u0000${key}`}
@@ -596,8 +619,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       besideCard={beside ? {
                         target: beside.target,
                         busy: beside.busy,
-                        isTarget: Boolean(beside.target) && here.some(copy => copy.questionId === beside.target!.id),
-                        inDocument: here.length > 0,
+                        isTarget: Boolean(beside.target) && hereIds.includes(beside.target!.id),
+                        inDocument: hereIds.length > 0,
                         onReplace: () => beside.onReplace(item),
                         onInsert: () => beside.onInsert(item)
                       } : null}
@@ -607,8 +630,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                     />
                   );
                 })}
-                {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {response.total - items.length} 题）</button>
-                  : response.total > items.length ? <p className="question-bank-more">只显示前 {items.length} 题，加关键词或条件可以缩小范围</p> : null}
+                {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, response.total - rawItems.length)} 题）</button>
+                  : response.total > rawItems.length ? <p className="question-bank-more">只显示前 {rawItems.length} 题，加关键词或条件可以缩小范围</p> : null}
               </>}
           </div>
         </div>
@@ -641,6 +664,95 @@ function EmptyLibrary({ response, searching, filtered, removedList, onClear }: {
 }
 
 /** What a saved edit did, in one line; a plain save to one document needs only the undo beside it. */
+function BesideTagPicker({ library, active, count }: { library: QuestionLibrary; active: boolean; count: number }) {
+  const id = useId();
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => { if (!active && open) setOpen(false); }, [active, open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const popover = popoverRef.current, anchorEl = triggerRef.current;
+    if (!popover || !anchorEl) { setOpen(false); return; }
+    // The top layer escapes clipping while keeping .question-bank-beside-frame ancestry so the paper's target frame stays.
+    popover.popover = "manual";
+    popover.showPopover();
+    const position = () => {
+      const rect = appSelectMenuPosition(anchorEl.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, 420, 268, 420, "end");
+      Object.assign(popover.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
+    };
+    position();
+    window.addEventListener("resize", position);
+    return () => {
+      if (popover.matches(":popover-open")) popover.hidePopover();
+      window.removeEventListener("resize", position);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) setOpen(false); };
+    const closeOther = (event: Event) => { if ((event as CustomEvent<string>).detail !== id) setOpen(false); };
+    const closeBlur = () => setOpen(false);
+    const closeEsc = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("keydown", closeEsc);
+    window.addEventListener(APP_MENU_OPEN_EVENT, closeOther);
+    window.addEventListener("blur", closeBlur);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("keydown", closeEsc);
+      window.removeEventListener(APP_MENU_OPEN_EVENT, closeOther);
+      window.removeEventListener("blur", closeBlur);
+    };
+  }, [id, open]);
+
+  return (
+    <span ref={rootRef} className="question-tag-picker-anchor">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="question-library-filter-toggle"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title="按标签筛选"
+        onClick={() => {
+          if (open) setOpen(false);
+          else { window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT, { detail: id })); setOpen(true); }
+        }}
+      >
+        <Tag size={14} aria-hidden="true" />
+        <span>标签</span>
+        {!open && count ? <em>{count}</em> : null}
+      </button>
+      <div
+        ref={popoverRef}
+        className="question-tag-popover"
+        role="dialog"
+        aria-label="按标签筛选"
+        onKeyDown={event => {
+          if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          triggerRef.current?.focus({ preventScroll: true });
+        }}
+      >
+        {open ? <QuestionTagTreePanel library={library} picker revealSelection /> : null}
+      </div>
+    </span>
+  );
+}
+
 function contentEditText(result: QuestionContentSaveResult) {
   const names = (list: readonly string[]) => list.map(name => `《${name}》`).join("、");
   return [
@@ -869,9 +981,15 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
             {item.score != null ? <span className="question-card-meta">{item.score} 分</span> : null}
           </>}
         </div>
-        <button type="button" className="question-card-source" title={`打开文档并选中这道题\n${item.relativePath}`} onClick={onOpenPaper}>
-          <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
-        </button>
+        {besideCard ? (
+          <span className="question-card-source is-static" title={item.relativePath}>
+            <span>{item.documentTitle}</span>
+          </span>
+        ) : (
+          <button type="button" className="question-card-source" title={`打开文档并选中这道题\n${item.relativePath}`} onClick={onOpenPaper}>
+            <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
+          </button>
+        )}
         <div className="question-card-head-end">
           {item.duplicates.length ? onShowSources ? (
             <button type="button" className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题，点击查看`} onClick={onShowSources}>
@@ -886,7 +1004,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
                 aria-label={besideCard.target ? insertAfterQuestionLabel(besideCard.target.label) : "插到光标处"} onClick={besideCard.onInsert}>
                 <CornerDownLeft size={14} />
               </button>
-              <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
+              <button type="button" className={`question-card-basket${inBasket ? " selected" : " is-quiet"}`} aria-pressed={inBasket}
                 title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
                 <ShoppingBasket size={15} />
               </button>

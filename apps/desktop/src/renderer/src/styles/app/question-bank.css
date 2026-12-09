@@ -75,6 +75,30 @@
 
 /* Library tag tree: the teacher's nested groups, tags outside every group, then untagged questions. */
 .question-tag-tree { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--cm-ui-text); font-size: var(--cm-font-size-body); }
+.question-tag-picker-anchor { display: inline-flex; flex: none; }
+/* Beside a paper, tags open as a floating picker under the 标签 button so the paper and candidate cards stay side by side. */
+.question-tag-popover {
+  display: none; position: fixed; inset: auto; margin: 0; padding: 0; z-index: 100;
+  box-sizing: border-box; overflow: hidden;
+  border: 0.5px solid var(--cm-ui-border); border-radius: 12px;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface-raised);
+  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+}
+.question-tag-popover:popover-open { display: flex; flex-direction: column; }
+.question-tag-popover::backdrop { background: transparent; pointer-events: none; }
+.question-tag-tree.is-picker { max-height: inherit; }
+.question-tag-tree.is-picker > .sidebar-overlay-scroll-shell { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+.question-tag-tree.is-picker > .sidebar-overlay-scroll-shell > .sidebar-overlay-scroll-area { position: static !important; flex: 1 1 auto; min-height: 0; max-height: 100%; }
+.question-tag-picker-header {
+  flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px;
+}
+.question-tag-picker-header > .workspace-tree-filter { height: 28px; padding-left: 8px; }
+.question-tag-picker-header > .workspace-tree-filter input { font-size: var(--cm-font-size-small); }
+.question-tag-picker-fold {
+  flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0;
+  border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; cursor: pointer;
+}
+.question-tag-tree.is-picker .question-tag-tree-scroll { padding: 2px 6px 8px; }
 .question-tag-no-match { padding: 22px 16px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); text-align: center; }
 .question-tag-tree-scroll { padding: 4px 8px 14px; }
 .question-tag-row > em { min-width: 16px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
@@ -385,6 +409,7 @@
   min-width: 0; height: 24px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
+.question-card-source.is-static { cursor: default; }
 .question-card-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .question-card-source > svg { flex: none; }
 .question-card-copies {
@@ -397,6 +422,7 @@
   flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0; box-sizing: border-box;
   border: 0; border-radius: 8px; color: var(--cm-ui-muted); background: transparent; cursor: pointer;
 }
+.question-card-basket.is-quiet { opacity: 0; }
 .question-card-basket.selected { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 /* The question keeps its document's column width and sits in the middle of a wider card; the head and tags span it.
    A column as wide as the document's keeps every card from one document on the same left edge. */
@@ -427,9 +453,9 @@
   flex: none; height: 26px; display: inline-flex; align-items: center; gap: 3px; padding: 0 10px 0 8px; box-sizing: border-box;
   border: 0; border-radius: 6px; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
-.question-card:hover :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in),
-.question-card:focus-within :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in),
-.question-card.selected :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in) { opacity: 1; }
+.question-card:hover :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in, .question-card-basket.is-quiet),
+.question-card:focus-within :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in, .question-card-basket.is-quiet),
+.question-card.selected :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in, .question-card-basket.is-quiet) { opacity: 1; }
 .question-card-insert:disabled { cursor: default; }
 /* Beside a paper: the card that is the question to replace, or one the paper already holds, says so quietly. */
 .question-card-here { flex: none; padding: 0 4px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); white-space: nowrap; }

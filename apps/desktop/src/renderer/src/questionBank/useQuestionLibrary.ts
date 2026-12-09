@@ -131,9 +131,10 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     return () => savedTrees.removeEventListener("saved", listener);
   }, [workspaceRoot]);
   useEffect(() => {
+    if (!persist) return;
     const timer = window.setTimeout(() => { try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed])); } catch { /* Preference only. */ } }, 200);
     return () => window.clearTimeout(timer);
-  }, [collapsed]);
+  }, [persist, collapsed]);
   // The tabs' conditions come back with the workspace; the state carries its own root, so a switch never saves one workspace's tabs under another.
   const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll, sort, document }) => [id, query, filters, selection, matchAll, sort, document])]);
   useEffect(() => {

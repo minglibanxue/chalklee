@@ -382,15 +382,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               <SquareCheck size={14} /><span>多选</span>
             </button>
           ) : null}
-          {replaceable ? (
-            <button type="button" title="在旁边打开题库，挑一道题替换它" aria-label="替换"
-              onClick={run(() => {
-                const request = chalkLeeQuestionReplaceRequest(editor.state, String(node.attrs.id));
-                if (request) replace!.open(request);
-              }, true, false)}>
-              <Replace size={14} /><span>替换</span>
-            </button>
-          ) : null}
           {canSplit ? <button type="button" title="拆成单独的题，材料留在原处，题号不变" aria-label="拆开" onClick={run(() => withPosition(value => {
             const transaction = chalkLeeSplitQuestionGroupTransaction(editor.state, value);
             if (!transaction) return;
@@ -398,6 +389,17 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
+          {replaceable || canPutInBox || inBox || (openWhiteboard && position !== false && !isNestedQuestion(editor, position)) || (removable && !confirmDelete)
+            ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
+          {replaceable ? (
+            <button type="button" title="在旁边打开题库，挑一道题替换它" aria-label="搜题替换"
+              onClick={run(() => {
+                const request = chalkLeeQuestionReplaceRequest(editor.state, String(node.attrs.id));
+                if (request) replace!.open(request);
+              }, true, false)}>
+              <Replace size={14} /><span>搜题替换</span>
+            </button>
+          ) : null}
           {canPutInBox ?<button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
             const transaction = chalkLeePutQuestionInBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
@@ -420,14 +422,14 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           ) : null}
           {confirmDelete ? (
             <>
-              <button type="button" className="danger confirm" title="确认删除整题" aria-label="确认删除整题" onClick={run(() => {
+              <button type="button" className="danger confirm" title="确认删除题目" aria-label="确认删除题目" onClick={run(() => {
                 setConfirmDelete(false);
                 setActionsOpen(false);
                 withPosition(value => deleteQuestion(editor, value));
               }, true)}><Check size={14} /><span>确认删除</span></button>
               <button type="button" title="取消删除" aria-label="取消删除" onClick={run(() => setConfirmDelete(false))}><X size={14} /><span>取消</span></button>
             </>
-          ) : <button type="button" className="danger" title="删除整题" aria-label="删除整题" onClick={run(() => setConfirmDelete(true))}><Trash2 size={14} /><span>删除</span></button>}
+          ) : <button type="button" className="danger" title="删除题目" aria-label="删除题目" onClick={run(() => setConfirmDelete(true))}><Trash2 size={14} /><span>删除题目</span></button>}
           {askAssistant && !confirmDelete ? (
             <div className="chalklee-question-assistant-actions" role="group" aria-label="ChalkLee AI">
               <small>ChalkLee AI</small>
