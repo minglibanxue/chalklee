@@ -2,6 +2,7 @@ export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
+import { chalkLeeDocumentChineseFont, documentFontParts } from "./bodyFonts";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
 export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeBoxStyle = {
@@ -63,25 +64,40 @@ export function chalkLeeLayoutBodyOf(body: ChalkLeeTextAppearance): ChalkLeeLayo
  * back to the standard first, so a template looks the same whichever one was tried before (小学楷体三号, then 无).
  * Then the layout sets what it chose: its size, line height and paragraph spacing, and its fonts only when it chose
  * any; a template made on the computer's fonts leaves each document's own, as a template without body text does.
+ * The Chinese and the Latin face each go their own way, as 正文 sets them: a template choosing 楷体 alone keeps the
+ * document's Arial, and its 楷体 goes back when it is left even after the Latin face was changed.
  */
 export function chalkLeeLayoutAppliedBody(body: ChalkLeeTextAppearance, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeTextAppearance {
   const standard = CHALKLEE_STANDARD_APPEARANCE.body;
   const spacing = (from: { fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number }) =>
     ({ fontSizePt: from.fontSizePt, lineHeight: from.lineHeight, paragraphSpaceAfterPt: from.paragraphSpaceAfterPt ?? 0 });
-  let fontFamilies = body.fontFamilies;
+  const own = fontChoices(body.fontFamilies);
+  let { latin, chinese } = own;
   let sizes = spacing(body);
   if (previous?.body) {
-    if (previous.body.fontFamilies && sameChalkLeeValue(fontFamilies, previous.body.fontFamilies)) fontFamilies = standard.fontFamilies;
+    const was = previous.body.fontFamilies ? fontChoices(previous.body.fontFamilies) : null;
+    if (was?.latin && sameChalkLeeValue(latin, was.latin)) latin = null;
+    if (was?.chinese && sameChalkLeeValue(chinese, was.chinese)) chinese = null;
     if (sameChalkLeeValue(sizes, spacing(previous.body))) sizes = spacing(standard);
   }
   if (layout.body) {
-    if (layout.body.fontFamilies) fontFamilies = layout.body.fontFamilies;
+    const chosen = layout.body.fontFamilies ? fontChoices(layout.body.fontFamilies) : null;
+    if (chosen?.latin) latin = chosen.latin;
+    if (chosen?.chinese) chinese = chosen.chinese;
     sizes = spacing(layout.body);
   }
+  const standardParts = documentFontParts(standard.fontFamilies);
+  const fontFamilies = sameChalkLeeValue({ latin, chinese }, own) ? body.fontFamilies : [...latin ?? standardParts.latin, ...chinese ?? standardParts.chinese];
   const { paragraphSpaceAfterPt: _space, ...rest } = body;
   const next = { ...rest, fontFamilies: [...fontFamilies], fontSizePt: sizes.fontSizePt, lineHeight: sizes.lineHeight,
     ...(sizes.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: sizes.paragraphSpaceAfterPt } : {}) };
   return sameChalkLeeValue(next, body) ? body : next;
+}
+
+/** The faces a body chose for each script, `null` for one that follows this computer's default. */
+function fontChoices(fontFamilies: readonly string[]): { latin: string[] | null; chinese: string[] | null } {
+  const parts = documentFontParts(fontFamilies);
+  return { latin: parts.latinFollows ? null : parts.latin, chinese: chalkLeeDocumentChineseFont(fontFamilies) === null ? null : parts.chinese };
 }
 
 /** Whether the body text is the application's, its fonts the computer's: then a layout made from the document leaves each document's own. */

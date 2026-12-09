@@ -251,7 +251,8 @@ describe("ChalkLee toolbar formatting presets", () => {
     const arialOnChinese = chalkLeeFontFamilyOptions(cmBody, "Arial, Liberation Sans, sans-serif", [], "chinese");
     expect(arialOnChinese.selectedValue).toBe(cmBody.join(", "));
     const yaheiOnLatin = chalkLeeFontFamilyOptions(cmBody, "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif", [], "latin");
-    expect(chalkLeeFontFamilyLabel(yaheiOnLatin.selectedValue, "latin")).toBe("微软雅黑");
+    // 微软雅黑 sets Chinese alone, as any Chinese face: letters in it are in the document's face.
+    expect(chalkLeeFontFamilyLabel(yaheiOnLatin.selectedValue, "latin")).toBe("Computer Modern");
     const both = "Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif";
     expect(chalkLeeFontFamilyOptions(cmBody, both, [], "latin").selectedValue).toBe("Arial, Liberation Sans, sans-serif");
     expect(chalkLeeFontFamilyOptions(cmBody, both, [], "chinese").selectedValue).toBe("Kaiti SC, KaiTi, STKaiti, serif");

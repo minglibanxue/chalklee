@@ -80,9 +80,11 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     {askAssistant ? <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${what}设计一个新样式：${wish}`)} /> : null}
     {choices}
   </div>;
-  const shownSize = chalkLeeShownBody(documentBody, design?.css).fontSizePt;
+  const shownBody = chalkLeeShownBody(documentBody, design?.css), shownSize = shownBody.fontSizePt;
   const ownChinese = chalkLeeDocumentChineseFont(documentBody.fontFamilies), ownLatin = chalkLeeDocumentLatinFont(documentBody.fontFamilies);
-  const bodySummary = [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && chalkLeeLatinFontLabel(ownLatin), shownSize != null && chalkLeeBodyFontSizeLabel(shownSize)]
+  // Faces the document CSS sets on the whole page are what shows, 自定义 as in 正文 itself.
+  const fontSummary = shownBody.cssFontFaces ? ["自定义"] : [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && chalkLeeLatinFontLabel(ownLatin)];
+  const bodySummary = [...fontSummary, shownSize != null && chalkLeeBodyFontSizeLabel(shownSize)]
     .filter(Boolean).join(" ") || null;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),

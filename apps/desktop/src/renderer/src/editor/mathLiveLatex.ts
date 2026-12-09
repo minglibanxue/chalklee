@@ -97,7 +97,49 @@ function spaceOperatorArguments(latex: string): string {
  * Only the drawing changes: the formula editor and the document keep the formula as written.
  */
 export function shownMathLatex(latex: string): string {
-  return spaceOperatorArguments(mathLiveLatex(latex)).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
+  return chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
+}
+
+/** Commands whose argument is text already, or is read by its own rules (chemistry), where Chinese stays as written. */
+const TEXT_ARGUMENT = /^(?:text(?:rm|normal|up|md|bf|it|sl|sf|tt)?|mbox|hbox|emph|tag\*?|operatorname\*?|ce|pu)$/;
+const BOLD_ARGUMENT = /^(?:mathbf|boldsymbol|bm)$/;
+const CHINESE_RUN = /[\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF\u2018-\u201D\u2026]+/uy;
+
+/**
+ * Chinese written in a formula outside \text, as in S_{阴影}, P(甲) or \mathrm{甲}, is shown as \text: MathLive
+ * would set it in its math face, which has no Chinese, so it fell to the system's sans-serif. As text it takes the
+ * face of the words around the formula, as \text does. A single character right after _ or ^ stays the only one
+ * raised. Only what MathLive shows changes; the document keeps the formula as written.
+ */
+export function chineseAsText(latex: string): string {
+  if (!/[\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]/u.test(latex)) return latex;
+  const groups: ("text" | "bold" | "math")[] = [];
+  const kind = () => groups[groups.length - 1] ?? "math";
+  let result = "", opens: "text" | "bold" | null = null;
+  for (let at = 0; at < latex.length;) {
+    const char = latex[at];
+    if (char === "\\") {
+      const command = /\\(?:[A-Za-z]+\*?|[\s\S]?)/y;
+      command.lastIndex = at;
+      const name = command.exec(latex)![0];
+      const word = name.slice(1);
+      opens = TEXT_ARGUMENT.test(word) ? "text" : BOLD_ARGUMENT.test(word) ? "bold" : null;
+      result += name;
+      at += name.length;
+      continue;
+    }
+    if (char === "{") { groups.push(opens ?? kind()); opens = null; result += char; at++; continue; }
+    if (char === "}") { groups.pop(); result += char; at++; continue; }
+    if (/\s/.test(char)) { result += char; at++; continue; }
+    opens = null;
+    CHINESE_RUN.lastIndex = at;
+    const run = kind() === "text" ? null : CHINESE_RUN.exec(latex)?.[0];
+    if (!run) { result += char; at++; continue; }
+    const taken = /[_^]\s*$/.test(result) ? Array.from(run)[0] : run;
+    result += `${kind() === "bold" ? "\\textbf" : "\\text"}{${taken}}`;
+    at += taken.length;
+  }
+  return result;
 }
 
 /**

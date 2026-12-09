@@ -300,8 +300,8 @@ export interface QuestionSnapshot {
   assets: QuestionSnapshotAsset[];
   /** Assets left out of a folded preview because they appear only in answers or analysis. */
   deferredAssetIds?: string[];
-  /** The document's body type, so a card reads like the paper. */
-  paper?: { fontFamilies: string[]; fontSizePt: number };
+  /** The document's body type, so a card reads like the paper; `hasMath`, whether the whole paper holds formulas, decides its “自动” Latin face. */
+  paper?: { fontFamilies: string[]; fontSizePt: number; hasMath?: boolean };
   /** The document's look holding only this question, for drawing it with the paper's own editor. */
   document?: ChalkLeeDocument;
   /** Whether its paper tells its type, set on it or named by its section heading, rather than its shape alone. Without it, a type set on the node. */

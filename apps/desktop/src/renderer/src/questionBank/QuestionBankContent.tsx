@@ -268,7 +268,7 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
   };
 
   const shownFonts = snapshot.paper?.fontFamilies.length
-    ? chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont, chalkLeeContentHasMath(snapshot.node as JSONContent)) : null;
+    ? chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont, snapshot.paper.hasMath ?? chalkLeeContentHasMath(snapshot.node as JSONContent)) : null;
   // As on the paper: text in faces named for one script keeps the paper's face for the other, words in formulas its faces.
   const paperType = shownFonts ? chalkLeePaperFontStyle(shownFonts) as CSSProperties : undefined;
   return <div className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileChalkLeeBoxStyleCss, compileChalkLeeDesign } from "./design";
-import { chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, isChineseFontFamily } from "./fontFamilies";
+import { chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, isChineseFontFamily, chalkLeeChosenFamilies, chalkLeeFontShorthandParts } from "./fontFamilies";
 
 const LATIN = 'var(--chalklee-latin-font, "Times New Roman")';
 
@@ -43,7 +43,23 @@ describe("letters keep the document's Latin face", () => {
     // 楷体 alone: letters in the document's Latin face; both named: as named.
     expect(chalkLeeSpanFontFamily("Kaiti SC, KaiTi, STKaiti, serif")).toBe(`${LATIN}, Kaiti SC, KaiTi, STKaiti, serif`);
     expect(chalkLeeSpanFontFamily("Arial, Kaiti SC, serif")).toBe("Arial, Kaiti SC, serif");
-    expect(chalkLeeSpanFontFamily("Microsoft YaHei, sans-serif")).toBe("Microsoft YaHei, sans-serif");
+    // 微软雅黑 the teacher picks sets Chinese alone too, as in Word, whatever letters it has.
+    expect(chalkLeeSpanFontFamily("Microsoft YaHei, sans-serif")).toBe(`${LATIN}, Microsoft YaHei, sans-serif`);
+  });
+
+  it("sets each script in the faces chosen for it, the other in the faces given", () => {
+    expect(chalkLeeChosenFamilies(["Kaiti SC", "serif"], ["Arial"], ["Songti SC"])).toEqual(["Arial", "Kaiti SC", "serif"]);
+    expect(chalkLeeChosenFamilies(["Georgia", "serif"], ["Arial"], ["Songti SC"])).toEqual(["Georgia", "Songti SC", "serif"]);
+    expect(chalkLeeChosenFamilies(["PingFang SC"], ["Times New Roman"], [])).toEqual(["Times New Roman", "PingFang SC"]);
+    expect(chalkLeeChosenFamilies(["Georgia", "Kaiti SC"], ["Arial"], ["Songti SC"])).toEqual(["Georgia", "Kaiti SC"]);
+  });
+
+  it("reads the parts of a font shorthand", () => {
+    const value = 'italic bold 12pt/1.6 "Songti SC", serif';
+    const parts = chalkLeeFontShorthandParts(value)!;
+    expect(parts).toMatchObject({ before: ["italic", "bold"], size: "12pt", lineHeight: "1.6" });
+    expect(value.slice(parts.familyStart).trim()).toBe('"Songti SC", serif');
+    expect(chalkLeeFontShorthandParts("caption")).toBeNull();
   });
 
   it("gives a list of faces the Latin faces in front", () => {

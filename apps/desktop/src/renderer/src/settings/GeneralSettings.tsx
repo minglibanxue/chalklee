@@ -34,8 +34,8 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
   const latinFont = useChalkLeeLatinFont();
   // The system lists its fonts only in answer to a click, so they are read when a list is first opened.
   const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
-  const chineseOptions = useMemo(() => chineseFontOptions(localFamilies), [localFamilies]);
-  const latinOptions = useMemo(() => latinFontOptions(localFamilies), [localFamilies]);
+  const chineseOptions = useMemo(() => chineseFontOptions(localFamilies, chineseFont), [localFamilies, chineseFont]);
+  const latinOptions = useMemo(() => latinFontOptions(localFamilies, latinFont), [localFamilies, latinFont]);
   // null until the main process answers, so the switch never claims a state the app does not have.
   const [closeToTray, setCloseToTray] = useState<boolean | null>(null);
   const [windowSaving, setWindowSaving] = useState(false);

@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
@@ -9,7 +10,7 @@ import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeFamiliesWithLatin, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeRunningLine } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeRunningLine } from "@chalklee/format";
 
 export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
@@ -368,8 +369,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const cover = document.appearance.cover;
   const coverSection = cover ? await (async () => {
     const look = chalkLeeCoverLook(cover.style);
-    const coverFonts = look.fontFamilies?.length ? docxRunFonts(look.fontFamilies, docxRunFonts(body.fontFamilies).ascii) : null;
-    const fonts = coverFonts ? `<w:rFonts w:ascii="${xml(coverFonts.ascii)}" w:hAnsi="${xml(coverFonts.ascii)}" w:eastAsia="${xml(coverFonts.eastAsia)}"/>` : "";
+    const fonts = look.fontFamilies?.length ? docxRFonts(docxRunFonts(look.fontFamilies, docxRunFonts(body.fontFamilies))) : "";
     const text = (value: string, sizePt: number, ink: string, bold = false, ownFonts = "") =>
       `<w:r><w:rPr>${ownFonts}${bold ? "<w:b/>" : ""}<w:sz w:val="${Math.round(sizePt * 2)}"/><w:color w:val="${color(ink, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
     const width = pageWidth - page.marginsPt.left - page.marginsPt.right;
@@ -398,11 +398,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // updates with its own page numbers when the document opens; until then each entry is listed without one.
   const toc = document.appearance.tableOfContents;
   const tocLook = toc ? chalkLeeTocLook(toc.style) : null;
+  // Contents, header and footer in faces of their own, where they have them, as on the paper.
+  const ownFonts = (fontFamilies: readonly string[] | undefined) => fontFamilies?.length ? docxRFonts(docxRunFonts(fontFamilies, docxRunFonts(body.fontFamilies))) : "";
+  const tocFonts = ownFonts(tocLook?.fontFamilies);
   const tocSection = toc && tocLook ? (() => {
     const entries = chalkLeeTocEntries(chalkLeeDocumentHeadings(document), toc, document.appearance.headingNumbering);
     const top = entries.length ? Math.min(...entries.map(entry => entry.level)) : 1;
     const title = chalkLeeTocTitle(toc);
-    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="36"/><w:color w:val="${color(tocLook.accentColor, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
+    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r><w:rPr>${tocFonts}<w:b/><w:sz w:val="36"/><w:color w:val="${color(tocLook.accentColor, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
     const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const rows = entries.length
@@ -417,7 +420,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const pageContentWidth = pageWidth - page.marginsPt.left - page.marginsPt.right;
   const runningLine = (line: ChalkLeeRunningLine, edge: "top" | "bottom") => {
     const look = chalkLeeRunningLook(headerFooter, line);
-    const runStyle = `<w:rPr>${look.fontWeight === "bold" ? "<w:b/>" : ""}${look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : ""}<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/><w:color w:val="${color(look.color, "1F2937")}"/></w:rPr>`;
+    const runStyle = `<w:rPr>${ownFonts(headerFooter.fontFamilies)}${look.fontWeight === "bold" ? "<w:b/>" : ""}${look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : ""}<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/><w:color w:val="${color(look.color, "1F2937")}"/></w:rPr>`;
     const text = (value = "") => chalkLeeRunningParts(value.trim()).map(part => typeof part !== "string"
       ? part.field === "title" ? run(document.metadata.title) : `<w:fldSimple w:instr="${part.field === "page" ? "PAGE" : front ? "SECTIONPAGES" : "NUMPAGES"}"><w:r><w:t>1</w:t></w:r></w:fldSimple>`
       : run(part)).join("");
@@ -445,7 +448,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const section = `<w:sectPr>${references.join("")}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${front ? '<w:pgNumType w:start="1"/>' : ""}<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"/>${headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}</w:sectPr>`;
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${content}${section}</w:body></w:document>`);
   const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${Math.round((body.fontSizePt + (i === 0 ? 6 : 2)) * 2)}"/></w:rPr></w:style>`).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt) : ""}</w:styles>`);
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${Math.round((body.fontSizePt + (i === 0 ? 6 : 2)) * 2)}"/></w:rPr></w:style>`).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt, tocFonts) : ""}</w:styles>`);
   if (toc) {
     // Word asks to update fields on opening, which fills in the contents' page numbers.
     relate("settings", "settings.xml");
@@ -471,58 +474,47 @@ const DOCX_EAST_ASIA_NAMES: Record<string, string> = {
   "Microsoft JhengHei": "微软正黑体",
   PMingLiU: "新细明体"
 };
-const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "-apple-system", "blinkmacsystemfont"]);
-const LATIN_ONLY_FONTS = new Set([
-  "times new roman", "liberation serif", "katex_main", "computer modern",
-  "arial", "liberation sans", "calibri", "carlito", "georgia", "verdana",
-  "tahoma", "cambria", "caladea", "garamond", "trebuchet ms", "segoe ui",
-  "courier new", "liberation mono", "impact", "helvetica", "helvetica neue"
-]);
+const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "math", "emoji", "fangsong", "-apple-system", "blinkmacsystemfont"]);
 
 function normalizeDocxFontFamilies(fontFamilies: readonly string[] | undefined): string[] {
   return (fontFamilies ?? [])
     .map(name => name.trim().replace(/^(['"])(.*)\1$/, "$2").trim())
-    .filter(name => name && !GENERIC_FONTS.has(name.toLowerCase()))
+    .filter(name => name && !GENERIC_FONTS.has(name.toLowerCase()) && !/^var\(/i.test(name))
     // KaTeX_Main (Computer Modern) is bundled with ChalkLee; fall back to Times New Roman in Word.
     .map(name => /^katex_main$/i.test(name) ? "Times New Roman" : name);
 }
 
 /**
- * Splits a CSS fallback list into Word's Latin and East Asian body faces. A Chinese face alone sets Chinese text and
- * letters keep `latin`, as on the paper, unless its letters are drawn for Latin text (微软雅黑).
+ * The Latin and the Chinese face a CSS fallback list names, each by the rule the paper uses to tell them apart, the
+ * Chinese one as Word names it (宋体 for Songti SC). Either may be missing: then that script keeps the face around it.
  */
-function docxRunFonts(fontFamilies: readonly string[] | undefined, latinFallback = "Times New Roman"): { ascii: string; eastAsia: string } {
+function docxFaces(fontFamilies: readonly string[] | undefined): { latin?: string; eastAsia?: string } {
   const concrete = normalizeDocxFontFamilies(fontFamilies);
-  const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
-  const latin = concrete.find(name => !(name in DOCX_EAST_ASIA_NAMES) && !/[\u4e00-\u9fff]/.test(name));
-  const ownLetters = !!eastAsia && chalkLeeFamiliesWithLatin([eastAsia], ["latin"])[0] !== "latin";
-  const ascii = latin ?? (ownLetters ? eastAsia! : latinFallback);
-  return { ascii, eastAsia: eastAsia ?? latin ?? "宋体" };
+  const chinese = concrete.find(isChineseFontFamily);
+  return { latin: concrete.find(isLatinFontFamily), eastAsia: chinese && (DOCX_EAST_ASIA_NAMES[chinese] ?? chinese) };
 }
 
-/** Splits an inline CSS font-family value into valid Word rFonts attributes. */
+/** Word's body faces for a list, as on the paper: a script the list names no face for keeps `around`. */
+function docxRunFonts(fontFamilies: readonly string[] | undefined, around = { ascii: "Times New Roman", eastAsia: "宋体" }): { ascii: string; eastAsia: string } {
+  const { latin, eastAsia } = docxFaces(fontFamilies);
+  return { ascii: latin ?? around.ascii, eastAsia: eastAsia ?? around.eastAsia };
+}
+
+const docxRFonts = ({ ascii, eastAsia }: { ascii: string; eastAsia: string }) => `<w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/>`;
+
+/** An inline CSS font-family value as Word rFonts: a Chinese face sets Chinese text, a Latin one letters, as in Word. */
 function docxInlineRunFonts(fontFamily: string): string {
-  const concrete = normalizeDocxFontFamilies(fontFamily.split(","));
-  if (!concrete.length) return "";
-  const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
-  const latin = concrete.find(name => !(name in DOCX_EAST_ASIA_NAMES) && !/[\u4e00-\u9fff]/.test(name));
-  if (latin && eastAsia) return `<w:rFonts w:ascii="${xml(latin)}" w:hAnsi="${xml(latin)}" w:eastAsia="${xml(eastAsia)}"/>`;
-  // A Chinese face alone sets Chinese text; letters keep the document's Latin face, as on the paper. Faces whose
-  // letters are drawn for Latin text (微软雅黑) set both.
-  if (eastAsia) return chalkLeeFamiliesWithLatin(fontFamily.split(","), ["latin"])[0] === "latin"
-    ? `<w:rFonts w:eastAsia="${xml(eastAsia)}"/>`
-    : `<w:rFonts w:ascii="${xml(eastAsia)}" w:hAnsi="${xml(eastAsia)}" w:eastAsia="${xml(eastAsia)}"/>`;
-  // Known Latin-only faces omit w:eastAsia so Chinese characters in the same run keep the document's Chinese face.
-  if (LATIN_ONLY_FONTS.has(latin!.toLowerCase())) return `<w:rFonts w:ascii="${xml(latin!)}" w:hAnsi="${xml(latin!)}"/>`;
-  return `<w:rFonts w:ascii="${xml(latin!)}" w:hAnsi="${xml(latin!)}" w:eastAsia="${xml(latin!)}"/>`;
+  const { latin, eastAsia } = docxFaces(fontFamily.split(","));
+  if (!latin && !eastAsia) return "";
+  return `<w:rFonts${latin ? ` w:ascii="${xml(latin)}" w:hAnsi="${xml(latin)}"` : ""}${eastAsia ? ` w:eastAsia="${xml(eastAsia)}"` : ""}/>`;
 }
 
 /** Word's own contents styles, one per level, with the leader to the page number at the right edge. */
-function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bodySizePt: number) {
+function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bodySizePt: number, fonts: string) {
   const leader = look.leader === "dots" ? "dot" : look.leader === "line" ? "underscore" : "none";
   return [0, 1, 2].map(depth => {
     const top = depth === 0;
     const ink = color(top ? look.accentColor : look.color, "1C2024");
-    return `<w:style w:type="paragraph" w:styleId="TOC${depth + 1}"><w:name w:val="toc ${depth + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="exact"/><w:ind w:left="${twips(depth * bodySizePt * 2)}"/></w:pPr><w:rPr>${top && look.firstLevelBold ? "<w:b/>" : ""}<w:color w:val="${ink}"/></w:rPr></w:style>`;
+    return `<w:style w:type="paragraph" w:styleId="TOC${depth + 1}"><w:name w:val="toc ${depth + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="exact"/><w:ind w:left="${twips(depth * bodySizePt * 2)}"/></w:pPr><w:rPr>${fonts}${top && look.firstLevelBold ? "<w:b/>" : ""}<w:color w:val="${ink}"/></w:rPr></w:style>`;
   }).join("");
 }

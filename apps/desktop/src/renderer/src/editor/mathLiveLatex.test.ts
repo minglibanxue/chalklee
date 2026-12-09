@@ -1,10 +1,21 @@
 import { convertLatexToMarkup } from "mathlive";
 import { describe, expect, it } from "vitest";
-import { editableChemistryLatex, mathLiveLatex, shownMathLatex } from "./mathLiveLatex";
+import { chineseAsText, editableChemistryLatex, mathLiveLatex, shownMathLatex } from "./mathLiveLatex";
 
 const shown = (latex: string) => convertLatexToMarkup(mathLiveLatex(latex)).replace(/<[^>]+>/g, "");
 
 describe("formulas handed to MathLive", () => {
+  it("shows Chinese written in a formula as text, in the face of the words around it", () => {
+    expect(chineseAsText("S_{阴影}")).toBe("S_{\\text{阴影}}");
+    expect(chineseAsText("P(甲)+\\mathrm{乙}")).toBe("P(\\text{甲})+\\mathrm{\\text{乙}}");
+    // One character after _ or ^ stays the only one raised; text and chemistry stay as written; bold stays bold.
+    expect(chineseAsText("S_阴影")).toBe("S_\\text{阴}\\text{影}");
+    expect(chineseAsText("\\text{当}x>0")).toBe("\\text{当}x>0");
+    expect(chineseAsText("\\ce{CO2+石灰水}")).toBe("\\ce{CO2+石灰水}");
+    expect(chineseAsText("\\mathbf{面积}")).toBe("\\mathbf{\\textbf{面积}}");
+    expect(convertLatexToMarkup(shownMathLatex("S_{阴影}"))).toContain("ML__text");
+  });
+
   it("draws △ABC with the triangle right up to the letters, keeping the written formula for editing", () => {
     const markup = convertLatexToMarkup(shownMathLatex(String.raw`\triangle ABC\cong\triangle DEF`));
     expect(markup).not.toMatch(/△<\/span><span style="display:inline-block;width:0\.\d+em"><\/span><span class="ML__mathit">[AD]/);

@@ -25,6 +25,10 @@ const written = (...content: any[]) => {
 };
 
 describe("plain typed mathematics in a mathematics paper", () => {
+  it("reads a set's full-width commas as its own", () => {
+    expect(written("已知集合A={1，2，3}，M={-1，0，1}").text).toBe("已知集合$A=\\{1,2,3\\}$，$M=\\{-1,0,1\\}$");
+  });
+
   it("writes point names, letters and expressions as formulas", () => {
     expect(written("如图，在矩形ABCD中，E是BC的中点，AE=AD=2，则AC的长是( )").text)
       .toBe("如图，在矩形$ABCD$中，$E$是$BC$的中点，$AE=AD=2$，则$AC$的长是( )");
@@ -76,6 +80,9 @@ describe("plain typed mathematics in a mathematics paper", () => {
 
   it("reads exponents and indices, as marks or as characters", () => {
     expect(written("a", { type: "text", text: "2", marks: [{ type: "superscript" }] }, "+b²=c²").text).toBe("$a^{2}+b^{2}=c^{2}$");
+    // Spaces typed in an exponent or index are only spacing.
+    expect(written("求2", { type: "text", text: "n - 1", marks: [{ type: "superscript" }] }, "的值").text).toBe("求$2^{n-1}$的值");
+    expect(written("a", { type: "text", text: "n + 1", marks: [{ type: "subscript" }] }, "=3").text).toBe("$a_{n+1}=3$");
     expect(written({ type: "text", text: "x", marks: [{ type: "italic" }] }, "₁是方程的根").text).toBe("$x_{1}$是方程的根");
   });
 

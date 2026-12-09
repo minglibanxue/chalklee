@@ -15,7 +15,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
+import { chalkLeeFamiliesWithLatin, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
@@ -123,6 +123,8 @@ import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type C
 import { discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
+import { chalkLeeLatinFaces } from "../../../shared/document/bodyFonts";
+import { chalkLeeRootFontFaces } from "../../../shared/document/rootFont";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -3952,7 +3954,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const activeTextStyle = editor?.getAttributes("textStyle") ?? {};
   const activeFontFamily = typeof activeTextStyle.fontFamily === "string" ? activeTextStyle.fontFamily : "";
   const activeFontSize = activeTextStyle.fontSizePt == null ? "" : String(activeTextStyle.fontSizePt);
-  const defaultFontFamily = documentBody.fontFamilies.join(", ");
+  // Faces the document CSS sets on the whole page are what unmarked text shows in, so the font box names them.
+  const rootFontFaces = useMemo(() => design?.css ? chalkLeeRootFontFaces(design.css) : null, [design?.css]);
+  const pageFontFamilies = useMemo(() => rootFontFaces ? chalkLeeFamiliesWithLatin(rootFontFaces, chalkLeeLatinFaces(documentBody.fontFamilies)) : documentBody.fontFamilies,
+    [rootFontFaces, documentBody.fontFamilies]);
+  const defaultFontFamily = pageFontFamilies.join(", ");
   const selectionFontScript = useMemo<"chinese" | "latin">(() => {
     if (!caretPlaced || !editor) return "chinese";
     const { doc, selection } = editor.state;
@@ -3963,8 +3969,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return chalkLeeTextFontScript(beforeText, afterText, selectedText);
   }, [caretPlaced, editor, editor?.state]);
   const { options: fontFamilyOptions, selectedValue: displayedFontFamily } = useMemo(
-    () => chalkLeeFontFamilyOptions(documentBody.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
-    [documentBody.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
+    () => chalkLeeFontFamilyOptions(pageFontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
+    [pageFontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
   );
   const defaultFontSize = String(documentBody.fontSizePt);
   const displayedFontSize = activeFontSize || defaultFontSize;
@@ -4208,7 +4214,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               setAlignmentMenuOpen(false);
             }}
             onCommit={(value) => {
-              if (!editor || value === displayedFontFamily) return;
+              if (!editor) return;
               const { choice, script } = chalkLeeFontChoice(value, fontFamilyOptions, defaultFontFamily);
               setTextFontFamily(editor, choice, script);
             }}

@@ -43,14 +43,47 @@ const LATIN_ALIASES: Record<string, ChalkLeeLatinFont | null> = {
 const sameList = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((item, index) => item === right[index]);
 const unquoted = (name: string) => name.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\(.)/g, "$1");
 
+/** What Chinese faces are called in Chinese, by family name in lower case. */
+const CHINESE_FACE_LABELS: Record<string, string> = {
+  "songti sc": "宋体", simsun: "宋体", stsong: "宋体", "noto serif sc": "宋体", "noto serif cjk sc": "宋体",
+  "heiti sc": "黑体", simhei: "黑体", stheiti: "黑体", stxihei: "黑体", "noto sans cjk sc": "黑体",
+  "kaiti sc": "楷体", kaiti: "楷体", stkaiti: "楷体",
+  stfangsong: "仿宋", fangsong: "仿宋",
+  "microsoft yahei": "微软雅黑",
+  "pingfang sc": "苹方",
+  dengxian: "等线",
+  fangsong_gb2312: "仿宋_GB2312",
+  kaiti_gb2312: "楷体_GB2312",
+  "fzxiaobiaosong-b05s": "方正小标宋简体",
+  "hiragino sans gb": "冬青黑体",
+  "lantinghei sc": "兰亭黑",
+  "source han serif cn": "思源宋体", "source han serif sc": "思源宋体",
+  "source han sans cn": "思源黑体", "source han sans sc": "思源黑体",
+  "lxgw wenkai": "霞鹜文楷",
+  stzhongsong: "华文中宋", stxingkai: "华文行楷", "xingkai sc": "行楷", "yuanti sc": "圆体", lisu: "隶书", youyuan: "幼圆"
+};
+
+/** A Chinese face's name in Chinese, when it has one: 苹方 for PingFang SC. */
+export function chalkLeeChineseFaceLabel(family: string): string | null {
+  return CHINESE_FACE_LABELS[unquoted(family).toLowerCase()] ?? null;
+}
+
+/** Whether the content holds a formula, which decides the Latin face under “自动”. */
+export function chalkLeeContentHasMath(content: { type?: string; content?: readonly unknown[] } | null | undefined): boolean {
+  if (!content) return false;
+  if (content.type === "mathInline" || content.type === "blockMath") return true;
+  return Boolean(content.content?.some(child => chalkLeeContentHasMath(child as { type?: string; content?: readonly unknown[] })));
+}
+
 /** The generic family behind a local face, for the characters it lacks. */
 export function localFontFallback(name: string): "serif" | "sans-serif" {
   return /serif|song|kai|fangsong|wenkai|宋|楷|仿/i.test(name) ? "serif" : "sans-serif";
 }
 
+/** A face name as CSS: quoted unless every word of it is an identifier CSS reads as written (not `Source Sans 3`). */
 export function quoteCssFontFamily(name: string): string {
   const cleaned = name.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
-  if (/^[0-9]/.test(cleaned) || /[^A-Za-z0-9\s\u4e00-\u9fff_-]/.test(cleaned)) {
+  if (cleaned.split(/\s+/).some(word => /^-?[0-9]|^--/.test(word)) || /[^A-Za-z0-9\s\u4e00-\u9fff_-]/.test(cleaned)) {
     return `"${cleaned.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   }
   return cleaned;
@@ -64,7 +97,9 @@ export function documentFontParts(fontFamilies: readonly string[]) {
   }
   const ownTimes = fontFamilies[0] === STANDARD_LATIN && fontFamilies[1] === OWN_TIMES[1];
   const split = ownTimes ? 2 : 1;
-  return { latin: fontFamilies.slice(0, split), chinese: fontFamilies.slice(split), latinFollows: fontFamilies[0] === STANDARD_LATIN && !ownTimes };
+  // A Chinese part naming no Chinese face, such as serif alone, chose none: it follows this computer's default.
+  const chinese = fontFamilies.slice(split);
+  return { latin: fontFamilies.slice(0, split), chinese: chinese.some(isChineseFontFamily) ? chinese : [...STANDARD_CHINESE], latinFollows: fontFamilies[0] === STANDARD_LATIN && !ownTimes };
 }
 
 /**
@@ -75,6 +110,9 @@ export function chalkLeeLatinFaces(fontFamilies: readonly string[]): string[] {
   const latin = documentFontParts(fontFamilies).latin;
   return latin.length && latin.every(isLatinFontFamily) ? latin : [STANDARD_LATIN];
 }
+
+/** The Chinese faces a body list sets Chinese text in. */
+export const chalkLeeChineseFaces = (fontFamilies: readonly string[]) => documentFontParts(fontFamilies).chinese;
 
 /** The same as CSS. */
 export const chalkLeeLatinFaceCss = (fontFamilies: readonly string[]) => chalkLeeLatinFaces(fontFamilies).map(quoteCssFontFamily).join(", ");

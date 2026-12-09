@@ -7,6 +7,7 @@ import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
+import { chalkLeeWithoutRootProperty } from "../document/rootFont";
 
 export type AgentBodyPatch = {
   /** Chinese body face (e.g. "宋体", "楷体", "仿宋", "黑体", "微软雅黑", a local font name), or null for default. */
@@ -116,10 +117,6 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
   return [...found];
 }
 
-const ROOT_RULE = /:root\s*\{([^}]*)\}/g;
-const stripRootProperty = (css: string, property: string) => css.replace(ROOT_RULE, (_rule, body: string) =>
-  `:root {${body.replace(new RegExp(`(^|;)\\s*${property}\\s*:[^;]*`, "gi"), "$1").replace(/^\s*;/, "").replace(/;\s*;/g, ";")}}`);
-
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
   const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined;
@@ -161,7 +158,7 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     // Clear matching :root overrides left by an earlier template or CSS edit so the paper shows the new body look.
     if (next.appearance.design?.css && clearCss.length) {
       let css = next.appearance.design.css;
-      for (const prop of clearCss) css = stripRootProperty(css, prop);
+      for (const prop of clearCss) css = chalkLeeWithoutRootProperty(css, prop);
       next.appearance.design = { ...next.appearance.design, css };
     }
   }

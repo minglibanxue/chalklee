@@ -4,6 +4,7 @@ import path from "node:path";
 import { chalkLeeGraphicSvgFile, openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument, type ChalkLeeImageAttrs } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../shared/contracts";
 import { documentNote } from "../../shared/document/note";
+import { chalkLeeContentHasMath } from "../../shared/document/bodyFonts";
 import {
   assignDuplicateGroups,
   extractDraftQuestionEntry,
@@ -427,7 +428,7 @@ export class QuestionBankIndex {
       node: copy,
       assets,
       document: { ...shell, content: { ...shell.content, content: [copy] } } as ChalkLeeDocument,
-      paper: { fontFamilies: archive.document.appearance.body.fontFamilies, fontSizePt: archive.document.appearance.body.fontSizePt },
+      paper: { fontFamilies: archive.document.appearance.body.fontFamilies, fontSizePt: archive.document.appearance.body.fontSizePt, hasMath: chalkLeeContentHasMath(archive.document.content) },
       typeGiven: toldQuestionTypes(archive.document, location.relativePath).has(questionId),
       ...(deferredAssetIds.length ? { deferredAssetIds } : {})
     };

@@ -1,4 +1,4 @@
-import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings } from "@chalklee/format";
+import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
 
 /**
  * A heading look shipped with the app: the document title (一级), sections (二级) and their parts (三级) designed
@@ -141,7 +141,8 @@ function withoutLevelLooks(css: string | undefined): string {
 function levelDeclarations(look: ChalkLeeHeadingLevelLook): [string, string][] {
   const declarations: [string, string | undefined][] = [
     ["color", look.color],
-    ["font-family", look.fontFamily],
+    // A face given to a heading by hand applies to its script alone, as it did on that heading.
+    ["font-family", look.fontFamily ? chalkLeeSpanFontFamily(look.fontFamily) : undefined],
     ["font-size", look.fontSizePt ? `${look.fontSizePt}pt` : undefined],
     ["font-weight", look.fontWeight === "normal" ? "400" : look.fontWeight === "bold" ? "700" : undefined],
     ["font-style", look.italic ? "italic" : undefined],

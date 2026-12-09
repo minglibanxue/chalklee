@@ -404,6 +404,8 @@ function InlineMathSession({ editor, sessionKey, initialLatex, editing, replaced
       field.popoverPolicy = "off";
       field.setAttribute("aria-label", editing ? "编辑公式" : "输入公式");
       field.setAttribute("placeholder", "\\text{公式}");
+      // Words in the formula keep the face of the line around it while it is edited, as they show once it is done.
+      field.style.setProperty("--text-font-family", getComputedStyle(wrapper).fontFamily);
       syncVisual(initialLatex);
     } catch { current.current.onCancel(); return; }
     readDraftRef.current = () => current.current.readDraft();

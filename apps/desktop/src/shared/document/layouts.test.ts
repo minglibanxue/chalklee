@@ -86,6 +86,22 @@ describe("ChalkLee layouts", () => {
     expect(back.paragraphSpaceAfterPt).toBeUndefined();
   });
 
+  it("sets and puts back the Chinese and the Latin face of a template each on its own", () => {
+    const kaiti = handout();
+    kaiti.appearance.body = { ...kaiti.appearance.body, fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"], fontSizePt: 16 };
+    const primary = chalkLeeLayoutFromDocument(kaiti, "小学楷体三号");
+    // A document in Arial keeps it under a template choosing 楷体 alone.
+    const arial = handout();
+    arial.appearance.body = { ...arial.appearance.body, fontFamilies: ["Arial", "Songti SC", "SimSun", "serif"] };
+    expect(applyChalkLeeLayout(arial, primary).appearance.body.fontFamilies).toEqual(["Arial", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
+    // Its 楷体 goes back on leaving it, even after the Latin face was changed by hand.
+    const taken = applyChalkLeeLayout(handout(), primary);
+    taken.appearance.body = { ...taken.appearance.body, fontFamilies: ["Arial", ...taken.appearance.body.fontFamilies.slice(1)] };
+    const left = applyChalkLeeLayout(taken, CHALKLEE_BUILTIN_LAYOUTS[0], primary).appearance.body.fontFamilies;
+    expect(left[0]).toBe("Arial");
+    expect(left.slice(1)).toEqual(handout().appearance.body.fontFamilies.slice(1));
+  });
+
   it("puts back what the template a document was in set, so a template looks the same whichever came before", () => {
     const big = handout();
     big.appearance.body = { ...big.appearance.body, fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"], fontSizePt: 16, lineHeight: 1.8 };

@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeChosenSpanFontFamily, chalkLeePaperFontStyle } from "./bodyFonts";
+import { chalkLeeChosenSpanFontFamily, chalkLeeDocumentChineseFont, chalkLeePaperFontStyle, quoteCssFontFamily } from "./bodyFonts";
 
 const KAITI = "Kaiti SC, KaiTi, STKaiti, serif";
 const ARIAL = "Arial, Liberation Sans, sans-serif";
+
+describe("face names and body lists", () => {
+  it("quotes a face name CSS would not read as written", () => {
+    expect(quoteCssFontFamily("Source Sans 3")).toBe('"Source Sans 3"');
+    expect(quoteCssFontFamily("HYQiHei 55S")).toBe('"HYQiHei 55S"');
+    expect(quoteCssFontFamily("Songti SC")).toBe("Songti SC");
+  });
+
+  it("follows the default Chinese face where a body list names none", () => {
+    expect(chalkLeeDocumentChineseFont(["Times New Roman", "serif"])).toBeNull();
+  });
+});
 
 describe("fonts the toolbar sets on spans", () => {
   it("changes only the part of the script it is for, as Word does", () => {

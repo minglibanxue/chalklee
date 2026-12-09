@@ -10,10 +10,13 @@ import valueParser from "postcss-value-parser";
 export const CHALKLEE_LATIN_FONT_VARIABLE = "--chalklee-latin-font";
 const DOCUMENT_LATIN_FACE = `var(${CHALKLEE_LATIN_FONT_VARIABLE}, "Times New Roman")`;
 
-/** Chinese faces whose letters are drawn to go with Latin text, which keep them. */
+/**
+ * Chinese faces whose letters are drawn to go with Latin text, which keep them where a template's CSS names them, as a
+ * designer chose a sans-serif heading. A face the teacher picks for Chinese text sets Chinese text only, these too.
+ */
 const MATCHED_LATIN = /pingfang|yahei|雅黑|苹方|hiragino|noto (?:sans|serif) (?:cjk|sc|tc)|source han|思源|dengxian|等线|lxgw|霞鹜|harmonyos|鸿蒙|alibaba|阿里|misans/i;
 /** Chinese faces named in Latin letters. */
-const CHINESE_LATIN_NAME = /^(?:songti|kaiti|heiti|fangsong|simsun|nsimsun|simhei|simkai|simfang|st(?:song|kaiti|fangsong|heiti|xihei|zhongsong|xingkai|caiyun|hupo|liti|xinwei|baoli|yuanti)|fz|lisu|youyuan|yuanti|baoli|libian|wawati|weibei|xingkai|hannotate|hanzipen|lantinghei|mingliu|pmingliu|microsoft jhenghei|kaiti_gb2312|fangsong_gb2312)/i;
+const CHINESE_LATIN_NAME = /^(?:songti|kaiti|heiti|fangsong|simsun|nsimsun|simhei|simkai|simfang|st(?:song|kaiti|fangsong|heiti|xihei|zhongsong|xingkai|caiyun|hupo|liti|xinwei|baoli|yuanti)|fz|lisu|youyuan|yuanti|baoli|libian|wawati|weibei|xingkai|hannotate|hanzipen|lantinghei|mingliu|pmingliu|microsoft jhenghei|kaiti_gb2312|fangsong_gb2312|sarasa|apple li|lihei|lisong|biaukai)/i;
 const GENERIC = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "math", "emoji", "fangsong"]);
 
 const unquoted = (name: string) => name.trim().replace(/^(['"])(.*)\1$/s, "$2").trim();
@@ -70,6 +73,11 @@ function resolvedItems(value: string, variables?: ChalkLeeCssVariables): string[
   return familyItems(resolved);
 }
 
+/** The faces a font-family value names, variables the CSS declares read for what they hold. */
+export function chalkLeeResolvedFontFaces(value: string, variables?: ChalkLeeCssVariables): string[] {
+  return resolvedItems(value, variables).map(item => item.trim()).filter(Boolean);
+}
+
 /** A list of faces with the Latin faces given in front, where letters would otherwise fall to the Chinese face. */
 export function chalkLeeFamiliesWithLatin(families: readonly string[], latin: readonly string[]): string[] {
   return latin.length && lettersFallToChinese([...families]) ? [...latin, ...families] : [...families];
@@ -81,43 +89,61 @@ export function chalkLeeFontFamilyWithLatin(value: string, variables?: ChalkLeeC
 }
 
 /**
- * The other way round, a span the teacher set in a Latin face (Arial, from the toolbar) keeps the document's Chinese
- * face for the Chinese text in it, as in Word, where a Latin face applies to letters; without it, Chinese would fall to
+ * The other way round, text the teacher set in a Latin face (Arial, from the toolbar) keeps the document's Chinese
+ * face for the Chinese in it, as in Word, where a Latin face applies to letters; without it, Chinese would fall to
  * whatever face the generic family behind it is. The paper names that face in this variable.
  */
 export const CHALKLEE_CHINESE_FONT_VARIABLE = "--chalklee-chinese-font";
 
+const isGenericFamily = (item: string) => GENERIC.has(unquoted(item).toLowerCase());
+
 /**
- * The fonts of a span the teacher set: letters in the document's Latin face where it names Chinese faces only, as any
- * list (see `chalkLeeFontFamilyWithLatin`), and Chinese text in the document's Chinese face where it names Latin faces
- * only. Only for spans: a template's CSS writing `Arial, sans-serif` means sans-serif Chinese.
+ * Faces the teacher chose, as Word applies them: a list naming no Latin face sets letters in `latin`, 微软雅黑 too, and
+ * one naming no Chinese face sets Chinese text in `chinese`, before its generic family. For a span, a header, a cover.
  */
+export function chalkLeeChosenFamilies(families: readonly string[], latin: readonly string[], chinese: readonly string[]): string[] {
+  const items = families.map(item => item.trim()).filter(Boolean);
+  const faces = items.filter(item => !isGenericFamily(item));
+  if (faces.some(item => /^var\(/i.test(unquoted(item)))) return items;
+  const hasLatin = faces.some(isLatinFontFamily), hasChinese = faces.some(isChineseFontFamily);
+  if (!hasLatin && (hasChinese || lettersFallToChinese(items))) return [...latin, ...items];
+  if (hasLatin && !hasChinese) return [...faces, ...chinese, ...items.filter(isGenericFamily)];
+  return items;
+}
+
+/** The same as a CSS value, with the paper's faces for each script (`CHALKLEE_LATIN_FONT_VARIABLE`, `CHALKLEE_CHINESE_FONT_VARIABLE`). */
 export function chalkLeeSpanFontFamily(value: string): string {
   const items = familyItems(value).map(item => item.trim()).filter(Boolean);
-  const isGeneric = (item: string) => GENERIC.has(unquoted(item).toLowerCase());
-  const faces = items.filter(item => !isGeneric(item));
-  if (!faces.length || !faces.every(isLatinFontFamily)) return chalkLeeFontFamilyWithLatin(value);
-  const generic = items.filter(isGeneric).join(", ") || "serif";
-  return `${faces.join(", ")}, var(${CHALKLEE_CHINESE_FONT_VARIABLE}, ${generic})`;
+  if (items.some(item => /^var\(/i.test(unquoted(item)))) return value;
+  const faces = items.filter(item => !isGenericFamily(item)), generic = items.filter(isGenericFamily);
+  if (faces.some(isLatinFontFamily) && !faces.some(isChineseFontFamily)) return [...faces, `var(${CHALKLEE_CHINESE_FONT_VARIABLE}, ${generic.join(", ") || "serif"})`].join(", ");
+  return chalkLeeChosenFamilies(items, [DOCUMENT_LATIN_FACE], []).join(", ");
 }
 
 const FONT_SIZE = /^[+-]?(?:\d*\.)?\d+(?:px|pt|pc|em|rem|ex|ch|%|in|cm|mm|q|vw|vh|vmin|vmax|lh|rlh)$|^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$/i;
 
-/** The same for the `font` shorthand: the faces come after its size and line height. */
-export function chalkLeeFontShorthandWithLatin(value: string, variables?: ChalkLeeCssVariables): string {
+/** The parts of a `font` shorthand: the words before its size, its size and line height, and where its faces start; null when it is not one. */
+export function chalkLeeFontShorthandParts(value: string): { before: string[]; size: string; lineHeight: string | null; familyStart: number } | null {
   const nodes = valueParser(value).nodes;
   const size = nodes.findIndex(node => node.type === "word" && FONT_SIZE.test(node.value));
-  if (size < 0) return value;
-  let end = nodes[size].sourceEndIndex;
+  if (size < 0) return null;
+  let end = nodes[size].sourceEndIndex, lineHeight: string | null = null;
   const slash = nodes.slice(size + 1).findIndex(node => node.type !== "space");
   if (slash >= 0 && nodes[size + 1 + slash].type === "div" && nodes[size + 1 + slash].value === "/") {
-    const lineHeight = nodes.slice(size + 2 + slash).find(node => node.type !== "space");
-    if (lineHeight) end = lineHeight.sourceEndIndex;
+    const line = nodes.slice(size + 2 + slash).find(node => node.type !== "space");
+    if (line) { end = line.sourceEndIndex; lineHeight = line.value; }
   }
-  const families = value.slice(end);
-  if (!families.trim()) return value;
+  if (!value.slice(end).trim()) return null;
+  return { before: nodes.slice(0, size).filter(node => node.type === "word").map(node => node.value), size: nodes[size].value, lineHeight, familyStart: end };
+}
+
+/** The same for the `font` shorthand: the faces come after its size and line height. */
+export function chalkLeeFontShorthandWithLatin(value: string, variables?: ChalkLeeCssVariables): string {
+  const parts = chalkLeeFontShorthandParts(value);
+  if (!parts) return value;
+  const families = value.slice(parts.familyStart);
   const rewritten = chalkLeeFontFamilyWithLatin(families, variables);
-  return rewritten === families ? value : `${value.slice(0, end)} ${rewritten}`;
+  return rewritten === families ? value : `${value.slice(0, parts.familyStart)} ${rewritten}`;
 }
 
 /**

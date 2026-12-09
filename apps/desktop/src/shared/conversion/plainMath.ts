@@ -178,7 +178,8 @@ function readTokens(tokens: readonly Token[], context: LettersContext): Parts | 
       if (token.type !== "space" && !(token.type === "operator" && token.text === "/")) previousUnit = false;
     }
     if (token.script) {
-      // An exponent or index goes with what comes before it, as one group.
+      // An exponent or index goes with what comes before it, as one group; spaces typed in it, “n - 1”, are only spacing.
+      if (token.type === "space" && latex) continue;
       const group = token.script === "sup" ? "^" : "_";
       if (!latex || token.type === "space") return null;
       latex = previous?.script === token.script && new RegExp(`\\${group}\\{[^{}]*\\}$`).test(latex) ? `${latex.slice(0, -1)}${piece.trim()}}` : `${latex}${group}{${piece.trim()}}`;
@@ -226,7 +227,7 @@ function readRun(tokens: readonly Token[], context: { before: string; after: str
 /** Whether a character may be part of typed mathematics, given the brackets open so far. */
 function mathCharacter(char: Char, depth: number, wideParen: boolean): boolean {
   const c = char.char;
-  if (char.script) return isLetter(c) || isDigit(c) || c in OPERATORS || c === "(" || c === ")";
+  if (char.script) return isLetter(c) || isDigit(c) || c in OPERATORS || c === "(" || c === ")" || c === " ";
   return isLetter(c) || isDigit(c) || c in OPERATORS || c in SIGNS || c === "√" || c === "(" || c === ")" || c === "[" || c === "]" || c === "{" || c === "}"
     || c === "." || c === " " || c === "|" || c === "," && depth > 0 || wideParen;
 }
@@ -317,20 +318,20 @@ function writeParagraph(content: Inline[], place: Place, paper: Paper, validLate
       }
     } else items.push({ kind: "node", node });
   }
-  // “A（1，2）”, “(x，y)”: a full-width comma between simple terms in brackets is a coordinate's; between equations,
-  // “(AB=2，CD=3)”, it stays the paper's comma.
+  // “A（1，2）”, “(x，y)”, “{1，2，3}”: a full-width comma between simple terms in brackets is a coordinate's or a set's;
+  // between equations, “(AB=2，CD=3)”, it stays the paper's comma.
   items.forEach((item, open) => {
-    if (item.kind !== "char" || !["(", "（", "["].includes(item.value.char)) return;
+    if (item.kind !== "char" || !["(", "（", "[", "{"].includes(item.value.char)) return;
     const commas: Char[] = [];
     let close = open + 1;
     for (; close < items.length; close++) {
       const inner = items[close];
-      if (inner.kind !== "char" || [")", "）", "]"].includes(inner.value.char)) break;
+      if (inner.kind !== "char" || [")", "）", "]", "}"].includes(inner.value.char)) break;
       if (inner.value.raw === "，") commas.push(inner.value);
       else if (!SIMPLE_TERM.test(inner.value.char) && inner.value.char !== ",") return;
     }
     const closing = items[close];
-    if (closing?.kind === "char" && [")", "）", "]"].includes(closing.value.char)) for (const comma of commas) comma.char = ",";
+    if (closing?.kind === "char" && [")", "）", "]", "}"].includes(closing.value.char)) for (const comma of commas) comma.char = ",";
   });
   // “AB：CD=2：3”: a full-width colon between letters or digits is a ratio, not the colon after “解”.
   items.forEach((item, index) => {

@@ -289,6 +289,23 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(await zip.generateAsync({ type: "uint8array" })))).toContain("a 不等于 0 是必要条件");
   });
 
+  it("writes the faces of a header and of the contents, each script on its own, and tells Chinese faces by one rule", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    document.appearance.body.fontFamilies = ["Times New Roman", "LXGW WenKai", "serif"];
+    document.appearance.headerFooter = { header: { left: "{title}" }, fontFamilies: ["Kaiti SC", "KaiTi", "serif"] };
+    document.content.content = [{ type: "heading", attrs: { id: "t", level: 1 }, content: [{ type: "text", text: "讲义" }] }, { type: "heading", attrs: { id: "a", level: 2 }, content: [{ type: "text", text: "概念" }] }];
+    document.appearance.tableOfContents = { style: { fontFamilies: ["EB Garamond", "serif"] } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const header = await zip.file("word/header1.xml")!.async("string");
+    const styles = await zip.file("word/styles.xml")!.async("string");
+    // A body face named in Latin letters is still the Chinese one.
+    expect(styles).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="LXGW WenKai"/>');
+    // 楷体 for the header sets its Chinese; page numbers keep the body's Latin face.
+    expect(header).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
+    // A Latin face for the contents sets its letters; its Chinese keeps the body's.
+    expect(styles).toContain('<w:rFonts w:ascii="EB Garamond" w:hAnsi="EB Garamond" w:eastAsia="LXGW WenKai"/>');
+  });
+
   it("carries a header's own look into Word: bold text between two lines", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.appearance.headerFooter = { header: { left: "{title}", style: { fontWeight: "bold", color: "#111111", rule: { style: "solid", widthPt: .75, color: "#111111", bothSides: true } } } };
@@ -407,7 +424,8 @@ describe("editable Word export", () => {
     // 宋体 alone sets the Chinese text; the letters keep Times New Roman, as on the paper.
     expect(body).toContain('<w:rFonts w:eastAsia="宋体"/>');
     expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>');
-    expect(body).toContain('<w:rFonts w:ascii="LXGW WenKai" w:hAnsi="LXGW WenKai" w:eastAsia="LXGW WenKai"/>');
+    // 霞鹜文楷, named in Latin letters, is a Chinese face too and sets the Chinese text alone, as in Word.
+    expect(body).toContain('<w:rFonts w:eastAsia="LXGW WenKai"/>');
     expect(body).not.toContain("KaTeX_Main");
     expect(body).not.toContain("Songti SC");
     expect(body).not.toContain("Liberation Sans");

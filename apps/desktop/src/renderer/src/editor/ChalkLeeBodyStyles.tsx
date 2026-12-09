@@ -42,7 +42,7 @@ export function ChalkLeeBodyStyles({ body, shownFonts, css, onChange }: {
   const chinese = chalkLeeDocumentChineseFont(body.fontFamilies), latin = chalkLeeDocumentLatinFont(body.fontFamilies);
   // Faces the document CSS sets on the whole page win over these: 自定义 until one is chosen, which takes them off.
   // Letters keep the document's Latin face where those faces are Chinese ones only.
-  const cssFaces = shown.cssFontFamily?.split(",") ?? null;
+  const cssFaces = shown.cssFontFaces;
   const cssLatin = Boolean(cssFaces && chalkLeeFamiliesWithLatin(cssFaces, [CSS])[0] !== CSS);
   const chineseValue = cssFaces ? CSS : chinese ?? "default", latinValue = cssLatin ? CSS : latin ?? "default";
   const chineseOptions = withCurrent([

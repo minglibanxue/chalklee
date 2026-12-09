@@ -1,5 +1,5 @@
-import { chalkLeeFamiliesWithLatin, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
-import { localFontFallback, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { chalkLeeChineseFaceLabel, localFontFallback, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 
 export { localFontFallback, quoteCssFontFamily };
 
@@ -77,23 +77,6 @@ export const CHALKLEE_FONT_FAMILY_PRESETS: readonly ChalkLeeFontFamilyPreset[] =
 
 const GENERIC_FONT_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "-apple-system", "blinkmacsystemfont"]);
 
-const KNOWN_CHINESE_FONT_LABELS: Record<string, string> = {
-  "songti sc": "宋体", simsun: "宋体", stsong: "宋体", "noto serif sc": "宋体", "noto serif cjk sc": "宋体",
-  "heiti sc": "黑体", simhei: "黑体", stheiti: "黑体", stxihei: "黑体", "noto sans cjk sc": "黑体",
-  "kaiti sc": "楷体", kaiti: "楷体", stkaiti: "楷体",
-  stfangsong: "仿宋", fangsong: "仿宋",
-  "microsoft yahei": "微软雅黑",
-  "pingfang sc": "苹方",
-  dengxian: "等线",
-  fangsong_gb2312: "仿宋_GB2312",
-  kaiti_gb2312: "楷体_GB2312",
-  "fzxiaobiaosong-b05s": "方正小标宋简体",
-  "hiragino sans gb": "冬青黑体",
-  "lantinghei sc": "兰亭黑",
-  "source han serif cn": "思源宋体", "source han serif sc": "思源宋体",
-  "source han sans cn": "思源黑体", "source han sans sc": "思源黑体",
-  "lxgw wenkai": "霞鹜文楷"
-};
 
 const KNOWN_LATIN_FONT_LABELS: Record<string, string> = {
   katex_main: "Computer Modern",
@@ -120,28 +103,23 @@ function splitFontFamilies(value: string): string[] {
   return value.split(",").map((family) => family.trim().replace(/^(['"])(.*)\1$/, "$2").trim()).filter(Boolean);
 }
 
-function isChineseFontName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower in KNOWN_CHINESE_FONT_LABELS || /[\u4e00-\u9fff]/.test(name);
-}
-
 /** A face this computer has, as the font menus offer it: not when a preset already stands for it or it is not a face to show. */
 export function localFontEntry(raw: string): { family: string; label: string; chinese: boolean } | undefined {
   const family = raw.trim(), lower = family.toLowerCase();
   if (!family || family.startsWith(".") || family.startsWith("#") || lower.startsWith("katex_") || PRESET_COVERED_LOCAL_FAMILIES.has(lower)) return undefined;
-  const label = KNOWN_CHINESE_FONT_LABELS[lower] ?? family;
-  return { family, label, chinese: isChineseFontName(family) || isChineseFontName(label) };
+  const label = chalkLeeChineseFaceLabel(family) ?? family;
+  // Chinese faces are told by the one rule the paper, 正文 and Word export use.
+  return { family, label, chinese: isChineseFontFamily(family) || isChineseFontFamily(label) };
 }
 
 /**
  * Whether a span's own fonts set the text of a script, or it shows in the document's face: Chinese text in a span set
- * in Latin faces only, and letters in one set in Chinese faces whose letters do not go with Latin text (楷体, not 微软雅黑).
+ * in Latin faces only, letters in one set in Chinese faces only (微软雅黑 too, as Word does).
  */
 function setsScript(value: string, script: "chinese" | "latin"): boolean {
   const families = splitFontFamilies(value);
   if (script === "chinese") return families.some(isChineseFontFamily);
-  const document = "\u0000";
-  return families.some(isLatinFontFamily) || (families.some(isChineseFontFamily) && chalkLeeFamiliesWithLatin(families, [document])[0] !== document);
+  return families.some(isLatinFontFamily);
 }
 
 /**
@@ -193,12 +171,12 @@ export function chalkLeeFontFamilyLabel(value: string, script: "chinese" | "lati
   const families = splitFontFamilies(value);
   if (script === "latin") {
     const first = families[0];
-    if (first && !isChineseFontName(first) && !GENERIC_FONT_FAMILIES.has(first.toLowerCase())) {
+    if (first && !isChineseFontFamily(first) && !GENERIC_FONT_FAMILIES.has(first.toLowerCase())) {
       return KNOWN_LATIN_FONT_LABELS[first.toLowerCase()] ?? first;
     }
   }
   for (const family of families) {
-    const label = KNOWN_CHINESE_FONT_LABELS[family.toLowerCase()];
+    const label = chalkLeeChineseFaceLabel(family);
     if (label) return label;
     if (/[\u4e00-\u9fff]/.test(family)) return family;
   }

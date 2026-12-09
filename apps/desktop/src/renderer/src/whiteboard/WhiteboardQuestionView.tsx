@@ -9,6 +9,8 @@ import { prepareEditorContent } from "../editor/editorContent";
 import { chalkLeeExtensions } from "../editor/editorSchema";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
+import { chalkLeeShownDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
+import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { WHITEBOARD_SURFACES } from "./palette";
 
 export interface WhiteboardAssetBinary {
@@ -135,6 +137,9 @@ export function WhiteboardQuestionView({
   const surface = WHITEBOARD_SURFACES[background];
   const resolved = useMemo(() => chalkLeeEditorLayout(chalkDocument), [chalkDocument]);
   const numbering = useMemo(() => chalkLeeQuestionNumberPaperAttributes(resolved.questionNumbering), [resolved.questionNumbering]);
+  // The question reads in its paper's fonts, the defaults of this computer's included, as on the paper and in the bank.
+  const latinFont = useChalkLeeLatinFont(), chineseFont = useChalkLeeChineseFont();
+  const paperType = useMemo(() => chalkLeePaperFontStyle(chalkLeeShownDocument(chalkDocument, latinFont, chineseFont).appearance.body.fontFamilies), [chalkDocument, latinFont, chineseFont]);
 
   const startDragMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!unlocked || event.button !== 0) return;
@@ -235,6 +240,7 @@ export function WhiteboardQuestionView({
         {...numbering.attributes}
         style={{
           ...numbering.style,
+          ...paperType,
           "--wb-paper-bg": surface.questionPaperBg,
           "--wb-paper-border": surface.questionPaperBorder,
           "--wb-paper-text": surface.questionTextColor

@@ -3,11 +3,11 @@ import type { JSONContent } from "@tiptap/core";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
 import {
   CHALKLEE_COMPUTER_MODERN, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies,
-  chalkLeeDocumentLatinFont, chalkLeeLatinFamily, documentFontParts,
+  chalkLeeChineseFaceLabel, chalkLeeContentHasMath, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, documentFontParts,
   type ChalkLeeChineseFont, type ChalkLeeLatinFont
 } from "../../../shared/document/bodyFonts";
 
-export { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, type ChalkLeeChineseFont, type ChalkLeeLatinFont };
+export { chalkLeeContentHasMath, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, type ChalkLeeChineseFont, type ChalkLeeLatinFont };
 
 /**
  * The default body faces for documents that keep the standard fonts. Stored per computer rather than
@@ -42,7 +42,7 @@ const sameList = (left: readonly string[], right: readonly string[]) => left.len
 const unquoted = (name: string) => name.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\(.)/g, "$1");
 
 /** What a face is called: its name among the app's, else its family name. */
-export const chalkLeeChineseFontLabel = (value: ChalkLeeChineseFont) => CHINESE_FONT_OPTIONS.find(option => option.value === value)?.label ?? value;
+export const chalkLeeChineseFontLabel = (value: ChalkLeeChineseFont) => CHINESE_FONT_OPTIONS.find(option => option.value === value)?.label ?? chalkLeeChineseFaceLabel(value) ?? value;
 export const chalkLeeLatinFontLabel = (value: ChalkLeeLatinFont) => LATIN_FONT_OPTIONS.find(option => option.value === value)?.label ?? value;
 
 /** What the Latin face a text is shown in is called, from the fonts it is shown in: under “自动”, the one it came to. */
@@ -116,12 +116,6 @@ export function useChalkLeeChineseFont(): ChalkLeeChineseFont {
   return useSyncExternalStore(listener => { chineseListeners.add(listener); return () => chineseListeners.delete(listener); }, chalkLeeChineseFont);
 }
 
-/** Whether the content holds a formula, which decides the Latin face under “自动”. */
-export function chalkLeeContentHasMath(content: JSONContent | null | undefined): boolean {
-  if (!content) return false;
-  if (content.type === "mathInline" || content.type === "blockMath") return true;
-  return Boolean(content.content?.some(chalkLeeContentHasMath));
-}
 
 /**
  * The fonts a text is shown in: each part, Latin and Chinese, that is still the standard one takes the chosen default
