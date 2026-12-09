@@ -1,4 +1,4 @@
-import { CHALKLEE_STANDARD_APPEARANCE, isLatinFontFamily } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 
 export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
 export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
@@ -57,6 +57,11 @@ export function quoteCssFontFamily(name: string): string {
 }
 
 export function documentFontParts(fontFamilies: readonly string[]) {
+  // A list naming Chinese faces only, or serif, as older documents may: its letters follow this computer's default,
+  // and so does its Chinese when it names no Chinese face either.
+  if (!fontFamilies.length || !isLatinFontFamily(fontFamilies[0])) {
+    return { latin: [STANDARD_LATIN], chinese: fontFamilies.some(isChineseFontFamily) ? [...fontFamilies] : [...STANDARD_CHINESE], latinFollows: true };
+  }
   const ownTimes = fontFamilies[0] === STANDARD_LATIN && fontFamilies[1] === OWN_TIMES[1];
   const split = ownTimes ? 2 : 1;
   return { latin: fontFamilies.slice(0, split), chinese: fontFamilies.slice(split), latinFollows: fontFamilies[0] === STANDARD_LATIN && !ownTimes };

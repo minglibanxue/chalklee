@@ -850,11 +850,18 @@ export class AgentWorkspaceService {
       const source = await this.run(() => this.currentDocument(layout.from));
       resolved = chalkLeeLayoutFromDocument(source.document, chalkLeeLayoutName(source.document) ?? path.basename(source.info.path).replace(/\.chalklee$/i, ""));
     }
+    // The template the document is in, whose body text it leaves as 无 or another template does.
+    let previous: ChalkLeeLayout | undefined;
+    if (resolved && this.options.layouts) {
+      const current = await this.run(() => this.currentDocument(candidate));
+      const name = chalkLeeLayoutName(current.document);
+      previous = name ? await this.options.layouts.find(name) ?? undefined : undefined;
+    }
     // A new layout can give boxes other styles, and a changed question style respaces its questions: the edit then
     // covers the content as well as the look.
     const content = Boolean(resolved || patch.questionStyles);
     const changed = Object.keys(patch).length || resolved
-      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}) }), [], content ? "document" : "appearance")
+      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved, ...(previous ? { previousLayout: previous } : {}) } : {}) }), [], content ? "document" : "appearance")
       : null;
     if (!saveLayoutAs) {
       if (!changed) throw new Error("请提供要修改的样式，或用 saveLayoutAs 保存当前样式。");

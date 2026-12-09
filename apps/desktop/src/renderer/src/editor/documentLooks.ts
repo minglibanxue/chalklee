@@ -1,7 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
+import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance, ChalkLeeTextAppearance } from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
@@ -9,16 +9,17 @@ import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
 import type { ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
-/** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the paper parts and every box. */
+/** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the paper parts, every box and the body text. */
 export interface ChalkLeeLookPreview {
   css: string;
+  body?: ChalkLeeTextAppearance;
   layout?: ChalkLeeEditorLayout;
   boxes?: ChalkLeeBoxStylePreview;
 }
 
-/** How the document would look with the layout, drawn without writing anything. */
-export function chalkLeeLayoutLookPreview(document: ChalkLeeDocument, layout: ChalkLeeLayout): ChalkLeeLookPreview {
-  const applied = applyChalkLeeLayout(document, layout);
+/** How the document would look with the layout, drawn without writing anything; `previous` is the layout it is in. */
+export function chalkLeeLayoutLookPreview(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeLookPreview {
+  const applied = applyChalkLeeLayout(document, layout, previous);
   const boxes: ChalkLeeBoxStylePreview = {};
   let index = 0;
   for (const node of applied.content.content) {
@@ -26,7 +27,8 @@ export function chalkLeeLayoutLookPreview(document: ChalkLeeDocument, layout: Ch
     const style = chalkLeeDocumentBoxStyle(applied.appearance, node.attrs.styleRef);
     boxes[String(node.attrs.id)] = { name: `chalklee-preview-${index++}`, style, label: typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "" };
   }
-  return { css: applied.appearance.design?.css ?? "", layout: chalkLeeEditorLayout(applied), boxes };
+  return { css: applied.appearance.design?.css ?? "", layout: chalkLeeEditorLayout(applied), boxes,
+    ...(JSON.stringify(applied.appearance.body) !== JSON.stringify(document.appearance.body) ? { body: applied.appearance.body } : {}) };
 }
 
 /** JSON with its keys in order, so two looks written in a different order still compare equal. */
@@ -49,8 +51,8 @@ export function chalkLeeLooksLike(document: ChalkLeeDocument, layout: ChalkLeeLa
 }
 
 /** The layout given to the open document as one undoable step, with the document it makes. */
-export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: (nodes: JSONContent[], document: ChalkLeeDocument) => JSONContent[]) {
-  const next = applyChalkLeeLayout(document, layout);
+export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: (nodes: JSONContent[], document: ChalkLeeDocument) => JSONContent[], previous?: ChalkLeeLayout) {
+  const next = applyChalkLeeLayout(document, layout, previous);
   return { document: next, transaction: chalkLeeAgentDocumentTransaction(state, next, nodes => prepare(nodes, next)) };
 }
 

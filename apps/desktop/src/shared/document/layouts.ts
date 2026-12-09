@@ -58,6 +58,32 @@ export function chalkLeeLayoutBodyOf(body: ChalkLeeTextAppearance): ChalkLeeLayo
   };
 }
 
+/**
+ * The body text a document has once it takes `layout`. What the layout it is in, `previous`, set and is still so goes
+ * back to the standard first, so a template looks the same whichever one was tried before (小学楷体三号, then 无).
+ * Then the layout sets what it chose: its size, line height and paragraph spacing, and its fonts only when it chose
+ * any; a template made on the computer's fonts leaves each document's own, as a template without body text does.
+ */
+export function chalkLeeLayoutAppliedBody(body: ChalkLeeTextAppearance, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeTextAppearance {
+  const standard = CHALKLEE_STANDARD_APPEARANCE.body;
+  const spacing = (from: { fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number }) =>
+    ({ fontSizePt: from.fontSizePt, lineHeight: from.lineHeight, paragraphSpaceAfterPt: from.paragraphSpaceAfterPt ?? 0 });
+  let fontFamilies = body.fontFamilies;
+  let sizes = spacing(body);
+  if (previous?.body) {
+    if (previous.body.fontFamilies && sameChalkLeeValue(fontFamilies, previous.body.fontFamilies)) fontFamilies = standard.fontFamilies;
+    if (sameChalkLeeValue(sizes, spacing(previous.body))) sizes = spacing(standard);
+  }
+  if (layout.body) {
+    if (layout.body.fontFamilies) fontFamilies = layout.body.fontFamilies;
+    sizes = spacing(layout.body);
+  }
+  const { paragraphSpaceAfterPt: _space, ...rest } = body;
+  const next = { ...rest, fontFamilies: [...fontFamilies], fontSizePt: sizes.fontSizePt, lineHeight: sizes.lineHeight,
+    ...(sizes.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: sizes.paragraphSpaceAfterPt } : {}) };
+  return sameChalkLeeValue(next, body) ? body : next;
+}
+
 /** Whether the body text is the application's, its fonts the computer's: then a layout made from the document leaves each document's own. */
 export function chalkLeeStandardBody(body: ChalkLeeTextAppearance): boolean {
   return sameChalkLeeValue(chalkLeeLayoutBodyOf(body), chalkLeeLayoutBodyOf(CHALKLEE_STANDARD_APPEARANCE.body));
@@ -262,9 +288,9 @@ export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromL
  * Give a document another layout as one change. Each box keeps its title and takes the layout's box style with the
  * same title (注意 → 注意, 例题 → 例题), else one whose title means the same (易错提醒 → 注意, 典例精讲 → 例题),
  * otherwise the default box style. Numbering by the title (例1, 例2) belongs to the boxes as much as to the look, so it
- * stays as it was.
+ * stays as it was. `previous` is the layout the document is in, for its body text (see `chalkLeeLayoutAppliedBody`).
  */
-export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout): ChalkLeeDocument {
+export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeDocument {
   const next = structuredClone(document);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
@@ -289,12 +315,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   else if (layout.name && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(layout.name)) appearance.design = { name: layout.name, css: "" };
   else delete appearance.design;
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
-  if (layout.body) {
-    const { paragraphSpaceAfterPt: _space, ...body } = appearance.body;
-    appearance.body = { ...body, fontFamilies: [...(layout.body.fontFamilies ?? CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies)],
-      fontSizePt: layout.body.fontSizePt, lineHeight: layout.body.lineHeight,
-      ...(layout.body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: layout.body.paragraphSpaceAfterPt } : {}) };
-  }
+  appearance.body = chalkLeeLayoutAppliedBody(appearance.body, layout, previous);
   if (Object.keys(styles).length) appearance.boxStyles = styles;
   else delete appearance.boxStyles;
   if (defaultRef) appearance.defaults.boxStyleRef = defaultRef;

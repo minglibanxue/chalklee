@@ -15,7 +15,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, sameChalkLeeValue } from "@chalklee/format";
+import { chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
@@ -109,7 +109,7 @@ import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPres
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, type ChalkLeeLookPreview } from "./documentLooks";
 import type { ChalkLeeHeadingLevelLook } from "../../../shared/document/headingPresets";
-import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutAppliedBody, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument } from "../../../shared/document/layoutSample";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
 import { ChalkLeePageDecorationLayer, ChalkLeeRunningLines } from "./ChalkLeeRunningLines";
@@ -122,7 +122,7 @@ import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
-import { chalkLeeShownDocument, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
+import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -557,10 +557,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readImageAsset)], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
+  // A template pointed at in the gallery shows its body text on the paper too.
+  const shownBodyAppearance = lookPreview?.body ?? bodyAppearance;
   const layoutDocument = useMemo<ChalkLeeDocument>(() => chalkLeeShownDocument({
     ...archive.document,
-    appearance: { ...archive.document.appearance, page: pageAppearance, body: bodyAppearance }
-  }, latinFont, chineseFont), [archive.document, pageAppearance, bodyAppearance, latinFont, chineseFont]);
+    appearance: { ...archive.document.appearance, page: pageAppearance, body: shownBodyAppearance }
+  }, latinFont, chineseFont), [archive.document, pageAppearance, shownBodyAppearance, latinFont, chineseFont]);
+  const contentHasMath = useMemo(() => chalkLeeContentHasMath(archive.document.content), [archive.document.content]);
+  const shownBodyFor = useCallback((body: ChalkLeeTextAppearance) => ({ ...body,
+    fontFamilies: chalkLeeShownFontFamilies(body.fontFamilies, latinFont, chineseFont, latinFont === "auto" && contentHasMath) }), [latinFont, chineseFont, contentHasMath]);
+  // The document's own body text as shown, not a template's pointed at, for the gallery's thumbnails.
+  const documentBody = useMemo(() => shownBodyFor(bodyAppearance), [shownBodyFor, bodyAppearance]);
   const editorContent = useMemo(() => {
     // A paper numbered 1, 2, 3… follows its order from here on; saved with the next edit, not on open. So do boxes
     // titled 例1, 例2…: the box styles that now number them come with the editor's layout.
@@ -1162,17 +1169,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, handHeading]);
   // The document's whole look: its layout, chosen in document properties.
   const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor!.getJSON()) as ChalkLeeRootNode }), [editor]);
-  const previewLayout = useCallback((chosen: ChalkLeeLayout | null) => {
+  const previewLayout = useCallback((chosen: ChalkLeeLayout | null, previous?: ChalkLeeLayout) => {
     if (!chosen || !editor) { setLookPreview(null); return; }
-    setLookPreview(chalkLeeLayoutLookPreview(currentDocument(), chosen));
+    setLookPreview(chalkLeeLayoutLookPreview(currentDocument(), chosen, previous));
   }, [editor, currentDocument]);
-  const applyLayout = useCallback((chosen: ChalkLeeLayout) => {
+  const applyLayout = useCallback((chosen: ChalkLeeLayout, previous?: ChalkLeeLayout) => {
     if (!editor || !editor.isEditable) return;
     setLookPreview(null);
     flushChalkLeePendingEditorDrafts(editor);
     const before = currentDocument();
     const { document: next, transaction } = chalkLeeLayoutTransaction(editor.state, before, chosen,
-      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)));
+      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)), previous);
     // Choosing the layout the document is in again brings back its look where boxes were changed by hand.
     if (JSON.stringify({ a: next.appearance, c: next.content }) === JSON.stringify({ a: before.appearance, c: before.content })) {
       setEditorNotice(`已是“${chosen.name}”模板`);
@@ -1208,7 +1215,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!detail || !followed || followed.layout.name !== detail.from.name || followed.builtIn !== detail.from.builtIn) return;
       followedTemplateRef.current = null;
       if (editor.isDestroyed || !editor.isEditable || chalkLeeCurrentLayoutName(archiveRef.current.document) !== followed.layout.name || !looksLike(followed.layout)) return;
-      applyLayout(detail.layout);
+      applyLayout(detail.layout, followed.layout);
       followedTemplateRef.current = { layout: detail.layout, builtIn: false };
       setEditorNotice(`已换上${followed.builtIn ? "" : "更新后的"}“${detail.layout.name}”模板，可撤销`);
       detail.followed.push(filePath.split(/[\\/]/).pop()?.replace(/\.chalklee$/i, "") || "这份文档");
@@ -1219,12 +1226,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const looks = useMemo<ChalkLeeDocumentLooks | undefined>(() => editor ? {
     current: chalkLeeCurrentLayoutName(archiveRef.current.document),
     own: chalkLeeLayoutFromDocument(archiveRef.current.document, chalkLeeCurrentLayoutName(archiveRef.current.document) ?? ""),
-    body: layoutDocument.appearance.body,
+    body: documentBody,
+    bodyFor: (chosen, previous) => shownBodyFor(chalkLeeLayoutAppliedBody(bodyAppearance, chosen, previous)),
     preview: previewLayout, apply: applyLayout, looksLike, adopt: adoptLayoutName, notice: setEditorNotice,
     ...(sampleInspector.askAssistant ? { askAssistant: sampleInspector.askAssistant } : {}),
     ...(openLayoutSample ? { editSample: editTemplate } : {})
   // archiveRef follows design, layout and page, which are listed so the looks follow them.
-  } : undefined, [editor, design, layout, pageAppearance, layoutDocument.appearance.body, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample, editTemplate]);
+  } : undefined, [editor, design, layout, pageAppearance, documentBody, bodyAppearance, shownBodyFor, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample, editTemplate]);
   // The properties' selection page shows what was selected last on the paper: a cover, contents, header or footer over
   // the caret's question or a box selected whole. Moving the caret on into headings or plain text keeps it, so the
   // properties do not change under the teacher while typing; only selecting something else does.
@@ -3921,7 +3929,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const activeTextStyle = editor?.getAttributes("textStyle") ?? {};
   const activeFontFamily = typeof activeTextStyle.fontFamily === "string" ? activeTextStyle.fontFamily : "";
   const activeFontSize = activeTextStyle.fontSizePt == null ? "" : String(activeTextStyle.fontSizePt);
-  const defaultFontFamily = layoutDocument.appearance.body.fontFamilies.join(", ");
+  const defaultFontFamily = documentBody.fontFamilies.join(", ");
   const selectionFontScript = useMemo<"chinese" | "latin">(() => {
     if (!caretPlaced || !editor) return "chinese";
     const { doc, selection } = editor.state;
@@ -3932,10 +3940,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return chalkLeeTextFontScript(beforeText, afterText, selectedText);
   }, [caretPlaced, editor, editor?.state]);
   const { options: fontFamilyOptions, selectedValue: displayedFontFamily } = useMemo(
-    () => chalkLeeFontFamilyOptions(layoutDocument.appearance.body.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
-    [layoutDocument.appearance.body.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
+    () => chalkLeeFontFamilyOptions(documentBody.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
+    [documentBody.fontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
   );
-  const defaultFontSize = String(layoutDocument.appearance.body.fontSizePt);
+  const defaultFontSize = String(documentBody.fontSizePt);
   const displayedFontSize = activeFontSize || defaultFontSize;
   const fontSizeOptions = Array.from(new Set([defaultFontSize, ...CHALKLEE_FONT_SIZE_PRESETS.map(String), displayedFontSize]))
     .sort((left, right) => Number(left) - Number(right));
@@ -4017,7 +4025,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
       {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(
-        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={layoutDocument.appearance.body} documentBody={bodyAppearance} onBodyChange={changeBody} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
+        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={documentBody} documentBody={bodyAppearance} onBodyChange={changeBody} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
           open={openDocumentStyles} onOpenChange={isSample ? openTemplateStylePart : setOpenDocumentStyles}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}

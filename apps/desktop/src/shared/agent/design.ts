@@ -53,6 +53,8 @@ export type AgentDesignPatch = {
   pageDecorations?: ChalkLeePageDecoration[] | null;
   /** Another layout as a whole, applied before the other changes. */
   layout?: ChalkLeeLayout;
+  /** The template the document is in, when `layout` replaces it: what it set and is still so goes (see `chalkLeeLayoutAppliedBody`). */
+  previousLayout?: ChalkLeeLayout;
 };
 
 export const AGENT_DESIGN_GUIDE = {
@@ -123,7 +125,7 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
   const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined;
   if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
-  const next = patch.layout ? applyChalkLeeLayout(document, patch.layout) : structuredClone(document);
+  const next = patch.layout ? applyChalkLeeLayout(document, patch.layout, patch.previousLayout) : structuredClone(document);
   patchAgentLayout(next, patch);
   if (patch.body) {
     const body = { ...next.appearance.body };

@@ -154,6 +154,17 @@ describe("the body text of the whole document", () => {
     expect(chalkLeeBodySettingsTransaction(state, { lineHeight: 2 })).toBeNull();
   });
 
+  it("changes the fonts even where the template's CSS set them on the whole page", () => {
+    const css = ':root { --design-primary: #1f4e8c; font-family: "Songti SC", serif !important; }';
+    let { state } = withBody(css);
+    const fontFamilies = chalkLeeDocumentFontFamilies(state.doc.attrs.runtimeBody.fontFamilies, { chinese: "kaiti" });
+    state = state.apply(chalkLeeBodySettingsTransaction(state, { fontFamilies })!);
+    const next = state.doc.attrs.runtimeDesign.css as string;
+    expect(next).not.toContain("font-family");
+    expect(next).toContain("--design-primary: #1f4e8c");
+    expect(state.doc.attrs.runtimeBody.fontFamilies).toEqual(fontFamilies);
+  });
+
   it("rejects sizes and line heights no paper can use", () => {
     const { state } = withBody();
     for (const fontSizePt of [0, -1, NaN, 200]) expect(chalkLeeBodySettingsTransaction(state, { fontSizePt })).toBeNull();

@@ -1,6 +1,7 @@
-import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { CHALKLEE_LATIN_FONT_VARIABLE, compileChalkLeeDesign, chalkLeeFontFamilyWithLatin, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { CopyPlus, Ellipsis, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { chalkLeeLatinFaceCss, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
@@ -16,8 +17,11 @@ export interface ChalkLeeDocumentLooks {
   own: ChalkLeeLayout;
   /** The body text, so thumbnails use the paper's fonts. */
   body: ChalkLeeTextAppearance;
-  preview(layout: ChalkLeeLayout | null): void;
-  apply(layout: ChalkLeeLayout): void;
+  /** The body text the document would have in a layout, left from `previous`, as shown. */
+  bodyFor(layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeTextAppearance;
+  /** `previous` is the layout the document is in, whose body text it leaves (see `chalkLeeLayoutAppliedBody`). */
+  preview(layout: ChalkLeeLayout | null, previous?: ChalkLeeLayout): void;
+  apply(layout: ChalkLeeLayout, previous?: ChalkLeeLayout): void;
   /** Whether the document still looks the way the template makes it, not changed since it was taken. */
   looksLike(layout: ChalkLeeLayout): boolean;
   /** The document now goes by this template, whose look it is. */
@@ -79,7 +83,8 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
     <span className="chalklee-look-sheet-frame" aria-hidden="true">
       <style>{css.design}{css.boxes}</style>
       <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} {...numbers.attributes}
-        style={{ ...numbers.style, fontFamily: body.fontFamilies.map(font => /^[\w-]+$/.test(font) ? font : `"${font}"`).join(", "), fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color } as React.CSSProperties}>
+        style={{ ...numbers.style, fontFamily: chalkLeeFontFamilyWithLatin(body.fontFamilies.map(quoteCssFontFamily).join(", ")), [CHALKLEE_LATIN_FONT_VARIABLE]: chalkLeeLatinFaceCss(body.fontFamilies),
+          fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color } as React.CSSProperties}>
         {header ? <span className="chalklee-look-sheet-header" style={{
           color: header.color, fontSize: `${header.fontSizePt}pt`, fontWeight: header.fontWeight, letterSpacing: `${header.letterSpacingEm}em`,
           borderBottom: header.rule ? `${ruleWidth}pt ${header.rule.style} ${header.rule.color}` : undefined,
@@ -124,13 +129,15 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   // Nothing stays previewed once the gallery is gone.
   const preview = looks.preview;
   useEffect(() => () => preview(null), [preview]);
-  const hover = useLookHover(preview);
+  const takenRef = useRef<ChalkLeeLayout | undefined>(undefined);
+  const hover = useLookHover(useCallback((layout: ChalkLeeLayout | null) => preview(layout, takenRef.current), [preview]));
   const fail = (action: string) => (error: unknown) => looks.notice(`无法${action}：${error instanceof Error ? error.message : String(error)}`);
   const names = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => layout.name));
   // The template the document took, and whether it has been changed since: a heading or answer style, a box.
   const taken = useMemo(() => looks.current ? (saved ?? []).find(layout => layout.name === looks.current)
     ?? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === looks.current) : undefined, [looks.current, saved]);
   const changed = useMemo(() => Boolean(taken && !looks.looksLike(taken)), [taken, looks]);
+  takenRef.current = taken;
   // A look not in the gallery as it is can be kept for later papers.
   const canSave = Boolean(library && saved && (!taken || changed));
   const save = () => {
@@ -176,9 +183,9 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           title={edited ? `${layout.name}（已修改，点击恢复原样）` : layout.name}
           onMouseEnter={() => hover.enter(layout)} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(layout)} onBlur={hover.leave}
-          onClick={() => { hover.cancel(); looks.apply(layout); }}
+          onClick={() => { hover.cancel(); looks.apply(layout, taken); }}
           onContextMenu={hasMenu ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
-          <ChalkLeeLookSheet layout={layout} body={looks.body} />
+          <ChalkLeeLookSheet layout={layout} body={looks.bodyFor(layout, taken)} />
           {renaming === layout.name ? null : <small>{layout.name}
             {edited ? <span className="chalklee-layout-default-badge">已修改</span> : null}</small>}
         </button>

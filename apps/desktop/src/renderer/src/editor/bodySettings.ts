@@ -18,7 +18,7 @@ export const chalkLeeBodyLineHeightLabel = (value: number) => value === CHALKLEE
 export const chalkLeeBodySpaceLabel = (pt: number) => pt ? `${trim(pt)} 磅` : "无";
 
 const ROOT_RULE = /:root\s*\{([^}]*)\}/g;
-const ROOT_PROPERTIES = { fontSizePt: "font-size", lineHeight: "line-height" } as const;
+const ROOT_PROPERTIES = { fontFamilies: "font-family", fontSizePt: "font-size", lineHeight: "line-height" } as const;
 const declaration = (property: string) => new RegExp(`(^|;)\\s*${property}\\s*:[^;]*`, "gi");
 
 /** What the document CSS's :root sets of a property, which outranks the body text's own: the last one, as written. */
