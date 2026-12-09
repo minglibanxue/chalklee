@@ -25,10 +25,10 @@ const withCurrent = (options: AppSelectOption[], current: string, label: string)
  * brings its body text too. Each face offers what 设置's 文档默认字体 does, with 默认 first: that part then follows
  * the face set there for every document; a face chosen here is this document's and wins over it.
  */
-export function ChalkLeeBodyStyles({ body, shownFonts, css, onChange }: {
+export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
   body: ChalkLeeTextAppearance;
-  /** The fonts the body is shown in, the defaults applied, to say what 默认 is now. */
-  shownFonts: readonly string[];
+  /** The fonts a body choosing none of its own is shown in here, to say what 默认 is now, also once a face is chosen. */
+  defaultFonts: readonly string[];
   css: string | undefined;
   onChange(patch: ChalkLeeBodyPatch): void;
 }) {
@@ -51,7 +51,7 @@ export function ChalkLeeBodyStyles({ body, shownFonts, css, onChange }: {
   ], chineseValue, cssFaces ? "自定义" : chinese ? chalkLeeChineseFontLabel(chinese) : "默认");
   // 自动 is a default's choice, by whether the document has formulas; a document picks a face, or 默认 for that.
   const latinOptions = withCurrent([
-    { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(shownFonts), style: { fontFamily: shownFonts[0] } },
+    { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(defaultFonts), style: { fontFamily: defaultFonts[0] } },
     ...latinFontOptions(localFamilies).filter(option => option.value !== "auto").map(({ meta: _meta, ...option }) => option)
   ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认");
   return <div className="chalklee-property-card" role="group" aria-label="正文">

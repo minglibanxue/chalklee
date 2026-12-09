@@ -3,11 +3,11 @@ import type { JSONContent } from "@tiptap/core";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
 import {
   CHALKLEE_COMPUTER_MODERN, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies,
-  chalkLeeChineseFaceLabel, chalkLeeContentHasMath, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, documentFontParts,
-  type ChalkLeeChineseFont, type ChalkLeeLatinFont
+  chalkLeeChineseFaceLabel, chalkLeeContentHasMath, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, chalkLeeShownFontFamilies,
+  chalkLeeWordDefaultsDocument, type ChalkLeeChineseFont, type ChalkLeeLatinFont
 } from "../../../shared/document/bodyFonts";
 
-export { chalkLeeContentHasMath, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, type ChalkLeeChineseFont, type ChalkLeeLatinFont };
+export { chalkLeeContentHasMath, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, chalkLeeShownFontFamilies, type ChalkLeeChineseFont, type ChalkLeeLatinFont };
 
 /**
  * The default body faces for documents that keep the standard fonts. Stored per computer rather than
@@ -37,8 +37,6 @@ const CHINESE_STORAGE_KEY = "chalklee.document.chineseFont";
 const COMPUTER_MODERN = CHALKLEE_COMPUTER_MODERN;
 const STANDARD_FONTS = CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies;
 const STANDARD_LATIN = STANDARD_FONTS[0];
-const STANDARD_CHINESE = STANDARD_FONTS.slice(1);
-const sameList = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((item, index) => item === right[index]);
 const unquoted = (name: string) => name.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\(.)/g, "$1");
 
 /** What a face is called: its name among the app's, else its family name. */
@@ -117,17 +115,6 @@ export function useChalkLeeChineseFont(): ChalkLeeChineseFont {
 }
 
 
-/**
- * The fonts a text is shown in: each part, Latin and Chinese, that is still the standard one takes the chosen default
- * face; a face the document chose itself in 正文 stays. `math` says whether the text has formulas, for “自动”.
- */
-export function chalkLeeShownFontFamilies(fontFamilies: string[], latin: ChalkLeeLatinFont, chinese: ChalkLeeChineseFont = "song", math = false): string[] {
-  const face = latin === "auto" ? math ? "computer-modern" : "times" : latin;
-  const parts = documentFontParts(fontFamilies);
-  const shown = [...(parts.latinFollows ? [chalkLeeLatinFamily(face)] : parts.latin), ...(sameList(parts.chinese, STANDARD_CHINESE) ? chalkLeeChineseFamilies(chinese) : parts.chinese)];
-  return sameList(shown, fontFamilies) ? fontFamilies : shown;
-}
-
 /** The document as shown: its body fonts with the chosen default faces. Only for display; never saved. */
 export function chalkLeeShownDocument(document: ChalkLeeDocument, latin: ChalkLeeLatinFont, chinese: ChalkLeeChineseFont = "song", math?: boolean): ChalkLeeDocument {
   const body = document.appearance.body;
@@ -136,8 +123,8 @@ export function chalkLeeShownDocument(document: ChalkLeeDocument, latin: ChalkLe
   return fontFamilies === body.fontFamilies ? document : { ...document, appearance: { ...document.appearance, body: { ...body, fontFamilies } } };
 }
 
-/** The document as exported to Word: applies the default Chinese face while keeping Times New Roman for Latin. */
-export function chalkLeeWordDocument(document: ChalkLeeDocument, chinese: ChalkLeeChineseFont = chalkLeeChineseFont()): ChalkLeeDocument {
-  return chalkLeeShownDocument(document, "times", chinese);
+/** The document as exported to Word with this computer's default faces (see `chalkLeeWordDefaultsDocument`). */
+export function chalkLeeWordDocument(document: ChalkLeeDocument, chinese: ChalkLeeChineseFont = chalkLeeChineseFont(), latin: ChalkLeeLatinFont = chalkLeeLatinFont()): ChalkLeeDocument {
+  return chalkLeeWordDefaultsDocument(document, latin, chinese);
 }
 

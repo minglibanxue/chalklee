@@ -45,7 +45,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * and the template's boxes list (default box + titled box types, with add/rename/delete and transparent match rules)
  * sit right alongside “样式” so every configurable part is visible in one overview.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, onBodyChange, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, looks, hasQuestions, open, onOpenChange, onHeadingPreview, onNumberingPreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -53,6 +53,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   body: ChalkLeeTextAppearance;
   /** The body text as the document saves it, so 正文 tells a face it chose from the computer's default. */
   documentBody: ChalkLeeTextAppearance;
+  /** The fonts a body choosing none of its own is shown in, the computer's defaults, for what 默认 is. */
+  defaultFonts: readonly string[];
   onBodyChange(patch: ChalkLeeBodyPatch): void;
   /** The whole look, chosen from the layouts. */
   looks?: ChalkLeeDocumentLooks;
@@ -91,7 +93,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     body: { name: "正文", Icon: Pilcrow, current: bodySummary,
-      choices: () => <ChalkLeeBodyStyles body={documentBody} shownFonts={body.fontFamilies} css={design?.css} onChange={onBodyChange} /> },
+      choices: () => <ChalkLeeBodyStyles body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} /> },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },

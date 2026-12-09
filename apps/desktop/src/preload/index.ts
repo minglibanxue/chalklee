@@ -109,6 +109,7 @@ const api: ChalkLeeDesktopApi = {
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
   getCloseToTray: () => ipcRenderer.invoke("settings:close-to-tray"),
   setCloseToTray: enabled => ipcRenderer.invoke("settings:set-close-to-tray", enabled),
+  reportDocumentFonts: fonts => ipcRenderer.invoke("settings:document-fonts", fonts),
   getAboutInfo: () => ipcRenderer.invoke("settings:about"),
   getAppUpdateState: () => ipcRenderer.invoke("settings:update-state"),
   checkAppUpdate: () => ipcRenderer.invoke("settings:check-update"),

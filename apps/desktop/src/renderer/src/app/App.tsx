@@ -1,5 +1,6 @@
 import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
 import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
@@ -332,6 +333,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
   const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(displayName?: string): void } | null>(null);
+  const documentLatinFont = useChalkLeeLatinFont(), documentChineseFont = useChalkLeeChineseFont();
+  // Word that ChalkLee AI or an external AI exports without the window takes the same default faces.
+  useEffect(() => {
+    if (!documentOnly) window.chalkLee.reportDocumentFonts?.({ latin: documentLatinFont, chinese: documentChineseFont }).catch(() => undefined);
+  }, [documentOnly, documentLatinFont, documentChineseFont]);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   useEffect(() => {
     if (documentOnly) return;

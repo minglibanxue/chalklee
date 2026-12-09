@@ -1,12 +1,27 @@
 import { BrowserWindow, nativeImage } from "electron";
 import type { ChalkLeeArchive } from "@chalklee/format";
 import { createChalkLeeDocx, type DocxExportOptions } from "../../shared/document/docxExport";
+import { chalkLeeWordDefaultsDocument } from "../../shared/document/bodyFonts";
+
+let defaultFonts: { latin?: string; chinese?: string } = {};
+
+/**
+ * This computer's default document faces, as the window reports them: they live in its storage, and Word exported
+ * without it (ChalkLee AI, external AI) takes them as the toolbar's export does.
+ */
+export function setDocxDefaultFonts(value: unknown) {
+  const fonts = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const face = (name: unknown) => typeof name === "string" && name.trim() && name.length <= 80 ? name.trim() : undefined;
+  defaultFonts = { latin: face(fonts.latin), chinese: face(fonts.chinese) };
+}
 
 /** Normalize pictures to PNG so the exported document also opens in older Word versions. */
 export async function renderChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<Uint8Array> {
   let host: BrowserWindow | undefined;
+  // The parts the document did not choose itself take this computer's defaults; already applied, they stay as they are.
+  const withDefaults = { ...archive, document: chalkLeeWordDefaultsDocument(archive.document, defaultFonts.latin, defaultFonts.chinese) };
   try {
-    return await createChalkLeeDocx(archive, options, async (data, mediaType) => {
+    return await createChalkLeeDocx(withDefaults, options, async (data, mediaType) => {
       if (mediaType === "image/svg+xml") {
         host ??= new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
         await host.loadURL('data:text/html,<meta http-equiv="Content-Security-Policy" content="default-src %27none%27; img-src data:">');

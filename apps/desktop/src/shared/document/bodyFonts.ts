@@ -1,4 +1,4 @@
-import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFontFamilyWithLatin, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFontFamilyWithLatin, isChineseFontFamily, isLatinFontFamily, type ChalkLeeDocument } from "@chalklee/format";
 
 export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
 export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
@@ -163,6 +163,28 @@ export function chalkLeeLatinFamily(value: ChalkLeeLatinFont): string {
 /** The Chinese faces a choice prints in; a face from this computer keeps a generic family behind it. */
 export function chalkLeeChineseFamilies(value: ChalkLeeChineseFont): string[] {
   return [...(CHINESE_FONT_FAMILIES[value] ?? [quoteCssFontFamily(value), localFontFallback(value)])];
+}
+
+/**
+ * The fonts a text is shown in: each part, Latin and Chinese, that is still the standard one takes the chosen default
+ * face; a face the document chose itself in 正文 stays. `math` says whether the text has formulas, for “自动”.
+ */
+export function chalkLeeShownFontFamilies(fontFamilies: string[], latin: ChalkLeeLatinFont, chinese: ChalkLeeChineseFont = "song", math = false): string[] {
+  const face = latin === "auto" ? math ? "computer-modern" : "times" : latin;
+  const parts = documentFontParts(fontFamilies);
+  const shown = [...(parts.latinFollows ? [chalkLeeLatinFamily(face)] : parts.latin), ...(sameList(parts.chinese, STANDARD_CHINESE) ? chalkLeeChineseFamilies(chinese) : parts.chinese)];
+  return sameList(shown, fontFamilies) ? fontFamilies : shown;
+}
+
+/**
+ * The document as exported to Word with this computer's default faces, for the parts it did not choose itself. The
+ * reader's computer has no Computer Modern, so “自动” and it write Times New Roman (formulas are Cambria Math there); a
+ * face of this computer's, such as Arial, goes as chosen, as it does on the paper.
+ */
+export function chalkLeeWordDefaultsDocument(document: ChalkLeeDocument, latin: ChalkLeeLatinFont = "auto", chinese: ChalkLeeChineseFont = "song"): ChalkLeeDocument {
+  const body = document.appearance.body;
+  const fontFamilies = chalkLeeShownFontFamilies(body.fontFamilies, latin === "auto" || latin === "computer-modern" ? "times" : latin, chinese);
+  return fontFamilies === body.fontFamilies ? document : { ...document, appearance: { ...document.appearance, body: { ...body, fontFamilies } } };
 }
 
 /** Resolve a teacher's or model's Chinese font name (e.g. "楷体", "默认", "LXGW WenKai") to a body choice. */

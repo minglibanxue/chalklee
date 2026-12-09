@@ -302,8 +302,11 @@ const cssString = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"
 /** The header and footer as page-margin boxes, so the printer's own page count fills in {page} and {pages}. */
 export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: number): string {
   const headerFooter = chalkLeeHeaderFooter(document.appearance);
-  const fontFamilies = chalkLeeShownFontFamilies(chalkLeeRunningFontFamilies(headerFooter, document.appearance.body), chalkLeeLatinFont(), chalkLeeChineseFont(),
-    chalkLeeContentHasMath(document.content));
+  // As on the paper: faces chosen for the header and footer apply to their own script, the other keeping the body's
+  // face as shown, the defaults of this computer's included.
+  const body = document.appearance.body;
+  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, { ...body, fontFamilies: chalkLeeShownFontFamilies(body.fontFamilies, chalkLeeLatinFont(), chalkLeeChineseFont(),
+    chalkLeeContentHasMath(document.content)) });
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {

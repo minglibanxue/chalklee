@@ -8,6 +8,7 @@ import { studentAnswerSpace } from "./answerSpace";
 import { printedCitation, questionCitation } from "./citation";
 import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
+import { chalkLeeHeadingLevelDeclarations } from "./headingPresets";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeRunningLine } from "@chalklee/format";
@@ -448,7 +449,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const section = `<w:sectPr>${references.join("")}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${front ? '<w:pgNumType w:start="1"/>' : ""}<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"/>${headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}</w:sectPr>`;
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${content}${section}</w:body></w:document>`);
   const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => `<w:style w:type="paragraph" w:styleId="Heading${i + 1}"><w:name w:val="heading ${i + 1}"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${Math.round((body.fontSizePt + (i === 0 ? 6 : 2)) * 2)}"/></w:rPr></w:style>`).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt, tocFonts) : ""}</w:styles>`);
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => headingStyle(i + 1, body.fontSizePt, document.appearance.design?.css)).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt, tocFonts) : ""}</w:styles>`);
   if (toc) {
     // Word asks to update fields on opening, which fills in the contents' page numbers.
     relate("settings", "settings.xml");
@@ -507,6 +508,23 @@ function docxInlineRunFonts(fontFamily: string): string {
   const { latin, eastAsia } = docxFaces(fontFamily.split(","));
   if (!latin && !eastAsia) return "";
   return `<w:rFonts${latin ? ` w:ascii="${xml(latin)}" w:hAnsi="${xml(latin)}"` : ""}${eastAsia ? ` w:eastAsia="${xml(eastAsia)}"` : ""}/>`;
+}
+
+/**
+ * Word's heading style for a level, with the look given to every heading of it on the paper (“所有标题 N 都改成这样”):
+ * its fonts, each for its own script as on the paper, size, colour, weight, italic, underline and alignment.
+ */
+function headingStyle(level: number, bodySizePt: number, css: string | undefined) {
+  const look = chalkLeeHeadingLevelDeclarations(css, level);
+  const family = look.get("font-family"), size = /^(\d+(?:\.\d+)?)pt$/.exec(look.get("font-size") ?? "")?.[1], align = look.get("text-align");
+  const jc = align === "justify" ? "both" : align === "center" || align === "right" || align === "left" ? align : "";
+  const ink = look.get("color");
+  const sizePt = size ? Number(size) : bodySizePt + (level === 1 ? 6 : 2);
+  // The paper's faces for each script are variables Word does not have: the faces named around them are what it keeps.
+  const fonts = family ? docxInlineRunFonts(family.replace(/var\([^)]*\)/g, "")) : "";
+  return `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:pPr>${jc ? `<w:jc w:val="${jc}"/>` : ""}<w:outlineLvl w:val="${level - 1}"/></w:pPr>`
+    + `<w:rPr>${fonts}${look.get("font-weight") === "400" ? '<w:b w:val="0"/><w:bCs w:val="0"/>' : "<w:b/>"}${look.get("font-style") === "italic" ? "<w:i/>" : ""}${ink && color(ink, "") ? `<w:color w:val="${color(ink)}"/>` : ""}`
+    + `<w:sz w:val="${Math.round(sizePt * 2)}"/>${/underline/.test(look.get("text-decoration") ?? "") ? '<w:u w:val="single"/>' : ""}</w:rPr></w:style>`;
 }
 
 /** Word's own contents styles, one per level, with the leader to the page number at the right edge. */

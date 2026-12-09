@@ -341,6 +341,8 @@ export interface ChalkLeeDesktopApi {
   /** Whether closing the window hides it in the notification area rather than quitting. */
   getCloseToTray(): Promise<boolean>;
   setCloseToTray(enabled: boolean): Promise<boolean>;
+  /** This computer's default document faces (设置“文档默认字体”), for Word exported without the window: ChalkLee AI, external AI. */
+  reportDocumentFonts(fonts: { latin: string; chinese: string }): Promise<void>;
   getAboutInfo(): Promise<AboutInfo>;
   getAppUpdateState(): Promise<AppUpdateState>;
   checkAppUpdate(): Promise<AppUpdateState>;

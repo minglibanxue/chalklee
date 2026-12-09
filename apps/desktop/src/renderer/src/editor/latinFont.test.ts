@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import { chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeShownLatinLabel, chalkLeeLatinFamily, chalkLeeShownDocument, chalkLeeWordDocument } from "./latinFont";
+import { chalkLeeChineseFamilies, chalkLeeChineseFont, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeShownLatinLabel, chalkLeeLatinFamily, chalkLeeShownDocument, chalkLeeWordDocument, setChalkLeeChineseFont } from "./latinFont";
+import { chalkLeeRunningPageCss } from "./printRoot";
 import { pageStyle } from "./pageView";
 import { chalkLeeFontFamilyLabel } from "./toolbar";
 
 describe("Default document font preferences", () => {
+  it("prints a header in a Latin face of its own with the Chinese default face the paper shows", () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    document.appearance.headerFooter = { header: { left: "期中" }, fontFamilies: ["Arial", "Liberation Sans", "sans-serif"] };
+    const before = chalkLeeChineseFont();
+    setChalkLeeChineseFont("kaiti");
+    try { expect(chalkLeeRunningPageCss(document)).toContain("font-family: Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif, sans-serif"); }
+    finally { setChalkLeeChineseFont(before); }
+  });
+
   it("shows documents on the standard fonts in the chosen English and Chinese faces", () => {
     const document = createEmptyChalkLeeDocument("数学");
     const cmSong = chalkLeeShownDocument(document, "computer-modern");
@@ -25,6 +35,12 @@ describe("Default document font preferences", () => {
     expect(chalkLeeWordDocument(document, "kaiti").appearance.body.fontFamilies).toEqual(["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
     expect(chalkLeeWordDocument(document, "song")).toBe(document);
 
+    // A face of this computer's chosen as the default goes into Word as chosen; Computer Modern and 自动 write Times New Roman.
+    expect(chalkLeeWordDocument(document, "song", "Arial").appearance.body.fontFamilies).toEqual(["Arial", "Songti SC", "SimSun", "Noto Serif SC", "serif"]);
+    expect(chalkLeeWordDocument(document, "song", "computer-modern")).toBe(document);
+    // Applied twice, as the window and the export each do, it stays the same.
+    const once = chalkLeeWordDocument(document, "kaiti", "Arial");
+    expect(chalkLeeWordDocument(once, "kaiti", "Arial")).toBe(once);
     // The document itself is untouched, so saving it stores no font.
     expect(document.appearance.body.fontFamilies).toEqual(CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies);
   });

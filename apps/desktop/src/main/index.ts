@@ -1,5 +1,5 @@
 import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
-import { renderChalkLeeDocx } from "./workspace/docxExport";
+import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
 import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
@@ -856,6 +856,7 @@ function registerSettingsIpc(): void {
     return mcpSettingsView();
   });
   ipcMain.handle("settings:close-to-tray", async event => { fromWindow(event); return (await readAppPreferences()).closeToTray; });
+  ipcMain.handle("settings:document-fonts", (event, fonts: unknown) => { fromWindow(event); setDocxDefaultFonts(fonts); });
   ipcMain.handle("settings:set-close-to-tray", async (event, enabled: unknown) => {
     fromWindow(event);
     keepTrayFor((await updateAppPreferences({ closeToTray: enabled === true })).closeToTray);

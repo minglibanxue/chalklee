@@ -152,20 +152,26 @@ function levelDeclarations(look: ChalkLeeHeadingLevelLook): [string, string][] {
   return declarations.filter((entry): entry is [string, string] => Boolean(entry[1]) && SAFE_VALUE.test(entry[1]!) && !entry[1]!.includes("/*"));
 }
 
+/** What the look given to every heading of one level sets, by CSS property, as the document CSS keeps it; Word takes it too. */
+export function chalkLeeHeadingLevelDeclarations(css: string | undefined, level: number): Map<string, string> {
+  const declarations = new Map<string, string>();
+  for (const match of (css ?? "").matchAll(levelBlock(level))) {
+    const body = /\{([\s\S]*)\}/.exec(match[1])?.[1] ?? "";
+    for (const part of body.split(";")) {
+      const colon = part.indexOf(":");
+      if (colon > 0) declarations.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
+    }
+  }
+  return declarations;
+}
+
 /**
  * The document CSS with the look given to every heading of one level, as a marked block after the rest so it wins
  * over the heading look. A level styled this way before keeps what the new look does not change.
  */
 export function chalkLeeDesignWithHeadingLevelLook(css: string | undefined, level: number, look: ChalkLeeHeadingLevelLook): string {
   const current = css ?? "";
-  const previous = new Map<string, string>();
-  for (const match of current.matchAll(levelBlock(level))) {
-    const body = /\{([\s\S]*)\}/.exec(match[1])?.[1] ?? "";
-    for (const part of body.split(";")) {
-      const colon = part.indexOf(":");
-      if (colon > 0) previous.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
-    }
-  }
+  const previous = chalkLeeHeadingLevelDeclarations(current, level);
   for (const [property, value] of levelDeclarations(look)) previous.set(property, value);
   const rest = current.replace(levelBlock(level), "").trimEnd();
   if (!previous.size) return rest ? `${rest}\n` : "";
