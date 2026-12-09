@@ -19,6 +19,7 @@ describe("settings search", () => {
     expect(titles("Doc2X")).toEqual(["添加或修改文字识别配置", "文字识别（OCR）"]);
     expect(titles("mcp")).toContain("允许外部 AI 应用连接");
     expect(titles("MCP 开关")).toEqual(["允许外部 AI 应用连接"]);
+    expect(searchSettings("怎么调用", SETTINGS_SEARCH_ITEMS)[0].target).toMatchObject({ page: "mcp", anchor: "mcp-usage" });
     expect(titles("版本")[0]).toBe("版本");
     expect(titles("深色")[0]).toBe("外观模式");
     expect(titles("english")).toEqual(["语言"]);

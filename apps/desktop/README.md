@@ -82,4 +82,4 @@ macOS 应用包声明 `com.chalklee.document` 文件类型，Windows 安装程�
 
 ## 外部 AI 应用连接
 
-在设置的“外部连接”中开启后，按应用复制配置即可连接。开发时可以运行 `npm run mcp:config`，生成指向当前仓库的配置。接口说明见 [外部 AI 应用连接](../../docs/external-agent-mcp.md)。
+在设置的“外部 AI 连接”中开启后，按应用复制配置即可连接。开发时可以运行 `npm run mcp:config`，生成指向当前仓库的配置。接口说明见 [外部 AI 应用连接](../../docs/external-agent-mcp.md)。

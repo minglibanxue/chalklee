@@ -150,7 +150,7 @@ const lines = (...sentences: ReactNode[]) => sentences.map((sentence, index) => 
 /** Said where conversion sends the person here: what the built-in conversion needs, and the way that needs no model. */
 const CONVERSION_GUIDE = lines("转换需要先接上 AI 大模型，接好后会接着转换。", "不想配置的话，也可以把原稿交给 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。");
 const conversionGuideNode = (onExternalApps?: () => void) => onExternalApps
-  ? lines("转换需要先接上 AI 大模型，接好后会接着转换。", <>不想配置的话，也可以在<button type="button" className="settings-inline-button" onClick={onExternalApps}>外部连接</button>中接入 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。</>)
+  ? lines("转换需要先接上 AI 大模型，接好后会接着转换。", <>不想配置的话，也可以在<button type="button" className="settings-inline-button" onClick={onExternalApps}>外部 AI 连接</button>中接入 WorkBuddy 等应用，用它们自己的模型转换。</>)
   : CONVERSION_GUIDE;
 const CONVERSION_READY = "模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。";
 const modelValue = (serviceId: string, model: string) => `${serviceId}\u0000${model}`;

@@ -339,7 +339,7 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
     {/* One sentence per line, so lines break at the punctuation rather than mid-phrase. */}
     <p id="source-conversion-prompt-text">{off
-      ? <>连接已在设置中关闭，指令发过去也无法转换。<br />打开后可随时在“设置 → 外部连接”中关闭。</>
+      ? <>连接已在设置中关闭，指令发过去也无法转换。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>
       : <>ChalkLee 的连接服务没有启动，<br />WorkBuddy 等外部 AI 应用暂时连不上。</>}</p>
     {error ? <p className="source-conversion-prompt-error" role="alert">{error}</p> : null}
     <footer>

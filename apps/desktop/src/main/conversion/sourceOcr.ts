@@ -103,7 +103,7 @@ function transcribed(page: number, reading: OcrReference): SourceOcrPage {
  */
 export async function recognizeSourcePages(options: SourceOcrOptions): Promise<SourceOcrResult> {
   const { ocr, pages, signal } = options;
-  if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部连接”中选用；现在请看 document_preview 的页面截图。");
+  if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部 AI 连接”中选用；现在请看 document_preview 的页面截图。");
   if (pages && (!pages.length || pages.length > MOST_OCR_PAGES || pages.some(page => !Number.isInteger(page) || page < 1))) throw new Error(`每次识别 1–${MOST_OCR_PAGES} 页，页码从 1 开始。`);
   let wanted = [...new Set(pages ?? [1, 2, 3])].sort((a, b) => a - b);
   const service = OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider;

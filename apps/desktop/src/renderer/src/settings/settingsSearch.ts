@@ -7,7 +7,7 @@ export type McpClientTab = "workbuddy" | "doubao-work" | "qwen-work" | "codex" |
 export const SETTINGS_PAGES: readonly { id: SettingsPage; label: string }[] = [
   { id: "general", label: "通用" },
   { id: "ai", label: "ChalkLee AI" },
-  { id: "mcp", label: "外部连接" },
+  { id: "mcp", label: "外部 AI 连接" },
   { id: "about", label: "关于" }
 ];
 
@@ -76,12 +76,13 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-test", "测试连接", "向所选模型发送一条简短消息，检查 Key、地址和模型是否可用", ["测试", "连接", "检查", "test"], "current"),
   mcp("mcp-enabled", "允许外部 AI 应用连接", "WorkBuddy、豆包工作、千问办公、Codex 等连接并使用 ChalkLee", ["mcp", "开关", "开启", "关闭", "打开", "agent", "外部", "连接"]),
   mcp("mcp-status", "连接状态", "本机连接服务的地址和运行状态", ["状态", "端口", "地址", "127.0.0.1", "status", "port"]),
-  mcp("mcp-ocr", "外部 AI 的文字识别（OCR）", "外部 AI 应用转换扫描件时，可用添加的 OCR 模型识别", ["ocr", "文字识别", "扫描", "扫描件", "图片版", "识别", "外部", "workbuddy", "codex", "转换"]),
+  mcp("mcp-ocr", "外部 AI 的文字识别（OCR）", "外部 AI 转换扫描件时可调用这里选中的服务；不选则由它自己识别", ["ocr", "文字识别", "扫描", "扫描件", "图片版", "识别", "调用", "外部", "workbuddy", "codex", "转换"]),
   mcp("mcp-workbuddy", "在 WorkBuddy 中添加", "连接器 → 自定义连接器 → 添加 MCP", ["workbuddy", "codebuddy", "腾讯", "连接器"], "workbuddy"),
   mcp("mcp-doubao-work", "在豆包工作中添加", "插件 → 添加 → 新建自定义连接器，选择 STDIO", ["doubao", "豆包", "字节", "插件", "连接器", "stdio"], "doubao-work"),
   mcp("mcp-qwen-work", "在千问办公中添加", "扩展 → 连接器 → 添加 → 粘贴 JSON 配置", ["qwenwork", "qwen", "千问", "阿里", "连接器"], "qwen-work"),
   mcp("mcp-codex", "在 Codex 中添加", "设置 → 插件 → 添加 → 添加自定义 MCP 服务器，选择 STDIO", ["codex", "openai", "客户端", "插件", "stdio"], "codex"),
   mcp("mcp-json", "在其他 AI 应用中添加", "通用 JSON 配置、命令与参数，以及 Claude Code 和 HTTP 的接入说明", ["json", "mcpservers", "通用", "cherry", "trae", "配置", "stdio", "claude", "claude code", "anthropic", "cursor", "mcp.json", "http", "streamable", "url", "token", "凭据"], "json"),
+  mcp("mcp-usage", "添加后怎么使用", "在外部 AI 应用里直接说要做的事并带上“ChalkLee”，如查题库、补答案或组卷", ["怎么用", "怎么调用", "调用", "使用", "示例", "命令", "对话", "题库", "查题库", "改题", "组卷", "外部", "mcp"]),
   about("about-version", "版本", "ChalkLee 当前版本、检查更新与项目地址", ["version", "版本号", "更新", "检查更新", "新版本", "升级", "update", "release", "项目地址", "项目", "开源", "源码", "仓库", "github", "repository", "官网"]),
   about("about-runtime", "运行环境", "Electron、Chromium、Node.js 与系统版本", ["electron", "chromium", "chrome", "node", "系统", "macos", "windows"]),
   about("about-data", "数据目录", "ChalkLee AI 设置、外部 AI 应用的连接信息和转换任务的存放位置", ["数据", "目录", "文件夹", "位置", "userdata", "访达", "finder"]),
