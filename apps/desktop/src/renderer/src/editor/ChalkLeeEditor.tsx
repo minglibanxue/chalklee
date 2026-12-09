@@ -1060,6 +1060,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
   const paperLead = useMemo(() => editorDoc ? chalkLeePaperLead(editorDoc, archive.document.metadata.title) : "", [editorDoc, archive.document.metadata.title]);
+  // The title the header, footer and cover print: the paper's first title, as saving and exporting name the document.
+  const paperTitle = useMemo(() => {
+    const fallback = archiveRef.current.document.metadata.title;
+    for (let index = 0; editorDoc && index < editorDoc.childCount; index++) {
+      const node = editorDoc.child(index);
+      if (node.type.name === "heading" && Number(node.attrs.level ?? 1) === 1) return chalkLeeTitleFromContent({ type: "doc", content: [node.toJSON()] }, fallback);
+    }
+    return fallback;
+  }, [editorDoc, archive.document.metadata.title]);
   // The stage and subject decide the question types offered, a subject set in document properties outweighing what
   // the paper names. The editor knows the file but not the workspace, so only the file name and its two folders
   // count, as the library reads the path inside the workspace.
@@ -4626,7 +4635,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     top: index * (pageHeight + DOCUMENT_PAGE_GAP_PX)
                   }} />
                 ))}
-                <ChalkLeePageDecorationLayer layout={shownLayout} page={layoutDocument.appearance.page} title={archiveRef.current.document.metadata.title}
+                <ChalkLeePageDecorationLayer layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle}
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>
               <ChalkLeeInspectorContext.Provider value={sampleInspector}>
@@ -4661,11 +4670,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               }}><span>{sampleHover.label}</span></div> : null}
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={layoutDocument.appearance.body}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement}
-                title={archiveRef.current.document.metadata.title} pageCount={pageMetrics.pageCount} front={frontPages}
+                title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 page={layoutDocument.appearance.page} />
               <ChalkLeeCoverLayer editor={editor} cover={shownLayout.cover} page={layoutDocument.appearance.page}
-                title={archiveRef.current.document.metadata.title}
+                title={paperTitle}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "cover"} onSelect={selectCover} />
               <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} entries={tocEntries} page={layoutDocument.appearance.page}
