@@ -2,7 +2,7 @@ import { getSchema } from "@tiptap/core";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors } from "@chalklee/format";
-import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
+import { applyChalkLeeTextStyleAttributeToRange, createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
 
@@ -44,5 +44,25 @@ describe("bold by what the teacher sees", () => {
     document.content = sanitizeChalkLeeEditorJson(normal.doc.toJSON()) as typeof document.content;
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     expect(JSON.stringify(document.content)).toContain('"marks":[{"type":"textStyle","attrs":{"fontWeight":"normal"}}]');
+  });
+});
+
+describe("a formula in the selected words", () => {
+  const line = () => setup([{ type: "paragraph", attrs: { id: "p" }, content: [text("已知 "), { type: "mathInline", attrs: { latex: "S_{阴影}=4" } }, text("，求")] }]);
+  const styled = (state: EditorState, attribute: "fontFamily" | "color", value: string | null) => {
+    const transaction = state.tr;
+    applyChalkLeeTextStyleAttributeToRange(transaction, state.selection.from, state.selection.to, schema.marks.textStyle, attribute, value);
+    return state.apply(transaction);
+  };
+
+  it("takes the face and color chosen for them, and gives them up with the words", () => {
+    const kaiti = styled(styled(line(), "fontFamily", "KaiTi"), "color", "#B42318");
+    expect(marks(kaiti)).toEqual(Array(3).fill([{ textStyle: expect.objectContaining({ fontFamily: "KaiTi", color: "#B42318" }) }]));
+    // Back to the document's face: the formula's Chinese does not stay in 楷体.
+    expect(marks(styled(kaiti, "fontFamily", null))[1]).toEqual([{ textStyle: expect.objectContaining({ fontFamily: null, color: "#B42318" }) }]);
+  });
+
+  it("is made bold with them", () => {
+    expect(marks(toggle(line()))).toEqual(Array(3).fill(["bold"]));
   });
 });

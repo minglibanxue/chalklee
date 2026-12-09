@@ -183,8 +183,11 @@ describe("the body text of the whole document", () => {
   });
 
   it("reads faces the CSS names through its own variables", () => {
-    const css = ':root { --design-font: "Songti SC", serif; font-family: var(--design-font); }';
+    const css = ':root { --design-font: "Songti SC", serif; font-family: var(--design-font) !important; }';
     expect(chalkLeeShownBody(withBody(css).state.doc.attrs.runtimeBody, css).cssFontFaces).toEqual(['"Songti SC"', "serif"]);
+    // Without !important the paper's own body font shows, and so 正文 shows that.
+    const unimportant = ':root { font-family: "Kaiti SC", serif; }';
+    expect(chalkLeeShownBody(withBody(unimportant).state.doc.attrs.runtimeBody, unimportant).cssFontFaces).toBeNull();
   });
 
   it("rejects sizes and line heights no paper can use", () => {

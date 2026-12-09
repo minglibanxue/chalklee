@@ -11,6 +11,7 @@ import {
   chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, useChalkLeeChineseFont
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
+import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 
 /** The value a face shows by when the document CSS sets the page's faces. */
 const CSS = "css";
@@ -46,12 +47,12 @@ export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
   const cssLatin = Boolean(cssFaces && chalkLeeFamiliesWithLatin(cssFaces, [CSS])[0] !== CSS);
   const chineseValue = cssFaces ? CSS : chinese ?? "default", latinValue = cssLatin ? CSS : latin ?? "default";
   const chineseOptions = withCurrent([
-    { value: "default", label: "默认", meta: chalkLeeChineseFontLabel(defaultChinese), style: { fontFamily: chalkLeeChineseFamilies(defaultChinese).join(", ") } },
+    { value: "default", label: "默认", meta: chalkLeeChineseFontLabel(defaultChinese), style: { fontFamily: chalkLeeChineseFamilies(defaultChinese).map(quoteCssFontFamily).join(", ") } },
     ...chineseFontOptions(localFamilies)
   ], chineseValue, cssFaces ? "自定义" : chinese ? chalkLeeChineseFontLabel(chinese) : "默认");
   // 自动 is a default's choice, by whether the document has formulas; a document picks a face, or 默认 for that.
   const latinOptions = withCurrent([
-    { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(defaultFonts), style: { fontFamily: defaultFonts[0] } },
+    { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(defaultFonts), style: { fontFamily: quoteCssFontFamily(defaultFonts[0] ?? "") } },
     ...latinFontOptions(localFamilies).filter(option => option.value !== "auto").map(({ meta: _meta, ...option }) => option)
   ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认");
   return <div className="chalklee-property-card" role="group" aria-label="正文">

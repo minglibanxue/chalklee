@@ -2,7 +2,7 @@ import { getSchema } from "@tiptap/core";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { compileChalkLeeDesign } from "@chalklee/format";
-import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingPreset } from "../../../shared/document/headingPresets";
+import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, chalkLeeHeadingLevelDeclarations } from "../../../shared/document/headingPresets";
 import { chalkLeeExtensions } from "./editorSchema";
 import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout } from "../../../shared/document/layouts";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
@@ -36,6 +36,14 @@ describe("heading presets", () => {
 });
 
 describe("one heading's formatting for every heading of its level", () => {
+  it("keeps the level's face for the script a newly chosen face is not for", () => {
+    const kaiti = chalkLeeDesignWithHeadingLevelLook(undefined, 2, { fontFamily: "Kaiti SC, KaiTi, STKaiti, serif" });
+    const arial = chalkLeeDesignWithHeadingLevelLook(kaiti, 2, { fontFamily: "Arial, Liberation Sans, sans-serif" });
+    expect(chalkLeeHeadingLevelDeclarations(arial, 2).get("font-family")).toBe("Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif");
+    // Text inside such a heading set in one script's face keeps the heading's face for the other.
+    expect(compileChalkLeeDesign(kaiti, "doc")).toContain("--chalklee-chinese-font: Kaiti SC, KaiTi, STKaiti, serif;");
+  });
+
   it("reads only what covers the whole heading", () => {
     const whole = schema.nodeFromJSON(heading("a", 2, [text("一、", [red, { type: "italic" }]), text("函数", [red, { type: "italic" }])], { textAlign: "center" }));
     expect(chalkLeeHeadingLevelLookOf(whole)).toEqual({ color: "#c00000", fontSizePt: 14, italic: true, textAlign: "center" });

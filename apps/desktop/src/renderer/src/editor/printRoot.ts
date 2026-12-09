@@ -2,7 +2,7 @@ import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import { outputSolutionEntries, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
-import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { chalkLeePaperFontFamilies, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeePageSizePt, isChalkLeeCompactGroup, measureChalkLeeGapHeightAbove } from "./pagination";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
@@ -305,8 +305,8 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
   // As on the paper: faces chosen for the header and footer apply to their own script, the other keeping the body's
   // face as shown, the defaults of this computer's included.
   const body = document.appearance.body;
-  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, { ...body, fontFamilies: chalkLeeShownFontFamilies(body.fontFamilies, chalkLeeLatinFont(), chalkLeeChineseFont(),
-    chalkLeeContentHasMath(document.content)) });
+  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, { ...body, fontFamilies: [...chalkLeePaperFontFamilies(chalkLeeShownFontFamilies(body.fontFamilies, chalkLeeLatinFont(),
+    chalkLeeChineseFont(), chalkLeeContentHasMath(document.content)), document.appearance.design?.css)] });
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {

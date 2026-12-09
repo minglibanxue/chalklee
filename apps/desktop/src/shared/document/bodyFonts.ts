@@ -1,4 +1,4 @@
-import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFontFamilyWithLatin, isChineseFontFamily, isLatinFontFamily, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeRootFontFaces, isChineseFontFamily, isLatinFontFamily, type ChalkLeeDocument } from "@chalklee/format";
 
 export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
 export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
@@ -95,11 +95,13 @@ export function documentFontParts(fontFamilies: readonly string[]) {
   if (!fontFamilies.length || !isLatinFontFamily(fontFamilies[0])) {
     return { latin: [STANDARD_LATIN], chinese: fontFamilies.some(isChineseFontFamily) ? [...fontFamilies] : [...STANDARD_CHINESE], latinFollows: true };
   }
-  const ownTimes = fontFamilies[0] === STANDARD_LATIN && fontFamilies[1] === OWN_TIMES[1];
-  const split = ownTimes ? 2 : 1;
+  // The Latin faces are those before the first Chinese or generic one: Times New Roman alone follows this computer's
+  // default, with Times after it (`OWN_TIMES`) or any other fallback it was chosen.
+  const first = fontFamilies.findIndex(name => !isLatinFontFamily(name));
+  const split = first < 0 ? fontFamilies.length : first;
   // A Chinese part naming no Chinese face, such as serif alone, chose none: it follows this computer's default.
   const chinese = fontFamilies.slice(split);
-  return { latin: fontFamilies.slice(0, split), chinese: chinese.some(isChineseFontFamily) ? chinese : [...STANDARD_CHINESE], latinFollows: fontFamilies[0] === STANDARD_LATIN && !ownTimes };
+  return { latin: fontFamilies.slice(0, split), chinese: chinese.some(isChineseFontFamily) ? chinese : [...STANDARD_CHINESE], latinFollows: split === 1 && fontFamilies[0] === STANDARD_LATIN };
 }
 
 /**
@@ -109,6 +111,12 @@ export function documentFontParts(fontFamilies: readonly string[]) {
 export function chalkLeeLatinFaces(fontFamilies: readonly string[]): string[] {
   const latin = documentFontParts(fontFamilies).latin;
   return latin.length && latin.every(isLatinFontFamily) ? latin : [STANDARD_LATIN];
+}
+
+/** The faces the paper sets body text in: those of a :root font in the document CSS that takes effect, else the body's. */
+export function chalkLeePaperFontFamilies(fontFamilies: readonly string[], css: string | undefined): readonly string[] {
+  const root = css ? chalkLeeRootFontFaces(css) : null;
+  return root ? chalkLeeFamiliesWithLatin(root, chalkLeeLatinFaces(fontFamilies)) : fontFamilies;
 }
 
 /** The Chinese faces a body list sets Chinese text in. */

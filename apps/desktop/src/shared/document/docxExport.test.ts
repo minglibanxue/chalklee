@@ -47,6 +47,7 @@ describe("editable Word export", () => {
       String.raw`\overrightarrow{AB}\cdot\vec{v}+\overline{x}+\theta\not\parallel\alpha`,
       String.raw`\begin{cases}x^2,&x\geqslant0\\-x,&x<0\end{cases}`,
       String.raw`\begin{array}{l}中文\\\mathrm{C}_4^2\end{array}`,
+      String.raw`\ce{N2 + 3H2 <=>[高温高压][催化剂] 2NH3}`,
       String.raw`\unknown{z}`
     ];
     document.content.content.push({
@@ -60,6 +61,9 @@ describe("editable Word export", () => {
     expect(body).toContain('<m:endChr m:val=""/>');
     expect(body).toContain('<m:mcJc m:val="left"/>');
     expect(body).toContain('<m:nor/></m:rPr><m:t xml:space="preserve">中文</m:t>');
+    // Chemistry goes in as a Word equation too, written the plain way, not as its \ce source.
+    expect(body).not.toContain("\\ce{");
+    expect(body).toContain('<m:t xml:space="preserve">催化剂</m:t>');
     expect(body).toContain(formulas.at(-1));
     expect(body).not.toMatch(/&amp;#|[\u2061-\u2064]/);
 
@@ -426,7 +430,8 @@ describe("editable Word export", () => {
           { type: "text", text: "楷体123", marks: [{ type: "textStyle", attrs: { fontFamily: "KaTeX_Main, Kaiti SC, KaiTi, STKaiti, serif" } }] },
           { type: "text", text: "纯宋体", marks: [{ type: "textStyle", attrs: { fontFamily: "Songti SC, SimSun, Noto Serif CJK SC, serif" } }] },
           { type: "text", text: "Arial", marks: [{ type: "textStyle", attrs: { fontFamily: "Arial, Liberation Sans, sans-serif" } }] },
-          { type: "text", text: "文楷", marks: [{ type: "textStyle", attrs: { fontFamily: "LXGW WenKai" } }] }
+          { type: "text", text: "文楷", marks: [{ type: "textStyle", attrs: { fontFamily: "LXGW WenKai" } }] },
+          { type: "text", text: "中宋", marks: [{ type: "textStyle", attrs: { fontFamily: "stzhongsong" } }] }
         ]
       }
     ];
@@ -442,6 +447,8 @@ describe("editable Word export", () => {
     // 宋体 alone sets the Chinese text; the letters keep Times New Roman, as on the paper.
     expect(body).toContain('<w:rFonts w:eastAsia="宋体"/>');
     expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>');
+    // Named as Word names it, however the CSS spells it.
+    expect(body).toContain('<w:rFonts w:eastAsia="华文中宋"/>');
     // 霞鹜文楷, named in Latin letters, is a Chinese face too and sets the Chinese text alone, as in Word.
     expect(body).toContain('<w:rFonts w:eastAsia="LXGW WenKai"/>');
     expect(body).not.toContain("KaTeX_Main");

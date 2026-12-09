@@ -1,12 +1,13 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { CopyPlus, Ellipsis, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
+import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { chalkLeeBoxStylesCss } from "./boxStyles";
+import { chalkLeeRunningFontFamilies } from "./ChalkLeeRunningLines";
 import { chalkLeeBoxStyleAppearance } from "./layoutAppearance";
 
 /** What document properties need to offer the document's whole look. */
@@ -86,7 +87,7 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
         style={{ ...numbers.style, ...chalkLeePaperFontStyle(body.fontFamilies),
           fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color } as React.CSSProperties}>
         {header ? <span className="chalklee-look-sheet-header" style={{
-          color: header.color, fontSize: `${header.fontSizePt}pt`, fontWeight: header.fontWeight, letterSpacing: `${header.letterSpacingEm}em`,
+          fontFamily: chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", "), color: header.color, fontSize: `${header.fontSizePt}pt`, fontWeight: header.fontWeight, letterSpacing: `${header.letterSpacingEm}em`,
           borderBottom: header.rule ? `${ruleWidth}pt ${header.rule.style} ${header.rule.color}` : undefined,
           justifyContent: headerFooter.header?.center && !headerFooter.header.left ? "center" : "space-between"
         }}>

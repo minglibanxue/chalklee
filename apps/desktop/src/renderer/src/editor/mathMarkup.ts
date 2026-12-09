@@ -1,5 +1,5 @@
 import { convertLatexToMarkup } from "mathlive";
-import { shownMathLatex } from "./mathLiveLatex";
+import { shownMathLatex } from "../../../shared/document/mathLatex";
 
 type MathMode = "math" | "inline-math";
 

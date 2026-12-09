@@ -178,7 +178,8 @@ export function chalkLeeFontFamilyLabel(value: string, script: "chinese" | "lati
   for (const family of families) {
     const label = chalkLeeChineseFaceLabel(family);
     if (label) return label;
-    if (/[\u4e00-\u9fff]/.test(family)) return family;
+    // Chinese faces named in Latin letters too, such as HarmonyOS Sans SC, MiSans or FZ… faces.
+    if (isChineseFontFamily(family)) return family;
   }
   for (const family of families) {
     const label = KNOWN_LATIN_FONT_LABELS[family.toLowerCase()];
@@ -235,6 +236,11 @@ export function chalkLeeFontFamilyOptions(
   if (script === "latin") {
     const byLabel = options.find((item) => item.label.toLowerCase() === displayedLabel.toLowerCase());
     if (byLabel) return { options, selectedValue: byLabel.value };
+    // A Latin face no item names yet, such as one of this computer's before they are listed. Not the first item,
+    // which is named for the Chinese face: an item of its own, picking which keeps the document's Latin face.
+    const value = displayed === defaultFontFamily ? quoteCssFontFamily(splitFontFamilies(displayed)[0] ?? displayedLabel) : displayed;
+    options.splice(presetOptions.length, 0, { value, label: displayedLabel, script: "latin", ...(hasLocal ? { group: "常用字体" } : {}) });
+    return { options, selectedValue: value };
   }
   const exact = options.find((item) => item.value === displayed);
   if (exact) return { options, selectedValue: exact.value };

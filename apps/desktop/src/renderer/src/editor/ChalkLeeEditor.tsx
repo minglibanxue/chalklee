@@ -15,7 +15,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeFamiliesWithLatin, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
@@ -123,8 +123,7 @@ import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type C
 import { discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
-import { chalkLeeLatinFaces } from "../../../shared/document/bodyFonts";
-import { chalkLeeRootFontFaces } from "../../../shared/document/rootFont";
+import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -1108,10 +1107,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
   }, [editor]);
   // Formulas typed, inserted or deleted since opening, looked for once typing pauses: the first one ends the search.
+  // Printing or exporting looks at once, so a formula just typed already sets the face it chooses.
+  const lookForMathNowRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!editor) return;
     let timer: number | undefined;
     const look = () => {
+      timer = undefined;
       let found = false;
       editor.state.doc.descendants(node => {
         if (found) return false;
@@ -1126,7 +1128,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       timer = window.setTimeout(look, 300);
     };
     editor.on("update", changed);
-    return () => { editor.off("update", changed); window.clearTimeout(timer); };
+    const now = () => { if (timer !== undefined) { window.clearTimeout(timer); look(); } };
+    lookForMathNowRef.current = now;
+    return () => {
+      editor.off("update", changed); window.clearTimeout(timer);
+      if (lookForMathNowRef.current === now) lookForMathNowRef.current = null;
+    };
   }, [editor]);
   // A box selected whole (from its handle) shows its own properties.
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
@@ -2483,6 +2490,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, exportingMd, exportingDocx, exportingPdf, printing, filePath]);
 
   const waitForPrintLayout = useCallback(async () => {
+    lookForMathNowRef.current?.();
     if (editor) { flushChalkLeeTransientRooms(editor); flushChalkLeeSolutionsAppendix(editor); }
     await nextPaint();
     const paper = paperRef.current;
@@ -3957,22 +3965,56 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const activeFontFamily = typeof activeTextStyle.fontFamily === "string" ? activeTextStyle.fontFamily : "";
   const activeFontSize = activeTextStyle.fontSizePt == null ? "" : String(activeTextStyle.fontSizePt);
   // Faces the document CSS sets on the whole page are what unmarked text shows in, so the font box names them.
-  const rootFontFaces = useMemo(() => design?.css ? chalkLeeRootFontFaces(design.css) : null, [design?.css]);
-  const pageFontFamilies = useMemo(() => rootFontFaces ? chalkLeeFamiliesWithLatin(rootFontFaces, chalkLeeLatinFaces(documentBody.fontFamilies)) : documentBody.fontFamilies,
-    [rootFontFaces, documentBody.fontFamilies]);
-  const defaultFontFamily = pageFontFamilies.join(", ");
-  const selectionFontScript = useMemo<"chinese" | "latin">(() => {
-    if (!caretPlaced || !editor) return "chinese";
-    const { doc, selection } = editor.state;
-    const selectedText = selection.empty ? "" : doc.textBetween(selection.from, selection.to, " ");
-    const { $from } = selection;
-    const beforeText = $from.parent.isTextblock ? $from.parent.textBetween(0, $from.parentOffset, " ") : "";
-    const afterText = $from.parent.isTextblock ? $from.parent.textBetween($from.parentOffset, $from.parent.content.size, " ") : "";
-    return chalkLeeTextFontScript(beforeText, afterText, selectedText);
-  }, [caretPlaced, editor, editor?.state]);
+  const pageFontFamilies = useMemo(() => chalkLeePaperFontFamilies(documentBody.fontFamilies, design?.css), [documentBody.fontFamilies, design?.css]);
+  // The header, footer and contents follow a :root font that takes effect, as the body text does.
+  const runningBody = useMemo(() => {
+    const body = layoutDocument.appearance.body, fontFamilies = chalkLeePaperFontFamilies(body.fontFamilies, design?.css);
+    return fontFamilies === body.fontFamilies ? body : { ...body, fontFamilies: [...fontFamilies] };
+  }, [layoutDocument.appearance.body, design?.css]);
+  // Thumbnails in the properties, of box styles and question numbers, draw their words in the paper's faces.
+  useEffect(() => {
+    if (!active) return;
+    const faces = chalkLeePaperFontStyle(runningBody.fontFamilies);
+    for (const host of [inspector.host, inspector.stylesHost]) {
+      for (const name of [CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_CHINESE_FONT_VARIABLE]) host?.style.setProperty(name, faces[name]);
+    }
+  }, [active, inspector.host, inspector.stylesHost, runningBody.fontFamilies]);
+  // What the font box shows for the caret: the script it is on, as Word tells them apart, and the face of its paragraph,
+  // which unmarked text shows: a heading given a face for every heading of its level, a template's heading look, a box
+  // set in 楷体. Read as the caret moves, which renders nothing else: kept only when it changes, so typing renders
+  // nothing new either.
+  const [caretFace, setCaretFace] = useState<{ script: "chinese" | "latin"; block: string[] | null; style: string }>({ script: "chinese", block: null, style: "" });
+  useEffect(() => {
+    const keep = (next: { script: "chinese" | "latin"; block: string[] | null; style: string }) => setCaretFace(current =>
+      current.script === next.script && current.style === next.style && current.block?.join() === next.block?.join() ? current : next);
+    if (!editor || !caretPlaced) { keep({ script: "chinese", block: null, style: "" }); return; }
+    let lastBlock: Element | null | undefined, lastFaces: string[] | null = null;
+    const sync = () => {
+      if (editor.isDestroyed) return;
+      const { doc, selection } = editor.state, { $from } = selection;
+      const selectedText = selection.empty ? "" : doc.textBetween(selection.from, selection.to, " ");
+      const beforeText = $from.parent.isTextblock ? $from.parent.textBetween(0, $from.parentOffset, " ") : "";
+      const afterText = $from.parent.isTextblock ? $from.parent.textBetween($from.parentOffset, $from.parent.content.size, " ") : "";
+      const dom = $from.depth > 0 ? editor.view.nodeDOM($from.before($from.depth)) : null;
+      const block = dom instanceof HTMLElement && dom.isConnected ? dom : null;
+      if (block !== lastBlock) {
+        lastBlock = block;
+        const own = block ? getComputedStyle(block).fontFamily : "";
+        lastFaces = own && own !== getComputedStyle(editor.view.dom).fontFamily ? own.split(",").map(name => name.trim().replace(/^(['"])(.*)\1$/, "$2")).filter(Boolean) : null;
+      }
+      keep({ script: chalkLeeTextFontScript(beforeText, afterText, selectedText), block: lastFaces, style: JSON.stringify(editor.getAttributes("textStyle")) });
+    };
+    sync();
+    editor.on("selectionUpdate", sync);
+    editor.on("update", sync);
+    return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
+  }, [editor, caretPlaced, design?.css, pageFontFamilies]);
+  const caretFontFamilies = caretFace.block ?? pageFontFamilies;
+  const defaultFontFamily = caretFontFamilies.join(", ");
+  const selectionFontScript = caretFace.script;
   const { options: fontFamilyOptions, selectedValue: displayedFontFamily } = useMemo(
-    () => chalkLeeFontFamilyOptions(pageFontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
-    [pageFontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
+    () => chalkLeeFontFamilyOptions(caretFontFamilies, activeFontFamily, localFontFamilies, selectionFontScript),
+    [caretFontFamilies, activeFontFamily, localFontFamilies, selectionFontScript]
   );
   const defaultFontSize = String(documentBody.fontSizePt);
   const displayedFontSize = activeFontSize || defaultFontSize;
@@ -4704,7 +4746,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 top: sampleHover.rect.top - 4, left: sampleHover.rect.left - 6,
                 width: sampleHover.rect.width + 12, height: sampleHover.rect.height + 8
               }}><span>{sampleHover.label}</span></div> : null}
-              <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={layoutDocument.appearance.body}
+              <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement}
                 title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
@@ -4714,7 +4756,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "cover"} onSelect={selectCover} />
               <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} entries={tocEntries} page={layoutDocument.appearance.page}
-                firstPage={layout.cover ? 1 : 0} bodyStart={frontPages} headingPages={headingPages} fontFamilies={layoutDocument.appearance.body.fontFamilies}
+                firstPage={layout.cover ? 1 : 0} bodyStart={frontPages} headingPages={headingPages} fontFamilies={runningBody.fontFamilies}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "toc"} onSelect={selectToc} onGoTo={goToHeading} />
             </article>

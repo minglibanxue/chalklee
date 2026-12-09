@@ -131,7 +131,15 @@ export function chineseAsText(latex: string): string {
     if (char === "{") { groups.push(opens ?? kind()); opens = null; result += char; at++; continue; }
     if (char === "}") { groups.pop(); result += char; at++; continue; }
     if (/\s/.test(char)) { result += char; at++; continue; }
+    // A command's argument written without braces, as in \text 甲 or \mathbf 甲, is its next character alone.
+    const argument = opens;
     opens = null;
+    if (argument) {
+      const single = String.fromCodePoint(latex.codePointAt(at)!);
+      result += argument === "bold" && /[\p{Script=Han}\u3000-\u303F\uFF00-\uFFEF]/u.test(single) ? `{\\textbf{${single}}}` : single;
+      at += single.length;
+      continue;
+    }
     CHINESE_RUN.lastIndex = at;
     const run = kind() === "text" ? null : CHINESE_RUN.exec(latex)?.[0];
     if (!run) { result += char; at++; continue; }

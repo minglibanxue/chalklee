@@ -111,9 +111,16 @@ export function chalkLeeChosenFamilies(families: readonly string[], latin: reado
   return items;
 }
 
+/** A face as CSS: quoted where a word of its name is one CSS would not read as written (`Source Sans 3`, typed in the font box). */
+function cssFace(item: string): string {
+  const name = item.trim();
+  if (/^['"]/.test(name) || /^var\(/i.test(name) || GENERIC.has(name.toLowerCase())) return name;
+  return name.split(/\s+/).some(word => /^-?\d|^--/.test(word)) || /[^\p{L}\p{N}\s_-]/u.test(name) ? JSON.stringify(name) : name;
+}
+
 /** The same as a CSS value, with the paper's faces for each script (`CHALKLEE_LATIN_FONT_VARIABLE`, `CHALKLEE_CHINESE_FONT_VARIABLE`). */
 export function chalkLeeSpanFontFamily(value: string): string {
-  const items = familyItems(value).map(item => item.trim()).filter(Boolean);
+  const items = familyItems(value).map(cssFace).filter(Boolean);
   if (items.some(item => /^var\(/i.test(unquoted(item)))) return value;
   const faces = items.filter(item => !isGenericFamily(item)), generic = items.filter(isGenericFamily);
   if (faces.some(isLatinFontFamily) && !faces.some(isChineseFontFamily)) return [...faces, `var(${CHALKLEE_CHINESE_FONT_VARIABLE}, ${generic.join(", ") || "serif"})`].join(", ");
@@ -142,7 +149,7 @@ export function chalkLeeFontShorthandWithLatin(value: string, variables?: ChalkL
   const parts = chalkLeeFontShorthandParts(value);
   if (!parts) return value;
   const families = value.slice(parts.familyStart);
-  const rewritten = chalkLeeFontFamilyWithLatin(families, variables);
+  const rewritten = chalkLeeCssFontFamily(families, variables);
   return rewritten === families ? value : `${value.slice(0, parts.familyStart)} ${rewritten}`;
 }
 
@@ -152,7 +159,64 @@ export function chalkLeeFontShorthandWithLatin(value: string, variables?: ChalkL
  */
 export function chalkLeeDeclarationWithLatin(property: string, value: string, variables?: ChalkLeeCssVariables): string {
   const name = property.toLowerCase();
-  return name === "font-family" ? chalkLeeFontFamilyWithLatin(value, variables) : name === "font" ? chalkLeeFontShorthandWithLatin(value, variables) : value;
+  return name === "font-family" ? chalkLeeCssFontFamily(value, variables) : name === "font" ? chalkLeeFontShorthandWithLatin(value, variables) : value;
+}
+
+/** A reference to one of the paper's own face variables, which a sheet never declares. */
+const PAPER_FACE_REFERENCE = /var\(\s*--chalklee-(?:latin|chinese)-font\b[^()]*\)/gi;
+
+/**
+ * What a declaration of a document or box CSS sets each script in, for the paper's face variables: the Latin faces it
+ * names before its first Chinese one, and from that Chinese face on, generic families included. A script it names no
+ * face of its own for is left out, so the faces around it stay; so is one it names only through the paper's variables.
+ */
+export function chalkLeeDeclarationFaces(property: string, value: string, variables?: ChalkLeeCssVariables): { latin?: string; chinese?: string; important: boolean } {
+  const name = property.toLowerCase(), important = /!\s*important\s*$/i.test(value);
+  const plain = value.replace(/!\s*important\s*$/i, "").trim();
+  const parts = name === "font" ? chalkLeeFontShorthandParts(plain) : null;
+  const families = name === "font-family" ? plain : parts ? plain.slice(parts.familyStart) : null;
+  if (!families) return { important };
+  const items = resolvedItems(families.replace(PAPER_FACE_REFERENCE, ""), variables).map(item => item.trim()).filter(item => item && !/^var\(/i.test(item));
+  const first = items.findIndex(isChineseFontFamily);
+  const latin = (first < 0 ? items : items.slice(0, first)).filter(isLatinFontFamily);
+  return { ...(latin.length ? { latin: latin.join(", ") } : {}), ...(first >= 0 ? { chinese: items.slice(first).join(", ") } : {}), important };
+}
+
+/**
+ * The paper's face variables for what a document or box CSS rule sets the font in, as declarations to put beside it:
+ * text inside that a teacher sets in one script's face keeps the rule's face for the other script, as it keeps the
+ * document's elsewhere. As important as the font itself, so a :root font that takes effect sets them on the paper too.
+ */
+export function chalkLeeFaceVariableDeclarations(property: string, value: string, variables?: ChalkLeeCssVariables, importantDeclaration = false): { prop: string; value: string; important: boolean }[] {
+  const faces = chalkLeeDeclarationFaces(property, value, variables), { latin, chinese } = faces;
+  const important = importantDeclaration || faces.important;
+  return [
+    ...(latin ? [{ prop: CHALKLEE_LATIN_FONT_VARIABLE, value: latin, important }] : []),
+    ...(chinese ? [{ prop: CHALKLEE_CHINESE_FONT_VARIABLE, value: chinese, important }] : [])
+  ];
+}
+
+/**
+ * A font-family value of a document or box CSS as the paper sets it: a list naming only Chinese faces gets the
+ * document's Latin face in front (`chalkLeeFontFamilyWithLatin`); one naming only Latin faces sets Chinese text in the
+ * document's Chinese face, as Word does, unless it ends in a family other than serif, such as sans-serif, a designer's
+ * choice of Chinese faces too.
+ */
+export function chalkLeeCssFontFamily(value: string, variables?: ChalkLeeCssVariables): string {
+  const withLatin = chalkLeeFontFamilyWithLatin(value, variables);
+  if (withLatin !== value) return withLatin;
+  const important = /!\s*important\s*$/i.exec(value)?.[0] ?? "";
+  const plain = important ? value.slice(0, -important.length).trim() : value.trim();
+  if (/var\(\s*--chalklee-(?:latin|chinese)-font\b/i.test(plain)) return value;
+  const resolved = resolvedItems(plain, variables).map(item => item.trim()).filter(Boolean);
+  if (resolved.some(item => /^var\(/i.test(item) || isChineseFontFamily(item)) || !resolved.some(isLatinFontFamily)) return value;
+  const generic = resolved.filter(isGenericFamily);
+  if (generic.some(item => unquoted(item).toLowerCase() !== "serif")) return value;
+  const chinese = `var(${CHALKLEE_CHINESE_FONT_VARIABLE}, ${generic.join(", ") || "serif"})`;
+  const items = familyItems(plain).map(item => item.trim()).filter(Boolean);
+  // A generic family held in a variable cannot be put after the Chinese face, so a list with one stays as it is.
+  if (items.some(item => /^var\(/i.test(item))) return generic.length ? value : `${plain}, ${chinese}${important ? ` ${important}` : ""}`;
+  return `${[...items.filter(item => !isGenericFamily(item)), chinese].join(", ")}${important ? ` ${important}` : ""}`;
 }
 
 /** The variables a parsed sheet declares. */

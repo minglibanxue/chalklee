@@ -1,7 +1,7 @@
 import postcss, { type Container, type Declaration, type Root, type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
-import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin } from "./fontFamilies";
+import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin, chalkLeeFaceVariableDeclarations } from "./fontFamilies";
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
 const rootProperties = /^(color|font(-family|-size|-style|-weight)?|line-height|letter-spacing|word-spacing|text-align|text-rendering)$/;
@@ -75,10 +75,12 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
       });
     }).processSync(rule.selector);
     const isRoot = selectors.includes(scope);
+    const faces: [Declaration, ReturnType<typeof chalkLeeFaceVariableDeclarations>][] = [];
     rule.each(node => {
       if (node.type !== "decl" && node.type !== "comment") throw new Error("文档 CSS 不支持嵌套规则。");
       if (node.type === "decl") {
         const usesAnchor = checkDeclaration(node, { isRoot, decorationOnly, subject: "文档 CSS " });
+        faces.push([node, chalkLeeFaceVariableDeclarations(node.prop, node.value, variables, node.important)]);
         node.value = chalkLeeDeclarationWithLatin(node.prop, node.value, variables);
         if (prepareMeasurement && !paintOnlyProperties.test(node.prop)) {
           affectsLayout = true;
@@ -87,6 +89,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
         }
       }
     });
+    for (const [node, declarations] of faces) for (const declaration of declarations.reverse()) node.after(postcss.decl(declaration));
     // Outrank the application's print reset as well as its screen defaults.
     const scoped = (targets: string[]) => targets.flatMap(selector => [selector, `#chalklee-print-root ${selector}`]).join(",\n");
     rule.selector = scoped(selectors);
@@ -183,6 +186,7 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
   sheet.walkRules(rule => {
     if (rule.parent?.type !== "root" && rule.parent?.type !== "atrule") throw new Error("请使用展开的 CSS 选择器，不使用嵌套规则。");
     const selectors: string[] = [];
+    const faces: [Declaration, ReturnType<typeof chalkLeeFaceVariableDeclarations>][] = [];
     let decorationOnly = true;
     selectorParser(selectorRoot => {
       selectorRoot.each(selector => {
@@ -209,8 +213,10 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
       if (node.type !== "decl" && node.type !== "comment") throw new Error("盒子样式的 CSS 不支持嵌套规则。");
       if (node.type !== "decl") return;
       checkDeclaration(node, { isRoot: false, decorationOnly, subject: "盒子样式的 CSS " });
+      faces.push([node, chalkLeeFaceVariableDeclarations(node.prop, node.value, variables, node.important)]);
       node.value = chalkLeeDeclarationWithLatin(node.prop, node.value, variables);
     });
+    for (const [node, declarations] of faces) for (const declaration of declarations.reverse()) node.after(postcss.decl(declaration));
     rule.selector = selectors.flatMap(selector => [selector, `#chalklee-print-root ${selector}`]).join(",\n");
   });
   sheet.each(node => { if (!["rule", "atrule", "comment"].includes(node.type)) throw new Error("盒子样式的 CSS 必须使用选择器规则。"); });

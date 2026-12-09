@@ -215,7 +215,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 文档可以带可选的 `appearance.design: { name?: string, css: string }`。CSS 保存在归档的 `document.json` 中，只有这一份，最多 100,000 个字符。没有这个字段的文档保持原来的样子。可编辑的内容仍是文档树和资源，HTML 由编辑器生成，不作为替代的内容树保存。
 
-渲染时解析 CSS，并把选择器的作用范围限制在本编辑器的内容之内。`:root` 指这份文档的纸张，可以设置字体排印和 `--design-*` 变量。应用界面、其他文档、编辑控件、已填充的盒子标题和分页占位都不受影响。打印副本保留同一份限定范围的样式，并优先于打印的默认样式。纸张尺寸通过 `appearance.page` 设置，不通过 CSS。
+渲染时解析 CSS，并把选择器的作用范围限制在本编辑器的内容之内。`:root` 指这份文档的纸张，可以设置字体排印和 `--design-*` 变量；纸张的正文字体、字号和行距由 `appearance.body` 写在纸张元素上，`:root` 要覆盖它们须加 `!important`。应用界面、其他文档、编辑控件、已填充的盒子标题和分页占位都不受影响。打印副本保留同一份限定范围的样式，并优先于打印的默认样式。纸张尺寸通过 `appearance.page` 设置，不通过 CSS。
 
 装饰可以使用：`::before`、`::after` 和 `::marker` 上的生成文字与浮动，`position: relative | absolute`，-5 到 3 的 `z-index`，变换，`overflow: hidden | clip`，以及以 `data:image/…` URL 写进 CSS 的图片（SVG、PNG、JPEG、GIF 或 WebP）。网络和文件引用、字体下载、fixed 或 sticky 定位、动画、过渡、转义和嵌套都会被拒绝。
 

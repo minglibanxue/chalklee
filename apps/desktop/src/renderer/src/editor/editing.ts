@@ -299,7 +299,8 @@ export function applyChalkLeeTextStyleAttributeToRange(
   value: ChalkLeeTextStyleValue
 ) {
   transaction.doc.nodesBetween(from, to, (node, position) => {
-    if (!node.isText) return;
+    // A formula in the line takes the face, size and color of the words around it, as its \text and Chinese show.
+    if (!node.isText && node.type.name !== "mathInline") return;
     const rangeFrom = Math.max(from, position);
     const rangeTo = Math.min(to, position + node.nodeSize);
     if (rangeFrom >= rangeTo) return;

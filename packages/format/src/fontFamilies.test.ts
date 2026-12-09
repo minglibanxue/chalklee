@@ -26,14 +26,24 @@ describe("letters keep the document's Latin face", () => {
     const css = compileChalkLeeDesign(':root { font-family: "Songti SC", serif !important; } h2 { font: 700 12pt/1.5 SimHei; } p { font-family: Arial; }', "doc");
     expect(css).toContain(`font-family: ${LATIN}, "Songti SC", serif !important`);
     expect(css).toContain(`font: 700 12pt/1.5 ${LATIN}, SimHei`);
-    expect(css).toContain("font-family: Arial;");
+    // A Latin face alone sets Chinese text in the document's Chinese face, as in Word; text inside keeps the rule's faces.
+    expect(css).toContain("font-family: Arial, var(--chalklee-chinese-font, serif); --chalklee-latin-font: Arial;");
+    expect(css).toContain("--chalklee-chinese-font: SimHei;");
+    expect(css).toContain('--chalklee-chinese-font: "Songti SC", serif !important;');
+    // A designer's sans-serif list keeps its own Chinese face.
+    expect(compileChalkLeeDesign("h3 { font-family: Arial, sans-serif; }", "doc")).toContain("font-family: Arial, sans-serif;");
     // A face kept in a variable is read for what it holds.
     const named = compileChalkLeeDesign(':root { --design-font: "Songti SC", serif; --design-title: Arial; } h1 { font-family: var(--design-font); } h2 { font-family: var(--design-title); }', "doc");
     expect(named).toContain(`font-family: ${LATIN}, var(--design-font)`);
-    expect(named).toContain("font-family: var(--design-title);");
+    expect(named).toContain("font-family: var(--design-title), var(--chalklee-chinese-font, serif);");
     expect(compileChalkLeeBoxStyleCss('[data-chalklee-box] { font-family: var(--unknown, "Songti SC", serif); }', "x", "[data-paper]")).toContain(`font-family: ${LATIN}, var(--unknown`);
     const box = compileChalkLeeBoxStyleCss('[data-chalklee-box] > [data-chalklee-frame-label] { font-family: "Songti SC", "STSong", "SimSun", serif; }', "label", "[data-paper]");
     expect(box).toContain(`font-family: ${LATIN}, "Songti SC"`);
+  });
+
+  it("quotes a face typed in the font box that CSS would not read as written", () => {
+    expect(chalkLeeSpanFontFamily("Source Sans 3")).toBe('"Source Sans 3", var(--chalklee-chinese-font, serif)');
+    expect(chalkLeeSpanFontFamily("Cambria")).toBe("Cambria, var(--chalklee-chinese-font, serif)");
   });
 
   it("keeps the document's face for the other script in a span set for one", () => {

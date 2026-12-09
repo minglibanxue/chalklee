@@ -462,18 +462,20 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
+/** Chinese faces as Word names them, by their names in lower case, as CSS matches them. */
 const DOCX_EAST_ASIA_NAMES: Record<string, string> = {
-  "Songti SC": "宋体", SimSun: "宋体", STSong: "宋体", "Noto Serif SC": "宋体", "Noto Serif CJK SC": "宋体",
-  "Kaiti SC": "楷体", KaiTi: "楷体", STKaiti: "楷体",
-  STFangsong: "仿宋", FangSong: "仿宋",
-  "Heiti SC": "黑体", SimHei: "黑体", STHeiti: "黑体", STXihei: "黑体", "Noto Sans CJK SC": "黑体",
-  "Microsoft YaHei": "微软雅黑", "PingFang SC": "微软雅黑",
-  DengXian: "等线",
-  FangSong_GB2312: "仿宋_GB2312",
-  KaiTi_GB2312: "楷体_GB2312",
-  "FZXiaoBiaoSong-B05S": "方正小标宋简体",
-  "Microsoft JhengHei": "微软正黑体",
-  PMingLiU: "新细明体"
+  "songti sc": "宋体", simsun: "宋体", stsong: "宋体", "noto serif sc": "宋体", "noto serif cjk sc": "宋体",
+  "kaiti sc": "楷体", kaiti: "楷体", stkaiti: "楷体",
+  stfangsong: "仿宋", fangsong: "仿宋",
+  "heiti sc": "黑体", simhei: "黑体", stheiti: "黑体", stxihei: "黑体", "noto sans cjk sc": "黑体",
+  "microsoft yahei": "微软雅黑", "pingfang sc": "微软雅黑",
+  dengxian: "等线",
+  fangsong_gb2312: "仿宋_GB2312",
+  kaiti_gb2312: "楷体_GB2312",
+  "fzxiaobiaosong-b05s": "方正小标宋简体",
+  "microsoft jhenghei": "微软正黑体",
+  pmingliu: "新细明体",
+  stzhongsong: "华文中宋", stxingkai: "华文行楷", lisu: "隶书", youyuan: "幼圆"
 };
 const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "math", "emoji", "fangsong", "-apple-system", "blinkmacsystemfont"]);
 
@@ -492,7 +494,7 @@ function normalizeDocxFontFamilies(fontFamilies: readonly string[] | undefined):
 function docxFaces(fontFamilies: readonly string[] | undefined): { latin?: string; eastAsia?: string } {
   const concrete = normalizeDocxFontFamilies(fontFamilies);
   const chinese = concrete.find(isChineseFontFamily);
-  return { latin: concrete.find(isLatinFontFamily), eastAsia: chinese && (DOCX_EAST_ASIA_NAMES[chinese] ?? chinese) };
+  return { latin: concrete.find(isLatinFontFamily), eastAsia: chinese && (DOCX_EAST_ASIA_NAMES[chinese.toLowerCase()] ?? chinese) };
 }
 
 /** Word's body faces for a list, as on the paper: a script the list names no face for keeps `around`. */

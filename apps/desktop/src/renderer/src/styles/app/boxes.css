@@ -122,7 +122,8 @@
   min-height: 0 !important;
   margin: 0 !important;
   color: #111111;
-  font: 10.5pt/1.75 "Songti SC", "STSong", "SimSun", serif;
+  /* The paper's faces, set on the properties panel by the document open in it. */
+  font: 10.5pt/1.75 var(--chalklee-latin-font, "Times New Roman"), var(--chalklee-chinese-font, "Songti SC", "STSong", "SimSun", serif);
   transform: scale(var(--chalklee-thumb-scale));
   transform-origin: left top;
 }

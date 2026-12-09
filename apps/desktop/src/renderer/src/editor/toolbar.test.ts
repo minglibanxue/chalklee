@@ -270,6 +270,23 @@ describe("ChalkLee toolbar formatting presets", () => {
     expect(chalkLeeFontChoice("Kaiti SC, KaiTi, STKaiti, serif", options, cmBody)).toEqual({ choice: "Kaiti SC, KaiTi, STKaiti, serif", script: "chinese" });
   });
 
+  it("names a Chinese face spelled in Latin letters and a Latin face no item lists yet for what they are", () => {
+    // HarmonyOS Sans SC as the document's Chinese face: neither Computer Modern nor its item are taken for it.
+    const harmony = ["KaTeX_Main", "HarmonyOS Sans SC", "sans-serif"];
+    expect(chalkLeeFontFamilyLabel(harmony.join(", "), "chinese")).toBe("HarmonyOS Sans SC");
+    const onChinese = chalkLeeFontFamilyOptions(harmony, "", [], "chinese");
+    expect(onChinese.options[0].label).toBe("HarmonyOS Sans SC");
+    expect(onChinese.options.some(option => option.label === "Computer Modern")).toBe(true);
+    expect(chalkLeeFontFamilyOptions(harmony, "", [], "latin").selectedValue).toBe("KaTeX_Main, serif");
+    // Cambria as the document's Latin face, before this computer's faces are listed: shown as Cambria, not 宋体,
+    // and picking it keeps letters on the document's face.
+    const cambria = ["Cambria", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
+    const onLatin = chalkLeeFontFamilyOptions(cambria, "", [], "latin");
+    const shown = onLatin.options.find(option => option.value === onLatin.selectedValue);
+    expect(shown?.label).toBe("Cambria");
+    expect(chalkLeeFontChoice(onLatin.selectedValue, onLatin.options, cambria.join(", "))).toEqual({ choice: null, script: "latin" });
+  });
+
   it("keeps the document text and highlight palettes", () => {
     expect(CHALKLEE_THEME_COLORS).toHaveLength(10);
     expect(CHALKLEE_THEME_COLOR_SHADES).toHaveLength(5);

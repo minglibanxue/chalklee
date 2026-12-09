@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeChosenSpanFontFamily, chalkLeeDocumentChineseFont, chalkLeePaperFontStyle, quoteCssFontFamily } from "./bodyFonts";
+import { chalkLeeChosenSpanFontFamily, chalkLeeDocumentChineseFont, chalkLeePaperFontFamilies, chalkLeePaperFontStyle, documentFontParts, quoteCssFontFamily } from "./bodyFonts";
 
 const KAITI = "Kaiti SC, KaiTi, STKaiti, serif";
 const ARIAL = "Arial, Liberation Sans, sans-serif";
@@ -34,6 +34,18 @@ describe("fonts the toolbar sets on spans", () => {
     expect(chalkLeeChosenSpanFontFamily(both, null, "latin")).toBe(KAITI);
     expect(chalkLeeChosenSpanFontFamily(KAITI, null, "chinese")).toBeNull();
     expect(chalkLeeChosenSpanFontFamily(null, null, "latin")).toBeNull();
+  });
+
+  it("tells the Latin faces of a body list from its Chinese ones however many there are", () => {
+    expect(documentFontParts(["Times New Roman", "Liberation Serif", "Songti SC", "serif"])).toEqual({ latin: ["Times New Roman", "Liberation Serif"], chinese: ["Songti SC", "serif"], latinFollows: false });
+    expect(documentFontParts(["Times New Roman", "Songti SC", "SimSun", "Noto Serif SC", "serif"]).latinFollows).toBe(true);
+  });
+
+  it("sets the paper in a :root font that takes effect", () => {
+    const body = ["KaTeX_Main", "Songti SC", "serif"];
+    expect(chalkLeePaperFontFamilies(body, ':root { font-family: Georgia, "Kaiti SC", serif !important; }')).toEqual(["Georgia", '"Kaiti SC"', "serif"]);
+    expect(chalkLeePaperFontFamilies(body, ':root { font-family: "Kaiti SC", serif !important; }')).toEqual(["KaTeX_Main", '"Kaiti SC"', "serif"]);
+    expect(chalkLeePaperFontFamilies(body, ':root { font-family: Georgia; }')).toBe(body);
   });
 
   it("names the paper's faces for each script", () => {

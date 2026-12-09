@@ -1,6 +1,6 @@
 import { convertLatexToMarkup } from "mathlive";
 import { describe, expect, it } from "vitest";
-import { chineseAsText, editableChemistryLatex, mathLiveLatex, shownMathLatex } from "./mathLiveLatex";
+import { chineseAsText, editableChemistryLatex, mathLiveLatex, shownMathLatex } from "./mathLatex";
 
 const shown = (latex: string) => convertLatexToMarkup(mathLiveLatex(latex)).replace(/<[^>]+>/g, "");
 
@@ -13,6 +13,8 @@ describe("formulas handed to MathLive", () => {
     expect(chineseAsText("\\text{当}x>0")).toBe("\\text{当}x>0");
     expect(chineseAsText("\\ce{CO2+石灰水}")).toBe("\\ce{CO2+石灰水}");
     expect(chineseAsText("\\mathbf{面积}")).toBe("\\mathbf{\\textbf{面积}}");
+    // An argument without braces is the next character alone.
+    expect(chineseAsText("\\text 甲+\\mathbf 乙")).toBe("\\text 甲+\\mathbf {\\textbf{乙}}");
     expect(convertLatexToMarkup(shownMathLatex("S_{阴影}"))).toContain("ML__text");
   });
 

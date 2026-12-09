@@ -1,4 +1,4 @@
-import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
+import { chalkLeeDeclarationFaces, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
 
 /**
  * A heading look shipped with the app: the document title (一级), sections (二级) and their parts (三级) designed
@@ -165,6 +165,14 @@ export function chalkLeeHeadingLevelDeclarations(css: string | undefined, level:
   return declarations;
 }
 
+/** A face set for one script keeps the face the level had for the other, as that heading showed it. */
+function withOtherScript(value: string, previous: string): string {
+  const next = chalkLeeDeclarationFaces("font-family", value), before = chalkLeeDeclarationFaces("font-family", previous);
+  if (next.latin && !next.chinese && before.chinese) return chalkLeeSpanFontFamily(`${next.latin}, ${before.chinese}`);
+  if (next.chinese && !next.latin && before.latin) return chalkLeeSpanFontFamily(`${before.latin}, ${next.chinese}`);
+  return value;
+}
+
 /**
  * The document CSS with the look given to every heading of one level, as a marked block after the rest so it wins
  * over the heading look. A level styled this way before keeps what the new look does not change.
@@ -172,7 +180,7 @@ export function chalkLeeHeadingLevelDeclarations(css: string | undefined, level:
 export function chalkLeeDesignWithHeadingLevelLook(css: string | undefined, level: number, look: ChalkLeeHeadingLevelLook): string {
   const current = css ?? "";
   const previous = chalkLeeHeadingLevelDeclarations(current, level);
-  for (const [property, value] of levelDeclarations(look)) previous.set(property, value);
+  for (const [property, value] of levelDeclarations(look)) previous.set(property, property === "font-family" && previous.has(property) ? withOtherScript(value, previous.get(property)!) : value);
   const rest = current.replace(levelBlock(level), "").trimEnd();
   if (!previous.size) return rest ? `${rest}\n` : "";
   const rule = `h${level} { ${[...previous].map(([property, value]) => `${property}: ${value}`).join("; ")}; }`;

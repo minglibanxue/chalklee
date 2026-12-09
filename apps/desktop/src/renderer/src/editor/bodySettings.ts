@@ -1,6 +1,6 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDesign, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { chalkLeeRootFontFaces, chalkLeeRootValue, chalkLeeWithoutRootProperty } from "../../../shared/document/rootFont";
+import { chalkLeeRootFontFaces, chalkLeeRootValue, chalkLeeWithoutRootProperty } from "@chalklee/format";
 
 export type ChalkLeeBodyPatch = Partial<Pick<ChalkLeeTextAppearance, "fontFamilies" | "fontSizePt" | "lineHeight" | "paragraphSpaceAfterPt">>;
 
