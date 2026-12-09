@@ -77,8 +77,9 @@ describe("trash confirmation", () => {
     const { onTrash } = mount();
     openTrash(chalklee.path);
     expect(onTrash).not.toHaveBeenCalled();
-    expect(dialog()?.textContent).toContain("《试卷.chalklee》将移到废纸篓，可在 Finder 中恢复");
-    expect(dialog()?.textContent).toContain("原稿《试卷.pdf》不会被删除；删除 ChalkLee 后，它会重新显示在目录中。");
+    expect(dialog()?.getAttribute("aria-label")).toBe("将文档移到废纸篓？");
+    expect(dialog()?.textContent).toContain("《试卷.chalklee》将移到电脑废纸篓，可随时放回原处。");
+    expect(dialog()?.textContent).toContain("原稿《试卷.pdf》保留不动，移走后会重新显示在目录中。");
 
     dispatch(dialog()!.querySelector("footer button")!, "click");
     expect(dialog()).toBeNull();
@@ -90,19 +91,22 @@ describe("trash confirmation", () => {
     expect(dialog()).toBeNull();
   });
 
-  it("confirms other files and folders before moving them to the trash", () => {
+  it("confirms other files and folders, noting hidden originals inside a deleted folder", () => {
     const note = file("讲义.pdf");
-    const folder: WorkspaceDirectoryNode = { kind: "directory", id: "unit", name: "第一单元", path: "/workspace/第一单元", children: [file("第一单元/练习.pdf")] };
+    const insideDoc = file("第一单元/练习.chalklee");
+    const insideOriginal = { ...file("第一单元/练习.pdf"), convertedTo: [insideDoc.path] };
+    const folder: WorkspaceDirectoryNode = { kind: "directory", id: "unit", name: "第一单元", path: "/workspace/第一单元", children: [insideOriginal, insideDoc] };
     const { onTrash } = mount(workspace([folder, note]));
     openTrash(note.path);
     expect(onTrash).not.toHaveBeenCalled();
     expect(dialog()?.getAttribute("aria-label")).toBe("将文件移到废纸篓？");
-    expect(dialog()?.textContent).toContain("《讲义.pdf》将移到废纸篓");
+    expect(dialog()?.textContent).toContain("《讲义.pdf》将移到电脑废纸篓，可随时放回原处。");
     dispatch(dialog()!.querySelector("footer button")!, "click");
 
     openTrash(folder.path);
     expect(dialog()?.getAttribute("aria-label")).toBe("将文件夹移到废纸篓？");
-    expect(dialog()?.textContent).toContain("《第一单元》及其中的全部内容将移到废纸篓");
+    expect(dialog()?.textContent).toContain("《第一单元》及其中的全部内容将移到电脑废纸篓，可随时放回原处。");
+    expect(dialog()?.textContent).toContain("文件夹内还有 1 份未显示的原稿，会一并移到废纸篓。");
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
     expect(onTrash).toHaveBeenCalledExactlyOnceWith([folder], false);
   });
@@ -111,7 +115,7 @@ describe("trash confirmation", () => {
     const copy = file("试卷 副本.chalklee");
     mount(workspace([{ ...original, convertedTo: [chalklee.path, copy.path] }, chalklee, copy]));
     openTrash(chalklee.path);
-    expect(dialog()?.textContent).toContain("原稿《试卷.pdf》不会被删除；目录中仍会保留它的其他 ChalkLee 转换结果。");
+    expect(dialog()?.textContent).toContain("原稿《试卷.pdf》保留不动，目录中仍有其他转换结果。");
     expect(dialog()?.textContent).not.toContain("重新显示在目录中");
     dispatch(dialog()!, "keydown", { key: "Escape" });
     expect(dialog()).toBeNull();
@@ -124,8 +128,8 @@ describe("trash confirmation", () => {
     expect(onTrash).not.toHaveBeenCalled();
   });
 
-  it("offers, ticked, to keep the questions only the document holds, and asks nothing for files without any", async () => {
-    const count = vi.fn(async () => ({ ready: true, count: 12 }));
+  it("reports total and unique questions clearly, warns when unticked, and reassures when all questions remain elsewhere", async () => {
+    const count = vi.fn(async () => ({ ready: true, total: 20, count: 12 }));
     Object.assign(window.chalkLee, { countOrphanQuestions: count });
     const note = file("讲义.pdf");
     const { onTrash } = mount(workspace([original, chalklee, note]));
@@ -133,28 +137,65 @@ describe("trash confirmation", () => {
     await act(async () => {});
     expect(count).toHaveBeenCalledWith([chalklee.path]);
     const box = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!;
-    expect(dialog()?.textContent).toContain("留下只在这份文档里的 12 道题，存进“收录题目”");
+    expect(dialog()?.textContent).toContain("这份文档共有 20 道题，其中 12 道在其他文档里没有。");
+    expect(dialog()?.textContent).toContain("将这 12 道题存进“收录题目”文件夹");
+    expect(dialog()?.textContent).toContain("若不勾选，这 12 道题会随文档从题库中消失。");
     expect(box.checked).toBe(true);
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
     expect(onTrash).toHaveBeenLastCalledWith([chalklee], true);
 
+    count.mockResolvedValueOnce({ ready: true, total: 12, count: 12 });
     openTrash(chalklee.path);
     await act(async () => {});
+    expect(dialog()?.textContent).toContain("这份文档共有 12 道题，其他文档里都没有。");
     act(() => { const input = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!; input.checked = false; input.click(); });
+    expect(dialog()?.textContent).toContain("删除后，这 12 道题会随文档从题库中消失。");
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
     expect(onTrash).toHaveBeenLastCalledWith([chalklee], false);
+
+    count.mockResolvedValueOnce({ ready: true, total: 15, count: 0 });
+    openTrash(chalklee.path);
+    await act(async () => {});
+    expect(dialog()?.textContent).toContain("这份文档共有 15 道题，其他文档里都有留存，删除后题库不会少题。");
+    expect(dialog()?.querySelector(".chalklee-trash-keep")).toBeNull();
+    dispatch(dialog()!.querySelector("footer button")!, "click");
+
+    count.mockResolvedValueOnce({ ready: false, total: 0, count: 0 });
+    openTrash(chalklee.path);
+    await act(async () => {});
+    expect(dialog()?.textContent).toContain("题库还在整理，暂无法确认其中有多少道题在其他文档里没有。");
+    expect(dialog()?.textContent).toContain("将只在这份文档里的题存进“收录题目”文件夹");
+    expect(dialog()?.textContent).toContain("若不勾选，这些题会随文档从题库中消失。");
+    dispatch(dialog()!.querySelector("footer button")!, "click");
 
     count.mockClear();
     openTrash(note.path);
     await act(async () => {});
     expect(count).not.toHaveBeenCalled();
-    expect(dialog()?.querySelector(".chalklee-trash-keep")).toBeNull();
+    expect(dialog()?.querySelector(".chalklee-trash-questions")).toBeNull();
     dispatch(dialog()!.querySelector("footer button")!, "click");
 
-    count.mockResolvedValueOnce({ ready: true, count: 0 });
+    count.mockResolvedValueOnce({ ready: true, total: 0, count: 0 });
     openTrash(chalklee.path);
     await act(async () => {});
-    expect(dialog()?.querySelector(".chalklee-trash-keep")).toBeNull();
+    expect(dialog()?.querySelector(".chalklee-trash-questions")).toBeNull();
+  });
+
+  it("lists selected names and folder contents on multi-select, and uses Recycle Bin wording on Windows", () => {
+    const a = file("第1讲.pdf"), b = file("第2讲.pdf"), c = file("第3讲.pdf");
+    const folder: WorkspaceDirectoryNode = { kind: "directory", id: "unit", name: "复习", path: "/workspace/复习", children: [file("复习/模拟.pdf")] };
+    Object.assign(window.chalkLee, { platform: "win32" });
+    mount(workspace([folder, a, b, c]));
+    dispatch(row(folder.path), "click", { ctrlKey: true });
+    dispatch(row(a.path), "click", { ctrlKey: true });
+    dispatch(row(b.path), "click", { ctrlKey: true });
+    dispatch(row(c.path), "click", { ctrlKey: true });
+    dispatch(row(c.path), "contextmenu", { clientX: 200, clientY: 200 });
+    dispatch(document.querySelector('[data-action="trash"]')!, "click");
+
+    expect(dialog()?.getAttribute("aria-label")).toBe("将 4 项移到回收站？");
+    expect(dialog()?.textContent).toContain("《复习》《第1讲.pdf》等 4 项（含文件夹中的全部内容）将移到电脑回收站，可随时还原。");
+    expect(dialog()?.textContent).not.toContain("文件资源管理器");
   });
 
   it("lists only same-folder originals, even if an older snapshot still contains cross-folder links", () => {
@@ -162,8 +203,8 @@ describe("trash confirmation", () => {
     mount(workspace([{ ...original, convertedTo: [chalklee.path, "/workspace/备份/副本.chalklee"] }, chalklee,
       { kind: "directory", id: "backup", name: "备份", path: "/workspace/备份", children: [remote] }]));
     openTrash(chalklee.path);
-    expect(dialog()?.textContent).toContain("原稿《试卷.pdf》不会被删除；删除 ChalkLee 后，它会重新显示在目录中。");
+    expect(dialog()?.textContent).toContain("原稿《试卷.pdf》保留不动，移走后会重新显示在目录中。");
     expect(dialog()?.textContent).not.toContain("另一份.pdf");
-    expect(dialog()?.textContent).not.toContain("其他 ChalkLee 转换结果");
+    expect(dialog()?.textContent).not.toContain("其他转换结果");
   });
 });

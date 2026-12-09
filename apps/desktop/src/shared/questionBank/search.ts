@@ -275,7 +275,7 @@ export interface QuestionBankChange { revision: number; status: QuestionBankInde
  * Questions held only by files about to go to the bin, with the year, grade and tags the library gives them there;
  * `ready` is false while the index is still being built.
  */
-export interface QuestionBankOrphans { ready: boolean; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
+export interface QuestionBankOrphans { ready: boolean; total: number; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
 
 /** What keeping them did: how many went into which 收录题目 document. */
 export interface KeptQuestions { kept: number; path?: string; relativePath?: string; documentTitle?: string }

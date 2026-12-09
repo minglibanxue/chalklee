@@ -468,26 +468,29 @@ export class QuestionBankIndex {
     const root = this.requireRoot(), generation = this.generation;
     const inside = (file: string) => entries.some(entry => file === entry || file.startsWith(`${entry}${path.sep}`));
     const collection = joinWorkspacePath(root, QUESTION_COLLECTION_FOLDER);
-    if (inside(collection) || inside(path.join(collection, `${questionCollectionDocumentName()}.chalklee`))) return { ready: true, questions: [] };
+    if (inside(collection) || inside(path.join(collection, `${questionCollectionDocumentName()}.chalklee`))) return { ready: true, total: 0, questions: [] };
     if (fresh) {
       await this.opening;
       await this.removedLoad;
       if (generation !== this.generation) throw new Error("工作区已切换。");
       await Promise.all([...this.documents.keys()].filter(inside).map(file => this.update(file)));
       if (generation !== this.generation) throw new Error("工作区已切换。");
-    } else if (this.status.state !== "ready") return { ready: false, questions: [] };
+    } else if (this.status.state !== "ready") return { ready: false, total: 0, questions: [] };
     if (this.rebuildTimer) this.rebuild();
     const documents = [...this.documents.entries()].filter(([file, document]) => inside(file) && !isQuestionCollectionPath(document.relativePath))
       .sort(([, left], [, right]) => left.relativePath.localeCompare(right.relativePath, "zh-Hans-CN", { numeric: true }));
+    const seen = new Set<string>();
     const taken = new Set<string>();
     const questions: QuestionBankOrphans["questions"] = [];
     for (const [, document] of documents) for (const question of document.questions) {
-      if (taken.has(question.duplicateGroup) || this.removedMatch(question)) continue;
+      if (this.removedMatch(question)) continue;
+      seen.add(question.duplicateGroup);
+      if (taken.has(question.duplicateGroup)) continue;
       if (questionCopies(this.questions, question.path, question.questionId).some(copy => !inside(copy.path))) continue;
       taken.add(question.duplicateGroup);
       questions.push({ path: question.path, questionId: question.questionId, tags: [...question.tags], years: [...question.years], grades: [...question.grades] });
     }
-    return { ready: true, questions };
+    return { ready: true, total: seen.size, questions };
   }
 
   async entry(filePath: string, questionId: string): Promise<QuestionBankEntry | null> {

@@ -62,10 +62,13 @@ describe("questions only trashed documents hold", () => {
     await index.setRemoved([{ path: a, questionId: "a3" }], true);
     const ids = async (entries: string[]) => (await index.orphans(entries)).questions.map(item => item.questionId);
 
-    // a1 is in B too, a4 in C, a3 was taken out.
+    // a1 is in B too, a4 in C, a3 was taken out: 3 library questions in A, 1 only in A.
+    expect(await index.orphans([a])).toMatchObject({ ready: true, total: 3 });
     expect(await ids([a])).toEqual(["a2"]);
+    expect(await index.orphans([b])).toMatchObject({ ready: true, total: 1 });
     expect(await ids([b])).toEqual([]);
-    // A question two trashed documents share is kept once.
+    // A question two trashed documents share is counted and kept once.
+    expect(await index.orphans([a, path.dirname(c)])).toMatchObject({ ready: true, total: 3 });
     expect(await ids([a, path.dirname(c)])).toEqual(["a2", "a4"]);
     expect(await ids([path.join(root, "初三")])).toEqual(["a1", "a2", "a4"]);
     // The paper's grade, read from its folder, goes along for the tags.

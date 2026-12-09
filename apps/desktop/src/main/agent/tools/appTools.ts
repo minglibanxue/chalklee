@@ -146,10 +146,25 @@ export const APP_TOOLS: ChalkLeeTool[] = [
     confirm: async ({ path: candidate, keepQuestions }, host) => {
       const info = await host.documents.info(candidate);
       const orphans = await host.app?.orphanQuestions?.([info.path]).catch(() => null);
-      const held = info.kind === "directory" ? "只在这个文件夹里" : "只在这份文档里";
-      const questions = !orphans || (orphans.ready && !orphans.count) ? undefined
-        : keepQuestions === false ? `${held}的${orphans.ready ? ` ${orphans.count} 道` : ""}题会离开题库。`
-        : `${held}的${orphans.ready ? ` ${orphans.count} 道` : ""}题先存进“${QUESTION_COLLECTION_FOLDER}”。`;
+      const scope = info.kind === "directory" ? "这个文件夹" : "这份文档";
+      const total = orphans ? Math.max(orphans.total ?? orphans.count, orphans.count) : 0;
+      let questions: string | undefined;
+      if (orphans && (!orphans.ready || orphans.count > 0 || total > 0)) {
+        if (!orphans.ready) {
+          questions = keepQuestions === false
+            ? `只在${scope}里的题删除后会从题库中消失。`
+            : `删除前会先把只在${scope}里的题存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
+        } else if (orphans.count === 0) {
+          questions = `${scope}共有 ${total} 道题，其他文档里都有留存，删除后题库不会少题。`;
+        } else {
+          const intro = total > orphans.count
+            ? `${scope}共有 ${total} 道题，其中 ${orphans.count} 道在其他文档里没有，`
+            : `${scope}共有 ${orphans.count} 道题，其他文档里都没有，`;
+          questions = keepQuestions === false
+            ? `${intro}删除后会从题库中消失。`
+            : `${intro}将先存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
+        }
+      }
       const detail = [info.kind === "directory" ? "文件夹中的全部内容都会一起移走。" : "", questions ?? ""].join("") || undefined;
       return { title: `将“${path.basename(info.path)}”移到${trashName()}`, detail, action: `移到${trashName()}` };
     },

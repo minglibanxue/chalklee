@@ -294,7 +294,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     webSearch: (request, signal) => webSearch.run(request, signal),
     searchQuestions: request => questionBank.search(request),
     questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
-    orphanQuestions: async paths => { sameWorkspace(); const { ready, questions } = await questionBank.orphans(paths); return { ready, count: questions.length }; },
+    orphanQuestions: async paths => { sameWorkspace(); const { ready, total, questions } = await questionBank.orphans(paths); return { ready, total, count: questions.length }; },
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
@@ -1444,9 +1444,9 @@ function registerIpc(): void {
   // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
   const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);
   handleDesktop("question-bank:orphans", async (_event, entries: unknown) => {
-    if (!workspaceRoot) return { ready: true, count: 0 };
-    const { ready, questions } = await questionBank.orphans(trashEntries(entries));
-    return { ready, count: questions.length };
+    if (!workspaceRoot) return { ready: true, total: 0, count: 0 };
+    const { ready, total, questions } = await questionBank.orphans(trashEntries(entries));
+    return { ready, total, count: questions.length };
   });
   handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
     const root = workspaceRoot;
