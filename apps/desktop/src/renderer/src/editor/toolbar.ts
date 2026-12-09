@@ -144,11 +144,19 @@ function setsScript(value: string, script: "chinese" | "latin"): boolean {
   return families.some(isLatinFontFamily) || (families.some(isChineseFontFamily) && chalkLeeFamiliesWithLatin(families, [document])[0] !== document);
 }
 
-/** What a face typed or picked in the toolbar is for: the option's script, else read from its first named face. */
-export function chalkLeeFontChoiceScript(value: string, options: readonly ChalkLeeFontFamilyPreset[]): "chinese" | "latin" {
+/**
+ * What picking `value` in the toolbar does to the selected spans. The first item, named by the document's Chinese face,
+ * and a Latin face the document already sets letters in put that script back on the document's font, so the spans
+ * follow it when it changes; any other face is set for the script it is for: the option's, else read from its first
+ * named face.
+ */
+export function chalkLeeFontChoice(value: string, options: readonly ChalkLeeFontFamilyPreset[], defaultFontFamily: string): { choice: string | null; script: "chinese" | "latin" } {
+  if (value === defaultFontFamily) return { choice: null, script: "chinese" };
   const option = options.find(item => item.value === value);
-  if (option?.script) return option.script;
-  return splitFontFamilies(value).some(isChineseFontFamily) ? "chinese" : "latin";
+  const script = option?.script ?? (splitFontFamilies(value).some(isChineseFontFamily) ? "chinese" : "latin");
+  const documentLatin = chalkLeeFontFamilyLabel(defaultFontFamily, "latin").toLowerCase();
+  if (script === "latin" && chalkLeeFontFamilyLabel(value, "latin").toLowerCase() === documentLatin) return { choice: null, script };
+  return { choice: value, script };
 }
 
 const CJK_SCRIPT_CHAR = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;

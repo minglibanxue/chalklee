@@ -41,7 +41,7 @@ import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
 import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
-import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoiceScript, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
+import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoice, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "./autoSave";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
@@ -4209,9 +4209,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }}
             onCommit={(value) => {
               if (!editor || value === displayedFontFamily) return;
-              // The document's font for the script under the caret, or a face for the script it is for.
-              if (value === defaultFontFamily) setTextFontFamily(editor, null, selectionFontScript);
-              else setTextFontFamily(editor, value, chalkLeeFontChoiceScript(value, fontFamilyOptions));
+              const { choice, script } = chalkLeeFontChoice(value, fontFamilyOptions, defaultFontFamily);
+              setTextFontFamily(editor, choice, script);
             }}
           />
           ))}

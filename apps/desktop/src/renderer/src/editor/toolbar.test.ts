@@ -8,6 +8,7 @@ import {
   CHALKLEE_THEME_COLOR_SHADES,
   CHALKLEE_TOOLBAR_OVERFLOW_ORDER,
   CHALKLEE_TOOLBAR_VISUAL_ORDER,
+  chalkLeeFontChoice,
   chalkLeeFontFamilyLabel,
   chalkLeeFontFamilyOptions,
   chalkLeeTextFontScript,
@@ -254,6 +255,18 @@ describe("ChalkLee toolbar formatting presets", () => {
     const both = "Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif";
     expect(chalkLeeFontFamilyOptions(cmBody, both, [], "latin").selectedValue).toBe("Arial, Liberation Sans, sans-serif");
     expect(chalkLeeFontFamilyOptions(cmBody, both, [], "chinese").selectedValue).toBe("Kaiti SC, KaiTi, STKaiti, serif");
+  });
+
+  it("puts a script back on the document's font when its face is picked, whatever the caret is on", () => {
+    const cmBody = "KaTeX_Main, Songti SC, SimSun, Noto Serif SC, serif";
+    const { options } = chalkLeeFontFamilyOptions(cmBody.split(", "), "Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif", [], "latin");
+    // The first item is named by the document's Chinese face: it takes the span's own Chinese face off.
+    expect(options[0]).toMatchObject({ value: cmBody, label: "宋体" });
+    expect(chalkLeeFontChoice(cmBody, options, cmBody)).toEqual({ choice: null, script: "chinese" });
+    // The Latin face the document sets letters in takes the span's own one off, so the span follows the document.
+    expect(chalkLeeFontChoice("KaTeX_Main, serif", options, cmBody)).toEqual({ choice: null, script: "latin" });
+    expect(chalkLeeFontChoice("Times New Roman, Liberation Serif, serif", options, cmBody)).toEqual({ choice: "Times New Roman, Liberation Serif, serif", script: "latin" });
+    expect(chalkLeeFontChoice("Kaiti SC, KaiTi, STKaiti, serif", options, cmBody)).toEqual({ choice: "Kaiti SC, KaiTi, STKaiti, serif", script: "chinese" });
   });
 
   it("keeps the document text and highlight palettes", () => {
