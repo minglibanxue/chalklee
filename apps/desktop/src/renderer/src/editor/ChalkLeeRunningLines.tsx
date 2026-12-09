@@ -2,11 +2,12 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState } from "@tiptap/pm/state";
 import {
-  CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
+  CHALKLEE_RUNNING_SLOTS, chalkLeeFamiliesWithLatin, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { documentFontParts } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
 
@@ -21,7 +22,8 @@ export function chalkLeeRunningGapPt(marginPt: number) {
 
 /** Header and footer use their own fonts when set, else the body's. */
 export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, body: ChalkLeeTextAppearance) {
-  return headerFooter.fontFamilies?.length ? headerFooter.fontFamilies : body.fontFamilies;
+  // Faces named for Chinese text alone keep the body's Latin face for page numbers and letters.
+  return headerFooter.fontFamilies?.length ? chalkLeeFamiliesWithLatin(headerFooter.fontFamilies, documentFontParts(body.fontFamilies).latin) : body.fontFamilies;
 }
 
 /** Space between the text and each rule. */

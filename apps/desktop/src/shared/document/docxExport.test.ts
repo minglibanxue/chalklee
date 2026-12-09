@@ -404,7 +404,8 @@ describe("editable Word export", () => {
     expect(styles).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
     expect(body).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>');
     expect(body).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
-    expect(body).toContain('<w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体"/>');
+    // 宋体 alone sets the Chinese text; the letters keep Times New Roman, as on the paper.
+    expect(body).toContain('<w:rFonts w:eastAsia="宋体"/>');
     expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>');
     expect(body).toContain('<w:rFonts w:ascii="LXGW WenKai" w:hAnsi="LXGW WenKai" w:eastAsia="LXGW WenKai"/>');
     expect(body).not.toContain("KaTeX_Main");

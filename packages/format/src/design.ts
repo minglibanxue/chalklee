@@ -1,6 +1,7 @@
 import postcss, { type Container, type Declaration, type Root, type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
+import { chalkLeeDeclarationWithLatin } from "./fontFamilies";
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
 const rootProperties = /^(color|font(-family|-size|-style|-weight)?|line-height|letter-spacing|word-spacing|text-align|text-rendering)$/;
@@ -77,6 +78,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
       if (node.type !== "decl" && node.type !== "comment") throw new Error("文档 CSS 不支持嵌套规则。");
       if (node.type === "decl") {
         const usesAnchor = checkDeclaration(node, { isRoot, decorationOnly, subject: "文档 CSS " });
+        node.value = chalkLeeDeclarationWithLatin(node.prop, node.value);
         if (prepareMeasurement && !paintOnlyProperties.test(node.prop)) {
           affectsLayout = true;
           localLayout &&= localSelectors && !usesAnchor
@@ -203,7 +205,9 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
     }).processSync(rule.selector);
     rule.each(node => {
       if (node.type !== "decl" && node.type !== "comment") throw new Error("盒子样式的 CSS 不支持嵌套规则。");
-      if (node.type === "decl") checkDeclaration(node, { isRoot: false, decorationOnly, subject: "盒子样式的 CSS " });
+      if (node.type !== "decl") return;
+      checkDeclaration(node, { isRoot: false, decorationOnly, subject: "盒子样式的 CSS " });
+      node.value = chalkLeeDeclarationWithLatin(node.prop, node.value);
     });
     rule.selector = selectors.flatMap(selector => [selector, `#chalklee-print-root ${selector}`]).join(",\n");
   });

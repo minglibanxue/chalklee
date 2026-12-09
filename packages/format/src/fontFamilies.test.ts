@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { compileChalkLeeBoxStyleCss, compileChalkLeeDesign } from "./design";
+import { chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, isChineseFontFamily } from "./fontFamilies";
+
+const LATIN = 'var(--chalklee-latin-font, "Times New Roman")';
+
+describe("letters keep the document's Latin face", () => {
+  it("puts the Latin face before a Chinese face that would set letters in its own glyphs", () => {
+    expect(chalkLeeFontFamilyWithLatin('"Songti SC", serif')).toBe(`${LATIN}, "Songti SC", serif`);
+    expect(chalkLeeFontFamilyWithLatin("宋体")).toBe(`${LATIN}, 宋体`);
+    expect(chalkLeeFontFamilyWithLatin("SimHei, sans-serif")).toBe(`${LATIN}, SimHei, sans-serif`);
+    expect(chalkLeeFontFamilyWithLatin("STKaiti")).toBe(`${LATIN}, STKaiti`);
+    // On Windows the generic serif of a Chinese page is 宋体.
+    expect(chalkLeeFontFamilyWithLatin("serif")).toBe(`${LATIN}, serif`);
+  });
+
+  it("leaves lists that already start with a Latin face, and Chinese faces whose letters go with Latin text", () => {
+    for (const value of ['"Times New Roman", "Songti SC"', "KaTeX_Main, serif", "Arial", '"PingFang SC", "Microsoft YaHei", sans-serif', "LXGW WenKai", "sans-serif", "inherit", "var(--design-font)"]) {
+      expect(chalkLeeFontFamilyWithLatin(value)).toBe(value);
+    }
+    expect(isChineseFontFamily("STIX Two Math")).toBe(false);
+    expect(isChineseFontFamily("Microsoft YaHei")).toBe(true);
+  });
+
+  it("applies to document CSS, the font shorthand and box styles", () => {
+    const css = compileChalkLeeDesign(':root { font-family: "Songti SC", serif !important; } h2 { font: 700 12pt/1.5 SimHei; } p { font-family: Arial; }', "doc");
+    expect(css).toContain(`font-family: ${LATIN}, "Songti SC", serif !important`);
+    expect(css).toContain(`font: 700 12pt/1.5 ${LATIN}, SimHei`);
+    expect(css).toContain("font-family: Arial;");
+    const box = compileChalkLeeBoxStyleCss('[data-chalklee-box] > [data-chalklee-frame-label] { font-family: "Songti SC", "STSong", "SimSun", serif; }', "label", "[data-paper]");
+    expect(box).toContain(`font-family: ${LATIN}, "Songti SC"`);
+  });
+
+  it("gives a list of faces the Latin faces in front", () => {
+    expect(chalkLeeFamiliesWithLatin(["Songti SC", "SimSun"], ["Times New Roman"])).toEqual(["Times New Roman", "Songti SC", "SimSun"]);
+    expect(chalkLeeFamiliesWithLatin(["Arial"], ["Times New Roman"])).toEqual(["Arial"]);
+  });
+});

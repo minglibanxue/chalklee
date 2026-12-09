@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import {
-  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText,
+  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeFontFamilyWithLatin,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeePageAppearance
 } from "@chalklee/format";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -62,7 +62,7 @@ export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pa
           width: pageWidthPx, height: pageHeightPx,
           "--chalklee-cover-title-color": look.titleColor, "--chalklee-cover-color": look.color,
           "--chalklee-cover-title-size": `${look.titleSizePt}pt`, "--chalklee-cover-title-weight": look.titleWeight === "bold" ? 700 : 400,
-          "--chalklee-cover-title-top": `${look.titleTop * 100}%`, "--chalklee-cover-title-font": look.fontFamilies?.join(", ") || "inherit",
+          "--chalklee-cover-title-top": `${look.titleTop * 100}%`, "--chalklee-cover-title-font": look.fontFamilies?.length ? chalkLeeFontFamilyWithLatin(look.fontFamilies.join(", ")) : "inherit",
           "--chalklee-cover-margin-left": `${margins.left}pt`, "--chalklee-cover-margin-right": `${margins.right}pt`, "--chalklee-cover-margin-bottom": `${margins.bottom}pt`
         } as React.CSSProperties}
         onClick={() => onSelect()}>

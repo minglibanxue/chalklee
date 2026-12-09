@@ -1,4 +1,4 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { isChineseFontFamily, type ChalkLeeDocument } from "@chalklee/format";
 import { patchAgentDesign } from "../agent/design";
 import { AGENT_OPTION_LAYOUTS, type AgentOptionLayout } from "../agent/editing";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
@@ -158,7 +158,8 @@ export function applyRequirementLayout(document: ChalkLeeDocument, layout: Requi
   if (layout.chineseFont || layout.latinFont) {
     const nextFonts = chalkLeeDocumentFontFamilies(body.fontFamilies, {
       ...(layout.chineseFont ? { chinese: parseChalkLeeChineseFontChoice(layout.chineseFont) } : {}),
-      ...(layout.latinFont ? { latin: parseChalkLeeLatinFontChoice(layout.latinFont) } : {})
+      // “全部用宋体” sets the Chinese text; letters keep the Latin face, as in Word.
+      ...(layout.latinFont && !isChineseFontFamily(layout.latinFont) ? { latin: parseChalkLeeLatinFontChoice(layout.latinFont) } : {})
     });
     if (JSON.stringify(nextFonts) !== JSON.stringify(body.fontFamilies)) { body.fontFamilies = nextFonts; changed++; }
   }

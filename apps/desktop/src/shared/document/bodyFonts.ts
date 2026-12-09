@@ -1,4 +1,4 @@
-import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, isChineseFontFamily } from "@chalklee/format";
 
 export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
 export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
@@ -60,6 +60,15 @@ export function documentFontParts(fontFamilies: readonly string[]) {
   const ownTimes = fontFamilies[0] === STANDARD_LATIN && fontFamilies[1] === OWN_TIMES[1];
   const split = ownTimes ? 2 : 1;
   return { latin: fontFamilies.slice(0, split), chinese: fontFamilies.slice(split), latinFollows: fontFamilies[0] === STANDARD_LATIN && !ownTimes };
+}
+
+/**
+ * The document's Latin face as CSS, for faces that name only a Chinese one (see `CHALKLEE_LATIN_FONT_VARIABLE`);
+ * undefined when its own list starts with a Chinese face, for Times New Roman to stand in.
+ */
+export function chalkLeeLatinFaceCss(fontFamilies: readonly string[]): string | undefined {
+  const latin = documentFontParts(fontFamilies).latin;
+  return latin.length && !latin.some(isChineseFontFamily) ? latin.map(quoteCssFontFamily).join(", ") : undefined;
 }
 
 /** The Latin face a choice prints in. */

@@ -9,7 +9,7 @@ import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeRunningLine } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeFamiliesWithLatin, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeRunningLine } from "@chalklee/format";
 
 export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
@@ -503,7 +503,11 @@ function docxInlineRunFonts(fontFamily: string): string {
   const eastAsia = concrete.map(name => DOCX_EAST_ASIA_NAMES[name] ?? (/[\u4e00-\u9fff]/.test(name) ? name : "")).find(Boolean);
   const latin = concrete.find(name => !(name in DOCX_EAST_ASIA_NAMES) && !/[\u4e00-\u9fff]/.test(name));
   if (latin && eastAsia) return `<w:rFonts w:ascii="${xml(latin)}" w:hAnsi="${xml(latin)}" w:eastAsia="${xml(eastAsia)}"/>`;
-  if (eastAsia) return `<w:rFonts w:ascii="${xml(eastAsia)}" w:hAnsi="${xml(eastAsia)}" w:eastAsia="${xml(eastAsia)}"/>`;
+  // A Chinese face alone sets Chinese text; letters keep the document's Latin face, as on the paper. Faces whose
+  // letters are drawn for Latin text (微软雅黑) set both.
+  if (eastAsia) return chalkLeeFamiliesWithLatin(fontFamily.split(","), ["latin"])[0] === "latin"
+    ? `<w:rFonts w:eastAsia="${xml(eastAsia)}"/>`
+    : `<w:rFonts w:ascii="${xml(eastAsia)}" w:hAnsi="${xml(eastAsia)}" w:eastAsia="${xml(eastAsia)}"/>`;
   // Known Latin-only faces omit w:eastAsia so Chinese characters in the same run keep the document's Chinese face.
   if (LATIN_ONLY_FONTS.has(latin!.toLowerCase())) return `<w:rFonts w:ascii="${xml(latin!)}" w:hAnsi="${xml(latin!)}"/>`;
   return `<w:rFonts w:ascii="${xml(latin!)}" w:hAnsi="${xml(latin!)}" w:eastAsia="${xml(latin!)}"/>`;

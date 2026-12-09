@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { chalkLeeTocLook, chalkLeeTocPages, chalkLeeTocTitle, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocEntry } from "@chalklee/format";
+import { chalkLeeFontFamilyWithLatin, chalkLeeTocLook, chalkLeeTocPages, chalkLeeTocTitle, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocEntry } from "@chalklee/format";
 import { useEffect, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { ChalkLeePaperTextEditor } from "./ChalkLeeCover";
@@ -66,7 +66,7 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, entries, page, first
           style={{
             top: (firstPage + index) * (pageHeightPx + DOCUMENT_PAGE_GAP_PX), width: pageWidthPx, height: pageHeightPx,
             padding: `${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt`,
-            fontFamily: (look.fontFamilies?.length ? look.fontFamilies : fontFamilies).join(", ") || undefined,
+            fontFamily: chalkLeeFontFamilyWithLatin((look.fontFamilies?.length ? look.fontFamilies : fontFamilies).join(", ")) || undefined,
             "--chalklee-toc-color": look.color, "--chalklee-toc-accent": look.accentColor
           } as React.CSSProperties}
           onClick={() => onSelect()}>
