@@ -113,6 +113,11 @@ html {
   --cm-file-icon-strong: var(--cm-tex-icon-strong);
 }
 
+.document-file-icon.wsd-file-icon {
+  --cm-file-icon-accent: var(--cm-wsd-icon-accent);
+  --cm-file-icon-strong: var(--cm-wsd-icon-strong);
+}
+
 .app-shell .unified-tab-menu-trigger.active,
 .complete-theme-trigger.active {
   color: var(--cm-ui-selected-fg);

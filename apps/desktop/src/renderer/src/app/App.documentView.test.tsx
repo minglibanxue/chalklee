@@ -75,7 +75,7 @@ beforeEach(() => {
     location: { search: `?file=${encodeURIComponent(target.path)}&view=document`, reload: vi.fn() },
     innerWidth: 1280, matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     requestAnimationFrame: vi.fn(() => 1), cancelAnimationFrame: vi.fn(),
-    chalkLee: { restoreWorkspace: async () => snapshot, readDocument, onWorkspaceChange: () => () => {}, getWorkspaceFileClipboard: async () => null,
+    chalkLee: { restoreWorkspace: async () => snapshot, readDocument, onWorkspaceChange: () => () => {}, getWorkspaceFileClipboard: async () => null, listWorkspaceFavorites: async () => [],
       getAppUpdateState: async () => ({ currentVersion: "0.2.0", status: "idle" }), onAppUpdateState: () => () => {},
       readQuestionBasket: async () => [], onQuestionBankChange: () => () => {}, onConversionReveal: () => () => {},
       readQuestionTagTree: async () => ({ groups: [], tags: [] }), searchQuestionBank: async () => ({ total: 0, items: [], facets: {}, status: { state: "ready" } }),
@@ -168,6 +168,16 @@ describe("independent browser document view", () => {
     expect(document.querySelector('[data-testid=pdf-viewer]')).not.toBeNull();
     expect(document.querySelector('[data-testid=conversion-banner]')).toBeNull();
     expect(document.querySelector('.app-global-statusbar img[alt="ChalkLee"]')).not.toBeNull();
+  });
+
+  it("tells what to do with an EE document instead of reading it", async () => {
+    const ee: WorkspaceFileNode = { kind: "file", id: "ee", fileId: "/workspace/讲义.wsd", path: "/workspace/讲义.wsd", name: "讲义.wsd", extension: "wsd", size: 10, modifiedAt: 1, status: "unparsed" };
+    Object.assign((window as any).chalkLee, { restoreWorkspace: async () => ({ ...snapshot, root: { ...snapshot.root, children: [...snapshot.root.children, ee] } }) });
+    window.location.search = "?file=%2Fworkspace%2F讲义.wsd&view=document";
+    await mount();
+    expect(readDocument).not.toHaveBeenCalled();
+    expect(document.querySelector(".cached-document-viewer .center-state strong")?.textContent).toBe("ChalkLee 打不开 EE 文档");
+    expect(document.querySelector('[data-testid=pdf-viewer], [data-testid=conversion-banner]')).toBeNull();
   });
 
   it("keeps the document tab usable when its viewer fails to load", async () => {

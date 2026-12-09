@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
-import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
+import { documentKindLabel, isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { detectedPaperCitation, questionPaperDetected } from "../../../shared/questionBank/search";
@@ -210,7 +210,8 @@ function SourceFileProperties({ file, conversions = [], onOpenFile }: Pick<Inspe
   return <div className="source-file-properties">
     <div className="source-file-overview">
       <span className="source-file-overview-icon" aria-hidden="true"><DocumentFileIcon kind={file.extension} size={22} /></span>
-      <div><strong>{isHtmlKind(file.extension) ? "HTML 页面" : file.skill ? "技能" : note ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`}</strong><span>{note || file.skill ? "可编辑" : "只读预览"}</span></div>
+      <div><strong>{isHtmlKind(file.extension) ? "HTML 页面" : file.skill ? "技能" : note ? "Markdown 文档" : isUnsupportedKind(file.extension) ? documentKindLabel(file.extension) : `${documentKindLabel(file.extension)} 原稿`}</strong>
+        <span>{note || file.skill ? "可编辑" : isUnsupportedKind(file.extension) ? "无法预览" : "只读预览"}</span></div>
     </div>
     <dl className="source-file-details">
       <div><dt>文件大小</dt><dd>{formatBytes(file.size)}</dd></div>

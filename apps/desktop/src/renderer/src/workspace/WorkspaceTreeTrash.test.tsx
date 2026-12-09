@@ -86,7 +86,7 @@ describe("trash confirmation", () => {
 
     openTrash(chalklee.path);
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
-    expect(onTrash).toHaveBeenCalledExactlyOnceWith([chalklee]);
+    expect(onTrash).toHaveBeenCalledExactlyOnceWith([chalklee], false);
     expect(dialog()).toBeNull();
   });
 
@@ -104,7 +104,7 @@ describe("trash confirmation", () => {
     expect(dialog()?.getAttribute("aria-label")).toBe("将文件夹移到废纸篓？");
     expect(dialog()?.textContent).toContain("《第一单元》及其中的全部内容将移到废纸篓");
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
-    expect(onTrash).toHaveBeenCalledExactlyOnceWith([folder]);
+    expect(onTrash).toHaveBeenCalledExactlyOnceWith([folder], false);
   });
 
   it("does not promise that an original will reappear while another conversion remains", () => {
@@ -122,6 +122,39 @@ describe("trash confirmation", () => {
     dispatch(row(chalklee.path), "keydown", { key: "Backspace", metaKey: true });
     expect(dialog()).not.toBeNull();
     expect(onTrash).not.toHaveBeenCalled();
+  });
+
+  it("offers, ticked, to keep the questions only the document holds, and asks nothing for files without any", async () => {
+    const count = vi.fn(async () => ({ ready: true, count: 12 }));
+    Object.assign(window.chalkLee, { countOrphanQuestions: count });
+    const note = file("讲义.pdf");
+    const { onTrash } = mount(workspace([original, chalklee, note]));
+    openTrash(chalklee.path);
+    await act(async () => {});
+    expect(count).toHaveBeenCalledWith([chalklee.path]);
+    const box = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!;
+    expect(dialog()?.textContent).toContain("留下只在这份文档里的 12 道题，存进“收录题目”");
+    expect(box.checked).toBe(true);
+    dispatch(dialog()!.querySelector("footer button.danger")!, "click");
+    expect(onTrash).toHaveBeenLastCalledWith([chalklee], true);
+
+    openTrash(chalklee.path);
+    await act(async () => {});
+    act(() => { const input = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!; input.checked = false; input.click(); });
+    dispatch(dialog()!.querySelector("footer button.danger")!, "click");
+    expect(onTrash).toHaveBeenLastCalledWith([chalklee], false);
+
+    count.mockClear();
+    openTrash(note.path);
+    await act(async () => {});
+    expect(count).not.toHaveBeenCalled();
+    expect(dialog()?.querySelector(".chalklee-trash-keep")).toBeNull();
+    dispatch(dialog()!.querySelector("footer button")!, "click");
+
+    count.mockResolvedValueOnce({ ready: true, count: 0 });
+    openTrash(chalklee.path);
+    await act(async () => {});
+    expect(dialog()?.querySelector(".chalklee-trash-keep")).toBeNull();
   });
 
   it("lists only same-folder originals, even if an older snapshot still contains cross-folder links", () => {

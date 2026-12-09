@@ -221,7 +221,7 @@ describe("selecting several entries in the tree", () => {
     expect(dialog.textContent).toContain("将 2 项移到废纸篓？");
     expect(fileActions.onTrash).not.toHaveBeenCalled();
     dispatch(dialog.querySelector("footer button.danger")!, "click");
-    expect(fileActions.onTrash).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ name: "二模.pdf" }), expect.objectContaining({ name: "试卷.chalklee" })]);
+    expect(fileActions.onTrash).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ name: "二模.pdf" }), expect.objectContaining({ name: "试卷.chalklee" })], false);
   });
 
   it("leaves one-entry shortcuts alone while several rows are selected, and right-clicking elsewhere drops the selection", () => {

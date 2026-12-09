@@ -271,6 +271,15 @@ export interface QuestionBankOverview {
 export interface QuestionBankChange { revision: number; status: QuestionBankIndexStatus }
 
 /** The questions out of the library after taking some out or putting them back. */
+/**
+ * Questions held only by files about to go to the bin, with the year, grade and tags the library gives them there;
+ * `ready` is false while the index is still being built.
+ */
+export interface QuestionBankOrphans { ready: boolean; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
+
+/** What keeping them did: how many went into which 收录题目 document. */
+export interface KeptQuestions { kept: number; path?: string; relativePath?: string; documentTitle?: string }
+
 export interface QuestionBankRemovals {
   /** How many questions the request named, each counted once however many copies it has. */
   questions: number;
@@ -992,6 +1001,17 @@ export function questionTagContext(tag: string): { year: number | null; grade: n
 }
 
 export const isQuestionContextTag = (tag: string) => { const context = questionTagContext(tag); return context.year != null || context.grade != null; };
+
+/**
+ * A question kept in 收录题目 takes the year and grade its paper gave it as tags, since a collection document names
+ * none (see {@link questionPaperDetected}); a year or grade it is tagged with already stays the only one.
+ */
+export function keptQuestionTags(tags: readonly string[], years: readonly number[], grades: readonly number[]): string[] {
+  const context = tags.map(questionTagContext);
+  return [...new Set([...tags,
+    ...(context.some(each => each.year != null) ? [] : years.map(year => `${year}年`)),
+    ...(context.some(each => each.grade != null) ? [] : grades.flatMap(grade => QUESTION_GRADES.find(each => each.value === grade)?.label ?? []))])];
+}
 
 /** `assetHashes` gives each picture's sha256 by asset id, so the same picture in another paper is known as such; `assetAspects` its height over width where the document does not say. */
 export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string; assetHashes?: ReadonlyMap<string, string>; assetAspects?: ReadonlyMap<string, number> }): QuestionBankEntry[] {

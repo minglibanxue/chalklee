@@ -5,6 +5,7 @@ import documentFormat from "../../../../../../docs/chalklee-format.md?raw";
 import documentSchema from "../../../../../../packages/format/schema/document.schema.json?raw";
 import { AGENT_DIFFICULTY } from "../content";
 import { MCP, defineTool, output, requireExternal, strict, type ChalkLeeTool } from "./toolKit";
+import { chosenOcrService } from "../../conversion/sourceOcr";
 
 export const EXTERNAL_AGENT_GUIDE = guide;
 // Content-derived version changes whenever the bundled instructions change.
@@ -25,9 +26,15 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_open", label: "建立转换会话", surfaces: MCP, kind: "write",
-    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；你用自己的工具和代码直接读取 source 生成完整 .chalklee，再用 conversion_deliver（加 preview:true 预览、不加则交付）。普通打开用 document_show。",
+    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份；PDF 原稿且老师设置了文字识别时另返回 ocr（识别服务名称），扫描页可用 document_ocr 识别。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；你用自己的工具和代码直接读取 source 生成完整 .chalklee，再用 conversion_deliver（加 preview:true 预览、不加则交付）。普通打开用 document_show。",
     parameters: Type.Object({ path: Type.String({ minLength: 1 }) }, strict),
-    execute: async ({ path }, host) => { const { service, agent } = requireExternal(host); return output(withGuide(await service.openDocument(path, agent))); }
+    execute: async ({ path }, host) => {
+      const { service, agent } = requireExternal(host);
+      const opened = await service.openDocument(path, agent);
+      // Told at the start, the OCR the teacher chose is there for a scan's pages.
+      const ocr = opened.sourceKind === "pdf" ? await chosenOcrService() : undefined;
+      return output(withGuide({ ...opened, ...(ocr ? { ocr } : {}) }));
+    }
   }),
   defineTool({
     name: "conversion_deliver", label: "预览或交付转换结果", surfaces: MCP, kind: "write",

@@ -80,8 +80,8 @@
 .app-context-menu-shortcut { flex: none; margin-left: auto; padding-left: 6px; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); }
 .app-context-menu .app-select-option[data-tone="danger"] { color: var(--cm-ui-danger); }
 .app-context-menu .app-select-option[data-tone="danger"] > svg { color: inherit; }
-.workspace-tree .tree-cut > :is(svg, span, strong) { opacity: .45; }
-.app-shell .workspace-tree .context-target {
+:is(.workspace-tree, .tree-favorites) .tree-cut > :is(svg, span, strong) { opacity: .45; }
+.app-shell :is(.workspace-tree, .tree-favorites) .context-target {
   background: var(--cm-theme-hover-bg);
   box-shadow: inset 0 0 0 1px var(--cm-theme-selection-border);
 }

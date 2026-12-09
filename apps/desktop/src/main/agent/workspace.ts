@@ -13,7 +13,8 @@ import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { documentNote, documentSearchWords, matchDocumentSearch } from "../../shared/document/note";
-import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName } from "../../shared/questionBank/search";
+import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName, type QuestionSnapshot } from "../../shared/questionBank/search";
+import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy";
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
@@ -29,6 +30,7 @@ import type { ImportHistory } from "../../shared/conversion/types";
 import type { DocumentVersionReason } from "../../shared/document/versions";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import type { PreviewView, SourcePages } from "../conversion/previewHost";
+import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
@@ -56,6 +58,8 @@ export interface AgentWorkspaceOptions {
   renderDocx?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   /** Page images and text of an original PDF. */
   renderSource?(pdf: Uint8Array, pages: number[], signal?: AbortSignal): Promise<SourcePages>;
+  /** Words and figure places of an original PDF's pages, read by the OCR chosen in settings. */
+  recognizeSource?(pdf: Uint8Array, pages: number[] | undefined, root: string, signal?: AbortSignal): Promise<SourceOcrResult>;
   /** Screens of a workspace HTML page as it runs, with the errors it reported. */
   renderPage?(file: string, screens?: number[], steps?: HtmlPageStep[]): Promise<HtmlPageShots>;
   /** Built-in and saved layouts, for document_style_read and applying one by name. */
@@ -510,6 +514,24 @@ export class AgentWorkspaceService {
     const root = await this.root();
     return { path: updated.path, relativePath: path.relative(root, updated.path).split(path.sep).join("/"), documentTitle: path.basename(updated.path).replace(/\.chalklee$/i, ""), questionId };
   }
+  /**
+   * Keeps questions that are about to go with their documents, copied as they are to the end of this month's
+   * collection document: pictures, answers, citation and type go along, with the tags given here. One edit, undoable
+   * where the document is open; the document before it stays a version.
+   */
+  async keepQuestions(questions: ReadonlyArray<{ snapshot: QuestionSnapshot; tags: string[] }>) {
+    const target = await this.collectionDocument();
+    // Filled by the edit, which alone knows the document's pictures; the update adds them after it runs.
+    const pictures: ChalkLeeArchiveAssetInput[] = [];
+    const updated = await this.updateDocument(target, undefined, (document, manifest) => {
+      const prepared = prepareQuestionInsertion(questions.map(item => item.snapshot), { document, manifest }, undefined, undefined, { answerSpace: false });
+      prepared.nodes.forEach((node, index) => { node.attrs = { ...node.attrs, tags: questions[index].tags }; });
+      pictures.splice(0, pictures.length, ...prepared.assets.map(({ sha256: _sha256, ...asset }) => asset));
+      return insertAgentBlocks({ ...document, provenance: prepared.provenance }, prepared.nodes as ChalkLeeBlockNode[], { at: "end" });
+    }, [], "content", pictures);
+    const root = await this.root();
+    return { path: updated.path, relativePath: path.relative(root, updated.path).split(path.sep).join("/"), documentTitle: path.basename(updated.path).replace(/\.chalklee$/i, "") };
+  }
   /** Deleting is undone like any other edit, and the paper before it is kept as a version; the result says what went. */
   removeContent(candidate: string, ids: string[], expectedRevision?: string) {
     let removed: Array<{ id: string; type: string; label: string }> = [];
@@ -897,6 +919,18 @@ export class AgentWorkspaceService {
       return { path: info.path, kind: info.kind, pageCount: rendered.count, images: rendered.images };
     });
   }
+  /** Reads pages of an original PDF with the OCR chosen in settings; the reading itself waits for no other tool. */
+  async recognizeSource(candidate: string, pages?: number[], signal?: AbortSignal) {
+    const recognize = this.options.recognizeSource;
+    if (!recognize) throw new Error("当前应用未启用文字识别。");
+    const { info, root, data } = await this.run(async () => {
+      const info = await this.info(candidate);
+      if (info.kind !== "pdf") throw new Error("文字识别只用于 PDF 原稿；DOC、DOCX、LaTeX 和 Markdown 原稿的文字用 document_preview 读取。");
+      const root = await this.options.workspace();
+      return { info, root, data: new Uint8Array((await readWorkspaceDocument(root, info.path)).data) };
+    });
+    return { path: info.path, ...await recognize(data, pages, root, signal) };
+  }
   /** Export current editor content next to the ChalkLee under a new name. */
   exportDocument(candidate: string, options: AgentExportOptions) {
     return this.run(async () => {
@@ -937,7 +971,7 @@ export class AgentWorkspaceService {
     });
   }
   /** Without expectedRevision the edit applies to the current content, as an interactive edit would. */
-  private updateDocument(candidate: string, expectedRevision: string | undefined, patch: (document: ChalkLeeDocument) => ChalkLeeDocument, questionIds: string[], mutation?: "appearance" | "content" | "document", offered: ChalkLeeArchiveAssetInput[] = [],
+  private updateDocument(candidate: string, expectedRevision: string | undefined, patch: (document: ChalkLeeDocument, manifest: ChalkLeeManifest) => ChalkLeeDocument, questionIds: string[], mutation?: "appearance" | "content" | "document", offered: ChalkLeeArchiveAssetInput[] = [],
     step: { notice?: string; ownStep?: boolean; onBefore?: (bytes: Uint8Array) => void } = {}) {
     return this.run(async () => {
       if (isLayoutSamplePath(candidate)) {
@@ -948,7 +982,7 @@ export class AgentWorkspaceService {
           const current = await this.currentDocument(candidate, prepared.snapshots);
           if (expectedRevision !== undefined && current.revision !== expectedRevision) throw new Error("模板样式已变化，请重新读取样式后再修改。");
           const baseRevision = current.revision;
-          const document = patch(current.document);
+          const document = patch(current.document, current.archive.manifest);
           assertImportDocument(document, false, "这次修改");
           if (await agentDocumentRevision(document) === baseRevision) return { path: candidate, revision: baseRevision, saved: false, changed: false, updatedQuestionIds: [] };
           const issues = validateChalkLeeSemantics(normalizeChalkLeeDocument(document), current.archive.manifest);
@@ -973,7 +1007,7 @@ export class AgentWorkspaceService {
         const numbered = chalkLeeSequentialNumbersAsAuto(current.document);
         const unchangedRevision = numbered === current.document ? baseRevision : await agentDocumentRevision(numbered);
         // Questions added or removed by the edit keep a fixed-number excerpt (4, 5, 6…) continuous.
-        const document = chalkLeeFixedNumberRunsAfterEdit(numbered, patch(numbered));
+        const document = chalkLeeFixedNumberRunsAfterEdit(numbered, patch(numbered, current.archive.manifest));
         assertImportDocument(document, false, "这次修改");
         if (await agentDocumentRevision(document) === unchangedRevision) return { path: entry.path, revision: baseRevision, saved: false, changed: false, updatedQuestionIds: [] };
         // Preserve submitted unsaved content and assets before making the agent's edit.

@@ -60,7 +60,7 @@ export function IconTooltipLayer() {
 
     const resolveTarget = (node: EventTarget | null) => {
       if (!(node instanceof Element)) return null;
-      return node.closest<HTMLElement>("[data-overflow-tooltip], button[title], a[title], label[title]");
+      return node.closest<HTMLElement>("[data-overflow-tooltip], button[title], a[title], label[title], .tree-row-star[title]");
     };
 
     const tooltipFor = (target: HTMLElement): TooltipState => {

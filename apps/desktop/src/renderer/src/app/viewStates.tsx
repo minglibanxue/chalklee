@@ -1,4 +1,7 @@
 import { Info, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import type { WorkspaceFileNode } from "../../../shared/contracts";
+import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import type { OpenTab } from "./tabs";
 
 export function SourceChangeBanner({ tab, onReload }: { tab: OpenTab; onReload(): void }) {
@@ -19,4 +22,19 @@ export function LoadingState({ label }: { label: string }) {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry(): void }) {
   return <div className="center-state error"><Info size={28} /><strong>无法预览此文件</strong><span>{message}</span><button type="button" onClick={onRetry}>重新读取</button></div>;
+}
+
+/** An EE document's tab: what to do instead, and on Windows, where EE runs, a way to open it there. */
+export function UnsupportedFileState({ file }: { file: WorkspaceFileNode }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const open = () => {
+    setProblem(null);
+    void window.chalkLee.openInDefaultApp(file.path).catch(error => setProblem(error instanceof Error ? error.message : String(error)));
+  };
+  return <div className="center-state">
+    <DocumentFileIcon kind={file.extension} size={32} />
+    <strong>ChalkLee 打不开 EE 文档</strong>
+    <span>{problem ?? "可以在 EE 中导出为 PDF，再转换为 ChalkLee。"}</span>
+    {window.chalkLee?.platform === "win32" ? <button type="button" onClick={open}>用默认应用打开</button> : null}
+  </div>;
 }

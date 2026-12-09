@@ -1,4 +1,4 @@
-import { amber, amberDark, crimson, crimsonDark, grass, grassDark, green, greenDark, indigo, indigoDark, red, redDark, slate, slateA, slateDarkA, teal, tealDark, tomato, tomatoDark, orange, orangeDark, violet, violetDark, whiteA, yellow } from "@radix-ui/colors";
+import { amber, amberDark, crimson, crimsonDark, grass, grassDark, green, greenDark, indigo, indigoDark, plum, plumDark, red, redDark, slate, slateA, slateDarkA, teal, tealDark, tomato, tomatoDark, orange, orangeDark, violet, violetDark, whiteA, yellow } from "@radix-ui/colors";
 import {
   getNeutralScale,
   getTintSteps,
@@ -40,6 +40,7 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
   const pdf = light ? red : redDark;
   const html = light ? orange : orangeDark;
   const tex = light ? grass : grassDark;
+  const wsd = light ? plum : plumDark;
   const danger = light ? red : redDark;
   const docx = light ? teal : tealDark;
   const success = light ? green : greenDark;
@@ -145,6 +146,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-document-paper-stripe": slate.slate3,
     "--cm-folder-icon-front": light ? folder.amber8 : folder.amber11,
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,
+    "--cm-favorite-star-fill": folder.amber9,
+    "--cm-favorite-star-stroke": folder.amber10,
     "--cm-pdf-icon-accent": light ? pdf.red9 : pdf.red11,
     "--cm-pdf-icon-strong": light ? pdf.red11 : pdf.red9,
     "--cm-docx-icon-accent": light ? docx.teal9 : docx.teal11,
@@ -154,6 +157,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-html-icon-accent": light ? html.orange9 : html.orange11,
     "--cm-html-icon-strong": light ? html.orange11 : html.orange9,
     "--cm-tex-icon-accent": light ? tex.grass9 : tex.grass11,
-    "--cm-tex-icon-strong": light ? tex.grass11 : tex.grass9
+    "--cm-tex-icon-strong": light ? tex.grass11 : tex.grass9,
+    "--cm-wsd-icon-accent": light ? wsd.plum9 : wsd.plum11,
+    "--cm-wsd-icon-strong": light ? wsd.plum11 : wsd.plum9
   };
 }

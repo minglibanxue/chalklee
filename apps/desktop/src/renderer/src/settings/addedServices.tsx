@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertCircle, Check, Eye, EyeOff, Globe, LoaderCircle, Plus, ScanText, Sparkles, type LucideIcon } from "lucide-react";
+import { AlertCircle, Check, Eye, EyeOff, Globe, LoaderCircle, Pencil, Plus, ScanText, Sparkles, type LucideIcon } from "lucide-react";
 import { AI_PROVIDER_PRESETS, aiProviderGroup, type AiProviderId } from "../../../shared/settings/aiProviders";
 import { OCR_PROVIDERS } from "../../../shared/settings/ocr";
 import { SEARCH_SERVICE_LABELS, type SearchProviderId } from "../../../shared/settings/webSearch";
@@ -8,6 +8,9 @@ import { AiBrandLogo, AiProviderLogo } from "../ui/AiProviderLogo";
 import baiducloud from "../assets/ai-providers/baiducloud-color.svg";
 import mineru from "../assets/ai-providers/mineru.svg";
 import bocha from "../assets/ai-providers/bocha-color.svg";
+import doc2x from "../assets/ai-providers/doc2x-color.svg";
+import somarkLight from "../assets/ai-providers/somark-light.svg";
+import somarkDark from "../assets/ai-providers/somark-dark.svg";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { SettingsRow } from "./settingsControls";
 
@@ -52,6 +55,8 @@ export function ServiceIcon({ value }: { value: string }) {
   if (provider === "qwen-ocr") return <AiProviderLogo provider="bailian" />;
   if (type === "ocr" && provider === "baidu-paddleocr-vl") return <AiBrandLogo src={baiducloud} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && (provider === "mineru" || provider === "mineru-local")) return <AiBrandLogo src={mineru} monochrome fallback={<ScanText className="settings-service-glyph" />} />;
+  if (type === "ocr" && provider === "somark") return <AiBrandLogo src={somarkLight} darkSrc={somarkDark} fallback={<ScanText className="settings-service-glyph" />} />;
+  if (type === "ocr" && provider === "doc2x") return <AiBrandLogo src={doc2x} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider !== "deepseek") return <ScanText size={16} className="settings-service-glyph" />;
   if (type === "search" && provider === "doubao") return <AiProviderLogo provider="volcengine" />;
   if (type === "search" && provider === "bocha") return <AiBrandLogo src={bocha} fallback={<Globe className="settings-service-glyph" />} />;
@@ -60,8 +65,8 @@ export function ServiceIcon({ value }: { value: string }) {
 }
 
 /** What a service is used for, said before it is deleted; the page's groups show it the rest of the time. */
-export type Job = "chat" | "conversion" | "ocr" | "search";
-const JOB_PHRASES: Record<Job, string> = { chat: "对话", conversion: "转换原稿", ocr: "文字识别", search: "联网搜索" };
+export type Job = "chat" | "conversion" | "ocr" | "search" | "external";
+const JOB_PHRASES: Record<Job, string> = { chat: "对话", conversion: "转换原稿", ocr: "文字识别", search: "联网搜索", external: "外部 AI 转换" };
 export function deleteQuestion(name: string, jobs: readonly Job[], hasKey: boolean) {
   const use = jobs.length ? `它正在用于${jobs.map(job => JOB_PHRASES[job]).join("、")}` : "";
   return `删除“${name}”？${[use, hasKey ? "已保存的 Key 也会一并删除" : ""].filter(Boolean).join("，")}${use || hasKey ? "。" : ""}`;
@@ -71,7 +76,7 @@ export function deleteQuestion(name: string, jobs: readonly Job[], hasKey: boole
 export interface ChoiceView { choice: string; configs: { id: string; name: string; provider: string }[] }
 export const ADD_CHOICE = "\u0000add";
 export interface BuiltInChoiceOption { value: string; label: string; meta?: string; title?: string; icon: ReactNode }
-export function ChoiceRow({ id, label, description, view, none, extra = [], prefix, addLabel, configMeta, error, onChoose, onAdd }: {
+export function ChoiceRow({ id, label, description, view, none, extra = [], prefix, addLabel, configMeta, error, onChoose, onAdd, onEdit }: {
   id: string; label: string; description?: ReactNode; view: ChoiceView | null;
   /** Who does the job without a service, or nobody; every option has an icon, so none looks unfinished. */
   none: BuiltInChoiceOption;
@@ -85,8 +90,11 @@ export function ChoiceRow({ id, label, description, view, none, extra = [], pref
   error?: string;
   onChoose(choice: string): void;
   onAdd(): void;
+  /** Opens the chosen service's form, where it is changed or deleted, on a page without the list of services. */
+  onEdit?(id: string): void;
 }) {
   const builtIns = [none, ...extra];
+  const chosen = view?.configs.find(config => config.id === view.choice);
   const options: AppSelectOption[] = view ? [
     ...builtIns.map(item => ({ value: item.value, label: item.label, ...(item.meta ? { meta: item.meta } : {}), ...(item.title ? { title: item.title } : {}) })),
     ...view.configs.map(config => ({ value: config.id, label: config.name, ...(configMeta ? { meta: configMeta } : {}) })),
@@ -94,6 +102,8 @@ export function ChoiceRow({ id, label, description, view, none, extra = [], pref
   ] : [];
   const providerOf = (value: string) => view?.configs.find(config => config.id === value)?.provider ?? "";
   return <SettingsRow id={id} label={label} description={description} error={error || undefined}>
+    {onEdit && chosen ? <button type="button" className="settings-row-edit" aria-label={`修改或删除“${chosen.name}”`} title="修改或删除"
+      onClick={() => onEdit(chosen.id)}><Pencil size={14} aria-hidden="true" /></button> : null}
     <AppSelect className="settings-select compact" label={label} value={view?.choice ?? ""} placeholder={error && !view ? "无法读取" : "正在读取…"} options={options} disabled={!view}
       menuWidth="fit" menuAlign="end"
       renderOptionIcon={option => {

@@ -1,5 +1,5 @@
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { isHtmlKind, isLatexKind, isMarkdownKind } from "../../../shared/document/kinds";
+import { isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DocumentKind, WorkspaceFileNode, WriteDocumentResult } from "../../../shared/contracts";
 import type { ChalkWordViewAnchor } from "../viewers/ChalkWordViewer";
@@ -10,7 +10,7 @@ import type { OutlineItem, PreviewController, PreviewState } from "../viewers/ty
 import { type OpenTab, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE } from "./tabs";
 import { createPaperAgentConnection, type DormantPaperView } from "../editor/dormantPaper";
 import type { FigureActivity } from "../editor/figureRedraws";
-import { LoadingState, ErrorState } from "./viewStates";
+import { LoadingState, ErrorState, UnsupportedFileState } from "./viewStates";
 import { afterNextPaint } from "./afterNextPaint";
 
 const loadChalkLeeEditor = () => import("../editor/ChalkLeeEditor");
@@ -215,6 +215,8 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
           ) : null
         ) : isLatexKind(tab.file.extension) ? (
           <LatexSourceViewer data={content.bytes} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
+        ) : isUnsupportedKind(tab.file.extension) ? (
+          <UnsupportedFileState file={tab.file} />
         ) : isHtmlKind(tab.file.extension) ? (
           <HtmlViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         ) : (

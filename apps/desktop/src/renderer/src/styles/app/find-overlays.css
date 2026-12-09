@@ -139,8 +139,8 @@ span.chalklee-find-toggle { flex: none; }
   transition: opacity .14s ease;
 }
 
+/* Shown under the pointer, as in the document. Focus left in a pane after a click kept them up for good. */
 .sidebar-overlay-scroll-shell:hover .sidebar-overlay-scrollbar,
-.sidebar-overlay-scroll-shell:focus-within .sidebar-overlay-scrollbar,
 .sidebar-overlay-scrollbar:active {
   opacity: 1;
   pointer-events: auto;

@@ -11,7 +11,7 @@ import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResul
 import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
-import type { QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
+import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -315,6 +315,8 @@ export interface ChalkLeeDesktopApi {
   getOcrSettings(): Promise<OcrSettingsView>;
   /** The conversion model, DeepSeek OCR or an added model's id. */
   chooseOcr(choice: string): Promise<OcrSettingsView>;
+  /** What external AI applications may read scanned pages with. */
+  chooseExternalOcr(choice: string): Promise<OcrSettingsView>;
   saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView>;
   deleteOcrConfig(id: string): Promise<OcrSettingsView>;
   revealOcrKey(id: string, field: OcrKeyField): Promise<string>;
@@ -384,9 +386,15 @@ export interface ChalkLeeDesktopApi {
   restoreWorkspace(): Promise<WorkspaceSnapshot | null>;
   refreshWorkspace(): Promise<WorkspaceSnapshot>;
   revealWorkspaceEntry(path: string): Promise<void>;
+  /** Opens a file ChalkLee cannot read, such as an EE document, with the program the system opens it with. */
+  openInDefaultApp(path: string): Promise<void>;
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
   setOriginalConversionNeeded(path: string, needed: boolean): Promise<WorkspaceSnapshot>;
   copyWorkspacePath(path: string, relative?: boolean): Promise<void>;
+  /** Folders and files kept in 收藏夹 above the tree, as absolute paths; some may no longer be there. */
+  listWorkspaceFavorites(): Promise<string[]>;
+  /** Adds entries or removes them; returns the new list. */
+  setWorkspaceFavorites(paths: string[], favorite: boolean): Promise<string[]>;
   getWorkspaceFileClipboard(): Promise<WorkspaceFileClipboard | null>;
   setWorkspaceFileClipboard(path: string, operation: "copy" | "cut"): Promise<WorkspaceFileClipboard>;
   clearWorkspaceFileClipboard(): Promise<void>;
@@ -467,6 +475,10 @@ export interface ChalkLeeDesktopApi {
   writeQuestionBasket(items: QuestionBasketReference[]): Promise<QuestionBasketItem[]>;
   /** Keeps a ready-made question at the end of this month's 收录题目 document (made on first use), keeping its ID when free, and indexes it. */
   collectQuestion?(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }): Promise<{ path: string; relativePath: string; documentTitle: string; questionId: string }>;
+  /** How many questions only these files or folders hold, which leave the library with them; `ready` is false while the library is still being read. */
+  countOrphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number }>;
+  /** Copies those questions to the end of this month's 收录题目 document, made on first use; the documents are saved first. */
+  keepOrphanQuestions?(paths: string[]): Promise<KeptQuestions>;
   /** Where questions with these IDs are saved in the workspace, as the library index knows them. */
   locateQuestions?(questionIds: string[]): Promise<Array<{ path: string; relativePath: string; documentTitle: string; questionId: string }>>;
   /**

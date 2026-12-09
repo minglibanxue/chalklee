@@ -1,11 +1,15 @@
-import { Fragment, useState, type ReactNode } from "react";
-import { AlertCircle, AlertTriangle, ChevronDown, Ellipsis, LoaderCircle } from "lucide-react";
+import { Fragment, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
+import { AlertCircle, AlertTriangle, ChevronDown, CircleOff, Ellipsis, LoaderCircle } from "lucide-react";
 import { mcpServersJson, type McpSettingsView } from "../../../shared/settings/app";
 import workbuddyLogo from "../assets/ai-providers/workbuddy-color.svg";
 import codexLogo from "../assets/ai-providers/codex-color.svg";
 import doubaoWorkLogo from "../assets/external-apps/doubao-work.png";
 import qwenWorkLogo from "../assets/external-apps/qwen-work.png";
 import type { McpClientTab } from "./settingsSearch";
+import { OCR_BUILT_IN_LABELS, OCR_NONE, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
+import type { LeaveGuard } from "./AiModelSettings";
+import { ChoiceRow, OCR_PREFIX } from "./addedServices";
+import { newOcrProviderId, OcrForm, ocrJobs } from "./OcrSettings";
 import { SettingsCopyBlock, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage } from "./settingsControls";
 
 const TABS: readonly { id: McpClientTab; label: string; anchor: string; logo?: string }[] = [
@@ -26,15 +30,36 @@ function ConnectionMethod({ title, description, children }: { title: string; des
   </details>;
 }
 
-export function McpSettings({ settings, loadError, tab, onTab, onSettings }: {
+export function McpSettings({ settings, loadError, tab, onTab, onSettings, leaveGuard }: {
   settings: McpSettingsView | null;
   loadError?: string;
   tab: McpClientTab;
   onTab(tab: McpClientTab): void;
   onSettings(view: McpSettingsView): void;
+  leaveGuard: MutableRefObject<LeaveGuard | null>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The OCR models are the ones in ChalkLee AI's list; which one external AI applications may use is chosen here.
+  const [ocr, setOcr] = useState<OcrSettingsView | null>(null);
+  const [ocrError, setOcrError] = useState("");
+  // This page has no list of services, so the chosen one is changed or deleted from its row.
+  const [ocrForm, setOcrForm] = useState<{ provider: OcrProviderId } | { configId: string } | null>(null);
+  useEffect(() => {
+    if (ocrForm) return;
+    let current = true;
+    window.chalkLee.getOcrSettings().then(value => { if (current) setOcr(value); }, error => { if (current) setOcrError(settingsErrorMessage(error)); });
+    return () => { current = false; };
+  }, [ocrForm]);
+  if (ocrForm && ocr) {
+    const config = "configId" in ocrForm ? ocr.configs.find(item => item.id === ocrForm.configId) : undefined;
+    if (config || "provider" in ocrForm) return <OcrForm key={config?.id ?? "new"} view={ocr} config={config} provider={config?.provider ?? (ocrForm as { provider: OcrProviderId }).provider}
+      jobs={config ? ocrJobs(ocr, config.id) : []} leaveGuard={leaveGuard} from="外部连接" external={!config} onBack={() => setOcrForm(null)} />;
+  }
+  const chooseOcr = (choice: string) => {
+    setOcrError("");
+    window.chalkLee.chooseExternalOcr(choice).then(setOcr, error => setOcrError(settingsErrorMessage(error)));
+  };
   const header = <SettingsPageHeader title="外部连接" description="让 WorkBuddy、Codex 等外部 AI 应用连接 ChalkLee，它们使用自己的模型。" />;
   if (!settings) return <>{header}{loadError
     ? <p className="settings-load-error" role="alert"><AlertCircle size={15} aria-hidden="true" />{loadError}</p>
@@ -125,6 +150,12 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings }: {
       <SettingsRow id="mcp-status" label="状态">
         <span className={`settings-state ${state.tone}`}><span aria-hidden="true" />{state.text}</span>
       </SettingsRow>
+    </SettingsGroup>
+    <SettingsGroup id="mcp-conversion" title="转换原稿">
+      <ChoiceRow id="mcp-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr && { choice: ocr.external, configs: ocr.configs }}
+        prefix={OCR_PREFIX} addLabel="添加文字识别…" error={ocrError}
+        none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
+        onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
     </SettingsGroup>
     <SettingsGroup title="在外部 AI 应用中添加 ChalkLee" plain footnote="配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后请重新复制。">
       <div className="settings-tabs" role="tablist" aria-label="外部 AI 应用">

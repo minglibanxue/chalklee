@@ -287,6 +287,11 @@
   background: linear-gradient(transparent, var(--cm-ui-surface-bright));
 }
 
+/* Below the inset 收藏夹 card: keep the footer's hairline rule steady and drop the upward fade so the card's bottom edge stays crisp. */
+.workspace-left-footer.below-favorites::before {
+  display: none;
+}
+
 .workspace-left-footer::after {
   content: "";
   position: absolute;

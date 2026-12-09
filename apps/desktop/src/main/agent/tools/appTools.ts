@@ -1,7 +1,7 @@
 import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
-import { QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
+import { QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
 import { AGENT_DIFFICULTY_FILTER } from "../content";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
 import { ORGANIZE_GUIDE } from "../guides";
@@ -137,17 +137,26 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "file_trash", label: "移到废纸篓", surfaces: BOTH, kind: "destructive",
-    description: "把文件或文件夹移到系统废纸篓/回收站（可在系统中恢复），与目录中删除相同：先保存未保存的修改，关联的原稿不删除。",
+    description: `把文件或文件夹移到系统废纸篓/回收站（可在系统中恢复），与目录中删除相同：先保存未保存的修改，关联的原稿不删除。移走的 ChalkLee 里别处没有的题会离开题库，默认先把这些题存进“${QUESTION_COLLECTION_FOLDER}”当月文档（与目录中删除时默认勾选的相同），老师说这些题也不要了才传 keepQuestions:false。`,
     notes: { assistant: "会先请用户确认。", mcp: "执行前先在对话中说明要移走什么，用户同意后再调用；删除工作区文件请用本工具，不要用命令直接删除。" },
-    parameters: Type.Object({ path: PathParam }, strict),
-    confirm: async ({ path: candidate }, host) => {
+    parameters: Type.Object({
+      path: PathParam,
+      keepQuestions: Type.Optional(Type.Boolean({ description: `默认 true：只在这里的题先存进“${QUESTION_COLLECTION_FOLDER}”；false 时这些题随文档离开题库` }))
+    }, strict),
+    confirm: async ({ path: candidate, keepQuestions }, host) => {
       const info = await host.documents.info(candidate);
-      return { title: `将“${path.basename(info.path)}”移到${trashName()}`, detail: info.kind === "directory" ? "文件夹中的全部内容都会一起移走。" : undefined, action: `移到${trashName()}` };
+      const orphans = await host.app?.orphanQuestions?.([info.path]).catch(() => null);
+      const held = info.kind === "directory" ? "只在这个文件夹里" : "只在这份文档里";
+      const questions = !orphans || (orphans.ready && !orphans.count) ? undefined
+        : keepQuestions === false ? `${held}的${orphans.ready ? ` ${orphans.count} 道` : ""}题会离开题库。`
+        : `${held}的${orphans.ready ? ` ${orphans.count} 道` : ""}题先存进“${QUESTION_COLLECTION_FOLDER}”。`;
+      const detail = [info.kind === "directory" ? "文件夹中的全部内容都会一起移走。" : "", questions ?? ""].join("") || undefined;
+      return { title: `将“${path.basename(info.path)}”移到${trashName()}`, detail, action: `移到${trashName()}` };
     },
-    execute: async ({ path: candidate }, host) => {
+    execute: async ({ path: candidate, keepQuestions }, host) => {
       const file = await absolute(host, candidate);
-      await requireApp(host).ui({ action: "file", operation: "trash", path: file });
-      return output({ trashed: relative(host.root, file) });
+      const result = await requireApp(host).ui<{ keptQuestions?: number; keptIn?: string }>({ action: "file", operation: "trash", path: file, ...(keepQuestions === false ? { keepQuestions } : {}) });
+      return output({ trashed: relative(host.root, file), ...(result?.keptQuestions ? { keptQuestions: result.keptQuestions, keptIn: result.keptIn } : {}) });
     }
   }),
   defineTool({

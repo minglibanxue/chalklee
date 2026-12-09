@@ -1,5 +1,5 @@
 /** OCR models, each added with its own keys. */
-export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "mineru-local";
+export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "mineru-local" | "somark" | "doc2x";
 export type OcrKeyField = "apiKey" | "secretKey";
 export interface OcrProvider {
   id: OcrProviderId; label: string; keys: readonly OcrKeyField[];
@@ -7,7 +7,7 @@ export interface OcrProvider {
   keyUrl?: string;
   /** The keys may be left empty, as a self-hosted service without one asks for none. */
   keysOptional?: boolean;
-  /** A self-hosted service, reached at the address the person gives; this is the usual one. */
+  /** The service address; a fixed default may be changed for a self-hosted or proxied service. */
   baseUrl?: string;
   pricingUrl?: string; note?: string;
 }
@@ -49,6 +49,20 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   keysOptional: true,
   baseUrl: "http://127.0.0.1:8000",
   note: "支持 MinerU 2.2 及以上版本的 API 服务。"
+}, {
+  id: "somark",
+  label: "SoMark",
+  keys: ["apiKey"],
+  keyUrl: "https://docs.somark.cn/api-reference",
+  baseUrl: "https://somark.cn",
+  note: "按页计费。"
+}, {
+  id: "doc2x",
+  label: "Doc2X",
+  keys: ["apiKey"],
+  keyUrl: "https://open.noedgeai.com/",
+  baseUrl: "https://v2.doc2x.noedgeai.com",
+  note: "按页计费。未充值的账户一次只识别一页，转换扫描件会慢一些。"
 }];
 export const QWEN_OCR_MODEL = "qwen-vl-ocr-2026-09-28";
 export const QWEN_OCR_WORKSPACE_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -73,10 +87,17 @@ export interface OcrSettingsView {
   /** Who recognizes scanned pages now: the conversion model, or an added model by its id. */
   choice: string;
   configs: OcrConfigView[];
+  /**
+   * The added model external AI applications may read scanned pages with, or none. Until chosen on the 外部连接 page it
+   * is the one ChalkLee AI converts with, else the first added.
+   */
+  external: string;
 }
 export interface OcrConfigDraft {
   /** Omit to add a model, which then becomes the choice. */
   id?: string;
+  /** A model added from the 外部连接 page becomes the external AI applications' choice instead. */
+  external?: boolean;
   name?: string;
   /** A new model's provider; a saved one keeps its own. */
   provider?: OcrProviderId;
@@ -84,7 +105,7 @@ export interface OcrConfigDraft {
   apiKey?: string;
   secretKey?: string;
   workspaceId?: string;
-  /** A self-hosted service's address. */
+  /** The service's address, when it has one. */
   baseUrl?: string;
 }
 export interface OcrConnectionTest { latencyMs: number }

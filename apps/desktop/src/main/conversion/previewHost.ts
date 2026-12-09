@@ -10,7 +10,8 @@ import { chalkLeeOutputBuffer } from "../../shared/document/outputBuffer";
 export interface AutonomousPreview { pdf: Buffer; pageCount: number; audit: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }
 /** What the paper shows, as the answer and analysis toggles do before exporting. */
 export type PreviewView = DocumentOutputOptions;
-export interface SourcePages { count: number; images: { page: number; dataUrl: string; text?: string }[] }
+/** `region`, for a page read in parts: where this part lies on the page, as fractions [x, y, width, height]. */
+export interface SourcePages { count: number; images: { page: number; dataUrl: string; text?: string; region?: [number, number, number, number] }[] }
 /**
  * Runs a script in the preview window. executeJavaScript alone never settles once the window is
  * destroyed or its renderer dies, so a stop, a timeout or a crash would leave the caller waiting.
@@ -96,12 +97,12 @@ export class ImportPreviewHost {
     try { return await evaluate(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(pdf.toString("base64"))},${JSON.stringify(pages)})`, signal); }
     finally { signal.removeEventListener("abort", abort); }
   }
-  /** Page images and text of an original PDF, outside any conversion. */
-  async source(pdf: Uint8Array, pages: number[], signal: AbortSignal): Promise<SourcePages> {
+  /** Page images and text of an original PDF, outside any conversion; `forOcr` renders them as a conversion sends them to OCR, without text. */
+  async source(pdf: Uint8Array, pages: number[], signal: AbortSignal, forOcr = false): Promise<SourcePages> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = this.window && !this.window.isDestroyed() ? this.window : await this.open(signal);
-      return await evaluate<SourcePages>(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(Buffer.from(pdf).toString("base64"))},${JSON.stringify(pages)},true)`, signal);
+      return await evaluate<SourcePages>(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(Buffer.from(pdf).toString("base64"))},${JSON.stringify(pages)},${!forOcr},${forOcr})`, signal);
     } finally { signal.removeEventListener("abort", abort); }
   }
   close() { if (this.window && !this.window.isDestroyed()) this.window.destroy(); this.window = undefined; }

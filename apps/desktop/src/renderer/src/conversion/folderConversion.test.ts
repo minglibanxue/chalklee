@@ -121,6 +121,16 @@ describe("finding a ChalkLee's originals from the directory menu", () => {
   });
 });
 
+describe("an EE document in the tree", () => {
+  it("opens like any file, where its tab says it cannot be read, and offers nothing to convert", () => {
+    const onOpen = vi.fn();
+    const wsd: WorkspaceFileNode = { ...file("/w/讲义.wsd"), name: "讲义.wsd", extension: "wsd" };
+    const items = workspaceContextMenuItems({ root: folder("/w", [wsd]), node: wsd, onOpen, conversion: { count: node => conversionTargets(node, []).start.length, onConvert: vi.fn(), onSetNeeded: vi.fn() } });
+    expect(items.map(item => item.value)).toEqual(expect.arrayContaining(["open", "open-new-tab"]));
+    expect(items.some(item => item.value.startsWith("convert") || item.value === "conversion-needed")).toBe(false);
+  });
+});
+
 describe("originals offered after an import", () => {
   it("counts only what this import brought in that can still be converted", () => {
     const targets = importedConversionTargets(root, ["/w/高一", "/w/练习.chalklee"], []);

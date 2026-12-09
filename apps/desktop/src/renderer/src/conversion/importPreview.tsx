@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { openChalkLeeArchiveForEditing, readChalkLeeArchive } from "@chalklee/format";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { ChalkLeeEditorPane, LoadedChalkLeeEditor } from "../editor/ChalkLeeEditor";
 import { createChalkLeePrintRoot } from "../editor/printRoot";
@@ -13,6 +13,9 @@ import { auditImportRender, inspectImportPrint } from "../../../shared/conversio
 import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { studentAnswerSpace } from "../../../shared/document/answerSpace";
 import { disableQuestionStripesInThisWindow } from "../editor/questionStripes";
+import { importPdfPageImageScale, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
+import { detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
+import { pdfNativeGeometry } from "./pdfNativeText";
 
 /** Byte by byte: Uint8Array.from would first list every byte, which runs out of memory on a textbook-sized PDF. */
 const decode = (value: string) => {
@@ -24,6 +27,37 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const noop = () => {};
 
 /** Isolated renderer: the shipping editor and print DOM, without workspace IPC. */
+/**
+ * A page as a conversion sends it to OCR. A landscape scan of two pages side by side goes as its printed halves,
+ * each with where it lies on the page, as a conversion reads them: read whole, its words land in the wrong places.
+ */
+async function ocrPageImages(page: PDFPageProxy, number: number, canvas: HTMLCanvasElement) {
+  const original = page.getViewport({ scale: 1 }), scale = canvas.width / original.width;
+  const viewport = page.getViewport({ scale });
+  const textRuns = (await page.getTextContent()).items.flatMap(item => {
+    if (!("str" in item) || !item.str.trim()) return [];
+    const [left] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]), width = Math.abs((item.width ?? 0) * scale);
+    return width > 0 ? [{ left, right: left + width, text: item.str }] : [];
+  });
+  const geometry = await pdfNativeGeometry(page);
+  const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join("")) || geometry.fullPageImage && geometry.invisibleText;
+  const pixels = scanned ? canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data : undefined;
+  const spread = pixels && detectPdfSpread(pixels, canvas.width, canvas.height, { widthPt: original.width, heightPt: original.height, textRuns });
+  if (!spread) return [{ page: number, dataUrl: canvas.toDataURL("image/png") }];
+  const parts: { page: number; dataUrl: string; region: PdfSourceRegion }[] = [];
+  for (const half of spread.halves) {
+    const region: PdfSourceRegion = half === "left" ? [0, 0, spread.split, 1] : [spread.split, 0, 1 - spread.split, 1];
+    const widthPt = original.width * region[2], heightPt = original.height * region[3], halfScale = importPdfPageImageScale(widthPt, heightPt);
+    const part = document.createElement("canvas");
+    part.width = Math.max(1, Math.ceil(widthPt * halfScale)); part.height = Math.max(1, Math.ceil(heightPt * halfScale));
+    const offset = page.getViewport({ scale: halfScale, offsetX: -region[0] * original.width * halfScale, offsetY: -region[1] * original.height * halfScale });
+    await page.render({ canvas: part, canvasContext: part.getContext("2d")!, viewport: offset }).promise;
+    parts.push({ page: number, dataUrl: part.toDataURL("image/png"), region });
+    part.width = part.height = 1;
+  }
+  return parts;
+}
+
 export function startImportPreview() {
   GlobalWorkerOptions.workerSrc = workerUrl;
   disableQuestionStripesInThisWindow();
@@ -119,19 +153,21 @@ export function startImportPreview() {
       return { page: archive.document.appearance.page, audit, layout, unmatchedCss,
         renderedHtml: renderedHtml.slice(0, 150_000), htmlTruncated: renderedHtml.length > 150_000 };
     },
-    async pages(base64: string, selected: number[] = [], withText = false) {
+    /** `forOcr` renders each page as a conversion sends it to OCR. */
+    async pages(base64: string, selected: number[] = [], withText = false, forOcr = false) {
       const task = getDocument({ data: decode(base64), isEvalSupported: false });
       const pdf = await task.promise;
       try {
-        const images: { page: number; dataUrl: string; text?: string }[] = [];
+        const images: { page: number; dataUrl: string; text?: string; region?: PdfSourceRegion }[] = [];
         for (const number of selected) {
           // Reading an original asks for its first pages without knowing how many there are.
-          if (withText && number > pdf.numPages) continue;
+          if ((withText || forOcr) && number > pdf.numPages) continue;
           if (!Number.isInteger(number) || number < 1 || number > pdf.numPages) throw new Error("预览页码无效。");
           const page = await pdf.getPage(number), original = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: 1500 / Math.max(original.width, original.height) });
+          const viewport = page.getViewport({ scale: forOcr ? importPdfPageImageScale(original.width, original.height) : 1500 / Math.max(original.width, original.height) });
           const canvas = document.createElement("canvas"); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
           await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport }).promise;
+          if (forOcr) { images.push(...await ocrPageImages(page, number, canvas)); continue; }
           const text = withText ? (await page.getTextContent()).items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : "").join("").trim() : undefined;
           images.push({ page: number, dataUrl: canvas.toDataURL("image/png"), ...(withText ? { text } : {}) });
         }

@@ -16,7 +16,7 @@ const SHARED = [
 describe("ChalkLee tool catalog", () => {
   it("gives external agents the same everyday tools as ChalkLee AI, plus their own conversion sessions and file import", () => {
     expect(names("mcp")).toEqual([...SHARED,
-      "conversion_deliver", "conversion_guide", "conversion_open", "document_import"
+      "conversion_deliver", "conversion_guide", "conversion_open", "document_import", "document_ocr"
     ].sort());
   });
 

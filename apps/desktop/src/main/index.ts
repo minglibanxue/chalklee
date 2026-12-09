@@ -16,13 +16,14 @@ import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
 import { installQaHarness } from "./dev/qaHarness";
 import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
-import { isHtmlKind, isMarkdownKind } from "../shared/document/kinds";
+import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../shared/document/kinds";
 import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
+import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
 import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
@@ -77,7 +78,7 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
+import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService } from "./agent/workspace";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
@@ -103,7 +104,7 @@ import { readChalkLeeArchive, readChalkLeeArchiveMetadata } from "@chalklee/form
 import { chooseSearch, deleteSearchConfig, getSearchSettings, revealSearchKey, saveSearchConfig, searchCredentials, searchDraftCredentials } from "./settings/search";
 import { publicWebUrl, WebSearchService } from "./agent/webSearch";
 import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/webSearch";
-import { chooseOcr, deleteOcrConfig, getOcrSettings, revealOcrKey, saveOcrConfig, testOcrConnection } from "./settings/ocr";
+import { chooseExternalOcr, chooseOcr, deleteOcrConfig, getOcrSettings, revealOcrKey, saveOcrConfig, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { flushLogs, installLogging, removeOldCrashDumps } from "./diagnostics/log";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
@@ -293,6 +294,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     webSearch: (request, signal) => webSearch.run(request, signal),
     searchQuestions: request => questionBank.search(request),
     questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
+    orphanQuestions: async paths => { sameWorkspace(); const { ready, questions } = await questionBank.orphans(paths); return { ready, count: questions.length }; },
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
@@ -817,12 +819,16 @@ function registerSettingsIpc(): void {
     return { results: result.sources.length, latencyMs: Date.now() - started };
   });
   const ocrDraft = (value: unknown): OcrConfigDraft => {
-    const draft = fields(value, "文字识别设置无效。", ["id", "name", "provider", "apiKey", "secretKey", "workspaceId", "baseUrl"]);
+    const draft = fields(value, "文字识别设置无效。", ["id", "name", "provider", "apiKey", "secretKey", "workspaceId", "baseUrl"]) as OcrConfigDraft;
+    const external = (value as { external?: unknown }).external;
+    if (external !== undefined && typeof external !== "boolean") throw new Error("文字识别设置无效。");
+    if (external) draft.external = true;
     if (draft.provider !== undefined && !isOcrProvider(draft.provider)) throw new Error("暂不支持这个识别服务。");
     return draft as OcrConfigDraft;
   };
   ipcMain.handle("ocr:settings", event => { fromWindow(event); return getOcrSettings(); });
   ipcMain.handle("ocr:choose", (event, choice: unknown) => { fromWindow(event); return chooseOcr(id(choice, "请选择识别方式。")); });
+  ipcMain.handle("ocr:choose-external", (event, choice: unknown) => { fromWindow(event); return chooseExternalOcr(id(choice, "请选择识别方式。")); });
   ipcMain.handle("ocr:save", (event, value: unknown) => { fromWindow(event); return saveOcrConfig(ocrDraft(value)); });
   ipcMain.handle("ocr:delete", (event, value: unknown) => { fromWindow(event); return deleteOcrConfig(id(value, "请选择要删除的 OCR 模型。")); });
   ipcMain.handle("ocr:reveal-key", (event, value: unknown, field: unknown) => {
@@ -972,8 +978,10 @@ function registerIpc(): void {
         await conversionQueue.relocatePaths(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:conversion-paths]", error));
         await relocateQuestionWhiteboards(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:whiteboard-paths]", error));
         await relocateNoteMarks(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:note-marks]", error));
+        await relocateFavorites(root, move.sourcePath, move.targetPath).catch(error => console.error("[workspace:favorites]", error));
       }
     }
+    if (result.kind === "trash") await dropFavorites(root, result.sourcePath).catch(error => console.error("[workspace:favorites]", error));
     // The disk operation has succeeded even if a concurrent external change makes the full scan fail.
     return { ...result, snapshot: await scanWorkspace(root).catch(() => undefined) };
   };
@@ -1214,12 +1222,31 @@ function registerIpc(): void {
     } else shell.showItemInFolder(entry.path);
   });
 
+  // Only for a file ChalkLee cannot read itself, such as an EE document; whatever the system opens it with takes it.
+  handleDesktop("workspace:open-in-default-app", async (_event, entryPath: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const entry = await resolveWorkspaceEntry(workspaceRoot, entryPath);
+    if (entry.kind !== "file" || !isUnsupportedKind(documentKind(entry.path) ?? "")) throw new Error("这个文件请在 ChalkLee 中打开。");
+    const error = await shell.openPath(entry.path);
+    if (error) throw new Error(`无法打开：${error}`);
+  });
+
   handleDesktop("workspace:set-conversion-needed", async (_event, entryPath: string, needed: boolean) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const entry = await resolveWorkspaceEntry(workspaceRoot, entryPath);
     if (entry.kind !== "file") throw new Error("只能标记单份原稿。");
     await setOriginalConversionNeeded(workspaceRoot, { path: entry.path, size: (await stat(entry.path)).size }, needed === true);
     return scanWorkspace(workspaceRoot);
+  });
+
+  const favoriteEntries = (value: unknown) => {
+    if (!Array.isArray(value) || !value.length || value.length > 500 || !value.every(item => typeof item === "string")) throw new Error("请选择要收藏的文件或文件夹。");
+    return value as string[];
+  };
+  handleDesktop("workspace:favorites", () => workspaceRoot ? listFavorites(workspaceRoot) : []);
+  handleDesktop("workspace:set-favorites", (_event, entries: unknown, favorite: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return setFavorites(workspaceRoot, favoriteEntries(entries), favorite === true);
   });
 
   handleDesktop("workspace:copy-path", async (_event, entryPath: string, relative = false) => {
@@ -1413,6 +1440,26 @@ function registerIpc(): void {
     });
     await reindex([saved.path]);
     return saved;
+  }));
+  // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
+  const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);
+  handleDesktop("question-bank:orphans", async (_event, entries: unknown) => {
+    if (!workspaceRoot) return { ready: true, count: 0 };
+    const { ready, questions } = await questionBank.orphans(trashEntries(entries));
+    return { ready, count: questions.length };
+  });
+  handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    const { questions } = await questionBank.orphans(trashEntries(entries), true);
+    if (!questions.length) return { kept: 0 };
+    const snapshots = await Promise.all(questions.map(question => questionBank.snapshot(question.path, question.questionId, true)));
+    const saved = await libraryDocuments(root).keepQuestions(snapshots.map((snapshot, index) => {
+      const tags = Array.isArray(snapshot.node.attrs.tags) ? snapshot.node.attrs.tags.filter((tag): tag is string => typeof tag === "string") : [];
+      return { snapshot, tags: keptQuestionTags(tags, questions[index].years, questions[index].grades) };
+    }));
+    await reindex([saved.path]);
+    return { kept: questions.length, ...saved };
   }));
   handleDesktop("question-bank:locate", (_event, questionIds: unknown) =>
     questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));

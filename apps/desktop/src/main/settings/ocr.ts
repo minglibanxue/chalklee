@@ -7,18 +7,22 @@ import {
 } from "../../shared/settings/ocr";
 import { checkBaiduOcrAccess } from "../conversion/baiduOcr";
 import { checkDeepSeekKey } from "../conversion/deepseekOcr";
+import { Doc2xPageRecognizer } from "../conversion/doc2xOcr";
 import { MineruLocalPageRecognizer } from "../conversion/mineruLocalOcr";
 import { pageRecognizer, type ConversionOcr } from "../conversion/pageOcr";
+import { SoMarkPageRecognizer } from "../conversion/somarkOcr";
 import { draftKey, draftName, readSettingsFile, seal, serializer, settingsFile, textField, unseal, writeSettingsFile } from "./addedServices";
 
 interface StoredOcrConfig {
   id: string; name: string; provider: OcrProviderId; encryptedApiKey?: string; encryptedSecretKey?: string; workspaceId?: string;
-  /** A self-hosted service's address; its key is only sent there. */
+  /** The service's address; its key is only sent there. */
   baseUrl?: string;
 }
 interface StoredOcrSettings {
   /** Absent until the person chooses or a model is added. */
   choice?: string;
+  /** What external AI applications read with; absent until chosen on the 外部连接 page. */
+  external?: string;
   configs: StoredOcrConfig[];
 }
 const FILE = "ocr-settings.json";
@@ -42,14 +46,18 @@ function storedConfig(item: unknown): StoredOcrConfig[] {
 async function readSettings(): Promise<StoredOcrSettings> {
   const value = await readSettingsFile(FILE, "无法读取文字识别设置，请重新保存设置。");
   if (!value) return { configs: [] };
-  if (Array.isArray(value.configs)) return { ...(typeof value.choice === "string" ? { choice: value.choice } : {}), configs: value.configs.flatMap(storedConfig) };
+  if (Array.isArray(value.configs)) return {
+    ...(typeof value.choice === "string" ? { choice: value.choice } : {}),
+    ...(typeof value.external === "string" ? { external: value.external } : {}),
+    configs: value.configs.flatMap(storedConfig)
+  };
   // The earlier model stays chosen when it was turned on; turned off, it only declined that model.
   const configs = storedConfig({ ...value, id: EARLIER_ID, provider: BAIDU }).filter(item => item.encryptedApiKey && item.encryptedSecretKey);
   const choice = value.enabled === true || value.choice === "custom" ? EARLIER_ID : value.choice === OCR_NONE ? OCR_NONE : undefined;
   return { ...(choice && (choice !== EARLIER_ID || configs.length) ? { choice } : {}), configs };
 }
 async function save(settings: StoredOcrSettings) {
-  if (settings.choice || settings.configs.length) await writeSettingsFile(FILE, settings);
+  if (settings.choice || settings.external || settings.configs.length) await writeSettingsFile(FILE, settings);
   else await rm(settingsFile(FILE), { force: true });
 }
 const configView = (item: StoredOcrConfig): OcrConfigView => ({
@@ -57,9 +65,20 @@ const configView = (item: StoredOcrConfig): OcrConfigView => ({
   ...(item.workspaceId ? { workspaceId: item.workspaceId } : {}),
   ...(item.baseUrl ? { baseUrl: item.baseUrl } : {})
 });
+const ownChoice = (settings: StoredOcrSettings) => activeChoice(settings.choice, { none: OCR_NONE, ids: settings.configs.map(item => item.id) });
+/**
+ * External AI applications decide for themselves whether to read a page with OCR, so one is offered whenever there is
+ * one: until the teacher chooses on the 外部连接 page, the model ChalkLee AI converts with, else the first added.
+ */
+function externalChoice(settings: StoredOcrSettings): string {
+  if (settings.external === OCR_NONE || settings.configs.some(item => item.id === settings.external)) return settings.external!;
+  const own = ownChoice(settings);
+  return own !== OCR_NONE ? own : settings.configs[0]?.id ?? OCR_NONE;
+}
 const view = (settings: StoredOcrSettings): OcrSettingsView => ({
-  choice: activeChoice(settings.choice, { none: OCR_NONE, ids: settings.configs.map(item => item.id) }),
-  configs: settings.configs.map(configView)
+  choice: ownChoice(settings),
+  configs: settings.configs.map(configView),
+  external: externalChoice(settings)
 });
 function savedConfig(settings: StoredOcrSettings, id: string): StoredOcrConfig {
   const config = settings.configs.find(item => item.id === id);
@@ -115,6 +134,12 @@ function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string
       const apiKey = key("apiKey");
       return { provider, baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl), ...(apiKey ? { apiKey } : {}) };
     }
+    case "somark": {
+      // The documented base ends in /api/v1; the recognizer adds that path back when it calls /parse/sync.
+      const baseUrl = normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl).replace(/\/api$/i, "");
+      return { provider, apiKey: required("apiKey"), baseUrl };
+    }
+    case "doc2x": return { provider, apiKey: required("apiKey"), baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl) };
     default: return { provider, apiKey: required("apiKey") };
   }
 }
@@ -149,10 +174,21 @@ export function ocrDraftConnection(draft: OcrConfigDraft): Promise<ConversionOcr
 export async function conversionOcr(): Promise<ConversionOcr | undefined> {
   try {
     const settings = await readSettings();
-    const config = settings.configs.find(item => item.id === view(settings).choice);
+    const config = settings.configs.find(item => item.id === ownChoice(settings));
     return config ? savedConnection(config) : undefined;
   } catch {
     // Unreadable settings must not stop a conversion that works without OCR.
+    return undefined;
+  }
+}
+
+/** The OCR external AI applications may read scanned pages with, and its name. */
+export async function externalOcr(): Promise<{ name: string; ocr: ConversionOcr } | undefined> {
+  try {
+    const settings = await readSettings();
+    const config = settings.configs.find(item => item.id === externalChoice(settings));
+    return config ? { name: config.name, ocr: savedConnection(config) } : undefined;
+  } catch {
     return undefined;
   }
 }
@@ -168,6 +204,8 @@ export async function testOcrConnection(draft: OcrConfigDraft): Promise<OcrConne
   if (ocr.provider === "deepseek") await checkDeepSeekKey(ocr.connection, signal);
   else if (ocr.provider === "baidu-paddleocr-vl") await checkBaiduOcrAccess(ocr.credentials, signal);
   else if (ocr.provider === "mineru-local") await new MineruLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
+  else if (ocr.provider === "somark") await new SoMarkPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
+  else if (ocr.provider === "doc2x") await new Doc2xPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else await pageRecognizer(ocr).recognize(OCR_TEST_PAGE, "chalklee-ocr-test.png", signal);
   return { latencyMs: Date.now() - started };
 }
@@ -177,6 +215,16 @@ export function chooseOcr(choice: string): Promise<OcrSettingsView> {
     const settings = await readSettings();
     if (choice !== OCR_NONE) savedConfig(settings, choice);
     const next = { ...settings, choice };
+    await save(next);
+    return view(next);
+  });
+}
+
+export function chooseExternalOcr(choice: string): Promise<OcrSettingsView> {
+  return serialized(async () => {
+    const settings = await readSettings();
+    if (choice !== OCR_NONE) savedConfig(settings, choice);
+    const next = { ...settings, external: choice };
     await save(next);
     return view(next);
   });
@@ -216,7 +264,7 @@ export function saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView> {
     if (!keysOptional && keys.some(field => !config[STORED_FIELDS[field]])) throw new Error(`请填写 ${keys.map(field => KEY_LABELS[field]).join(" 和 ")}。`);
     const next: StoredOcrSettings = previous
       ? { ...settings, configs: settings.configs.map(item => item === previous ? config : item) }
-      : { ...settings, choice: config.id, configs: [...settings.configs, config] };
+      : { ...settings, ...(draft.external ? { external: config.id } : { choice: config.id }), configs: [...settings.configs, config] };
     await save(next);
     return view(next);
   });
@@ -232,18 +280,22 @@ export function addCompanionOcr(provider: "deepseek" | "glm-ocr", apiKey: string
     if (settings.configs.some(item => item.provider === provider)) return;
     const name = uniqueName(ocrProvider(provider).label, [...settings.configs.map(item => item.name), ...Object.values(OCR_BUILT_IN_LABELS)]);
     const config: StoredOcrConfig = { id: randomUUID(), name, provider, encryptedApiKey: seal(apiKey) };
-    await save({ choice: keepsChoice(settings) ? settings.choice : config.id, configs: [...settings.configs, config] });
+    await save({ ...settings, choice: keepsChoice(settings) ? settings.choice : config.id, configs: [...settings.configs, config] });
   });
 }
 
 export function addDeepSeekOcr(apiKey: string): Promise<void> { return addCompanionOcr("deepseek", apiKey); }
 
-/** Removes a model and its keys; when it was the choice, the conversion model takes over. */
+/**
+ * Removes a model and its keys; when it was the choice, the conversion model takes over. External AI applications
+ * then read with the one they would have had before choosing.
+ */
 export function deleteOcrConfig(id: string): Promise<OcrSettingsView> {
   return serialized(async () => {
     const settings = await readSettings();
     const next: StoredOcrSettings = {
       ...(settings.choice && settings.choice !== id ? { choice: settings.choice } : {}),
+      ...(settings.external && settings.external !== id ? { external: settings.external } : {}),
       configs: settings.configs.filter(item => item.id !== id)
     };
     await save(next);

@@ -18,6 +18,8 @@
 .chalklee-trash-originals { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--cm-theme-hover-bg); }
 .chalklee-trash-originals p { margin: 0; color: var(--cm-ui-text); }
 .chalklee-trash-originals p:not(:first-child) { margin-top: 6px; }
+.ai-import-dialog label.chalklee-trash-keep { flex-direction: row; align-items: center; gap: 8px; margin: 14px 0 0; color: var(--cm-ui-text); cursor: pointer; }
+.ai-import-dialog .chalklee-trash-keep input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
 .ai-import-message { display: flex; align-items: flex-start; gap: 8px; margin-top: 15px; font-size: var(--cm-font-size-small); line-height: 1.6; color: var(--cm-theme-accent-ink); overflow-wrap: anywhere; }
 .ai-import-message.error { color: var(--cm-ui-text); }
 .ai-import-timeline { padding: 0; list-style: none; margin: 18px 0; }

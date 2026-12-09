@@ -10,6 +10,8 @@ export interface WorkspaceTreeCreation {
   kind: WorkspaceCreationKind;
   directoryPath: string;
   initialName: string;
+  /** The entry kept under 收藏夹 whose rows show the folder, when the name is entered there and not in the tree below. */
+  kept?: string;
 }
 
 export interface WorkspaceTreeCreationControls {
@@ -27,6 +29,8 @@ export function WorkspaceTreeCreateRow({ creation, depth, onCreate, onCancel }: 
 export interface WorkspaceTreeRenameControls {
   node: WorkspaceNode;
   id: number;
+  /** As for a new entry: the kept entry under 收藏夹 where the name is entered. */
+  kept?: string;
   onRename(name: string): Promise<void>;
   onCancel(): void;
 }
