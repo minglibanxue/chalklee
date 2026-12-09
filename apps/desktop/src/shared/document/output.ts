@@ -78,6 +78,8 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
     const framed = frames.get(block.attrs.id)?.name;
     const label = framed ? framed : continued ? continued.length ? `第 ${continued[0]}${continued.length > 1 ? `–${continued[continued.length - 1]}` : ""} 题` : "题组"
       : number.mode === "none" ? block.type === "questionGroup" ? "题组" : "题目"
+      // A number written with a word, as 例1 or A1, names the question as printed: not 第 例1 题.
+      : number.mode === "fixed" && /\p{L}/u.test(number.label) ? number.label
       : `${block.type === "questionGroup" ? "题组 " : "第 "}${number.mode === "fixed" ? number.label : places.get(block.attrs.id) ?? ""}${block.type === "questionGroup" ? "" : " 题"}`;
     result.push({ question: block, label, section });
   }

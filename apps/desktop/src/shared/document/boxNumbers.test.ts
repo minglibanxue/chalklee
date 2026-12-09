@@ -106,6 +106,12 @@ describe("boxes numbered by their title", () => {
     expect(agentDocumentOutline(document).blocks.filter(block => "number" in block).map(block => block.number)).toEqual(["例1", "例1", "例2", "例2", "1", "2", "3"]);
   });
 
+  it("name a question numbered by hand with a word as it is printed in the appendix of solutions", () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.content.content = [question("e1", fixed("例1")), question("a1", fixed("A1")), question("p4", fixed("4"))] as never;
+    expect(outputSolutionEntries(document, {}).map(entry => entry.label)).toEqual(["例1", "A1", "第 4 题"]);
+  });
+
   it("stay valid documents", () => {
     expect(valid(handout({ "box.numbered": numbered }, [null, null]))).toEqual([]);
   });
