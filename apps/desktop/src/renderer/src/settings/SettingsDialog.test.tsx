@@ -94,6 +94,7 @@ const api = (deepSeek = false) => ({
   deleteAiService: vi.fn(async (_id: string) => services),
   selectAiModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, current: { serviceId, model } })),
   selectConversionModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, conversion: { serviceId, model } })),
+  setConversionRequirements: vi.fn(async (text: string) => ({ ...services, conversionRequirements: text.trim() })),
   listAiModels: vi.fn(async () => [] as string[]),
   revealAiKey: vi.fn(async () => "sk-saved-123"),
   readText: vi.fn(async () => ""),
@@ -128,7 +129,7 @@ async function menu(id: string) { await click(trigger(id)); return menuOptions()
 const pick = (label: string) => click(menuOptions().find(item => item.textContent === label)!);
 /** The list's "添加" asks for the type first, then opens that type's form. */
 async function addFromMenu(type = "AI 大模型") { await menu("ai-add"); await pick(type); await flush(); }
-async function type(input: HTMLInputElement, value: string) {
+async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
   await act(async () => { input.dispatchEvent(new window.Event("input", { bubbles: true })); });
 }
@@ -141,15 +142,16 @@ async function mount(chalkLee = api(), onClose = vi.fn(), initialTarget: "genera
 }
 
 describe("settings window", () => {
-  it("switches external app guides and copies the matching local connection configuration", async () => {
+  it("opens external app guides as subpages and copies the matching local connection configuration", async () => {
     const { chalkLee } = await mount();
     const writeText = vi.fn(async (_text: string) => {});
     Object.assign(chalkLee, { copyText: writeText });
     await click(button("外部 AI 连接"));
     await flush();
-    expect(Array.from(container.querySelectorAll('[role="tab"]')).map(item => item.textContent)).toEqual(["WorkBuddy", "豆包工作", "千问办公", "Codex", "其他"]);
-    await click(button("豆包工作"));
-    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain("STDIO");
+    expect(Array.from(container.querySelectorAll(".settings-client-row strong")).map(item => item.textContent)).toEqual(["WorkBuddy", "豆包工作", "千问办公", "Codex", "其他 AI 应用"]);
+    await click(container.querySelector('[data-setting-id="mcp-doubao-work"]')!);
+    expect(container.querySelector("h1")?.textContent).toBe("在豆包工作中添加 ChalkLee");
+    expect(container.querySelector('[data-setting-id="mcp-doubao-work"]')?.textContent).toContain("STDIO");
     await click(container.querySelector('[aria-label="复制命令"]')!);
     expect(writeText).toHaveBeenLastCalledWith("/app");
     await click(container.querySelector('[aria-label="复制参数 1"]')!);
@@ -158,10 +160,12 @@ describe("settings window", () => {
     expect(writeText).toHaveBeenLastCalledWith("ELECTRON_RUN_AS_NODE");
     await click(container.querySelector('[aria-label="复制环境变量 ELECTRON_RUN_AS_NODE"]')!);
     expect(writeText).toHaveBeenLastCalledWith("1");
-    await click(button("千问办公"));
+    await click(container.querySelector(".settings-back")!);
+    await click(container.querySelector('[data-setting-id="mcp-qwen-work"]')!);
     await click(container.querySelector('[aria-label="复制千问办公配置"]')!);
     expect(JSON.parse(writeText.mock.lastCall![0])).toEqual({ mcpServers: { chalklee: (await chalkLee.getMcpSettings()).launch } });
-    await click(button("Codex"));
+    await click(container.querySelector(".settings-back")!);
+    await click(container.querySelector('[data-setting-id="mcp-codex"]')!);
     await click(container.querySelector('[aria-label="复制启动命令"]')!);
     expect(writeText).toHaveBeenLastCalledWith("/app");
     await click(container.querySelector('[aria-label="复制参数 1"]')!);
@@ -170,10 +174,11 @@ describe("settings window", () => {
     expect(writeText).toHaveBeenLastCalledWith("ELECTRON_RUN_AS_NODE");
     await click(container.querySelector('[aria-label="复制环境变量 ELECTRON_RUN_AS_NODE"]')!);
     expect(writeText).toHaveBeenLastCalledWith("1");
-    await click(button("其他"));
-    const otherPanel = container.querySelector('[role="tabpanel"]')!;
+    await click(container.querySelector(".settings-back")!);
+    await click(container.querySelector('[data-setting-id="mcp-json"]')!);
+    const otherPanel = container.querySelector('[data-setting-id="mcp-json"]')!;
     expect(Array.from(otherPanel.querySelectorAll(".settings-connection-heading > span")).map(item => item.textContent)).toEqual(["支持 JSON 配置 MCP 的应用", "需要手动配置 MCP 的应用", "支持 HTTP 连接 MCP 的应用"]);
-    expect(otherPanel.textContent).toContain("Claude Code、Cursor、Cherry Studio、Trae");
+    expect(otherPanel.textContent).toContain("Claude Code、Cursor、Trae、Cherry Studio");
     expect(otherPanel.textContent).toContain("「设置」→「开发者」");
     expect(otherPanel.textContent).not.toContain("在终端");
     await click(otherPanel.querySelector('[aria-label="复制JSON 配置"]')!);
@@ -183,6 +188,9 @@ describe("settings window", () => {
     expect(usage.textContent).toContain("用 ChalkLee 从题库里挑 5 道题组成一份随堂练习");
     await click(usage.querySelector('[aria-label="复制示例：用 ChalkLee 从题库里挑 5 道题组成一份随堂练习"]')!);
     expect(writeText).toHaveBeenLastCalledWith("用 ChalkLee 从题库里挑 5 道题组成一份随堂练习");
+    // Clicking the sidebar item returns to the 外部 AI 连接 overview.
+    await click(button("外部 AI 连接"));
+    expect(container.querySelector("h1")?.textContent).toBe("外部 AI 连接");
   });
 
   it("groups search under conversations and OCR and tags under conversion, every option with an icon", async () => {
@@ -271,7 +279,7 @@ describe("settings window", () => {
     const { chalkLee } = await mount(api(true));
     await click(button("外部 AI 连接"));
     await flush();
-    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["供外部 AI 调用", "在外部 AI 应用中添加 ChalkLee", "添加后怎么使用"]);
+    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["添加到外部 AI 应用", "外部 AI 转换"]);
     // Until chosen here, they read with what ChalkLee AI converts with.
     expect(trigger("mcp-ocr").textContent).toBe("DeepSeek OCR");
     expect(await menu("mcp-ocr")).toEqual(["由外部 AI 自己识别", "DeepSeek OCR", "添加文字识别…"]);
@@ -311,6 +319,40 @@ describe("settings window", () => {
     await pick("由外部 AI 自己识别");
     await flush();
     expect(edit()).toBeNull();
+  });
+
+  it("shares 转换要求 between 外部 AI 连接 and ChalkLee AI, even without an AI model configured", async () => {
+    const state = { ...services, conversionRequirements: "" };
+    const { chalkLee } = await mount({
+      ...api(true),
+      listAiServices: vi.fn(async () => ({ ...state })),
+      setConversionRequirements: vi.fn(async (text: string) => { state.conversionRequirements = text.trim(); return { ...state }; })
+    });
+    await click(button("外部 AI 连接"));
+    await flush();
+    const mcpBox = container.querySelector<HTMLTextAreaElement>('[data-setting-id="mcp-conversion-requirements"] textarea')!;
+    await type(mcpBox, "句号用“．”；没有答案的题自动补上答案");
+    await act(async () => { mcpBox.dispatchEvent(new window.Event("focusout", { bubbles: true })); });
+    await flush();
+    expect(chalkLee.setConversionRequirements).toHaveBeenCalledTimes(1);
+    expect(chalkLee.setConversionRequirements).toHaveBeenLastCalledWith("句号用“．”；没有答案的题自动补上答案");
+    // Switching to ChalkLee AI shows the same saved text.
+    await click(button("ChalkLee AI"));
+    await flush();
+    expect(container.querySelector<HTMLTextAreaElement>('[data-setting-id="ai-conversion-requirements"] textarea')?.value).toBe("句号用“．”；没有答案的题自动补上答案");
+    // Without any AI model configured, 外部 AI 连接 still exposes the shared box.
+    act(() => root.unmount());
+    root = createRoot(container);
+    const emptyState: AiServicesView = { ...services, current: null, conversion: null, services: [], conversionRequirements: "全角标点" };
+    await mount({
+      ...api(),
+      listAiServices: vi.fn(async () => ({ ...emptyState })),
+      setConversionRequirements: vi.fn(async (text: string) => { emptyState.conversionRequirements = text.trim(); return { ...emptyState }; })
+    });
+    expect(container.querySelector('[data-setting-id="ai-conversion-requirements"]')).toBeNull();
+    await click(button("外部 AI 连接"));
+    await flush();
+    expect(container.querySelector<HTMLTextAreaElement>('[data-setting-id="mcp-conversion-requirements"] textarea')?.value).toBe("全角标点");
   });
 
   it("adds, changes and deletes OCR models in the same list as models, and the new one does the job", async () => {

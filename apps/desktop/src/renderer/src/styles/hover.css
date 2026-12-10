@@ -172,7 +172,6 @@
   :root[data-appearance] body :is(
     .question-library-match > button[aria-pressed="true"],
     .settings-segmented button.active,
-    .settings-tabs button.active,
     .chalklee-output-version button[aria-checked="true"],
     .chalklee-paper-version > button[aria-checked="true"],
     .chalklee-view-settings-segment > button[aria-checked="true"],

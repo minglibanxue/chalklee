@@ -609,41 +609,47 @@
 @keyframes settings-pop-in { from { opacity: 0; transform: translateY(5px) scale(.98); } }
 
 /* MCP */
-.settings-tabs {
-  width: 100%;
+.settings-client-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 3px;
-  box-sizing: border-box;
-  margin: 0 0 12px;
-  padding: 4px;
-  border: .5px solid var(--settings-line);
-  border-radius: 11px;
-  background: var(--settings-track);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.settings-tabs button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 30px;
-  min-width: 0;
-  padding: 0 8px;
-  border: 0;
+.settings-client-grid .settings-client-row {
+  min-height: 52px;
+  padding: 10px 16px;
+  box-shadow: none;
+}
+.settings-client-grid .settings-client-row:nth-child(2) { box-shadow: inset .5px 0 0 var(--settings-line); }
+.settings-client-grid .settings-client-row:nth-child(3) { box-shadow: inset 0 .5px 0 var(--settings-line); }
+.settings-client-grid .settings-client-row:nth-child(4) { box-shadow: inset .5px 0 0 var(--settings-line), inset 0 .5px 0 var(--settings-line); }
+.settings-client-grid .settings-client-row.full {
+  grid-column: 1 / -1;
+  box-shadow: inset 0 .5px 0 var(--settings-line);
+}
+.settings-client-row.full .settings-service-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+.settings-client-row.full .settings-service-title { flex: none; }
+.settings-client-row .settings-service-text strong { font-weight: 500; }
+.settings-client-icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
   border-radius: 7px;
+  object-fit: contain;
+}
+.settings-client-icon.header { width: 22px; height: 22px; border-radius: 6px; }
+.settings-client-icon.framed { box-shadow: 0 0 0 .5px rgb(var(--cm-theme-shadow-rgb) / .12); }
+.settings-client-icon.generic {
+  display: grid;
+  place-items: center;
   color: var(--cm-ui-muted);
-  background: transparent;
-  font-size: var(--cm-font-size-small);
-  white-space: nowrap;
-  cursor: pointer;
+  background: var(--cm-neutral-step-3);
 }
-.settings-tabs button.active {
-  color: var(--cm-theme-accent-ink);
-  background: var(--cm-ui-surface-raised);
-  box-shadow: var(--cm-current-card-shadow);
-  font-weight: 600;
-}
-.settings-client-logo { width: 16px; height: 16px; flex: none; object-fit: contain; }
+.settings-client-header { display: inline-flex; align-items: center; gap: 9px; }
+.settings-guide-body { padding: 18px; }
+.settings-guide-methods { padding: 4px 18px; }
 .settings-connection-fields { margin: 0; font-size: var(--cm-font-size-body); }
 .settings-connection-fields dt { margin-bottom: 6px; color: var(--cm-ui-text); font-weight: 500; }
 .settings-connection-fields dd { margin: 0 0 14px; }
@@ -676,13 +682,6 @@
 .settings-connection-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 18px; color: var(--cm-ui-warning); font-size: var(--cm-font-size-body); line-height: 1.65; }
 .settings-connection-note svg { flex: none; margin-top: 3px; }
 .settings-connection-body > p { margin: 0 0 16px; font-size: var(--cm-font-size-body); line-height: 1.65; }
-.settings-tab-panel {
-  padding: 18px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--settings-card);
-  box-shadow: 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .035);
-}
 .settings-steps {
   display: grid;
   gap: 10px;
@@ -949,7 +948,6 @@
   [data-setting-id="ai-key"] .settings-row-control { width: 220px; }
   :is([data-setting-id="search-key"], [data-setting-id="ocr-api-key"], [data-setting-id="ocr-secret-key"]) .settings-row-control { width: 220px; }
   .settings-general { --settings-general-control-width: 220px; }
-  .settings-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
@@ -962,6 +960,8 @@
   .settings-form-footer { flex-wrap: wrap; margin-inline: -20px; padding-inline: 20px; }
   .settings-row { align-items: stretch; flex-direction: column; gap: 10px; }
   .settings-row-control { width: 100%; }
+  .settings-client-grid { grid-template-columns: 1fr; }
+  .settings-client-grid .settings-client-row + .settings-client-row { box-shadow: inset 0 .5px 0 var(--settings-line); }
   .settings-input, .settings-select, [data-setting-id="ai-key"] .settings-row-control { width: 100%; }
   :is([data-setting-id="search-key"], [data-setting-id="ocr-api-key"], [data-setting-id="ocr-secret-key"]) .settings-row-control { width: 100%; }
   .settings-general { --settings-general-control-width: 100%; }

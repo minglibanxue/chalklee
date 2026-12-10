@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronLeft, Copy } from "lucide-react";
 export const settingsErrorMessage = (error: unknown) => (error instanceof Error ? error.message : "操作失败，请重试。")
   .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
-export function SettingsPageHeader({ title, description }: { title: string; description?: ReactNode }) {
+export function SettingsPageHeader({ title, description }: { title: ReactNode; description?: ReactNode }) {
   return <header className="settings-page-header">
     <h1>{title}</h1>
     {description ? <p>{description}</p> : null}

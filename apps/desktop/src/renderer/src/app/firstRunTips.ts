@@ -103,8 +103,8 @@ const SETUP: TipStep = { number: 3, variants: [
   // Shown whenever the connection is off, which it is only when turned off.
   { id: "setup-mcp-on", selector: '[data-setting-id="mcp-enabled"] [role="switch"][aria-checked="false"]', side: "left", title: "允许连接",
     body: `打开后，${EXTERNAL_APPS}才能连接 ChalkLee。` },
-  { id: "setup-mcp-app", selector: '.settings-tabs[aria-label="外部 AI 应用"]', side: "bottom", title: "添加到你的 AI 应用", next: "知道了",
-    body: "选你在用的应用，照下面的步骤把 ChalkLee 添加进去。之后在它的新对话里说“用 ChalkLee 从题库里挑 5 道题组成一份随堂练习”就能调用。" }
+  { id: "setup-mcp-app", selector: '[data-setting-id="mcp-clients"] .settings-card', side: "bottom", title: "添加到你的 AI 应用", next: "知道了",
+    body: "点你在用的应用，按步骤把 ChalkLee 添加进去。之后在它的新对话里说“用 ChalkLee 从题库里挑 5 道题组成一份随堂练习”就能调用。" }
 ] };
 
 /** Questions from every ChalkLee gather in 本地搜题; picking some for a new one goes through the basket. */
