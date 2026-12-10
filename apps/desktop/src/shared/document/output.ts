@@ -25,7 +25,7 @@ export function outputSolutionHasContent(node: { type: string; text?: string; co
   return Boolean(node.content?.some(child => outputSolutionHasContent(child as typeof node)));
 }
 
-type OutputNode = { type: string; text?: string; content?: readonly unknown[] };
+type OutputNode = { type: string; attrs?: Record<string, unknown>; text?: string; content?: readonly unknown[] };
 
 /** Which of answers and analysis some question has written, in boxes, groups and subquestions too. */
 export function outputSolutionsPresent(root: OutputNode): { answers: boolean; analysis: boolean } {
@@ -38,6 +38,22 @@ export function outputSolutionsPresent(root: OutputNode): { answers: boolean; an
       return;
     }
     // Questions stand between blocks, never inside a line of text.
+    if (node.type === "text" || node.type === "paragraph" || node.type === "heading") return;
+    node.content?.forEach(child => visit(child as OutputNode));
+  };
+  visit(root);
+  return found;
+}
+
+/** Whether any question or question group in a saved document carries a teacher note. */
+export function outputNotesPresent(root: OutputNode): boolean {
+  let found = false;
+  const visit = (node: OutputNode) => {
+    if (found) return;
+    if ((node.type === "question" || node.type === "questionGroup") && typeof node.attrs?.note === "string" && node.attrs.note.length > 0) {
+      found = true;
+      return;
+    }
     if (node.type === "text" || node.type === "paragraph" || node.type === "heading") return;
     node.content?.forEach(child => visit(child as OutputNode));
   };

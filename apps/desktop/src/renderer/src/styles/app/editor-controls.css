@@ -7,8 +7,11 @@
 .chalklee-editor-toolbar .chalklee-export-select > .app-select-trigger:hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
 .chalklee-editor-toolbar .chalklee-export-select > .app-select-trigger[aria-expanded="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .ai-import-dialog.chalklee-output-dialog { width: min(380px, calc(100vw - 40px)); border-width: .5px; }
-.chalklee-output-options fieldset { display: flex; align-items: center; gap: 24px; margin: 22px 0; padding: 0; border: 0; }
-.chalklee-output-options legend { margin-bottom: 12px; font-size: var(--cm-font-size-small); }
+.chalklee-output-options fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 18px 0 0; padding: 0; border: 0; }
+.chalklee-output-options legend { margin-bottom: 10px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-output-options .chalklee-output-student-group { margin-top: 16px; padding-top: 16px; border-top: .5px solid var(--cm-ui-divider); }
+.ai-import-dialog .chalklee-output-options .chalklee-output-placement { margin: 16px 0 0; }
+.ai-import-dialog .chalklee-output-options .chalklee-output-placement > span { color: var(--cm-ui-muted); }
 .ai-import-dialog .chalklee-output-options fieldset label { flex-direction: row; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
 .ai-import-dialog .chalklee-output-options input[type="checkbox"] { width: auto; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
 .ai-import-dialog .chalklee-output-options .app-select-trigger { border-width: .5px; }
@@ -17,7 +20,10 @@
 .ai-import-dialog .chalklee-output-version button { flex: 1; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; color: var(--cm-ui-muted); background: transparent; white-space: nowrap; }
 .ai-import-dialog .chalklee-output-version button[aria-checked="true"] { color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); box-shadow: var(--cm-current-card-shadow); font-weight: 600; }
 .ai-import-dialog .chalklee-output-options fieldset label:has(input:disabled) { color: var(--cm-ui-muted); cursor: default; }
-.chalklee-output-note { margin: 16px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-output-note { margin: 14px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.55; }
+.chalklee-output-note + .chalklee-output-note { margin-top: 6px; }
+.ai-import-dialog.chalklee-output-dialog footer button { padding: 7px 14px; }
+.ai-import-dialog.chalklee-output-dialog footer button:not(.primary) { border: .5px solid var(--cm-ui-border-strong); color: var(--cm-ui-text); }
 /* What is chosen shows on the paper behind at once: the paper stays in sight, only lightly set back. */
 .chalklee-dialog-backdrop:has(> .chalklee-output-dialog) { background: rgb(var(--cm-theme-shadow-rgb) / .1); backdrop-filter: none; }
 .chalklee-output-pages { margin-right: auto; align-self: center; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }

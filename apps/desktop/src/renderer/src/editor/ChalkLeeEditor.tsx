@@ -128,12 +128,12 @@ import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shar
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
-import { changePaperView, initialPaperView, paperViewFromOptions, paperViewOptions, revealPaperView, type PaperView } from "./outputChoice";
-import { chalkLeeSolutionsPresent } from "./paperSolutions";
+import { changePaperView, initialPaperView, paperViewFromOptions, paperViewOptions, revealPaperView, type PaperView, type TeacherContentPresent } from "./outputChoice";
+import { chalkLeeOwnAnswerSpacePresent, chalkLeeSolutionsPresent } from "./paperSolutions";
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
-import { outputAnswerSpaceByDefault, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
+import { outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
@@ -459,14 +459,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   // How the paper shows is what it prints and exports as: the version and its details, set under the paper and in the
   // output dialog alike. A paper whose answers or analysis show starts without its blanks; see initialPaperView.
+  const initialTeacherContent = { ...outputSolutionsPresent(archive.document.content), notes: outputNotesPresent(archive.document.content) };
   const [paperView, setPaperViewState] = useState<PaperView>(() => initialDormantView?.paperView
-    ?? initialPaperView(outputSolutionsPresent(archive.document.content), initialSolutionVisibility));
+    ?? initialPaperView(initialTeacherContent, initialSolutionVisibility));
   const paperViewRef = useRef(paperView);
   paperViewRef.current = paperView;
-  const solutionsPresentRef = useRef(outputSolutionsPresent(archive.document.content));
-  /** Changes the paper; a function receives the paper as it is and what the document holds. */
-  const updatePaperView = useCallback((next: (view: PaperView, present: { answers: boolean; analysis: boolean }) => PaperView) => {
-    const view = next(paperViewRef.current, solutionsPresentRef.current);
+  const solutionsPresentRef = useRef({ answers: initialTeacherContent.answers, analysis: initialTeacherContent.analysis });
+  const teacherContentRef = useRef<TeacherContentPresent>(initialTeacherContent);
+  /** Changes the paper; a function receives the paper as it is and what teacher-only content the document holds. */
+  const updatePaperView = useCallback((next: (view: PaperView, present: TeacherContentPresent) => PaperView) => {
+    const view = next(paperViewRef.current, teacherContentRef.current);
     if (view === paperViewRef.current) return;
     paperViewRef.current = view;
     setPaperViewState(view);
@@ -534,7 +536,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // The paper before the output dialog opened, shown again when it is cancelled; and whether the last file put out
   // brought the student's version too, which the dialog then starts with again.
   const outputDialogOpenedRef = useRef<PaperView | null>(null);
-  const outputPairedRef = useRef<{ studentAnswerSpace: boolean } | null>(null);
+  const outputPairedRef = useRef(false);
   const openOutputDialog = useCallback((action: DocumentOutputAction) => {
     outputDialogOpenedRef.current = paperViewRef.current;
     setOutputAction(action);
@@ -900,8 +902,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return next.answers === last.answers && next.analysis === last.analysis ? last : next;
   }, [editorDoc]);
   solutionsPresentRef.current = solutionsPresent;
+  // The note switch shows only on a paper whose questions have notes; a paper with notes also separates teacher/student versions.
+  const hasQuestionNotes = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasQuestionNotes(editorDoc)), [editorDoc]);
+  const teacherContent = useMemo<TeacherContentPresent>(() => ({ ...solutionsPresent, notes: hasQuestionNotes }), [solutionsPresent, hasQuestionNotes]);
+  teacherContentRef.current = teacherContent;
   // What the paper shows, as it prints and exports.
-  const shownOutput = useMemo(() => paperViewOptions(paperView, solutionsPresent), [paperView, solutionsPresent]);
+  const shownOutput = useMemo(() => paperViewOptions(paperView, teacherContent), [paperView, teacherContent]);
   const showAnswers = shownOutput.answers !== false, showAnalysis = shownOutput.analysis !== false;
   const showAnswerSpace = shownOutput.answerSpace !== false, showNotes = shownOutput.notes !== false;
   // The room the paper gives worked questions while it prints no solutions under them, on the paper as it prints.
@@ -1022,8 +1028,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const selectedPaperElement = paperElement && (paperElement === "toc" ? paperElements.tableOfContents : paperElements[paperElement]) ? paperElement : null;
   const selectCover = useCallback(() => setPaperElement("cover"), []);
   const selectToc = useCallback(() => setPaperElement("toc"), []);
-  // The note switch shows only on a paper whose questions have notes.
-  const hasQuestionNotes = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasQuestionNotes(editorDoc)), [editorDoc]);
+  const hasOwnAnswerSpace = useMemo(() => Boolean(editorDoc && chalkLeeOwnAnswerSpacePresent(editorDoc)), [editorDoc]);
   // The shading switch shows once there are two questions to tell apart.
   const hasStripeChoice = useMemo(() => !layoutSample && Boolean(editorDoc && chalkLeeDocumentHasStripeChoice(editorDoc)), [editorDoc, layoutSample]);
   useEffect(() => {
@@ -1034,7 +1039,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const dom = editor.view.dom;
     const show = () => updatePaperView((view, present) => revealPaperView(view, "notes", present));
     // An answer area added beside its question shows, also while the paper hides the empty ones.
-    const showSpace = () => updatePaperView((view, present) => changePaperView(view, { answerSpace: true }, present));
+    const showSpace = () => updatePaperView((view, present) => changePaperView(view, view.version === "student" ? { studentAnswerSpace: true } : { answerSpace: true }, present));
     dom.addEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
     dom.addEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
     return () => {
@@ -3955,8 +3960,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
-      paperView, solutionsPresent, notesPresent: hasQuestionNotes, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
-  }, [active, onState, pageMetrics, paginationReady, paperView, solutionsPresent, hasQuestionNotes, showStripes, hasStripeChoice, zoom, zoomMode]);
+      paperView, solutionsPresent, notesPresent: hasQuestionNotes, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
+  }, [active, onState, pageMetrics, paginationReady, paperView, solutionsPresent, hasQuestionNotes, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -4083,6 +4088,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         paired={outputPairedRef.current}
         solutionsPresent={outputDialogSolutions}
         withNotes={hasQuestionNotes}
+        withAnswerSpace={hasOwnAnswerSpace}
         pageCount={paginationReady ? pageMetrics.pageCount : undefined}
         note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 只保留内容和基础样式，完整外观请导出 PDF。" : null}
         onView={view => updatePaperView(() => view)}
@@ -4094,7 +4100,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           setOutputAction(null);
         }} onConfirm={(options, choice) => {
           outputDialogOpenedRef.current = null;
-          if (outputAction === "pdf" || outputAction === "docx") outputPairedRef.current = choice.pair ? { studentAnswerSpace: choice.studentAnswerSpace } : null;
+          if (outputAction === "pdf" || outputAction === "docx") outputPairedRef.current = choice.pair;
           setOutputAction(null);
           if (outputAction === "print") void printDocument(options);
           else if (outputAction === "docx") void exportDocx(options);

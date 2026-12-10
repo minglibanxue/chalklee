@@ -1,4 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { isChalkLeeTransientRoom } from "./transientAnswerSpace";
 
 const SOLUTION_ATOMS = new Set(["image", "imageInline", "graphic", "blockMath", "mathInline", "blank", "answerLines"]);
 
@@ -29,6 +30,21 @@ export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boole
       return false;
     }
     return !(node.isTextblock || name === "table" || name === "questionStem" || name === "optionGroup");
+  });
+  return found;
+}
+
+/** Whether the document itself holds any answer space (excluding transient rooms added for the current view). */
+export function chalkLeeOwnAnswerSpacePresent(doc: ProseMirrorNode): boolean {
+  let found = false;
+  doc.descendants(node => {
+    if (found) return false;
+    const name = node.type.name;
+    if (name === "answerLines") {
+      if (!isChalkLeeTransientRoom(node)) found = true;
+      return false;
+    }
+    return !(node.isTextblock || name === "table" || name === "optionGroup" || name === "outputAppendix");
   });
   return found;
 }

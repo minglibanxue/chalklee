@@ -1725,7 +1725,7 @@ function registerIpc(): void {
     await resolveWorkspaceEntry(root, sourcePath);
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
-    const studentCopy = Boolean(request.studentCopy && (request.answers || request.analysis));
+    const studentCopy = Boolean(request.studentCopy && (request.answers || request.analysis || request.notes));
     const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "docx", exportSuffix({ version: request.version, studentCopy })), "docx");
     const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_DOCX_PATH : undefined;
     const result = qaDestination ? { canceled: false, filePath: path.resolve(qaDestination) } : await dialog.showSaveDialog(parentWindow, {

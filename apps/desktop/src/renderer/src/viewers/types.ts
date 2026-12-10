@@ -59,6 +59,8 @@ export interface PreviewState {
   solutionsPresent?: { answers: boolean; analysis: boolean };
   /** ChalkLee only: some question has the teacher's note. */
   notesPresent?: boolean;
+  /** ChalkLee only: the document itself holds an answer area, aside from rooms added for the view. */
+  answerSpacePresent?: boolean;
   /** Every second question shaded, to tell them apart while reading; absent with fewer than two questions. */
   showQuestionStripes?: boolean;
 }
