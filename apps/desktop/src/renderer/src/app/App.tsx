@@ -2711,18 +2711,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const searchLibraryRef = useRef(searchLibrary);
   searchLibraryRef.current = searchLibrary;
 
-  /** Lists one document's questions in the library, in its order, saved first so the list is what the paper shows. */
-  async function showDocumentInLibrary(file: WorkspaceFileNode) {
-    const root = workspace?.root.path;
-    if (!root) return;
-    if (workspaceEditorDirty(file.path, false)) {
-      try { (await prepareWorkspaceEditors(file.path, true))(); }
-      catch (error) { notify(errorMessage(error), true); return; }
-    }
-    library.showDocument({ path: workspaceRelativePath(root, file.path), title: withoutDocumentExtension(file.name) });
-    showPlace("library");
-  }
-
   /** The assistant's search, listed in the library under the same conditions; the conversation stays open. */
   function showAssistantSearch(search: AssistantQuestionSearch) {
     library.showSearch(search);
@@ -4374,9 +4362,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)}
           onSelect={(kind, id) => viewerController?.selectForProperties?.(kind, id) ?? false} rowHosts={propertyRowHosts}
-          conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)}
-          library={questionRemovals && activeTab?.file.extension === "chalklee" && !activeTab.layoutSample
-            ? { removed: questionRemovals.countIn(activeTab.file.path), show: () => void showDocumentInLibrary(activeTab.file) } : undefined} /> : null}
+          conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
         {basketShown ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
             <Suspense fallback={<LoadingState label="正在打开选题篮…" />}>

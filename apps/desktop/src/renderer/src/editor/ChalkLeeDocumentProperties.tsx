@@ -1,4 +1,4 @@
-import { ArrowUpRight, Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, PenLine, Plus, RectangleVertical, SquareLibrary, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, PenLine, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -16,7 +16,7 @@ import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperE
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, library, page, onPageChange, elements, onElementsChange, runningLabels, openPaperElement, stylesHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, runningLabels, openPaperElement, stylesHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange }: {
   /**
    * A template's sample paper: only what the template keeps shows, its looks, paper, header and footer. A cover,
    * contents and the questions' citations and difficulty belong to each document, and the questions are sample text.
@@ -27,8 +27,6 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   /** The questions and which have answers and analyses, with a way to go to those without. */
   questions?: ChalkLeeQuestionStats;
   onRevealQuestionWithout?(region: "answer" | "analysis"): void;
-  /** This document's questions in the library: how many are out of it, and listing them all there. */
-  library?: { removed: number; show(): void };
   page: ChalkLeePageAppearance;
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
@@ -62,10 +60,6 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
     {template ? null : <section className="chalklee-property-group" aria-label="概况">
       <div className="chalklee-property-card chalklee-document-overview">
         {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
-        {questions?.total && library ? <button type="button" className="chalklee-property-row chalklee-property-link" title="在题库中列出这份文档的题，可以一起移出题库" onClick={library.show}>
-          <SquareLibrary size={16} strokeWidth={1.75} aria-hidden="true" /><span>在题库中查看</span>
-          {library.removed ? <small>{library.removed} 道已移出</small> : null}<ArrowUpRight size={14} aria-hidden="true" />
-        </button> : null}
         {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
         {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
       </div>

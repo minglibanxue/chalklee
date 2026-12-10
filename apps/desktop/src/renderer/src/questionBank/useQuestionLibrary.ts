@@ -308,12 +308,6 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
       folders: search.folders ?? []
     }));
   }, []);
-  /** Lists one document's questions in a tab of its own, in the order they come in it. */
-  const showDocument = useCallback((value: LibraryDocumentCondition) => {
-    setSearchState(state => showLibrarySearch(state, {
-      query: "", filters: EMPTY_LIBRARY_FILTERS, selection: ALL_QUESTIONS, matchAll: loadFlag(MATCH_KEY), sort: "document", document: value
-    }));
-  }, []);
   /** Lists these conditions in a tab of their own, as a search carried over from beside a paper. */
   const showConditions = useCallback((conditions: LibrarySearchConditions) => setSearchState(state => showLibrarySearch(state, conditions)), []);
   /** Starts the passing search over with these conditions, from the top of the list; returns its id. */
@@ -337,7 +331,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     openSearch, activateSearch, closeSearches, reorderSearch, startSearch, showConditions,
     selection: currentSelection, setSelection, units, matchAll, setMatchAll,
     input: current.input, setInput, query, setQuery,
-    document, setDocument, showDocument, folders, setFolders,
+    document, setDocument, folders, setFolders,
     filters, setFilter, setFilters, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, clearConditions, showSearch,
     response, error: current.error, pending,
     canLoadMore: Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
