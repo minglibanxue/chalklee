@@ -1,10 +1,11 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
-import type { ChalkLeeBlockNode } from "@chalklee/format";
+import { chalkLeeReferencedAssetIds, type ChalkLeeBlockNode } from "@chalklee/format";
 import type { ImportImage, ImportProgress, ImportResult, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
-import type { RuleLine, RulePreview } from "../../shared/conversion/markerRules";
+import { compileMarkerRules, normalizeMarkerRules, type RuleLine, type RulePreview } from "../../shared/conversion/markerRules";
 import { compileSplitRules, isConfiguredNonQuestion } from "../../shared/conversion/splitRules";
 import { stripDistributorPromoBlocks } from "../../shared/conversion/promo";
+import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { paragraphEndsAt, tidyWordInlines, wordSourceText } from "../../shared/conversion/wordSource";
 import { newAutonomousDraft } from "./autonomous/state";
 import { makeDocument, readImportRetryHistory, saveImportDocument } from "./documentImport";
@@ -14,7 +15,8 @@ import { framedImportBlocks } from "./pdfFrames";
 import { assignPdfSourceRoles } from "./pdfReferenceSource";
 import { compileUnfinishedReferenceDraft, referenceSourceEntries } from "./referenceDraft";
 import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
-import { cropImportFigure } from "./sharpFigures";
+import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
+import { compactConvertedPictures } from "./compactPictures";
 
 /** How the rules read a page's text layer: apart from a conversion's reading where the page has one, with its figures
  * and whatever the layer cannot hold cut from the page. */
@@ -173,6 +175,45 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
     });
   });
   return { lines, questions: filled.organized.length };
+}
+
+/** A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why. */
+export interface RuleStartPlace { question?: string; page?: number; text: string; reason: string }
+
+/**
+ * What converting by rules makes of an original, nothing saved: its document and pictures as a conversion saves them,
+ * for an external AI to go on from rather than writing the whole document. Besides the document: the pages kept as their
+ * image, the pictures cut where the text layer cannot hold a formula or a table, and the places it was not sure of.
+ * `undefined` when no page can be read, as with a scan.
+ */
+export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal) {
+  const organized = organizeByRules(prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, sourcePath, title, true);
+  if (!organized) return undefined;
+  const { input, kept, template, filled } = organized;
+  const compiled = compileUnfinishedReferenceDraft(input, template, filled.draft);
+  const used = chalkLeeReferencedAssetIds(compiled.document);
+  let assets = compiled.assets.filter(asset => used.has(asset.id));
+  assets = await sharpenPdfFigures(input, assets, async () => new Uint8Array((await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
+  assets = await compactConvertedPictures(assets, signal);
+  signal.throwIfAborted();
+  const bytes = await validatedImportArchive(compiled.document, assets);
+  // What is to be written again, by the subfolder its pictures go in: formulas and tables the text layer cannot hold, pages kept whole.
+  const pictures = new Map<string, "formulas" | "tables" | "pages">();
+  for (const unit of input.units) {
+    for (const region of ruleLayer(unit)?.regions ?? []) if (!("figure" in region && region.figure)) pictures.set(`${region.ref}_image`, "table" in region && region.table ? "tables" : "formulas");
+    if (unit.page && kept.includes(unit.page)) for (const image of unit.images) pictures.set(image.id, "pages");
+  }
+  for (const id of pictures.keys()) if (!used.has(id)) pictures.delete(id);
+  const pages = new Map(input.units.map(unit => [unit.id, unit.page]));
+  const lines = new Map(referenceSourceEntries(input).map(entry => [entry.ref, entry]));
+  const unsure = filled.doubts.flatMap((doubt): RuleStartPlace[] => {
+    const line = lines.get(doubt.ref);
+    if (!line) return [];
+    const text = line.text.replace(/\[图片 [^\]]*\]/g, "［图片］").replace(/\s+/g, " ").trim();
+    const page = pages.get(line.unitId);
+    return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason }];
+  });
+  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure };
 }
 
 /**

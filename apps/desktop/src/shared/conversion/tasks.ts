@@ -283,7 +283,7 @@ export function conversionInstruction(relativePath: string, resume = false, sess
   return resume
     ? `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。先调用 conversion_guide 读取转换规则；${sessionId
       ? `上次转换的会话 ID 是 ${sessionId}`
-      : "可先用 conversion_tasks({action:\"list\"}) 查找对应原稿未停止、未交付的会话"}，若已有未完成的 .chalklee 可继续完善后沿用同一 sessionId 调用 conversion_deliver 交付，否则直接调用 conversion_open 重新开始，完成后打开结果。`
+      : "可先用 conversion_tasks({action:\"list\"}) 查找对应原稿未停止、未交付的会话"}，若已有改了一半的底稿或未完成的文档，可继续完善后沿用同一 sessionId 调用 conversion_deliver 交付，否则直接调用 conversion_open 重新开始，完成后打开结果。`
     : `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。`;
 }
 /** Each step and each model reply reports progress, so this long without any means a request is likely stuck. */

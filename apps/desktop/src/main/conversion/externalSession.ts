@@ -4,6 +4,7 @@ import { sourceFormat } from "../../shared/document/kinds";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
@@ -24,6 +25,10 @@ import { externalOcr } from "../settings/ocr";
 import { isIgnoredName, resolveWorkspaceEntry } from "../workspace/files";
 import { ownDocumentGaps } from "./ownDocumentGaps";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
+import { ruleStartDocument, type RuleStartPlace } from "./ruleImport";
+import { isOwnFolder, OWN_FOLDER_DOCUMENT, packOwnFolder, writeOwnFolder } from "./ownFolder";
+import { compileMarkerRules } from "../../shared/conversion/markerRules";
+import { readMarkerRules } from "../workspace/conversionRules";
 
 /** After a whole delivery, the session stays open to proofread it; an unfinished draft is continued in place. */
 const proofreadable = (session: ExternalSession) => !session.result || session.result.record.conversion?.status === "converted";
@@ -48,6 +53,8 @@ export interface ExternalImportOptions {
   renderPage?: AgentWorkspaceOptions["renderPage"];
   /** Mirrors sessions into the desktop task list; rejecting "open" keeps an agent off a source ChalkLee is converting. */
   track?(event: ExternalConversionEvent): Promise<void>;
+  /** Where each session's starting document is written; a folder of the system's temporary folder unless given. */
+  startRoot?: string;
 }
 
 interface ExternalClient { connectionId?: string; agent?: string; signal?: AbortSignal }
@@ -65,6 +72,26 @@ interface Delivery {
 }
 
 const OWN_DOCUMENT_BYTES = 200 * 1024 * 1024;
+
+/** Where each session's starting document is written: outside the workspace, where the agent's own tools can change it. */
+const START_ROOT = () => path.join(tmpdir(), "chalklee-conversion");
+/** Starting documents of sessions this old are cleared away when another is written. */
+const START_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+const UNSURE_LISTED = 40;
+
+/** The document converting by rules makes of the original, written as a folder the agent goes on from. */
+interface ExternalStart {
+  folder: string; document: string; questions: number; imagePages?: number[]; formulaPictures?: number; tablePictures?: number;
+  unsure?: RuleStartPlace[]; unsureCount?: number; note: string;
+}
+
+async function clearOldStarts(root: string, now = Date.now()) {
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory()) continue;
+    const folder = path.join(root, entry.name), info = await stat(folder).catch(() => null);
+    if (info && now - info.mtimeMs > START_KEPT_MS) await rm(folder, { recursive: true, force: true }).catch(() => {});
+  }
+}
 
 /**
  * The ChalkLee this original already has beside it, converted whole or not yet finished: converting it again goes into that
@@ -260,14 +287,17 @@ export class ExternalImportService {
         const stop = new AbortController();
         this.preparing.set(id, stop);
         try {
-          const prepared = await this.options.worker.prepare({ ...source, id, attempt: 1 }, AbortSignal.any([this.controller.signal, stop.signal]), () => {});
+          const signal = AbortSignal.any([this.controller.signal, stop.signal]);
+          // Read as converting by rules reads it, the teacher's markers included, so its starting document is that conversion.
+          const rules = compileMarkerRules(await readMarkerRules(entry.root));
+          const prepared = await this.options.worker.prepare({ ...source, id, attempt: 1 }, signal, () => {}, rules);
           const into = await existingConversion(entry.path, source.sourceHash);
           const input = into ? { ...prepared, into } : prepared;
           const title = source.source.name.replace(/\.(pdf|docx?|tex|md|markdown)$/i, "");
           const session: ExternalSession = { version: 1, id, root: entry.root, sourceName: source.source.name, sourceCopy: source.snapshot.path, input,
             template: makeDocument(title, input, path.relative(entry.root, source.snapshot.path).split(path.sep).join("/")), agent };
           await this.store(session); this.remember(session);
-          return this.describe(session);
+          return { ...this.describe(session), ...await this.start(session, title, signal) };
         } catch (error) {
           // Stopped by the teacher: the task already says so, and the agent is told why.
           if (stop.signal.aborted) throw new Error("用户已在 ChalkLee 中停止这次转换，不要继续写入。用户要求重新转换时，再调用 conversion_open 建立新会话。");
@@ -276,6 +306,35 @@ export class ExternalImportService {
         } finally { this.preparing.delete(id); }
       });
     });
+  }
+  /**
+   * What converting by rules makes of the original, as a folder for the agent to go on from: a model that does not do well
+   * making the whole document its own way checks and corrects this one instead; one that does may leave it. Writing it
+   * never stops the session: without it the agent makes the document from the original.
+   */
+  private async start(session: ExternalSession, title: string, signal: AbortSignal): Promise<{ start: ExternalStart } | { startNote: string }> {
+    let made: Awaited<ReturnType<typeof ruleStartDocument>>;
+    try { made = await ruleStartDocument(session.root, session.input, session.template.provenance!.sources[0].relativePath!, title, signal); }
+    catch (error) {
+      if (signal.aborted) throw error;
+      console.warn("[conversion:external-start]", error instanceof Error ? error.message : error);
+      return { startNote: "没能按规则整理出底稿，请按 conversion_guide 的推荐做法从原稿开始做。" };
+    }
+    if (!made) return { startNote: "这份 PDF 的文字不能直接读取（多为扫描件），没有底稿。返回了 ocr 时用 document_ocr 识别各页，否则看页面图转写，按 conversion_guide 的推荐做法从头写成文件夹。" };
+    const root = this.options.startRoot ?? START_ROOT();
+    await clearOldStarts(root);
+    const folder = path.join(root, session.id, "start");
+    await writeOwnFolder(folder, made.bytes, made.pictures);
+    const count = (kind: string) => [...made.pictures.values()].filter(group => group === kind).length;
+    const start: ExternalStart = {
+      folder, document: path.join(folder, OWN_FOLDER_DOCUMENT), questions: made.questions,
+      ...(made.imagePages.length ? { imagePages: made.imagePages } : {}),
+      ...(count("formulas") ? { formulaPictures: count("formulas") } : {}),
+      ...(count("tables") ? { tablePictures: count("tables") } : {}),
+      ...(made.unsure.length ? { unsure: made.unsure.slice(0, UNSURE_LISTED), ...(made.unsure.length > UNSURE_LISTED ? { unsureCount: made.unsure.length } : {}) } : {}),
+      note: "ChalkLee 按原稿文字层和题号、选项、答案的写法整理的底稿，没有经过 AI：文字照原稿，题目怎么分、答案归属和题图位置要核对；imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方。推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
+    };
+    return { start };
   }
   /** The desktop stops an agent's conversion by closing its session; later calls explain why they fail. */
   stopSession(workspaceRoot: string, id: string) {
@@ -392,22 +451,34 @@ export class ExternalImportService {
   /** Reads a .chalklee the agent made itself and makes it the conversion of this session's original. Its content is the agent's;
    * the original it converts, and the record of that, are ChalkLee's. */
   private async ownDocument(session: ExternalSession, file: string) {
-    if (!path.isAbsolute(file) || !/\.chalklee$/i.test(file)) throw new Error("document 请传自己生成的 .chalklee 文件的本机绝对路径。");
-    const info = await stat(file).catch(() => null);
-    if (!info?.isFile()) throw new Error(`找不到文档：${file}`);
-    if (info.size > OWN_DOCUMENT_BYTES) throw new Error("文档超过 200 MB，请压缩其中的图片后再交付。");
-    const bytes = await readFile(file);
+    if (!path.isAbsolute(file)) throw new Error("document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。");
+    // A folder is packed into the .chalklee it stands for, and from there read as one.
+    const folder = await isOwnFolder(file);
+    let bytes: Uint8Array, revision: string;
+    if (folder) ({ bytes, revision } = await packOwnFolder(file, OWN_DOCUMENT_BYTES, session.template.metadata.title));
+    else {
+      if (!/\.chalklee$/i.test(file)) throw new Error("document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。");
+      const info = await stat(file).catch(() => null);
+      if (!info?.isFile()) throw new Error(`找不到文档：${file}`);
+      if (info.size > OWN_DOCUMENT_BYTES) throw new Error("文档超过 200 MB，请压缩其中的图片后再交付。");
+      bytes = await readFile(file);
+      revision = createHash("sha256").update(bytes).digest("hex");
+    }
     const archive = await readChalkLeeArchive(bytes).catch((error: unknown) => { throw new Error(`读取文档失败：${error instanceof Error ? error.message : String(error)}。格式见 conversion_guide({part:"document"})。`); });
     const own = archive.document, original = session.template.provenance!.sources[0], now = new Date().toISOString();
     // Anchors may place the document's content in the original ("original" is its source ID); others have nothing to point at here.
-    const anchors = (own.provenance?.anchors ?? []).filter(anchor => anchor.sourceId === original.id);
+    // One whose node was taken out, as editing the starting document does, points nowhere and goes with it.
+    const ids = new Set<string>();
+    const collect = (node: { attrs?: { id?: unknown }; content?: unknown[] }) => { if (typeof node.attrs?.id === "string") ids.add(node.attrs.id); node.content?.forEach(child => collect(child as typeof node)); };
+    collect(own.content);
+    const anchors = (own.provenance?.anchors ?? []).filter(anchor => anchor.sourceId === original.id && ids.has(anchor.nodeId));
     const document: ChalkLeeDocument = { ...own, id: session.template.id,
       metadata: { ...own.metadata, title: own.metadata?.title?.trim() || session.template.metadata.title, createdAt: now, updatedAt: now },
       provenance: { method: "import", sources: [structuredClone(original)], anchors } };
     const assets = archive.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: archive.assets[asset.id] }));
     // The same checks every delivered document passes: the schema, the structure, and every picture it refers to.
     const checked = await validatedImportArchive(document, assets);
-    return { document, assets, bytes: checked, revision: `own:${createHash("sha256").update(bytes).digest("hex")}` };
+    return { document, assets, bytes: checked, revision: `own:${revision}` };
   }
   /** Prints the document through the real editor, as finish does; a layout the print loses stops delivery. */
   private async renderOwn(bytes: Uint8Array) {

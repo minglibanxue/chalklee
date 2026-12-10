@@ -23,15 +23,15 @@ import type { ExternalConversionEvent } from "./taskQueue";
 import { getAiCredentials } from "../settings/ai";
 import { runImportAgent } from "./model";
 
-let root: string, service: ExternalImportService, input: PreparedImport;
-const options = () => ({ workspace: async () => root, worker: { prepare: vi.fn(async () => input) }, editorUrl: (file?: string) => `http://localhost/?file=${file ?? ""}`, changed: vi.fn() });
+let root: string, starts: string, service: ExternalImportService, input: PreparedImport;
+const options = () => ({ workspace: async () => root, worker: { prepare: vi.fn(async () => input) }, editorUrl: (file?: string) => `http://localhost/?file=${file ?? ""}`, changed: vi.fn(), startRoot: starts });
 beforeEach(async () => {
-  vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-external-"));
+  vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-external-")); starts = await mkdtemp(path.join(tmpdir(), "chalklee-starts-"));
   const bytes = Buffer.from("%PDF-test"), sourcePath = path.join(root, "paper.pdf"); await writeFile(sourcePath, bytes);
   input = { sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, warnings: [], units: [{ id: "page_1", label: "第1页", page: 1, blocks: [], text: "原文", images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] }] };
   service = new ExternalImportService(options());
 });
-afterEach(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await service.close(); await rm(root, { recursive: true, force: true }); await rm(starts, { recursive: true, force: true }); });
 
 async function writeOwnArchive(directory: string, name: string, stems: string[]) {
   const own = makeDocument("自己整理", input, "paper.pdf");
@@ -124,6 +124,38 @@ describe("external-agent conversion sessions", () => {
       expect(kept.record.conversion.followUp.items).toEqual([expect.objectContaining({ page: 1, reason: expect.stringContaining("Claude Code 的说明：核对原稿，这一行印在图里") })]);
       expect((await readdir(root, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".chalklee")).map(entry => entry.name)).toEqual([path.basename(whole.file.path)]);
     } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it("gives the document converting by rules makes as a folder to go on from, and takes that folder back as the delivery", async () => {
+    const sourcePath = path.join(root, "期中.docx");
+    await writeFile(sourcePath, "word bytes");
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] }) as any;
+    input = { ...input, sourcePath, sourceHash: createHash("sha256").update("word bytes").digest("hex"), units: [{ id: "part_1", label: "第 1 部分", nativeReferences: true, images: [], blocks: [
+      paragraph("s1", "一、选择题"), paragraph("s2", "1．下列各数中，最小的数是（　　）"), paragraph("s3", "A．-2　　B．0　　C．1　　D．3"),
+      paragraph("s4", "2．一个三角形的两个内角分别是 40° 和 60°，第三个内角是多少度？")] }] };
+    const opened: any = await service.openDocument("期中.docx");
+    expect(opened.start).toMatchObject({ folder: expect.stringContaining(starts), questions: 2 });
+    expect(opened.start.document).toBe(path.join(opened.start.folder, "document.json"));
+    const written = await readFile(opened.start.document, "utf8");
+    expect(written).toContain('"type": "question"');
+    expect(written.split("\n").some((line: string) => line.includes("最小的数是"))).toBe(true);
+    // Taking a node out leaves no anchor pointing at it.
+    const edited = JSON.parse(written);
+    edited.provenance = { ...edited.provenance, anchors: [{ nodeId: "p404", sourceId: "original", locator: { kind: "docx" } }, ...edited.provenance?.anchors ?? []] };
+    await writeFile(opened.start.document, JSON.stringify(edited));
+    // Delivered as it is, it passes every check of a delivery: nothing of the original is missing from it.
+    expect((await service.previewOwn(opened.sessionId, opened.start.folder) as any).missing).toBeUndefined();
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ delivered: false, tagging: expect.anything() });
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder }, false, { tags: {} });
+    const archive = await readChalkLeeArchive(await readFile(delivered.file.path));
+    expect(archive.document.content.content.filter(node => node.type === "question")).toHaveLength(2);
+    expect(archive.document.provenance?.sources[0]).toMatchObject({ type: "docx", sha256: input.sourceHash });
+    // A scan has no words to read, so there is no such document: the agent is told why and what to do.
+    input = { ...input, sourcePath: path.join(root, "paper.pdf"), sourceHash: createHash("sha256").update("%PDF-test").digest("hex"),
+      units: [{ id: "page_1", label: "第1页", page: 1, blocks: [], text: "", images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] }] };
+    const scan: any = await service.openDocument("paper.pdf");
+    expect(scan.start).toBeUndefined();
+    expect(scan.startNote).toContain("扫描件");
   });
 
   it.each(["doc", "DOCX", "md", "markdown"])("opens %s originals, preserves the source without overwriting collisions, and links only usable results", async extension => {
