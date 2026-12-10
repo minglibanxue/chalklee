@@ -33,6 +33,12 @@ function questionOf(doc: PMNode, pos: number) {
   return -1;
 }
 
+/** Whether two pictures sit in the same stem, material, cell or other region; a picture line counts as its paragraph. */
+function sameRegion(doc: PMNode, a: number, b: number) {
+  const start = (pos: number) => { const $pos = doc.resolve(pos); return doc.nodeAt(pos)?.isInline ? $pos.start($pos.depth - 1) : $pos.start(); };
+  return start(a) === start(b);
+}
+
 /** The innermost question, subquestion or group a drop lands in, as shown on the paper. */
 function questionElement(view: EditorView, doc: PMNode, pos: number) {
   const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
@@ -157,8 +163,11 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
       // A row stays within one question; side by side across questions is a pair, which keeps each picture in its own question.
       const otherRole = chalkLeeImageRole(state.doc, other.pos);
       const after = x > r.left + r.width / 2;
-      const drop = (otherRole === "figure" || otherRole === "row") && questionOf(state.doc, other.pos) === questionOf(state.doc, source.pos)
-        ? valid({ kind: "inline", pos: after ? other.pos + other.node.nodeSize : other.pos }) : null;
+      const sameQuestion = questionOf(state.doc, other.pos) === questionOf(state.doc, source.pos);
+      const drop = !sameQuestion ? null
+        : otherRole === "figure" || otherRole === "row" ? valid({ kind: "inline", pos: after ? other.pos + other.node.nodeSize : other.pos })
+        // A picture on its own line, as inserted or set to stand alone, starts a row with the dropped one.
+        : otherRole === "block" && sameRegion(state.doc, source.pos, other.pos) && !target?.closest("[data-automatic-image-row]") ? valid({ kind: "beside", with: otherId!, after }) : null;
       if (drop) return { drop, hint: { kind: "caret", box: { left: after ? r.right + 1 : r.left - 3, top: r.top, width: 2, height: r.height } } };
     }
   }
@@ -258,7 +267,9 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     // The question a picture will land in shows its frame, so a line on the border between two questions is never ambiguous.
     let framed: HTMLElement | null = null;
     const frame = (preview: ChalkLeeImageDropPreview | null) => {
-      const next = preview && preview.drop.kind !== "pair" ? questionElement(editor.view, editor.state.doc, preview.drop.pos) : null;
+      const drop = preview?.drop;
+      const pos = !drop || drop.kind === "pair" ? null : drop.kind === "beside" ? findChalkLeeImage(editor.state.doc, drop.with)?.pos ?? null : drop.pos;
+      const next = pos == null ? null : questionElement(editor.view, editor.state.doc, pos);
       if (next !== framed) framed?.classList.remove("is-image-drop-target");
       framed = next;
       framed?.classList.add("is-image-drop-target");

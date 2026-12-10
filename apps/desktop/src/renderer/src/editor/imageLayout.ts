@@ -172,6 +172,7 @@ export type ChalkLeeImageDrop =
   | { kind: "line"; pos: number }
   | { kind: "wrap"; pos: number; side: "left" | "right" }
   | { kind: "inline"; pos: number }
+  | { kind: "beside"; with: string; after: boolean }
   | { kind: "pair"; with: string };
 
 const newNodeId = () => `node_${crypto.randomUUID()}`;
@@ -241,6 +242,7 @@ function removeFromFlow(tr: Transaction, from: number, node: PMNode) {
  * picture row. Positions refer to `state.doc`. A figure line moves with its paragraph. */
 export function chalkLeeDropImageTransaction(state: EditorState, id: string, drop: ChalkLeeImageDrop) {
   if (drop.kind === "pair") return chalkLeePairImagesTransaction(state, id, drop.with);
+  if (drop.kind === "beside") return besideBlockImageTransaction(state, id, drop.with, drop.after);
   const found = findChalkLeeImage(state.doc, id);
   if (!found || drop.pos < 0 || drop.pos > state.doc.content.size) return null;
   const { node, pos } = found;
@@ -268,6 +270,29 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   if (!$target.parent.canReplaceWith($target.index(), $target.index(), insert.type)) return null;
   tr.insert(target, insert);
   if (tr.doc.eq(state.doc)) return null;
+  return selectImage(tr, id);
+}
+
+/** A picture dropped beside a picture on its own line makes a picture row with it, aligned as that picture was. */
+function besideBlockImageTransaction(state: EditorState, id: string, otherId: string, after: boolean) {
+  const found = findChalkLeeImage(state.doc, id), other = findChalkLeeImage(state.doc, otherId);
+  if (!found || !other || id === otherId || other.node.isInline || other.node.attrs.imagePairId
+    || String(other.node.attrs.layout ?? "").startsWith("wrap-")) return null;
+  const role = chalkLeeImageRole(state.doc, found.pos);
+  if (role === "text") return null;
+  const { schema } = state;
+  const align = chalkLeeImageAlignment(state.doc, other.pos) ?? "center";
+  const $pos = state.doc.resolve(found.pos);
+  const from = role === "figure" ? $pos.before() : found.pos;
+  const tr = closeHistory(state.tr);
+  removeFromFlow(tr, from, role === "figure" ? $pos.parent : found.node);
+  const target = findChalkLeeImage(tr.doc, otherId)!;
+  const picture = (node: PMNode) => schema.nodes.imageInline.create({ ...node.attrs, layout: "block", imagePairId: null }, null, node.marks);
+  const pictures = [picture(target.node), picture(found.node)];
+  const line = schema.nodes.paragraph.create({ id: newNodeId(), textAlign: align }, after ? pictures : pictures.reverse());
+  const $target = tr.doc.resolve(target.pos);
+  if (!$target.parent.canReplace($target.index(), $target.index() + 1, Fragment.from(line))) return null;
+  tr.replaceWith(target.pos, target.pos + target.node.nodeSize, line);
   return selectImage(tr, id);
 }
 

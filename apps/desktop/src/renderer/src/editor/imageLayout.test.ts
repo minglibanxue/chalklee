@@ -219,6 +219,25 @@ describe("moving picture lines", () => {
     expect(state.doc.firstChild!.content.content.map(node => [node.type.name, node.attrs.id])).toEqual([["imageInline", "blk"], ["imageInline", "r2"]]);
   });
 
+  it("starts a picture row from two pictures on their own lines, keeping their look and alignment", () => {
+    const standalone = (id: string) => schema.nodes.image.create({ id, assetId: `asset-${id}`, widthPt: 120, heightPt: 60, layout: "block", textAlign: "left", spaceBeforePt: 2 });
+    let state = stateFor(text("甲", "a"), standalone("x"), standalone("y"), line("fig", "f"), text("乙", "b"));
+    const original = state.doc;
+    state = apply(state, chalkLeeDropImageTransaction(state, "y", { kind: "beside", with: "x", after: true }));
+    expect(ids(state)[0]).toBe("a");
+    expect(state.doc.child(1).attrs.textAlign).toBe("left");
+    expect(state.doc.child(1).content.content.map(node => [node.type.name, node.attrs.id, node.attrs.assetId, node.attrs.widthPt])).toEqual([["imageInline", "x", "asset-x", 120], ["imageInline", "y", "asset-y", 120]]);
+    expect(chalkLeeImageRole(state.doc, findChalkLeeImage(state.doc, "y")!.pos)).toBe("row");
+    expect(state.selection.from).toBe(findChalkLeeImage(state.doc, "y")!.pos);
+    expect(undoAll(state).doc.eq(original)).toBe(true);
+    // A figure line goes in before; a wrapped picture is not a line of its own.
+    state = stateFor(standalone("x"), line("fig", "f"), schema.nodes.image.create({ id: "w", assetId: "asset-w", layout: "wrap-right" }), text("乙", "b"));
+    state = apply(state, chalkLeeDropImageTransaction(state, "f", { kind: "beside", with: "x", after: false }));
+    expect(state.doc.firstChild!.content.content.map(node => node.attrs.id)).toEqual(["f", "x"]);
+    expect(ids(state).includes("fig")).toBe(false);
+    expect(chalkLeeDropImageTransaction(state, "x", { kind: "beside", with: "w", after: true })).toBeNull();
+  });
+
   it("moves a picture within its automatic row with left and right, and out of it with up and down", () => {
     const stem = (state: EditorState) => { const out: string[] = []; state.doc.firstChild!.firstChild!.forEach(node => out.push(node.attrs.id)); return out; };
     let state = stateFor(schema.nodes.question.create({ id: "q" }, schema.nodes.questionStem.create({ id: "s" }, [text("题干", "t"), img("a"), img("b"), text("后文", "z")])));
