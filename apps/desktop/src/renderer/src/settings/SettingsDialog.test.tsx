@@ -271,6 +271,7 @@ describe("settings window", () => {
     const { chalkLee } = await mount(api(true));
     await click(button("外部 AI 连接"));
     await flush();
+    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["供外部 AI 调用", "在外部 AI 应用中添加 ChalkLee", "添加后怎么使用"]);
     // Until chosen here, they read with what ChalkLee AI converts with.
     expect(trigger("mcp-ocr").textContent).toBe("DeepSeek OCR");
     expect(await menu("mcp-ocr")).toEqual(["由外部 AI 自己识别", "DeepSeek OCR", "添加文字识别…"]);

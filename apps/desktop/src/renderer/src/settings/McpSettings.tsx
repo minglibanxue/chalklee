@@ -155,6 +155,12 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings, leave
         <span className={`settings-state ${state.tone}`}><span aria-hidden="true" />{state.text}</span>
       </SettingsRow>
     </SettingsGroup>
+    <SettingsGroup id="mcp-conversion" title="供外部 AI 调用">
+      <ChoiceRow id="mcp-ocr" label="文字识别（OCR）" description="选填，外部 AI 转换扫描件时可调用这里选中的服务；不选则由它自己识别。" view={ocr && { choice: ocr.external, configs: ocr.configs }}
+        prefix={OCR_PREFIX} addLabel="添加文字识别…" error={ocrError}
+        none={{ value: OCR_NONE, label: "由外部 AI 自己识别", title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
+        onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
+    </SettingsGroup>
     <SettingsGroup title="在外部 AI 应用中添加 ChalkLee" plain footnote="配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后请重新复制。">
       <div className="settings-tabs" role="tablist" aria-label="外部 AI 应用">
         {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={item.id === active.id}
@@ -179,12 +185,6 @@ export function McpSettings({ settings, loadError, tab, onTab, onSettings, leave
         </div>
         {usageError ? <p className="settings-usage-error" role="alert">{usageError}</p> : null}
       </div>
-    </SettingsGroup>
-    <SettingsGroup id="mcp-conversion" title="供外部 AI 调用">
-      <ChoiceRow id="mcp-ocr" label="文字识别（OCR）" description="选填，外部 AI 转换扫描件时可调用这里选中的服务；不选则由它自己识别。" view={ocr && { choice: ocr.external, configs: ocr.configs }}
-        prefix={OCR_PREFIX} addLabel="添加文字识别…" error={ocrError}
-        none={{ value: OCR_NONE, label: "由外部 AI 自己识别", title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
-        onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
     </SettingsGroup>
   </>;
 }
