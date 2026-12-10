@@ -90,26 +90,48 @@
   .figure-redraw-status-text { background: none; color: var(--cm-ui-text); animation: none; }
 }
 
+.figure-redraw-backdrop {
+  position: fixed; inset: 0; z-index: 180;
+  background: rgb(var(--cm-theme-shadow-rgb) / .26);
+  backdrop-filter: blur(4px);
+}
 .figure-redraw-panel {
-  position: fixed; z-index: 90; box-sizing: border-box; width: 620px;
+  position: fixed; z-index: 90; box-sizing: border-box; width: 620px; outline: 0;
   display: flex; flex-direction: column; gap: 10px; padding: 12px;
   color: var(--cm-ui-text); background: var(--cm-ui-surface-raised);
   border: 0.5px solid var(--cm-ui-border); border-radius: 14px;
   box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
   font: var(--cm-font-size-small)/1.5 var(--cm-ui-font);
 }
+.figure-redraw-panel[data-expanded] {
+  z-index: 181; inset: 0; margin: auto;
+  width: min(1160px, calc(100vw - 48px)); height: min(820px, calc(100vh - 48px));
+  max-width: none; padding: 14px 16px; visibility: visible;
+  box-shadow: 0 24px 80px rgb(var(--cm-theme-shadow-rgb) / .24), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .1);
+}
 .figure-redraw-panel > header { display: flex; align-items: center; gap: 4px; height: 24px; }
-.figure-redraw-panel > header > strong { margin-right: auto; font-size: var(--cm-font-size-body); font-weight: 600; }
-.figure-redraw-panel :is(.figure-redraw-text-button, .figure-redraw-icon-button) {
+.figure-redraw-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; }
+.figure-redraw-title > strong { font-size: var(--cm-font-size-body); font-weight: 600; }
+.figure-redraw-badge {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px;
+  color: var(--cm-ui-muted); background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); white-space: nowrap;
+}
+.figure-redraw-zoom {
+  display: inline-flex; align-items: center; gap: 2px;
+  margin-right: 4px; padding-right: 6px; border-right: 0.5px solid var(--cm-ui-border);
+}
+.figure-redraw-panel :is(.figure-redraw-text-button, .figure-redraw-icon-button, .figure-redraw-zoom-value) {
   display: inline-flex; align-items: center; justify-content: center; flex: none; height: 24px; padding: 0 7px;
   color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 6px; font: inherit; cursor: pointer;
 }
 .figure-redraw-panel .figure-redraw-icon-button { width: 24px; padding: 0; }
+.figure-redraw-panel .figure-redraw-zoom-value { min-width: 44px; padding: 0 5px; font-variant-numeric: tabular-nums; }
 .figure-redraw-panel button:disabled { opacity: .45; cursor: default; }
 
 .figure-redraw-pictures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .figure-redraw-pictures > figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; }
 .figure-redraw-pictures figcaption { display: flex; align-items: center; justify-content: space-between; color: var(--cm-ui-muted); }
+.figure-redraw-stage { display: flex; justify-content: center; min-width: 0; max-width: 100%; }
 /* The picture itself is the frame, so a mark is a share of the picture and nothing else. */
 .figure-redraw-picture {
   position: relative; align-self: center; max-width: 100%; overflow: hidden; line-height: 0;
@@ -118,6 +140,15 @@
 }
 .figure-redraw-picture[data-disabled] { cursor: default; }
 .figure-redraw-picture > img:first-child { display: block; width: auto; min-width: 120px; max-width: 100%; height: auto; max-height: min(300px, 40vh); pointer-events: none; }
+.figure-redraw-picture[data-sized] > img:first-child { width: 100%; height: 100%; min-width: 0; max-width: none; max-height: none; }
+.figure-redraw-panel[data-expanded] .figure-redraw-pictures { flex: 1; min-height: 0; gap: 12px; }
+.figure-redraw-panel[data-expanded] .figure-redraw-pictures > figure { min-height: 0; }
+.figure-redraw-panel[data-expanded] .figure-redraw-stage {
+  flex: 1; min-height: 0; display: flex; justify-content: flex-start; overflow: auto; box-sizing: border-box; padding: 12px;
+  background: var(--cm-ui-surface-soft); border: 0.5px solid var(--cm-ui-border); border-radius: 8px;
+}
+.figure-redraw-panel[data-expanded] .figure-redraw-picture { flex: none; margin: auto; max-width: none; }
+.figure-redraw-panel[data-expanded] .figure-redraw-picture:not([data-sized]) > img:first-child { max-width: 100%; max-height: calc(100vh - 260px); }
 .figure-redraw-picture > span { position: absolute; box-sizing: border-box; border-radius: 3px; pointer-events: none; }
 .figure-redraw-mark { border: 1.5px solid var(--cm-ui-danger-solid); }
 .figure-redraw-changed { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -128,7 +159,7 @@
 
 /* Laid over each other, the two are drawn at the same size and place. */
 .figure-redraw-pictures[data-overlaid] { grid-template-columns: 1fr; }
-.figure-redraw-pictures[data-overlaid] .figure-redraw-picture > img:first-child { max-height: min(420px, 50vh); }
+.figure-redraw-pictures[data-overlaid] .figure-redraw-picture:not([data-sized]) > img:first-child { max-height: min(420px, 50vh); }
 .figure-redraw-part { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .45; pointer-events: none; }
 .figure-redraw-part[data-selected] { opacity: .85; }
 .figure-redraw-picture[data-pointed="part"] { cursor: pointer; }
@@ -141,8 +172,15 @@
 .figure-redraw-opacity > input { width: 120px; accent-color: var(--cm-theme-accent-strong); }
 .figure-redraw-panel .figure-redraw-icon-button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 
-.figure-redraw-panel > footer { display: flex; justify-content: flex-end; gap: 8px; }
-.figure-redraw-panel > footer > button { height: 28px; padding: 0 12px; border-radius: 7px; font: inherit; cursor: pointer; }
+.figure-redraw-panel > footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.figure-redraw-nav { display: inline-flex; align-items: center; gap: 2px; margin-right: auto; }
+.figure-redraw-nav-button {
+  display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px;
+  color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 7px; font: inherit; cursor: pointer;
+}
+.figure-redraw-progress { min-width: 36px; text-align: center; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; }
+.figure-redraw-actions { display: inline-flex; align-items: center; gap: 8px; }
+.figure-redraw-actions > button { height: 28px; padding: 0 12px; border-radius: 7px; font: inherit; cursor: pointer; }
 .figure-redraw-keep { color: var(--cm-ui-text); background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border-strong); }
 .figure-redraw-use { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); border: 0; }
 
@@ -240,4 +278,4 @@
 .figure-batch > footer > .is-primary { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); border-color: transparent; }
 .figure-batch button:disabled { opacity: .45; cursor: default; }
 
-@media print { .figure-redraw-panel { display: none !important; } }
+@media print { .figure-redraw-panel, .figure-redraw-backdrop { display: none !important; } }
