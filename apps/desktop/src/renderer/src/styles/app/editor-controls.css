@@ -29,14 +29,63 @@
 .chalklee-output-pages { margin-right: auto; align-self: center; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 #chalklee-print-root .chalklee-print-appendix { break-before: page; }
 #chalklee-print-root .chalklee-print-appendix :is(h2, h3, h4) { break-after: avoid-page; }
+:is(#chalklee-print-root, .chalklee-paper) .chalklee-print-appendix > h2 {
+  margin: 0 0 14pt;
+  font-size: 14pt;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+:is(#chalklee-print-root, .chalklee-paper) .chalklee-print-appendix h3 {
+  margin: 14pt 0 6pt;
+  font-size: 11.5pt;
+  font-weight: 700;
+  line-height: 1.45;
+}
+:is(#chalklee-print-root, .chalklee-paper) .chalklee-print-appendix > h2 + h3,
+:is(#chalklee-print-root, .chalklee-paper) .chalklee-print-solution-entry:first-of-type > h3 { margin-top: 0; }
+:is(#chalklee-print-root, .chalklee-paper) .chalklee-print-solution-entry > h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 4pt;
+  font-size: 10.5pt;
+  font-weight: 600;
+  line-height: 1.45;
+}
 #chalklee-print-root .chalklee-print-solution-entry,
-.chalklee-paper .chalklee-print-solution-entry { display: flow-root; margin-bottom: 12pt; break-inside: auto; }
+.chalklee-paper .chalklee-print-solution-entry { display: flow-root; margin-bottom: 10pt; break-inside: auto; }
 #chalklee-print-root .chalklee-print-solution-entry > [data-chalklee-region],
 .chalklee-paper .chalklee-print-solution-entry > .chalklee-output-appendix-contents > [data-chalklee-region] { position: relative; }
 /* The solutions the paper collects at its end are laid out as they print, read only: they are changed under their questions. */
 .chalklee-output-appendix { cursor: default; }
 .chalklee-output-appendix-contents { display: contents; }
 .chalklee-print-solution-entry > h3[hidden] { display: none; }
+.chalklee-appendix-edit-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--cm-theme-accent-ink);
+  background: transparent;
+  font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-small);
+  font-weight: 400;
+  line-height: 22px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out, background-color 120ms ease-out;
+}
+.chalklee-print-solution-entry:hover .chalklee-appendix-edit-btn,
+.chalklee-appendix-edit-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+#chalklee-print-root .chalklee-appendix-edit-btn { display: none !important; }
+@media print { .chalklee-appendix-edit-btn { display: none !important; } }
 [data-chalklee-page-break][data-output] { height: 0; margin: 0; overflow: hidden; }
 [data-chalklee-page-break][data-output]::before,
 [data-chalklee-page-break][data-output]::after,

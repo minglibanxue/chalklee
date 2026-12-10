@@ -6,7 +6,8 @@ import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument, type ChalkLeeRootN
 import { outputSolutionEntries, outputSolutionsTitle } from "../../../shared/document/output";
 import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
-import { ChalkLeeSolutionsAppendixExtension, chalkLeeSolutionsAppendixChoice, chalkLeeSolutionsAppendixTransaction, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
+import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, ChalkLeeSolutionsAppendixExtension, chalkLeeSolutionsAppendixChoice, chalkLeeSolutionsAppendixTransaction, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
+import { buildChalkLeeOutline } from "./outline";
 
 const schema = getSchema(chalkLeeExtensions);
 const date = "2026-12-09T00:00:00.000Z";
@@ -92,5 +93,11 @@ describe("solutions collected at the end of the paper", () => {
     const json = JSON.stringify(copiedSlice.toJSON());
     expect(json).not.toContain("outputAppendix");
     expect(json).not.toContain("runtimeAuto");
+  });
+
+  it("appears at the end of the document outline for quick navigation", () => {
+    const state = collected();
+    const outline = buildChalkLeeOutline(state.doc);
+    expect(outline.at(-1)).toMatchObject({ id: CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, label: "参考答案与解析", level: 1, kind: "heading", target: CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID });
   });
 });

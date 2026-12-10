@@ -134,7 +134,7 @@ import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
 import { outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
-import { flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
+import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
@@ -666,6 +666,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       // Room the paper gave or took away moves the pages, but is no edit to save.
       if (transaction.getMeta(CHALKLEE_TRANSIENT_ROOMS_META) === true) {
         setContentRevision(nextRevision);
+        reportOutline(nextEditor);
         return;
       }
       editRevisionRef.current += 1;
@@ -1040,13 +1041,47 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const show = () => updatePaperView((view, present) => revealPaperView(view, "notes", present));
     // An answer area added beside its question shows, also while the paper hides the empty ones.
     const showSpace = () => updatePaperView((view, present) => changePaperView(view, view.version === "student" ? { studentAnswerSpace: true } : { answerSpace: true }, present));
+    const notifyAppendixReadOnly = () => setEditorNotice("文末汇总仅供查看；点题号旁的“去原题修改”回到原题编辑");
+    const editAppendixQuestion = (event: Event) => {
+      const id = (event as CustomEvent<{ questionId?: string }>).detail?.questionId;
+      if (!id) return;
+      updatePaperView((view, present) => changePaperView(view, { version: "teacher", placement: "after-question" }, present));
+      paperRef.current?.classList.remove("solutions-at-end");
+      window.requestAnimationFrame(() => {
+        if (editor.isDestroyed) return;
+        const context = findChalkLeeQuestionContext(editor.state.doc, id);
+        if (context) {
+          let targetPos: number | null = null;
+          context.node.descendants((child, offset) => {
+            if (targetPos !== null) return false;
+            if (child.type.name === "questionAnswer" || child.type.name === "questionAnalysis") {
+              targetPos = context.position + 1 + offset + 1;
+              return false;
+            }
+            return true;
+          });
+          const selection = targetPos !== null
+            ? TextSelection.near(editor.state.doc.resolve(targetPos), 1)
+            : TextSelection.near(editor.state.doc.resolve(context.position + 1), 1);
+          editor.view.dispatch(editor.state.tr.setSelection(selection));
+          editor.view.focus();
+        }
+        const element = Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+          .find(candidate => candidate.dataset.nodeId === id);
+        element?.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+    };
     dom.addEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
     dom.addEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
+    dom.addEventListener(CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, notifyAppendixReadOnly);
+    dom.addEventListener(CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, editAppendixQuestion);
     return () => {
       dom.removeEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
       dom.removeEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
+      dom.removeEventListener(CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, notifyAppendixReadOnly);
+      dom.removeEventListener(CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, editAppendixQuestion);
     };
-  }, [editor]);
+  }, [editor, updatePaperView]);
   const tocEntries = useMemo(() => editorDoc ? chalkLeeEditorTocEntries(editorDoc, layout) : [], [editorDoc, layout]);
   const frontPages = chalkLeeFrontPageCount({ page: pageAppearance, cover: layout.cover, tableOfContents: layout.tableOfContents }, tocEntries.length);
   // A contents entry clicked on the paper puts the caret at the start of its heading.

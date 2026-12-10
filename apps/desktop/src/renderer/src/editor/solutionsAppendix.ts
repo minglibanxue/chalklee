@@ -11,6 +11,13 @@ import { CHALKLEE_TRANSIENT_ROOMS_META } from "./transientAnswerSpace";
  * changes a solution under its question.
  */
 
+/** Stable outline id for the collected solutions section at the end of the paper. */
+export const CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID = "chalklee_output_appendix";
+/** Dispatched from an appendix entry when the teacher clicks 修改 to jump back and edit its question's solutions. */
+export const CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT = "chalklee-edit-appendix-question";
+/** Dispatched when the teacher clicks inside the read-only appendix without dragging to copy. */
+export const CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT = "chalklee-appendix-readonly-notice";
+
 /** What the end of the paper collects: its heading, and each question's solutions by its id, label and section. */
 export type ChalkLeeSolutionsAppendix = {
   title: string;
@@ -44,10 +51,16 @@ export const ChalkLeeOutputAppendixNode = Node.create({
     const dom = document.createElement("section");
     dom.className = "chalklee-print-appendix chalklee-output-appendix";
     dom.dataset.chalkleeOutputAppendix = "";
+    dom.dataset.nodeId = CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID;
     dom.contentEditable = "false";
     const title = document.createElement("h2");
     dom.append(title);
     const contentDOM = contentsOf(dom);
+    dom.addEventListener("click", event => {
+      if ((event.target as HTMLElement | null)?.closest(".chalklee-appendix-edit-btn")) return;
+      if (window.getSelection()?.toString()) return;
+      dom.dispatchEvent(new CustomEvent(CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, { bubbles: true }));
+    });
     const update = (next: ProseMirrorNode) => {
       if (next.type.name !== "outputAppendix") return false;
       title.textContent = next.attrs.title;
@@ -71,14 +84,30 @@ export const ChalkLeeOutputAppendixEntryNode = Node.create({
     const dom = document.createElement("article");
     dom.className = "chalklee-print-solution-entry";
     const section = document.createElement("h3"), label = document.createElement("h4");
+    const labelText = document.createElement("span");
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "chalklee-appendix-edit-btn";
+    editButton.textContent = "去原题修改";
+    editButton.title = "切回每道题后并跳到这道题修改答案与解析";
+    editButton.addEventListener("mousedown", event => { event.preventDefault(); event.stopPropagation(); });
+    let currentQuestionId = "";
+    editButton.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!currentQuestionId) return;
+      dom.dispatchEvent(new CustomEvent(CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, { bubbles: true, detail: { questionId: currentQuestionId } }));
+    });
+    label.append(labelText, editButton);
     dom.append(section, label);
     const contentDOM = contentsOf(dom);
     const update = (next: ProseMirrorNode) => {
       if (next.type.name !== "outputAppendixEntry") return false;
-      dom.dataset.questionId = next.attrs.questionId ?? "";
+      currentQuestionId = next.attrs.questionId ?? "";
+      dom.dataset.questionId = currentQuestionId;
       section.textContent = next.attrs.section ?? "";
       section.hidden = !next.attrs.section;
-      label.textContent = next.attrs.label;
+      labelText.textContent = next.attrs.label;
       return true;
     };
     update(node);
