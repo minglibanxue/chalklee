@@ -131,6 +131,8 @@ export const ChalkLeeInspectorContext = createContext<{
   setSubpageHosts?: Record<ChalkLeeInspectorPage, (host: HTMLDivElement | null) => void>;
   updateTarget(target: ChalkLeeInspectorTarget): void;
   releaseTarget(owner: HTMLElement): void;
+  /** The open workspace's folder, which a paper's path inside it is read from, as the library reads it. */
+  workspaceRoot?: string | null;
   /** The properties show, either page: what goes on both pages is drawn. */
   propertiesVisible: boolean;
   propertiesAvailable?: boolean;

@@ -19,7 +19,8 @@ import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
-import { questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { workspaceRelativePath } from "../app/workspaceFiles";
 import { keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { buildChalkLeeOutline } from "./outline";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
@@ -1094,6 +1095,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { stage, subject: subject && questionStageSubject(subject, stage ?? undefined) };
   }, [paperLead, paperSettings.grade, coursePath]);
   useEffect(() => { if (editor && !editor.isDestroyed) setChalkLeeQuestionTypeCourse(editor.view, typeCourse); }, [editor, typeCourse]);
+  // The year and grade the paper's questions take unless they say otherwise, read as document properties read them.
+  const paperPath = inspector.workspaceRoot ? workspaceRelativePath(inspector.workspaceRoot, filePath) : filePath.split(/[\\/]/).pop() ?? "";
+  const documentTags = archive.document.metadata.tags;
+  const paperContext = useMemo(() => questionPaperSettled(questionPaperDetected(paperLead, paperPath, documentTags), paperSettings),
+    [paperLead, paperPath, documentTags, paperSettings]);
   // The box the caret is in, or selected text, shows in ChalkLee AI's message box like a selected question.
   const [pointedAt, setPointedAt] = useState<AssistantPointedAt | null>(null);
   useEffect(() => {
@@ -4101,6 +4107,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           editor={editor}
           context={subjectQuestion}
           typeCourse={typeCourse}
+          paperContext={paperContext}
         />
       ) : null}
       {active && editor && subjectPaperElement && !paperElementPageClosed && inspector.propertiesVisible ? (

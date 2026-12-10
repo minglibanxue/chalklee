@@ -1,10 +1,11 @@
 import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
-import { QUESTION_DIFFICULTY_LABELS, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
+import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
+import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
-import { normalizeChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
+import { chalkLeeContextTags, normalizeChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
 import { AppSelect } from "../ui/AppSelect";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -120,6 +121,15 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
     setTags(next);
     void save({ tags: next }, () => setTags(previous));
   };
+  // A year or grade is a tag the library reads, written to every copy like the others.
+  const changeContext = (kind: "year" | "grade", value: number | null) => {
+    const next = chalkLeeContextTags(tags, kind, value);
+    if (JSON.stringify(next) === JSON.stringify(tags)) return;
+    const previous = tags;
+    setTags(next);
+    void save({ tags: next }, () => setTags(previous));
+  };
+  const context = questionContextOf(tags, null, question.autoContext ?? question);
   const commitScore = () => {
     const value = score.trim() === "" ? null : Number(score);
     if (value === question.score || (value !== null && (!Number.isFinite(value) || value < 0))) { setScore(question.score == null ? "" : String(question.score)); return; }
@@ -156,7 +166,8 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
               onChange={event => setScore(event.target.value)} onBlur={commitScore}
               onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /><small>分</small></span>
           </div>
-          <ChalkLeeQuestionTags tags={tags} isGroup={question.group} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+          <ChalkLeeQuestionContextRows own={context.own} auto={context.auto} disabled={saving} onChange={changeContext} />
+          <ChalkLeeQuestionTags tags={tags.filter(tag => !isQuestionContextTag(tag))} isGroup={question.group} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
           {/* The note belongs to the copy shown, as on its paper; the other copies keep their own. */}
           <ChalkLeeDocumentNote note={question.note ?? null} keepWhileTyping={false} onChange={value => void save({ note: value }, () => undefined)} />
         </div>

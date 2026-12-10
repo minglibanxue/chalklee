@@ -588,12 +588,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setSubpageHosts,
     updateTarget: updateInspectorTarget,
     releaseTarget: releaseInspectorTarget,
+    workspaceRoot: workspace?.root.path ?? null,
     propertiesVisible: inspectorShown && !libraryPlace,
     selectionTab: inspectorPage === "box" ? "box" as const : "question" as const,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)
-  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
+  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);

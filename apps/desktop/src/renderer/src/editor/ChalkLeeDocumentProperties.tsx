@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { SettingsSwitch } from "../settings/settingsControls";
-import { QUESTION_GRADES, QUESTION_SUBJECTS, questionGradeLabel } from "../../../shared/questionBank/search";
+import { QUESTION_GRADES, QUESTION_SUBJECTS, questionGradeLabel, questionYearsName } from "../../../shared/questionBank/search";
 import { PRESET_COURSES } from "../../../shared/questionBank/tagPresets/presetCourses";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeePaperProperties, chalkLeePaperSummary } from "./ChalkLeePaperProperties";
@@ -300,7 +300,7 @@ function ChalkLeePaperContext({ paper, detected, course, onChange }: {
   const years = Array.from({ length: latest - 1990 + 1 }, (_, index) => latest - index);
   const auto = (values: string[], none: string) => values.length ? `${values.join("/")}（自动）` : none;
   // A school year the paper does not place in either half reads as one, 2025-2026.
-  const detectedYears = detected.years.length === 2 && detected.years[0] === detected.years[1] + 1 ? [`${detected.years[1]}-${detected.years[0]}`] : detected.years.map(String);
+  const detectedYears = detected.years.length ? [questionYearsName(detected.years)] : [];
   return <>
     <div className="chalklee-property-row">
       <Calendar size={16} strokeWidth={1.75} aria-hidden="true" /><span>年份</span>

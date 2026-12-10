@@ -129,10 +129,16 @@ export interface QuestionBankEntry {
   score: number | null;
   difficulty: QuestionDifficulty | null;
   tags: string[];
-  /** Exam years: a year tag on the question, else the paper's own setting, else read from its title, opening lines, file name or folders. An academic year without a semester counts for both calendar years. */
+  /**
+   * Exam years: a year tag on the question, else the year its own citation names, else the paper's own setting, else
+   * read from its title, opening lines, file name or folders. An academic year without a semester counts for both
+   * calendar years.
+   */
   years: number[];
   /** Grades (1–12), decided the same way. */
   grades: number[];
+  /** The years and grades it would have without year or grade tags: its citation's, else its paper's. */
+  autoContext?: QuestionContext;
   /** Changes whenever the question's saved content or attributes change. */
   contentHash: string;
   /** Changes with anything drawn on the card, which `contentHash` leaves out: image sizes, alignment and the document's look. */
@@ -704,13 +710,54 @@ export function isQuestionCollectionPath(relativePath: string) {
 }
 
 /** The teacher's setting in document properties wins over what the paper names itself. */
-export function questionPaperContext(document: ChalkLeeDocument, relativePath: string): { years: number[]; grades: number[] } {
-  const detected = questionPaperDetected(questionPaperLead(document), relativePath, document.metadata?.tags);
-  const { year, grade } = document.metadata ?? {};
+export function questionPaperContext(document: ChalkLeeDocument, relativePath: string): QuestionContext {
+  return questionPaperSettled(questionPaperDetected(questionPaperLead(document), relativePath, document.metadata?.tags), document.metadata);
+}
+
+/** A paper's years and grades: the ones set in its document properties, else those read from it. */
+export function questionPaperSettled(detected: QuestionContext, settings: { year?: number | null; grade?: number | null } | null | undefined): QuestionContext {
+  const { year, grade } = settings ?? {};
   return {
     years: Number.isInteger(year) && year! >= 1990 && year! <= 2100 ? [year!] : detected.years,
     grades: Number.isInteger(grade) && grade! >= 1 && grade! <= 12 ? [grade!] : detected.grades
   };
+}
+
+export interface QuestionContext { years: number[]; grades: number[] }
+
+/** Years as a paper's properties name them: a school year the paper does not place in either half as 2025-2026. */
+export function questionYearsName(years: readonly number[]) {
+  return years.length === 2 && years[0] === years[1] + 1 ? `${years[1]}-${years[0]}` : years.join("/");
+}
+
+/**
+ * Years and grades a citation names, as 2018 蛟川二模, 18 蛟川二模 or 2024 哈尔滨69中八上期中. It is a short name,
+ * so grades are read as in file names (一上 is 一年级), and a citation of 中考 is of 九年级.
+ */
+export function questionCitationContext(citation: unknown, latestYear = new Date().getFullYear() + 1): QuestionContext {
+  const text = questionCitation(citation);
+  if (!text) return { years: [], grades: [] };
+  // Collections often print a year, or a school year, in two digits: （18 蛟川二模）, 25-26八年级下·西安·期中.
+  const full = (digits: string) => { const year = 2000 + Number(digits); return String(year <= latestYear ? year : year - 100); };
+  const years = questionPaperYears(text, latestYear);
+  const written = years.length ? text : text.replace(/^(\d{2})(?:(\s*(?:[-—–~～]{1,2}|[至到])\s*)(\d{2}))?(?!\d)/,
+    (_whole, first: string, between?: string, second?: string) => `${full(first)}${second ? `${between}${full(second)}` : ""}`);
+  return { years: years.length ? years : questionPaperYears(written, latestYear), grades: questionNameGrades(text) };
+}
+
+/**
+ * The years and grades a question of a paper counts for in the library: those it is tagged with (2024年, 初三),
+ * else those its own citation names, else its paper's. `auto` is what it counts for without such tags.
+ */
+export function questionContextOf(tags: readonly unknown[], citation: unknown, paper: QuestionContext): QuestionContext & { own: QuestionContext; auto: QuestionContext } {
+  const tagged = tags.filter((tag): tag is string => typeof tag === "string").map(questionTagContext);
+  const own = {
+    years: [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left),
+    grades: [...new Set(tagged.flatMap(context => context.grade ?? []))].sort((left, right) => left - right)
+  };
+  const cited = questionCitationContext(citation);
+  const auto = { years: cited.years.length ? cited.years : [...paper.years], grades: cited.grades.length ? cited.grades : [...paper.grades] };
+  return { own, auto, years: own.years.length ? own.years : auto.years, grades: own.grades.length ? own.grades : auto.grades };
 }
 
 /* ---------- where a paper comes from ---------- */
@@ -1084,9 +1131,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const role = questionRoleOf(typed, nearest, course);
       const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
       const tags: string[] = Array.isArray(attrs.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
-      const tagged = tags.map(questionTagContext);
-      const taggedYears = [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left);
-      const taggedGrades = [...new Set(tagged.flatMap(context => context.grade ?? []))].sort((left, right) => left - right);
+      const context = questionContextOf(tags, attrs.citation, paper);
       const ownNote = questionNote(attrs.note);
       const citation = questionCitation(attrs.citation) ?? paperCitation;
       entries.push({
@@ -1114,8 +1159,9 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         score: typeof attrs.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
         difficulty,
         tags,
-        years: taggedYears.length ? taggedYears : paper.years,
-        grades: taggedGrades.length ? taggedGrades : paper.grades,
+        years: context.years,
+        grades: context.grades,
+        autoContext: context.auto,
         contentHash: questionContentHash(node),
         // A card prints the citation the question takes out of its paper.
         renderHash: cyrb53(`${look}${citation ?? ""}${JSON.stringify(node)}`),
@@ -1491,6 +1537,8 @@ interface QuestionGroup {
   /** Exams the question came from: originals only, unless every copy came from the bank. */
   years: number[];
   grades: number[];
+  /** What `years` and `grades` would be without year or grade tags, taken the same way. */
+  autoContext: QuestionContext;
   /** The first difficulty set, in the order of `copies`. */
   difficulty: QuestionDifficulty | null;
 }
@@ -1521,8 +1569,8 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
     }
     const groups = [...members.values()].map((copies): QuestionGroup => {
       if (copies.length === 1) {
-        const [{ tags, topics, years, grades, difficulty }] = copies;
-        return { copies, tags, topics, years, grades, difficulty };
+        const [{ tags, topics, years, grades, autoContext = { years, grades }, difficulty }] = copies;
+        return { copies, tags, topics, years, grades, autoContext, difficulty };
       }
       copies.sort(preferCopy);
       const originals = copies.filter(copy => !copy.copiedFrom);
@@ -1533,6 +1581,10 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
         topics: [...new Set(copies.flatMap(copy => copy.topics))],
         years: [...new Set(sources.flatMap(copy => copy.years))].sort((left, right) => right - left),
         grades: [...new Set(sources.flatMap(copy => copy.grades))].sort((left, right) => left - right),
+        autoContext: {
+          years: [...new Set(sources.flatMap(copy => copy.autoContext?.years ?? copy.years))].sort((left, right) => right - left),
+          grades: [...new Set(sources.flatMap(copy => copy.autoContext?.grades ?? copy.grades))].sort((left, right) => left - right)
+        },
         difficulty: copies.find(copy => copy.difficulty)?.difficulty ?? null
       };
     });
@@ -1551,6 +1603,7 @@ function shownCopy(group: QuestionGroup, copy: IndexedQuestion): QuestionBankEnt
     entry.tags = [...new Set([...copy.tags, ...group.tags])];
     entry.years = group.years;
     entry.grades = group.grades;
+    entry.autoContext = group.autoContext;
     entry.difficulty ??= group.difficulty;
   }
   return entry;

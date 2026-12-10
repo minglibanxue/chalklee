@@ -1,17 +1,15 @@
 import type { EditorState } from "@tiptap/pm/state";
-import { QUESTION_GRADES, questionTagContext } from "../../../shared/questionBank/search";
+import { questionGradeLabel, questionTagContext } from "../../../shared/questionBank/search";
 import { findChalkLeeQuestionContext } from "./editorContext";
 
 export type ChalkLeeTagChange = { add: string } | { remove: string };
 
 export interface ChalkLeeTagSuggestion { tag: string; meta: string }
 
-const GRADE_TAG_NAMES = QUESTION_GRADES.flatMap(grade => [grade.label, ...grade.aliases]).filter(name => questionTagContext(name).grade != null);
-
 /**
- * Tags the workspace already uses that contain the draft, plus grade names and
- * years, which feed the search filters of the same name. Exact and prefix
- * matches first, then the most used.
+ * Tags the workspace already uses that contain the draft, exact and prefix
+ * matches first, then the most used. A question's year and grade have rows of
+ * their own, so their names are not offered.
  */
 export function chalkLeeTagSuggestions(draft: string, workspace: readonly { value: string; count: number }[], current: readonly string[], limit = 8,
   /** Each tag's group in the library, named beside it. */
@@ -20,9 +18,7 @@ export function chalkLeeTagSuggestions(draft: string, workspace: readonly { valu
   if (!needle) return [];
   const taken = new Set(current);
   const candidates = [
-    ...workspace.filter(entry => !taken.has(entry.value) && entry.value.toLocaleLowerCase().includes(needle)).map(entry => ({ tag: entry.value, meta: `${groups?.get(entry.value) ? `${groups.get(entry.value)} · ` : ""}${entry.count} 题` })),
-    ...GRADE_TAG_NAMES.filter(name => !taken.has(name) && name.includes(needle)).map(tag => ({ tag, meta: "年级" })),
-    ...(questionTagContext(draft).year != null && !taken.has(draft.trim()) ? [{ tag: draft.trim(), meta: "年份" }] : [])
+    ...workspace.filter(entry => !taken.has(entry.value) && entry.value.toLocaleLowerCase().includes(needle)).map(entry => ({ tag: entry.value, meta: `${groups?.get(entry.value) ? `${groups.get(entry.value)} · ` : ""}${entry.count} 题` }))
   ];
   const rank = (tag: string) => tag.toLocaleLowerCase() === needle ? 0 : tag.toLocaleLowerCase().startsWith(needle) ? 1 : 2;
   return candidates.map((candidate, order) => ({ candidate, order }))
@@ -43,5 +39,23 @@ export function chalkLeeQuestionTagsTransaction(state: EditorState, questionId: 
     ? [...current, ...change.add.split(/[,，;；\n]+/)]
     : current.filter(tag => tag !== change.remove));
   if (JSON.stringify(current) === JSON.stringify(tags) && (tags.length || context.node.attrs.tags == null)) return null;
+  return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, tags: tags.length ? tags : null });
+}
+
+/**
+ * The question's tags with its year or grade set to `value`, as a tag the library's filters read (2024年, 九年级), or
+ * left to its citation and paper for null. Other tags keep their order.
+ */
+export function chalkLeeContextTags(tags: readonly string[], kind: "year" | "grade", value: number | null): string[] {
+  const kept = tags.filter(tag => questionTagContext(tag)[kind] == null);
+  return value == null ? kept : [...kept, kind === "year" ? `${value}年` : questionGradeLabel(value)];
+}
+
+export function chalkLeeQuestionContextTransaction(state: EditorState, questionId: string, kind: "year" | "grade", value: number | null) {
+  const context = findChalkLeeQuestionContext(state.doc, questionId);
+  if (!context) return null;
+  const current: string[] = Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [];
+  const tags = chalkLeeContextTags(current, kind, value);
+  if (JSON.stringify(current) === JSON.stringify(tags)) return null;
   return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, tags: tags.length ? tags : null });
 }

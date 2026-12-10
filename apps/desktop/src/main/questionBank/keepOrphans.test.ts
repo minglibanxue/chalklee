@@ -107,7 +107,8 @@ describe("questions only trashed documents hold", () => {
     expect(kept).toHaveLength(2);
     const [copy, other] = kept;
     expect(JSON.stringify(other)).toContain("这道题老师已经移出了题库");
-    expect(copy.attrs).toMatchObject({ tags: ["反比例函数", "九年级"], citation: "2025 蛟川期中" });
+    // Its year is the one its citation names.
+    expect(copy.attrs).toMatchObject({ tags: ["反比例函数", "2025年", "九年级"], citation: "2025 蛟川期中" });
     // Its picture comes along.
     expect(archive.manifest.assets).toHaveLength(1);
     expect(archive.assets[archive.manifest.assets[0].id]).toEqual(png);

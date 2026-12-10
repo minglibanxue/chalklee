@@ -31,7 +31,9 @@ import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questio
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
-import { chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
+import { ChalkLeeQuestionContextRows } from "../ChalkLeeQuestionContext";
+import { chalkLeeQuestionContextTransaction, chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
+import { isQuestionContextTag, questionContextOf, type QuestionContext } from "../../../../shared/questionBank/search";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, chalkLeeQuestionReorderTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
@@ -514,11 +516,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null }: {
+export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
   /** The paper's stage and subject (初中物理), which decides the types offered. */
   typeCourse?: string | null;
+  /** The paper's years and grades, set in its properties or read from it, which its questions take by default. */
+  paperContext?: QuestionContext;
 }) {
   const withQuestion = (action: (position: number, node: ProseMirrorNode) => void) => {
     const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
@@ -542,6 +546,15 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null 
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
     // A question of the paper says where it comes from; a subquestion's is its group's.
+    // A question of the paper counts for a year and grade in the library; a subquestion for its group's.
+    yearAndGrade={paperLevel && paperContext ? questionContextOf(Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [], context.node.attrs.citation, paperContext) : undefined}
+    onYearOrGradeChange={(kind, value) => {
+      if (editor.isDestroyed) return;
+      const transaction = chalkLeeQuestionContextTransaction(editor.state, context.id, kind, value);
+      if (!transaction) return;
+      editor.view.dispatch(closeHistory(transaction));
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    }}
     onCitationChange={paperLevel ? citation => withQuestion((position, node) => {
       editor.view.dispatch(closeHistory(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, citation })));
       editor.view.dispatch(closeHistory(editor.state.tr));
@@ -586,6 +599,8 @@ function QuestionSettings({
   questionType,
   onTypeChange,
   onCitationChange,
+  yearAndGrade,
+  onYearOrGradeChange,
   role
 }: {
   ownerNodeId: string;
@@ -607,6 +622,9 @@ function QuestionSettings({
   onTypeChange?(typeName: string | null): void;
   /** Shown for a question of the paper, not for a subquestion. */
   onCitationChange?(citation: string | null): void;
+  /** For a question of the paper: the years and grades it is tagged with, and what it takes without such tags. */
+  yearAndGrade?: { own: QuestionContext; auto: QuestionContext };
+  onYearOrGradeChange?(kind: "year" | "grade", value: number | null): void;
   /** What the question's type means for answering, as a 多选题 taking several letters. */
   role: QuestionTypeRole | null;
 }) {
@@ -694,9 +712,12 @@ function QuestionSettings({
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目分值" type="number" min="0" step="0.5" value={node.attrs.score ?? ""} placeholder="—"
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
+          {yearAndGrade && onYearOrGradeChange ? <ChalkLeeQuestionContextRows own={yearAndGrade.own} auto={yearAndGrade.auto} onChange={onYearOrGradeChange} /> : null}
           {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} empty="未设置" label="题目出处"
             title="印在题号后面，如 2018 蛟川二模" onChange={onCitationChange} /> : null}
-          <ChalkLeeQuestionTags tags={Array.isArray(node.attrs.tags) ? node.attrs.tags : []} isGroup={isGroup} onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+          {/* Year and grade tags show as the rows above. */}
+          <ChalkLeeQuestionTags tags={(Array.isArray(node.attrs.tags) ? node.attrs.tags as string[] : []).filter(tag => !yearAndGrade || !isQuestionContextTag(tag))} isGroup={isGroup}
+            onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         </div>
       </section>
       {/* Answers belong to the question, not to its options: a group of their own, before the options' list. */}

@@ -10,6 +10,7 @@ import {
   normalizeQuestionLatex,
   normalizeQuestionQuery,
   normalizeQuestionText,
+  questionCitationContext,
   questionPaperCitation,
   questionPaperCitationOf,
   questionPaperContext,
@@ -597,6 +598,34 @@ describe("question bank search", () => {
     expect(all.facets.tags.map(tag => tag.value)).toEqual(["代数式", "中考"]);
     expect(search(questions, { query: "", grade: 9 }).items.map(item => item.questionId)).toEqual(["r1"]);
     expect(search(questions, { query: "", year: 2026 }).items.map(item => item.questionId)).toEqual(["r2", "r3"]);
+  });
+
+  it("takes a question's year and grade from its own citation before its paper's, and its tags before both", () => {
+    const review = documentWith([
+      choice("c1", [text("一")], ["1"], { citation: "2018 蛟川二模" }),
+      choice("c2", [text("二")], ["1"], { citation: "2024 哈尔滨69中八上期中" }),
+      choice("c3", [text("三")], ["1"], { citation: "2019 上海中考", tags: ["2020年", "高一"] }),
+      choice("c4", [text("四")], ["1"], { citation: "18 宁波期末" }),
+      choice("c5", [text("五")], ["1"], { citation: "人教版课本" }),
+      choice("c6", [text("六")], ["1"])
+    ]);
+    review.metadata.title = "2026 七年级期末复习";
+    const questions = index(review, "复习.chalklee");
+    expect(questions.map(question => [question.questionId, question.years, question.grades, question.autoContext])).toEqual([
+      ["c1", [2018], [7], { years: [2018], grades: [7] }],
+      ["c2", [2024], [8], { years: [2024], grades: [8] }],
+      ["c3", [2020], [10], { years: [2019], grades: [9] }],
+      ["c4", [2018], [7], { years: [2018], grades: [7] }],
+      ["c5", [2026], [7], { years: [2026], grades: [7] }],
+      ["c6", [2026], [7], { years: [2026], grades: [7] }]
+    ]);
+    expect(questionCitationContext("2025-2026 学年 五星学霸一上", 2027)).toEqual({ years: [2026, 2025], grades: [1] });
+    expect(questionCitationContext("98 全国卷", 2027)).toEqual({ years: [1998], grades: [] });
+    // A school year in two digits takes its half.
+    expect(questionCitationContext("25-26八年级下·陕西西安·期中", 2027)).toEqual({ years: [2026], grades: [8] });
+    expect(questionCitationContext("25-26八年级上·广东广州·期末", 2027)).toEqual({ years: [2025], grades: [8] });
+    expect(questionCitationContext("2026·湖南·模拟预测", 2027)).toEqual({ years: [2026], grades: [] });
+    expect(questionCitationContext("2018 上海一模", 2027)).toEqual({ years: [2018], grades: [] });
   });
 });
 
