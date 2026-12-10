@@ -15,6 +15,77 @@ export interface DocumentOutputOptions {
   studentCopy?: boolean;
   /** Exporting only: whether the student version saved beside this one leaves room to write in; it does unless false. */
   studentAnswerSpace?: boolean;
+  /** Printing and PDF only: 1-based page numbers to include, ascending; omitted for all pages. */
+  pages?: number[];
+}
+
+export type OutputPageSelectionResult =
+  | { ok: true; pages: number[] }
+  | { ok: false; error: string; reason: "empty" | "format" | "order" | "range" };
+
+const MAX_OUTPUT_PAGE_NUMBER = 10_000;
+
+/**
+ * Parses a teacher's page selection such as "1-3、5、8-10" (also accepting full-width digits,
+ * commas, Chinese dashes/tildes and "到"/"至") into sorted unique 1-based page numbers.
+ */
+export function parseOutputPageSelection(input: string, pageCount?: number): OutputPageSelectionResult {
+  const normalized = input
+    .replace(/[０-９]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xFF10 + 0x30))
+    .replace(/[–—－~～到至]/g, "-")
+    .replace(/\s*-\s*/g, "-")
+    .trim();
+  const tokens = normalized.split(/[\s,，、;；]+/).filter(Boolean);
+  if (!tokens.length) return { ok: false, error: "请输入页码，如 1-3、5", reason: "empty" };
+  const picked = new Set<number>();
+  const maxPage = pageCount ?? MAX_OUTPUT_PAGE_NUMBER;
+  for (const token of tokens) {
+    const match = /^(\d+)(?:-(\d+))?$/.exec(token);
+    if (!match) return { ok: false, error: "页码格式不正确，如 1-3、5", reason: "format" };
+    const from = Number(match[1]);
+    const to = match[2] !== undefined ? Number(match[2]) : from;
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to < 1) {
+      return { ok: false, error: "页码应从 1 开始", reason: "range" };
+    }
+    if (from > maxPage || to > maxPage) {
+      return {
+        ok: false,
+        error: pageCount !== undefined ? `超出总页数（当前共 ${pageCount} 页）` : `页码不能超过 ${MAX_OUTPUT_PAGE_NUMBER}`,
+        reason: "range"
+      };
+    }
+    if (from > to) return { ok: false, error: "开始页不能在结束页后面", reason: "order" };
+    for (let page = from; page <= to; page += 1) picked.add(page);
+  }
+  return { ok: true, pages: Array.from(picked).sort((a, b) => a - b) };
+}
+
+/** Validates 1-based page numbers against the laid-out page count; returns undefined when all pages are included. */
+export function normalizeOutputPages(pages: readonly number[] | undefined, pageCount: number): number[] | undefined {
+  if (!pages || !pages.length) return undefined;
+  const picked = new Set<number>();
+  for (const page of pages) {
+    if (!Number.isInteger(page) || page < 1 || page > pageCount) {
+      throw new Error(`页码超出范围，当前共 ${pageCount} 页。`);
+    }
+    picked.add(page);
+  }
+  if (picked.size >= pageCount) return undefined;
+  return Array.from(picked).sort((a, b) => a - b);
+}
+
+/** Formats sorted 1-based page numbers for Electron printToPDF's `pageRanges` option (e.g. "1-3, 5"). */
+export function formatElectronPageRanges(pages: readonly number[]): string {
+  const sorted = Array.from(new Set(pages.filter(p => Number.isInteger(p) && p >= 1))).sort((a, b) => a - b);
+  const ranges: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    const start = sorted[i];
+    let end = start;
+    while (i + 1 < sorted.length && sorted[i + 1] === end + 1) { i += 1; end = sorted[i]; }
+    ranges.push(start === end ? String(start) : `${start}-${end}`);
+    i += 1;
+  }
+  return ranges.join(", ");
 }
 
 export const outputSolutionsTitle = (options: DocumentOutputOptions) => options.answers === false ? "参考解析" : options.analysis === false ? "参考答案" : "参考答案与解析";

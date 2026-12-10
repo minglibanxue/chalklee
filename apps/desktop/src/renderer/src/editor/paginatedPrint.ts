@@ -20,6 +20,11 @@ export function createChalkLeePaginatedPrintRoot(
     || options.notes !== undefined && options.notes === paper.classList.contains("hide-notes") && paper.querySelector(".chalklee-question-note") !== null) return null;
   const sheets = Array.from(paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheets > .chalklee-paper-sheet"));
   if (!sheets.length) return null;
+  const selected = options.pages?.length
+    ? new Set(options.pages.filter(number => Number.isInteger(number) && number >= 1 && number <= sheets.length))
+    : null;
+  if (selected && !selected.size) return null;
+  const lastSheetIndex = selected ? Math.max(...selected) - 1 : sheets.length - 1;
 
   const root = paper.ownerDocument.createElement("main");
   root.id = "chalklee-paginated-print-root";
@@ -72,11 +77,13 @@ export function createChalkLeePaginatedPrintRoot(
     .map(node => Array.from(node.getClientRects()));
   // A sheet's copy can leave out earlier headings and links, so each is found by its own number rather than by its place.
   semantics.forEach((node, item) => node.setAttribute(PRINT_ITEM, String(item)));
-  for (const [index, sheet] of sheets.entries()) {
-    const container = paper.ownerDocument.createElement("section");
-    container.className = "chalklee-print-sheet";
+  for (let index = 0; index <= lastSheetIndex; index += 1) {
+    const sheet = sheets[index];
     prepareFormulas?.(index);
     includeFlowThrough?.(index);
+    if (selected && !selected.has(index + 1)) continue;
+    const container = paper.ownerDocument.createElement("section");
+    container.className = "chalklee-print-sheet";
     const sheetPaper = copy.cloneNode(true) as HTMLElement;
     sheetPaper.style.top = `-${sheet.style.top}`;
     const surface = sheetRange[index];

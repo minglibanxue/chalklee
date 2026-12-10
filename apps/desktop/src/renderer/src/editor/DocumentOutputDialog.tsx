@@ -1,11 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { DocumentOutputOptions } from "../../../shared/document/output";
+import { parseOutputPageSelection, type DocumentOutputOptions } from "../../../shared/document/output";
 import { ImportDialog } from "../conversion/SingleImport";
 import { AppSelect } from "../ui/AppSelect";
 import { changePaperView, chooseOutputVersion, initialOutputChoice, outputChoiceOptions, outputChoiceVersion, outputSolutionsShown, paperViewOffersAnswerSpace, type OutputChoice, type OutputVersion, type PaperView } from "./outputChoice";
 
 export type DocumentOutputAction = "pdf" | "docx" | "md" | "print";
+type OutputPageMode = "all" | "current" | "custom";
 
 const VERSIONS: { value: OutputVersion; label: string }[] = [
   { value: "teacher", label: "教师版" }, { value: "student", label: "学生版" }, { value: "both", label: "两版同时" }
@@ -17,7 +18,7 @@ const VERSIONS: { value: OutputVersion; label: string }[] = [
  * goes out. With answers or analysis in it, the teacher first picks whose paper it is; a PDF or Word file can bring the
  * student's version with the teacher's. Only what the picked paper can vary is offered under it.
  */
-export function DocumentOutputDialog({ action, view, paired, solutionsPresent, withNotes = false, withAnswerSpace = true, pageCount, note, onView, onConfirm, onClose }: {
+export function DocumentOutputDialog({ action, view, paired, solutionsPresent, withNotes = false, withAnswerSpace = true, pageCount, currentPage, note, onView, onConfirm, onClose }: {
   action: DocumentOutputAction;
   /** The paper as shown when the dialog opens. */
   view: PaperView;
@@ -31,6 +32,8 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   withAnswerSpace?: boolean;
   /** Pages of the paper as it shows now; left out while it is laid out again. */
   pageCount?: number;
+  /** Current 1-based page shown on screen, offered as a quick choice when printing or exporting PDF. */
+  currentPage?: number;
   /** A line above the buttons, such as what Word leaves out. */
   note?: string | null;
   /** Shows a change on the paper behind the dialog. */
@@ -44,6 +47,10 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   // A PDF or Word file can bring the student's version with it; printing and Markdown put out one paper.
   const pairs = action === "pdf" || action === "docx";
   const [choice, setChoice] = useState(() => initialOutputChoice(view, paired, pairs));
+  const [pageMode, setPageMode] = useState<OutputPageMode>("all");
+  const [pageRangeText, setPageRangeText] = useState("");
+  const [pageErrorShown, setPageErrorShown] = useState(false);
+  const pageInputRef = useRef<HTMLInputElement>(null);
   const update = (next: OutputChoice) => {
     setChoice(next);
     if (next.view !== choice.view) onView(next.view);
@@ -74,10 +81,58 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
       options={[{ value: "after-question", label: "每道题后" }, { value: "end", label: "文档末尾" }]}
       onChange={value => change({ placement: value as PaperView["placement"] })} />
   </label> : null;
+  // Single-paper print and PDF output follow the laid-out sheets on screen; both versions paginate differently.
+  const canPickPages = (action === "print" || (action === "pdf" && version !== "both")) && Boolean(pageCount && pageCount > 1);
+  const safeCurrentPage = pageCount ? Math.max(1, Math.min(pageCount, currentPage ?? 1)) : 1;
+  const customParsed = canPickPages && pageMode === "custom" ? parseOutputPageSelection(pageRangeText, pageCount) : null;
+  const displayedPageError = customParsed && !customParsed.ok && (customParsed.reason === "range" || pageErrorShown) ? customParsed.error : null;
+  const selectedPages = !canPickPages ? undefined
+    : pageMode === "current" ? [safeCurrentPage]
+    : customParsed?.ok ? customParsed.pages
+    : undefined;
+  const pageRangePlaceholder = !pageCount || pageCount <= 2 ? "如 1" : pageCount === 3 ? "如 1、3" : pageCount === 4 ? "如 1-2、4" : "如 1-3、5";
+  const pageSelector = canPickPages ? <div className="chalklee-output-pages-field">
+    <span className="chalklee-output-field-label">页面</span>
+    <div className="chalklee-output-pages-row" data-custom={pageMode === "custom" ? "true" : undefined}>
+      <AppSelect className="chalklee-output-pages-select" value={pageMode} label="页面" menuWidth="fit"
+        options={[
+          { value: "all", label: "全部" },
+          { value: "current", label: `当前页（第 ${safeCurrentPage} 页）` },
+          { value: "custom", label: "指定页码" }
+        ]}
+        onChange={value => {
+          const next = value as OutputPageMode;
+          setPageMode(next);
+          setPageErrorShown(false);
+          if (next === "custom") requestAnimationFrame(() => pageInputRef.current?.focus());
+        }} />
+      {pageMode === "custom" ? <input ref={pageInputRef} type="text" className="chalklee-output-pages-input"
+        aria-label="指定页码" aria-invalid={displayedPageError ? true : undefined}
+        placeholder={pageRangePlaceholder} value={pageRangeText}
+        onChange={event => { setPageRangeText(event.target.value); setPageErrorShown(false); }}
+        onBlur={() => { if (pageRangeText.trim()) setPageErrorShown(true); }} /> : null}
+    </div>
+    {displayedPageError ? <p className="chalklee-output-pages-error" role="alert">{displayedPageError}</p> : null}
+  </div> : null;
   const pairNote = version === "both" ? "学生版将自动保存在同目录旁。" : null;
+  const pagesLabel = pageCount && action !== "md" && action !== "docx"
+    ? version === "both" ? `教师版共 ${pageCount} 页`
+      : selectedPages && selectedPages.length < pageCount ? `已选 ${selectedPages.length} 页，共 ${pageCount} 页`
+      : `共 ${pageCount} 页`
+    : null;
   return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : action === "md" ? "导出 Markdown" : "导出 PDF"}
     className="chalklee-output-dialog" initialFocus='.chalklee-output-options [aria-checked="true"], .chalklee-output-options input, .chalklee-output-options button.primary' onClose={onClose}>
-    <form className="chalklee-output-options" onSubmit={event => { event.preventDefault(); onConfirm(outputChoiceOptions(choice, present), choice); }}>
+    <form className="chalklee-output-options" onSubmit={event => {
+      event.preventDefault();
+      if (canPickPages && pageMode === "custom" && customParsed && !customParsed.ok) {
+        setPageErrorShown(true);
+        pageInputRef.current?.focus();
+        return;
+      }
+      const baseOptions = outputChoiceOptions(choice, present);
+      const pages = selectedPages && pageCount && selectedPages.length < pageCount ? selectedPages : undefined;
+      onConfirm(pages ? { ...baseOptions, pages } : baseOptions, choice);
+    }}>
       {version ? <div className="chalklee-output-version" role="radiogroup" aria-label="版本">
         {VERSIONS.filter(item => pairs || item.value !== "both").map(item => <button key={item.value} type="button" role="radio"
           aria-checked={version === item.value} onClick={() => update(chooseOutputVersion(choice, item.value, present))}>{item.label}</button>)}
@@ -85,11 +140,11 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
       {version === "both"
         // Two files: teacher's group (contents + placement) separated from the student's copy below.
         ? <>{contents("教师版包含", [solution("answers", "答案"), solution("analysis", "解析"), room, notes])}{placement}{contents("学生版包含", [studentRoom], "chalklee-output-student-group")}</>
-        : <>{contents("包含内容", [solution("answers", "答案"), solution("analysis", "解析"), room, notes])}{placement}</>}
+        : <>{contents("包含内容", [solution("answers", "答案"), solution("analysis", "解析"), room, notes])}{placement}{pageSelector}</>}
       {pairNote ? <p className="chalklee-output-note">{pairNote}</p> : null}
       {note ? <p className="chalklee-output-note">{note}</p> : null}
       <footer>
-        {pageCount && action !== "md" && action !== "docx" && version !== "both" ? <span className="chalklee-output-pages">共 {pageCount} 页</span> : null}
+        {pagesLabel ? <span className="chalklee-output-pages">{pagesLabel}</span> : null}
         <button type="button" onClick={onClose}>取消</button><button type="submit" className="primary">{printing ? "打印" : "导出"}</button>
       </footer>
     </form>

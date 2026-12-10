@@ -943,12 +943,15 @@ export class AgentWorkspaceService {
     return this.run(async () => {
       const current = await this.currentDocument(candidate, undefined, true);
       const format = options.format ?? "pdf";
+      if (options.pages?.length && format === "docx") throw new Error("Word 由打开它的软件自行分页，不能按页导出；按页导出请选 PDF。");
       const render = format === "docx" ? this.options.renderDocx : this.options.renderPdf;
       if (!render) throw new Error(`当前应用未启用 ${format === "docx" ? "Word" : "PDF"} 导出。`);
       const assets = current.assets?.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: new Uint8Array(Buffer.from(asset.dataBase64, "base64")) }))
         ?? current.archive.manifest.assets.map(asset => ({ ...asset, data: current.archive.assets[asset.id] }));
       const bytes = await render(await createChalkLeeArchive(current.document, assets), { answers: options.answers, analysis: options.analysis,
-        ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}), answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true });
+        ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}),
+        ...(options.pages?.length ? { pages: options.pages } : {}),
+        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true });
       const base = path.basename(current.info.path, path.extname(current.info.path));
       const suffix = options.answers && options.analysis ? EXPORT_SUFFIX : !options.answers && !options.analysis ? "（学生版）" : options.answers ? "（无解析）" : "（无答案）";
       const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx)$/i, ""), "directory");

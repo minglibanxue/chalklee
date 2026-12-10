@@ -133,7 +133,7 @@ import { chalkLeeOwnAnswerSpacePresent, chalkLeeSolutionsPresent } from "./paper
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
-import { outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
+import { normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
@@ -2595,9 +2595,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         await Promise.all([document.fonts.ready, waitForPageBackground()]);
         await nextPaint();
       }
+      const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
+      const pages = sheetCount > 0 ? normalizeOutputPages(options.pages, sheetCount) : undefined;
+      const effectiveOptions = pages ? { ...options, pages } : { ...options, pages: undefined };
       // The sheets on screen are the pages printed, the room the paper gives included.
-      const paginated = createChalkLeePaginatedPrintRoot(paper, currentDocument.appearance.page, options, { trimColumnFlow: true });
-      printRoot = paginated ?? createChalkLeePrintRoot(paper, currentDocument.appearance.page, options, currentDocument);
+      const paginated = createChalkLeePaginatedPrintRoot(paper, currentDocument.appearance.page, effectiveOptions, { trimColumnFlow: true });
+      printRoot = paginated ?? createChalkLeePrintRoot(paper, currentDocument.appearance.page, effectiveOptions, currentDocument);
       const images = paginated && !paper.querySelector(PRINT_IMAGE_SELECTOR)
         ? []
         : Array.from(printRoot.querySelectorAll<HTMLImageElement>(PRINT_IMAGE_SELECTOR));
@@ -4125,6 +4128,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         withNotes={hasQuestionNotes}
         withAnswerSpace={hasOwnAnswerSpace}
         pageCount={paginationReady ? pageMetrics.pageCount : undefined}
+        currentPage={paginationReady ? pageMetrics.currentPage : undefined}
         note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 只保留内容和基础样式，完整外观请导出 PDF。" : null}
         onView={view => updatePaperView(() => view)}
         onClose={() => {

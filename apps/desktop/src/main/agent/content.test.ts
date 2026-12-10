@@ -301,6 +301,9 @@ describe("AgentWorkspaceService content edits", () => {
     expect(await readFile(path.join(root, "期中试卷（学生版）.pdf"), "utf8")).toBe("%PDF-existing");
     expect(await readFile(exported.path, "utf8")).toBe("%PDF-new");
     expect((await exporting.exportDocument("期中试卷.chalklee", { answers: true, analysis: true })).path).toBe(path.join(root, "期中试卷（导出）.pdf"));
+    await exporting.exportDocument("期中试卷.chalklee", { answers: true, analysis: true, pages: [1, 3] });
+    expect(renderPdf).toHaveBeenLastCalledWith(expect.any(Uint8Array), { answers: true, analysis: true, answerSpace: true, notes: false, pages: [1, 3] });
+    await expect(exporting.exportDocument("期中试卷.chalklee", { format: "docx", answers: true, analysis: true, pages: [1] })).rejects.toThrow("Word 由打开它的软件自行分页");
     expect(changed).toHaveBeenCalledWith(exported.path, "added");
   });
 

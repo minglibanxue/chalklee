@@ -191,4 +191,36 @@ describe("printing the editor's sheets", () => {
     expect(root.querySelector<HTMLElement>('[href="#visible"]')?.style.visibility || "").toBe("");
     expect(paper.querySelector('img[src="answer.png"]')).not.toBeNull();
   });
+
+  it("emits only the requested pages while preserving each sheet's offset, flow and outline visibility", () => {
+    const pageCount = 6, sheetHeight = 100;
+    const sheets = Array.from({ length: pageCount }, (_, index) => `<div class="chalklee-paper-sheet" style="top:${index * sheetHeight}px"></div>`).join("");
+    const blocks = Array.from({ length: pageCount }, (_, index) => `<h2>第${index + 1}讲</h2>`
+      + `<p data-chalklee-list="ordered" style="counter-reset:chalklee-list-item ${index}">第${index + 1}项</p>`
+      + (index < pageCount - 1 ? `<span class="chalklee-page-gap" data-page="${index + 2}"></span>` : "")).join("");
+    const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="1" data-zoom="1">
+      <div class="chalklee-paper-sheets">${sheets}</div>
+      <div class="chalklee-editor-surface"><div class="chalklee-editor-content">${blocks}</div></div></article>`);
+    vi.stubGlobal("getComputedStyle", () => ({ paddingTop: "0px", borderTopWidth: "0px" }));
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, index) => { sheet.getBoundingClientRect = () => rect(index * sheetHeight, sheetHeight - 10); });
+    paper.querySelector(".chalklee-editor-surface")!.getBoundingClientRect = () => rect(0, pageCount * sheetHeight);
+    const content = paper.querySelector(".chalklee-editor-content")!;
+    content.getBoundingClientRect = () => rect(0, pageCount * sheetHeight);
+    Array.from(content.children).forEach((block, index) => {
+      const page = Math.floor(index / 3), top = page * sheetHeight + [5, 30, 85][index % 3];
+      block.getBoundingClientRect = () => rect(top, 20);
+      block.getClientRects = () => [rect(top, 20)] as unknown as DOMRectList;
+    });
+    const page = createEmptyChalkLeeDocument("书").appearance.page;
+    const root = createChalkLeePaginatedPrintRoot(paper, page, { pages: [2, 5] }, { trimColumnFlow: true })!;
+    const emitted = Array.from(root.querySelectorAll<HTMLElement>(".chalklee-print-sheet > .chalklee-paper"));
+    expect(emitted.map(sheet => sheet.style.top)).toEqual(["-100px", "-400px"]);
+    expect(emitted.map(sheet => Array.from(sheet.querySelectorAll<HTMLElement>("h2")).filter(h => h.textContent && h.style.visibility !== "hidden").map(h => h.textContent)))
+      .toEqual([["第2讲"], ["第5讲"]]);
+    expect(emitted[1].textContent).toContain("第5项");
+    expect(emitted[1].textContent).not.toContain("第1项");
+    expect(createChalkLeePaginatedPrintRoot(paper, page, { pages: [9] })).toBeNull();
+  });
 });

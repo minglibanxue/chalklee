@@ -1693,7 +1693,7 @@ function registerIpc(): void {
       const destination = /\.pdf$/i.test(saveResult.filePath) ? saveResult.filePath : `${saveResult.filePath}.pdf`;
       await assertNotChalkLeeOriginal(sourcePath, destination);
       const pdf = !markdown && archive
-        ? await renderChalkLeePdf(archive, request.view ?? {}, assistantPreviews.signal)
+        ? await renderChalkLeePdf(archive, studentCopy ? { ...request.view, pages: undefined } : (request.view ?? {}), assistantPreviews.signal)
         : await event.sender.printToPDF({
             ...validatedPdfPage(request.page), preferCSSPageSize: false, displayHeaderFooter: false,
             generateDocumentOutline: true, generateTaggedPDF: true
@@ -1706,7 +1706,7 @@ function registerIpc(): void {
       await writeFileAtomically(destination, pdf);
       if (!studentCopy || !archive) return { canceled: false, filePath: destination, byteLength: pdf.byteLength } as const;
       // The student version goes beside it under a free name, never over an existing file.
-      const student = await renderChalkLeePdf(archive, { ...request.view, version: "student", answers: false, analysis: false, answerSpace: request.view?.studentAnswerSpace !== false, notes: false, studentCopy: false }, assistantPreviews.signal);
+      const student = await renderChalkLeePdf(archive, { ...request.view, version: "student", answers: false, analysis: false, answerSpace: request.view?.studentAnswerSpace !== false, notes: false, studentCopy: false, pages: undefined }, assistantPreviews.signal);
       if (student.byteLength < 5 || student.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("学生版 PDF 生成结果无效，请重试。");
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
       const studentPath = await availablePdfExportPath(path.dirname(destination), studentExportName(destination));
