@@ -16,6 +16,7 @@ import { commonIdAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
+import { chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 
 /** Blocks that can go into a box; headings and other boxes stay outside. */
 const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"]);
@@ -144,6 +145,25 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
           event.stopPropagation();
           close();
           editor.view.focus();
+          return;
+        }
+        // With the menu open the box is still the one selected: Backspace or Delete removes it, as on the page.
+        if ((event.key === "Backspace" || event.key === "Delete")
+          && !event.nativeEvent.isComposing
+          && event.keyCode !== 229
+          && editor.isEditable
+          && !isTemplate
+          && !chalkLeeTypingInControls(event)) {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          const at = position();
+          const transaction = at === null ? null : chalkLeeDeleteBoxTransaction(editor.state, at);
+          if (transaction) {
+            editor.view.dispatch(transaction.scrollIntoView());
+            dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "盒子");
+          }
+          window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
           return;
         }
         if (!menuOpen || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -382,7 +402,18 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
     })];
   },
   addKeyboardShortcuts() {
+    // A box selected whole goes with what is in it, numbers after it following, in one undo step.
+    const deleteSelected = () => {
+      const selected = selectedChalkLeeBox(this.editor.state);
+      if (!selected || !this.editor.isEditable) return false;
+      const transaction = chalkLeeDeleteBoxTransaction(this.editor.state, this.editor.state.selection.from);
+      if (!transaction) return false;
+      this.editor.view.dispatch(transaction);
+      dispatchChalkLeeFreeAuthoringStatus(this.editor.view, "part-deleted", "盒子");
+      return true;
+    };
     return {
+      Delete: deleteSelected,
       Enter: () => {
         const { state } = this.editor;
         const { $from, empty } = state.selection;
@@ -398,6 +429,7 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
         return true;
       },
       Backspace: () => {
+        if (deleteSelected()) return true;
         const { state } = this.editor;
         const { $from, empty } = state.selection;
         if (!empty || $from.depth !== 2 || $from.parentOffset !== 0 || $from.index(1) !== 0 || $from.node(1).type.name !== "box") return false;

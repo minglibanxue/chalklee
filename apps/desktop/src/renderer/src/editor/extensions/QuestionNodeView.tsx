@@ -5,6 +5,7 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -31,7 +32,7 @@ import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
 import { chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
-import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, chalkLeeQuestionReorderTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
 
@@ -90,6 +91,15 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const withPosition = (action: (position: number) => void) => {
     const value = currentPosition();
     if (value !== null) action(value);
+  };
+  const selectWholeQuestion = () => {
+    const at = currentPosition();
+    if (at === null) return false;
+    const current = editor.state.selection;
+    if (!(current instanceof NodeSelection && current.from === at)) {
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)));
+    }
+    return true;
   };
   const liveNode = position === false ? null : editor.state.doc.nodeAt(position);
   const node = liveNode?.type === publishedNode.type && liveNode.attrs.id === publishedNode.attrs.id ? liveNode : publishedNode;
@@ -269,6 +279,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-number-large={(fixedValue ?? autoValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
       data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() ? "true" : undefined}
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
+      onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
+        if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (selectWholeQuestion()) editor.view.focus();
+      }}
     >
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
@@ -278,6 +294,22 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           setActionsOpen(false);
           setConfirmDelete(false);
           editor.view.focus();
+          return;
+        }
+        if ((event.key === "Backspace" || event.key === "Delete")
+          && !event.nativeEvent.isComposing
+          && event.keyCode !== 229
+          && editor.isEditable
+          && !chalkLeeTypingInControls(event)) {
+          event.preventDefault();
+          event.stopPropagation();
+          setActionsOpen(false);
+          setConfirmDelete(false);
+          withPosition(value => {
+            deleteQuestion(editor, value);
+            dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
+            window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+          });
           return;
         }
         if (actionsOpen && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement) {
@@ -294,7 +326,15 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           : (current + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
         buttons[next]?.focus();
       }}>
-        <span data-number-mode={numberMode}>{showsHeadNumber ? <span className="chalklee-question-number" data-chalklee-question-number="" /> : null}</span>
+        <span
+          data-number-mode={numberMode}
+          onMouseDown={(event) => {
+            if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable || !showsHeadNumber) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (selectWholeQuestion()) editor.view.focus();
+          }}
+        >{showsHeadNumber ? <span className="chalklee-question-number" data-chalklee-question-number="" /> : null}</span>
         {node.attrs.score != null ? <small>{node.attrs.score} 分</small> : null}
         <button
           type="button"
@@ -313,12 +353,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               picks!.toggle(String(node.attrs.id), event.shiftKey);
               return;
             }
-            if (selectedChalkLeeQuestionContext(editor.state)?.id !== node.attrs.id) {
-              const transaction = chalkLeeQuestionRegionTransaction(editor.state, String(node.attrs.id), isGroup ? "questionMaterial" : "questionStem");
-              if (transaction) editor.view.dispatch(transaction);
-            }
-            setActionsOpen((value) => !value);
+            selectWholeQuestion();
+            const nextOpen = !actionsOpen;
+            setActionsOpen(nextOpen);
             setConfirmDelete(false);
+            if (!nextOpen) editor.view.focus();
           }}
         ><GripVertical size={15} /></button>
         {picking ? <button

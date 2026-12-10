@@ -6,7 +6,7 @@ import { CellSelection, TableMap, addColumnAfter, addRowAfter } from "@tiptap/pm
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
-import { alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
+import { alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, deleteChalkLeeSelectedTableParts, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { createTableTemplate } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
@@ -113,6 +113,35 @@ describe("selected table cells", () => {
     expect(cleared).toEqual([["00", "center"], ["", "center"], ["", "center"], ["10", "center"], ["", "center"], ["", "center"], ["20", "center"], ["21", "center"], ["22", "center"]]);
     expect(paragraphs(state.doc).map(paragraph => paragraph.attrs.id)).toEqual(paragraphs(doc).map(paragraph => paragraph.attrs.id));
     expect(state.selection).toBeInstanceOf(CellSelection);
+  });
+
+  it("go with Backspace when they are whole rows, whole columns or the whole table; other cells only empty", () => {
+    const texts = (doc: ProseMirrorNode) => paragraphs(doc).map(paragraph => paragraph.textContent);
+    const run = (selection: (doc: ProseMirrorNode) => CellSelection) => {
+      const doc = schemaDoc();
+      const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, selection: selection(doc) }));
+      return { removed: deleteChalkLeeSelectedTableParts(editor), doc: editor.state.doc, selection: editor.state.selection };
+    };
+    // A table with a line after it, as on the page.
+    const schemaDoc = () => fullSchema.node("doc", null, [numberTable().firstChild!, fullSchema.nodes.paragraph.create(null, fullSchema.text("后"))]);
+    const rows = run(doc => CellSelection.rowSelection(doc.resolve(cellAt(doc, 1, 0)), doc.resolve(cellAt(doc, 1, 2))));
+    expect([rows.removed, texts(rows.doc)]).toEqual(["所选行", ["00", "01", "02", "20", "21", "22", "后"]]);
+    const columns = run(doc => CellSelection.colSelection(doc.resolve(cellAt(doc, 0, 2)), doc.resolve(cellAt(doc, 2, 2))));
+    expect([columns.removed, texts(columns.doc)]).toEqual(["所选列", ["00", "01", "10", "11", "20", "21", "后"]]);
+    const table = run(doc => CellSelection.rowSelection(doc.resolve(cellAt(doc, 0, 0)), doc.resolve(cellAt(doc, 2, 2))));
+    expect([table.removed, texts(table.doc), table.doc.childCount]).toEqual(["表格", ["后"], 1]);
+    expect(table.selection).toBeInstanceOf(TextSelection);
+    const some = run(doc => CellSelection.create(doc, cellAt(doc, 0, 0), cellAt(doc, 1, 1)));
+    expect([some.removed, texts(some.doc)]).toEqual([null, texts(schemaDoc())]);
+  });
+
+  it("leave an empty line where the whole table was the only thing there", () => {
+    const doc = numberTable();
+    const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, selection: CellSelection.rowSelection(doc.resolve(cellAt(doc, 0, 0)), doc.resolve(cellAt(doc, 2, 2))) }));
+    expect(deleteChalkLeeSelectedTableParts(editor)).toBe("表格");
+    expect(editor.state.doc.childCount).toBe(1);
+    expect(editor.state.doc.firstChild!.type.name).toBe("paragraph");
+    expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
   });
 
   it("merge with the caret left in the merged cell, and a merged header cell takes its rows into the header", () => {

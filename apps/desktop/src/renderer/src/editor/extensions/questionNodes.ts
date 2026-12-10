@@ -35,7 +35,21 @@ const sameTypeMark = (before: readonly Decoration[], after: readonly Decoration[
   return left?.type === right?.type && left?.role === right?.role;
 };
 
+const QUESTION_EDITOR_EVENTS = /^(key|beforeinput$|input$|textInput$|composition|paste$|copy$|cut$)/;
+
+function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return false;
+  const question = target.closest(".chalklee-question-object");
+  const content = target.closest(".chalklee-question-object-content");
+  if (content && question?.contains(content)) return false;
+  if (target.closest(".chalklee-question-object-head, .chalklee-question-note, .chalklee-question-outside-gap-target")) return true;
+  if (QUESTION_EDITOR_EVENTS.test(event.type)) return false;
+  return !event.type.startsWith("drag") && event.type !== "drop";
+}
+
 const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
+  stopEvent: chalkLeeQuestionStopEvent,
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
     // Position changes can renumber an unchanged question. Keep React's own
     // number current, including after a content edit resets the outer style.

@@ -2,7 +2,7 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
-import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
 import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
@@ -282,19 +282,54 @@ export function duplicateQuestion(editor: Editor, position: number) {
   editor.view.dispatch(closeHistory(editor.state.tr));
 }
 
-export function deleteQuestion(editor: Editor, position: number) {
-  const current = editor.state.doc.nodeAt(position);
-  if (!current) return;
-  const transaction = editor.state.tr;
-  const sourceBlankId = externalSourceBlankId(current);
-  const sourceBlank = sourceBlankId ? findBlankById(editor.state.doc, sourceBlankId) : null;
+/**
+ * Deletes the question or question group at `position` inside `transaction`: cleans up any linked
+ * external blank, keeps a box valid with an empty line when its only item is removed, removes the
+ * enclosing group if its only subquestion is removed, and updates fixed numbering.
+ */
+export function chalkLeeDeleteQuestionInTransaction(
+  state: EditorState,
+  transaction: Transaction,
+  position: number
+): boolean {
+  const current = state.doc.nodeAt(position);
+  if (!current || !isQuestionObject(current.type.name)) return false;
+  let targetPosition = position;
+  let targetNode = current;
+  const $initial = state.doc.resolve(targetPosition);
+  if ($initial.parent.type.name === "subQuestionList"
+    && $initial.parent.childCount === 1
+    && $initial.depth >= 2
+    && $initial.node($initial.depth - 1).type.name === "questionGroup") {
+    targetPosition = $initial.before($initial.depth - 1);
+    targetNode = $initial.node($initial.depth - 1);
+  }
+  const sourceBlankId = externalSourceBlankId(targetNode);
+  const sourceBlank = sourceBlankId ? findBlankById(state.doc, sourceBlankId) : null;
   if (sourceBlank) transaction.delete(sourceBlank.position, sourceBlank.position + sourceBlank.node.nodeSize);
-  const mappedPosition = transaction.mapping.map(position);
-  const mappedCurrent = transaction.doc.nodeAt(mappedPosition);
-  if (!mappedCurrent) return;
-  const deletedFixedNumber = chalkLeeFixedNumericQuestionNumber(mappedCurrent);
-  transaction.delete(mappedPosition, mappedPosition + mappedCurrent.nodeSize);
-  renumberFixedQuestionsAfterDeletion(transaction, mappedPosition, deletedFixedNumber);
+  const mappedPosition = transaction.mapping.map(targetPosition);
+  const mappedTarget = transaction.doc.nodeAt(mappedPosition);
+  if (!mappedTarget || !isQuestionObject(mappedTarget.type.name)) return false;
+  const $mapped = transaction.doc.resolve(mappedPosition);
+  const inSubQuestionList = $mapped.parent.type.name === "subQuestionList";
+  const deletedFixedNumber = inSubQuestionList ? null : chalkLeeFixedNumericQuestionNumber(mappedTarget);
+  if ($mapped.parent.type.name === "box" && $mapped.parent.childCount === 1) {
+    const paragraph = state.schema.nodes.paragraph.create({ id: `node_${crypto.randomUUID()}` });
+    transaction.replaceWith(mappedPosition, mappedPosition + mappedTarget.nodeSize, paragraph);
+    transaction.setSelection(TextSelection.create(transaction.doc, mappedPosition + 1));
+  } else {
+    transaction.delete(mappedPosition, mappedPosition + mappedTarget.nodeSize);
+    const clamped = Math.min(mappedPosition, transaction.doc.content.size);
+    transaction.setSelection(Selection.near(transaction.doc.resolve(clamped)));
+  }
+  if (inSubQuestionList) applyChalkLeeFixedNumberRuns(transaction, state.doc);
+  else renumberFixedQuestionsAfterDeletion(transaction, mappedPosition, deletedFixedNumber);
+  return true;
+}
+
+export function deleteQuestion(editor: Editor, position: number) {
+  const transaction = editor.state.tr;
+  if (!chalkLeeDeleteQuestionInTransaction(editor.state, transaction, position)) return;
   editor.view.dispatch(closeHistory(transaction).scrollIntoView());
   editor.view.dispatch(closeHistory(editor.state.tr));
 }

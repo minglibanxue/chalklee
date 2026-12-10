@@ -9,6 +9,7 @@ import { ChalkLeeBoxNode, chalkLeeBoxLabelTransaction, chalkLeeBoxStyleRefTransa
 import { chalkLeeAutoNumberDecorations } from "./autoNumbers";
 import { chalkLeePaperQuestions, chalkLeeQuestionReorderTransaction } from "./extensions/questionCommands";
 import { chalkLeeBoxQuestionRange } from "./blockInsertion";
+import { applyChalkLeeSelectedQuestionDelete, chalkLeeSelectedQuestionDeleteEligibility } from "./extensions/questionKeys";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -25,6 +26,27 @@ const ids = (node: any): string[] => { const out: string[] = []; node.forEach((c
 const numbers = (current: EditorState) => chalkLeeAutoNumberDecorations(current.doc).find().sort((a, b) => a.from - b.from).map(decoration => (decoration as any).type.spec.autoNumber);
 
 describe("questions in a box", () => {
+  it("go with Backspace once selected whole, a box left with only that question keeping an empty line", () => {
+    const remove = (content: any[], select: (doc: any) => number) => {
+      const doc = schema.nodes.doc.create({}, content);
+      const current = EditorState.create({ doc, selection: NodeSelection.create(doc, select(doc)), plugins: [history()] });
+      const eligibility = chalkLeeSelectedQuestionDeleteEligibility(current);
+      const transaction = current.tr;
+      expect(eligibility && applyChalkLeeSelectedQuestionDelete(current, transaction, eligibility)).toBe(true);
+      const next = current.apply(transaction);
+      let restored = next;
+      undo(next, tr => { restored = next.apply(tr); });
+      return { next, restored, doc };
+    };
+    const shared = remove([box("box", [p("intro", "练一练"), question("B"), question("C")]), p("tail")], doc => 1 + doc.child(0).child(0).nodeSize);
+    expect(ids(shared.next.doc)).toEqual(["box[intro,C]", "tail"]);
+    expect(shared.restored.doc.eq(shared.doc)).toBe(true);
+    const alone = remove([question("A"), box("box", [question("B")]), p("tail")], doc => doc.child(0).nodeSize + 1);
+    expect(ids(alone.next.doc).map(id => id.replace(/node_[^\],]*/, "new"))).toEqual(["A", "box[new]", "tail"]);
+    expect(alone.next.selection.$from.parent.type.name).toBe("paragraph");
+    expect(alone.restored.doc.eq(alone.doc)).toBe(true);
+  });
+
   it("are numbered with the questions around the box", () => {
     const current = state([question("A"), box("box", [p("intro", "练一练"), question("B"), question("C")]), question("D")]);
     expect(numbers(current)).toEqual([1, 2, 3, 4]);
