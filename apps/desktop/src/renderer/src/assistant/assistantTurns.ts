@@ -92,7 +92,9 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
     case "web_search": return args.url ? "阅读网页中的题目与资料" : `联网搜索“${String(args.query ?? "").slice(0, 60)}”`;
     case "question_search": {
       const solution = ({ complete: "齐全", "missing-answer": "缺答案", "missing-analysis": "缺解析", ai: "AI 写的" } as Record<string, string>)[String(args.solution ?? "")];
+      const folders = Array.isArray(args.folders) ? args.folders.filter((item): item is string => typeof item === "string" && Boolean(item)) : [];
       const filters = [
+        folders.length && folders.join("、"),
         args.year && `${args.year} 年`,
         args.grade && `${args.grade} 年级`,
         isChalkLeeDifficulty(args.difficulty) && CHALKLEE_DIFFICULTY_LABELS[args.difficulty],

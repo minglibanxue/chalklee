@@ -899,4 +899,68 @@ describe("solution completeness and AI review filter", () => {
     expect(run("difficulty-desc")).toEqual(["n3", "o1", "n1", "o2", "n2"]);
     expect(run("document")).toEqual(["o1", "o2", "n1", "n2", "n3"]);
   });
+
+  it("filters by folders (including subfolders), shows the copy inside the chosen folder and computes deduplicated folder facets", () => {
+    const mathMock = documentWith([
+      plainQuestion("m1", "已知二次函数经过点 A 求解析式", [answerRegion("m1", text("y=x^2")), analysisRegion("m1", text("代入求解"))]),
+      plainQuestion("m2", "直角三角形斜边长计算", [answerRegion("m2", text("5")), analysisRegion("m2", text("勾股定理"))])
+    ]);
+    const mathDirect = documentWith([
+      plainQuestion("d1", "整式因式分解基础练习", [answerRegion("d1", text("(x-1)(x+1)")), analysisRegion("d1", text("平方差"))])
+    ]);
+    const physics = documentWith([
+      // Duplicate of m1, less complete than mathMock so mathMock wins without folder filter.
+      plainQuestion("p1", "已知二次函数经过点 A 求解析式"),
+      plainQuestion("p2", "欧姆定律电流与电压关系", [answerRegion("p2", text("I=U/R"), "ai")])
+    ]);
+    const rootPaper = documentWith([
+      plainQuestion("r1", "根目录综合试题")
+    ]);
+    const questions = [
+      ...index(mathMock, "初三/数学/一模.chalklee"),
+      ...index(mathDirect, "初三/直属卷.chalklee"),
+      ...index(physics, "初三/物理/期中.chalklee"),
+      ...index(rootPaper, "根目录.chalklee")
+    ];
+    assignDuplicateGroups(questions);
+
+    // Without folder filter: m1 deduplicates with p1 (total 5 questions: m1, m2, d1, p2, r1).
+    const all = search(questions, { query: "" });
+    expect(all.total).toBe(5);
+    expect(all.facets.folders).toEqual([
+      { value: "初三", count: 4 },
+      { value: "初三/数学", count: 2 },
+      { value: "初三/物理", count: 2 }
+    ]);
+
+    // Filtering by 初三/物理 shows p1's copy in 初三/物理 (not the 初三/数学 copy), while folder facets keep counts of other folders.
+    const inPhysics = search(questions, { query: "", folders: ["初三/物理"] });
+    expect(inPhysics.items.map(item => item.relativePath)).toEqual(["初三/物理/期中.chalklee", "初三/物理/期中.chalklee"]);
+    expect(inPhysics.items.map(item => item.questionId).sort()).toEqual(["p1", "p2"]);
+    expect(inPhysics.facets.folders).toEqual([
+      { value: "初三", count: 4 },
+      { value: "初三/数学", count: 2 },
+      { value: "初三/物理", count: 2 }
+    ]);
+
+    // Parent folder includes subfolders and direct documents, deduplicating m1/p1 once.
+    const inGrade9 = search(questions, { query: "", folders: ["初三"] });
+    expect(inGrade9.total).toBe(4);
+
+    // Multi-folder filter matches questions in either folder.
+    const multi = search(questions, { query: "", folders: ["初三/数学", "初三/物理"] });
+    expect(multi.total).toBe(3);
+
+    // AI solution filter counts only folders containing matching AI copies.
+    const aiOnly = search(questions, { query: "", solution: "ai" });
+    expect(aiOnly.total).toBe(1);
+    expect(aiOnly.facets.folders).toEqual([
+      { value: "初三", count: 1 },
+      { value: "初三/数学", count: 0 },
+      { value: "初三/物理", count: 1 }
+    ]);
+
+    // Untrusted folder paths are normalized and traversal segments rejected.
+    expect(normalizeQuestionBankRequest({ query: "", folders: ["/初三\\数学/", "../越界", ".", "初三/数学"] }).folders).toEqual(["初三/数学"]);
+  });
 });

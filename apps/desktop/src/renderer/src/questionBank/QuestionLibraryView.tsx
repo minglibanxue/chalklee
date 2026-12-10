@@ -27,6 +27,7 @@ import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { LibraryFilterRow } from "./LibraryFilterRow";
+import { QuestionFolderPicker } from "./QuestionFolderPicker";
 import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
@@ -109,11 +110,11 @@ const CARD_FOOT = 28;
 const CARD_COLUMN_SLACK = 4;
 const ROOM_UPDATE_DELAY_MS = 160;
 /** Below this the search box would be left too little room beside the buttons' names. */
-const NARROW_CONTROLS = 760;
+const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote, beside, replaceInPaper }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders } = library;
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -308,7 +309,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const filterConditions = FILTER_ROWS.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
   const queryText = query.trim();
   const scopeCondition = selection.scope === "untagged" || selection.scope === "removed";
-  const conditionCount = tagConditions.length + filterConditions.length + (scopeCondition ? 1 : 0) + (documentCondition ? 1 : 0);
+  const locationCount = (documentCondition ? 1 : 0) + folders.length;
+  const conditionCount = tagConditions.length + filterConditions.length + (scopeCondition ? 1 : 0) + locationCount;
   const barConditionCount = conditionCount + (queryText ? 1 : 0);
   const strict = matchAll && units.length > 1;
 
@@ -464,6 +466,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                   {!tagSidebarVisible && tagConditionCount ? <em>{tagConditionCount}</em> : null}
                 </button>
               ) : null}
+              <QuestionFolderPicker library={library} active={active} />
               <button
                 type="button"
                 className="question-library-filter-toggle"
@@ -521,9 +524,18 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
               {documentCondition ? <ConditionChip icon={<FileText size={11} aria-hidden="true" />} label={`《${documentCondition.title}》`} title={`只看这份文档的题：${documentCondition.path}`} onRemove={() => setDocument(null)} /> : null}
-              {documentCondition && (queryText || conditionCount > 1) ? <span className="question-library-divider" aria-hidden="true" /> : null}
+              {folders.map(folderPath => (
+                <ConditionChip
+                  key={folderPath}
+                  icon={<Folder size={11} aria-hidden="true" />}
+                  label={folderPath}
+                  title={`只看此文件夹中的题：${folderPath}`}
+                  onRemove={() => setFolders(current => current.filter(item => item !== folderPath))}
+                />
+              ))}
+              {locationCount && (queryText || conditionCount > locationCount) ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {queryText ? <ConditionChip label={`关键词：${queryText}`} onRemove={clearQuery} /> : null}
-              {queryText && conditionCount - (documentCondition ? 1 : 0) ? <span className="question-library-divider" aria-hidden="true" /> : null}
+              {queryText && conditionCount - locationCount ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {selection.scope === "untagged" ? <ConditionChip icon={<Tag size={11} aria-hidden="true" />} label="未打标签" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
               {selection.scope === "removed" ? <ConditionChip icon={<ArchiveX size={11} aria-hidden="true" />} label="已移出题库" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
               {tagConditions.map((ref, index) => (

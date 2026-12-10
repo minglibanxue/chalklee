@@ -2089,7 +2089,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const bankAutoRef = useRef<{ searchId: string; request: QuestionReplaceRequest; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string> } | null>(null);
   const bankConditionsKey = librarySearchConditionsKey({
     query: bankLibrary.query, selection: bankLibrary.selection, filters: bankLibrary.filters,
-    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document
+    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders
   });
   /** Questions with the same topics, any one of them, and of the same type. */
   function listLike(path: string, request: QuestionReplaceRequest) {
@@ -2136,7 +2136,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const sidebars: BesideSidebars = { restoreLeft: sidebarVisible, restoreRight: docRestoreRight };
     showPlace("documents");
     openBankBeside(paper.file.path, {
-      conditions: { query: library.query, filters: library.filters, selection: library.selection, matchAll: library.matchAll, sort: library.sort, document: library.document },
+      conditions: { query: library.query, filters: library.filters, selection: library.selection, matchAll: library.matchAll, sort: library.sort, document: library.document, folders: library.folders },
       chosen: item,
       sidebars
     });
@@ -4304,7 +4304,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               ) : null}
               <span className="sidebar-pane-actions">
                 <button type="button" title="在本地搜题中打开" aria-label="在本地搜题中打开" onClick={() => {
-                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document });
+                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
                   selectPlace("library");
                 }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
                 <button type="button" title="关闭题库（Esc）" aria-label="关闭题库" onClick={() => closeBankBeside()}><X size={15} aria-hidden="true" /></button>
@@ -4482,7 +4482,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
 /** Stable key for comparing whether a library's search conditions changed. */
 function librarySearchConditionsKey(conditions: LibrarySearchConditions): string {
-  return JSON.stringify([conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null]);
+  return JSON.stringify([conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null, [...(conditions.folders ?? [])].sort()]);
 }
 
 /** The original beside its document is only read, never saved. */

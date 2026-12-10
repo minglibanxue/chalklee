@@ -127,9 +127,10 @@
 .question-tag-check:hover { border-color: var(--cm-theme-accent); }
 .question-tag-check:is(.checked, .mixed) { border-color: transparent; background: var(--cm-theme-accent-strong); }
 .question-tag-name {
-  flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; padding: 0 3px; border: 0;
+  flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 5px; padding: 0 3px; border: 0;
   color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer;
 }
+.question-tag-name > svg { flex: none; }
 .question-tag-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .question-tag-row.group > .question-tag-name { color: var(--cm-ui-heading); font-weight: 500; }
 .question-tag-untagged-icon { flex: none; color: var(--cm-ui-muted); }
@@ -278,6 +279,7 @@
 .question-library-display-select > .app-select-trigger > svg { flex: none; color: var(--cm-ui-subtle); }
 .question-library-filter-toggle > em { color: var(--cm-theme-accent-ink); font-size: var(--cm-font-size-small); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .question-library-filter-toggle[aria-expanded="true"],
+.question-library-filter-toggle.is-active,
 .question-library-sort-select.is-sorted > .app-select-trigger,
 .question-library-sort-select > .app-select-trigger[aria-expanded="true"],
 .question-library-display-select.is-active > .app-select-trigger,
@@ -285,10 +287,12 @@
   border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
 .question-library-filter-toggle[aria-expanded="true"] > svg,
+.question-library-filter-toggle.is-active > svg,
 .question-library-sort-select.is-sorted > .app-select-trigger > svg,
 .question-library-sort-select > .app-select-trigger[aria-expanded="true"] > svg,
 .question-library-display-select.is-active > .app-select-trigger > svg,
 .question-library-display-select > .app-select-trigger[aria-expanded="true"] > svg { color: inherit; }
+.question-library-filter-toggle:is([aria-expanded="true"], .is-active) > em { color: inherit; }
 .question-library-filter-toggle:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 2px; }
 .question-library-controls.is-narrow .question-library-search-actions { gap: 6px; }
 .question-library-controls.is-narrow :is(.question-library-filter-toggle, .question-library-sort-select > .app-select-trigger, .question-library-display-select > .app-select-trigger) > span,

@@ -100,6 +100,8 @@ export interface AssistantQuestionSearch {
   removed?: boolean;
   /** Every one of them, as in question_search. */
   tags?: string[];
+  /** Workspace-relative folder paths, matching questions inside any of them. */
+  folders?: string[];
   total: number;
 }
 

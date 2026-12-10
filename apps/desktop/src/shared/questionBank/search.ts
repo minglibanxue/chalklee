@@ -178,6 +178,8 @@ export interface QuestionBankFilters {
   removed?: boolean;
   /** Only questions in this ChalkLee, by its workspace-relative path; each card shows that document's copy. */
   document?: string | null;
+  /** Only questions in these workspace-relative folders (and their subfolders); each card shows a copy inside them. */
+  folders?: string[] | null;
 }
 
 export interface QuestionBankSearchRequest extends QuestionBankFilters {
@@ -229,6 +231,8 @@ export interface QuestionBankFacets {
   tagTree?: QuestionBankTagTreeCounts;
   /** Questions taken out of the library that the search and the other filters would list, before any tag condition. */
   removed?: number;
+  /** Workspace-relative folder paths holding questions in the workspace, with counts under the other active filters. */
+  folders?: QuestionBankCount[];
 }
 
 /** Each count is over the search and the other filters, before any tag condition, one per question. */
@@ -399,6 +403,42 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
   return patch;
 }
 
+/** Normalizes a workspace-relative folder path (POSIX `/`, no leading/trailing slashes or `..`). */
+export function normalizeQuestionFolder(input: unknown): string | null {
+  if (typeof input !== "string" || input.length > 1000) return null;
+  const cleaned = input.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+  if (!cleaned || cleaned === ".") return null;
+  const parts = cleaned.split("/");
+  if (parts.some(part => !part || part === "." || part === "..")) return null;
+  return parts.join("/");
+}
+
+/** Ancestor workspace-relative folder paths of a document, shallowest first; empty for root-level files. */
+export function questionFolderPaths(relativePath: string): string[] {
+  const parts = relativePath.replace(/\\/g, "/").split("/");
+  if (parts.length < 2) return [];
+  const folders: string[] = [];
+  let current = "";
+  for (let index = 0; index < parts.length - 1; index++) {
+    const part = parts[index];
+    if (!part) continue;
+    current = current ? `${current}/${part}` : part;
+    folders.push(current);
+  }
+  return folders;
+}
+
+const matchesFolderPrefix = (relativePath: string, folder: string) => relativePath.startsWith(`${folder}/`);
+
+function compareFolderPaths(left: string, right: string): number {
+  const a = left.split("/"), b = right.split("/");
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const order = collator.compare(a[index], b[index]);
+    if (order) return order;
+  }
+  return a.length - b.length;
+}
+
 /** IPC input is untrusted: keep only known filters with sane sizes. */
 export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearchRequest {
   const value = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -406,6 +446,9 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
   const tags = Array.isArray(value.tags) ? [...new Set(value.tags.map(tag => text(tag, 200)).filter((tag): tag is string => Boolean(tag)))].slice(0, 20) : [];
   const tagUnits = Array.isArray(value.tagUnits) ? value.tagUnits.slice(0, 200).map(unit => Array.isArray(unit)
     ? [...new Set(unit.map(tag => text(tag, 200)).filter((tag): tag is string => Boolean(tag)))].slice(0, 5000) : []) : [];
+  const folders = Array.isArray(value.folders)
+    ? [...new Set(value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50)
+    : [];
   return {
     query: (text(value.query, 2000) ?? "").slice(0, 300),
     year: Number.isInteger(value.year) && (value.year as number) >= 1990 && (value.year as number) <= 2100 ? value.year as number : null,
@@ -419,6 +462,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     untagged: value.untagged === true,
     ...(value.removed === true ? { removed: true } : {}),
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
+    ...(folders.length ? { folders } : {}),
     sort: typeof value.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, value.sort) ? value.sort as QuestionBankSort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
@@ -1705,7 +1749,7 @@ export async function saveQuestionCopies(
 
 // Facet values depend only on the indexed questions, which change only when the index is rebuilt.
 const universeCache = new WeakMap<readonly IndexedQuestion[], {
-  years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; rated: boolean; showSolutions: boolean;
+  years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; folders: string[]; rated: boolean; showSolutions: boolean;
   /** Whether some question has no difficulty, some a type given and some none. */
   unrated: boolean; typed: boolean; untyped: boolean;
 }>();
@@ -1727,7 +1771,7 @@ export function summarizeQuestionBank(questions: readonly IndexedQuestion[], rec
 function facetUniverse(questions: readonly IndexedQuestion[]) {
   let universe = universeCache.get(questions);
   if (!universe) {
-    const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>();
+    const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>(), folders = new Set<string>();
     let rated = false, unrated = false, typed = false, untyped = false, showSolutions = false;
     for (const question of questions) {
       rated ||= question.difficulty != null;
@@ -1739,11 +1783,13 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
       question.grades.forEach(grade => grades.add(grade));
       types.add(question.type);
       for (const tag of question.topics) tags.set(tag, (tags.get(tag) ?? 0) + 1);
+      for (const folder of questionFolderPaths(question.relativePath)) folders.add(folder);
     }
     universe = {
       years: [...years], grades, types, rated, unrated, typed, untyped, showSolutions,
       // Most used tags first; the filter panel shows the top ones and finds the rest by name.
-      tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag)
+      tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag),
+      folders: [...folders].sort(compareFolderPaths)
     };
     universeCache.set(questions, universe);
   }
@@ -1811,7 +1857,9 @@ export function prepareQuestionBankSearch(
   const yearCounts = new Map<number, number>(), gradeCounts = new Map<number, number>();
   const typeCounts = new Map<QuestionBankType, number>(), difficultyCounts = new Map<QuestionDifficulty | null, number>();
   const solutionCounts = new Map<QuestionSolutionFilter, number>();
-  const tagCounts = new Map<string, number>();
+  const tagCounts = new Map<string, number>(), folderCounts = new Map<string, number>();
+  const requestedFolders = request.folders?.length ? request.folders : null;
+  const inRequestedFolders = (relativePath: string) => requestedFolders!.some(folder => matchesFolderPrefix(relativePath, folder));
   let removedCount = 0;
   const removedOf = context.removed;
   const count = <T>(counts: Map<T, number>, value: T) => counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -1823,34 +1871,47 @@ export function prepareQuestionBankSearch(
     // One document's questions show the copy in that document, found by words in any copy.
     const documentCopy = request.document ? group.copies.find(copy => copy.relativePath === request.document) : undefined;
     if (request.document && !documentCopy) continue;
-    const first = group.copies[0];
-    let best = hasTokens ? score(first, tokens) : 1;
-    let copyToShow = best ? first : null;
-    let aiCopy = best && questionSolutionStateOf(first).ai ? first : null;
-    for (let index = 1; index < group.copies.length; index++) {
+    let best = 0, folderBest = 0;
+    let copyToShow: IndexedQuestion | null = null, aiCopy: IndexedQuestion | null = null;
+    let folderCopyToShow: IndexedQuestion | null = null, folderAiCopy: IndexedQuestion | null = null;
+    const matchedCopies: IndexedQuestion[] = [];
+    for (let index = 0; index < group.copies.length; index++) {
       const copy = group.copies[index];
       const value = hasTokens ? score(copy, tokens) : 1;
       if (value > 0) {
+        matchedCopies.push(copy);
         if (!copyToShow) copyToShow = copy;
-        if (!aiCopy && questionSolutionStateOf(copy).ai) aiCopy = copy;
+        const isAi = questionSolutionStateOf(copy).ai;
+        if (!aiCopy && isAi) aiCopy = copy;
+        if (requestedFolders && inRequestedFolders(copy.relativePath)) {
+          if (!folderCopyToShow) folderCopyToShow = copy;
+          if (!folderAiCopy && isAi) folderAiCopy = copy;
+          folderBest = Math.max(folderBest, value);
+        }
       }
       best = Math.max(best, value);
     }
     if (!copyToShow) continue;
-    if (documentCopy) copyToShow = documentCopy;
+    const folderMatches = !requestedFolders
+      || (documentCopy
+        ? inRequestedFolders(documentCopy.relativePath)
+        : Boolean(request.solution === "ai" && aiCopy ? folderAiCopy : folderCopyToShow));
+    const shownBase = documentCopy ?? (requestedFolders && folderCopyToShow ? folderCopyToShow : copyToShow);
+    const shownAi = documentCopy ? aiCopy : (requestedFolders ? folderAiCopy : aiCopy);
+    const shownScore = requestedFolders && folderBest > 0 ? folderBest : best;
     const groupRemoved = Boolean(removedOf && group.copies.some(removedOf));
     if (request.removed && !groupRemoved) continue;
     // When filtering by unchecked AI answers, surface any copy carrying `origin: "ai"` so none is hidden behind a complete original copy.
-    const activeCopy = request.solution === "ai" && aiCopy ? aiCopy : copyToShow;
+    const activeCopy = request.solution === "ai" && (shownAi ?? aiCopy) ? (shownAi ?? aiCopy)! : shownBase;
     const { type } = activeCopy, difficulty = activeCopy.difficulty ?? group.difficulty;
-    const solutionState = questionSolutionStateOf(copyToShow);
+    const solutionState = questionSolutionStateOf(shownBase);
     const yearMatches = !request.year || group.years.includes(request.year);
     const gradeMatches = !request.grade || group.grades.includes(request.grade);
     const typeMatches = !request.type || (request.type === QUESTION_FILTER_UNSET ? !activeCopy.typeGiven : type === request.type);
     const difficultyMatches = !request.difficulty || (request.difficulty === QUESTION_FILTER_UNSET ? difficulty == null : difficulty === request.difficulty);
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
-    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches);
+    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches) + Number(!folderMatches);
     if (groupRemoved && !misses) removedCount++;
     // A question taken out of the library shows only where they are listed, and then nothing else does.
     if (groupRemoved !== Boolean(request.removed)) continue;
@@ -1869,7 +1930,17 @@ export function prepareQuestionBankSearch(
       if (solutionState.complete) count(solutionCounts, "complete");
       if (solutionState.missingAnswer) count(solutionCounts, "missing-answer");
       if (solutionState.missingAnalysis) count(solutionCounts, "missing-analysis");
-      if (aiCopy) count(solutionCounts, "ai");
+      if (shownAi) count(solutionCounts, "ai");
+    }
+    if (!misses || !folderMatches) {
+      const folderCopies = documentCopy ? [documentCopy]
+        : request.solution === "ai" ? matchedCopies.filter(copy => questionSolutionStateOf(copy).ai)
+        : matchedCopies;
+      const seenFolders = new Set<string>();
+      for (const copy of folderCopies) {
+        for (const folder of questionFolderPaths(copy.relativePath)) seenFolders.add(folder);
+      }
+      for (const folder of seenFolders) count(folderCounts, folder);
     }
     // Tags combine: each count is what adding that tag to the chosen ones would show.
     if (!misses) {
@@ -1879,7 +1950,7 @@ export function prepareQuestionBankSearch(
         const modifiedAt = documentModifiedAt(copy.path);
         if (modifiedAt > latestModifiedAt) latestModifiedAt = modifiedAt;
       }
-      shown.push({ copy: activeCopy, difficulty, newestYear: group.years[0] ?? 0, latestModifiedAt, score: best, group, index: shown.length });
+      shown.push({ copy: activeCopy, difficulty, newestYear: group.years[0] ?? 0, latestModifiedAt, score: shownScore, group, index: shown.length });
     }
   }
   // Every value the workspace has stays listed, so the filter panel does not reflow as choices narrow;
@@ -1900,9 +1971,11 @@ export function prepareQuestionBankSearch(
   const solutions = QUESTION_SOLUTION_FILTERS.map(({ value }) => ({ value, count: solutionCounts.get(value) ?? 0 }));
   const tags = [...new Set([...universe.tags, ...(request.tags ?? [])])]
     .map(value => ({ value, count: tagCounts.get(value) ?? 0 }));
+  const folders = [...new Set([...universe.folders, ...(requestedFolders ?? [])])].sort(compareFolderPaths)
+    .map(value => ({ value, count: folderCounts.get(value) ?? 0 }));
 
   const facets = {
-    years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, rated: universe.rated,
+    years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, folders, rated: universe.rated,
     ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {}),
     ...(removedOf ? { removed: removedCount } : {})
   };
