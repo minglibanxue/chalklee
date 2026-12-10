@@ -10,35 +10,38 @@
 
 ```text
 conversion_guide({part:"document"|"schema"})              ← 首次按需读取 document.json 的写法与 Schema
-  → conversion_open({path})                               ← 建立会话：sessionId、原稿路径 source、底稿 start
+  → conversion_open({path, startIn?})                     ← 建立会话：sessionId、原稿路径 source、底稿 start
   → 对照原稿修改底稿（没有底稿时自己写）
   → conversion_deliver({sessionId, document, preview:true}) ← 看 ChalkLee 真实渲染、分页与漏字
   → conversion_deliver({sessionId, document})             ← 校验通过后返回 tagging，带 tags 再交一次完成保存
   → document_show({path})                                 ← 在 ChalkLee 中打开结果（窗口未开时返回浏览器地址）
 ```
 
-`document` 传工作区外的本机绝对路径：一个文件夹（`document.json` 加 `assets/`），或一个 `.chalklee` 文件。
+`document` 传本机绝对路径：一个文件夹（`document.json` 加 `assets/`，如底稿文件夹），或工作区外的一个 `.chalklee` 文件。
 
 ## 推荐做法
 
 ### 1. 建立会话
 
 - 用 `workspace_list` 定位当前工作区中的原稿（客户端懒加载工具时搜索 `chalklee workspace_list conversion_open`，实际名称可能带服务前缀）。原稿位于 `workspace_list` 返回的 `root` 下；不要搜索用户主目录，不读取无关文件。工作区外的文件先用 `document_import` 复制导入。
-- 文件明确时直接调用 `conversion_open({path})`，不另问学科、排版、模型或是否继续。返回的 `sessionId` 用于后续 `conversion_deliver`。建立会话后，老师会在 ChalkLee 中看到“外部 AI 正在转换”并可随时停止；你在两次调用之间写代码、处理文件的间隙（15 分钟内）不会算作中断。
+- 文件明确时直接调用 `conversion_open({path})`，不另问学科、排版、模型或是否继续。返回的 `sessionId` 用于后续 `conversion_deliver`。
+- 底稿默认写在系统临时文件夹。你的工具只能读写某个文件夹（如你的任务文件夹）时，传 `startIn`（那个文件夹的绝对路径），底稿新建在其中；在工作区里时是以“.”开头的隐藏文件夹，老师的目录里看不到，完整交付后 ChalkLee 会删掉它。
+- 扫描页较多时建立会话要先做文字识别，可能需要几十秒。建立会话后，老师会在 ChalkLee 中看到“外部 AI 正在转换”并可随时停止；你在两次调用之间写代码、处理文件的间隙（15 分钟内）不会算作中断。
 - 返回 `convertsInto` 时，原稿旁已有它的 ChalkLee，交付结果会写回那一份，保留老师改过的内容并在写入前保存版本。
 - 首次读取 `conversion_guide`；`conversion_open.authoringGuideVersion` 与已读 `guideVersion` 相同就不再重读。
 
 ### 2. 从底稿开始
 
-原稿的文字能直接读取时（Word、LaTeX、Markdown 和有文字层的 PDF），`conversion_open` 返回 `start`：ChalkLee 按原稿文字层和题号、选项、答案的写法整理好的底稿，没有经过 AI。
+原稿的文字能直接读取时（Word、LaTeX、Markdown 和有文字层的 PDF），或者扫描件而老师给外部 AI 选用了文字识别时，`conversion_open` 返回 `start`：ChalkLee 按原稿文字层（扫描页用文字识别读出的文字）和题号、选项、答案的写法整理好的底稿，没有经过 AI。
 
 - `start.folder` 是底稿文件夹：`document.json` 是整份文档，`assets/` 是图片（可以分子文件夹），文件名去掉扩展名就是 `assetId`。可以直接在这个文件夹里改，也可以复制到别处再改。
-- 底稿的文字照原稿，通常准确；要你核对和修改的是：题目怎么分、选项和小问是否分开、答案解析归到哪道题、题图放在哪道题。
-- `start.imagePages`：读不出文字的页（多为扫描页），整页保留成一张图片（在 `assets/pages/`），要转成文字和题目。
+- 底稿的文字照原稿，通常准确；要你核对和修改的是：题目怎么分、选项和小问是否分开、答案解析归到哪道题、题图放在哪道题。PDF 的底稿按页面上的文字位置读出，分错的比 Word 多，英语等文科卷尤其要逐题核对。
+- `start.ocrPages`：用文字识别读出的扫描页。识别没有经过核对，这些页的文字、公式、数字和题图范围都要对照原稿逐处检查。
+- `start.imagePages`：读不出文字、也没有识别的页，整页保留成一张图片（在 `assets/pages/`），要转成文字和题目；返回了 `ocr` 时可以先用 `document_ocr` 识别这些页。
 - `start.formulaPictures`、`start.tablePictures`：文字层存不下、截成图片的公式和表格有几处，图片在 `assets/formulas/`、`assets/tables/`，要看图改写成公式和表格。
-- `start.unsure`：程序没把握的地方（题号、页码、那一行的开头和原因），先看这些。
+- `start.unsure`：程序没把握的地方（题号、页码、那一行的开头、原因，`nodeId` 是它在 `document.json` 中所在的题目），先看这些。交付时这些题还和底稿一模一样的，会提醒你一次。
 
-没有 `start` 时（整份扫描件，`startNote` 会说明），自己建一个文件夹，照 `conversion_guide({part:"document"})` 的“最小示例”写 `document.json`（只写 `document.json` 的内容，不必写 `manifest.json`），图片放进 `assets/`。扫描页的文字：返回了 `ocr` 时用 `document_ocr` 识别（每页返回带 `$...$` 公式的文字和题图范围 `crop`，按整页 0–1000 计），否则看 `document_preview` 的页面截图转写；题图按范围从原稿页面裁出（例如用 PyMuPDF 把这一页渲染成图片再裁）。
+没有 `start` 时（整份扫描件而老师没有选用文字识别等，`startNote` 会说明），自己建一个文件夹，照 `conversion_guide({part:"document"})` 的“最小示例”写 `document.json`（只写 `document.json` 的内容，不必写 `manifest.json`），图片放进 `assets/`。扫描页的文字：返回了 `ocr` 时用 `document_ocr` 识别（每页返回带 `$...$` 公式的文字和题图范围 `crop`，按整页 0–1000 计），否则看 `document_preview` 的页面截图转写；题图照下文“从原稿裁图”写。
 
 ### 3. 逐页对照原稿
 
@@ -53,14 +56,24 @@ conversion_guide({part:"document"|"schema"})              ← 首次按需读取
 - 常见的改法：
   - 截成图片的公式：把这个 `image` 节点换成 `mathInline`（行内）或 `blockMath`（独立一行），`latex` 照原稿写。
   - 截成图片的表格：换成 `table`。
-  - 整页图片（`imagePages`）：换成这一页的段落、标题和题目，题图另裁。
+  - 整页图片（`imagePages`）：换成这一页的段落、标题和题目，题图照下面“从原稿裁图”写。
   - 题目分错：按 `conversion_guide({part:"document"})` 的“题目结构”调整 `question`、`questionGroup`、`optionGroup`、`questionAnswer` 等。
   - 题图放错题：把 `image` 节点移到对应的题干、材料或选项中。
 - 新加的节点可以不写 `id`，交付时 ChalkLee 自动补上；已有的 `id` 不要改，也不要重复。新图片放进 `assets/`，文件名去掉扩展名就是它的 `assetId`；不再引用的图片文件可以留着，交付时不会收进去。
 
+**从原稿裁图**（PDF 原稿）：题图不用自己裁，写 `{"type":"image","page":5,"crop":[x,y,宽,高]}`（可加 `"alt":"第6题图"`），`crop` 按整页 0–1000 计（与 `document_ocr` 返回的 `crop` 相同，也可以按 `document_preview` 截图的宽高换算）。ChalkLee 从原稿这一页裁出：裁框贴合图形边缘、避开旁边的文字，按原稿上的大小排，保存时按打印分辨率从 PDF 重画。框给个大概、略大一点即可；`preview:true` 的结果中 `cuts` 列出每张实际裁的范围，在预览图中核对，不对就改 `crop`。底稿里裁错的题图（裁进了文字或别的题）也这样改：把那个 `image` 节点换成这种写法。自己裁好或重画的图照样可以放进 `assets/` 引用。
+
+### 不能读写本机文件时
+
+有的应用只能调用 ChalkLee 的工具，不能读写本机文件。这时：
+
+1. `conversion_open` 后，用 `document_preview` 看原稿，用 `conversion_deliver({sessionId, document:start.folder, preview:true})` 看底稿。
+2. 把底稿原样交付：`missing` 里截成图片的公式条中的文字，在 `keep` 中写明“底稿中截成图片的公式，交付后改写”；`unsure` 提醒的题同样在 `keep` 中写明“交付后核对”。
+3. 交付后它就是普通 ChalkLee：对照原稿，用 `document_outline`、`document_questions` 读结构，用 `question_update`、`content_update`、`content_insert` 改公式、题目结构和题图（题图可写 `{"type":"image","path":"原稿.pdf","page":5,"crop":[…]}`）。
+
 ### 5. 预览、核对后交付
 
-1. 改完再用 `preview:true` 看一遍，直到页面与原稿一致、`missing` 都处理过。
+1. 改完再用 `preview:true` 看一遍，直到页面与原稿一致、`missing` 都处理过。自己发现的问题（题目分错、说明文字被当成题目、几道题的答案并在一起等）改好再交，不要只在报告里列给老师；`checks` 只写对照原稿后仍拿不准的地方。
 2. 调用 `conversion_deliver({sessionId, document})`（可传 `agentName`）正式交付，按下文“交付时的检查”处理返回的问题和 `tagging`。
 3. 交付完成后，若结果提示老师设置了转换要求，先用 `conversion_requirements` 传入结果文档路径按要求整理；然后用 `document_show` 打开结果（桌面窗口未开时会自动返回浏览器地址 `previewUrl`），简短报告结果位置和已知待核对项后结束。
 
@@ -68,7 +81,7 @@ conversion_guide({part:"document"|"schema"})              ← 首次按需读取
 
 - **文字、公式和表格保持可编辑**，不能把题目、公式或普通表格整块截图；行内公式用 `mathInline`，独立公式用 `blockMath`，公式写 LaTeX；表格用真正的 `table`。
 - **题图**可从原稿裁取放入 `assets/`，也可重画成一致的 SVG 图形（`type:"graphic"`，设 `viewBox` 和 `widthPercent`）；图形归属到对应的题干、材料或选项中，不把无关题号、图注或相邻文字裁进去。
-- **层级与结构**：试卷名用 `heading` level 1，大题标题 level 2，小节标题 level 3；卷首考试时间、满分等信息用居中段落，不做标题。题号写在题目的 `number` 中，不再写进题干；选项用 `optionGroup` 和 `option` 分开，不把“A. … B. …”写成一段。带小问 `(1)(2)`、阅读理解、完形填空、七选五、信息匹配等共用材料或选项的题用 `questionGroup`，不要在 `question` 内嵌套 `question`。
+- **层级与结构**：试卷名用 `heading` level 1，大题标题 level 2，小节标题 level 3；卷首考试时间、满分等信息用居中段落，不做标题。题号写在题目的 `number` 中，不再写进题干；选项用 `optionGroup` 和 `option` 分开，不把“A. … B. …”写成一段。卷首说明、注意事项等编号列表是普通段落，不是题目。带小问 `(1)(2)`、阅读理解、完形填空、七选五、信息匹配等共用材料或选项的题用 `questionGroup`，不要在 `question` 内嵌套 `question`。
 - **答案与解析**：题目后的答案解析及卷末集中答案都归入对应题目或小题的 `questionAnswer` / `questionAnalysis`。老师明确要求补答案时，补出的答案和解析写 `attrs.origin:"ai"`。
 - **对比原稿双向定位**（可选）：在 `provenance.anchors` 中写 `{"nodeId":"段落id","sourceId":"original","locator":{"kind":"pdf","page":3,"box":[左,上,宽,高]}}`（box 按页面宽、高的千分之一计）。底稿里已经写好，保留即可；原稿来源由 ChalkLee 自动填写。
 
@@ -77,6 +90,7 @@ conversion_guide({part:"document"|"schema"})              ← 首次按需读取
 - 程序校验格式、结构、图片引用、真实排版，并按原稿文字层（DOC / DOCX / LaTeX / Markdown 按原文段落）核对文字是否都在文档中及题号顺序；格式或结构有误时直接报出原因，改好再交。
 - 找不到的文字带 `chk_` 开头的 ID 返回：漏掉的补进文档；确认不该收进文档的（页眉页脚、水印、印在图里的字等）或文字层本身不对的，再次调用 `conversion_deliver` 时在 `keep` 中逐条写 `id` 和 `reason`（写清原稿那里是什么），这些地方会列在文档顶部供老师核对。
 - 扫描件没有文字层，公式和数字的准确度也不在程序核对之列，需由你对照原稿核对。自己没把握的地方写进 `checks`（每项至少包含 `nodeId`、`question` 或 `page` 之一，加 `reason`），老师会在文档顶部逐处核对，交付后 `document_questions` 的 `toCheck` 也会带着这些说明。
+- 底稿中规则没把握的题（`start.unsure`），交付时还和底稿一模一样的，会先返回 `unsure` 提醒一次：要改的改好再交；核对后确实没问题的在 `keep` 中写 `id` 和 `reason`。只提醒这一次，没有核对的会列给老师核对。
 - 校验通过且文档含题目时，首次完整交付会先返回 `tagging`（题型名单、难度口径、知识点目录及 `course`）：按说明用题目自己的 ID 标注，再带 `tags:{types:{"题目id":"题型"},difficulty:{"题目id":"medium"},tags:{"题目id":["知识点"]},groups:{…},course?:…}` 交一次（都不标传 `tags:{tags:{}}`）。
 - 结果保存在原稿所在目录（重名不覆盖，原稿已有 ChalkLee 时写回那一份；完整结果在目录中代替原稿）。尚未完成时可传 `draft:true` 保存未完成结果（原稿不隐藏）；之后在同一会话再次交付完整文档会写回同一份。
 

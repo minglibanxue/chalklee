@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
 import { importAppearance } from "../../shared/conversion/importDocument";
-import { packOwnFolder, writeOwnFolder } from "./ownFolder";
+import { packOwnFolder, writeOwnFolder, type Cutter, type CutRequest } from "./ownFolder";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64");
 const MB = 1024 * 1024;
@@ -71,6 +71,11 @@ describe("a document delivered as a folder", () => {
       provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "卷.pdf" }], anchors: [{ nodeId: "node_91c2", sourceId: "original", locator: { kind: "pdf", page: 1, box: [80.12345, 120, 600, 40] } }] }
     } as ChalkLeeDocument;
     const bytes = await createChalkLeeArchive(document, [{ id: "page 1/formula", path: "assets/formula.png", mediaType: "image/png", data: PNG }]);
+    // Never over a folder that is there: what is in it stays as it was.
+    await writeFile(path.join(folder, "note.txt"), "mine");
+    await expect(writeOwnFolder(folder, bytes)).rejects.toThrow();
+    expect(await readdir(folder)).toEqual(["note.txt"]);
+    folder = path.join(folder, "start");
     await writeOwnFolder(folder, bytes, new Map([["page 1/formula", "formulas"]]));
     // A picture's ID that is no file name is given one, and the document refers to it by that; it goes in its group's folder.
     expect(await readdir(path.join(folder, "assets", "formulas"))).toEqual(["page_1_formula.png"]);
@@ -85,5 +90,32 @@ describe("a document delivered as a folder", () => {
       .replace("node_7f3a", "h1").replace("node_91c2", "p1").replace("node_0d4e", "img1").replace("30.004166", "30")));
     expect(archive.document.provenance?.anchors).toEqual([{ nodeId: "p1", sourceId: "original", locator: { kind: "pdf", page: 1, box: [80.12, 120, 600, 40] } }]);
     expect(archive.document.appearance).toEqual((await readChalkLeeArchive(bytes)).document.appearance);
+    folder = path.dirname(folder);
+  });
+
+  it("cuts the pictures it names by their place in the original, one picture for one place", async () => {
+    const write = (content: unknown[]) => writeFile(path.join(folder, "document.json"), JSON.stringify({ content }));
+    await write([
+      { type: "paragraph", content: [{ type: "text", text: "如图" }] },
+      { type: "image", page: 2, crop: [100, 200, 300, 150], alt: "第1题图" },
+      { type: "image", attrs: { id: "again" }, page: 2, crop: [100, 200, 300, 150], widthPt: 50 }]);
+    const asked: CutRequest[][] = [];
+    const cutWith = (data: Uint8Array): Cutter => async requests => { asked.push(requests); return requests.map(() => ({ data, mediaType: "image/png", widthPt: 180, heightPt: 90, box: [98, 199, 304, 152], fitted: true })); };
+    const packed = await packOwnFolder(folder, 200 * MB, "卷", cutWith(PNG));
+    expect(asked).toEqual([[{ page: 2, crop: [100, 200, 300, 150] }, { page: 2, crop: [100, 200, 300, 150] }]]);
+    const archive = await readChalkLeeArchive(packed.bytes);
+    const images = archive.document.content.content.filter(node => node.type === "image") as any[];
+    expect(images[0]).toEqual({ type: "image", attrs: { id: expect.any(String), assetId: expect.stringMatching(/^cut_p2_/), widthPt: 180, heightPt: 90, alt: "第1题图" } });
+    expect(images[1].attrs).toMatchObject({ id: "again", assetId: images[0].attrs.assetId, widthPt: 50, heightPt: 25 });
+    expect(archive.manifest.assets).toEqual([expect.objectContaining({ id: images[0].attrs.assetId, path: `assets/cut/${images[0].attrs.assetId}.png` })]);
+    expect(packed.cuts).toEqual([{ nodeId: images[0].attrs.id, page: 2, crop: [100, 200, 300, 150], box: [98, 199, 304, 152], fitted: true }, expect.objectContaining({ nodeId: "again" })]);
+    // How sharply a picture is drawn when cut makes no other revision of the folder.
+    expect((await packOwnFolder(folder, 200 * MB, "卷", cutWith(Buffer.concat([PNG, Buffer.from([0])])))).revision).toBe(packed.revision);
+    // Only a PDF has pages to cut from; a box is in the page's thousandths.
+    await expect(packOwnFolder(folder, 200 * MB, "卷")).rejects.toThrow("只有 PDF 原稿");
+    await write([{ type: "image", page: 2, crop: [900, 0, 200, 100] }]);
+    await expect(packOwnFolder(folder, 200 * MB, "卷", cutWith(PNG))).rejects.toThrow("超出了页面");
+    await write([{ type: "image", page: 0, crop: [0, 0, 200, 100] }]);
+    await expect(packOwnFolder(folder, 200 * MB, "卷", cutWith(PNG))).rejects.toThrow("page");
   });
 });

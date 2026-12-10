@@ -98,17 +98,25 @@ const NO_MODEL = { model: "rules", baseUrl: "rules", apiKey: "" };
 const UNREADABLE_PDF = "这份 PDF 的文字不能直接读取（多为扫描件），不能按规则转换。请用 ChalkLee AI 转换。";
 const KEPT_PAGE = "这一页的文字不能直接读取，保留为原稿图片";
 
+/** Pages without a text layer read some other way, such as by OCR, as the units they then are, by unit ID. */
+export type RecognizedPages = ReadonlyMap<string, ImportUnit>;
+
+/** The pages of a PDF whose words the rules cannot read from a text layer, such as a scan's. */
+export const unreadUnits = (input: PreparedImport) => input.units.every(unit => unit.page) ? input.units.filter(unit => !readable(unit)) : [];
+
 /**
  * A PDF's pages as the rules read them: a page whose text layer holds its words is read from it, pictures included;
  * any other page, such as a scan, stays as its image for ChalkLee AI to convert later. `crop`: cut the formulas the
  * text layer cannot hold from the page, which only a document to save needs.
  */
-function pdfPagesByText(input: PreparedImport, crop = true): { units: ImportUnit[]; kept: number[] } {
+function pdfPagesByText(input: PreparedImport, crop = true, recognized: RecognizedPages = new Map()): { units: ImportUnit[]; kept: number[] } {
   const kept: number[] = [];
   const units = input.units.map(unit => {
     const page = unit.images.find(image => image.id === unit.id);
     if (!page) throw new Error(`${unit.label}没有可用的页面图像，请重新转换。`);
     if (readable(unit)) return { ...unit, nativeReferences: true, ...textLayerBlocks(unit, page, crop) };
+    const read = recognized.get(unit.id);
+    if (read) return { ...read, nativeReferences: true };
     kept.push(unit.page!);
     const preserved = preserveImportPage(unit, page);
     return { ...unit, nativeReferences: true, blocks: preserved.blocks, images: [{ ...page, id: preserved.asset.id }] };
@@ -123,10 +131,10 @@ function pdfPagesByText(input: PreparedImport, crop = true): { units: ImportUnit
  * The one reading of an original by rules, for converting and for trying the markers first: its pages read from the
  * text layer when it is a PDF, then the program organizes the questions. `undefined` when no page can be read.
  */
-function organizeByRules(input: PreparedImport, sourcePath: string, title: string, crop: boolean) {
+function organizeByRules(input: PreparedImport, sourcePath: string, title: string, crop: boolean, recognized?: RecognizedPages) {
   let kept: number[] = [];
   if (input.units.every(unit => unit.page)) {
-    const pages = pdfPagesByText(input, crop);
+    const pages = pdfPagesByText(input, crop, recognized);
     if (pages.kept.length === pages.units.length) return undefined;
     input = { ...input, units: pages.units }; kept = pages.kept;
   }
@@ -177,8 +185,11 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
   return { lines, questions: filled.organized.length };
 }
 
-/** A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why. */
-export interface RuleStartPlace { question?: string; page?: number; text: string; reason: string }
+/**
+ * A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why,
+ * and the question it went in (or the block, outside any question).
+ */
+export interface RuleStartPlace { question?: string; page?: number; text?: string; reason: string; nodeId?: string }
 
 /**
  * What converting by rules makes of an original, nothing saved: its document and pictures as a conversion saves them,
@@ -186,8 +197,8 @@ export interface RuleStartPlace { question?: string; page?: number; text: string
  * image, the pictures cut where the text layer cannot hold a formula or a table, and the places it was not sure of.
  * `undefined` when no page can be read, as with a scan.
  */
-export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal) {
-  const organized = organizeByRules(prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, sourcePath, title, true);
+export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal, recognized?: RecognizedPages) {
+  const organized = organizeByRules(prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, sourcePath, title, true, recognized);
   if (!organized) return undefined;
   const { input, kept, template, filled } = organized;
   const compiled = compileUnfinishedReferenceDraft(input, template, filled.draft);
@@ -206,12 +217,21 @@ export async function ruleStartDocument(root: string, prepared: PreparedImport, 
   for (const id of pictures.keys()) if (!used.has(id)) pictures.delete(id);
   const pages = new Map(input.units.map(unit => [unit.id, unit.page]));
   const lines = new Map(referenceSourceEntries(input).map(entry => [entry.ref, entry]));
+  // Each node's outermost question, or its block outside any question: what is to be looked at again where a line is in doubt.
+  const owners = new Map<string, string>();
+  const visit = (node: any, block?: string, question?: string) => {
+    const id = typeof node?.attrs?.id === "string" ? node.attrs.id as string : undefined;
+    const asked = question ?? (id && (node.type === "question" || node.type === "questionGroup") ? id : undefined), top = block ?? id;
+    if (id) owners.set(id, asked ?? top!);
+    if (Array.isArray(node?.content)) for (const child of node.content) visit(child, top, asked);
+  };
+  for (const child of compiled.document.content.content ?? []) visit(child);
   const unsure = filled.doubts.flatMap((doubt): RuleStartPlace[] => {
     const line = lines.get(doubt.ref);
     if (!line) return [];
     const text = line.text.replace(/\[图片 [^\]]*\]/g, "［图片］").replace(/\s+/g, " ").trim();
-    const page = pages.get(line.unitId);
-    return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason }];
+    const page = pages.get(line.unitId), node = compiled.sourceNodes.get(doubt.ref), nodeId = node && owners.get(node);
+    return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}) }];
   });
   return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure };
 }

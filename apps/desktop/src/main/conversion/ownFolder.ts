@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
 import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION } from "@chalklee/format";
@@ -18,6 +18,19 @@ const WITHOUT_ID = new Set(["doc", "text", "hardBreak", "mathInline"]);
 const ONE_LINE = new Set(["paragraph", "heading", "text", "mathInline", "image", "imageInline", "graphic", "blockMath", "blank", "hardBreak"]);
 
 export const OWN_FOLDER_DOCUMENT = "document.json";
+
+/** A picture named by where it is printed in the original: `{"type":"image","page":3,"crop":[x,y,width,height]}`, in thousandths of the page. */
+export interface CutRequest { page: number; crop: [number, number, number, number] }
+/** Such a picture as cut: its bytes, its size on paper, and the box it was cut from, fitted to the drawing. */
+export interface CutPicture { data: Uint8Array; mediaType: string; widthPt: number; heightPt: number; box: [number, number, number, number]; fitted: boolean }
+/** What cuts those pictures from the original. */
+export type Cutter = (requests: CutRequest[]) => Promise<CutPicture[]>;
+/** Of each picture cut from the original: the node it went in, where it was asked for and where it was cut. */
+export interface CutPlace { nodeId: string; page: number; crop: number[]; box: number[]; fitted: boolean }
+
+/** The keys a picture named by place is written with besides a node's own, taken off once it is cut. */
+const PLACE_KEYS = ["page", "crop", "path", "alt", "widthPt"] as const;
+const isPlaced = (node: Record<string, any>) => node.type === "image" && (node.page !== undefined || node.crop !== undefined) && typeof node.attrs?.assetId !== "string";
 
 async function files(directory: string, base = directory): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
@@ -81,11 +94,46 @@ function referencedAssets(document: Record<string, any>) {
 }
 
 /**
+ * The pictures the document names by where they are printed in the original, cut by `cut` and put in as pictures of
+ * its own, each node then an image of it. Without `cut` (an original that is no PDF) naming one is an error.
+ */
+async function cutPictures(document: Record<string, any>, cut: Cutter | undefined): Promise<{ assets: { id: string; path: string; mediaType: string; data: Uint8Array }[]; places: CutPlace[] }> {
+  const placed: Record<string, any>[] = [];
+  eachNode(document.content, node => { if (isPlaced(node)) placed.push(node); });
+  if (!placed.length) return { assets: [], places: [] };
+  if (!cut) throw new Error("只有 PDF 原稿可以用 page 和 crop 从原稿裁图；其他原稿的图片在底稿的 assets/ 中，或自己放进 assets/ 用 assetId 引用。");
+  const requests = placed.map((node): CutRequest => {
+    const where = node.attrs?.id ? `图片 ${node.attrs.id}` : "图片";
+    if (!Number.isInteger(node.page) || node.page < 1) throw new Error(`${where}的 page 应为原稿的页码（从 1 开始的整数）。`);
+    const crop = node.crop;
+    if (!Array.isArray(crop) || crop.length !== 4 || crop.some((value: unknown) => typeof value !== "number" || !Number.isFinite(value))) throw new Error(`${where}的 crop 应为 [x, y, 宽, 高]，按整页 0–1000 计算。`);
+    const [x, y, width, height] = crop as number[];
+    if (x < 0 || y < 0 || width < 5 || height < 5 || x + width > 1000.5 || y + height > 1000.5) throw new Error(`${where}的 crop 超出了页面或太小：[x, y, 宽, 高] 按整页 0–1000 计算，宽高至少 5。`);
+    return { page: node.page, crop: [x, y, width, height] };
+  });
+  const pictures = await cut(requests);
+  const assets: { id: string; path: string; mediaType: string; data: Uint8Array }[] = [], places: CutPlace[] = [];
+  placed.forEach((node, index) => {
+    const picture = pictures[index], request = requests[index];
+    // Named by the place: two pictures cut from one place are one picture.
+    const id = `cut_p${request.page}_${createHash("sha256").update(JSON.stringify(request)).digest("hex").slice(0, 8)}`;
+    if (!assets.some(asset => asset.id === id)) assets.push({ id, path: `assets/cut/${id}${EXTENSIONS[picture.mediaType] ?? ".png"}`, mediaType: picture.mediaType, data: picture.data });
+    const given = Number(node.attrs?.widthPt ?? node.widthPt), widthPt = Number.isFinite(given) && given > 0 ? Math.min(given, 520) : picture.widthPt;
+    const alt = typeof node.alt === "string" && node.alt.trim() ? node.alt.trim().slice(0, 200) : node.attrs?.alt;
+    for (const key of PLACE_KEYS) delete node[key];
+    node.attrs = { ...node.attrs, assetId: id, widthPt: Math.round(widthPt * 100) / 100, heightPt: Math.round(widthPt * picture.heightPt / picture.widthPt * 100) / 100, ...(alt ? { alt } : {}) };
+    places.push({ nodeId: node.attrs.id, page: request.page, crop: request.crop, box: picture.box.map(value => Math.round(value * 10) / 10), fitted: picture.fitted });
+  });
+  return { assets, places };
+}
+
+/**
  * Packs a folder into the .chalklee it stands for. A manifest.json left in it (a .chalklee unzipped) still names its
  * pictures' IDs; any other picture is named by its file name without the extension. Only the pictures the document
- * refers to go in. `revision` stays the same while the folder's content does.
+ * refers to go in, and those it names by their place in the original, cut by `cut`. `revision` stays the same while
+ * the folder's content does.
  */
-export async function packOwnFolder(folder: string, maxBytes: number, title: string): Promise<{ bytes: Uint8Array; revision: string }> {
+export async function packOwnFolder(folder: string, maxBytes: number, title: string, cut?: Cutter): Promise<{ bytes: Uint8Array; revision: string; cuts: CutPlace[] }> {
   const text = await readFile(path.join(folder, OWN_FOLDER_DOCUMENT), "utf8").catch(() => { throw new Error(`文件夹中没有 ${OWN_FOLDER_DOCUMENT}：${folder}`); });
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch (error) { throw new Error(`${OWN_FOLDER_DOCUMENT} 不是有效的 JSON：${error instanceof Error ? error.message : String(error)}`); }
@@ -101,11 +149,13 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
     if (pictures.has(id)) throw new Error(`assets 中有两张图片都叫“${id}”（${pictures.get(id)}、${file}），文件名去掉扩展名就是 assetId，请改成不同的名字。`);
     pictures.set(id, file);
   }
+  const cuts = await cutPictures(document, cut);
   const used = referencedAssets(document);
+  for (const asset of cuts.assets) used.delete(asset.id);
   const missing = [...used].filter(id => !pictures.has(id));
   if (missing.length) throw new Error(`${OWN_FOLDER_DOCUMENT} 引用的图片不在 assets 中：${missing.slice(0, 10).join("、")}${missing.length > 10 ? ` 等 ${missing.length} 张` : ""}。图片放在文件夹的 assets/ 中，文件名去掉扩展名就是 assetId，例如 assets/fig_1.png 的 assetId 是 fig_1。`);
-  const assets: { id: string; path: string; mediaType: string; data: Buffer }[] = [];
-  let total = Buffer.byteLength(text);
+  const assets: { id: string; path: string; mediaType: string; data: Uint8Array }[] = [...cuts.assets];
+  let total = Buffer.byteLength(text) + cuts.assets.reduce((sum, asset) => sum + asset.data.byteLength, 0);
   for (const id of [...used].sort()) {
     const file = pictures.get(id)!, mediaType = MEDIA_TYPES[path.extname(file).toLowerCase()];
     if (!mediaType) throw new Error(`不支持的图片格式：${file}。请用 PNG、JPEG、GIF、WebP 或 SVG。`);
@@ -114,7 +164,7 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
     if (total > maxBytes) throw new Error(`文档超过 ${Math.round(maxBytes / 1024 / 1024)} MB，请压缩其中的图片后再交付。`);
     assets.push({ id, path: file, mediaType, data });
   }
-  const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+  const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
   const manifest = {
     format: "chalklee", formatVersion: CHALKLEE_FORMAT_VERSION, mediaType: CHALKLEE_MEDIA_TYPE, documentPath: OWN_FOLDER_DOCUMENT,
     documentId: document.id, createdAt: document.metadata.createdAt, updatedAt: document.metadata.updatedAt,
@@ -126,8 +176,9 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
   zip.file(OWN_FOLDER_DOCUMENT, JSON.stringify(document));
   for (const asset of assets) zip.file(asset.path, asset.data);
   const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
-  const revision = createHash("sha256").update(text).update(JSON.stringify(manifest.assets.map(asset => [asset.path, asset.sha256]))).digest("hex");
-  return { bytes, revision };
+  // The pictures cut from the original follow from the text; how sharply they are drawn does not make another revision.
+  const revision = createHash("sha256").update(text).update(JSON.stringify(manifest.assets.filter(asset => !asset.path.startsWith("assets/cut/")).map(asset => [asset.path, asset.sha256]))).digest("hex");
+  return { bytes, revision, cuts: cuts.places };
 }
 
 /** JSON with each block on lines of its own and each paragraph on one line. */
@@ -160,6 +211,7 @@ function shortIds(document: Record<string, any>) {
     node.attrs.id = `${prefix}${count}`;
   });
   for (const anchor of document.provenance?.anchors ?? []) if (renamed.has(anchor.nodeId)) anchor.nodeId = renamed.get(anchor.nodeId);
+  return renamed;
 }
 
 /** Sizes and places to a hundredth of a point or of the page's thousandth: what is printed does not change. */
@@ -171,17 +223,19 @@ function rounded(value: unknown): unknown {
 }
 
 /**
- * Writes a .chalklee out as such a folder, emptied first, to be read and changed by hand: short IDs, sizes rounded, and
+ * Writes a .chalklee out as such a folder, made new (one that is there already is an error), to be read and changed by hand: short IDs, sizes rounded, and
  * pictures put in the subfolder `groups` names for them (such as formulas/ for formulas cut as pictures). A picture
  * whose ID is no file name is given one, and so referred to.
  */
-export async function writeOwnFolder(folder: string, archive: Uint8Array, groups: ReadonlyMap<string, string> = new Map()): Promise<void> {
+export async function writeOwnFolder(folder: string, archive: Uint8Array, groups: ReadonlyMap<string, string> = new Map()): Promise<{ ids: Map<string, string> }> {
   const zip = await JSZip.loadAsync(archive);
   const manifest = JSON.parse(await zip.file("manifest.json")!.async("text")) as { assets: { id: string; path: string; mediaType: string }[] };
   const document = rounded(JSON.parse(await zip.file(OWN_FOLDER_DOCUMENT)!.async("text"))) as Record<string, any>;
-  shortIds(document);
-  await rm(folder, { recursive: true, force: true });
-  await mkdir(path.join(folder, "assets"), { recursive: true });
+  const ids = shortIds(document);
+  // Always a new folder: whatever is there already is never written over.
+  await mkdir(path.dirname(folder), { recursive: true });
+  await mkdir(folder);
+  await mkdir(path.join(folder, "assets"));
   const renamed = new Map<string, string>(), taken = new Set<string>();
   for (const asset of manifest.assets) {
     let name = asset.id.replace(/[^\w.-]/g, "_");
@@ -195,6 +249,7 @@ export async function writeOwnFolder(folder: string, archive: Uint8Array, groups
   }
   if (renamed.size) walk(document, node => { if (typeof node.assetId === "string" && renamed.has(node.assetId)) node.assetId = renamed.get(node.assetId); });
   await writeFile(path.join(folder, OWN_FOLDER_DOCUMENT), `${ownFolderJson(document)}\n`);
+  return { ids };
 }
 
 /** Whether a delivered path is such a folder. */
