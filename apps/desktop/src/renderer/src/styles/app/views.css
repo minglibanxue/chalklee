@@ -266,6 +266,230 @@
   transform: rotate(45deg);
 }
 
+/* Whose paper shows: a compact recessed pill with the current version raised, matching the output dialog; teacher details sit beside it. */
+.chalklee-paper-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--cm-neutral-step-3);
+}
+.chalklee-paper-version > button {
+  flex: none;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  white-space: nowrap;
+  color: var(--cm-ui-muted);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  transition: color 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.chalklee-paper-version > button[aria-checked="true"] {
+  color: var(--cm-theme-accent-ink);
+  background: var(--cm-ui-surface-raised);
+  box-shadow: var(--cm-current-card-shadow);
+  font-weight: 500;
+}
+.chalklee-paper-view-details { display: inline-flex; width: auto; flex: none; margin-left: 2px; }
+.chalklee-paper-view-details-trigger {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--cm-ui-muted);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.chalklee-paper-view-details-trigger > svg { color: inherit; }
+.chalklee-paper-view-details.is-customized > .chalklee-paper-view-details-trigger,
+.chalklee-paper-view-details-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-paper-version > button:disabled,
+.chalklee-paper-view-details-trigger:disabled { cursor: default; opacity: .5; }
+.chalklee-paper-version > button:focus-visible,
+.chalklee-paper-view-details-trigger:focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .38);
+  outline-offset: 1px;
+}
+
+/* Two-column display settings popover: teacher on the left, student on the right, concentric 12px / 6px corners. */
+.chalklee-view-settings-popover {
+  display: none;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 100;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  padding: 6px;
+  color: var(--cm-ui-text);
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 12px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+  text-align: left;
+}
+.chalklee-view-settings-popover:popover-open { display: block; }
+.chalklee-view-settings-popover::backdrop { background: transparent; pointer-events: none; }
+.chalklee-view-settings-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  width: min(326px, calc(100vw - 36px));
+  gap: 6px;
+  align-items: stretch;
+}
+.chalklee-view-settings-col {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border: .5px solid transparent;
+  border-radius: 6px;
+  background: var(--cm-ui-surface-soft);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.chalklee-view-settings-col[data-active="true"] {
+  border-color: var(--cm-ui-border);
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .06);
+}
+.chalklee-view-settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0 0 9px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--cm-ui-muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.chalklee-view-settings-col[data-active="true"] > .chalklee-view-settings-heading {
+  color: var(--cm-theme-accent-ink);
+}
+.chalklee-view-settings-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--cm-theme-accent-strong);
+}
+.chalklee-view-settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chalklee-view-settings-chip {
+  flex: none;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px 0 7px;
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 6px;
+  color: var(--cm-ui-text);
+  background: var(--cm-ui-surface-raised);
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.chalklee-view-settings-chip.is-full { width: 100%; }
+.chalklee-view-settings-chip[aria-pressed="true"] {
+  border-color: transparent;
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-view-settings-chip:disabled { opacity: .48; cursor: default; }
+.chalklee-view-settings-check {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.chalklee-view-settings-chip[aria-pressed="false"] .chalklee-view-settings-check {
+  width: 10px;
+  height: 10px;
+  margin-inline: .5px;
+  box-sizing: border-box;
+  border: 1px solid var(--cm-ui-border-strong);
+  border-radius: 999px;
+}
+.chalklee-view-settings-placement {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: .5px solid var(--cm-ui-divider);
+}
+.chalklee-view-settings-sublabel {
+  display: block;
+  margin-bottom: 6px;
+  padding-left: 2px;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+}
+.chalklee-view-settings-segment {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--cm-neutral-step-3);
+}
+.chalklee-view-settings-segment > button {
+  flex: 1;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--cm-ui-muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-font-size-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.chalklee-view-settings-segment > button[aria-checked="true"] {
+  color: var(--cm-theme-accent-ink);
+  background: var(--cm-ui-surface-raised);
+  box-shadow: var(--cm-current-card-shadow);
+  font-weight: 500;
+}
+@media print { .chalklee-view-settings-popover { display: none !important; } }
+.chalklee-visibility-divider {
+  width: .5px;
+  height: 12px;
+  flex: 0 0 .5px;
+  margin: 0 4px;
+  background: var(--cm-ui-divider);
+}
+
 .chalklee-global-visibility-controls input:focus-visible {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .38);
   outline-offset: 2px;

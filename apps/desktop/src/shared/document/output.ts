@@ -15,6 +15,77 @@ export interface DocumentOutputOptions {
   studentCopy?: boolean;
   /** Exporting only: whether the student version saved beside this one leaves room to write in; it does unless false. */
   studentAnswerSpace?: boolean;
+  /** Printing and PDF only: 1-based page numbers to include, ascending; omitted for all pages. */
+  pages?: number[];
+}
+
+export type OutputPageSelectionResult =
+  | { ok: true; pages: number[] }
+  | { ok: false; error: string; reason: "empty" | "format" | "order" | "range" };
+
+const MAX_OUTPUT_PAGE_NUMBER = 10_000;
+
+/**
+ * Parses a teacher's page selection such as "1-3、5、8-10" (also accepting full-width digits,
+ * commas, Chinese dashes/tildes and "到"/"至") into sorted unique 1-based page numbers.
+ */
+export function parseOutputPageSelection(input: string, pageCount?: number): OutputPageSelectionResult {
+  const normalized = input
+    .replace(/[０-９]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xFF10 + 0x30))
+    .replace(/[–—－~～到至]/g, "-")
+    .replace(/\s*-\s*/g, "-")
+    .trim();
+  const tokens = normalized.split(/[\s,，、;；]+/).filter(Boolean);
+  if (!tokens.length) return { ok: false, error: "请输入页码，如 1-3、5", reason: "empty" };
+  const picked = new Set<number>();
+  const maxPage = pageCount ?? MAX_OUTPUT_PAGE_NUMBER;
+  for (const token of tokens) {
+    const match = /^(\d+)(?:-(\d+))?$/.exec(token);
+    if (!match) return { ok: false, error: "页码格式不正确，如 1-3、5", reason: "format" };
+    const from = Number(match[1]);
+    const to = match[2] !== undefined ? Number(match[2]) : from;
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to < 1) {
+      return { ok: false, error: "页码应从 1 开始", reason: "range" };
+    }
+    if (from > maxPage || to > maxPage) {
+      return {
+        ok: false,
+        error: pageCount !== undefined ? `超出总页数（当前共 ${pageCount} 页）` : `页码不能超过 ${MAX_OUTPUT_PAGE_NUMBER}`,
+        reason: "range"
+      };
+    }
+    if (from > to) return { ok: false, error: "开始页不能在结束页后面", reason: "order" };
+    for (let page = from; page <= to; page += 1) picked.add(page);
+  }
+  return { ok: true, pages: Array.from(picked).sort((a, b) => a - b) };
+}
+
+/** Validates 1-based page numbers against the laid-out page count; returns undefined when all pages are included. */
+export function normalizeOutputPages(pages: readonly number[] | undefined, pageCount: number): number[] | undefined {
+  if (!pages || !pages.length) return undefined;
+  const picked = new Set<number>();
+  for (const page of pages) {
+    if (!Number.isInteger(page) || page < 1 || page > pageCount) {
+      throw new Error(`页码超出范围，当前共 ${pageCount} 页。`);
+    }
+    picked.add(page);
+  }
+  if (picked.size >= pageCount) return undefined;
+  return Array.from(picked).sort((a, b) => a - b);
+}
+
+/** Formats sorted 1-based page numbers for Electron printToPDF's `pageRanges` option (e.g. "1-3, 5"). */
+export function formatElectronPageRanges(pages: readonly number[]): string {
+  const sorted = Array.from(new Set(pages.filter(p => Number.isInteger(p) && p >= 1))).sort((a, b) => a - b);
+  const ranges: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    const start = sorted[i];
+    let end = start;
+    while (i + 1 < sorted.length && sorted[i + 1] === end + 1) { i += 1; end = sorted[i]; }
+    ranges.push(start === end ? String(start) : `${start}-${end}`);
+    i += 1;
+  }
+  return ranges.join(", ");
 }
 
 export const outputSolutionsTitle = (options: DocumentOutputOptions) => options.answers === false ? "参考解析" : options.analysis === false ? "参考答案" : "参考答案与解析";
@@ -25,7 +96,7 @@ export function outputSolutionHasContent(node: { type: string; text?: string; co
   return Boolean(node.content?.some(child => outputSolutionHasContent(child as typeof node)));
 }
 
-type OutputNode = { type: string; text?: string; content?: readonly unknown[] };
+type OutputNode = { type: string; attrs?: Record<string, unknown>; text?: string; content?: readonly unknown[] };
 
 /** Which of answers and analysis some question has written, in boxes, groups and subquestions too. */
 export function outputSolutionsPresent(root: OutputNode): { answers: boolean; analysis: boolean } {
@@ -38,6 +109,22 @@ export function outputSolutionsPresent(root: OutputNode): { answers: boolean; an
       return;
     }
     // Questions stand between blocks, never inside a line of text.
+    if (node.type === "text" || node.type === "paragraph" || node.type === "heading") return;
+    node.content?.forEach(child => visit(child as OutputNode));
+  };
+  visit(root);
+  return found;
+}
+
+/** Whether any question or question group in a saved document carries a teacher note. */
+export function outputNotesPresent(root: OutputNode): boolean {
+  let found = false;
+  const visit = (node: OutputNode) => {
+    if (found) return;
+    if ((node.type === "question" || node.type === "questionGroup") && typeof node.attrs?.note === "string" && node.attrs.note.length > 0) {
+      found = true;
+      return;
+    }
     if (node.type === "text" || node.type === "paragraph" || node.type === "heading") return;
     node.content?.forEach(child => visit(child as OutputNode));
   };
@@ -78,6 +165,8 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
     const framed = frames.get(block.attrs.id)?.name;
     const label = framed ? framed : continued ? continued.length ? `第 ${continued[0]}${continued.length > 1 ? `–${continued[continued.length - 1]}` : ""} 题` : "题组"
       : number.mode === "none" ? block.type === "questionGroup" ? "题组" : "题目"
+      // A number written with a word, as 例1 or A1, names the question as printed: not 第 例1 题.
+      : number.mode === "fixed" && /\p{L}/u.test(number.label) ? number.label
       : `${block.type === "questionGroup" ? "题组 " : "第 "}${number.mode === "fixed" ? number.label : places.get(block.attrs.id) ?? ""}${block.type === "questionGroup" ? "" : " 题"}`;
     result.push({ question: block, label, section });
   }

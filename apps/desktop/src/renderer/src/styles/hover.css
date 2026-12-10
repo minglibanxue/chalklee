@@ -82,6 +82,8 @@
   :root[data-appearance] .chalklee-toolbar-combo:not(.active):not(:has(> input:focus)):not(:has(> input:disabled)):hover,
   :root[data-appearance] .unified-tab-menu-row:not(.active):hover,
   :root[data-appearance] .chalklee-global-visibility-controls > label:not(:has(input:checked)):hover,
+  :root[data-appearance] .chalklee-paper-version > button:not([aria-checked="true"]):not(:disabled):hover,
+  :root[data-appearance] .chalklee-paper-view-details:not(.is-customized) > .chalklee-paper-view-details-trigger:not([aria-expanded="true"]):not(:disabled):hover,
   :root[data-appearance] .complete-version-switcher:hover,
   :root[data-appearance] .question-tag-row:not(.active):hover,
   :root[data-appearance] .question-card:not(.selected, .editing, .question-card-placeholder):hover,
@@ -140,22 +142,42 @@
     .source-beside-file-select > .app-select-trigger[aria-expanded="true"],
     .frame-send-count-trigger[aria-expanded="true"],
     .question-library-filter-toggle[aria-expanded="true"],
+    .question-library-filter-toggle.is-active,
     .question-library-sort-select.is-sorted > .app-select-trigger,
     .question-library-sort-select > .app-select-trigger[aria-expanded="true"],
     .question-library-display-select.is-active > .app-select-trigger,
-    .question-library-display-select > .app-select-trigger[aria-expanded="true"]
+    .question-library-display-select > .app-select-trigger[aria-expanded="true"],
+    .chalklee-paper-view-details.is-customized > .chalklee-paper-view-details-trigger,
+    .chalklee-paper-view-details-trigger[aria-expanded="true"],
+    .chalklee-view-settings-chip[aria-pressed="true"]
   ):hover {
     color: var(--cm-ui-selected-fg);
     background: var(--cm-ui-selected-bg);
+  }
+
+  :root[data-appearance] body :is(
+    .chalklee-answer-lines-controls .chalklee-answer-lines-delete
+  ):hover {
+    color: var(--cm-ui-danger);
+    background: var(--cm-ui-danger-surface);
+  }
+
+  :root[data-appearance] body .chalklee-view-settings-col[data-active="true"] > .chalklee-view-settings-heading:hover {
+    color: var(--cm-theme-accent-ink);
+    background: transparent;
+    cursor: default;
   }
 
   /* Current locations and picked segments stay raised under the pointer. */
   :root[data-appearance] body :is(
     .question-library-match > button[aria-pressed="true"],
     .settings-segmented button.active,
-    .settings-tabs button.active,
-    .chalklee-output-version button[aria-checked="true"]
+    .chalklee-output-version button[aria-checked="true"],
+    .chalklee-paper-version > button[aria-checked="true"],
+    .chalklee-view-settings-segment > button[aria-checked="true"],
+    .chalklee-paper-element-segment > button[aria-checked="true"]
   ):hover {
+    color: var(--cm-theme-accent-ink);
     background: var(--cm-ui-surface-raised);
   }
 
@@ -198,7 +220,7 @@
   }
 
   /* Controls that already rest on the grey fill step up one alpha shade. */
-  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet, .figure-notice-secondary):hover:not(:disabled),
+  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .app-select-remove, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet, .figure-notice-secondary):hover:not(:disabled),
   :root[data-appearance] .question-card.striped:not(.selected, .editing, .question-card-placeholder):hover {
     background: var(--cm-ui-fill-hover);
   }

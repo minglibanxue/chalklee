@@ -323,4 +323,40 @@ describe("a page laid out by looking at it", () => {
     expect(content[4].content[1].content[0].content[0].content[0]).toMatchObject({ type: "table", attrs: {} });
     expect(content[4].content[1].content[0].content[0].content[0].attrs.borderless).toBeUndefined();
   });
+
+  it("draws pictures in proportion with the text when the original is printed in larger type", () => {
+    const page = { id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 595.28, heightPt: 841.89 };
+    const printed = { id: "pdf_image_1_1", dataUrl: page.dataUrl, widthPt: 200, heightPt: 100, pageBounds: [100, 500, 336, 119] as [number, number, number, number] };
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [page, printed] };
+    const input: PreparedImport = { sourcePath: "workbook.pdf", sourceHash: "abc", page: createEmptyChalkLeeDocument("test").appearance.page, units: [unit], warnings: [], printedBodyPt: { 1: 20 } };
+    const blocks: PageBlock[] = [{ question: { number: "1", stem: ["数一数。", { img: "fig_1" }] } }];
+    const draft = newAutonomousDraft();
+    draft.figures = [
+      { id: "page_1_fig_1", unitId: "page_1", crop: [100, 100, 200, 100], alt: "", widthPt: 120 },
+      { id: "page_1_kept", unitId: "page_1", crop: [0, 0, 1000, 1000], alt: "", widthPt: 400 }
+    ];
+    const content = (layout?: { fontSizePt: number }) => {
+      draft.layout = layout;
+      draft.fragments = [{ key: "page_1", order: 0, unitIds: ["page_1"], continuesPrevious: false, warnings: [], blocks: [
+        ...pageAgentDocumentBlocks([{ unitId: "page_1", blocks, figures: [figure("fig_1")] }]).map(entry => entry.node),
+        { type: "paragraph", content: [{ type: "imageInline", attrs: { assetId: "pdf_image_1_1", widthPt: 200 } }] },
+        { type: "image", attrs: { assetId: "page_1_kept", widthPt: 400 } }
+      ] }];
+      const pictures: any[] = [];
+      const walk = (node: any) => { if (node.type === "image" || node.type === "imageInline") pictures.push(node.attrs); node.content?.forEach(walk); };
+      compileAutonomousDraft(input, createEmptyChalkLeeDocument("test"), draft).document.content.content.forEach(walk);
+      return pictures.map(({ assetId, widthPt, heightPt }) => ({ assetId, widthPt, heightPt }));
+    };
+    // Text set at 11 pt from 20 pt type: the crop and the printed picture at 0.55 of their size; the page kept whole as it was.
+    expect(content()).toEqual([
+      { assetId: "page_1_fig_1", widthPt: 66, heightPt: 33 },
+      { assetId: "pdf_image_1_1", widthPt: 110, heightPt: 55 },
+      { assetId: "page_1_kept", widthPt: 400, heightPt: undefined }
+    ]);
+    // Kept in 16 pt, they are drawn at 0.8.
+    expect(content({ fontSizePt: 16 }).slice(0, 2).map(picture => picture.widthPt)).toEqual([96, 160]);
+    // Printed within a tenth of the text's size, nothing changes.
+    input.printedBodyPt = { 1: 11.5 };
+    expect(content().map(picture => picture.widthPt)).toEqual([120, 200, 400]);
+  });
 });

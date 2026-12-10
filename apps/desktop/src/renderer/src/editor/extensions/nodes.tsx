@@ -3,7 +3,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
 import type { Decoration } from "@tiptap/pm/view";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
@@ -11,6 +11,8 @@ import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
 import { enterAdjacentChalkLeeInlineMath, requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
 import { chalkLeeMathNodeView } from "../mathNodeView";
 import { chalkLeeBlankNodeView } from "../blankTyping";
+import { CHALKLEE_MAX_ANSWER_LINES, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesRemoveTransaction } from "../answerLineKeys";
+import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 
 export const commonIdAttribute = {
   id: { default: null },
@@ -235,9 +237,13 @@ export const ChalkLeePageBreakNode = Node.create({
   name: "pageBreak",
   group: "block",
   atom: true,
-  addAttributes: () => ({ id: { default: null } }),
+  addAttributes: () => ({
+    id: { default: null },
+    // The break the solutions collected at the end of the paper start after: the editor's alone (see solutionsAppendix.ts).
+    runtimeAuto: { default: null, rendered: false, parseHTML: () => null }
+  }),
   parseHTML: () => [{ tag: "div[data-chalklee-page-break]" }, { tag: "hr[data-chalklee-page-break]" }],
-  renderHTML: ({ node }) => ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id }, ["span", {}, "分页符 · 下一页"]]
+  renderHTML: ({ node }) => ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id, ...(node.attrs.runtimeAuto ? { "data-output": "" } : {}) }, ["span", {}, "分页符 · 下一页"]]
 });
 
 /** A thin rule across the text width; a pasted `<hr>` becomes one unless it marks a page break. */
@@ -280,6 +286,8 @@ export const ChalkLeeAnswerLinesNode = Node.create({
   isolating: true,
   addAttributes: () => ({
     ...commonIdAttribute,
+    // Rows the paper gave a worked question while it shows no answers: the editor's alone (see transientAnswerSpace.ts).
+    runtimeAuto: { default: null, rendered: false, parseHTML: () => null },
     spacingPt: { default: null, parseHTML: (element: HTMLElement) => element.hasAttribute("data-spacing") ? answerLineSpacing(element.getAttribute("data-spacing")) : null },
     style: { default: null, parseHTML: (element: HTMLElement) => answerLinesBlank(element.getAttribute("data-style")) ? "blank" : null }
   }),
@@ -309,12 +317,28 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
   const spacing = answerLineSpacing(node.attrs.spacingPt);
   const blank = answerLinesBlank(node.attrs.style);
   const caret = answerLinesCaret(decorations);
+  const rowCount = node.childCount;
+  const hasRemovableRow = rowCount > 1 && node.content.content.some(child => child.type.name === "answerLine" && child.content.size === 0);
   const space = (delta: number) => { const next = answerLineSpacing(spacing + delta); updateAttributes({ spacingPt: next === ANSWER_LINE_SPACING ? null : next }); };
+  const adjustRows = (delta: -1 | 1) => {
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    if (typeof pos !== "number") return;
+    const transaction = chalkLeeAnswerLinesAdjustRowsTransaction(editor.state, pos, delta);
+    if (transaction) editor.view.dispatch(transaction);
+  };
+  const removeLines = () => {
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    if (typeof pos !== "number") return;
+    const transaction = chalkLeeAnswerLinesRemoveTransaction(editor.state, pos);
+    if (!transaction) return;
+    editor.view.dispatch(transaction);
+    dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "作答区");
+  };
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
     <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
       data-style={blank ? "blank" : undefined} data-caret={caret || undefined} style={answerLineStyle(spacing)}
-      aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${node.childCount} 行，行距 ${spacing} 磅`}>
+      aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${rowCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
       {editor.isEditable ? (
         <span className="chalklee-answer-lines-controls" contentEditable={false}>
@@ -323,9 +347,15 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
             <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => updateAttributes({ style: "blank" })}>空白</button>
           </span>
           <i aria-hidden="true" />
+          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} /></button>
+          <span>{rowCount} 行</span>
+          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={14} /></button>
+          <i aria-hidden="true" />
           <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} /></button>
-          <span>行距 {spacing} 磅</span>
+          <span title={`行距 ${spacing} 磅`}>行距 {spacing}</span>
           <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} /></button>
+          <i aria-hidden="true" />
+          <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区" onMouseDown={keep} onClick={removeLines}><Trash2 size={13} /></button>
         </span>
       ) : null}
     </NodeViewWrapper>

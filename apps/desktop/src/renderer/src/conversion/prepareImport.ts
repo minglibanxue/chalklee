@@ -9,10 +9,12 @@ import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
 import { extractPdfNativeText, pdfNativeGeometry, readPdfPageByRules } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
+import { printedBodySize, scannedBodySize, textLayerBodySize } from "../../../shared/conversion/printedText";
 import { clipPdfPageBounds, detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { measurePdfColumns, pdfDocumentColumnCount, type PdfPageColumns } from "../../../shared/conversion/pdfColumns";
 import { chalkLeeColumnLayout } from "../../../shared/document/columnLayout";
 import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibility";
+import { imagePointsPerPixel } from "../../../shared/conversion/imageResolution";
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
 import { parseLatexDocument } from "../../../shared/latex/document";
@@ -65,6 +67,8 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         offset += item.numPages;
       }
       const pageColumns: (PdfPageColumns | undefined)[] = [];
+      // The size each file's body text is printed at, from its pages, in the points figures cut from them are measured in.
+      const printed = new Map<unknown, { pages: number[]; sizes: number[] }>();
       let spreadSheet = false;
       for (const [index, entry] of entries.entries()) {
         check();
@@ -101,6 +105,10 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         const spread = scanned ? detectPdfSpread(pixels, canvas.width, canvas.height, { widthPt: original.width, heightPt: original.height, textRuns }) : undefined;
         const extractedFigures = await extractPdfFigures(page, pageNumber, signal);
+        const scannedSize = scanned ? scannedBodySize(pixels, canvas.width, canvas.height) : undefined;
+        const bodySize = scanned ? scannedSize && scannedSize / viewport.scale : textLayerBodySize(text.items);
+        // Figures are measured in points of the paper they are laid out on, a spread's half being a paper of its own.
+        let laidOut = paper.imageScale;
         if (spread) {
           // A landscape two-page spread splits into two portrait pages, each read on its own and laid out again side by
           // side on the sheet they were printed on; a sheet printed on one half only is that half alone.
@@ -117,6 +125,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
             pageColumns.push(measurePdfColumns(pixels, canvas.width, canvas.height, { fromX: rx * canvas.width, toX: (rx + rw) * canvas.width }));
             const halfWidthPt = original.width * rw, halfHeightPt = original.height * rh;
             const halfPaper = importPdfPageSize(halfWidthPt, halfHeightPt);
+            laidOut = halfPaper.imageScale;
             const halfScale = importPdfPageImageScale(halfWidthPt, halfHeightPt);
             const halfCanvas = document.createElement("canvas");
             halfCanvas.width = Math.max(1, Math.ceil(halfWidthPt * halfScale));
@@ -181,9 +190,18 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
             ...(drawings.length ? { drawings: drawings.map(image => ({ ...image, widthPt: image.widthPt * paper.imageScale, heightPt: image.heightPt * paper.imageScale })) } : {})
           });
         }
+        const file = printed.get(entry.pdf) ?? { pages: [], sizes: [] };
+        printed.set(entry.pdf, file);
+        file.pages.push(pageNumber);
+        if (bodySize) file.sizes.push(bodySize * laidOut);
         canvas.width = canvas.height = 1;
         page.cleanup();
       }
+      const printedBodyPt = Object.fromEntries([...printed.values()].flatMap(({ pages, sizes }) => {
+        const size = printedBodySize(sizes);
+        return size ? pages.map(page => [page, Math.round(size * 100) / 100]) : [];
+      }));
+      if (Object.keys(printedBodyPt).length) result.printedBodyPt = printedBodyPt;
       // Laid out in the columns the original is printed in, as on its paper: a two-column workbook page in two, an A3
       // exam in three. A spread's sheet holds the columns of both its pages, as a landscape A4 of two pages in two columns
       // each is printed in four.
@@ -216,7 +234,9 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       // Inspect at original resolution: downsampling can erase a small real mark.
       if (scale === 1 && role !== "formula-preview" && !hasVisibleImagePixels(context.getImageData(0, 0, canvas.width, canvas.height).data)) return null;
-      return { dataUrl: canvas.toDataURL("image/png"), widthPt: (width ?? image.naturalWidth) * .75, heightPt: (height ?? image.naturalHeight) * .75, ...(role ? { role } : {}) };
+      // A size written with the picture is in CSS pixels; its own is at the resolution its file records.
+      const own = width === undefined && height === undefined ? imagePointsPerPixel(asset.bytes) : .75;
+      return { dataUrl: canvas.toDataURL("image/png"), widthPt: width !== undefined ? width * .75 : image.naturalWidth * own, heightPt: height !== undefined ? height * .75 : image.naturalHeight * own, ...(role ? { role } : {}) };
     } finally { URL.revokeObjectURL(url); }
   };
   if (/\.tex$/i.test(sourcePath)) {

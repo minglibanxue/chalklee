@@ -150,6 +150,17 @@ export function ChalkLeeMathEditingHost({ editor, active, onSave, onNotice }: {
       const position = current.kind === "insert-block" ? current.position : current.bookmark.resolve(editor.state.doc).from;
       return editor.view.coordsAtPos(position);
     }}
+    getText={() => {
+      const current = sessionRef.current?.target;
+      if (!current || editor.isDestroyed) return null;
+      if (current.kind === "edit") {
+        const dom = editor.view.nodeDOM(current.position);
+        if (dom instanceof Element) return dom;
+      }
+      const position = current.kind === "insert-block" ? current.position : current.bookmark.resolve(editor.state.doc).from;
+      const { node } = editor.view.domAtPos(position);
+      return node instanceof Element ? node : node.parentElement;
+    }}
     onChange={value => {
       if (sessionRef.current?.key !== session.key) return;
       draftRef.current = value;
@@ -176,10 +187,34 @@ const symbols = [
   ["求和", "\\sum_{#?}^{#?}", "∑"], ["积分", "\\int_{#?}^{#?}", "∫"]
 ];
 
-function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnchor, onChange, onCommit, onCancel, onSave }: {
+let mathFacesSheet: CSSStyleSheet | null | undefined;
+
+/**
+ * A field being edited sets its words in the faces of the text the formula is in, and so Chinese written outside
+ * \text, as the formula shows it once it is done (`chineseAsText`): the field's own math faces, in its shadow root,
+ * have no Chinese and would leave it to the system's sans-serif.
+ */
+function withTextFaces(field: MathfieldElement, text: Element | null) {
+  if (!text) return;
+  const faces = getComputedStyle(text).fontFamily;
+  field.style.setProperty("--text-font-family", faces);
+  field.style.setProperty("--chalklee-chinese-font", faces);
+  try {
+    if (mathFacesSheet === undefined) {
+      mathFacesSheet = new CSSStyleSheet();
+      mathFacesSheet.replaceSync(".ML__cmr, .ML__mathbf { font-family: KaTeX_Main, var(--chalklee-chinese-font, serif); } .ML__mathit { font-family: KaTeX_Math, var(--chalklee-chinese-font, serif); }");
+    }
+    const root = field.shadowRoot;
+    if (root && mathFacesSheet && !root.adoptedStyleSheets.includes(mathFacesSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, mathFacesSheet];
+  } catch { mathFacesSheet = null; }
+}
+
+function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnchor, getText, onChange, onCommit, onCancel, onSave }: {
   initialLatex: string; inline: boolean; inserting: boolean;
   readDraftRef: MutableRefObject<(() => string) | null>;
   getAnchor(): { left: number; top: number; bottom: number } | null;
+  /** The text the formula is in, for its faces. */
+  getText(): Element | null;
   onChange(value: string): void; onCommit(value: string, focus: boolean): void; onCancel(): void; onSave(): void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -221,6 +256,7 @@ function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnc
     field.menuItems = [];
     field.popoverPolicy = "off";
     field.setAttribute("placeholder", "\\text{输入公式}");
+    withTextFaces(field, getText());
     syncVisual(initialLatex);
     const position = () => {
       const anchor = current.current.getAnchor();
@@ -404,6 +440,8 @@ function InlineMathSession({ editor, sessionKey, initialLatex, editing, replaced
       field.popoverPolicy = "off";
       field.setAttribute("aria-label", editing ? "编辑公式" : "输入公式");
       field.setAttribute("placeholder", "\\text{公式}");
+      // Words in the formula keep the face of the line around it while it is edited, as they show once it is done.
+      withTextFaces(field, wrapper);
       syncVisual(initialLatex);
     } catch { current.current.onCancel(); return; }
     readDraftRef.current = () => current.current.readDraft();

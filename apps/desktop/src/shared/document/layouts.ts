@@ -2,6 +2,7 @@ export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
+import { chalkLeeDocumentChineseFont, documentFontParts } from "./bodyFonts";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
 export const CHALKLEE_DEFAULT_BOX_STYLE: ChalkLeeBoxStyle = {
@@ -56,6 +57,47 @@ export function chalkLeeLayoutBodyOf(body: ChalkLeeTextAppearance): ChalkLeeLayo
     ...(sameChalkLeeValue(body.fontFamilies, CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies) ? {} : { fontFamilies: [...body.fontFamilies] }),
     fontSizePt: body.fontSizePt, lineHeight: body.lineHeight, ...(body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: body.paragraphSpaceAfterPt } : {})
   };
+}
+
+/**
+ * The body text a document has once it takes `layout`. What the layout it is in, `previous`, set and is still so goes
+ * back to the standard first, so a template looks the same whichever one was tried before (小学楷体三号, then 无).
+ * Then the layout sets what it chose: its size, line height and paragraph spacing, and its fonts only when it chose
+ * any; a template made on the computer's fonts leaves each document's own, as a template without body text does.
+ * The Chinese and the Latin face each go their own way, as 正文 sets them: a template choosing 楷体 alone keeps the
+ * document's Arial, and its 楷体 goes back when it is left even after the Latin face was changed.
+ */
+export function chalkLeeLayoutAppliedBody(body: ChalkLeeTextAppearance, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeTextAppearance {
+  const standard = CHALKLEE_STANDARD_APPEARANCE.body;
+  const spacing = (from: { fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number }) =>
+    ({ fontSizePt: from.fontSizePt, lineHeight: from.lineHeight, paragraphSpaceAfterPt: from.paragraphSpaceAfterPt ?? 0 });
+  const own = fontChoices(body.fontFamilies);
+  let { latin, chinese } = own;
+  let sizes = spacing(body);
+  if (previous?.body) {
+    const was = previous.body.fontFamilies ? fontChoices(previous.body.fontFamilies) : null;
+    if (was?.latin && sameChalkLeeValue(latin, was.latin)) latin = null;
+    if (was?.chinese && sameChalkLeeValue(chinese, was.chinese)) chinese = null;
+    if (sameChalkLeeValue(sizes, spacing(previous.body))) sizes = spacing(standard);
+  }
+  if (layout.body) {
+    const chosen = layout.body.fontFamilies ? fontChoices(layout.body.fontFamilies) : null;
+    if (chosen?.latin) latin = chosen.latin;
+    if (chosen?.chinese) chinese = chosen.chinese;
+    sizes = spacing(layout.body);
+  }
+  const standardParts = documentFontParts(standard.fontFamilies);
+  const fontFamilies = sameChalkLeeValue({ latin, chinese }, own) ? body.fontFamilies : [...latin ?? standardParts.latin, ...chinese ?? standardParts.chinese];
+  const { paragraphSpaceAfterPt: _space, ...rest } = body;
+  const next = { ...rest, fontFamilies: [...fontFamilies], fontSizePt: sizes.fontSizePt, lineHeight: sizes.lineHeight,
+    ...(sizes.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: sizes.paragraphSpaceAfterPt } : {}) };
+  return sameChalkLeeValue(next, body) ? body : next;
+}
+
+/** The faces a body chose for each script, `null` for one that follows this computer's default. */
+function fontChoices(fontFamilies: readonly string[]): { latin: string[] | null; chinese: string[] | null } {
+  const parts = documentFontParts(fontFamilies);
+  return { latin: parts.latinFollows ? null : parts.latin, chinese: chalkLeeDocumentChineseFont(fontFamilies) === null ? null : parts.chinese };
 }
 
 /** Whether the body text is the application's, its fonts the computer's: then a layout made from the document leaves each document's own. */
@@ -262,9 +304,9 @@ export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromL
  * Give a document another layout as one change. Each box keeps its title and takes the layout's box style with the
  * same title (注意 → 注意, 例题 → 例题), else one whose title means the same (易错提醒 → 注意, 典例精讲 → 例题),
  * otherwise the default box style. Numbering by the title (例1, 例2) belongs to the boxes as much as to the look, so it
- * stays as it was.
+ * stays as it was. `previous` is the layout the document is in, for its body text (see `chalkLeeLayoutAppliedBody`).
  */
-export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout): ChalkLeeDocument {
+export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeDocument {
   const next = structuredClone(document);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
@@ -289,12 +331,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   else if (layout.name && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(layout.name)) appearance.design = { name: layout.name, css: "" };
   else delete appearance.design;
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
-  if (layout.body) {
-    const { paragraphSpaceAfterPt: _space, ...body } = appearance.body;
-    appearance.body = { ...body, fontFamilies: [...(layout.body.fontFamilies ?? CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies)],
-      fontSizePt: layout.body.fontSizePt, lineHeight: layout.body.lineHeight,
-      ...(layout.body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: layout.body.paragraphSpaceAfterPt } : {}) };
-  }
+  appearance.body = chalkLeeLayoutAppliedBody(appearance.body, layout, previous);
   if (Object.keys(styles).length) appearance.boxStyles = styles;
   else delete appearance.boxStyles;
   if (defaultRef) appearance.defaults.boxStyleRef = defaultRef;

@@ -11,7 +11,7 @@ import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editi
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeePaperSettings, chalkLeePaperSettingsTransaction, withChalkLeePaperSettings, type ChalkLeePaperSettings } from "./paperSettings";
-import { chalkLeeTagSuggestions } from "./tags";
+import { chalkLeeContextTags, chalkLeeTagSuggestions } from "./tags";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
 const setup = (paper: ChalkLeePaperSettings) => EditorState.create({ schema, plugins: [history()], doc: schema.nodeFromJSON({
@@ -79,13 +79,20 @@ describe("paper year and grade in document properties", () => {
 
 describe("tag suggestions", () => {
   const workspace = [{ value: "代数式求值", count: 12 }, { value: "整式", count: 8 }, { value: "代数式", count: 5 }, { value: "易错", count: 20 }];
-  it("puts exact and prefix matches first, skips tags the question has and names grade and year tags", () => {
+  it("puts exact and prefix matches first and skips tags the question has; year and grade have rows of their own", () => {
     expect(chalkLeeTagSuggestions("代数式", workspace, [])).toEqual([{ tag: "代数式", meta: "5 题" }, { tag: "代数式求值", meta: "12 题" }]);
     expect(chalkLeeTagSuggestions("代数式", workspace, ["代数式"]).map(item => item.tag)).toEqual(["代数式求值"]);
-    expect(chalkLeeTagSuggestions("初", workspace, ["初一"])).toEqual([{ tag: "初二", meta: "年级" }, { tag: "初三", meta: "年级" }]);
-    expect(chalkLeeTagSuggestions("2024", workspace, [])).toEqual([{ tag: "2024", meta: "年份" }]);
+    expect(chalkLeeTagSuggestions("初", workspace, ["初一"])).toEqual([]);
+    expect(chalkLeeTagSuggestions("2024", workspace, [])).toEqual([]);
     expect(chalkLeeTagSuggestions("  ", workspace, [])).toEqual([]);
     // Tags in the library's groups name their group.
     expect(chalkLeeTagSuggestions("代数式", workspace, [], 8, new Map([["代数式", "数与式"]]))[0]).toEqual({ tag: "代数式", meta: "数与式 · 5 题" });
+  });
+
+  it("sets a question's year or grade as the one tag of its kind, keeping the other tags in order", () => {
+    expect(chalkLeeContextTags(["2024", "初三", "代数式"], "year", 2019)).toEqual(["初三", "代数式", "2019年"]);
+    expect(chalkLeeContextTags(["2024", "2023年", "代数式"], "year", null)).toEqual(["代数式"]);
+    expect(chalkLeeContextTags(["初三", "九年级", "中考", "代数式"], "grade", 10)).toEqual(["中考", "代数式", "高一"]);
+    expect(chalkLeeContextTags([], "grade", 8)).toEqual(["八年级"]);
   });
 });

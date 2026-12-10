@@ -88,7 +88,7 @@ describe("Markdown export", () => {
     const { markdown } = createChalkLeeMarkdown(await archive(document), { solutionPlacement: "end" });
     expect(markdown.match(/正确答案甲/g)).toHaveLength(1);
     expect(markdown.indexOf("## 参考答案与解析")).toBeGreaterThan(markdown.indexOf("B. 乙"));
-    expect(markdown).toContain("**第 例1 题**\n\n**【答案】** 正确答案甲");
+    expect(markdown).toContain("**例1**\n\n**【答案】** 正确答案甲");
   });
 
   it("omits answers and analysis when requested", async () => {

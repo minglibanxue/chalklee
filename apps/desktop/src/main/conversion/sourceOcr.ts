@@ -97,15 +97,17 @@ function transcribed(page: number, reading: OcrReference): SourceOcrPage {
   };
 }
 
+/** Pages of an original read with a service, by page, and the pages it could not read with why. */
+export interface SourceReadings { service: string; pageCount: number; wanted: number[]; readings: Map<number, OcrReference>; failures: Map<number, string> }
+
 /**
- * Reads pages of an original PDF with the OCR the teacher chose for external AI applications, as a conversion sends them.
- * Each page read is kept with the conversion caches, so asking again for it costs nothing.
+ * Reads pages of an original PDF with an OCR service, as a conversion sends them, each page kept with the conversion
+ * caches. `explicit`: the pages were asked for by number, so one past the end is an error rather than left out.
+ * `until`: no page is started after this time; what was started is still read to the end and kept.
  */
-export async function recognizeSourcePages(options: SourceOcrOptions): Promise<SourceOcrResult> {
-  const { ocr, pages, signal } = options;
-  if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部连接”中选用；现在请看 document_preview 的页面截图。");
-  if (pages && (!pages.length || pages.length > MOST_OCR_PAGES || pages.some(page => !Number.isInteger(page) || page < 1))) throw new Error(`每次识别 1–${MOST_OCR_PAGES} 页，页码从 1 开始。`);
-  let wanted = [...new Set(pages ?? [1, 2, 3])].sort((a, b) => a - b);
+export async function readSourcePages(options: SourceOcrOptions & { ocr: ConversionOcr }, pages: number[], explicit: boolean, until = Infinity): Promise<SourceReadings> {
+  const { ocr, signal } = options;
+  let wanted = [...new Set(pages)].sort((a, b) => a - b);
   const service = OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider;
   const directory = await openConversionStorage(options.root, "import-cache", sha256(`source-ocr\n${VERSION}\n${sha256(options.pdf)}\n${serviceOf(ocr)}`));
   const fileOf = (page: number) => path.join(directory, `ocr-page-${page}.json`);
@@ -117,11 +119,11 @@ export async function recognizeSourcePages(options: SourceOcrOptions): Promise<S
   }
   const missing = wanted.filter(page => !readings.has(page));
   const failures = new Map<number, string>();
-  if (missing.length) {
+  if (missing.length && Date.now() < until) {
     const rendered = await options.render(options.pdf, missing, signal ?? new AbortController().signal);
     pageCount = rendered.count;
     if (missing.some(page => page > rendered.count)) {
-      if (pages) throw new Error(`原稿共 ${rendered.count} 页，请选择有效页码。`);
+      if (explicit) throw new Error(`原稿共 ${rendered.count} 页，请选择有效页码。`);
       wanted = wanted.filter(page => page <= rendered.count);
     }
     const recognizer = options.recognizer ?? pageRecognizer(ocr);
@@ -147,15 +149,27 @@ export async function recognizeSourcePages(options: SourceOcrOptions): Promise<S
     };
     // A page the caller stopped waiting for is finished and kept; no further page is started.
     const worker = async () => {
-      for (let page = queue.shift(); page && !accountProblem && !signal?.aborted; page = queue.shift()) await read(page);
+      for (let page = queue.shift(); page && !accountProblem && !signal?.aborted && Date.now() < until; page = queue.shift()) await read(page);
     };
     await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, queue.length) }, worker));
     signal?.throwIfAborted();
     // A wrong key or an empty balance stops every page alike; it is said once.
     if (accountProblem) throw new Error(accountProblem.message.includes(service) ? accountProblem.message : `${service}：${accountProblem.message}`);
   }
+  return { service, pageCount: pageCount ?? 0, wanted, readings, failures };
+}
+
+/**
+ * Reads pages of an original PDF with the OCR the teacher chose for external AI applications, as a conversion sends them.
+ * Each page read is kept with the conversion caches, so asking again for it costs nothing.
+ */
+export async function recognizeSourcePages(options: SourceOcrOptions): Promise<SourceOcrResult> {
+  const { ocr, pages } = options;
+  if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部 AI 连接”中选用；现在请看 document_preview 的页面截图。");
+  if (pages && (!pages.length || pages.length > MOST_OCR_PAGES || pages.some(page => !Number.isInteger(page) || page < 1))) throw new Error(`每次识别 1–${MOST_OCR_PAGES} 页，页码从 1 开始。`);
+  const { service, pageCount, wanted, readings, failures } = await readSourcePages({ ...options, ocr }, pages ?? [1, 2, 3], !!pages);
   return {
-    service, pageCount: pageCount!,
+    service, pageCount,
     pages: wanted.map(page => {
       const reading = readings.get(page);
       return reading ? transcribed(page, reading) : { page, error: failures.get(page) ?? "这一页没有识别出来。" };

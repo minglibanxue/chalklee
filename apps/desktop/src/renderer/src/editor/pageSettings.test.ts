@@ -154,6 +154,42 @@ describe("the body text of the whole document", () => {
     expect(chalkLeeBodySettingsTransaction(state, { lineHeight: 2 })).toBeNull();
   });
 
+  it("changes the fonts even where the template's CSS set them on the whole page", () => {
+    const css = ':root { --design-primary: #1f4e8c; font-family: "Songti SC", serif !important; }';
+    let { state } = withBody(css);
+    // 正文 says so until a face is chosen.
+    expect(chalkLeeShownBody(state.doc.attrs.runtimeBody, css).cssFontFaces).toEqual(['"Songti SC"', "serif"]);
+    const fontFamilies = chalkLeeDocumentFontFamilies(state.doc.attrs.runtimeBody.fontFamilies, { chinese: "kaiti" });
+    state = state.apply(chalkLeeBodySettingsTransaction(state, { fontFamilies })!);
+    const next = state.doc.attrs.runtimeDesign.css as string;
+    expect(next).not.toContain("font-family");
+    expect(chalkLeeShownBody(state.doc.attrs.runtimeBody, next).cssFontFaces).toBeNull();
+    expect(next).toContain("--design-primary: #1f4e8c");
+    expect(state.doc.attrs.runtimeBody.fontFamilies).toEqual(fontFamilies);
+  });
+
+  it("reads and takes apart a font shorthand the CSS set on the whole page", () => {
+    const css = ':root { font: bold 12pt/1.6 "Songti SC", serif !important; }';
+    let { state } = withBody(css);
+    const shown = chalkLeeShownBody(state.doc.attrs.runtimeBody, css);
+    expect(shown).toMatchObject({ fontSizePt: 12, lineHeight: 1.6, cssFontFaces: ['"Songti SC"', "serif"] });
+    // Choosing a face takes the faces off; the size and line height the CSS gave stay, still winning over the paper.
+    state = state.apply(chalkLeeBodySettingsTransaction(state, { fontFamilies: chalkLeeDocumentFontFamilies(state.doc.attrs.runtimeBody.fontFamilies, { chinese: "kaiti" }) })!);
+    const next = state.doc.attrs.runtimeDesign.css as string;
+    expect(next).not.toMatch(/font-family|font:/);
+    expect(next).toContain("font-size: 12pt !important");
+    expect(next).toContain("line-height: 1.6 !important");
+    expect(next).toContain("font-weight: bold !important");
+  });
+
+  it("reads faces the CSS names through its own variables", () => {
+    const css = ':root { --design-font: "Songti SC", serif; font-family: var(--design-font) !important; }';
+    expect(chalkLeeShownBody(withBody(css).state.doc.attrs.runtimeBody, css).cssFontFaces).toEqual(['"Songti SC"', "serif"]);
+    // Without !important the paper's own body font shows, and so 正文 shows that.
+    const unimportant = ':root { font-family: "Kaiti SC", serif; }';
+    expect(chalkLeeShownBody(withBody(unimportant).state.doc.attrs.runtimeBody, unimportant).cssFontFaces).toBeNull();
+  });
+
   it("rejects sizes and line heights no paper can use", () => {
     const { state } = withBody();
     for (const fontSizePt of [0, -1, NaN, 200]) expect(chalkLeeBodySettingsTransaction(state, { fontSizePt })).toBeNull();

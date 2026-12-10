@@ -376,3 +376,13 @@ export function chalkLeeContentPreviewParts(node: ProseMirrorNode): Array<{ text
 export function chalkLeeOptionPreview(node: ProseMirrorNode) {
   return chalkLeeContentPreviewParts(node).map(part => part.text.trim()).join(" ").replace(/\s+/g, " ").trim() || "空白选项";
 }
+
+/**
+ * Whether a key pressed in a node's controls (its six-dot handle and menu) is typing in a field there. Only fields
+ * inside the controls count: the page around them is itself editable.
+ */
+export function chalkLeeTypingInControls(event: { target: EventTarget | null; currentTarget: EventTarget | null }) {
+  if (!(event.target instanceof Element) || !(event.currentTarget instanceof Element)) return false;
+  const field = event.target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='plaintext-only']");
+  return Boolean(field && event.currentTarget.contains(field));
+}

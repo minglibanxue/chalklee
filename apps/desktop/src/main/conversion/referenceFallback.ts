@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { opensUnclaimedQuestion } from "./secondChoices";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
+import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
 import { compileOptionalSplitRules, headingLevelAt, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
@@ -22,7 +22,14 @@ interface Candidate {
   unclear?: boolean;
   /** Its options printed on one line, kept in the stem. */
   inlineOptions?: boolean;
+  /** Pictures on lines of their own after its options, the question's own unless another option follows. */
+  pictures?: Entry[];
 }
+
+/** A line that is only pictures: as read from the original, or kept as its address where a web picture did not download. */
+const PICTURE_LINE = /^(?:\s*(?:\[图片 [^\]]+\]|\[图片：[^\]]*\]\s*\(\S+\)))+\s*$/;
+/** A picture's name under it: "图2", "第5题图". */
+const FIGURE_CAPTION = new RegExp(`^(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})$`);
 
 /** An answer label alone on its line carries nothing of its own; the label prefix is left for the compiler otherwise. */
 const solutionRef = (entry: Entry) => {
@@ -68,6 +75,10 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     else if (open.answer.length || open.analysis.length) { open.entries.pop(); open = undefined; }
     else {
       const option = entry.text.match(/^\s*([A-H])\s*[.．、]\s*/);
+      // A picture printed beside the options is read after them: it goes above them, as a figure below the choices does
+      // in a conversion's reading. Followed by another option, it is one of them, and the question stays unclear.
+      if (open.options.length && !open.unclear && (PICTURE_LINE.test(entry.text) || open.pictures?.length && FIGURE_CAPTION.test(entry.text.trim()))) { (open.pictures ??= []).push(entry); return; }
+      if (open.pictures?.length) { open.unclear = true; return; }
       // Several options printed on one line stay with the stem rather than being cut by guesswork.
       if (option?.[1] === String.fromCharCode(65 + open.options.length) && importOptionAnchors(entry.text).length <= 1)
         open.options.push({ label: option[1], content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] });
@@ -95,6 +106,7 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       }
     }
   });
+  for (const candidate of found) if (candidate.pictures?.length && !candidate.unclear) candidate.stem.push(...candidate.pictures.map(entry => ({ ref: entry.ref })));
   return found;
 }
 
@@ -394,10 +406,11 @@ const OPTION_A = /^\s*A\s*[.．、]/, OPTION_B = /^\s*B\s*[.．、]/;
  * Where a conversion by rules may have divided the paper wrong, so the teacher checks those few places rather than every
  * question: a question without a number, one left as text, a number that does not follow the one before (examples and
  * practice are numbered apart, and a heading may start the numbering again), and lines with options in no question.
+ * `inlineOptions`: also a question whose options stay in its stem, printed on a line the rules could not divide surely.
  */
-function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[], rest: Candidate[], covered: Set<string>, placed: Set<string>): RuleDoubt[] {
+function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[], rest: Candidate[], covered: Set<string>, placed: Set<string>, inlineOptions = false): RuleDoubt[] {
   const doubts: RuleDoubt[] = [];
-  const add = (number: string | undefined, ref: string, reason: string) => doubts.push({ ...(number ? { number } : {}), ref, reason });
+  const add = (number: string | undefined, ref: string, reason: string, whole = false) => doubts.push({ ...(number ? { number } : {}), ref, reason, ...(whole ? { whole } : {}) });
   const last = new Map<string, number>();
   // Questions left unread one after another, as after a number misprinted ("80,") breaks the run, are one place.
   let unread: { doubt: RuleDoubt; to: number } | undefined;
@@ -432,6 +445,8 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
     add(candidate.number, ref, number > before + 1 ? `前一题是${previous}，中间的题可能没有认出来，请核对`
       : number === before ? `前一题也是${previous}，请核对` : `前一题是${previous}，题号接不上，请核对`);
   }
+  // Options on one line that could not be told apart without guessing stay in the stem, for the teacher to divide.
+  if (inlineOptions) for (const candidate of accepted) if (candidate.inlineOptions && !candidate.options.length) add(candidate.number || undefined, candidate.entries[0].ref, "选项写在了题干里，没有分开，请核对", true);
   // A run of options after an answer, under a line that is neither the label nor an introduction ("逐项分析如下："), is
   // most likely the next question, its number unread, taken for the rest of the answer.
   for (const candidate of accepted) {
@@ -461,9 +476,10 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
 /**
  * Organizes what the agent left, without a model and without retyping: every paragraph keeps its reference. Only what
  * the paper marks clearly becomes a question; a numbered note that merely looks like one stays as text. With the
- * teacher's markers (`splitRules`), it reads as converting by rules does and says where it is not sure.
+ * teacher's markers (`splitRules`), it reads as converting by rules does and says where it is not sure; `inlineOptions`,
+ * where options stay in a stem as well.
  */
-export function organizeRemainingReferences(input: PreparedImport, template: ChalkLeeDocument, written: AutonomousDraft): ReferenceFill {
+export function organizeRemainingReferences(input: PreparedImport, template: ChalkLeeDocument, written: AutonomousDraft, options: { inlineOptions?: boolean } = {}): ReferenceFill {
   const compiles = (draft: AutonomousDraft) => {
     try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, draft), true).document); return true; }
     catch { return false; }
@@ -552,7 +568,7 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     draft, organized: accepted.filter(candidate => !keyed.has(candidate)).map(candidate => candidate.number),
     left: rest.map(candidate => candidate.number),
     unplaced: entries.some(entry => !covered.has(entry.ref)),
-    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered, placed) : [],
+    doubts: compiled ? ruleDoubts(entries, found, accepted, rest, covered, placed, options.inlineOptions) : [],
     parts
   };
 }

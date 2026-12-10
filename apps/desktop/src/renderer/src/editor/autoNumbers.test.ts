@@ -1,13 +1,10 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import type { NodeViewProps } from "@tiptap/react";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
+import { EditorState, Plugin } from "@tiptap/pm/state";
 import { history, undo } from "@tiptap/pm/history";
 import { parseHTML } from "linkedom";
-import { QuestionNodeView } from "./extensions/QuestionNodeView";
-import { getSchema, type Editor } from "@tiptap/core";
+import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { chalkLeeAutoNumberDecorations } from "./autoNumbers";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions, plainQuestionStemEdit } from "./extensions/questionNodes";
@@ -28,6 +25,7 @@ const question = (id: string, number: Record<string, unknown> = { mode: "auto" }
 function numbers(doc: ReturnType<typeof schema.nodes.doc.create>) {
   const found: Record<string, string> = {};
   for (const decoration of chalkLeeAutoNumberDecorations(doc).find()) {
+    if (decoration.spec.autoNumber === undefined) continue;
     const node = doc.nodeAt(decoration.from);
     found[String(node?.attrs.id)] = `${decoration.spec.autoNumber}.`;
   }
@@ -46,22 +44,37 @@ describe("ChalkLee automatic question numbers", () => {
     expect(numbers(doc)).toEqual({ a: "1.", d: "4." });
   });
 
-  it("keeps its own displayed number when content edits and undo replace the outer frame style", () => {
-    let state = EditorState.create({ schema, doc: schema.nodes.doc.create(null, [question("first"), question("second")]), plugins: [history()] });
-    const original = state.doc;
-    const position = original.firstChild!.nodeSize;
-    const displayed = () => {
-      const props = { editor: { state, schema } as Editor, node: state.doc.nodeAt(position)!, getPos: () => position,
-        selected: false, decorations: chalkLeeAutoNumberDecorations(state.doc).find().filter(decoration => decoration.from === position) } as unknown as NodeViewProps;
-      const { document } = parseHTML(renderToStaticMarkup(createElement(QuestionNodeView, props)));
-      return document.querySelector(".chalklee-question-object")?.getAttribute("style");
-    };
-    expect(displayed()).toContain("--chalklee-number-value:2");
-    state = state.apply(state.tr.insertText("edited", position + 3));
-    expect(displayed()).toContain("--chalklee-number-value:2");
-    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
-    expect(state.doc.eq(original)).toBe(true);
-    expect(displayed()).toContain("--chalklee-number-value:2");
+  it("keeps displayed numbers and question spacing in sync across edits, deletion and undo", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const doc = schema.nodes.doc.create(null, [question("first"), question("second"), schema.nodes.heading.create({ level: 2 })]);
+    const state = EditorState.create({ schema, doc, plugins: [history(), new Plugin({
+      props: { decorations: state => chalkLeeAutoNumberDecorations(state.doc) }
+    })] });
+    let view: EditorView | undefined;
+    try {
+      view = new EditorView(document.querySelector("main"), { state });
+      const first = document.querySelector('[data-node-id="first"]')!;
+      const second = document.querySelector('[data-node-id="second"]')!;
+      expect(first.getAttribute("data-following-block")).toBe("question");
+      expect(second.getAttribute("data-following-block")).toBe("heading");
+      const number = () => document.querySelector('[data-node-id="second"]')?.getAttribute("data-chalklee-auto-number");
+      expect(number()).toBe("2");
+      const position = doc.firstChild!.nodeSize;
+      view.dispatch(view.state.tr.insertText("edited", position + 3));
+      expect(number()).toBe("2");
+      view.dispatch(view.state.tr.delete(0, position));
+      expect(number()).toBe("1");
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(number()).toBe("2");
+      expect(view.state.doc.firstChild?.attrs.id).toBe("first");
+    } finally {
+      view?.destroy();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the wrapper only for text edits in a nonempty stem, not structure or attribute changes", () => {

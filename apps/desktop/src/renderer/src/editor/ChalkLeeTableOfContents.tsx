@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { chalkLeeTocLook, chalkLeeTocPages, chalkLeeTocTitle, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocEntry } from "@chalklee/format";
+import { chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, chalkLeeTocLook, chalkLeeTocPages, chalkLeeTocTitle, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocEntry } from "@chalklee/format";
+import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { useEffect, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { ChalkLeePaperTextEditor } from "./ChalkLeeCover";
@@ -66,7 +67,9 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, entries, page, first
           style={{
             top: (firstPage + index) * (pageHeightPx + DOCUMENT_PAGE_GAP_PX), width: pageWidthPx, height: pageHeightPx,
             padding: `${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt`,
-            fontFamily: (look.fontFamilies?.length ? look.fontFamilies : fontFamilies).join(", ") || undefined,
+            // Faces chosen for the contents apply to their own script; else it is in the body's.
+            fontFamily: (look.fontFamilies?.length ? chalkLeeSpanFontFamily(look.fontFamilies.map(quoteCssFontFamily).join(", "))
+              : chalkLeeFontFamilyWithLatin(fontFamilies.map(quoteCssFontFamily).join(", "))) || undefined,
             "--chalklee-toc-color": look.color, "--chalklee-toc-accent": look.accentColor
           } as React.CSSProperties}
           onClick={() => onSelect()}>

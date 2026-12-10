@@ -1,5 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { renderToString } from "katex";
+import "katex/contrib/mhchem";
+import { editableChemistryLatex } from "./mathLatex";
 
 export const docxXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
@@ -177,7 +179,8 @@ function render(node: Element): string {
 /** Write a native Word equation, with the full source intact if a construct cannot be converted. */
 export function docxMath(latex: string, displayMode = false): string {
   try {
-    const mathml = renderToString(latex, { output: "mathml", strict: "ignore", displayMode });
+    // Chemistry written the plain way, as the formula editor shows it: Word has no \ce, and KaTeX's draws it with phantoms.
+    const mathml = renderToString(editableChemistryLatex(latex), { output: "mathml", strict: "ignore", displayMode });
     const equation = elements(parser.parse(mathml)).map(render).join("");
     if (equation) return mathElement("oMath", equation);
   } catch { /* Keep the complete expression below. */ }

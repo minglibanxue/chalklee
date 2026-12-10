@@ -1,48 +1,237 @@
-import { ChevronLeft, ChevronRight, Fullscreen, ScanEye, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, ChevronLeft, ChevronRight, Fullscreen, ScanEye, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
+import { APP_MENU_OPEN_EVENT } from "../ui/appSelectBehavior";
+import { changePaperView, outputHasVersions, outputSolutionsShown, paperViewDetailsCustomized, teacherOffersAnswerSpace, type PaperView } from "../editor/outputChoice";
 
-function SolutionVisibilityToggles({ answer, analysis, space, notes, stripes, disabled, onAnswer, onAnalysis, onSpace, onNotes, onStripes }: {
-  answer: boolean;
-  analysis: boolean;
-  /** Absent where the paper has no such switch. */
-  space?: boolean;
-  /** Absent where no question has a note. */
-  notes?: boolean;
+const usePopoverLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
+  if (!customized) return "显示设置";
+  if (view.version === "student") return "显示设置（学生版不含作答区）";
+  const hasSolutions = outputSolutionsShown(present);
+  if (!hasSolutions) return "显示设置（教师版不含作答区）";
+  const parts: string[] = [];
+  if (present.answers && view.answers) parts.push("答案");
+  if (present.analysis && view.analysis) parts.push("解析");
+  if (teacherOffersAnswerSpace(view, present, ownAnswerSpace) && view.answerSpace) parts.push("作答区");
+  if (notes && view.notes) parts.push("备注");
+  parts.push(view.placement === "end" ? "文档末尾" : "每道题后");
+  return `显示设置（教师版：${parts.join("、")}）`;
+}
+
+/**
+ * Two-column popover above the bottom view controls: teacher's version on the left, student's on the right,
+ * keeping toggles and the placement segmented switch visually distinct while matching the output dialog.
+ */
+function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, customized, disabled, onChange }: {
+  view: PaperView;
+  present: { answers: boolean; analysis: boolean };
+  notes: boolean;
+  ownAnswerSpace: boolean;
+  customized: boolean;
+  disabled: boolean;
+  onChange(change: Partial<PaperView>): void;
+}) {
+  const id = useId();
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  const close = useCallback(() => setOpen(false), []);
+  const toggleOpen = () => {
+    if (disabled) return;
+    if (open) { close(); return; }
+    window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT, { detail: id }));
+    setOpen(true);
+  };
+
+  const positionPopover = useCallback(() => {
+    const panel = popoverRef.current;
+    const anchor = triggerRef.current;
+    if (!panel || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = panel.offsetWidth || 338;
+    const height = panel.offsetHeight || 160;
+    const margin = 10;
+    const left = Math.max(margin, Math.min(window.innerWidth - width - margin, rect.right - width));
+    const aboveTop = rect.top - height - 8;
+    const top = aboveTop >= margin ? aboveTop : Math.min(window.innerHeight - height - margin, rect.bottom + 8);
+    Object.assign(panel.style, { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` });
+  }, []);
+
+  usePopoverLayoutEffect(() => {
+    if (!open) return;
+    const panel = popoverRef.current;
+    const anchor = triggerRef.current;
+    if (!panel || !anchor || disabled) { close(); return; }
+    panel.popover = "manual";
+    panel.showPopover();
+    positionPopover();
+    window.addEventListener("resize", positionPopover);
+    return () => {
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      window.removeEventListener("resize", positionPopover);
+    };
+  }, [open, disabled, close, positionPopover]);
+
+  usePopoverLayoutEffect(() => {
+    if (open) positionPopover();
+  }, [open, positionPopover, view.placement, notes, ownAnswerSpace]);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (rootRef.current?.contains(target) || popoverRef.current?.contains(target))) return;
+      close();
+    };
+    const closeOther = (event: Event) => { if ((event as CustomEvent<string>).detail !== id) close(); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    window.addEventListener(APP_MENU_OPEN_EVENT, closeOther);
+    window.addEventListener("blur", close);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      window.removeEventListener(APP_MENU_OPEN_EVENT, closeOther);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [id, open, close]);
+
+  const fullPresent = { ...present, notes };
+  const hasSolutions = outputSolutionsShown(present);
+  const showTeacherRoom = teacherOffersAnswerSpace(view, fullPresent, ownAnswerSpace);
+  const keepFocus = (event: React.MouseEvent) => event.preventDefault();
+  const chip = (key: string, label: string, checked: boolean, onToggle: () => void, opts?: { disabled?: boolean; title?: string; full?: boolean }) => (
+    <button key={key} type="button" className={`chalklee-view-settings-chip${opts?.full ? " is-full" : ""}`}
+      aria-pressed={checked} disabled={disabled || opts?.disabled} title={opts?.title}
+      onMouseDown={keepFocus} onClick={onToggle}>
+      <span className="chalklee-view-settings-check" aria-hidden="true">{checked ? <Check size={11} strokeWidth={2.4} /> : null}</span>
+      <span>{label}</span>
+    </button>
+  );
+
+  const teacherItems = [
+    present.answers ? chip("answers", "答案", view.answers, () => onChange({ version: "teacher", answers: !view.answers }), {
+      disabled: view.answers && changePaperView(view, { answers: false }, fullPresent) === view
+    }) : null,
+    present.analysis ? chip("analysis", "解析", view.analysis, () => onChange({ version: "teacher", analysis: !view.analysis }), {
+      disabled: view.analysis && changePaperView(view, { analysis: false }, fullPresent) === view
+    }) : null,
+    showTeacherRoom ? chip("answerSpace", "作答区", view.answerSpace, () => onChange({ version: "teacher", answerSpace: !view.answerSpace }), {
+      title: !hasSolutions || view.placement === "end" ? "解答题等要写过程的题没有作答区的，自动留出空白" : "显示文档中已有的作答区"
+    }) : null,
+    notes ? chip("notes", "备注", view.notes, () => onChange({ version: "teacher", notes: !view.notes }), {
+      disabled: view.notes && changePaperView(view, { notes: false }, fullPresent) === view
+    }) : null
+  ].filter(Boolean);
+
+  return (
+    <span className={`chalklee-paper-view-details${customized ? " is-customized" : ""}`} ref={rootRef}>
+      <button ref={triggerRef} type="button" className="chalklee-paper-view-details-trigger"
+        aria-label="显示设置" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? `${id}-panel` : undefined}
+        title={paperDetailsTitle(view, present, notes, ownAnswerSpace, customized)} disabled={disabled}
+        onClick={toggleOpen}>
+        <SlidersHorizontal size={12} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div ref={popoverRef} id={`${id}-panel`} className="chalklee-view-settings-popover" role="dialog" aria-label="卷面显示设置">
+          <div className="chalklee-view-settings-columns">
+            <section className="chalklee-view-settings-col" data-active={view.version === "teacher" ? "true" : undefined}>
+              <button type="button" className="chalklee-view-settings-heading" onMouseDown={keepFocus}
+                onClick={() => onChange({ version: "teacher" })}>
+                <span>教师版</span>
+                {view.version === "teacher" ? <i className="chalklee-view-settings-dot" aria-hidden="true" /> : null}
+              </button>
+              <div className="chalklee-view-settings-chips">{teacherItems}</div>
+              {hasSolutions ? (
+                <div className="chalklee-view-settings-placement">
+                  <span className="chalklee-view-settings-sublabel">答案与解析位置</span>
+                  <div className="chalklee-view-settings-segment" role="radiogroup" aria-label="答案与解析位置">
+                    {([["after-question", "每道题后"], ["end", "文档末尾"]] as const).map(([value, label]) => (
+                      <button key={value} type="button" role="radio" aria-checked={view.placement === value}
+                        disabled={disabled} onMouseDown={keepFocus}
+                        onClick={() => onChange({ version: "teacher", placement: value })}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </section>
+            <section className="chalklee-view-settings-col" data-active={view.version === "student" ? "true" : undefined}>
+              <button type="button" className="chalklee-view-settings-heading" onMouseDown={keepFocus}
+                onClick={() => onChange({ version: "student" })}>
+                <span>学生版</span>
+                {view.version === "student" ? <i className="chalklee-view-settings-dot" aria-hidden="true" /> : null}
+              </button>
+              <div className="chalklee-view-settings-chips">
+                {chip("student-room", "作答区", view.studentAnswerSpace, () => onChange({ version: "student", studentAnswerSpace: !view.studentAnswerSpace }), {
+                  title: "解答题等要写过程的题没有作答区的，自动留出空白", full: true
+                })}
+              </div>
+            </section>
+          </div>
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * How the paper shows, which is what it prints and exports as: the teacher's or the student's paper, and one
+ * consistent settings button for both versions' details. A pure blank paper (without answers, analysis or notes)
+ * stays one paper with its room to write in. The shading only helps reading on screen and never prints.
+ */
+function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disabled, onChange, onStripes }: {
+  view: PaperView;
+  present: { answers: boolean; analysis: boolean };
+  /** Some question has a note. */
+  notes: boolean;
+  /** The document itself holds an answer area, aside from rooms added for the view. */
+  ownAnswerSpace: boolean;
   /** Absent with fewer than two questions. */
   stripes?: boolean;
   disabled: boolean;
-  onAnswer(visible: boolean): void;
-  onAnalysis(visible: boolean): void;
-  onSpace(visible: boolean): void;
-  onNotes(visible: boolean): void;
+  onChange(change: Partial<PaperView>): void;
   onStripes(visible: boolean): void;
 }) {
+  const versions = outputHasVersions({ ...present, notes });
+  const customized = paperViewDetailsCustomized(view, present, notes, ownAnswerSpace);
+  const toggle = (key: "answerSpace" | "notes", label: string, shown: string, hidden: string) => <label key={key} title={view[key] ? hidden : shown}>
+    <input type="checkbox" checked={view[key]} disabled={disabled} aria-label={shown} onChange={event => onChange({ [key]: event.currentTarget.checked })} />
+    <span>{label}</span>
+  </label>;
   return (
     <span className="chalklee-global-visibility-controls" aria-label="卷面显示">
-      <label title={answer ? "隐藏答案" : "显示答案"}>
-        <input type="checkbox" checked={answer} disabled={disabled} aria-label="显示答案" onChange={(event) => onAnswer(event.currentTarget.checked)} />
-        <span>答案</span>
-      </label>
-      <label title={analysis ? "隐藏解析" : "显示解析"}>
-        <input type="checkbox" checked={analysis} disabled={disabled} aria-label="显示解析" onChange={(event) => onAnalysis(event.currentTarget.checked)} />
-        <span>解析</span>
-      </label>
-      {typeof space === "boolean" ? <label title={space ? "隐藏作答区" : "显示作答区"}>
-        <input type="checkbox" checked={space} disabled={disabled} aria-label="显示作答区" onChange={(event) => onSpace(event.currentTarget.checked)} />
-        <span>作答区</span>
-      </label> : null}
-      {typeof notes === "boolean" ? <label title={notes ? "隐藏备注" : "显示备注"}>
-        <input type="checkbox" checked={notes} disabled={disabled} aria-label="显示备注" onChange={(event) => onNotes(event.currentTarget.checked)} />
-        <span>备注</span>
-      </label> : null}
-      {typeof stripes === "boolean" ? <label title={stripes ? "去掉交替底色" : "隔一道题加浅灰底色，方便区分题目"}>
-        <input type="checkbox" checked={stripes} disabled={disabled} aria-label="题目交替底色" onChange={(event) => onStripes(event.currentTarget.checked)} />
-        <span>交替底色</span>
-      </label> : null}
+      {versions ? <>
+        <span className="chalklee-paper-version" role="radiogroup" aria-label="版本">
+          {(["teacher", "student"] as const).map(version => <button key={version} type="button" role="radio" aria-checked={view.version === version}
+            disabled={disabled} onClick={() => onChange({ version })}>{version === "teacher" ? "教师版" : "学生版"}</button>)}
+        </span>
+        <PaperViewSettingsPopover view={view} present={present} notes={notes} ownAnswerSpace={ownAnswerSpace}
+          customized={customized} disabled={disabled} onChange={onChange} />
+      </> : <>
+        {toggle("answerSpace", "作答区", "显示作答区（解答题等自动留白）", "隐藏作答区")}
+        {notes ? toggle("notes", "备注", "显示备注", "隐藏备注") : null}
+      </>}
+      {typeof stripes === "boolean" ? <>
+        <i className="chalklee-visibility-divider" aria-hidden="true" />
+        <label title={stripes ? "去掉交替底色" : "隔一道题加浅灰底色，方便区分题目"}>
+          <input type="checkbox" checked={stripes} disabled={disabled} aria-label="题目交替底色" onChange={(event) => onStripes(event.currentTarget.checked)} />
+          <span>交替底色</span>
+        </label>
+      </> : null}
     </span>
   );
 }
@@ -131,10 +320,11 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
         <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={`第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.pageCount || "—"}</span>
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
-      {file?.extension === "chalklee" && typeof state.showAnswers === "boolean" && typeof state.showAnalysis === "boolean" ? (
-        <SolutionVisibilityToggles answer={state.showAnswers} analysis={state.showAnalysis} space={state.showAnswerSpace} notes={state.showNotes} stripes={state.showQuestionStripes} disabled={!controller}
-          onAnswer={visible => controller?.setAnswersVisible?.(visible)} onAnalysis={visible => controller?.setAnalysisVisible?.(visible)}
-          onSpace={visible => controller?.setAnswerSpaceVisible?.(visible)} onNotes={visible => controller?.setNotesVisible?.(visible)}
+      {file?.extension === "chalklee" && state.paperView ? (
+        <PaperViewSwitches view={state.paperView} present={state.solutionsPresent ?? { answers: false, analysis: false }} notes={Boolean(state.notesPresent)}
+          ownAnswerSpace={Boolean(state.answerSpacePresent)}
+          stripes={state.showQuestionStripes} disabled={!controller}
+          onChange={change => controller?.changePaperView?.(change)}
           onStripes={visible => controller?.setQuestionStripesVisible?.(visible)} />
       ) : null}
       <span className="app-global-zoom-controls">

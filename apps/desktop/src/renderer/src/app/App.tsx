@@ -1,5 +1,6 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, LoaderCircle, Palette, PanelLeft, PanelRight, Search, Settings, SlidersHorizontal, SquareDashedMousePointer, X, Link2 } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
 import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
@@ -8,10 +9,13 @@ import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
 import { ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
-import { libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import { EMPTY_LIBRARY_FILTERS, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import type { LibrarySearchConditions } from "../questionBank/librarySearches";
+import { ALL_QUESTIONS } from "../questionBank/tagSelection";
+import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
-import { basketItemKey, questionBankHighlight, questionLocationOf, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
+import { basketItemKey, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
@@ -77,7 +81,7 @@ import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, c
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
-import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName } from "../editor/layoutSampleTab";
+import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName, type ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
@@ -329,6 +333,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
   const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(displayName?: string): void } | null>(null);
+  const documentLatinFont = useChalkLeeLatinFont(), documentChineseFont = useChalkLeeChineseFont();
+  // Word that ChalkLee AI or an external AI exports without the window takes the same default faces.
+  useEffect(() => {
+    if (!documentOnly) window.chalkLee.reportDocumentFonts?.({ latin: documentLatinFont, chinese: documentChineseFont }).catch(() => undefined);
+  }, [documentOnly, documentLatinFont, documentChineseFont]);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   useEffect(() => {
     if (documentOnly) return;
@@ -386,6 +395,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourcePageRequest, setSourcePageRequest] = useState<{ fileId: string; page?: number; text?: string } | null>(null);
   // The original open beside its document while the teacher checks places against it.
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
+  // The library beside a paper, opened from a question's 替换 to put another question in its place.
+  const [bankBeside, setBankBeside] = useState<BankBeside | null>(null);
+  // The card brought from 本地搜题, pinned at the top of the beside list until the search changes.
+  const [bankPinned, setBankPinned] = useState<{ searchId: string; conditionsKey: string; item: QuestionBankResult } | null>(null);
+  // Questions placed onto a paper from the beside library in this session (questionId -> source cardKey), so their cards
+  // immediately reflect "就是这道题" / "已在本文档" even before the paper is saved and re-indexed.
+  const [bankPlacedCards, setBankPlacedCards] = useState<Record<string, Record<string, string>>>({});
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
   const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
   const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
@@ -533,12 +549,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const inspectorShown = rightPanel === "inspector" && inspectorVisible;
   const besideShown = !!sourceBeside && sourceBeside.ownerId === activeTabId && place === "documents";
-  const minCenterWidth = besideShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
+  const bankShown = !!bankBeside && bankBeside.ownerId === activeTabId && place === "documents";
+  // The original or the library takes the right half of the middle, one at a time.
+  const pairShown = besideShown || bankShown;
+  const minCenterWidth = pairShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
   if (assistantSection && !assistantMounted) setAssistantMounted(true);
   // The library takes the middle and right panes too; the papers stay open behind it.
   const library = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: libraryPlace, notify });
+  // Beside a paper the library lists one passing search of its own; the library's tabs stay as they are.
+  const bankLibrary = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: bankShown, notify, persist: false });
   const [libraryMounted, setLibraryMounted] = useState(false);
   if (libraryPlace && !libraryMounted) setLibraryMounted(true);
   // The strip holds the papers in 文档 and the searches in 本地搜题; each place reorders its own tabs.
@@ -567,12 +588,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setSubpageHosts,
     updateTarget: updateInspectorTarget,
     releaseTarget: releaseInspectorTarget,
+    workspaceRoot: workspace?.root.path ?? null,
     propertiesVisible: inspectorShown && !libraryPlace,
     selectionTab: inspectorPage === "box" ? "box" as const : "question" as const,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)
-  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
+  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
@@ -1202,7 +1224,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function renderWorkspaceSwitcher(fileTree: boolean) {
     return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces}
       openRequest={fileTree ? workspaceMenuRequest : null} onOpenRequestHandled={() => setWorkspaceMenuRequest(null)}
-      onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }} />;
+      onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }}
+      onForgetFolder={folder => { window.chalkLee.forgetRecentWorkspace(folder).then(setRecentWorkspaces).catch(() => undefined); }} />;
   }
 
   function openWorkspaceMenu() {
@@ -1705,6 +1728,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (sourceBeside && !besideShown) closeSourceBeside();
   }, [besideShown]);
+  useEffect(() => {
+    if (bankBeside && !bankShown) closeBankBeside();
+  }, [bankShown]);
   // Trying rules belongs to its original: leaving it, or choosing another pane, ends it.
   useEffect(() => {
     if (!rulesFor) return;
@@ -1721,7 +1747,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // While comparing, opening a sidebar on demand keeps it open: both stay where all four panes fit, otherwise the
   // opposite sidebar makes way; only when even one sidebar crowds the pair does the original close.
   useEffect(() => {
-    if (!besideShown || resizingSidebar) {
+    if (!pairShown || resizingSidebar) {
       prevBesideSidebarsRef.current = { left: sidebarVisible, right: inspectorVisible };
       return;
     }
@@ -1732,11 +1758,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!rightOpened && !leftOpened) return;
     const openedSide: SidebarSide = rightOpened ? "right" : "left";
     // The teacher took over this sidebar during comparison, so closing comparison keeps their choice.
-    setSourceBeside(current => current ? {
+    const keepChoice = <T extends BesideSidebars>(current: T | null): T | null => current ? {
       ...current,
       restoreLeft: leftOpened ? false : current.restoreLeft,
       restoreRight: rightOpened ? null : current.restoreRight
-    } : current);
+    } : current;
+    if (besideShown) setSourceBeside(keepChoice);
+    else setBankBeside(keepChoice);
     const width = productBodyRef.current?.clientWidth ?? bodyWidth;
     const action = planSourceBesideSidebar({
       bodyWidth: width,
@@ -1750,9 +1778,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (openedSide === "right") setSidebarOpen(false);
       else hideRightPane();
     } else if (action === "close-beside") {
-      closeSourceBeside(false);
+      if (besideShown) closeSourceBeside(false);
+      else closeBankBeside(false);
     }
-  }, [besideShown, sidebarVisible, inspectorVisible, resizingSidebar, bodyWidth, sidebarWidths.left, rightWidth]);
+  }, [pairShown, sidebarVisible, inspectorVisible, resizingSidebar, bodyWidth, sidebarWidths.left, rightWidth]);
 
   /**
    * Opens the original beside the document, at a page or the passage printed there; a tab where there is no room for both.
@@ -1775,14 +1804,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     const tab: OpenTab = { ...createTab(file), loading: true };
     const switchingOriginal = besideShown && sourceBeside.ownerId === owner.file.fileId;
+    // The library beside the document gives way to the original, which brings back the sidebars it would have.
+    const fromLibrary = !switchingOriginal && bankShown ? bankBeside : null;
     setSourceCaptureActive(false);
     setSourceBeside({
       ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) },
-      restoreLeft: switchingOriginal ? sourceBeside.restoreLeft : sidebarVisible,
-      restoreRight: switchingOriginal ? sourceBeside.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
+      restoreLeft: switchingOriginal ? sourceBeside.restoreLeft : fromLibrary ? fromLibrary.restoreLeft : sidebarVisible,
+      restoreRight: switchingOriginal ? sourceBeside.restoreRight : fromLibrary ? fromLibrary.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
     });
+    if (fromLibrary) setBankBeside(null);
     setBesideRuntime(null);
-    if (!switchingOriginal) {
+    if (!switchingOriginal && !fromLibrary) {
       // Give the document and its original the full window first; either sidebar can be opened on demand.
       prevBesideSidebarsRef.current = { left: false, right: false };
       if (sidebarVisible) setSidebarOpen(false);
@@ -1833,15 +1865,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
     return { options, files };
   }, [activeSourceOriginals]);
-  const splitAvailableWidth = besideShown
+  const splitAvailableWidth = pairShown
     ? Math.max(0, bodyWidth - FIXED_LAYOUT_WIDTH - SOURCE_BESIDE_GUTTER - (sidebarVisible ? sidebarWidths.left : 0) - (inspectorVisible ? rightWidth : 0))
     : 0;
-  const activeSplitRatio = besideShown ? clampSourceSplitRatio(sourceSplitRatio, splitAvailableWidth) : SOURCE_SPLIT_DEFAULT;
+  const activeSplitRatio = pairShown ? clampSourceSplitRatio(sourceSplitRatio, splitAvailableWidth) : SOURCE_SPLIT_DEFAULT;
   useLayoutEffect(() => {
-    if (resizingSourceSplit || !besideShown) return;
+    if (resizingSourceSplit || !pairShown) return;
     if (documentFrameRef.current) documentFrameRef.current.style.flexGrow = String(activeSplitRatio);
     if (sourceFrameRef.current) sourceFrameRef.current.style.flexGrow = String(1 - activeSplitRatio);
-  }, [resizingSourceSplit, besideShown, activeSplitRatio]);
+  }, [resizingSourceSplit, pairShown, activeSplitRatio]);
   const originalOf = (sourceId?: string) => (sourceId ? activeSourceOriginals.get(sourceId) : undefined) ?? activeSourceOriginal;
   // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
   // the block printed where the teacher clicks the original. Scrolling either one scrolls the other, level by the blocks
@@ -2005,6 +2037,149 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setBesideRuntime(null);
   }
 
+  useEffect(() => { setBankPlacedCards({}); }, [workspace?.root.path]);
+
+  /**
+   * 替换 on a question: the library opens beside its paper, listing questions with the same topics and of the same type,
+   * any of which takes its place. Asked again from another question, the list starts over from that one.
+   * From a card in 本地搜题 it opens beside the paper open in 文档 with that search, the card pinned at the top and selected.
+   */
+  function openBankBeside(
+    path: string,
+    start: { request: QuestionReplaceRequest } | { conditions: LibrarySearchConditions; chosen: QuestionBankResult; sidebars?: BesideSidebars }
+  ) {
+    const owner = activeTab;
+    if (documentOnly || !owner || owner.file.path !== path || ("request" in start && place !== "documents")) return;
+    if ("request" in start) {
+      listLike(path, start.request);
+    } else {
+      const searchId = bankLibrary.startSearch(start.conditions);
+      bankLibrary.select(start.chosen);
+      bankAutoRef.current = null;
+      setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
+    }
+    if (bankShown) return;
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
+      notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
+      return;
+    }
+    // In place of the original beside the paper, bringing back what it would have when closed.
+    const fromOriginal = besideShown ? sourceBeside : null;
+    if (fromOriginal) closeSourceBeside(false);
+    const sidebars = "sidebars" in start ? start.sidebars : undefined;
+    setBankBeside({
+      ownerId: owner.file.fileId,
+      restoreLeft: fromOriginal ? fromOriginal.restoreLeft : sidebars ? sidebars.restoreLeft : sidebarVisible,
+      restoreRight: fromOriginal ? fromOriginal.restoreRight : sidebars ? sidebars.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
+    });
+    if (!fromOriginal) {
+      // The paper and the library get the window first, as an original does; either sidebar can be opened on demand.
+      prevBesideSidebarsRef.current = { left: false, right: false };
+      setSidebarOpen(false);
+      hideRightPane();
+    }
+  }
+  const openBankBesideRef = useRef(openBankBeside);
+  openBankBesideRef.current = openBankBeside;
+  /**
+   * The list beside the paper as it lists for a question: the question, the conditions it was given (and widened to),
+   * and the questions put on the paper from it since. While the teacher leaves the conditions alone they are the
+   * question's, and follow the caret to another one.
+   */
+  const bankAutoRef = useRef<{ searchId: string; request: QuestionReplaceRequest; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string> } | null>(null);
+  const bankConditionsKey = librarySearchConditionsKey({
+    query: bankLibrary.query, selection: bankLibrary.selection, filters: bankLibrary.filters,
+    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders
+  });
+  /** Questions with the same topics, any one of them, and of the same type. */
+  function listLike(path: string, request: QuestionReplaceRequest) {
+    const searchId = bankLibrary.startSearch({
+      selection: request.tags.length ? { scope: "tags", nodes: request.tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
+      filters: { ...EMPTY_LIBRARY_FILTERS, type: request.type },
+      // Any one of its topics is enough to be worth a look; the teacher can ask for all of them.
+      matchAll: false
+    });
+    setBankPinned(null);
+    bankAutoRef.current = { searchId, request, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
+  }
+  // Nothing but the question itself matching, the list widens step by step (drop type, then swap to type only, then
+  // drop the remaining condition) rather than opening with only the unclickable question itself; the condition bar shows what is left.
+  useEffect(() => {
+    const auto = bankAutoRef.current, response = bankLibrary.response;
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !bankShown) bankAutoRef.current = null; return; }
+    if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
+    auto.seen = response;
+    auto.conditions.add(bankConditionsKey);
+    const itself = response.items.some(item => [questionLocationOf(item), ...item.duplicates].some(copy => copy.path === auto.path && copy.questionId === auto.request.id)) ? 1 : 0;
+    const byTopics = bankLibrary.selection.scope === "tags", byType = bankLibrary.filters.type != null;
+    if (response.total > itself || bankLibrary.query.trim()) auto.widening = false;
+    else if (byTopics && byType) bankLibrary.setFilter("type", null);
+    else if (byTopics && auto.request.type) { bankLibrary.setSelection(ALL_QUESTIONS); bankLibrary.setFilter("type", auto.request.type); }
+    else if (byTopics) bankLibrary.setSelection(ALL_QUESTIONS);
+    else if (byType) bankLibrary.setFilter("type", null);
+    else auto.widening = false;
+  }, [bankShown, bankLibrary.response, bankLibrary.pending, bankLibrary.currentSearchId]);
+
+  /** 本地搜题's card for the paper open in 文档: back to the paper, with the same search beside it and the card pinned at top. */
+  function replaceFromLibrary(item: QuestionBankResult) {
+    const paper = activeTab;
+    if (!paper || !questionInsertTarget.title) return;
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
+      notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
+      return;
+    }
+    // Capture the document's own sidebar state before hiding both sidebars for the split view.
+    const rememberedDocInspector = inspectorByPlaceRef.current.documents ?? { open: true, explicit: false };
+    const docRestoreRight = rightPanel === "inspector"
+      ? (rememberedDocInspector.open && !inspectorNarrow ? { explicit: rememberedDocInspector.explicit } : null)
+      : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null);
+    const sidebars: BesideSidebars = { restoreLeft: sidebarVisible, restoreRight: docRestoreRight };
+    showPlace("documents");
+    openBankBeside(paper.file.path, {
+      conditions: { query: library.query, filters: library.filters, selection: library.selection, matchAll: library.matchAll, sort: library.sort, document: library.document, folders: library.folders },
+      chosen: item,
+      sidebars
+    });
+    // Bring the paper's current target question into view once the paper becomes visible and settles into split width.
+    const targetId = inspectorTarget?.caretQuestion?.id;
+    if (targetId) {
+      window.setTimeout(() => {
+        Array.from(documentFrameRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+          .find(element => element.dataset.nodeId === targetId)
+          ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 260);
+    }
+  }
+
+  function closeBankBeside(restoreSidebars = true) {
+    if (restoreSidebars) {
+      if (bankBeside?.restoreLeft) setSidebarOpen(true);
+      if (bankBeside?.restoreRight) {
+        setInspectorOpen(true);
+        setInspectorExplicitOpen(bankBeside.restoreRight.explicit);
+      }
+    }
+    setBankPinned(null);
+    setBankBeside(null);
+  }
+  const closeBankBesideRef = useRef(closeBankBeside);
+  closeBankBesideRef.current = closeBankBeside;
+  // After replacing, focus returns to the paper so ⌘Z works at once; pressing Esc from the paper also closes the library
+  // as long as no dialog, menu, input or text selection claimed it.
+  useEffect(() => {
+    if (!bankShown) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(".question-bank-beside-frame, .modal-overlay, [role='dialog'], [role='menu'], [role='listbox'], .app-select-menu, .chalklee-popover, .chalklee-object-actions, .chalklee-line-insert-menu, .chalklee-find-bar, input, textarea, select, math-field")) return;
+      if (window.getSelection()?.isCollapsed === false) return;
+      event.preventDefault();
+      closeBankBesideRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [bankShown]);
+
   useEffect(() => {
     const request = questionRevealRequest;
     if (!request || activeTabId !== request.fileId || viewerOwnerId !== request.fileId || !viewerController) return;
@@ -2159,9 +2334,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void readTab(file);
   }
 
-  /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout. */
-  async function openLayoutSampleNow(layout: ChalkLeeLayout, builtIn: boolean) {
-    const open = tabsRef.current.find(tab => tab.layoutSample?.name === layout.name && tab.layoutSample.builtIn === builtIn);
+  /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout (or one unsaved new template). */
+  async function openLayoutSampleNow(layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }) {
+    const isNew = Boolean(options?.isNew);
+    const open = tabsRef.current.find(tab => isNew
+      ? Boolean(tab.layoutSample?.isNew)
+      : !tab.layoutSample?.isNew && tab.layoutSample?.name === layout.name && tab.layoutSample.builtIn === builtIn);
     if (open) { setActiveTabId(open.file.fileId); showPlace("documents"); showQuestionProperties("document"); return; }
     try {
       const sampleDoc = chalkLeeLayoutSampleDocument(layout);
@@ -2169,8 +2347,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const [bytes] = await Promise.all([createChalkLeeArchive(sampleDoc), prepareDocumentViewer("chalklee")]);
       const archive = await openChalkLeeArchiveForEditing(bytes);
       const fileId = `${LAYOUT_SAMPLE_PREFIX}${crypto.randomUUID()}`;
-      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: layoutSampleTabName(layout.name), extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
-      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: { name: layout.name, builtIn, ...(Object.keys(boxKeywords).length ? { boxKeywords } : {}) } };
+      const sample: ChalkLeeLayoutSample = {
+        name: isNew ? "" : layout.name,
+        builtIn: isNew ? false : builtIn,
+        ...(isNew ? { isNew: true } : {}),
+        ...(Object.keys(boxKeywords).length ? { boxKeywords } : {})
+      };
+      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: layoutSampleTabName(sample), extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
+      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: sample };
       setTabs(current => [...current, tab]);
       setActiveTabId(fileId);
       showPlaceRef.current("documents");
@@ -2183,10 +2367,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const openLayoutSampleRef = useRef(openLayoutSampleNow);
   openLayoutSampleRef.current = openLayoutSampleNow;
   const layoutSamples = useMemo(() => ({
-    open: (layout: ChalkLeeLayout, builtIn: boolean) => { void openLayoutSampleRef.current(layout, builtIn); },
-    // A built-in layout's sample, once saved, is the sample of the teacher's copy.
-    saved: (path: string, sample: { name: string; builtIn: boolean }) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
-      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample.name) } } : tab))
+    open: (layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }) => { void openLayoutSampleRef.current(layout, builtIn, options); },
+    // A built-in or new layout's sample, once saved, is the sample of the teacher's saved template.
+    saved: (path: string, sample: ChalkLeeLayoutSample) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
+      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample) } } : tab))
   }), []);
 
   /** Directory clicks show the file in the current tab; only "+" or ⌘-click adds a tab. */
@@ -2258,7 +2442,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!closing.length) return;
     const dirty = closing.filter((tab) => tab.dirty);
     // A template's sample has unsaved changes only to its template.
-    const question = dirty.length === 1 && dirty[0].layoutSample ? `对模板“${dirty[0].layoutSample.name}”的修改还没有保存，确定放弃并关闭吗？`
+    const question = dirty.length === 1 && dirty[0].layoutSample
+      ? dirty[0].layoutSample.isNew ? "新建的模板还没有保存，确定放弃并关闭吗？" : `对模板“${dirty[0].layoutSample.name}”的修改还没有保存，确定放弃并关闭吗？`
       : `有 ${dirty.length} 份文档尚未保存，确定放弃更改并关闭吗？`;
     if (dirty.length && !window.confirm(question)) return;
 
@@ -2526,18 +2711,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const searchLibraryRef = useRef(searchLibrary);
   searchLibraryRef.current = searchLibrary;
 
-  /** Lists one document's questions in the library, in its order, saved first so the list is what the paper shows. */
-  async function showDocumentInLibrary(file: WorkspaceFileNode) {
-    const root = workspace?.root.path;
-    if (!root) return;
-    if (workspaceEditorDirty(file.path, false)) {
-      try { (await prepareWorkspaceEditors(file.path, true))(); }
-      catch (error) { notify(errorMessage(error), true); return; }
-    }
-    library.showDocument({ path: workspaceRelativePath(root, file.path), title: withoutDocumentExtension(file.name) });
-    showPlace("library");
-  }
-
   /** The assistant's search, listed in the library under the same conditions; the conversation stays open. */
   function showAssistantSearch(search: AssistantQuestionSearch) {
     library.showSearch(search);
@@ -2725,6 +2898,34 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       notify(`未能插入：${errorMessage(error)}`);
     } finally {
       setPickBusy(false);
+    }
+  }
+
+  /** A question from the library beside the paper, in place of the question the caret is in, or after it. */
+  async function putBesideQuestion(item: QuestionBankResult, mode: "replace" | "insert") {
+    const tab = activeTab, controller = viewerController, target = questionReplaceTarget;
+    if (!tab || !controller?.insertQuestions || insertingQuestions || !questionInsertTarget.title || (mode === "replace" && !target)) return;
+    setInsertingQuestions(true);
+    try {
+      const snapshots = await readPickedSnapshots([libraryPick(item)]);
+      if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，题目没有放进去"); return; }
+      if (!snapshots.length) { notify("这道题已删除或无法读取"); return; }
+      // The paper says what it did, with its undo; the caret goes to what went in, which the list does not follow.
+      const auto = bankAutoRef.current;
+      const placed = controller.insertQuestions(snapshots, mode === "replace" ? { replaceId: target!.id } : target ? { afterId: target.id } : undefined);
+      if (auto) placed.questionIds.forEach(id => auto.placed.add(id));
+      if (placed.questionIds.length) {
+        const cardKey = questionKeyOf(item);
+        setBankPlacedCards(current => {
+          const forDoc = { ...(current[tab.file.path] ?? {}) };
+          for (const id of placed.questionIds) forDoc[id] = cardKey;
+          return { ...current, [tab.file.path]: forDoc };
+        });
+      }
+    } catch (error) {
+      notify(errorMessage(error));
+    } finally {
+      setInsertingQuestions(false);
     }
   }
 
@@ -3087,6 +3288,54 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // that question can be seen: from the library the paper is out of sight, and nothing there says which question it is.
   const questionReplaceTarget: QuestionReplaceTarget | null = documentsSection && questionInsertTarget.title && activeTab && inspectorTarget?.caretQuestion
     ? { ...inspectorTarget.caretQuestion, path: activeTab.file.path } : null;
+  const besideQuestionIds = useMemo(() => new Set(bankShown ? outline.flatMap(item => item.kind === "question" && typeof item.target === "string" ? [item.target] : []) : []), [bankShown, outline]);
+  // Placed questions still present on this paper, grouped by the library card they came from.
+  const besidePlacedByCard = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!bankShown || !activeTab) return map;
+    const forDoc = bankPlacedCards[activeTab.file.path];
+    if (!forDoc) return map;
+    for (const [questionId, cardKey] of Object.entries(forDoc)) {
+      if (!besideQuestionIds.has(questionId)) continue;
+      const list = map.get(cardKey);
+      if (list) list.push(questionId);
+      else map.set(cardKey, [questionId]);
+    }
+    return map;
+  }, [bankShown, activeTab?.file.path, bankPlacedCards, besideQuestionIds]);
+  // While the library is open beside the paper, the question it replaces is marked there.
+  const replaceTargetPath = bankShown ? questionReplaceTarget?.path ?? null : null, replaceTargetId = bankShown ? questionReplaceTarget?.id ?? null : null;
+  // The caret gone to another question, the list follows it while it is still the one it was opened with; not to a
+  // question just put there from the list, so the teacher can try one after another in the same place.
+  useEffect(() => {
+    const auto = bankAutoRef.current, target = questionReplaceTarget;
+    if (!bankShown || !auto || !target || target.path !== auto.path || target.id === auto.request.id || auto.placed.has(target.id)) return;
+    if (auto.widening || bankLibrary.currentSearchId !== auto.searchId || !auto.conditions.has(bankConditionsKey)) return;
+    const request = viewerController?.questionReplaceRequest?.(target.id);
+    if (request) listLike(target.path, request);
+  }, [bankShown, questionReplaceTarget?.id]);
+  const targetReplaceRequest = useMemo(() => {
+    if (!bankShown || !questionReplaceTarget || !viewerController?.questionReplaceRequest) return null;
+    return viewerController.questionReplaceRequest(questionReplaceTarget.id);
+  }, [bankShown, questionReplaceTarget?.id, viewerController, outline]);
+  const activeBankPinned = bankShown && bankPinned && bankLibrary.currentSearchId === bankPinned.searchId && bankConditionsKey === bankPinned.conditionsKey
+    ? bankPinned.item : null;
+  const listingForTarget = Boolean(
+    bankShown && bankAutoRef.current && questionReplaceTarget
+    && bankAutoRef.current.path === questionReplaceTarget.path
+    && (bankAutoRef.current.request.id === questionReplaceTarget.id || bankAutoRef.current.placed.has(questionReplaceTarget.id))
+    && bankLibrary.currentSearchId === bankAutoRef.current.searchId
+    && (bankAutoRef.current.widening || bankAutoRef.current.conditions.has(bankConditionsKey))
+  );
+  const canMatchTarget = Boolean(
+    bankShown && questionReplaceTarget && targetReplaceRequest
+    && (targetReplaceRequest.tags.length > 0 || targetReplaceRequest.type !== null)
+    && !listingForTarget
+  );
+  const questionReplaceControls = useMemo<QuestionReplaceControls | null>(() => documentOnly ? null : {
+    target: replaceTargetPath && replaceTargetId ? { path: replaceTargetPath, id: replaceTargetId } : null,
+    open: (path, request) => openBankBesideRef.current(path, { request })
+  }, [documentOnly, replaceTargetPath, replaceTargetId]);
   // Dropping a basket question works on the paper the basket would insert into.
   basketDropAcceptsRef.current = filePath => !insertingQuestions && questionInsertTarget.title !== null && activeTab?.file.path === filePath;
 
@@ -3396,6 +3645,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <QuestionBasketContext.Provider value={questionBasketControls}>
     <QuestionPickContext.Provider value={questionPickControls}>
     <QuestionRemovalContext.Provider value={questionRemovals}>
+    <QuestionReplaceContext.Provider value={questionReplaceControls}>
     <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
     <LayoutSampleContext.Provider value={documentOnly ? null : layoutSamples}>
@@ -3767,6 +4017,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
                 onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
+                replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
             {libraryPlace ? pickBar : null}
@@ -3784,7 +4035,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         <section
           ref={documentFrameRef}
           className={`unified-document-frame${besideShown && sourceCaptureActive ? " is-source-framing" : ""}`}
-          style={{ ...(libraryPlace || pluginsPlace ? { display: "none" } : {}), ...(besideShown ? { flexGrow: activeSplitRatio, flexBasis: 0 } : {}) }}
+          style={{ ...(libraryPlace || pluginsPlace ? { display: "none" } : {}), ...(pairShown ? { flexGrow: activeSplitRatio, flexBasis: 0 } : {}) }}
         >
           <section className="unified-document-content">
             {activeTab || tabs.length ? (
@@ -3886,7 +4137,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onOutline={item => viewerController?.goToOutline(item.target)} /> : null}
           </section>
         </section>
-        {besideShown && sourceBeside ? (
+        {pairShown ? (
           <SplitPaneResizer
             ratio={activeSplitRatio}
             measureTotalWidth={() => (documentFrameRef.current?.getBoundingClientRect().width ?? 0) + (sourceFrameRef.current?.getBoundingClientRect().width ?? 0)}
@@ -4016,6 +4267,54 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </section>
         ) : null}
 
+        {bankShown && activeTab ? (
+          <section
+            ref={sourceFrameRef}
+            className="unified-document-frame source-beside-frame question-bank-beside-frame"
+            style={{ flexGrow: 1 - activeSplitRatio, flexBasis: 0 }}
+            aria-label="题库"
+            onKeyDown={event => {
+              // Esc steps back: out of a card to the search box, clears the words there, and then closes the library.
+              if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              closeBankBeside();
+            }}
+          >
+            <header className="sidebar-pane-header source-beside-header question-bank-beside-header">
+              <Replace size={15} aria-hidden="true" />
+              <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
+              {!questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
+                <button type="button" className="question-bank-beside-match"
+                  title={`按${questionReplaceTarget.label === "题目" || questionReplaceTarget.label === "题组" ? "这道题" : questionReplaceTarget.label}的标签和题型筛选`}
+                  onClick={() => listLike(questionReplaceTarget.path, targetReplaceRequest!)}>
+                  <ListFilter size={13} aria-hidden="true" /><span>找同类题</span>
+                </button>
+              ) : null}
+              <span className="sidebar-pane-actions">
+                <button type="button" title="在本地搜题中打开" aria-label="在本地搜题中打开" onClick={() => {
+                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
+                  selectPlace("library");
+                }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
+                <button type="button" title="关闭题库（Esc）" aria-label="关闭题库" onClick={() => closeBankBeside()}><X size={15} aria-hidden="true" /></button>
+              </span>
+            </header>
+            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
+              <QuestionLibraryView library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
+                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
+                beside={{
+                  documentPath: activeTab.file.path,
+                  documentQuestionIds: besideQuestionIds,
+                  placedByCard: besidePlacedByCard,
+                  target: questionReplaceTarget,
+                  busy: insertingQuestions || !questionInsertTarget.title,
+                  onReplace: item => void putBesideQuestion(item, "replace"),
+                  onInsert: item => void putBesideQuestion(item, "insert"),
+                  pinned: activeBankPinned
+                }} />
+            </Suspense>
+          </section>
+        ) : null}
+
         {!documentOnly ? <PaneResizer
           side="right"
           collapsed={!inspectorVisible}
@@ -4063,9 +4362,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)}
           onSelect={(kind, id) => viewerController?.selectForProperties?.(kind, id) ?? false} rowHosts={propertyRowHosts}
-          conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)}
-          library={questionRemovals && activeTab?.file.extension === "chalklee" && !activeTab.layoutSample
-            ? { removed: questionRemovals.countIn(activeTab.file.path), show: () => void showDocumentInLibrary(activeTab.file) } : undefined} /> : null}
+          conversions={markdownResultsOf(activeTab?.file.path)} onOpenFile={file => openFile(file)} /> : null}
         {basketShown ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
             <Suspense fallback={<LoadingState label="正在打开选题篮…" />}>
@@ -4162,14 +4459,31 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </LayoutSampleContext.Provider>
     </QuestionAssistantContext.Provider>
     </QuestionWhiteboardContext.Provider>
+    </QuestionReplaceContext.Provider>
     </QuestionRemovalContext.Provider>
     </QuestionPickContext.Provider>
     </QuestionBasketContext.Provider>
   );
 }
 
+/** Stable key for comparing whether a library's search conditions changed. */
+function librarySearchConditionsKey(conditions: LibrarySearchConditions): string {
+  return JSON.stringify([conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null, [...(conditions.folders ?? [])].sort()]);
+}
+
 /** The original beside its document is only read, never saved. */
 const ignoreDocumentChange = () => {};
+
+/** Sidebars hidden automatically for what opened beside the document, to come back when it closes. */
+interface BesideSidebars {
+  restoreRight: { explicit: boolean } | null;
+  restoreLeft: boolean;
+}
+
+interface BankBeside extends BesideSidebars {
+  /** The document it was opened from. */
+  ownerId: string;
+}
 
 interface SourceBeside {
   /** The document it was opened from. */

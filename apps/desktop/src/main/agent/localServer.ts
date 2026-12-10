@@ -222,7 +222,7 @@ export class LocalAgentServer {
       if (url.pathname === "/mcp") {
         if (!this.mcpEnabled) {
           console.warn("[chalklee-mcp] 外部连接已关闭（HTTP 503）");
-          this.json(response, 503, { error: "ChalkLee MCP 已关闭，请在 ChalkLee 设置的「外部连接」页面中开启。" }); return;
+          this.json(response, 503, { error: "ChalkLee MCP 已关闭，请在 ChalkLee 设置的「外部 AI 连接」页面中开启。" }); return;
         }
         const clientName = decodeClientName(request.headers[CLIENT_NAME_HEADER]);
         const id = request.headers[CONNECTION_ID_HEADER];

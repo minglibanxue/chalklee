@@ -47,7 +47,8 @@ function holdDesignSheet(sheet: DesignSheet) {
  * The document's page settings and design on a card. The text is laid out at the document's own
  * column width, so lines break where they do on the page, and scaled down when the card is narrower.
  */
-export function useQuestionCardLook(source: ChalkLeeDocument, page: RefObject<HTMLElement | null>, paper: RefObject<HTMLElement | null>) {
+/** `hasMath`: whether the question's whole paper holds formulas, which sets its Latin face under “自动” for every question of it. */
+export function useQuestionCardLook(source: ChalkLeeDocument, page: RefObject<HTMLElement | null>, paper: RefObject<HTMLElement | null>, hasMath?: boolean) {
   const designCss = source.appearance.design?.css;
   const sheet = useMemo(() => designCss ? designSheet(designCss) : null, [designCss]);
   useLayoutEffect(() => sheet ? holdDesignSheet(sheet) : undefined, [sheet]);
@@ -88,9 +89,9 @@ export function useQuestionCardLook(source: ChalkLeeDocument, page: RefObject<HT
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
   const style = useMemo(() => {
-    const { width: _width, minHeight: _minHeight, padding: _padding, ...settings } = pageStyle(chalkLeeShownDocument(source, latinFont, chineseFont), 1);
+    const { width: _width, minHeight: _minHeight, padding: _padding, ...settings } = pageStyle(chalkLeeShownDocument(source, latinFont, chineseFont, hasMath), 1);
     return settings as CSSProperties;
-  }, [source, latinFont, chineseFont]);
+  }, [source, latinFont, chineseFont, hasMath]);
   return {
     scope: sheet?.css ? sheet.scope : undefined,
     labelCss,

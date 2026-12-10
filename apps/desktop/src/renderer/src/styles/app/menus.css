@@ -64,6 +64,10 @@
 .app-select-option > .app-select-meta { flex: none; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 .app-select-option[data-highlighted="true"] > .app-select-meta, .app-select-option[aria-selected="true"] > .app-select-meta { color: inherit; opacity: .7; }
 .app-select-option[aria-selected="true"] > .app-select-check { opacity: 1; }
+/* A removable row shows its × only while highlighted, 4px in from the row's edges. */
+.app-select-option > .app-select-remove { display: none; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0 -4px 0 auto; border-radius: 2px; color: var(--cm-ui-muted); overflow: visible; }
+.app-select-option > .app-select-meta + .app-select-remove { margin-left: 2px; }
+.app-select-option[data-highlighted="true"] > .app-select-remove { display: inline-flex; }
 .app-select-menu .app-select-option[aria-selected="true"] { color: var(--cm-ui-selected-fg); }
 .app-select-menu .app-select-option[data-highlighted="true"]:not(:disabled) { background: var(--cm-theme-hover-bg); }
 .app-select-menu .app-select-option[data-highlighted="true"]:not(:disabled, [aria-selected="true"]) { color: var(--cm-theme-hover-fg); }

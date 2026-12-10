@@ -540,6 +540,78 @@ describe("drawing the pictures of a document", () => {
     redraws.drawAll(["d"]);
     expect(api.redraw).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps decided pictures in the open review pass so the teacher can step back and change their mind, then drops them once closed", async () => {
+    const made = many(), { redraws, current } = made;
+    redraws.drawAll(["figure", "b", "c"]);
+    await answer(made, done(drawn("A")), done(drawn("B")), done(drawn("C")));
+    await finished(redraws);
+
+    redraws.reviewNext();
+    expect([redraws.openId, redraws.reviewList()]).toEqual(["figure", ["figure", "b", "c"]]);
+    expect(redraws.use("figure")).toBe(true);
+    expect(redraws.nextReviewPending("figure")).toBe("b");
+    redraws.open("b");
+    expect(redraws.keepOriginal("b")).toBe(true);
+    expect([redraws.status("b"), redraws.drawing("b"), redraws.compared("b")]).toEqual(["original", null, { redraw: drawn("B"), status: "original" }]);
+    expect([redraws.reviewList(), redraws.nextReviewPending("b")]).toEqual([["figure", "b", "c"], "c"]);
+
+    // Stepping back to an already-decided picture stays in the same pass and lets the teacher reverse the decision.
+    redraws.open("b");
+    await redraws.bringBack("b");
+    expect([current("b"), redraws.status("b"), redraws.openId, redraws.reviewList()]).toEqual([drawn("B"), "used", "b", ["figure", "b", "c"]]);
+    redraws.open("figure");
+    await redraws.restoreOriginal("figure", true);
+    expect([current("figure"), redraws.compared("figure"), redraws.openId, redraws.reviewList()]).toEqual([null, { redraw: drawn("A"), status: "original" }, "figure", ["figure", "b", "c"]]);
+    expect(redraws.nextReviewPending("figure")).toBe("c");
+
+    // Closing ends the pass; starting again only includes pictures still waiting.
+    redraws.close();
+    expect(redraws.reviewList()).toEqual([]);
+    redraws.reviewNext();
+    expect([redraws.openId, redraws.reviewList()]).toEqual(["c", ["c"]]);
+  });
+
+  it("appends newly finished drawings to the end of an open review pass without shifting earlier items", async () => {
+    const made = many(), { redraws } = made;
+    redraws.drawAll(["figure", "b", "c"]);
+    await answer(made, done(drawn("A")), done(drawn("B")));
+    await vi.waitFor(() => expect(redraws.pendingCount()).toBe(2));
+    redraws.reviewNext();
+    redraws.open("b");
+    expect(redraws.reviewList()).toEqual(["figure", "b"]);
+    await answer(made, done(drawn("C")));
+    await finished(redraws);
+    expect([redraws.openId, redraws.reviewList()]).toEqual(["b", ["figure", "b", "c"]]);
+  });
+
+  it("lets a kept-original drawing be revised, redrawn or stepped through while keeping the original on the page", async () => {
+    const made = many(), { redraws, current, revise } = made;
+    redraws.drawAll(["figure"]);
+    await answer(made, done(drawn("A")));
+    await finished(redraws);
+    await revise("改成 B", drawn("B"));
+    expect(redraws.keepOriginal("figure")).toBe(true);
+    redraws.open("figure");
+    expect(redraws.compared("figure")).toEqual({ redraw: drawn("B"), status: "original" });
+
+    // Stepping back in history on a kept-original preview brings back the version being looked at.
+    redraws.undo("figure");
+    expect(redraws.compared("figure")).toEqual({ redraw: drawn("A"), status: "original" });
+    await redraws.bringBack("figure");
+    expect(current("figure")).toEqual(drawn("A"));
+
+    await redraws.restoreOriginal("figure", true);
+    expect(redraws.compared("figure")).toEqual({ redraw: drawn("A"), status: "original" });
+    await revise("改成 C", drawn("C"));
+    expect([current("figure"), redraws.status("figure"), redraws.compared("figure")]).toEqual([null, "review", { redraw: drawn("C"), status: "review" }]);
+
+    expect(redraws.keepOriginal("figure")).toBe(true);
+    const again = redraws.redraw("figure");
+    await answer(made, done(drawn("D")));
+    await again;
+    expect([current("figure"), redraws.status("figure"), redraws.compared("figure")]).toEqual([null, "review", { redraw: drawn("D"), status: "review" }]);
+  });
 });
 
 describe("what an AI does with the pictures", () => {

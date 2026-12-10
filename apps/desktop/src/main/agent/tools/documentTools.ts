@@ -1,3 +1,4 @@
+import { parseOutputPageSelection } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
@@ -580,10 +581,18 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       solutionPlacement: Type.Optional(Type.Union([Type.Literal("after-question"), Type.Literal("end")], { default: "after-question", description: "答案与解析放在每道题后，或在试卷末尾另页汇总" })),
       answerSpace: Type.Optional(Type.Boolean({ description: "留出作答区；不填时题后有答案或解析就不留" })),
       notes: Type.Optional(Type.Boolean({ default: false, description: "带上题目备注" })),
+      pages: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "仅导出 PDF 时有效：要导出的页码或范围，如 \"1-3\"、\"1-3, 5\"；省略则导出全部页" })),
       name: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "导出文件名，不含扩展名" }))
     }, strict),
-    execute: async ({ path: candidate, answers, analysis, answerSpace, notes, name, format, solutionPlacement }, host) => {
-      const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, notes: notes ?? false, name, format, solutionPlacement });
+    execute: async ({ path: candidate, answers, analysis, answerSpace, notes, pages, name, format, solutionPlacement }, host) => {
+      let selectedPages: number[] | undefined;
+      if (pages !== undefined) {
+        if (format === "docx") throw new Error("Word 由打开它的软件自行分页，不能按页导出；按页导出请选 PDF。");
+        const parsed = parseOutputPageSelection(pages);
+        if (!parsed.ok) throw new Error(parsed.error);
+        selectedPages = parsed.pages;
+      }
+      const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, notes: notes ?? false, pages: selectedPages, name, format, solutionPlacement });
       return output({ exported: relative(host.root, exported.path), from: relative(host.root, exported.source), kb: Math.max(1, Math.round(exported.bytes / 1024)) },
         { documents: [documentRef(exported.path)], summary: `已导出 ${format === "docx" ? "Word" : "PDF"}` });
     }

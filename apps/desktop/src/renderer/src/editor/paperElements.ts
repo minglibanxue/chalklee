@@ -13,6 +13,8 @@ export type ChalkLeePaperElements = {
   citations: boolean | null;
   /** Null where no question has a difficulty. */
   difficulty: boolean | null;
+  /** Default style for automatic answer spaces across the document. */
+  answerSpaceStyle: "blank" | "lines";
 };
 export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations" | "difficulty"> & { citations: boolean; difficulty: boolean }>;
 
@@ -27,7 +29,8 @@ export function chalkLeePaperElements(layout: ChalkLeeEditorLayout | null | unde
     header: chalkLeeRunningLineVisible(headerFooter.header),
     footer: chalkLeeRunningLineVisible(headerFooter.footer),
     citations: !layout?.hideCitations,
-    difficulty: Boolean(layout?.showDifficulty)
+    difficulty: Boolean(layout?.showDifficulty),
+    answerSpaceStyle: layout?.answerSpaceStyle === "lines" ? "lines" : "blank"
   };
 }
 
@@ -71,6 +74,11 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   if (patch.difficulty !== undefined && patch.difficulty !== current.difficulty) {
     if (patch.difficulty) next.showDifficulty = true;
     else delete next.showDifficulty;
+    changed = true;
+  }
+  if (patch.answerSpaceStyle !== undefined && patch.answerSpaceStyle !== current.answerSpaceStyle) {
+    if (patch.answerSpaceStyle === "lines") next.answerSpaceStyle = "lines";
+    else delete next.answerSpaceStyle;
     changed = true;
   }
   if (!changed) return null;

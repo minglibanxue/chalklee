@@ -7,7 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { chalkLeeListKeyTransaction, chalkLeeLiteralNumberSource, undoChalkLeeNumberAutoformat } from "../numberedBlocks";
 import { chalkLeeAfterQuestionBackspaceTransaction, chalkLeeRegionIndentBackspaceTransaction, chalkLeeRegionStartBackspaceTransaction } from "../regionExit";
 import { matchChalkLeeQuestionNumberMarkerInput, chalkLeeIsPlainEmptySeparatorParagraph, chalkLeeExpectedTopLevelQuestionNumber, chalkLeeNodeIdOccursOnce, dispatchChalkLeeFreeAuthoringStatus, chalkLeeQuestionVisibleInteger, chalkLeeNodeById, chalkLeeQuestionIsFinalTopLevelBlock, chalkLeeStableNodeId } from "./authoringShared";
-import { externalSourceBlankId, findBlankById, chalkLeeFixedNumericQuestionNumber, renumberFixedQuestionsAfterDeletion } from "./questionCommands";
+import { chalkLeeDeleteQuestionInTransaction } from "./questionCommands";
 import type { ChalkLeeQuestionRegionNavigationSeparatorEvidence } from "./regionMarkers";
 import { chalkLeeIsPlainQuestion } from "../questionTypeMarks";
 
@@ -138,8 +138,8 @@ export function chalkLeeSelectedQuestionDeleteEligibility(
 ): ChalkLeeSelectedQuestionDeleteEligibility | null {
   const selection = state.selection;
   if (!(selection instanceof NodeSelection)
-    || selection.$from.depth !== 0
-    || !["question", "questionGroup"].includes(selection.node.type.name)) return null;
+    || !["question", "questionGroup"].includes(selection.node.type.name)
+    || !["doc", "box", "subQuestionList"].includes(selection.$from.parent.type.name)) return null;
   const questionId = chalkLeeStableNodeId(selection.node);
   if (!questionId || !chalkLeeNodeIdOccursOnce(state.doc, questionId)) return null;
   return { questionId, questionPosition: selection.from };
@@ -155,19 +155,8 @@ export function applyChalkLeeSelectedQuestionDelete(
   if (!actual
     || actual.questionId !== eligibility.questionId
     || actual.questionPosition !== eligibility.questionPosition) return false;
-  const question = state.doc.nodeAt(actual.questionPosition);
-  if (!question || !["question", "questionGroup"].includes(question.type.name)) return false;
-
   closeHistory(transaction);
-  const sourceBlankId = externalSourceBlankId(question);
-  const sourceBlank = sourceBlankId ? findBlankById(state.doc, sourceBlankId) : null;
-  if (sourceBlank) transaction.delete(sourceBlank.position, sourceBlank.position + sourceBlank.node.nodeSize);
-  const questionPosition = transaction.mapping.map(actual.questionPosition);
-  const mappedQuestion = transaction.doc.nodeAt(questionPosition);
-  if (!mappedQuestion || !["question", "questionGroup"].includes(mappedQuestion.type.name)) return false;
-  const deletedFixedNumber = chalkLeeFixedNumericQuestionNumber(mappedQuestion);
-  transaction.delete(questionPosition, questionPosition + mappedQuestion.nodeSize);
-  renumberFixedQuestionsAfterDeletion(transaction, questionPosition, deletedFixedNumber);
+  if (!chalkLeeDeleteQuestionInTransaction(state, transaction, actual.questionPosition)) return false;
   transaction.scrollIntoView();
   return true;
 }

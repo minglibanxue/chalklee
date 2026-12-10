@@ -8,9 +8,9 @@ import {
   CHALKLEE_THEME_COLOR_SHADES,
   CHALKLEE_TOOLBAR_OVERFLOW_ORDER,
   CHALKLEE_TOOLBAR_VISUAL_ORDER,
+  chalkLeeFontChoice,
   chalkLeeFontFamilyLabel,
   chalkLeeFontFamilyOptions,
-  chalkLeeLeadingLatinFont,
   chalkLeeTextFontScript,
   chalkLeeToolbarCollapseLevel,
   chalkLeeToolbarHiddenItems,
@@ -195,9 +195,8 @@ describe("ChalkLee toolbar formatting presets", () => {
     expect(chalkLeeFontFamilyLabel("KaTeX_Main, PingFang SC, sans-serif")).toBe("苹方");
   });
 
-  it("preserves the document's Latin face on Chinese options and groups local fonts", () => {
+  it("saves Chinese faces alone, letters following the document's Latin face, and groups local fonts", () => {
     const defaultBody = ["KaTeX_Main", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
-    expect(chalkLeeLeadingLatinFont(defaultBody)).toBe("KaTeX_Main");
     const { options, selectedValue } = chalkLeeFontFamilyOptions(
       defaultBody,
       "Kaiti SC, KaiTi, STKaiti, serif",
@@ -209,12 +208,12 @@ describe("ChalkLee toolbar formatting presets", () => {
     const wenkai = options.find((item) => item.label === "霞鹜文楷");
     const proto = options.find((item) => item.label === "0xProto Nerd Font");
 
-    expect(kaiti?.value).toBe("KaTeX_Main, Kaiti SC, KaiTi, STKaiti, serif");
+    expect(kaiti?.value).toBe("Kaiti SC, KaiTi, STKaiti, serif");
     expect(kaiti?.group).toBe("常用字体");
     expect(selectedValue).toBe(kaiti?.value);
     expect(cm?.value).toBe("KaTeX_Main, serif");
-    expect(pingfang).toMatchObject({ group: "本机字体", value: "KaTeX_Main, PingFang SC, sans-serif" });
-    expect(wenkai).toMatchObject({ group: "本机字体", value: "KaTeX_Main, LXGW WenKai, serif" });
+    expect(pingfang).toMatchObject({ group: "本机字体", value: "PingFang SC, sans-serif" });
+    expect(wenkai).toMatchObject({ group: "本机字体", value: "LXGW WenKai, serif" });
     expect(proto).toMatchObject({ group: "本机字体", value: '"0xProto Nerd Font"' });
     expect(options.some((item) => item.label === ".SF NS" || item.label === "KaTeX_Math")).toBe(false);
     expect(options.filter((item) => item.label === "宋体")).toHaveLength(1);
@@ -246,6 +245,46 @@ describe("ChalkLee toolbar formatting presets", () => {
     expect(cmOnLatin.selectedValue).toBe("KaTeX_Main, serif");
     const timesOnChinese = chalkLeeFontFamilyOptions(timesBody, "", [], "chinese");
     expect(timesOnChinese.selectedValue).toBe(timesBody.join(", "));
+    // A span in 楷体 alone sets its letters in the document's face, and one in Arial alone its Chinese: the box says so.
+    const kaitiOnLatin = chalkLeeFontFamilyOptions(cmBody, "Kaiti SC, KaiTi, STKaiti, serif", [], "latin");
+    expect(kaitiOnLatin.selectedValue).toBe("KaTeX_Main, serif");
+    const arialOnChinese = chalkLeeFontFamilyOptions(cmBody, "Arial, Liberation Sans, sans-serif", [], "chinese");
+    expect(arialOnChinese.selectedValue).toBe(cmBody.join(", "));
+    const yaheiOnLatin = chalkLeeFontFamilyOptions(cmBody, "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif", [], "latin");
+    // 微软雅黑 sets Chinese alone, as any Chinese face: letters in it are in the document's face.
+    expect(chalkLeeFontFamilyLabel(yaheiOnLatin.selectedValue, "latin")).toBe("Computer Modern");
+    const both = "Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif";
+    expect(chalkLeeFontFamilyOptions(cmBody, both, [], "latin").selectedValue).toBe("Arial, Liberation Sans, sans-serif");
+    expect(chalkLeeFontFamilyOptions(cmBody, both, [], "chinese").selectedValue).toBe("Kaiti SC, KaiTi, STKaiti, serif");
+  });
+
+  it("puts a script back on the document's font when its face is picked, whatever the caret is on", () => {
+    const cmBody = "KaTeX_Main, Songti SC, SimSun, Noto Serif SC, serif";
+    const { options } = chalkLeeFontFamilyOptions(cmBody.split(", "), "Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif", [], "latin");
+    // The first item is named by the document's Chinese face: it takes the span's own Chinese face off.
+    expect(options[0]).toMatchObject({ value: cmBody, label: "宋体" });
+    expect(chalkLeeFontChoice(cmBody, options, cmBody)).toEqual({ choice: null, script: "chinese" });
+    // The Latin face the document sets letters in takes the span's own one off, so the span follows the document.
+    expect(chalkLeeFontChoice("KaTeX_Main, serif", options, cmBody)).toEqual({ choice: null, script: "latin" });
+    expect(chalkLeeFontChoice("Times New Roman, Liberation Serif, serif", options, cmBody)).toEqual({ choice: "Times New Roman, Liberation Serif, serif", script: "latin" });
+    expect(chalkLeeFontChoice("Kaiti SC, KaiTi, STKaiti, serif", options, cmBody)).toEqual({ choice: "Kaiti SC, KaiTi, STKaiti, serif", script: "chinese" });
+  });
+
+  it("names a Chinese face spelled in Latin letters and a Latin face no item lists yet for what they are", () => {
+    // HarmonyOS Sans SC as the document's Chinese face: neither Computer Modern nor its item are taken for it.
+    const harmony = ["KaTeX_Main", "HarmonyOS Sans SC", "sans-serif"];
+    expect(chalkLeeFontFamilyLabel(harmony.join(", "), "chinese")).toBe("HarmonyOS Sans SC");
+    const onChinese = chalkLeeFontFamilyOptions(harmony, "", [], "chinese");
+    expect(onChinese.options[0].label).toBe("HarmonyOS Sans SC");
+    expect(onChinese.options.some(option => option.label === "Computer Modern")).toBe(true);
+    expect(chalkLeeFontFamilyOptions(harmony, "", [], "latin").selectedValue).toBe("KaTeX_Main, serif");
+    // Cambria as the document's Latin face, before this computer's faces are listed: shown as Cambria, not 宋体,
+    // and picking it keeps letters on the document's face.
+    const cambria = ["Cambria", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
+    const onLatin = chalkLeeFontFamilyOptions(cambria, "", [], "latin");
+    const shown = onLatin.options.find(option => option.value === onLatin.selectedValue);
+    expect(shown?.label).toBe("Cambria");
+    expect(chalkLeeFontChoice(onLatin.selectedValue, onLatin.options, cambria.join(", "))).toEqual({ choice: null, script: "latin" });
   });
 
   it("keeps the document text and highlight palettes", () => {

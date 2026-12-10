@@ -266,10 +266,14 @@
 
 .chalklee-question-object-actions[hidden] { display: none; }
 
+/* Hairline separating everyday two-character edits from four-character actions. */
+.chalklee-question-actions-divider {
+  align-self: stretch; height: 0.5px; margin: 3px 4px; background: var(--cm-ui-divider);
+}
 /* ChalkLee AI requests follow the editing actions under a hairline and a small caption. */
 .chalklee-question-assistant-actions {
   align-self: stretch; display: flex; flex-direction: column; gap: 2px;
-  margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--cm-ui-divider);
+  margin-top: 3px; padding-top: 4px; border-top: 0.5px solid var(--cm-ui-divider);
 }
 .chalklee-question-assistant-actions > small {
   padding: 3px 9px 1px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 500; letter-spacing: .02em;

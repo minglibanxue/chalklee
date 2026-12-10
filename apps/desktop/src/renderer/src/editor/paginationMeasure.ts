@@ -432,6 +432,8 @@ function invalidateChalkLeeFlowBlocks(content: HTMLElement, cache: ChalkLeeFlowM
     if (target === content && type === "attributes" && attributeName === "class") continue;
     // Only scripts read which question is being edited; the question's own view changes inside its block.
     if (target === content && attributeName === "data-chalklee-active-question") continue;
+    // Automatic numbers occupy a fixed slot. The cache also checks the measured block's width and height.
+    if (attributeName === "data-chalklee-auto-number") continue;
     // The paper's height follows its page count. prepareChalkLeeFlowMeasurements compares the rest of its style.
     if (target !== content && attributeName === "style" && target instanceof Element && target.matches(".chalklee-paper")) continue;
     // A node taken out of the page, as a paragraph the editor drew again: its removal is recorded where it was.
@@ -705,17 +707,6 @@ function chalkLeeFlowItems(
     items.push({ pos, top, bottom: top, forced: true });
   }
 
-  for (const row of content.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
-    const from = Number(row.dataset.pairFrom), to = Number(row.dataset.pairTo);
-    const firstId = row.querySelector<HTMLElement>("[data-pair-question]")?.dataset.pairQuestion;
-    const first = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-object")).find(q => q.dataset.nodeId === firstId);
-    if (!first || row.querySelectorAll("[data-chalklee-image]").length !== 2) continue;
-    const top = first.getBoundingClientRect().top, bottom = row.getBoundingClientRect().bottom;
-    for (let i = items.length - 1; i >= 0; i--) if (items[i].pos >= from && items[i].pos < to) items.splice(i, 1);
-    items.push({ pos: from, top: (top - contentTop - gapHeightAbove(top)) / scale,
-      bottom: (bottom - contentTop - gapHeightAbove(bottom)) / scale });
-  }
-
   for (const row of content.querySelectorAll<HTMLElement>(".chalklee-auto-image-row")) {
     if (row.closest("[data-pagination-keep-together='true']") || !row.getClientRects().length
       || row.querySelectorAll("[data-chalklee-image]").length !== row.children.length) continue;
@@ -794,6 +785,19 @@ function chalkLeeFlowItems(
     }
   }
   items = replaceChalkLeeFlowRanges(items, keptRanges);
+
+  // Paired questions and their shared picture row move as one block. This comes after each question's own
+  // keep rules, which would otherwise replace the block with their parts and leave the row unmeasured.
+  for (const row of content.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
+    const from = Number(row.dataset.pairFrom), to = Number(row.dataset.pairTo);
+    const firstId = row.querySelector<HTMLElement>("[data-pair-question]")?.dataset.pairQuestion;
+    const first = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-object")).find(q => q.dataset.nodeId === firstId);
+    if (!first || row.querySelectorAll("[data-chalklee-image]").length !== 2) continue;
+    const top = first.getBoundingClientRect().top, bottom = row.getBoundingClientRect().bottom;
+    for (let i = items.length - 1; i >= 0; i--) if (items[i].pos >= from && items[i].pos < to) items.splice(i, 1);
+    items.push({ pos: from, top: (top - contentTop - gapHeightAbove(top)) / scale,
+      bottom: (bottom - contentTop - gapHeightAbove(bottom)) / scale });
+  }
 
   // Keep compact prompts together; longer passages and their subquestions use
   // the space already available instead of moving an almost full page as a unit.

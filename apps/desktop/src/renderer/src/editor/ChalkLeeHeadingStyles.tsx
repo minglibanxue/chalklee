@@ -5,6 +5,7 @@ import { compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumberi
 import { useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
+import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
 import { chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -20,7 +21,7 @@ function HeadingSheet({ css, body, numbering }: { css: string; body: ChalkLeeTex
     <span className="chalklee-look-sheet-frame chalklee-heading-sheet-frame" aria-hidden="true">
       {compiled ? <style>{compiled}</style> : null}
       <span className="chalklee-look-sheet chalklee-heading-sheet" data-chalklee-design={scope} data-sheet-numbering={numbering ?? undefined}
-        style={{ fontFamily: body.fontFamilies.map(font => /^[\w-]+$/.test(font) ? font : `"${font}"`).join(", "), fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color }}>
+        style={{ ...chalkLeePaperFontStyle(body.fontFamilies), fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color }}>
         <span className="chalklee-editor-content chalklee-look-sheet-content">
           <h1><span className="chalklee-heading-text">第三章 函数</span></h1>
           <h2><span className="chalklee-heading-text">{numbering ? "" : "一、"}知识梳理</span></h2>

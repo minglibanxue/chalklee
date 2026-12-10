@@ -67,6 +67,8 @@ export function installBrowserApi() {
     getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
+    // Word is exported by the desktop app only.
+    reportDocumentFonts: () => Promise.resolve(),
     getAboutInfo: desktopOnly, getAppUpdateState: desktopOnly, checkAppUpdate: desktopOnly, dismissAppUpdate: desktopOnly, openAppUpdateDownload: desktopOnly, onAppUpdateState: () => () => {},
     revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, openProjectHome: desktopOnly, copyText: text => navigator.clipboard.writeText(text), readText: () => navigator.clipboard.readText(),
     listBoxStyles: () => invoke("box-styles:list"), saveBoxStyle: style => invoke("box-styles:save", style),
@@ -79,7 +81,7 @@ export function installBrowserApi() {
     listDocumentVersions: file => invoke("document-versions:list", file), copyDocumentVersion: (file, versionId) => invoke("document-versions:copy", file, versionId),
     restoreDocumentVersion: (file, versionId, expectedModifiedAt) => invoke("document-versions:restore", file, versionId, expectedModifiedAt),
     chooseWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")),
-    listRecentWorkspaces: async () => [], openWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")), restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
+    listRecentWorkspaces: async () => [], forgetRecentWorkspace: async () => [], openWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")), restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
     revealWorkspaceEntry: file => invoke("workspace:reveal-entry", file), openInDefaultApp: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开。")), setOriginalConversionNeeded: (file, needed) => invoke("workspace:set-conversion-needed", file, needed), copyWorkspacePath: (file, relative) => invoke("workspace:copy-path", file, relative),
     listWorkspaceFavorites: () => invoke("workspace:favorites"), setWorkspaceFavorites: (paths, favorite) => invoke("workspace:set-favorites", paths, favorite),
     getWorkspaceFileClipboard: () => invoke("workspace:file-clipboard"), setWorkspaceFileClipboard: (file, operation) => invoke("workspace:set-file-clipboard", file, operation),

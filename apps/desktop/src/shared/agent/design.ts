@@ -1,4 +1,4 @@
-import { CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, isChineseFontFamily, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
 import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
@@ -7,6 +7,7 @@ import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
+import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 
 export type AgentBodyPatch = {
   /** Chinese body face (e.g. "宋体", "楷体", "仿宋", "黑体", "微软雅黑", a local font name), or null for default. */
@@ -53,6 +54,8 @@ export type AgentDesignPatch = {
   pageDecorations?: ChalkLeePageDecoration[] | null;
   /** Another layout as a whole, applied before the other changes. */
   layout?: ChalkLeeLayout;
+  /** The template the document is in, when `layout` replaces it: what it set and is still so goes (see `chalkLeeLayoutAppliedBody`). */
+  previousLayout?: ChalkLeeLayout;
 };
 
 export const AGENT_DESIGN_GUIDE = {
@@ -100,8 +103,8 @@ export const AGENT_DESIGN_GUIDE = {
   background: "底纹（如“加个淡淡的底纹”“方格纸背景”）：用 pageDecorations 的 place:\"content\" 画在正文区域、文字下方，铺满正文区域即可，不铺满整张纸；颜色要很淡（如 #000 的 4%–8% 或浅色主题色），线条细，保证文字清楚；完成后提醒老师彩色或深色底纹复印、黑白打印时可能发灰。",
   body: "整篇正文的字体、字号、行距和段后用 body 设置（对应属性栏“样式 › 正文”，会随模板保存并导出到 Word），不要在 CSS :root 里写正文 font-size/line-height/font-family。chineseFont 写中文字体名（宋体、楷体、仿宋、黑体、微软雅黑或本机字体，null 恢复默认），latinFont 写英文字体名（Times New Roman、Computer Modern 或本机字体，null 恢复默认），fontSizePt 写磅值（小五 9、五号 10.5、小四 12、四号 14、三号 16），lineHeight 写行距倍数（默认约 1.49），paragraphSpaceAfterPt 写段后磅值。老师要求按近视防控国标（GB 40070-2021）排版时按学段设置：小学 1–2 年级楷体、三号 16pt、行距 1.9 倍（行空 ≥ 5mm）；小学 3–4 年级楷体或宋体、四号 14pt、行距 1.85 倍（行空 ≥ 4mm）；五至九年级及高中宋体、小四 12pt、行距 1.75 倍（行空 ≥ 3mm）；页眉页脚等辅文小学不小于五号 10.5pt、初高中不小于小五 9pt。",
   supported: "标准 CSS 规则、渐变、字体、边框、圆角、间距、网格、--design-* 变量；@media all/screen/print。样式自动限制在当前卷面。每份文档独立保存，不随应用主题改变。有彩色底纹时设置 page.printBackground:true，使预览和打印保留底纹。标题内已有字号标记时用 h1 span { font-size:inherit !important; } 统一标题字号。/* chalklee-headings: id */ 与 /* end chalklee-headings */ 之间是老师在“标题样式”中选的标题外观，重新设计标题时见 guide.headings。题号自动跟随卡片内边距；答案解析的左侧留白不足时标签自动进入文字流，避免叠字。盒子（给单道题加框也用盒子）、页眉页脚、标题编号和整体模板分别用 boxStyles／boxStyleRef、headerFooter、headingNumbering、layout 参数设置。装饰：::before、::after 可以用 content 写装饰文字和符号，可以 position:relative/absolute 定位、transform 旋转缩放、overflow 裁切，背景和装饰图案用写在 CSS 里的图片 url(\"data:image/svg+xml,…\")（SVG 用 encodeURIComponent 编码，属性用单引号），如分隔花边、角标、条幅、底纹。",
-  constraints: ":root 只设置字体、颜色、行高及变量。纸张尺寸、页边距、分栏使用 page（单位 pt），不使用 CSS @page。正文、题目和公式留在正常流中，装饰不遮挡文字：content 和 float 只用于 ::before、::after、::marker，position 只能 static、relative、absolute，z-index 为 -5 到 3，overflow 只能 visible、hidden、clip；不支持动画、过渡、网址或文件引用、下载字体、CSS 嵌套或反斜杠转义（装饰字符直接写）。字体使用本机字体。分页空隙与编辑控件由应用管理。盒子的填色标题、页眉页脚不受 CSS 影响，颜色用 boxStyles 的 accentColor 和 headerFooter 的 color。彩色样式在黑白打印下也要层次清楚。",
-  example: ':root { --design-accent: #1565c0; color: #18253b !important; font-family: "Songti SC", serif !important; }\nh1 { color: var(--design-accent); font-size: 24pt !important; border-bottom: 2pt solid var(--design-accent); padding-bottom: 8pt; }\n[data-chalklee-question] { border: 1pt solid #d8e4f5 !important; border-radius: 8pt; padding: 12pt !important; margin-bottom: 14pt !important; background: #f8fbff; }'
+  constraints: ":root 只设置颜色、行高及变量，正文字体用 body。纸张尺寸、页边距、分栏使用 page（单位 pt），不使用 CSS @page。正文、题目和公式留在正常流中，装饰不遮挡文字：content 和 float 只用于 ::before、::after、::marker，position 只能 static、relative、absolute，z-index 为 -5 到 3，overflow 只能 visible、hidden、clip；不支持动画、过渡、网址或文件引用、下载字体、CSS 嵌套或反斜杠转义（装饰字符直接写）。字体使用本机字体。分页空隙与编辑控件由应用管理。盒子的填色标题、页眉页脚不受 CSS 影响，颜色用 boxStyles 的 accentColor 和 headerFooter 的 color。彩色样式在黑白打印下也要层次清楚。",
+  example: ':root { --design-accent: #1565c0; color: #18253b !important; }\nh1 { color: var(--design-accent); font-size: 24pt !important; border-bottom: 2pt solid var(--design-accent); padding-bottom: 8pt; }\n[data-chalklee-question] { border: 1pt solid #d8e4f5 !important; border-radius: 8pt; padding: 12pt !important; margin-bottom: 14pt !important; background: #f8fbff; }'
 };
 
 /** Selectors in the CSS that rely on the application's internal class names, at most five. */
@@ -114,21 +117,18 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
   return [...found];
 }
 
-const ROOT_RULE = /:root\s*\{([^}]*)\}/g;
-const stripRootProperty = (css: string, property: string) => css.replace(ROOT_RULE, (_rule, body: string) =>
-  `:root {${body.replace(new RegExp(`(^|;)\\s*${property}\\s*:[^;]*`, "gi"), "$1").replace(/^\s*;/, "").replace(/;\s*;/g, ";")}}`);
-
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
   const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined;
   if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
-  const next = patch.layout ? applyChalkLeeLayout(document, patch.layout) : structuredClone(document);
+  const next = patch.layout ? applyChalkLeeLayout(document, patch.layout, patch.previousLayout) : structuredClone(document);
   patchAgentLayout(next, patch);
   if (patch.body) {
     const body = { ...next.appearance.body };
     const clearCss: string[] = [];
     if (patch.body.chineseFont !== undefined || patch.body.latinFont !== undefined) {
+      if (patch.body.latinFont && isChineseFontFamily(patch.body.latinFont)) throw new Error(`“${patch.body.latinFont}”是中文字体，请写在 chineseFont；latinFont 只写英文字体（Times New Roman、Computer Modern 或本机英文字体）。`);
       const chinese = patch.body.chineseFont === undefined ? undefined : parseChalkLeeChineseFontChoice(patch.body.chineseFont);
       const latin = patch.body.latinFont === undefined ? undefined : parseChalkLeeLatinFontChoice(patch.body.latinFont);
       body.fontFamilies = chalkLeeDocumentFontFamilies(body.fontFamilies, { ...(chinese !== undefined ? { chinese } : {}), ...(latin !== undefined ? { latin } : {}) });
@@ -158,7 +158,7 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     // Clear matching :root overrides left by an earlier template or CSS edit so the paper shows the new body look.
     if (next.appearance.design?.css && clearCss.length) {
       let css = next.appearance.design.css;
-      for (const prop of clearCss) css = stripRootProperty(css, prop);
+      for (const prop of clearCss) css = chalkLeeWithoutRootProperty(css, prop);
       next.appearance.design = { ...next.appearance.design, css };
     }
   }

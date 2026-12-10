@@ -81,6 +81,17 @@ describe("EMF pictures", () => {
     expect(emfSvg(emf([line, blit(0x005a0049)]))).toBeUndefined(); // Gradient emulation by XOR with the destination.
     expect(emfSvg(emf([line, blit(0x00cc0020, 40)]))).toBeUndefined();
     expect(emfSvg(emf([font(1, "Arial"), select(1), textOut("A", [8])]), () => 8)).toBeUndefined(); // Opaque background by default.
+    // Glyph indices cannot be read back without the font, unless an empty clip rectangle hides the run.
+    const glyphs = (options: number, rect: number[]) => { const r = textOut("\u0003", [8]); r.writeUInt32LE(options, 8 + 44); ints(...rect).copy(r, 8 + 48); return r; };
+    const label = [font(1, "Times New Roman"), select(1), record(18, ints(1))];
+    expect(emfSvg(emf([...label, glyphs(0x10, [0, 0, 0, 0]), line]), () => 8)).toBeUndefined();
+    expect(emfSvg(emf([...label, glyphs(0x14, [0, 0, 20, 20]), line]), () => 8)).toBeUndefined();
+    expect(emfSvg(emf([...label, glyphs(0x16, [0, 0, 0, 0]), line]), () => 8)).toBeUndefined(); // Still fills the background.
+    const hidden = svgOf(emf([...label, glyphs(0x14, [0, 0, 0, 0]), textOut("O", [8], 20, 20), line]));
+    expect(descendants(hidden, "text").map(text)).toEqual(["O"]);
+    // Drawn at the current position, the hidden run still advances it.
+    const moved = svgOf(emf([...label, record(27, ints(100, 50)), record(22, ints(1)), glyphs(0x14, [0, 0, 0, 0]), record(54, ints(200, 50))]));
+    expect(paths(moved).map(path => path.attrs.d)).toEqual(["M 108 50 L 200 50"]);
     const hatched = record(39, ints(1, 2, 0, 3)), triangle = record(86, Buffer.concat([bounds, ints(3), shorts(0, 0, 10, 0, 0, 10)]));
     expect(emfSvg(emf([hatched, line]))).toBeDefined();
     expect(emfSvg(emf([hatched, select(1), triangle]))).toBeUndefined();

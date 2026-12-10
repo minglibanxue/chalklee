@@ -19,7 +19,7 @@ async function conversionModel() {
 export const REQUIREMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "conversion_requirements", label: "转换要求", surfaces: BOTH, kind: "write",
-    description: "老师的“转换要求”：多是平时让 AI 把文档转成 LaTeX 时用的提示词，写在设置的“ChalkLee AI”→“转换原稿”中。每次转换完成后 ChalkLee 会按它整理文档，只改写法（标点、空格、公式边界和公式写法），或删去要求去掉的括号内容和整段；汉字、字母、数字和公式内容不变，程序逐处检查，不符合的修改不采用；老师要求时也设置纸张、字号、行距和选项排列，并给原稿没有答案的题补答案（标为“答案（AI）”，原稿的答案不动）；做不到的会说明原因。不传参数读取当前转换要求。requirements 保存新的转换要求并替换原有的，老师说“以后转换都这样”时先读出原有要求再合并后保存，空字符串清除。path 按转换要求整理一份 ChalkLee：老师要求整理已有文档、或刚改了转换要求时用；整理前的文档保留为版本，可撤销。",
+    description: "老师的“转换要求”：多是平时让 AI 把文档转成 LaTeX 时用的提示词，写在设置的“ChalkLee AI”→“转换原稿”或“外部 AI 连接”中（两边共用同一份）。每次转换完成后 ChalkLee 会按它整理文档，只改写法（标点、空格、公式边界和公式写法），或删去要求去掉的括号内容和整段；汉字、字母、数字和公式内容不变，程序逐处检查，不符合的修改不采用；老师要求时也设置纸张、字号、行距和选项排列，并给原稿没有答案的题补答案（标为“答案（AI）”，原稿的答案不动）；做不到的会说明原因。不传参数读取当前转换要求。requirements 保存新的转换要求并替换原有的，老师说“以后转换都这样”时先读出原有要求再合并后保存，空字符串清除。path 按转换要求整理一份 ChalkLee：老师要求整理已有文档、或刚改了转换要求时用；整理前的文档保留为版本，可撤销。",
     notes: {
       mcp: "没有配置转换模型时，传 path 会返回转换要求、整理说明（guide）、段落（paragraphs）和没有答案的题（unanswered），请按说明给出 plan、edits 和 answers 再调用一次；段落较多时用 paragraphOffset 分批读取，edits 可分几次提交。"
     },
@@ -44,7 +44,7 @@ export const REQUIREMENT_TOOLS: ChalkLeeTool[] = [
       const requirements = await conversionRequirements();
       if (!candidate) return output({ requirements, ...(replacement !== undefined ? { saved: true } : {}) },
         { summary: replacement === undefined ? "读取转换要求" : requirements ? "保存了转换要求" : "清除了转换要求" });
-      if (!requirements) throw new Error("还没有转换要求。老师可以在设置的“ChalkLee AI”→“转换原稿”中填写，或把要求告诉 ChalkLee AI 后用 requirements 保存。");
+      if (!requirements) throw new Error("还没有转换要求。老师可以在设置的“ChalkLee AI”或“外部 AI 连接”中填写，或把要求告诉 ChalkLee AI 后用 requirements 保存。");
       let tidy: (document: ChalkLeeDocument) => RequirementOutcome, revision = expectedRevision;
       if (given || givenEdits || givenAnswers) {
         // An external agent's reading: the same checks, and its answers only where the paper has none.

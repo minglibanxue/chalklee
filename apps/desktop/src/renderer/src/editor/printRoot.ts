@@ -2,6 +2,7 @@ import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import { outputSolutionEntries, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
+import { chalkLeePaperFontFamilies, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeePageSizePt, isChalkLeeCompactGroup, measureChalkLeeGapHeightAbove } from "./pagination";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
@@ -9,27 +10,6 @@ import { chalkLeeGroupBody } from "./paginationMeasure";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt } from "@chalklee/format";
 import { CHALKLEE_RUNNING_RULE_PADDING_PT, chalkLeeRunningFontFamilies, chalkLeeRunningGapPt } from "./ChalkLeeRunningLines";
 import { chalkLeeChineseFont, chalkLeeContentHasMath, chalkLeeLatinFont, chalkLeeShownFontFamilies } from "./latinFont";
-
-/**
- * Blank rows a student version adds under worked questions that hold no room (see `studentAnswerSpace`), at the end of
- * their stems in the print copy, drawn as the editor draws blank answer space.
- */
-export function addChalkLeePrintAnswerSpace(root: HTMLElement, rooms: readonly { stemId: string; rows: number }[]) {
-  for (const { stemId, rows } of rooms) {
-    const stem = root.querySelector<HTMLElement>(`section[data-chalklee-region="stem"][data-node-id="${CSS.escape(stemId)}"]`);
-    if (!stem) continue;
-    const room = stem.ownerDocument.createElement("div");
-    room.setAttribute("data-chalklee-answer-lines", "");
-    room.dataset.style = "blank";
-    for (let row = 0; row < rows; row++) {
-      const line = stem.ownerDocument.createElement("p");
-      line.className = "chalklee-answer-line";
-      line.setAttribute("data-chalklee-answer-line", "");
-      room.append(line);
-    }
-    stem.append(room);
-  }
-}
 
 /** The pages drawn before the body, in order. */
 const CHALKLEE_FRONT_PAGES = ".chalklee-cover, .chalklee-toc-page";
@@ -196,9 +176,24 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
   clone.querySelectorAll(".chalklee-image-tools, .chalklee-image-resize-controls, .chalklee-question-basket-mark, .chalklee-answer-lines-controls").forEach(element => element.remove());
   let pairedQuestions: ReturnType<typeof elementsByNodeId> | undefined;
   for (const row of clone.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
-    const firstId = row.querySelector<HTMLElement>("[data-pair-question]")?.dataset.pairQuestion;
+    const [firstId, secondId] = Array.from(row.querySelectorAll<HTMLElement>("[data-pair-question]"), cell => cell.dataset.pairQuestion);
     pairedQuestions ??= elementsByNodeId(clone, ".chalklee-question-object");
     let first = pairedQuestions.get(firstId);
+    const second = pairedQuestions.get(secondId);
+    // As on screen, a row drawn before the second question's answer and analysis keeps the first question whole
+    // with the second one down to the row; the solutions below it may go on to the next page.
+    if (first && second?.contains(row)) {
+      while (first.parentElement && !first.parentElement.contains(second)) first = first.parentElement;
+      first.style.breakInside = "avoid";
+      first.style.breakAfter = "avoid-page";
+      const parts = Array.from(row.parentElement?.children ?? []) as HTMLElement[];
+      for (const part of parts.slice(0, parts.indexOf(row) + 1)) {
+        if (part.matches(".chalklee-page-gap")) continue;
+        part.style.breakInside = "avoid";
+        if (part !== row) part.style.breakAfter = "avoid-page";
+      }
+      continue;
+    }
     while (first && first.parentElement !== row.parentElement && first.parentElement) first = first.parentElement;
     if (!first || first === row || first.parentElement !== row.parentElement) continue;
     const group = document.createElement("div");
@@ -253,7 +248,8 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
     const hidden = region.dataset.chalkleeRegion === "answer" ? clone.classList.contains("hide-answers") : clone.classList.contains("hide-analysis");
     if (hidden || region.dataset.printEmpty === "true") (region.closest(".chalklee-group-solution") ?? region).remove();
   }
-  if (options.solutionPlacement === "end" && content) {
+  // A paper that collects them at its end has laid them out already.
+  if (options.solutionPlacement === "end" && content && !clone.querySelector("[data-chalklee-output-appendix]")) {
     const appendix = document.createElement("section");
     appendix.className = "chalklee-print-appendix";
     const heading = (tag: string, text: string) => { const element = document.createElement(tag); element.textContent = text; return element; };
@@ -321,8 +317,11 @@ const cssString = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"
 /** The header and footer as page-margin boxes, so the printer's own page count fills in {page} and {pages}. */
 export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: number): string {
   const headerFooter = chalkLeeHeaderFooter(document.appearance);
-  const fontFamilies = chalkLeeShownFontFamilies(chalkLeeRunningFontFamilies(headerFooter, document.appearance.body), chalkLeeLatinFont(), chalkLeeChineseFont(),
-    chalkLeeContentHasMath(document.content));
+  // As on the paper: faces chosen for the header and footer apply to their own script, the other keeping the body's
+  // face as shown, the defaults of this computer's included.
+  const body = document.appearance.body;
+  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, { ...body, fontFamilies: [...chalkLeePaperFontFamilies(chalkLeeShownFontFamilies(body.fontFamilies, chalkLeeLatinFont(),
+    chalkLeeChineseFont(), chalkLeeContentHasMath(document.content)), document.appearance.design?.css)] });
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {
@@ -344,7 +343,8 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
         : part.field === "title" ? cssString(document.metadata.title) : part.field === "pages" && pages ? cssString(String(pages)) : `counter(${part.field})`).join(" ") || '""';
       const declarations = [
         `content: ${value}`,
-        `font-family: ${fontFamilies.map(cssString).join(", ")}`,
+        // Generic families such as serif stay keywords; a quoted "serif" names no face.
+        `font-family: ${fontFamilies.map(quoteCssFontFamily).join(", ")}`,
         `font-size: ${look.fontSizePt}pt`,
         `font-weight: ${look.fontWeight === "bold" ? 700 : 400}`,
         ...(look.letterSpacingEm ? [`letter-spacing: ${look.letterSpacingEm}em`] : []),

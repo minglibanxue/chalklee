@@ -1,0 +1,50 @@
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { isChalkLeeTransientRoom } from "./transientAnswerSpace";
+
+const SOLUTION_ATOMS = new Set(["image", "imageInline", "graphic", "blockMath", "mathInline", "blank", "answerLines"]);
+
+function hasContent(region: ProseMirrorNode): boolean {
+  if (region.textContent.trim()) return true;
+  let found = false;
+  region.descendants(node => {
+    if (found) return false;
+    if (SOLUTION_ATOMS.has(node.type.name)) found = true;
+    return !found;
+  });
+  return found;
+}
+
+/**
+ * Which of answers and analysis some question in the editor has written, in boxes, groups and subquestions too, as
+ * outputSolutionsPresent reads them from a saved document. Questions stand between blocks, so lines of text are passed
+ * over: a long paper is read in a moment.
+ */
+export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boolean; analysis: boolean } {
+  const found = { answers: false, analysis: false };
+  doc.descendants(node => {
+    if (found.answers && found.analysis) return false;
+    const name = node.type.name;
+    if (name === "questionAnswer" || name === "questionAnalysis") {
+      const kind = name === "questionAnswer" ? "answers" : "analysis";
+      if (!found[kind] && hasContent(node)) found[kind] = true;
+      return false;
+    }
+    return !(node.isTextblock || name === "table" || name === "questionStem" || name === "optionGroup");
+  });
+  return found;
+}
+
+/** Whether the document itself holds any answer space (excluding transient rooms added for the current view). */
+export function chalkLeeOwnAnswerSpacePresent(doc: ProseMirrorNode): boolean {
+  let found = false;
+  doc.descendants(node => {
+    if (found) return false;
+    const name = node.type.name;
+    if (name === "answerLines") {
+      if (!isChalkLeeTransientRoom(node)) found = true;
+      return false;
+    }
+    return !(node.isTextblock || name === "table" || name === "optionGroup" || name === "outputAppendix");
+  });
+  return found;
+}

@@ -25,7 +25,8 @@ import { cropImportFigure } from "../sharpFigures";
 import type { ImportBox } from "../transcript";
 import { importNumberedBlankMatches, wordAnalysisLabel, wordAnswerLabel, wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors } from "../../../shared/conversion/questionAnchors";
-import { applyAutonomousLayout, type AutonomousLayout } from "./layout";
+import { applyAutonomousLayout, autonomousLayoutDefaults, type AutonomousLayout } from "./layout";
+import { drawFiguresWithText } from "../printedFigures";
 import { auditImportContent, captureImportContent, importQuestionInventory } from "../contentAudit";
 import { workingReferenceInput } from "../referenceSources";
 import { reconcileRepeatedQuestions, type ImportQuestionSource } from "../repeatedQuestions";
@@ -80,6 +81,15 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   const originals = input.units.flatMap(unit => unit.images).filter(image => image.id !== input.units.find(unit => unit.id === image.id)?.id);
   const crops = draft.figures.map(figure => autonomousFigureImage(input, figure));
   const images = [...originals, ...crops];
+  // Pictures are drawn in proportion with the text, as set in the end, by the page each was cut from or printed on; a
+  // page kept whole for the teacher stays as it is.
+  const bodyPt = { ...autonomousLayoutDefaults, ...draft.layout }.fontSizePt;
+  const pictureSizes = new Map(images.map(image => [image.id, image]));
+  const pageOfUnit = (id: string) => input.units.find(unit => unit.id === id)?.page;
+  const pictureFrom = new Map<string, number | undefined>([
+    ...input.units.flatMap(unit => unit.images.filter(image => image.id !== unit.id).map(image => [image.id, unit.page] as [string, number | undefined])),
+    ...draft.figures.map(figure => [figure.id, !figure.sourceImageId && figure.crop[2] * figure.crop[3] > 850_000 ? undefined : pageOfUnit(figure.unitId)] as [string, number | undefined])
+  ]);
   const keys = new Set<string>();
   const transcription = new Map<string, string>();
   const questionSources: ImportQuestionSource[] = [];
@@ -137,6 +147,8 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
       sourceQuestionNumbers: Object.assign({}, ...units.map(unit => unit.sourceQuestionNumbers)) };
     const reply = { blocks: normalizeImportStructuredContent(structuredClone(fragment.blocks)), continuesPrevious: fragment.continuesPrevious, warnings: fragment.warnings };
     const prepared = prepareReply(reply, unit, importContinuationTarget(document.content.content), index, doubts, misprinted, paper);
+    // A crop written in place is named after the fragment, and cut from its first page.
+    drawFiguresWithText(prepared.blocks, bodyPt, input, id => pictureFrom.has(id) ? pictureFrom.get(id) : id.startsWith(`${fragment.key}_crop_`) ? units[0].page : undefined, id => pictureSizes.get(id));
     for (const [nodeId, ref] of prepared.sourceNodes) if (!sourceNodes.has(ref)) sourceNodes.set(ref, nodeId);
     for (const [latex, count] of prepared.removedFormulas) normalizedRemovedFormulas.set(latex, (normalizedRemovedFormulas.get(latex) ?? 0) + count);
     questionSources.push(...prepared.questions);

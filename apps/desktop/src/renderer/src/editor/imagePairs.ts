@@ -71,12 +71,13 @@ export function chalkLeeImagePairPlugin() {
         decorations(state) {
           const cached = decorationsByDocument.get(state.doc);
           if (cached) return cached;
-          const decorations = chalkLeeImagePairs(state.doc).map(pair => Decoration.widget(pair.to, () => {
+          const decorations = chalkLeeImagePairs(state.doc).map(pair => Decoration.widget(pair.rowAt, () => {
             const row = document.createElement("div");
             row.className = "chalklee-image-pair-row";
             row.dataset.imagePair = pair.id;
+            // The pair pages as one block from the first question down to its row.
             row.dataset.pairFrom = String(pair.from);
-            row.dataset.pairTo = String(pair.to);
+            row.dataset.pairTo = String(pair.rowAt);
             row.contentEditable = "false";
             for (const image of pair.images) {
               const cell = document.createElement("div");
@@ -92,7 +93,7 @@ export function chalkLeeImagePairPlugin() {
               row.append(cell);
             }
             return row;
-          }, { side: -10, key: `${pair.id}:${pair.from}:${pair.to}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
+          }, { side: -10, key: `${pair.id}:${pair.from}:${pair.rowAt}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
           for (const group of chalkLeeAutomaticImageRows(state.doc)) decorations.push(Decoration.widget(group.to, () => {
             const row = document.createElement("div");
             row.className = "chalklee-auto-image-row";
@@ -132,8 +133,9 @@ export function chalkLeeImagePairPlugin() {
     });
 }
 
-/** Keep a short pair's text and picture row on one page. Oversized combinations
- * and multicolumn documents display each original image in its own question. */
+/** Keep a short pair's text and picture row on one page: the first question and the second one down to the row,
+ * whose answer and analysis below it may continue on the next page. Oversized combinations and multicolumn
+ * documents display each original image in its own question. */
 export function syncChalkLeeImagePairPagination(content: HTMLElement, scale: number, contentHeight: number) {
   const rows = content.querySelectorAll<HTMLElement>(".chalklee-image-pair-row");
   if (!rows.length) return false;
@@ -153,10 +155,15 @@ export function syncChalkLeeImagePairPagination(content: HTMLElement, scale: num
     if (!suspended && !ready) continue;
     const rowHeight = suspended ? Number(row.dataset.measuredHeight ?? 0) : row.getBoundingClientRect().height / scale;
     if (!suspended) row.dataset.measuredHeight = String(rowHeight);
-    let height = rowHeight;
+    const [first, second] = questions as HTMLElement[];
+    // Page gaps are out of the flow while this measures. A hidden row takes no room: measure down to where it stands.
+    const solution = suspended && second.contains(row) ? Array.from(second.querySelectorAll<HTMLElement>(
+      ':scope > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])'
+    )).find(region => region.getClientRects().length) : undefined;
+    const bottom = !suspended ? row.getBoundingClientRect().bottom
+      : solution ? solution.getBoundingClientRect().top : second.getBoundingClientRect().bottom;
+    let height = (bottom - first.getBoundingClientRect().top) / scale + (suspended ? rowHeight : 0);
     for (const question of questions) {
-      height += question!.getBoundingClientRect().height / scale;
-      for (const gap of question!.querySelectorAll<HTMLElement>(".chalklee-page-gap")) height -= gap.getBoundingClientRect().height / scale;
       if (suspended) {
         for (const cell of row.querySelectorAll<HTMLElement>("[data-chalklee-image-slot]")) {
           const source = Array.from(question!.querySelectorAll<HTMLElement>("[data-chalklee-image]")).find(i => i.dataset.nodeId === cell.dataset.chalkleeImageSlot);

@@ -5,21 +5,21 @@ import { viewportCenter } from "../viewers/zoomAnchor";
 import { chalkLeePageBackgroundSize } from "./editing";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 import { spacingCss } from "./editorContent";
-import { chalkLeeFormulaTextFont } from "./latinFont";
+import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 
 export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.CSSProperties {
   const size = pageSizePx(document);
   const page = document.appearance.page;
   const body = document.appearance.body;
   const columns = chalkLeeColumnLayout(page);
-  const formulaTextFont = chalkLeeFormulaTextFont(body.fontFamilies);
   return {
     ...DOCUMENT_PAGE_STYLE,
     width: `${size.width}px`,
     minHeight: `${pageCount * size.height + (pageCount - 1) * DOCUMENT_PAGE_GAP_PX}px`,
     padding: spacingCss(page.marginsPt),
     color: body.color,
-    fontFamily: body.fontFamilies.join(", "),
+    // Letters keep the Latin face and Chinese text the Chinese one in faces named for the other script.
+    ...chalkLeePaperFontStyle(body.fontFamilies),
     fontSize: `${body.fontSizePt}pt`,
     lineHeight: body.lineHeight,
     "--chalklee-paragraph-space-after": `${body.paragraphSpaceAfterPt ?? 0}pt`,
@@ -31,7 +31,6 @@ export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.
     "--chalklee-column-row-gap": `${(page.marginsPt.top + page.marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX}px`,
     "--chalklee-page-top-margin": `${page.marginsPt.top * 4 / 3}px`,
     "--chalklee-page-background": page.background.type === "solid" ? page.background.color : page.background.fallbackColor,
-    ...(formulaTextFont ? { "--chalklee-formula-text-font": formulaTextFont } : {})
   } as React.CSSProperties & Record<string, string | number>;
 }
 

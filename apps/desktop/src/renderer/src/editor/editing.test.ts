@@ -1113,6 +1113,22 @@ describe("pasting a whole paper", () => {
     expect(questionBatchReplacementContent(result, deterministicIds()).map((node) => node.type)).toEqual(Array(5).fill("question"));
   });
 
+  it("keeps the source printed before a pasted question as its citation, as converting does", () => {
+    const result = parseQuestionTextBatchDetailed([
+      "7.(2023 年杭州市拱墅区启正中学期中卷) 如图，在正方形 ABCD 中，E 为 CD 的中点，则∠FAE=______°。",
+      "8. (2023 年宁波市海曙区期末卷) 如图，在正方形 ABCD 中，点 E 在边 BC 上，AP 的长为______。",
+      "9.（10分）解方程 2x+1=5。"
+    ].join("\n"), deterministicIds());
+    const content = questionBatchReplacementContent(result, deterministicIds());
+    expect(content.map((node) => node.attrs?.citation ?? null)).toEqual(["2023 年杭州市拱墅区启正中学期中卷", "2023 年宁波市海曙区期末卷", null]);
+    expect(content.map((node) => regionText({ node } as never, "questionStem")?.[0])).toEqual([
+      // The blanks are blanks now, not underscores.
+      "如图，在正方形 ABCD 中，E 为 CD 的中点，则∠FAE=°。",
+      "如图，在正方形 ABCD 中，点 E 在边 BC 上，AP 的长为。",
+      expect.stringContaining("（10分）")
+    ]);
+  });
+
   it.each([
     ["an answer line", ["答案：1. B 2. C"]],
     ["a 题号／答案 table", ["题号\t1\t2", "答案\tB\tC"]]

@@ -30,7 +30,9 @@ import { locateWorkspaceOriginal, readConversionSource } from "./originals";
 import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, WORD_PLAN_PROMPT, type MisprintedAnswers, type WordPaperContext } from "./wordPlan";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
-import { resolveWordFormulaImages } from "./wordFormulas";
+import { resolveWordFormulaImages, usableFormulaLatex } from "./wordFormulas";
+import { isMathematicsPaper, writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
+import { questionPaperSubject } from "../../shared/questionBank/search";
 import { answerEntryPlan, reconcileImportAnswers, type ImportAnswerEntry } from "./answers";
 import { associateQuestionNotices } from "../../shared/conversion/questionReview";
 import { checkPdfNativeText, PDF_NATIVE_PLAN_PROMPT, pdfNativePlanInput, type PdfNativeDecision } from "./pdfNativeText";
@@ -1182,7 +1184,25 @@ export async function saveImportDocument(
       }
     } else finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...calls], requirements: outcome };
   }
-  if (tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
+  // A mathematics paper's letters and expressions typed as plain text are written as formulas, as its other formulas
+  // are, and the units in its formulas upright, on the delivered copy; the first version keeps them as converted. A
+  // paper naming no subject is told by its words, as converting by rules gives it none.
+  let plainMath = 0;
+  if (conversion.status !== "draft" && isMathematicsPaper(tagged, questionPaperSubject(tagged, path.relative(root, input.sourcePath).split(path.sep).join("/")))) {
+    const before = structuredClone(tagged);
+    const written = writePlainMathAsFormulas(tagged, usableFormulaLatex);
+    if (written) {
+      try {
+        delivered = await validatedImportArchive(tagged, finalized.assets);
+        plainMath = written;
+        finalized.record.conversion = { ...finalized.record.conversion!, plainMath };
+      } catch (error) {
+        console.warn("[import] 字母和算式写成公式后的文档未通过校验", error instanceof Error ? error.message : error);
+        Object.assign(tagged, before);
+      }
+    }
+  }
+  if (!plainMath && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);

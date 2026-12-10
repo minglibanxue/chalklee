@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberName } from "@chalklee/format";
 import type { OutlineItem } from "../viewers/types";
+import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "./solutionsAppendix";
 
 /** Imported Word/PDF section labels may still be ordinary paragraphs. Read
  * their outline role without changing the document's formatting or contents. */
@@ -20,6 +21,11 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
   // Numbers as the paper prints them (chalkLeeQuestionCounter).
   const counter = chalkLeeQuestionCounter();
   const visit = (node: ProseMirrorNode, parent: ProseMirrorNode) => {
+    if (node.type.name === "outputAppendix") {
+      const label = typeof node.attrs.title === "string" && node.attrs.title.trim() ? node.attrs.title.trim() : "参考答案与解析";
+      items.push({ id: CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, label, level: 1, kind: "heading", target: CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID });
+      return;
+    }
     const id = String(node.attrs.id);
     const level = node.type.name === "heading" ? Number(node.attrs.level) || 1
       : node.type.name === "paragraph" && parent.type.name === "doc" ? paragraphSectionLevel(node.textContent) : null;

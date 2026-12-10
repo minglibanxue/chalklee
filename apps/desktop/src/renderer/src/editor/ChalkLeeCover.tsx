@@ -1,11 +1,12 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import {
-  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText,
+  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeSpanFontFamily,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeePageAppearance
 } from "@chalklee/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chalkLeeCoverFieldTransaction } from "./paperElements";
+import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 
 /** What an empty field is called while the cover is selected; empty fields are not printed. */
 const FIELD_NAMES: Record<ChalkLeeCoverField, string> = { title: "标题", subtitle: "副标题", subject: "学科年级", author: "学校或教师", date: "日期" };
@@ -62,7 +63,7 @@ export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pa
           width: pageWidthPx, height: pageHeightPx,
           "--chalklee-cover-title-color": look.titleColor, "--chalklee-cover-color": look.color,
           "--chalklee-cover-title-size": `${look.titleSizePt}pt`, "--chalklee-cover-title-weight": look.titleWeight === "bold" ? 700 : 400,
-          "--chalklee-cover-title-top": `${look.titleTop * 100}%`, "--chalklee-cover-title-font": look.fontFamilies?.join(", ") || "inherit",
+          "--chalklee-cover-title-top": `${look.titleTop * 100}%`, "--chalklee-cover-title-font": look.fontFamilies?.length ? chalkLeeSpanFontFamily(look.fontFamilies.map(quoteCssFontFamily).join(", ")) : "inherit",
           "--chalklee-cover-margin-left": `${margins.left}pt`, "--chalklee-cover-margin-right": `${margins.right}pt`, "--chalklee-cover-margin-bottom": `${margins.bottom}pt`
         } as React.CSSProperties}
         onClick={() => onSelect()}>

@@ -34,9 +34,13 @@ function evaluate<T>(window: BrowserWindow, script: string, signal: AbortSignal)
   });
 }
 
-async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal) {
+async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal, pageRanges?: string) {
   signal.throwIfAborted();
-  const pdf = await window.webContents.printToPDF({ ...validatedPdfPage(page), preferCSSPageSize: true, displayHeaderFooter: false, generateTaggedPDF: true, generateDocumentOutline: true });
+  const pdf = await window.webContents.printToPDF({
+    ...validatedPdfPage(page), preferCSSPageSize: true, displayHeaderFooter: false,
+    generateTaggedPDF: true, generateDocumentOutline: true,
+    ...(pageRanges ? { pageRanges } : {})
+  });
   signal.throwIfAborted();
   return pdf;
 }
@@ -69,9 +73,9 @@ export class ImportPreviewHost {
     try {
       const window = await this.open(signal, path.join(__dirname, "../preload/pdfExport.cjs"));
       window.webContents.mainFrame.ipc.handleOnce("chalklee:pdf-export-archive", () => chalkLeeOutputBuffer(bytes));
-      const page = await evaluate<Parameters<typeof validatedPdfPage>[0]>(
+      const prepared = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; pageRanges?: string }>(
         window, `(async () => window.__chalkleeImportPreview.preparePdf(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
-      return await printPdf(window, page, signal);
+      return await printPdf(window, prepared.page, signal, prepared.pageRanges);
     } finally {
       signal.removeEventListener("abort", abort);
       this.close();

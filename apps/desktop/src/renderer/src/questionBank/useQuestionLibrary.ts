@@ -6,7 +6,7 @@ import {
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import {
   EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, closeLibrarySearches, createLibrarySearch, loadLibrarySearches, reorderLibrarySearch,
-  saveLibrarySearches, showLibrarySearch, type LibraryDocumentCondition, type LibrarySearch, type LibrarySearchState, type QuestionLibraryFilters
+  saveLibrarySearches, showLibrarySearch, type LibraryDocumentCondition, type LibrarySearch, type LibrarySearchConditions, type LibrarySearchState, type QuestionLibraryFilters
 } from "./librarySearches";
 import { ALL_QUESTIONS, cleanTagSelection, displayTagTree, tagNodeName, tagSelectionUnits, type DisplayTagTree, type TagSelection } from "./tagSelection";
 
@@ -15,6 +15,9 @@ export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
 
 const MATCH_KEY = "chalklee.question-library.match-all";
 const COLLAPSED_KEY = "chalklee.question-library.collapsed";
+/** Tag groups saved from one list reach the other open in the window: 本地搜题 and the library beside a paper. */
+const savedTrees = new EventTarget();
+interface SavedTree { root: string; tree: QuestionTagTree; from: object }
 const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
 const EXPAND_LONG_KEY = "chalklee.question-library.expand-long";
 const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
@@ -53,21 +56,30 @@ function loadCollapsed(): Set<string> {
 
 const resolve = <T,>(action: SetStateAction<T>, current: T): T => typeof action === "function" ? (action as (value: T) => T)(current) : action;
 
+/** One search listing every question, kept only while the app runs. */
+function passingSearches(root: string | null, conditions: Partial<LibrarySearchConditions> = {}): LibrarySearchState {
+  const search = createLibrarySearch({ matchAll: loadFlag(MATCH_KEY), ...conditions });
+  return { root, searches: [search], activeId: search.id };
+}
+
 /**
  * State behind the library's three panes: the tag tree on the left, the question list in the
  * middle and the chosen question's properties on the right. Each search tab keeps its own
  * conditions, list and chosen question; the tag tree and its folding are shared.
+ *
+ * Without `persist` it is one passing search, as beside a paper: its conditions are not kept, and its filter rows
+ * start folded without changing the library's.
  */
-export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspaceRoot: string | null; active: boolean; notify(message: string): void }) {
+export function useQuestionLibrary({ workspaceRoot, active, notify, persist = true }: { workspaceRoot: string | null; active: boolean; notify(message: string): void; persist?: boolean }) {
   const [tagTree, setTagTree] = useState<QuestionTagTree>(EMPTY_QUESTION_TAG_TREE);
-  const [searchState, setSearchState] = useState<LibrarySearchState>(() => loadLibrarySearches(workspaceRoot, loadFlag(MATCH_KEY)));
+  const [searchState, setSearchState] = useState<LibrarySearchState>(() => persist ? loadLibrarySearches(workspaceRoot, loadFlag(MATCH_KEY)) : passingSearches(workspaceRoot));
   const [pending, setPending] = useState(false);
   const lastSearch = useRef<{ controls: string; query: string; limit: number } | null>(null);
   const [revision, setRevision] = useState(0);
   // Group counts come from the saved groups, so each saved change lists again.
   const [treeSaves, setTreeSaves] = useState(0);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
-  const [filtersOpen, setFiltersOpenState] = useState(() => loadFlag(FILTERS_OPEN_KEY, true));
+  const [filtersOpen, setFiltersOpenState] = useState(() => persist && loadFlag(FILTERS_OPEN_KEY, true));
   const [expandLong, setExpandLongState] = useState(() => loadFlag(EXPAND_LONG_KEY));
   const [showSolutions, setShowSolutionsState] = useState(() => loadFlag(SHOW_SOLUTIONS_KEY));
   const [showCitations, setShowCitationsState] = useState(() => loadFlag(SHOW_CITATIONS_KEY, true));
@@ -89,7 +101,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
   // Tag groups of the workspace the library last read them for.
   const treeRootRef = useRef<string | null>(null);
   useEffect(() => {
-    setSearchState(state => state.root === workspaceRoot ? state : loadLibrarySearches(workspaceRoot, loadFlag(MATCH_KEY)));
+    setSearchState(state => state.root === workspaceRoot ? state : persist ? loadLibrarySearches(workspaceRoot, loadFlag(MATCH_KEY)) : passingSearches(workspaceRoot));
     setTagTree(EMPTY_QUESTION_TAG_TREE); savedTreeRef.current = EMPTY_QUESTION_TAG_TREE;
     treeRootRef.current = null; setUsedTags(null); setTreeReadyRoot(null);
   }, [workspaceRoot]);
@@ -108,21 +120,34 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     if (treeRootRef.current !== workspaceRoot) return;
     savedTreeRef.current = next; tagTreeRef.current = next; setTagTree(next); setTreeSaves(value => value + 1);
   }), [workspaceRoot]);
+  const treeOwner = useRef({}).current;
   useEffect(() => {
+    const listener = (event: Event) => {
+      const saved = (event as CustomEvent<SavedTree>).detail;
+      if (saved.from === treeOwner || saved.root !== workspaceRoot || treeRootRef.current !== workspaceRoot) return;
+      savedTreeRef.current = saved.tree; tagTreeRef.current = saved.tree; setTagTree(saved.tree); setTreeSaves(value => value + 1);
+    };
+    savedTrees.addEventListener("saved", listener);
+    return () => savedTrees.removeEventListener("saved", listener);
+  }, [workspaceRoot]);
+  useEffect(() => {
+    if (!persist) return;
     const timer = window.setTimeout(() => { try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed])); } catch { /* Preference only. */ } }, 200);
     return () => window.clearTimeout(timer);
-  }, [collapsed]);
+  }, [persist, collapsed]);
   // The tabs' conditions come back with the workspace; the state carries its own root, so a switch never saves one workspace's tabs under another.
-  const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll, sort, document }) => [id, query, filters, selection, matchAll, sort, document])]);
+  const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll, sort, document, folders }) => [id, query, filters, selection, matchAll, sort, document, folders])]);
   useEffect(() => {
+    if (!persist) return;
     const timer = window.setTimeout(() => saveLibrarySearches(searchState), 300);
     return () => window.clearTimeout(timer);
-  }, [searchState.root, conditionsKey]);
+  }, [persist, searchState.root, conditionsKey]);
 
   const current = searchState.searches.find(search => search.id === searchState.activeId) ?? searchState.searches[0];
-  const { id: currentId, query, filters, matchAll, sort, limit } = current;
+  const { id: currentId, query, filters, matchAll, sort, limit, folders } = current;
   const document = current.document ?? null;
   const documentPath = document?.path ?? null;
+  const foldersKey = JSON.stringify(folders);
 
   // Before the first list, the tab's own tags stand in for the used ones so a restored tab keeps them.
   const usedKey = (usedTags ?? current.selection.nodes.flatMap(ref => ref.kind === "tag" ? [ref.name] : [])).join("\u0000");
@@ -155,7 +180,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
       lastSearch.current = null;
       return;
     }
-    const controls = JSON.stringify([workspaceRoot, currentId, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, treeSaves]);
+    const controls = JSON.stringify([workspaceRoot, currentId, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, treeSaves]);
     const responseKey = JSON.stringify([controls, query, limit]);
     const previous = lastSearch.current;
     lastSearch.current = { controls, query, limit };
@@ -174,7 +199,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
       const request: QuestionBankSearchRequest = {
         query, ...filters, sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
-        ...(currentSelection.scope === "removed" ? { removed: true } : {}), ...(documentPath ? { document: documentPath } : {})
+        ...(currentSelection.scope === "removed" ? { removed: true } : {}), ...(documentPath ? { document: documentPath } : {}),
+        ...(folders.length ? { folders } : {})
       };
       const search = knownVersion && revalidate ? revalidate(request, knownVersion) : api.searchQuestionBank(request);
       search
@@ -199,7 +225,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     const timer = immediate ? undefined : window.setTimeout(runSearch, SEARCH_DEBOUNCE_MS);
     if (immediate) runSearch();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [active, workspaceRoot, searchState.root, currentId, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, limit, revision, treeSaves, waitingForGroups]);
+  }, [active, workspaceRoot, searchState.root, currentId, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, limit, revision, treeSaves, waitingForGroups]);
 
   /** Applies a tag-group edit at once and saves it; a failed save puts the saved tree back. */
   const editTagTree = useCallback((edit: (tree: QuestionTagTree) => QuestionTagTree): boolean => {
@@ -210,7 +236,11 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     setTagTree(next);
     const write = treeWriteRef.current.then(() => window.chalkLee.writeQuestionTagTree(next));
     treeWriteRef.current = write.catch(() => undefined);
-    write.then(saved => { savedTreeRef.current = saved; setTreeSaves(value => value + 1); })
+    const root = treeRootRef.current;
+    write.then(saved => {
+      savedTreeRef.current = saved; setTreeSaves(value => value + 1);
+      if (root) savedTrees.dispatchEvent(new CustomEvent<SavedTree>("saved", { detail: { root, tree: saved, from: treeOwner } }));
+    })
       .catch(reason => {
         notify(`未能保存标签分组：${reason instanceof Error ? reason.message : String(reason)}`);
         tagTreeRef.current = savedTreeRef.current;
@@ -232,8 +262,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
   const setSort = useCallback((value: QuestionBankSort) => narrow(() => ({ sort: value })), [narrow]);
   const setFiltersOpen = useCallback((value: boolean) => {
     setFiltersOpenState(value);
-    try { localStorage.setItem(FILTERS_OPEN_KEY, String(value)); } catch { /* Preference only. */ }
-  }, []);
+    if (persist) try { localStorage.setItem(FILTERS_OPEN_KEY, String(value)); } catch { /* Preference only. */ }
+  }, [persist]);
   const setExpandLong = useCallback((value: boolean) => {
     setExpandLongState(value);
     try { localStorage.setItem(EXPAND_LONG_KEY, String(value)); } catch { /* Preference only. */ }
@@ -250,8 +280,9 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     setCardStripesState(value);
     try { localStorage.setItem(CARD_STRIPES_KEY, String(value)); } catch { /* Preference only. */ }
   }, []);
-  const clearConditions = useCallback(() => narrow(() => ({ selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, document: null })), [narrow]);
+  const clearConditions = useCallback(() => narrow(() => ({ selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, document: null, folders: [] })), [narrow]);
   const setDocument = useCallback((value: LibraryDocumentCondition | null) => narrow(() => ({ document: value })), [narrow]);
+  const setFolders = useCallback((action: SetStateAction<string[]>) => narrow(search => ({ folders: resolve(action, search.folders) })), [narrow]);
   const select = useCallback((action: SetStateAction<QuestionBankResult | null>) => updateCurrent(search => {
     const selected = resolve(action, search.selected);
     return selected === search.selected ? search : { ...search, selected };
@@ -273,14 +304,17 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
       query: search.query?.trim() ?? "",
       filters: { year: search.year ?? null, grade: search.grade ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null },
       selection: search.removed ? { scope: "removed", nodes: [] } : search.untagged ? { scope: "untagged", nodes: [] } : tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag", name })) } : ALL_QUESTIONS,
-      matchAll: tags.length > 1 || loadFlag(MATCH_KEY)
+      matchAll: tags.length > 1 || loadFlag(MATCH_KEY),
+      folders: search.folders ?? []
     }));
   }, []);
-  /** Lists one document's questions in a tab of its own, in the order they come in it. */
-  const showDocument = useCallback((value: LibraryDocumentCondition) => {
-    setSearchState(state => showLibrarySearch(state, {
-      query: "", filters: EMPTY_LIBRARY_FILTERS, selection: ALL_QUESTIONS, matchAll: loadFlag(MATCH_KEY), sort: "document", document: value
-    }));
+  /** Lists these conditions in a tab of their own, as a search carried over from beside a paper. */
+  const showConditions = useCallback((conditions: LibrarySearchConditions) => setSearchState(state => showLibrarySearch(state, conditions)), []);
+  /** Starts the passing search over with these conditions, from the top of the list; returns its id. */
+  const startSearch = useCallback((conditions: Partial<LibrarySearchConditions>) => {
+    const started = passingSearches(null, conditions);
+    setSearchState(state => ({ ...started, root: state.root }));
+    return started.activeId;
   }, []);
   const toggleCollapsed = useCallback((id: string, force?: boolean) => setCollapsed(current => {
     const next = new Set(current);
@@ -294,10 +328,10 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
     tagTree, tree, editTagTree,
     searches: searchState.searches, currentSearchId: currentId,
     titleOf: (search: LibrarySearch) => librarySearchTitle({ ...search, selection: treeReady ? cleanTagSelection(tree, search.selection) : search.selection }, tree),
-    openSearch, activateSearch, closeSearches, reorderSearch,
+    openSearch, activateSearch, closeSearches, reorderSearch, startSearch, showConditions,
     selection: currentSelection, setSelection, units, matchAll, setMatchAll,
     input: current.input, setInput, query, setQuery,
-    document, setDocument, showDocument,
+    document, setDocument, folders, setFolders,
     filters, setFilter, setFilters, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, clearConditions, showSearch,
     response, error: current.error, pending,
     canLoadMore: Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
@@ -310,10 +344,11 @@ export function useQuestionLibrary({ workspaceRoot, active, notify }: { workspac
 export type QuestionLibrary = ReturnType<typeof useQuestionLibrary>;
 
 /** The listed conditions in words, as the condition bar shows them; empty while every question is listed. */
-export function libraryConditionLabels({ query, filters, selection, tree, units, matchAll, document }: Pick<QuestionLibrary, "query" | "filters" | "selection" | "tree" | "units" | "matchAll" | "document">): string[] {
+export function libraryConditionLabels({ query, filters, selection, tree, units, matchAll, document, folders }: Pick<QuestionLibrary, "query" | "filters" | "selection" | "tree" | "units" | "matchAll" | "document" | "folders">): string[] {
   const labels: string[] = [];
   if (query.trim()) labels.push(`关键词“${query.trim()}”`);
   if (document) labels.push(`文档《${document.title}》（${document.path}）`);
+  if (folders.length) labels.push(`文件夹：${folders.join("、")}`);
   if (selection.scope === "untagged") labels.push("未打标签");
   if (selection.scope === "removed") labels.push("已移出题库的题");
   if (selection.scope === "tags" && selection.nodes.length) {
@@ -328,9 +363,9 @@ export function libraryConditionLabels({ query, filters, selection, tree, units,
 }
 
 /** A search tab's name: its words, tags and filters in a row; a tab without any lists every question. */
-export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filters" | "selection" | "document">, tree: DisplayTagTree): string {
+export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filters" | "selection" | "document" | "folders">, tree: DisplayTagTree): string {
   const selection = search.selection;
-  const parts = [search.document ? `《${search.document.title}》` : "", search.query.trim()];
+  const parts = [search.document ? `《${search.document.title}》` : "", ...(search.folders ?? []), search.query.trim()];
   if (selection.scope === "untagged") parts.push("未打标签");
   if (selection.scope === "removed") parts.push("已移出题库");
   if (selection.scope === "tags") parts.push(...selection.nodes.map(ref => tagNodeName(tree, ref)));

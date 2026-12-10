@@ -1,5 +1,5 @@
 import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
-import { renderChalkLeeDocx } from "./workspace/docxExport";
+import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
 import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
@@ -21,7 +21,7 @@ import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
-import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
+import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
 import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
@@ -294,7 +294,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     webSearch: (request, signal) => webSearch.run(request, signal),
     searchQuestions: request => questionBank.search(request),
     questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
-    orphanQuestions: async paths => { sameWorkspace(); const { ready, questions } = await questionBank.orphans(paths); return { ready, count: questions.length }; },
+    orphanQuestions: async paths => { sameWorkspace(); const { ready, total, questions } = await questionBank.orphans(paths); return { ready, total, count: questions.length }; },
     ui: action => assistantUi.request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
@@ -856,6 +856,7 @@ function registerSettingsIpc(): void {
     return mcpSettingsView();
   });
   ipcMain.handle("settings:close-to-tray", async event => { fromWindow(event); return (await readAppPreferences()).closeToTray; });
+  ipcMain.handle("settings:document-fonts", (event, fonts: unknown) => { fromWindow(event); setDocxDefaultFonts(fonts); });
   ipcMain.handle("settings:set-close-to-tray", async (event, enabled: unknown) => {
     fromWindow(event);
     keepTrayFor((await updateAppPreferences({ closeToTray: enabled === true })).closeToTray);
@@ -1187,6 +1188,21 @@ function registerIpc(): void {
 
   handleDesktop("workspace:recent", async () => availableRecentWorkspaces(await recentWorkspaceList()));
 
+  handleDesktop("workspace:forget-recent", async (_event, candidate: unknown) => {
+    const root = typeof candidate === "string" ? candidate : "";
+    if (root === workspaceRoot) throw new Error("正在使用的工作区不能从列表中移除。");
+    const list = await recentWorkspaceList();
+    if (list.includes(root)) {
+      recentWorkspaces = forgetRecentWorkspace(list, root);
+      if (!process.env.CHALKLEE_DEV_WORKSPACE) {
+        const { workspaceRoot: saved } = await readWorkspaceState();
+        const current = workspaceRoot ?? (typeof saved === "string" && saved !== root ? saved : null);
+        await persistWorkspaceState(current, recentWorkspaces);
+      }
+    }
+    return availableRecentWorkspaces(await recentWorkspaceList());
+  });
+
   handleDesktop("workspace:open-folder", async (_event, candidate: unknown) => {
     const root = typeof candidate === "string" ? candidate : "";
     if (root !== chosenWorkspace && !(await recentWorkspaceList()).includes(root)) throw new Error("请用“打开文件夹”选择要打开的文件夹。");
@@ -1444,9 +1460,9 @@ function registerIpc(): void {
   // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
   const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);
   handleDesktop("question-bank:orphans", async (_event, entries: unknown) => {
-    if (!workspaceRoot) return { ready: true, count: 0 };
-    const { ready, questions } = await questionBank.orphans(trashEntries(entries));
-    return { ready, count: questions.length };
+    if (!workspaceRoot) return { ready: true, total: 0, count: 0 };
+    const { ready, total, questions } = await questionBank.orphans(trashEntries(entries));
+    return { ready, total, count: questions.length };
   });
   handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
     const root = workspaceRoot;
@@ -1677,7 +1693,7 @@ function registerIpc(): void {
       const destination = /\.pdf$/i.test(saveResult.filePath) ? saveResult.filePath : `${saveResult.filePath}.pdf`;
       await assertNotChalkLeeOriginal(sourcePath, destination);
       const pdf = !markdown && archive
-        ? await renderChalkLeePdf(archive, request.view ?? {}, assistantPreviews.signal)
+        ? await renderChalkLeePdf(archive, studentCopy ? { ...request.view, pages: undefined } : (request.view ?? {}), assistantPreviews.signal)
         : await event.sender.printToPDF({
             ...validatedPdfPage(request.page), preferCSSPageSize: false, displayHeaderFooter: false,
             generateDocumentOutline: true, generateTaggedPDF: true
@@ -1690,7 +1706,7 @@ function registerIpc(): void {
       await writeFileAtomically(destination, pdf);
       if (!studentCopy || !archive) return { canceled: false, filePath: destination, byteLength: pdf.byteLength } as const;
       // The student version goes beside it under a free name, never over an existing file.
-      const student = await renderChalkLeePdf(archive, { ...request.view, version: "student", answers: false, analysis: false, answerSpace: request.view?.studentAnswerSpace !== false, notes: false, studentCopy: false }, assistantPreviews.signal);
+      const student = await renderChalkLeePdf(archive, { ...request.view, version: "student", answers: false, analysis: false, answerSpace: request.view?.studentAnswerSpace !== false, notes: false, studentCopy: false, pages: undefined }, assistantPreviews.signal);
       if (student.byteLength < 5 || student.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("学生版 PDF 生成结果无效，请重试。");
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
       const studentPath = await availablePdfExportPath(path.dirname(destination), studentExportName(destination));
@@ -1709,7 +1725,7 @@ function registerIpc(): void {
     await resolveWorkspaceEntry(root, sourcePath);
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
-    const studentCopy = Boolean(request.studentCopy && (request.answers || request.analysis));
+    const studentCopy = Boolean(request.studentCopy && (request.answers || request.analysis || request.notes));
     const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "docx", exportSuffix({ version: request.version, studentCopy })), "docx");
     const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_DOCX_PATH : undefined;
     const result = qaDestination ? { canceled: false, filePath: path.resolve(qaDestination) } : await dialog.showSaveDialog(parentWindow, {
@@ -1824,7 +1840,7 @@ async function recentWorkspaceList(): Promise<string[]> {
   return recentWorkspaces;
 }
 
-async function persistWorkspaceState(rootPath: string, recent: readonly string[]): Promise<void> {
+async function persistWorkspaceState(rootPath: string | null, recent: readonly string[]): Promise<void> {
   const target = settingsPath();
   const temporary = `${target}.${process.pid}.${randomUUID()}.next`;
   await mkdir(path.dirname(target), { recursive: true });

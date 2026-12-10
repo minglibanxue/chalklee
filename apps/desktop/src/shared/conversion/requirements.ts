@@ -1,4 +1,4 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { isChineseFontFamily, type ChalkLeeDocument } from "@chalklee/format";
 import { patchAgentDesign } from "../agent/design";
 import { AGENT_OPTION_LAYOUTS, type AgentOptionLayout } from "../agent/editing";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
@@ -158,7 +158,8 @@ export function applyRequirementLayout(document: ChalkLeeDocument, layout: Requi
   if (layout.chineseFont || layout.latinFont) {
     const nextFonts = chalkLeeDocumentFontFamilies(body.fontFamilies, {
       ...(layout.chineseFont ? { chinese: parseChalkLeeChineseFontChoice(layout.chineseFont) } : {}),
-      ...(layout.latinFont ? { latin: parseChalkLeeLatinFontChoice(layout.latinFont) } : {})
+      // “全部用宋体” sets the Chinese text; letters keep the Latin face, as in Word.
+      ...(layout.latinFont && !isChineseFontFamily(layout.latinFont) ? { latin: parseChalkLeeLatinFontChoice(layout.latinFont) } : {})
     });
     if (JSON.stringify(nextFonts) !== JSON.stringify(body.fontFamilies)) { body.fontFamilies = nextFonts; changed++; }
   }
@@ -315,7 +316,9 @@ const SYMBOLS: Record<string, string> = {
   "\\times": "×", "\\div": "÷", "\\le": "≤", "\\ge": "≥", "\\ne": "≠", "\\pm": "±", "\\mp": "∓", "\\cdot": "·", "\\circ": "°", "\\pi": "π",
   "\\angle": "∠", "\\triangle": "△", "\\perp": "⊥", "\\parallel": "∥", "\\infty": "∞", "\\sqrt": "√", "\\%": "%", "\\in": "∈", "\\cup": "∪", "\\cap": "∩",
   "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\theta": "θ", "\\lambda": "λ", "\\mu": "μ", "\\rho": "ρ", "\\omega": "ω", "\\Omega": "Ω", "\\Delta": "Δ", "\\sim": "∼",
-  "\\rightarrow": "→", "\\to": "→", "\\Rightarrow": "⇒", "\\Leftrightarrow": "⇔", "\\because": "∵", "\\therefore": "∴", "\\cong": "≌", "\\approx": "≈"
+  "\\rightarrow": "→", "\\to": "→", "\\Rightarrow": "⇒", "\\Leftrightarrow": "⇔", "\\because": "∵", "\\therefore": "∴", "\\cong": "≌", "\\approx": "≈",
+  "\\backsim": "∽", "\\odot": "⊙", "\\delta": "δ", "\\sigma": "σ", "\\varphi": "φ",
+  "\\notin": "∉", "\\subseteq": "⊆", "\\subset": "⊂", "\\supseteq": "⊇", "\\supset": "⊃", "\\varnothing": "∅", "\\emptyset": "∅", "\\mid": "|"
 };
 
 /**

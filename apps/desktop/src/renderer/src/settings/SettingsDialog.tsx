@@ -39,7 +39,8 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const [page, setPage] = useState<SettingsPage>(initialPage);
   const [query, setQuery] = useState("");
   const [aiRoute, setAiRoute] = useState<AiRoute>({ view: "list" });
-  const [mcpTab, setMcpTab] = useState<McpClientTab>("workbuddy");
+  const [mcpClient, setMcpClient] = useState<McpClientTab | null>(null);
+  const lastMcpClient = useRef<McpClientTab>("workbuddy");
   const [services, setServices] = useState<AiServicesView | null>(null);
   const [mcp, setMcp] = useState<McpSettingsView | null>(null);
   const [about, setAbout] = useState<AboutInfo | null>(null);
@@ -104,7 +105,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
       element.classList.remove("settings-flash");
       void element.offsetWidth;
       element.classList.add("settings-flash");
-      element.querySelector<HTMLElement>("input, [role='switch']")?.focus({ preventScroll: true });
+      element.querySelector<HTMLElement>("input, textarea, [role='switch']")?.focus({ preventScroll: true });
     };
     frame = requestAnimationFrame(find);
     return () => cancelAnimationFrame(frame);
@@ -134,9 +135,15 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const go = (next: SettingsPage) => guarded(() => {
     setQuery(""); setPage(next);
     if (next === "ai") setAiRoute({ view: "list" });
+    if (next === "mcp") setMcpClient(null);
     scrollTop();
   });
   const route = (next: AiRoute) => guarded(() => { setAiRoute(next); scrollTop(); });
+  const openMcpClient = (next: McpClientTab | null) => guarded(() => {
+    if (next) lastMcpClient.current = next;
+    setMcpClient(next);
+    scrollTop();
+  });
   const openResult = (item: SettingsSearchItem) => guarded(() => {
     const { target } = item;
     setQuery(""); setPage(target.page);
@@ -149,7 +156,11 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
       setAiRoute(target.service === "new" || (target.provider && !serviceId) ? { view: "new", provider: target.provider }
         : serviceId && services?.services.some(service => service.id === serviceId) ? { view: "edit", serviceId } : { view: "list" });
     }
-    if (target.mcpTab) setMcpTab(target.mcpTab);
+    if (target.page === "mcp") {
+      const nextClient = target.mcpTab ?? (target.anchor === "mcp-usage" ? lastMcpClient.current : null);
+      if (nextClient) lastMcpClient.current = nextClient;
+      setMcpClient(nextClient);
+    }
     setFocus({ anchor: target.anchor, fallback: FALLBACK_ANCHOR[target.page], nonce: Date.now() });
   });
 
@@ -186,7 +197,8 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     }}
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
-  else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} tab={mcpTab} onTab={setMcpTab} onSettings={setMcp} leaveGuard={leaveGuard} />;
+  else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} client={mcpClient} onClient={openMcpClient} onSettings={setMcp}
+    requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
   else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} tips={tips} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>

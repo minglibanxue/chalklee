@@ -35,6 +35,7 @@ export interface FigureMark { on: "original" | "current"; area: FigureArea }
 export interface FigureHandOff { figures: FigureHandOffItem[]; said?: string }
 
 const IDLE: FigureRedrawState = { running: null, waiting: false, problem: null, declined: null, change: null, steps: [], loaded: false, handOff: null };
+const NO_IDS: readonly string[] = [];
 /** Told where nothing offers to hand the picture on. */
 const WITHOUT_MODEL = "请先在设置的“ChalkLee AI”中添加模型服务。已连接外部 AI 应用的，也可以让它重画这张图。";
 
@@ -277,6 +278,8 @@ const behindChanged = () => { for (const listener of [...behindListeners]) liste
 export class FigureRedraws {
   /** The picture whose comparison is open. */
   openId: string | null = null;
+  /** The pictures kept together for the current review pass, including those already decided, until the panel closes. */
+  private review: readonly string[] = NO_IDS;
   private states = new Map<string, FigureRedrawState>();
   private runs = new Map<string, { id: string; stopped: boolean }>();
   private reading = new Map<string, Promise<void>>();
@@ -364,12 +367,17 @@ export class FigureRedraws {
   /** Takes a step a closed copy of the document made, so its drawing waits here to be checked. */
   private adopt(imageId: string, step: FigureStep): void {
     const { steps } = this.state(imageId);
-    if (!steps.some(known => known.id === step.id)) this.update(imageId, { steps: [...steps, step] });
+    if (!steps.some(known => known.id === step.id)) {
+      this.update(imageId, { steps: [...steps, step] });
+      if (step.waits && step.redraw) this.joinReview(imageId, true);
+    }
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   state = (imageId: string): FigureRedrawState => this.states.get(imageId) ?? IDLE;
   opened = () => this.openId;
+  /** The pictures in the open review pass, or empty outside a review pass. */
+  reviewList = (): readonly string[] => this.review;
   batch = (): FigureBatch | null => this.progress ?? this.behind().find(other => other.progress?.running)?.progress ?? null;
   /** Whether the list of pictures is open. */
   listed = (): boolean => this.list;
@@ -410,18 +418,33 @@ export class FigureRedraws {
   }
 
   /** The picture as it is now, with the steps made on it and the one it shows. */
-  private look(imageId: string) {
+  private look(imageId: string, includeKept = false) {
     const found = findFigure(this.doc(), imageId);
     if (!found) return null;
     const redraw = (found.node.attrs.redraw ?? null) as ChalkLeeImageRedraw | null;
     const steps = this.state(imageId).steps.filter(step => step.assetId === found.node.attrs.assetId), hint = this.given.get(imageId);
-    return { ...found, redraw, steps, shown: redraw ? shownStep(steps, redraw, hint) : pendingStep(steps, hint) };
+    let shown = redraw ? shownStep(steps, redraw, hint) : pendingStep(steps, hint);
+    if (!redraw && !shown && includeKept && figureStatus(steps, null, false) === "original") {
+      shown = steps.find(step => !step.elsewhere && step.id === hint && step.redraw) ?? keptStep(steps);
+    }
+    return { ...found, redraw, steps, shown };
   }
 
   /** The drawing to compare with the original: the one on the page, or one that waits to be used. */
   drawing(imageId: string): { redraw: ChalkLeeImageRedraw; used: boolean } | null {
     const look = this.look(imageId), redraw = look?.redraw ?? look?.shown?.redraw;
     return redraw ? { redraw, used: Boolean(look!.redraw) } : null;
+  }
+
+  /**
+   * The drawing shown in the comparison panel: the one on the page, one waiting to be checked, or the last drawing kept
+   * when the original was kept instead so the teacher can step back and reconsider.
+   */
+  compared(imageId: string): { redraw: ChalkLeeImageRedraw; status: "review" | "used" | "original" } | null {
+    const look = this.look(imageId, true), redraw = look?.redraw ?? look?.shown?.redraw;
+    if (!look || !redraw) return null;
+    const status = look.redraw ? "used" : figureStatus(look.steps, null, false) === "review" ? "review" : "original";
+    return { redraw, status };
   }
 
   status(imageId: string): FigureStatus {
@@ -435,13 +458,33 @@ export class FigureRedraws {
     return [...ids.slice(from + 1), ...ids.slice(0, Math.max(0, from))].find(id => this.status(id) === "review") ?? null;
   }
 
+  /** The pictures still comparable in the open review pass, in the order they were queued. */
+  reviewItems(): string[] {
+    return this.review.filter(id => Boolean(this.compared(id)));
+  }
+
+  /** The next picture still waiting in the review pass (going around to skipped ones), or any waiting picture in the document. */
+  nextReviewPending(imageId: string): string | null {
+    const items = this.reviewItems();
+    if (items.length) {
+      const from = items.indexOf(imageId);
+      const ordered = from >= 0 ? [...items.slice(from + 1), ...items.slice(0, from)] : items;
+      const inSession = ordered.find(id => this.status(id) === "review");
+      if (inSession) return inSession;
+    }
+    return this.nextPending(imageId);
+  }
+
   /** Whether the picture can be drawn now. */
   canDraw(imageId: string): boolean { return !this.disposed && !this.runs.has(imageId) && !this.queue.includes(imageId) && !this.drawnBehind(imageId); }
 
-  /** Opens the first drawing that waits. */
+  /** Opens the first drawing that waits, starting a review pass over all drawings waiting now. */
   reviewNext(): void {
-    const id = figureIds(this.doc()).find(id => this.status(id) === "review");
-    if (id) { this.reveal(id); this.open(id); }
+    const pending = figureIds(this.doc()).filter(id => this.status(id) === "review");
+    if (!pending.length) return;
+    this.review = pending;
+    this.reveal(pending[0]);
+    this.open(pending[0]);
   }
 
   /** How many drawings wait to be used. */
@@ -464,7 +507,7 @@ export class FigureRedraws {
 
   /** Brings the picture into view. */
   reveal(imageId: string): void {
-    this.editor.view.dom.querySelector(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"]`)?.scrollIntoView({ block: "center" });
+    this.editor.view.dom?.querySelector(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"]`)?.scrollIntoView({ block: "center" });
   }
 
   /** Puts the drawing that waits in the place of the original. */
@@ -478,6 +521,7 @@ export class FigureRedraws {
     const look = this.look(imageId);
     if (!look || look.redraw || !look.shown || !this.free(imageId)) return false;
     this.record(imageId, { assetId: String(look.node.attrs.assetId), kind: "original", from: look.shown.id });
+    this.given.delete(imageId);
     this.update(imageId, { problem: null, change: null });
     return true;
   }
@@ -510,8 +554,12 @@ export class FigureRedraws {
   }
 
   /** Takes a drawing an AI made. It takes the place of one on the page; otherwise it waits for the teacher. */
-  take({ imageId, assetId, redraw, before, said, changed }: Extract<FigureAgentRequest, { operation: "keep" }>): void {
-    const look = this.look(imageId), base = this.drawing(imageId)?.redraw ?? null;
+  take(request: Extract<FigureAgentRequest, { operation: "keep" }>): void {
+    this.keepDrawing(request, false);
+  }
+
+  private keepDrawing({ imageId, assetId, redraw, before, said, changed }: Extract<FigureAgentRequest, { operation: "keep" }>, includeKept: boolean): void {
+    const look = this.look(imageId, includeKept), base = (includeKept ? this.compared(imageId)?.redraw : this.drawing(imageId)?.redraw) ?? null;
     if (!look || look.node.attrs.assetId !== assetId || (base?.tikz ?? null) !== before) throw new Error("这张题图在这期间改过了，请重新查看后再提交。");
     if (!this.free(imageId) || this.state(imageId).waiting) throw new Error("这张题图正在重画，或文档暂时不能修改，请稍后再试。");
     const place = look.redraw !== null, from = place ? this.stepOf(imageId, assetId, look.redraw) : look.shown?.id ?? null;
@@ -530,9 +578,9 @@ export class FigureRedraws {
     const { renderTikz, tikzChanges } = await import("@chalklee/tikz");
     const size = chalkLeeRedrawAtWidth(before.svg), frame = (svg: string) => chalkLeeRedrawSvg(svg, size);
     const redraw = chalkLeeRedrawFields({ ...before, tikz, svg: frame(renderTikz(tikz, before).svg) }), changed = tikzChanges(before.tikz, tikz, before);
-    const look = this.look(imageId);
+    const look = this.look(imageId, true);
     if (!look || !changed || chalkLeeRedrawIssues(redraw).length) throw new Error("没有改成，请说出要改的地方");
-    this.take({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: frame(changed) });
+    this.keepDrawing({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: frame(changed) }, true);
   }
 
   /**
@@ -623,8 +671,16 @@ export class FigureRedraws {
 
   /** The drawings to go back and forward to. */
   around(imageId: string): { earlier: FigureStep | null; later: FigureStep | null } {
-    const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null };
+    const { steps, shown } = this.look(imageId, this.openId === imageId) ?? { steps: [], shown: null };
     return { earlier: earlierStep(steps, shown), later: laterStep(steps, shown) };
+  }
+
+  /** Appends a newly waiting drawing to the open review pass without shifting what is shown now. */
+  private joinReview(imageId: string, force = false): void {
+    if (!this.review.length || this.review.includes(imageId)) return;
+    if (!force && this.status(imageId) !== "review") return;
+    this.review = [...this.review, imageId];
+    this.changed();
   }
 
   /** Writes down what was done. Not being able to keep it must not take the result away. */
@@ -633,6 +689,7 @@ export class FigureRedraws {
     // Whatever is done to it next, such as an outside app drawing what was handed on, answers the offer.
     const offered = this.state(imageId).handOff !== null;
     this.update(imageId, { steps: [...this.state(imageId).steps, added], ...(offered ? { handOff: null, problem: null } : {}) });
+    if (added.waits && added.redraw && !this.runs.has(imageId)) this.joinReview(imageId);
     // The document opened again meanwhile has it to check.
     if (this.detached) for (const other of open) if (other.paper?.() === this.leftPath) other.adopt(imageId, added);
     void this.api.addStep(imageId, added).catch(error => console.warn("[redraw] 题图修改记录没有保存", error));
@@ -646,13 +703,32 @@ export class FigureRedraws {
     return (shownStep(steps, redraw, this.given.get(imageId)) ?? this.record(imageId, { assetId, kind: "draw", from: null, redraw })).id;
   }
 
-  open(imageId: string): void { this.openId = imageId; void this.load(imageId); this.changed(); }
-  close(): void { if (this.openId !== null) { this.openId = null; this.changed(); } }
+  open(imageId: string): void {
+    if (!this.review.includes(imageId)) {
+      if (this.status(imageId) === "review") {
+        const pending = figureIds(this.doc()).filter(id => this.status(id) === "review");
+        this.review = pending.includes(imageId) ? pending : [imageId];
+      } else {
+        this.review = NO_IDS;
+      }
+    }
+    this.openId = imageId;
+    void this.load(imageId);
+    this.changed();
+  }
+  close(): void {
+    if (this.openId !== null || this.review.length) {
+      this.openId = null;
+      this.review = NO_IDS;
+      this.changed();
+    }
+  }
 
   /** Draws the picture anew, then opens the comparison beside it. */
   redraw(imageId: string): Promise<void> {
-    // Drawn again, a picture whose drawing waits goes on waiting.
-    return this.draw(imageId, this.status(imageId) !== "review").then(() => undefined);
+    // Drawn again, a picture whose drawing waits or whose original is being compared stays off the page until used.
+    const status = this.status(imageId);
+    return this.draw(imageId, status !== "review" && status !== "original").then(() => undefined);
   }
 
   /** Without `use`, the original stays on the page and the drawing waits. */
@@ -695,7 +771,8 @@ export class FigureRedraws {
     const start = findFigure(this.doc(), imageId)?.node, source = start && this.original(String(start.attrs.assetId ?? ""));
     if (this.runs.has(imageId) || this.disposed || this.drawnBehind(imageId)) return "stopped";
     // What is on the page is only ever replaced by what was drawn to take its place.
-    const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null, base = before ?? this.drawing(imageId)?.redraw ?? null;
+    const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null;
+    const base = before ?? (kind === "revise" || this.openId === imageId ? this.compared(imageId)?.redraw : this.drawing(imageId)?.redraw) ?? null;
     let place = use || before !== null;
     if (!start || !source || kind === "revise" && !base) { this.notify("找不到这张图片，请重新选择后再试"); return "failed"; }
     const run = { id: crypto.randomUUID(), stopped: false };
@@ -708,7 +785,7 @@ export class FigureRedraws {
     // Told away from the picture, the reason says which one it is.
     const named = () => this.detached || this.watched(imageId) ? null : figureName(this.doc(), imageId);
     const from = () => {
-      try { return before ? this.stepOf(imageId, assetId, before) : this.look(imageId)?.shown?.id ?? null; }
+      try { return before ? this.stepOf(imageId, assetId, before) : this.look(imageId, true)?.shown?.id ?? null; }
       catch { return null; /* The paper let go of may be gone. */ }
     };
     const record = (redraw?: ChalkLeeImageRedraw) => this.record(imageId, {
@@ -770,7 +847,10 @@ export class FigureRedraws {
     } finally {
       this.runs.delete(imageId);
       if (this.detached) { if (!this.runs.size && !this.queue.length) this.dispose(); else behindChanged(); }
-      else if (!this.disposed) this.update(imageId, { running: null });
+      else if (!this.disposed) {
+        this.update(imageId, { running: null });
+        this.joinReview(imageId);
+      }
     }
   }
 
@@ -794,32 +874,33 @@ export class FigureRedraws {
   }
 
   /** Shows the original again. Its last drawing is kept to come back to. */
-  async restoreOriginal(imageId: string): Promise<void> {
+  async restoreOriginal(imageId: string, keepOpen = false): Promise<void> {
     await this.load(imageId);
     const look = this.look(imageId);
     if (!look?.redraw || !this.free(imageId)) return;
     const assetId = String(look.node.attrs.assetId);
     this.record(imageId, { assetId, kind: "original", from: this.stepOf(imageId, assetId, look.redraw) });
+    this.given.delete(imageId);
     this.put(look.position, null);
     this.update(imageId, { problem: null, change: null });
-    this.close();
+    if (!keepOpen) this.close();
   }
 
   /** Shows the drawing again that the picture had, without drawing it anew. */
   async bringBack(imageId: string): Promise<void> {
     await this.load(imageId);
-    const look = this.look(imageId), kept = look && !look.redraw ? keptStep(look.steps) : null;
+    const look = this.look(imageId, true), kept = look && !look.redraw ? look.shown : null;
     if (kept && this.show(imageId, kept, null, true)) this.open(imageId);
   }
 
   /** Goes back by one change to this picture only, whatever else was edited since. */
   undo(imageId: string): void {
-    const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null }, earlier = earlierStep(steps, shown);
+    const { steps, shown } = this.look(imageId, this.openId === imageId) ?? { steps: [], shown: null }, earlier = earlierStep(steps, shown);
     if (earlier) this.show(imageId, earlier, shown?.said ? `已撤销${quoted(shown.said)}` : "已换回上一张");
   }
 
   redo(imageId: string): void {
-    const { steps, shown } = this.look(imageId) ?? { steps: [], shown: null }, later = laterStep(steps, shown);
+    const { steps, shown } = this.look(imageId, this.openId === imageId) ?? { steps: [], shown: null }, later = laterStep(steps, shown);
     if (later) this.show(imageId, later, later.said ? `已重做${quoted(later.said)}` : "已换回重新画的图");
   }
 
@@ -873,6 +954,7 @@ export class FigureRedraws {
     this.detached = true;
     this.afterwards = done;
     this.openId = null;
+    this.review = NO_IDS;
     this.list = false;
     this.listeners.clear();
     behind.add(this);
@@ -895,6 +977,7 @@ export class FigureRedraws {
     if (this.disposed) return;
     this.disposed = true;
     this.leave();
+    this.review = NO_IDS;
     this.queue = [];
     for (const imageId of this.runs.keys()) this.stop(imageId);
     this.listeners.clear();

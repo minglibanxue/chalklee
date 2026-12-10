@@ -75,8 +75,8 @@ describe("ChalkLee layouts", () => {
     const withFace = applyChalkLeeLayout(other, chalkLeeLayoutFromDocument(kaiti, "楷体讲义"));
     expect(withFace.appearance.body.fontFamilies).toEqual(kaiti.appearance.body.fontFamilies);
     expect(valid(withFace)).toEqual([]);
-    // A layout with body text on the default fonts puts a document that chose a face back on them.
-    expect(applyChalkLeeLayout(withFace, layout).appearance.body.fontFamilies).toEqual(handout().appearance.body.fontFamilies);
+    // A layout with body text on the computer's fonts chose none: a document that chose a face keeps it.
+    expect(applyChalkLeeLayout(withFace, layout).appearance.body.fontFamilies).toEqual(kaiti.appearance.body.fontFamilies);
     expect(applyChalkLeeLayout(other, handoutLayout).appearance.body).toEqual(other.appearance.body);
     expect(applyChalkLeeLayout(other, chalkLeeLayoutFromDocument(handout(), "标准正文")).appearance.body).toEqual(other.appearance.body);
     // Set back to the standard body text, a layout that brought its own still brings it.
@@ -84,6 +84,46 @@ describe("ChalkLee layouts", () => {
     const back = applyChalkLeeLayout(result, kept).appearance.body;
     expect(back).toEqual({ ...handout().appearance.body, fontFamilies: other.appearance.body.fontFamilies });
     expect(back.paragraphSpaceAfterPt).toBeUndefined();
+  });
+
+  it("sets and puts back the Chinese and the Latin face of a template each on its own", () => {
+    const kaiti = handout();
+    kaiti.appearance.body = { ...kaiti.appearance.body, fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"], fontSizePt: 16 };
+    const primary = chalkLeeLayoutFromDocument(kaiti, "小学楷体三号");
+    // A document in Arial keeps it under a template choosing 楷体 alone.
+    const arial = handout();
+    arial.appearance.body = { ...arial.appearance.body, fontFamilies: ["Arial", "Songti SC", "SimSun", "serif"] };
+    expect(applyChalkLeeLayout(arial, primary).appearance.body.fontFamilies).toEqual(["Arial", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
+    // Its 楷体 goes back on leaving it, even after the Latin face was changed by hand.
+    const taken = applyChalkLeeLayout(handout(), primary);
+    taken.appearance.body = { ...taken.appearance.body, fontFamilies: ["Arial", ...taken.appearance.body.fontFamilies.slice(1)] };
+    const left = applyChalkLeeLayout(taken, CHALKLEE_BUILTIN_LAYOUTS[0], primary).appearance.body.fontFamilies;
+    expect(left[0]).toBe("Arial");
+    expect(left.slice(1)).toEqual(handout().appearance.body.fontFamilies.slice(1));
+  });
+
+  it("puts back what the template a document was in set, so a template looks the same whichever came before", () => {
+    const big = handout();
+    big.appearance.body = { ...big.appearance.body, fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"], fontSizePt: 16, lineHeight: 1.8 };
+    const primary = chalkLeeLayoutFromDocument(big, "小学楷体三号");
+    const taken = applyChalkLeeLayout(handout(), primary);
+    expect(taken.appearance.body).toMatchObject({ fontSizePt: 16, fontFamilies: big.appearance.body.fontFamilies });
+    // 无 after it: back to the standard body text, as on a document that never took it.
+    const plain = CHALKLEE_BUILTIN_LAYOUTS[0];
+    expect(applyChalkLeeLayout(taken, plain, primary).appearance.body).toEqual(handout().appearance.body);
+    // Without knowing the template it was in, a layout without body text leaves it.
+    expect(applyChalkLeeLayout(taken, plain).appearance.body).toEqual(taken.appearance.body);
+    // A size changed by hand since is the teacher's and stays; the face still as the template set it goes.
+    const resized = structuredClone(taken);
+    resized.appearance.body.fontSizePt = 12;
+    expect(applyChalkLeeLayout(resized, plain, primary).appearance.body).toEqual({ ...handout().appearance.body, fontSizePt: 12, lineHeight: 1.8 });
+    // Another template with its own size but no face: the template's face does not come along.
+    const roomy = handout();
+    roomy.appearance.body = { ...roomy.appearance.body, fontSizePt: 12 };
+    const next = applyChalkLeeLayout(taken, chalkLeeLayoutFromDocument(roomy, "宽松讲义"), primary).appearance.body;
+    expect(next).toEqual({ ...handout().appearance.body, fontSizePt: 12 });
+    // Taking the same template again changes nothing.
+    expect(applyChalkLeeLayout(taken, primary, primary).appearance.body).toEqual(taken.appearance.body);
   });
 
   it("returns to the plain exam look and the page-count footer", () => {

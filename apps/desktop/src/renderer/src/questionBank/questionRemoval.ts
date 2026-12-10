@@ -21,8 +21,6 @@ export interface QuestionRemovalChange {
  */
 export interface QuestionRemovalControls {
   has(path: string, questionId: string): boolean;
-  /** How many of a document's questions are out of the library. */
-  countIn(path: string): number;
   /** Takes them out (`removed`) or puts them back; resolves false when that failed, which `lastChange` says. */
   set(questions: readonly QuestionRef[], removed: boolean, options?: { label?: string; undo?: boolean }): Promise<boolean>;
   lastChange: QuestionRemovalChange | null;
@@ -88,12 +86,6 @@ export function useQuestionRemovals(workspaceRoot: string | null, beforeChange: 
   const keys = state.root === workspaceRoot ? state.keys : NO_KEYS;
   return useMemo<QuestionRemovalControls | null>(() => workspaceRoot && supported ? {
     has: (path, questionId) => keys.has(pickKey(path, questionId)),
-    countIn: path => {
-      let count = 0;
-      const prefix = `${path}\u0000`;
-      for (const key of keys) if (key.startsWith(prefix)) count++;
-      return count;
-    },
     set: async (input, removed, options = {}) => {
       const root = workspaceRoot;
       const questions = input.map(({ path, questionId }) => ({ path, questionId }));

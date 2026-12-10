@@ -1,4 +1,5 @@
 import type { AgentEditorRequest } from "../../../shared/agent/editing";
+import type { PaperView } from "./outputChoice";
 
 /** Only a paper with no edits or undo history can discard its editor instance. */
 export interface DormantPaperView {
@@ -6,11 +7,7 @@ export interface DormantPaperView {
   zoomMode: "manual" | "fit-width";
   scrollTop: number;
   scrollLeft: number;
-  showAnswers: boolean;
-  showAnalysis: boolean;
-  /** Absent from a view captured before the paper had the switch. */
-  showAnswerSpace?: boolean;
-  showNotes?: boolean;
+  paperView: PaperView;
   selection: unknown;
   caretPlaced: boolean;
   editorFocused: boolean;

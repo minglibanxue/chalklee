@@ -71,6 +71,22 @@ describe("ChalkLee pagination", () => {
     ], [{ from: 10, to: 60, top: 82 }]);
     expect(paginateChalkLeeFlow(withTable, 100)).toMatchObject([{ pos: 10, startPx: 82 }]);
   });
+  it("tracks earlier lines across adjacent questions and preserves nested and visually reordered openings", () => {
+    const lines = [
+      { pos: 0, top: 0, bottom: 20 }, { pos: 11, top: 18, bottom: 28 },
+      { pos: 31, top: 32, bottom: 42 }, { pos: 34, top: 42, bottom: 52 },
+      { pos: 61, top: 62, bottom: 72 }
+    ];
+    const questions = [{ from: 10, to: 20, top: 18 }, { from: 30, to: 50, top: 30 }, { from: 60, to: 70, top: 60 }];
+    const grouped = keepChalkLeeQuestionStartsTogether(lines, questions);
+    expect(grouped.map(line => line.pos)).toEqual([0, 11, 30, 34, 60]);
+    const reordered = keepChalkLeeQuestionStartsTogether([lines[0], lines[1], lines[3], lines[2], lines[4]], questions);
+    expect(reordered.map(line => line.pos)).toEqual([0, 11, 34, 30, 60]);
+    expect(keepChalkLeeQuestionStartsTogether(lines, [{ from: 28, to: 55, top: 29 }, questions[1]])[2].pos).toBe(28);
+    expect(keepChalkLeeQuestionOpeningsTogether(lines, [
+      { from: 5, to: 7 }, { from: 30, to: 40, start: { pos: 30, top: 30 } }, { from: 60, to: 70 }
+    ], 100).map(line => line.pos)).toEqual([0, 11, 30, 61]);
+  });
   it("moves a tall inline formula with its prefix and punctuation instead of splitting the line", () => {
     const lines = mergeChalkLeeFlowLines([
       { pos: 1, top: 0, bottom: 20 },

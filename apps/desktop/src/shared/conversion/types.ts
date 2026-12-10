@@ -132,6 +132,11 @@ export interface PreparedImport {
   units: ImportUnit[];
   warnings: string[];
   mathType?: { total: number; native: number };
+  /**
+   * The size a PDF's body text is printed at, by page number, in the points its figures are measured in: one size for
+   * all the pages of a file, found over them. Figures are drawn in proportion with the converted text by it.
+   */
+  printedBodyPt?: Record<string, number>;
 }
 
 export interface ImportProgress {
@@ -211,6 +216,8 @@ export interface ImportRecord {
     tags?: { course: string | null; questions: number; early?: number };
     /** What tidying by the teacher's 转换要求 did: places changed, requirements left alone and why, edits not taken. */
     requirements?: { changed: number; notDone: Array<{ requirement: string; reason: string }>; rejected: number };
+    /** Places in a mathematics paper where plain typed letters and expressions were written as formulas, or units set upright. */
+    plainMath?: number;
     timing?: ImportTiming };
 }
 

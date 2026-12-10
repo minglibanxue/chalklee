@@ -11,7 +11,7 @@ import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
-import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
 /** Text within an existing nonempty stem is drawn by ProseMirror itself. The
@@ -35,12 +35,23 @@ const sameTypeMark = (before: readonly Decoration[], after: readonly Decoration[
   return left?.type === right?.type && left?.role === right?.role;
 };
 
+const QUESTION_EDITOR_EVENTS = /^(key|beforeinput$|input$|textInput$|composition|paste$|copy$|cut$)/;
+
+function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return false;
+  const question = target.closest(".chalklee-question-object");
+  const content = target.closest(".chalklee-question-object-content");
+  if (content && question?.contains(content)) return false;
+  if (target.closest(".chalklee-question-object-head, .chalklee-question-note, .chalklee-question-outside-gap-target")) return true;
+  if (QUESTION_EDITOR_EVENTS.test(event.type)) return false;
+  return !event.type.startsWith("drag") && event.type !== "drop";
+}
+
 const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
+  stopEvent: chalkLeeQuestionStopEvent,
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
-    // Position changes can renumber an unchanged question. Keep React's own
-    // number current, including after a content edit resets the outer style.
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
-      || chalkLeeAutoNumberValue(oldDecorations) !== chalkLeeAutoNumberValue(newDecorations)
       || chalkLeeFrameNumberOf(oldDecorations)?.name !== chalkLeeFrameNumberOf(newDecorations)?.name
       || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
     return true;
@@ -65,7 +76,8 @@ const Question = Node.create({
     tags: { default: null },
     styleRef: { default: null },
     note: { default: null, rendered: false },
-    citation: { default: null, rendered: false }
+    citation: { default: null, rendered: false },
+    answerSpace: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-question": "", "data-node-id": node.attrs.id }, 0],

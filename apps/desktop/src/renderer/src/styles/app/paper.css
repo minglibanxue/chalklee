@@ -77,13 +77,45 @@
   box-sizing: border-box;
 }
 
+/* Editor base styles. Tiptap's injected selection rules target every descendant of the paper.
+   Only the selected object needs its native highlight hidden. */
+.ProseMirror {
+  position: relative;
+  overflow-wrap: break-word;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
+.ProseMirror [contenteditable="false"] { white-space: normal; }
+.ProseMirror [contenteditable="false"] [contenteditable="true"],
+.ProseMirror pre { white-space: pre-wrap; }
+img.ProseMirror-separator {
+  display: inline !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+}
+.ProseMirror-selectednode::selection,
+.ProseMirror-selectednode *::selection { background: transparent; }
+.ProseMirror-selectednode,
+.ProseMirror-gapcursor { caret-color: transparent; }
+
 .chalklee-editor-content {
   min-height: 100%;
   outline: none;
   /* A quarter-em between Chinese and Latin letters or digits, as Word does by default: 共 4 页, 用 2B 铅笔. */
   text-autospace: normal;
-  caret-color: var(--cm-theme-accent-strong);
+  /* Structural positions draw the gap cursor. Only text blocks and editing controls need a native caret. */
+  caret-color: transparent;
   counter-reset: chalklee-auto-question;
+}
+
+.chalklee-editor-content[contenteditable="true"]:not([data-layout-sample="true"] *) :where(p, h1, h2, h3, h4, h5, h6, pre, input, textarea, [contenteditable="plaintext-only"]) {
+  caret-color: var(--cm-theme-accent-strong);
+}
+.chalklee-editor-content:not([data-layout-sample="true"] *) [contenteditable="true"]:not([data-node-view-content], [data-node-view-content-react]) {
+  caret-color: var(--cm-theme-accent-strong);
 }
 
 /* Electron 44's Chromium supports wrapped multicol rows. Each row is one
@@ -251,12 +283,7 @@
    absorbs it into the previous sheet instead of adding space at the next top.
    Larger authored margins still collapse naturally; subquestions are excluded. */
 .chalklee-paper { --chalklee-question-spacing: 6pt; }
-.chalklee-editor-content > :where(.react-renderer):is(.node-question, .node-questionGroup):has(+ :is(.node-question, .node-questionGroup)),
-.chalklee-editor-content > :where(.react-renderer):is(.node-question, .node-questionGroup):has(+ :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.node-question, .node-questionGroup)),
-.chalklee-editor-content > :where(.react-renderer):is(.node-question, .node-questionGroup):has(+ :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.node-question, .node-questionGroup)),
-.chalklee-box-content :where(.react-renderer):is(.node-question, .node-questionGroup):not([data-chalklee-subquestions] *):has(+ :is(.node-question, .node-questionGroup)),
-.chalklee-box-content :where(.react-renderer):is(.node-question, .node-questionGroup):not([data-chalklee-subquestions] *):has(+ :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.node-question, .node-questionGroup)),
-.chalklee-box-content :where(.react-renderer):is(.node-question, .node-questionGroup):not([data-chalklee-subquestions] *):has(+ :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.node-question, .node-questionGroup)) {
+.react-renderer[data-following-block="question"] {
   margin-bottom: var(--chalklee-question-spacing);
 }
 
@@ -264,9 +291,7 @@
    Use the question wrapper so larger authored margins still collapse naturally;
    keep this spacing across pagination widgets so gapless measurements stay
    stable. The aligned page spacer absorbs it into the previous page's tail. */
-.chalklee-editor-content > :where(.react-renderer):is(.node-question, .node-questionGroup):has(+ :is(h1, h2, h3)),
-.chalklee-editor-content > :where(.react-renderer):is(.node-question, .node-questionGroup):has(+ :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(h1, h2, h3)),
-.chalklee-editor-content > :where(.react-renderer):is(.node-question, .node-questionGroup):has(+ :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(.chalklee-page-gap, .ProseMirror-gapcursor) + :is(h1, h2, h3)) {
+.react-renderer[data-following-block="heading"] {
   margin-bottom: 12pt;
 }
 
@@ -337,6 +362,14 @@
   box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
 }
 
+/* The question the library beside the paper replaces keeps the strong frame while the library is open, wherever the
+   teacher clicks in it. */
+.chalklee-question-object.is-replace-target:not([data-question-drop])::before {
+  opacity: 1;
+  border-color: rgb(var(--cm-theme-accent-rgb) / .68);
+  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
+}
+
 #chalklee-print-root .chalklee-question-object::before {
   display: none;
 }
@@ -348,7 +381,8 @@
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
   outline-offset: 3px;
 }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.selected.is-editing {
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.selected.is-editing,
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-replace-target {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .62);
   outline-offset: 3px;
 }
@@ -389,6 +423,7 @@
 
 .chalklee-editor-content .ProseMirror-gapcursor::after {
   content: "";
+  display: block;
   position: absolute;
   top: -.75px;
   right: 0;

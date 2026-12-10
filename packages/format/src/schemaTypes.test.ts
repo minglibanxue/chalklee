@@ -35,6 +35,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("blank", "attrs", "shape"), every<Attr<Format.ChalkLeeBlankNode, "shape">>()(["box", "circle"])],
     [allowed("mark", "type"), every<Format.ChalkLeeMark["type"]>()(["bold", "italic", "underline", "strike", "superscript", "subscript", "textStyle", "link"])],
     [allowed("questionNumber", "mode"), every<Format.ChalkLeeQuestionNumber["mode"]>()(["auto", "fixed", "none", "continue"])],
+    [allowed("questionAttrs", "answerSpace"), every<Defined<Format.ChalkLeeQuestionAttrs["answerSpace"]>>()(["none"])],
     [allowed("questionAttrs", "difficulty"), every<Defined<Format.ChalkLeeQuestionAttrs["difficulty"]>>()(["easy", "fairly-easy", "medium", "hard", "very-hard"])],
     [allowed("questionAnswer", "attrs", "origin"), every<Attr<Format.ChalkLeeQuestionAnswerNode, "origin">>()(["ai"])],
     [allowed("questionAnalysis", "attrs", "origin"), every<Attr<Format.ChalkLeeQuestionAnalysisNode, "origin">>()(["ai"])],

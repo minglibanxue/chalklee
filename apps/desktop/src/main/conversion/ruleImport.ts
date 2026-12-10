@@ -1,10 +1,11 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
-import type { ChalkLeeBlockNode } from "@chalklee/format";
+import { chalkLeeReferencedAssetIds, type ChalkLeeBlockNode } from "@chalklee/format";
 import type { ImportImage, ImportProgress, ImportResult, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
-import type { RuleLine, RulePreview } from "../../shared/conversion/markerRules";
+import { compileMarkerRules, normalizeMarkerRules, type RuleLine, type RulePreview } from "../../shared/conversion/markerRules";
 import { compileSplitRules, isConfiguredNonQuestion } from "../../shared/conversion/splitRules";
 import { stripDistributorPromoBlocks } from "../../shared/conversion/promo";
+import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { paragraphEndsAt, tidyWordInlines, wordSourceText } from "../../shared/conversion/wordSource";
 import { newAutonomousDraft } from "./autonomous/state";
 import { makeDocument, readImportRetryHistory, saveImportDocument } from "./documentImport";
@@ -14,7 +15,9 @@ import { framedImportBlocks } from "./pdfFrames";
 import { assignPdfSourceRoles } from "./pdfReferenceSource";
 import { compileUnfinishedReferenceDraft, referenceSourceEntries } from "./referenceDraft";
 import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
-import { cropImportFigure } from "./sharpFigures";
+import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
+import { compactConvertedPictures } from "./compactPictures";
+import { splitOptionRuns } from "./optionRuns";
 
 /** How the rules read a page's text layer: apart from a conversion's reading where the page has one, with its figures
  * and whatever the layer cannot hold cut from the page. */
@@ -96,17 +99,25 @@ const NO_MODEL = { model: "rules", baseUrl: "rules", apiKey: "" };
 const UNREADABLE_PDF = "这份 PDF 的文字不能直接读取（多为扫描件），不能按规则转换。请用 ChalkLee AI 转换。";
 const KEPT_PAGE = "这一页的文字不能直接读取，保留为原稿图片";
 
+/** Pages without a text layer read some other way, such as by OCR, as the units they then are, by unit ID. */
+export type RecognizedPages = ReadonlyMap<string, ImportUnit>;
+
+/** The pages of a PDF whose words the rules cannot read from a text layer, such as a scan's. */
+export const unreadUnits = (input: PreparedImport) => input.units.every(unit => unit.page) ? input.units.filter(unit => !readable(unit)) : [];
+
 /**
  * A PDF's pages as the rules read them: a page whose text layer holds its words is read from it, pictures included;
  * any other page, such as a scan, stays as its image for ChalkLee AI to convert later. `crop`: cut the formulas the
  * text layer cannot hold from the page, which only a document to save needs.
  */
-function pdfPagesByText(input: PreparedImport, crop = true): { units: ImportUnit[]; kept: number[] } {
+function pdfPagesByText(input: PreparedImport, crop = true, recognized: RecognizedPages = new Map()): { units: ImportUnit[]; kept: number[] } {
   const kept: number[] = [];
   const units = input.units.map(unit => {
     const page = unit.images.find(image => image.id === unit.id);
     if (!page) throw new Error(`${unit.label}没有可用的页面图像，请重新转换。`);
     if (readable(unit)) return { ...unit, nativeReferences: true, ...textLayerBlocks(unit, page, crop) };
+    const read = recognized.get(unit.id);
+    if (read) return { ...read, nativeReferences: true };
     kept.push(unit.page!);
     const preserved = preserveImportPage(unit, page);
     return { ...unit, nativeReferences: true, blocks: preserved.blocks, images: [{ ...page, id: preserved.asset.id }] };
@@ -121,15 +132,17 @@ function pdfPagesByText(input: PreparedImport, crop = true): { units: ImportUnit
  * The one reading of an original by rules, for converting and for trying the markers first: its pages read from the
  * text layer when it is a PDF, then the program organizes the questions. `undefined` when no page can be read.
  */
-function organizeByRules(input: PreparedImport, sourcePath: string, title: string, crop: boolean) {
+function organizeByRules(input: PreparedImport, sourcePath: string, title: string, crop: boolean, recognized?: RecognizedPages) {
   let kept: number[] = [];
   if (input.units.every(unit => unit.page)) {
-    const pages = pdfPagesByText(input, crop);
+    const pages = pdfPagesByText(input, crop, recognized);
     if (pages.kept.length === pages.units.length) return undefined;
     input = { ...input, units: pages.units }; kept = pages.kept;
   }
+  input = { ...input, units: splitOptionRuns(input.units) };
   const template = makeDocument(title, input, sourcePath);
-  return { input, kept, template, filled: organizeRemainingReferences(input, template, newAutonomousDraft()) };
+  // A ChalkLee AI conversion points such a question out itself, where its rules step leaves it.
+  return { input, kept, template, filled: organizeRemainingReferences(input, template, newAutonomousDraft(), { inlineOptions: true }) };
 }
 
 /** A PDF's pages as read for trying the markers, without their pictures: only where lines are printed is needed. Each
@@ -167,12 +180,63 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
       if (!text) return [];
       const part = filled.parts.get(entry.ref);
       const kind = part?.part === "section" ? "heading" : part ? part.part : entry.role === "heading" ? "heading" : isConfiguredNonQuestion(text, compiled) ? "ignore" : "paragraph";
-      const box = cut.get(entry.ref)?.box ?? boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$/, "")), page = cut.get(entry.ref)?.page ?? unit.page;
+      const box = cut.get(entry.ref)?.box ?? boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$|_choice_[A-H]$/, "")), page = cut.get(entry.ref)?.page ?? unit.page;
       return [{ text, kind, ...(part?.part === "question" ? { label: part.label } : {}), ...(doubts.has(entry.ref) ? { doubt: doubts.get(entry.ref) } : {}),
         ...(page ? { page } : {}), ...(box ? { box } : {}) }];
     });
   });
   return { lines, questions: filled.organized.length };
+}
+
+/**
+ * A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why,
+ * and the question it went in (or the block, outside any question).
+ */
+export interface RuleStartPlace { question?: string; page?: number; text?: string; reason: string; nodeId?: string }
+
+/**
+ * What converting by rules makes of an original, nothing saved: its document and pictures as a conversion saves them,
+ * for an external AI to go on from rather than writing the whole document. Besides the document: the pages kept as their
+ * image, the pictures cut where the text layer cannot hold a formula or a table, and the places it was not sure of.
+ * `undefined` when no page can be read, as with a scan.
+ */
+export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal, recognized?: RecognizedPages) {
+  const organized = organizeByRules(prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, sourcePath, title, true, recognized);
+  if (!organized) return undefined;
+  const { input, kept, template, filled } = organized;
+  const compiled = compileUnfinishedReferenceDraft(input, template, filled.draft);
+  const used = chalkLeeReferencedAssetIds(compiled.document);
+  let assets = compiled.assets.filter(asset => used.has(asset.id));
+  assets = await sharpenPdfFigures(input, assets, async () => new Uint8Array((await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
+  assets = await compactConvertedPictures(assets, signal);
+  signal.throwIfAborted();
+  const bytes = await validatedImportArchive(compiled.document, assets);
+  // What is to be written again, by the subfolder its pictures go in: formulas and tables the text layer cannot hold, pages kept whole.
+  const pictures = new Map<string, "formulas" | "tables" | "pages">();
+  for (const unit of input.units) {
+    for (const region of ruleLayer(unit)?.regions ?? []) if (!("figure" in region && region.figure)) pictures.set(`${region.ref}_image`, "table" in region && region.table ? "tables" : "formulas");
+    if (unit.page && kept.includes(unit.page)) for (const image of unit.images) pictures.set(image.id, "pages");
+  }
+  for (const id of pictures.keys()) if (!used.has(id)) pictures.delete(id);
+  const pages = new Map(input.units.map(unit => [unit.id, unit.page]));
+  const lines = new Map(referenceSourceEntries(input).map(entry => [entry.ref, entry]));
+  // Each node's outermost question, or its block outside any question: what is to be looked at again where a line is in doubt.
+  const owners = new Map<string, string>();
+  const visit = (node: any, block?: string, question?: string) => {
+    const id = typeof node?.attrs?.id === "string" ? node.attrs.id as string : undefined;
+    const asked = question ?? (id && (node.type === "question" || node.type === "questionGroup") ? id : undefined), top = block ?? id;
+    if (id) owners.set(id, asked ?? top!);
+    if (Array.isArray(node?.content)) for (const child of node.content) visit(child, top, asked);
+  };
+  for (const child of compiled.document.content.content ?? []) visit(child);
+  const unsure = filled.doubts.flatMap((doubt): RuleStartPlace[] => {
+    const line = lines.get(doubt.ref);
+    if (!line) return [];
+    const text = line.text.replace(/\[图片 [^\]]*\]/g, "［图片］").replace(/\s+/g, " ").trim();
+    const page = pages.get(line.unitId), node = compiled.sourceNodes.get(doubt.ref), nodeId = node && owners.get(node);
+    return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}) }];
+  });
+  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure };
 }
 
 /**

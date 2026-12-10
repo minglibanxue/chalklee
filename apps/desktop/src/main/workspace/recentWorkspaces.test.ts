@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { availableRecentWorkspaces, MAX_RECENT_WORKSPACES, parseRecentWorkspaces, rememberRecentWorkspace } from "./recentWorkspaces";
+import { availableRecentWorkspaces, forgetRecentWorkspace, MAX_RECENT_WORKSPACES, parseRecentWorkspaces, rememberRecentWorkspace } from "./recentWorkspaces";
 
 let directory: string | undefined;
 afterEach(async () => { if (directory) await rm(directory, { recursive: true, force: true }); directory = undefined; });
@@ -12,6 +12,11 @@ describe("recent workspaces", () => {
     expect(rememberRecentWorkspace(["/a", "/b", "/c"], "/b")).toEqual(["/b", "/a", "/c"]);
     const many = Array.from({ length: MAX_RECENT_WORKSPACES }, (_, index) => `/w${index}`);
     expect(rememberRecentWorkspace(many, "/new")).toEqual(["/new", ...many.slice(0, -1)]);
+  });
+
+  it("takes one folder off the list and keeps the order of the rest", () => {
+    expect(forgetRecentWorkspace(["/a", "/b", "/c"], "/b")).toEqual(["/a", "/c"]);
+    expect(forgetRecentWorkspace(["/a"], "/missing")).toEqual(["/a"]);
   });
 
   it("starts from the workspace saved before the list existed", () => {

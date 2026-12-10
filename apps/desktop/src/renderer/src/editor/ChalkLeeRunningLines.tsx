@@ -2,11 +2,12 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState } from "@tiptap/pm/state";
 import {
-  CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
+  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeChineseFaces, chalkLeeLatinFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
 
@@ -21,7 +22,10 @@ export function chalkLeeRunningGapPt(marginPt: number) {
 
 /** Header and footer use their own fonts when set, else the body's. */
 export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, body: ChalkLeeTextAppearance) {
-  return headerFooter.fontFamilies?.length ? headerFooter.fontFamilies : body.fontFamilies;
+  // Faces chosen for them apply to their own script, as in Word: page numbers and letters keep the body's Latin face
+  // under a Chinese one, Chinese the body's Chinese face under a Latin one.
+  return headerFooter.fontFamilies?.length
+    ? chalkLeeChosenFamilies(headerFooter.fontFamilies, chalkLeeLatinFaces(body.fontFamilies), chalkLeeChineseFaces(body.fontFamilies)) : [...body.fontFamilies];
 }
 
 /** Space between the text and each rule. */
@@ -69,7 +73,7 @@ export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, f
   const margins = paper.marginsPt;
   const [editing, setEditing] = useState<Editing | null>(null);
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
-  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).join(", ");
+  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", ");
   const editable = Boolean(editor?.isEditable);
   // The cover and contents come before the body: they have no header or footer, and the body counts its pages from 1.
   const pageTop = (page: number) => page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX);

@@ -5,6 +5,7 @@ import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type
 import { parseDocx, type WordBlock, type WordDocument } from "@chalklee/word";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { createChalkLeeDocx, type DocxExportOptions } from "./docxExport";
+import { chalkLeeDesignWithHeadingLevelLook } from "./headingPresets";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
@@ -46,6 +47,7 @@ describe("editable Word export", () => {
       String.raw`\overrightarrow{AB}\cdot\vec{v}+\overline{x}+\theta\not\parallel\alpha`,
       String.raw`\begin{cases}x^2,&x\geqslant0\\-x,&x<0\end{cases}`,
       String.raw`\begin{array}{l}中文\\\mathrm{C}_4^2\end{array}`,
+      String.raw`\ce{N2 + 3H2 <=>[高温高压][催化剂] 2NH3}`,
       String.raw`\unknown{z}`
     ];
     document.content.content.push({
@@ -59,6 +61,9 @@ describe("editable Word export", () => {
     expect(body).toContain('<m:endChr m:val=""/>');
     expect(body).toContain('<m:mcJc m:val="left"/>');
     expect(body).toContain('<m:nor/></m:rPr><m:t xml:space="preserve">中文</m:t>');
+    // Chemistry goes in as a Word equation too, written the plain way, not as its \ce source.
+    expect(body).not.toContain("\\ce{");
+    expect(body).toContain('<m:t xml:space="preserve">催化剂</m:t>');
     expect(body).toContain(formulas.at(-1));
     expect(body).not.toMatch(/&amp;#|[\u2061-\u2064]/);
 
@@ -289,6 +294,40 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(await zip.generateAsync({ type: "uint8array" })))).toContain("a 不等于 0 是必要条件");
   });
 
+  it("writes the faces of a header and of the contents, each script on its own, and tells Chinese faces by one rule", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    document.appearance.body.fontFamilies = ["Times New Roman", "LXGW WenKai", "serif"];
+    document.appearance.headerFooter = { header: { left: "{title}" }, fontFamilies: ["Kaiti SC", "KaiTi", "serif"] };
+    document.content.content = [{ type: "heading", attrs: { id: "t", level: 1 }, content: [{ type: "text", text: "讲义" }] }, { type: "heading", attrs: { id: "a", level: 2 }, content: [{ type: "text", text: "概念" }] }];
+    document.appearance.tableOfContents = { style: { fontFamilies: ["EB Garamond", "serif"] } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const header = await zip.file("word/header1.xml")!.async("string");
+    const styles = await zip.file("word/styles.xml")!.async("string");
+    // A body face named in Latin letters is still the Chinese one.
+    expect(styles).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="LXGW WenKai"/>');
+    // 楷体 for the header sets its Chinese; page numbers keep the body's Latin face.
+    expect(header).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
+    // A Latin face for the contents sets its letters; its Chinese keeps the body's.
+    expect(styles).toContain('<w:rFonts w:ascii="EB Garamond" w:hAnsi="EB Garamond" w:eastAsia="LXGW WenKai"/>');
+  });
+
+  it("gives Word's heading styles the look set for every heading of a level on the paper", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.content.content = [{ type: "heading", attrs: { id: "h", level: 2 }, content: [{ type: "text", text: "一、概念" }] }];
+    let css = chalkLeeDesignWithHeadingLevelLook(undefined, 2, { fontFamily: "Heiti SC, SimHei, Noto Sans CJK SC, sans-serif", fontSizePt: 14, color: "#1F4E78", textAlign: "center" });
+    css = chalkLeeDesignWithHeadingLevelLook(css, 3, { fontFamily: "Arial, Liberation Sans, sans-serif", fontWeight: "normal", italic: true });
+    document.appearance.design = { css };
+    const styles = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/styles.xml")!.async("string");
+    const style = (level: number) => new RegExp(`<w:style [^>]*w:styleId="Heading${level}">[\\s\\S]*?</w:style>`).exec(styles)![0];
+    // 黑体 sets the heading's Chinese; its letters keep the body's Latin face, as on the paper.
+    expect(style(2)).toContain('<w:jc w:val="center"/>');
+    expect(style(2)).toContain('<w:rFonts w:eastAsia="黑体"/>');
+    expect(style(2)).toContain('<w:color w:val="1F4E78"/><w:sz w:val="28"/>');
+    expect(style(3)).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b w:val="0"/><w:bCs w:val="0"/><w:i/>');
+    expect(style(1)).toContain("<w:rPr><w:b/><w:sz");
+    expect(XMLValidator.validate(styles)).toBe(true);
+  });
+
   it("carries a header's own look into Word: bold text between two lines", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.appearance.headerFooter = { header: { left: "{title}", style: { fontWeight: "bold", color: "#111111", rule: { style: "solid", widthPt: .75, color: "#111111", bothSides: true } } } };
@@ -391,7 +430,8 @@ describe("editable Word export", () => {
           { type: "text", text: "楷体123", marks: [{ type: "textStyle", attrs: { fontFamily: "KaTeX_Main, Kaiti SC, KaiTi, STKaiti, serif" } }] },
           { type: "text", text: "纯宋体", marks: [{ type: "textStyle", attrs: { fontFamily: "Songti SC, SimSun, Noto Serif CJK SC, serif" } }] },
           { type: "text", text: "Arial", marks: [{ type: "textStyle", attrs: { fontFamily: "Arial, Liberation Sans, sans-serif" } }] },
-          { type: "text", text: "文楷", marks: [{ type: "textStyle", attrs: { fontFamily: "LXGW WenKai" } }] }
+          { type: "text", text: "文楷", marks: [{ type: "textStyle", attrs: { fontFamily: "LXGW WenKai" } }] },
+          { type: "text", text: "中宋", marks: [{ type: "textStyle", attrs: { fontFamily: "stzhongsong" } }] }
         ]
       }
     ];
@@ -404,9 +444,13 @@ describe("editable Word export", () => {
     expect(styles).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
     expect(body).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>');
     expect(body).toContain('<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="楷体"/>');
-    expect(body).toContain('<w:rFonts w:ascii="宋体" w:hAnsi="宋体" w:eastAsia="宋体"/>');
+    // 宋体 alone sets the Chinese text; the letters keep Times New Roman, as on the paper.
+    expect(body).toContain('<w:rFonts w:eastAsia="宋体"/>');
     expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>');
-    expect(body).toContain('<w:rFonts w:ascii="LXGW WenKai" w:hAnsi="LXGW WenKai" w:eastAsia="LXGW WenKai"/>');
+    // Named as Word names it, however the CSS spells it.
+    expect(body).toContain('<w:rFonts w:eastAsia="华文中宋"/>');
+    // 霞鹜文楷, named in Latin letters, is a Chinese face too and sets the Chinese text alone, as in Word.
+    expect(body).toContain('<w:rFonts w:eastAsia="LXGW WenKai"/>');
     expect(body).not.toContain("KaTeX_Main");
     expect(body).not.toContain("Songti SC");
     expect(body).not.toContain("Liberation Sans");

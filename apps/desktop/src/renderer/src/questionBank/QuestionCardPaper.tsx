@@ -128,7 +128,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const shellRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLElement>(null);
-  const look = useQuestionCardLook(snapshot.document, pageRef, paperRef);
+  const look = useQuestionCardLook(snapshot.document, pageRef, paperRef, snapshot.paper?.hasMath);
   const shownHeight = look.height * look.scale;
   // Stays folded until the question is open for editing, so the caret lands on what was clicked.
   const folded = foldLong && questionCardFolds(shownHeight) && !expanded && !loaded;
@@ -164,6 +164,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const pasteFilesRef = useRef<(files: File[]) => void>(() => {});
   const takeFiles = (files: File[]) => { if (!files.length) return false; pasteFilesRef.current(files); return true; };
   const editor = useEditor({
+    injectCSS: false,
     immediatelyRender: false,
     editable: false,
     extensions,

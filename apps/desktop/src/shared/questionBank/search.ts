@@ -129,10 +129,16 @@ export interface QuestionBankEntry {
   score: number | null;
   difficulty: QuestionDifficulty | null;
   tags: string[];
-  /** Exam years: a year tag on the question, else the paper's own setting, else read from its title, opening lines, file name or folders. An academic year without a semester counts for both calendar years. */
+  /**
+   * Exam years: a year tag on the question, else the year its own citation names, else the paper's own setting, else
+   * read from its title, opening lines, file name or folders. An academic year without a semester counts for both
+   * calendar years.
+   */
   years: number[];
   /** Grades (1–12), decided the same way. */
   grades: number[];
+  /** The years and grades it would have without year or grade tags: its citation's, else its paper's. */
+  autoContext?: QuestionContext;
   /** Changes whenever the question's saved content or attributes change. */
   contentHash: string;
   /** Changes with anything drawn on the card, which `contentHash` leaves out: image sizes, alignment and the document's look. */
@@ -172,6 +178,8 @@ export interface QuestionBankFilters {
   removed?: boolean;
   /** Only questions in this ChalkLee, by its workspace-relative path; each card shows that document's copy. */
   document?: string | null;
+  /** Only questions in these workspace-relative folders (and their subfolders); each card shows a copy inside them. */
+  folders?: string[] | null;
 }
 
 export interface QuestionBankSearchRequest extends QuestionBankFilters {
@@ -223,6 +231,8 @@ export interface QuestionBankFacets {
   tagTree?: QuestionBankTagTreeCounts;
   /** Questions taken out of the library that the search and the other filters would list, before any tag condition. */
   removed?: number;
+  /** Workspace-relative folder paths holding questions in the workspace, with counts under the other active filters. */
+  folders?: QuestionBankCount[];
 }
 
 /** Each count is over the search and the other filters, before any tag condition, one per question. */
@@ -275,7 +285,7 @@ export interface QuestionBankChange { revision: number; status: QuestionBankInde
  * Questions held only by files about to go to the bin, with the year, grade and tags the library gives them there;
  * `ready` is false while the index is still being built.
  */
-export interface QuestionBankOrphans { ready: boolean; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
+export interface QuestionBankOrphans { ready: boolean; total: number; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
 
 /** What keeping them did: how many went into which 收录题目 document. */
 export interface KeptQuestions { kept: number; path?: string; relativePath?: string; documentTitle?: string }
@@ -300,8 +310,8 @@ export interface QuestionSnapshot {
   assets: QuestionSnapshotAsset[];
   /** Assets left out of a folded preview because they appear only in answers or analysis. */
   deferredAssetIds?: string[];
-  /** The document's body type, so a card reads like the paper. */
-  paper?: { fontFamilies: string[]; fontSizePt: number };
+  /** The document's body type, so a card reads like the paper; `hasMath`, whether the whole paper holds formulas, decides its “自动” Latin face. */
+  paper?: { fontFamilies: string[]; fontSizePt: number; hasMath?: boolean };
   /** The document's look holding only this question, for drawing it with the paper's own editor. */
   document?: ChalkLeeDocument;
   /** Whether its paper tells its type, set on it or named by its section heading, rather than its shape alone. Without it, a type set on the node. */
@@ -393,6 +403,42 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
   return patch;
 }
 
+/** Normalizes a workspace-relative folder path (POSIX `/`, no leading/trailing slashes or `..`). */
+export function normalizeQuestionFolder(input: unknown): string | null {
+  if (typeof input !== "string" || input.length > 1000) return null;
+  const cleaned = input.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+  if (!cleaned || cleaned === ".") return null;
+  const parts = cleaned.split("/");
+  if (parts.some(part => !part || part === "." || part === "..")) return null;
+  return parts.join("/");
+}
+
+/** Ancestor workspace-relative folder paths of a document, shallowest first; empty for root-level files. */
+export function questionFolderPaths(relativePath: string): string[] {
+  const parts = relativePath.replace(/\\/g, "/").split("/");
+  if (parts.length < 2) return [];
+  const folders: string[] = [];
+  let current = "";
+  for (let index = 0; index < parts.length - 1; index++) {
+    const part = parts[index];
+    if (!part) continue;
+    current = current ? `${current}/${part}` : part;
+    folders.push(current);
+  }
+  return folders;
+}
+
+const matchesFolderPrefix = (relativePath: string, folder: string) => relativePath.startsWith(`${folder}/`);
+
+function compareFolderPaths(left: string, right: string): number {
+  const a = left.split("/"), b = right.split("/");
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const order = collator.compare(a[index], b[index]);
+    if (order) return order;
+  }
+  return a.length - b.length;
+}
+
 /** IPC input is untrusted: keep only known filters with sane sizes. */
 export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearchRequest {
   const value = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -400,6 +446,9 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
   const tags = Array.isArray(value.tags) ? [...new Set(value.tags.map(tag => text(tag, 200)).filter((tag): tag is string => Boolean(tag)))].slice(0, 20) : [];
   const tagUnits = Array.isArray(value.tagUnits) ? value.tagUnits.slice(0, 200).map(unit => Array.isArray(unit)
     ? [...new Set(unit.map(tag => text(tag, 200)).filter((tag): tag is string => Boolean(tag)))].slice(0, 5000) : []) : [];
+  const folders = Array.isArray(value.folders)
+    ? [...new Set(value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50)
+    : [];
   return {
     query: (text(value.query, 2000) ?? "").slice(0, 300),
     year: Number.isInteger(value.year) && (value.year as number) >= 1990 && (value.year as number) <= 2100 ? value.year as number : null,
@@ -413,6 +462,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     untagged: value.untagged === true,
     ...(value.removed === true ? { removed: true } : {}),
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
+    ...(folders.length ? { folders } : {}),
     sort: typeof value.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, value.sort) ? value.sort as QuestionBankSort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
@@ -704,13 +754,54 @@ export function isQuestionCollectionPath(relativePath: string) {
 }
 
 /** The teacher's setting in document properties wins over what the paper names itself. */
-export function questionPaperContext(document: ChalkLeeDocument, relativePath: string): { years: number[]; grades: number[] } {
-  const detected = questionPaperDetected(questionPaperLead(document), relativePath, document.metadata?.tags);
-  const { year, grade } = document.metadata ?? {};
+export function questionPaperContext(document: ChalkLeeDocument, relativePath: string): QuestionContext {
+  return questionPaperSettled(questionPaperDetected(questionPaperLead(document), relativePath, document.metadata?.tags), document.metadata);
+}
+
+/** A paper's years and grades: the ones set in its document properties, else those read from it. */
+export function questionPaperSettled(detected: QuestionContext, settings: { year?: number | null; grade?: number | null } | null | undefined): QuestionContext {
+  const { year, grade } = settings ?? {};
   return {
     years: Number.isInteger(year) && year! >= 1990 && year! <= 2100 ? [year!] : detected.years,
     grades: Number.isInteger(grade) && grade! >= 1 && grade! <= 12 ? [grade!] : detected.grades
   };
+}
+
+export interface QuestionContext { years: number[]; grades: number[] }
+
+/** Years as a paper's properties name them: a school year the paper does not place in either half as 2025-2026. */
+export function questionYearsName(years: readonly number[]) {
+  return years.length === 2 && years[0] === years[1] + 1 ? `${years[1]}-${years[0]}` : years.join("/");
+}
+
+/**
+ * Years and grades a citation names, as 2018 蛟川二模, 18 蛟川二模 or 2024 哈尔滨69中八上期中. It is a short name,
+ * so grades are read as in file names (一上 is 一年级), and a citation of 中考 is of 九年级.
+ */
+export function questionCitationContext(citation: unknown, latestYear = new Date().getFullYear() + 1): QuestionContext {
+  const text = questionCitation(citation);
+  if (!text) return { years: [], grades: [] };
+  // Collections often print a year, or a school year, in two digits: （18 蛟川二模）, 25-26八年级下·西安·期中.
+  const full = (digits: string) => { const year = 2000 + Number(digits); return String(year <= latestYear ? year : year - 100); };
+  const years = questionPaperYears(text, latestYear);
+  const written = years.length ? text : text.replace(/^(\d{2})(?:(\s*(?:[-—–~～]{1,2}|[至到])\s*)(\d{2}))?(?!\d)/,
+    (_whole, first: string, between?: string, second?: string) => `${full(first)}${second ? `${between}${full(second)}` : ""}`);
+  return { years: years.length ? years : questionPaperYears(written, latestYear), grades: questionNameGrades(text) };
+}
+
+/**
+ * The years and grades a question of a paper counts for in the library: those it is tagged with (2024年, 初三),
+ * else those its own citation names, else its paper's. `auto` is what it counts for without such tags.
+ */
+export function questionContextOf(tags: readonly unknown[], citation: unknown, paper: QuestionContext): QuestionContext & { own: QuestionContext; auto: QuestionContext } {
+  const tagged = tags.filter((tag): tag is string => typeof tag === "string").map(questionTagContext);
+  const own = {
+    years: [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left),
+    grades: [...new Set(tagged.flatMap(context => context.grade ?? []))].sort((left, right) => left - right)
+  };
+  const cited = questionCitationContext(citation);
+  const auto = { years: cited.years.length ? cited.years : [...paper.years], grades: cited.grades.length ? cited.grades : [...paper.grades] };
+  return { own, auto, years: own.years.length ? own.years : auto.years, grades: own.grades.length ? own.grades : auto.grades };
 }
 
 /* ---------- where a paper comes from ---------- */
@@ -896,6 +987,12 @@ const SUBJECTS: Array<[string, RegExp]> = [
   ["生物学", /生物/], ["历史", /历史/], ["地理", /地理/], ["道德与法治", /道德与法治|道法/], ["思想政治", /思想政治|政治/], ["科学", /科学/]
 ];
 
+/** The subject of a paper: the one set on it, else the one its opening lines, title or path name. */
+export function questionPaperSubject(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): string | null {
+  const subject = document.metadata.subject;
+  return (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(questionPaperOpening(document), document.metadata.title ?? "", relativePath);
+}
+
 /** The subjects a teacher can name a paper's, in the presets' order. */
 export const QUESTION_SUBJECTS = SUBJECTS.map(([subject]) => subject);
 
@@ -1078,9 +1175,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const role = questionRoleOf(typed, nearest, course);
       const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
       const tags: string[] = Array.isArray(attrs.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
-      const tagged = tags.map(questionTagContext);
-      const taggedYears = [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left);
-      const taggedGrades = [...new Set(tagged.flatMap(context => context.grade ?? []))].sort((left, right) => left - right);
+      const context = questionContextOf(tags, attrs.citation, paper);
       const ownNote = questionNote(attrs.note);
       const citation = questionCitation(attrs.citation) ?? paperCitation;
       entries.push({
@@ -1108,8 +1203,9 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         score: typeof attrs.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
         difficulty,
         tags,
-        years: taggedYears.length ? taggedYears : paper.years,
-        grades: taggedGrades.length ? taggedGrades : paper.grades,
+        years: context.years,
+        grades: context.grades,
+        autoContext: context.auto,
         contentHash: questionContentHash(node),
         // A card prints the citation the question takes out of its paper.
         renderHash: cyrb53(`${look}${citation ?? ""}${JSON.stringify(node)}`),
@@ -1485,6 +1581,8 @@ interface QuestionGroup {
   /** Exams the question came from: originals only, unless every copy came from the bank. */
   years: number[];
   grades: number[];
+  /** What `years` and `grades` would be without year or grade tags, taken the same way. */
+  autoContext: QuestionContext;
   /** The first difficulty set, in the order of `copies`. */
   difficulty: QuestionDifficulty | null;
 }
@@ -1515,8 +1613,8 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
     }
     const groups = [...members.values()].map((copies): QuestionGroup => {
       if (copies.length === 1) {
-        const [{ tags, topics, years, grades, difficulty }] = copies;
-        return { copies, tags, topics, years, grades, difficulty };
+        const [{ tags, topics, years, grades, autoContext = { years, grades }, difficulty }] = copies;
+        return { copies, tags, topics, years, grades, autoContext, difficulty };
       }
       copies.sort(preferCopy);
       const originals = copies.filter(copy => !copy.copiedFrom);
@@ -1527,6 +1625,10 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
         topics: [...new Set(copies.flatMap(copy => copy.topics))],
         years: [...new Set(sources.flatMap(copy => copy.years))].sort((left, right) => right - left),
         grades: [...new Set(sources.flatMap(copy => copy.grades))].sort((left, right) => left - right),
+        autoContext: {
+          years: [...new Set(sources.flatMap(copy => copy.autoContext?.years ?? copy.years))].sort((left, right) => right - left),
+          grades: [...new Set(sources.flatMap(copy => copy.autoContext?.grades ?? copy.grades))].sort((left, right) => left - right)
+        },
         difficulty: copies.find(copy => copy.difficulty)?.difficulty ?? null
       };
     });
@@ -1545,6 +1647,7 @@ function shownCopy(group: QuestionGroup, copy: IndexedQuestion): QuestionBankEnt
     entry.tags = [...new Set([...copy.tags, ...group.tags])];
     entry.years = group.years;
     entry.grades = group.grades;
+    entry.autoContext = group.autoContext;
     entry.difficulty ??= group.difficulty;
   }
   return entry;
@@ -1646,7 +1749,7 @@ export async function saveQuestionCopies(
 
 // Facet values depend only on the indexed questions, which change only when the index is rebuilt.
 const universeCache = new WeakMap<readonly IndexedQuestion[], {
-  years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; rated: boolean; showSolutions: boolean;
+  years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; folders: string[]; rated: boolean; showSolutions: boolean;
   /** Whether some question has no difficulty, some a type given and some none. */
   unrated: boolean; typed: boolean; untyped: boolean;
 }>();
@@ -1668,7 +1771,7 @@ export function summarizeQuestionBank(questions: readonly IndexedQuestion[], rec
 function facetUniverse(questions: readonly IndexedQuestion[]) {
   let universe = universeCache.get(questions);
   if (!universe) {
-    const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>();
+    const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>(), folders = new Set<string>();
     let rated = false, unrated = false, typed = false, untyped = false, showSolutions = false;
     for (const question of questions) {
       rated ||= question.difficulty != null;
@@ -1680,11 +1783,13 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
       question.grades.forEach(grade => grades.add(grade));
       types.add(question.type);
       for (const tag of question.topics) tags.set(tag, (tags.get(tag) ?? 0) + 1);
+      for (const folder of questionFolderPaths(question.relativePath)) folders.add(folder);
     }
     universe = {
       years: [...years], grades, types, rated, unrated, typed, untyped, showSolutions,
       // Most used tags first; the filter panel shows the top ones and finds the rest by name.
-      tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag)
+      tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag),
+      folders: [...folders].sort(compareFolderPaths)
     };
     universeCache.set(questions, universe);
   }
@@ -1752,7 +1857,9 @@ export function prepareQuestionBankSearch(
   const yearCounts = new Map<number, number>(), gradeCounts = new Map<number, number>();
   const typeCounts = new Map<QuestionBankType, number>(), difficultyCounts = new Map<QuestionDifficulty | null, number>();
   const solutionCounts = new Map<QuestionSolutionFilter, number>();
-  const tagCounts = new Map<string, number>();
+  const tagCounts = new Map<string, number>(), folderCounts = new Map<string, number>();
+  const requestedFolders = request.folders?.length ? request.folders : null;
+  const inRequestedFolders = (relativePath: string) => requestedFolders!.some(folder => matchesFolderPrefix(relativePath, folder));
   let removedCount = 0;
   const removedOf = context.removed;
   const count = <T>(counts: Map<T, number>, value: T) => counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -1764,34 +1871,47 @@ export function prepareQuestionBankSearch(
     // One document's questions show the copy in that document, found by words in any copy.
     const documentCopy = request.document ? group.copies.find(copy => copy.relativePath === request.document) : undefined;
     if (request.document && !documentCopy) continue;
-    const first = group.copies[0];
-    let best = hasTokens ? score(first, tokens) : 1;
-    let copyToShow = best ? first : null;
-    let aiCopy = best && questionSolutionStateOf(first).ai ? first : null;
-    for (let index = 1; index < group.copies.length; index++) {
+    let best = 0, folderBest = 0;
+    let copyToShow: IndexedQuestion | null = null, aiCopy: IndexedQuestion | null = null;
+    let folderCopyToShow: IndexedQuestion | null = null, folderAiCopy: IndexedQuestion | null = null;
+    const matchedCopies: IndexedQuestion[] = [];
+    for (let index = 0; index < group.copies.length; index++) {
       const copy = group.copies[index];
       const value = hasTokens ? score(copy, tokens) : 1;
       if (value > 0) {
+        matchedCopies.push(copy);
         if (!copyToShow) copyToShow = copy;
-        if (!aiCopy && questionSolutionStateOf(copy).ai) aiCopy = copy;
+        const isAi = questionSolutionStateOf(copy).ai;
+        if (!aiCopy && isAi) aiCopy = copy;
+        if (requestedFolders && inRequestedFolders(copy.relativePath)) {
+          if (!folderCopyToShow) folderCopyToShow = copy;
+          if (!folderAiCopy && isAi) folderAiCopy = copy;
+          folderBest = Math.max(folderBest, value);
+        }
       }
       best = Math.max(best, value);
     }
     if (!copyToShow) continue;
-    if (documentCopy) copyToShow = documentCopy;
+    const folderMatches = !requestedFolders
+      || (documentCopy
+        ? inRequestedFolders(documentCopy.relativePath)
+        : Boolean(request.solution === "ai" && aiCopy ? folderAiCopy : folderCopyToShow));
+    const shownBase = documentCopy ?? (requestedFolders && folderCopyToShow ? folderCopyToShow : copyToShow);
+    const shownAi = documentCopy ? aiCopy : (requestedFolders ? folderAiCopy : aiCopy);
+    const shownScore = requestedFolders && folderBest > 0 ? folderBest : best;
     const groupRemoved = Boolean(removedOf && group.copies.some(removedOf));
     if (request.removed && !groupRemoved) continue;
     // When filtering by unchecked AI answers, surface any copy carrying `origin: "ai"` so none is hidden behind a complete original copy.
-    const activeCopy = request.solution === "ai" && aiCopy ? aiCopy : copyToShow;
+    const activeCopy = request.solution === "ai" && (shownAi ?? aiCopy) ? (shownAi ?? aiCopy)! : shownBase;
     const { type } = activeCopy, difficulty = activeCopy.difficulty ?? group.difficulty;
-    const solutionState = questionSolutionStateOf(copyToShow);
+    const solutionState = questionSolutionStateOf(shownBase);
     const yearMatches = !request.year || group.years.includes(request.year);
     const gradeMatches = !request.grade || group.grades.includes(request.grade);
     const typeMatches = !request.type || (request.type === QUESTION_FILTER_UNSET ? !activeCopy.typeGiven : type === request.type);
     const difficultyMatches = !request.difficulty || (request.difficulty === QUESTION_FILTER_UNSET ? difficulty == null : difficulty === request.difficulty);
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
-    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches);
+    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches) + Number(!folderMatches);
     if (groupRemoved && !misses) removedCount++;
     // A question taken out of the library shows only where they are listed, and then nothing else does.
     if (groupRemoved !== Boolean(request.removed)) continue;
@@ -1810,7 +1930,17 @@ export function prepareQuestionBankSearch(
       if (solutionState.complete) count(solutionCounts, "complete");
       if (solutionState.missingAnswer) count(solutionCounts, "missing-answer");
       if (solutionState.missingAnalysis) count(solutionCounts, "missing-analysis");
-      if (aiCopy) count(solutionCounts, "ai");
+      if (shownAi) count(solutionCounts, "ai");
+    }
+    if (!misses || !folderMatches) {
+      const folderCopies = documentCopy ? [documentCopy]
+        : request.solution === "ai" ? matchedCopies.filter(copy => questionSolutionStateOf(copy).ai)
+        : matchedCopies;
+      const seenFolders = new Set<string>();
+      for (const copy of folderCopies) {
+        for (const folder of questionFolderPaths(copy.relativePath)) seenFolders.add(folder);
+      }
+      for (const folder of seenFolders) count(folderCounts, folder);
     }
     // Tags combine: each count is what adding that tag to the chosen ones would show.
     if (!misses) {
@@ -1820,7 +1950,7 @@ export function prepareQuestionBankSearch(
         const modifiedAt = documentModifiedAt(copy.path);
         if (modifiedAt > latestModifiedAt) latestModifiedAt = modifiedAt;
       }
-      shown.push({ copy: activeCopy, difficulty, newestYear: group.years[0] ?? 0, latestModifiedAt, score: best, group, index: shown.length });
+      shown.push({ copy: activeCopy, difficulty, newestYear: group.years[0] ?? 0, latestModifiedAt, score: shownScore, group, index: shown.length });
     }
   }
   // Every value the workspace has stays listed, so the filter panel does not reflow as choices narrow;
@@ -1841,9 +1971,11 @@ export function prepareQuestionBankSearch(
   const solutions = QUESTION_SOLUTION_FILTERS.map(({ value }) => ({ value, count: solutionCounts.get(value) ?? 0 }));
   const tags = [...new Set([...universe.tags, ...(request.tags ?? [])])]
     .map(value => ({ value, count: tagCounts.get(value) ?? 0 }));
+  const folders = [...new Set([...universe.folders, ...(requestedFolders ?? [])])].sort(compareFolderPaths)
+    .map(value => ({ value, count: folderCounts.get(value) ?? 0 }));
 
   const facets = {
-    years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, rated: universe.rated,
+    years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, folders, rated: universe.rated,
     ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {}),
     ...(removedOf ? { removed: removedCount } : {})
   };

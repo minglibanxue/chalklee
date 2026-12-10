@@ -3,6 +3,7 @@ import { ChalkLeeGroupSolutionsExtension } from "./groupSolutions";
 import { Extension, Mark } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TextStyle } from "@tiptap/extension-text-style";
+import { chalkLeeSpanFontFamily } from "@chalklee/format";
 import { chalkLeeToggleBold } from "./boldToggle";
 import Superscript from "@tiptap/extension-superscript";
 import Subscript from "@tiptap/extension-subscript";
@@ -25,6 +26,8 @@ import { ChalkLeeSearchHighlightExtension } from "./searchHighlight";
 import { ChalkLeeReviewMarkerExtension } from "./reviewMarkers";
 import { ChalkLeeAutoNumberExtension } from "./autoNumbers";
 import { ChalkLeeQuestionStripesExtension } from "./questionStripes";
+import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
+import { ChalkLeeOutputAppendixEntryNode, ChalkLeeOutputAppendixNode, ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
 import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
@@ -42,7 +45,7 @@ const ChalkLeeTextStyle = TextStyle.extend({
   },
   renderHTML({ HTMLAttributes }) {
     const styles = [
-      HTMLAttributes.fontFamily ? `font-family:${HTMLAttributes.fontFamily}` : "",
+      HTMLAttributes.fontFamily ? `font-family:${chalkLeeSpanFontFamily(HTMLAttributes.fontFamily)}` : "",
       HTMLAttributes.fontSizePt ? `font-size:${HTMLAttributes.fontSizePt}pt` : "",
       HTMLAttributes.color ? `color:${HTMLAttributes.color}` : "",
       HTMLAttributes.backgroundColor ? `background-color:${HTMLAttributes.backgroundColor}` : "",
@@ -131,6 +134,10 @@ export const chalkLeeExtensions = [
   ChalkLeeReviewMarkerExtension,
   ChalkLeeAutoNumberExtension,
   ChalkLeeQuestionStripesExtension,
+  ChalkLeeTransientAnswerSpaceExtension,
+  ChalkLeeOutputAppendixNode,
+  ChalkLeeOutputAppendixEntryNode,
+  ChalkLeeSolutionsAppendixExtension,
   ChalkLeeQuestionTypeExtension,
   ChalkLeeFixedNumberRunsExtension,
   ChalkLeeTextStyle,

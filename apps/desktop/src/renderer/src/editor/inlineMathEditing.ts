@@ -38,10 +38,13 @@ export function chalkLeeInlineMathEditingPlugin() {
       decorations(state) {
         const editing = chalkLeeInlineMathEditingKey.getState(state);
         if (!editing) return null;
-        const decorations = [Decoration.widget(editing.position, () => editing.element, {
-          key: editing.key, side: -1, ignoreSelection: true, stopEvent: () => true
-        })];
         const node = editing.editing ? state.doc.nodeAt(editing.position) : null;
+        // In the formula's own marks, or the text's where one is typed, so the field takes their face and size even
+        // where the formula starts a span: a widget before a position would otherwise sit outside it.
+        const marks = node?.type.name === "mathInline" ? node.marks : state.doc.resolve(editing.position).marks();
+        const decorations = [Decoration.widget(editing.position, () => editing.element, {
+          key: editing.key, side: -1, marks, ignoreSelection: true, stopEvent: () => true
+        })];
         if (node?.type.name === "mathInline") decorations.push(Decoration.node(editing.position, editing.position + node.nodeSize, { class: "chalklee-math-being-edited" }));
         if (editing.replaced) decorations.push(Decoration.inline(editing.replaced.from, editing.replaced.to, { class: "chalklee-math-being-replaced" }));
         return DecorationSet.create(state.doc, decorations);

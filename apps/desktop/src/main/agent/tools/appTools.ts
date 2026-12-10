@@ -146,10 +146,25 @@ export const APP_TOOLS: ChalkLeeTool[] = [
     confirm: async ({ path: candidate, keepQuestions }, host) => {
       const info = await host.documents.info(candidate);
       const orphans = await host.app?.orphanQuestions?.([info.path]).catch(() => null);
-      const held = info.kind === "directory" ? "只在这个文件夹里" : "只在这份文档里";
-      const questions = !orphans || (orphans.ready && !orphans.count) ? undefined
-        : keepQuestions === false ? `${held}的${orphans.ready ? ` ${orphans.count} 道` : ""}题会离开题库。`
-        : `${held}的${orphans.ready ? ` ${orphans.count} 道` : ""}题先存进“${QUESTION_COLLECTION_FOLDER}”。`;
+      const scope = info.kind === "directory" ? "这个文件夹" : "这份文档";
+      const total = orphans ? Math.max(orphans.total ?? orphans.count, orphans.count) : 0;
+      let questions: string | undefined;
+      if (orphans && (!orphans.ready || orphans.count > 0 || total > 0)) {
+        if (!orphans.ready) {
+          questions = keepQuestions === false
+            ? `只在${scope}里的题删除后会从题库中消失。`
+            : `删除前会先把只在${scope}里的题存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
+        } else if (orphans.count === 0) {
+          questions = `${scope}共有 ${total} 道题，其他文档里都有留存，删除后题库不会少题。`;
+        } else {
+          const intro = total > orphans.count
+            ? `${scope}共有 ${total} 道题，其中 ${orphans.count} 道在其他文档里没有，`
+            : `${scope}共有 ${orphans.count} 道题，其他文档里都没有，`;
+          questions = keepQuestions === false
+            ? `${intro}删除后会从题库中消失。`
+            : `${intro}将先存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
+        }
+      }
       const detail = [info.kind === "directory" ? "文件夹中的全部内容都会一起移走。" : "", questions ?? ""].join("") || undefined;
       return { title: `将“${path.basename(info.path)}”移到${trashName()}`, detail, action: `移到${trashName()}` };
     },
@@ -192,14 +207,16 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
       solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
       untagged: Type.Optional(Type.Boolean({ description: "只看未打标签的题目" })),
       removed: Type.Optional(Type.Boolean({ description: "只看老师移出题库的题" })),
-      tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, default: 20 }))
+      tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })),
+      folders: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 20, description: "只看这些文件夹（含子文件夹）中的题，填工作区相对路径，如[\"初三/数学\"]" })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, default: 20 }))
     }, strict),
     execute: async ({ limit, ...filters }, host) => {
       if (!host.app) throw new Error("搜索题库需要打开 ChalkLee 窗口。");
@@ -224,6 +241,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
           ...(response.facets.rated ? { difficulties: response.facets.difficulties.map(entry => `${entry.value === QUESTION_FILTER_UNSET ? "unset（未标难度）" : QUESTION_DIFFICULTY_LABELS[entry.value]} ${entry.count}`) } : {}),
           years: response.facets.years.slice(0, 12).map(entry => `${entry.value} ${entry.count}`),
           ...(response.facets?.showSolutions && response.facets?.solutions ? { solutions: response.facets.solutions.map(entry => `${QUESTION_SOLUTION_FILTERS.find(item => item.value === entry.value)!.label} ${entry.count}`) } : {}),
+          ...(response.facets?.folders?.length ? { folders: response.facets.folders.slice(0, 30).map(entry => `${entry.value} ${entry.count}`) } : {}),
           tags: response.facets.tags.slice(0, 20).map(entry => `${entry.value} ${entry.count}`)
         }
       }, { summary: `找到 ${response.total} 道题`, questionSearch: { ...filters, type: filters.type as never, total: response.total } });

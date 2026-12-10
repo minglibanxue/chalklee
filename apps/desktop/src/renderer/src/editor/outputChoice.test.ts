@@ -1,46 +1,122 @@
 import { describe, expect, it } from "vitest";
-import { initialOutputChoice, outputChoiceLeavesRoom, outputChoiceOptions } from "./outputChoice";
+import { changePaperView, chooseOutputVersion, initialOutputChoice, initialPaperView, outputChoiceOptions, outputChoiceVersion, paperViewDetailsCustomized, paperViewFromOptions, paperViewOffersAnswerSpace, paperViewOptions, revealPaperView } from "./outputChoice";
 
 const both = { answers: true, analysis: true };
+const none = { answers: false, analysis: false };
+
+describe("the paper as shown, printed and exported", () => {
+  it("opens as the teacher's paper with answers under the questions and no room before them", () => {
+    const view = initialPaperView(both);
+    expect(paperViewOptions(view, both)).toEqual({ version: "teacher", answers: true, analysis: true, solutionPlacement: "after-question", notes: true, answerSpace: false });
+    // A paper without answers or analysis is one paper, printed to be written on.
+    expect(paperViewOptions(initialPaperView(none), none)).toEqual({ answers: true, analysis: true, solutionPlacement: "after-question", answerSpace: true, notes: true });
+  });
+
+  it("shows the student's paper with room and without solutions or notes, and keeps each version's room independent", () => {
+    const teacher = changePaperView(initialPaperView(both), { analysis: false }, both);
+    const student = changePaperView(teacher, { version: "student" }, both);
+    expect(paperViewOptions(student, both)).toEqual({ version: "student", answers: false, analysis: false, solutionPlacement: "after-question", answerSpace: true, notes: false });
+    const studentNoRoom = changePaperView(student, { studentAnswerSpace: false }, both);
+    const back = changePaperView(studentNoRoom, { version: "teacher" }, both);
+    expect(paperViewOptions(back, both)).toMatchObject({ version: "teacher", answers: true, analysis: false, answerSpace: false });
+    // Returning to the student's paper keeps its room off as configured.
+    expect(paperViewOptions(changePaperView(back, { version: "student" }, both), both)).toMatchObject({ version: "student", answerSpace: false });
+  });
+
+  it("keeps the room as set while the paper stays the kind it was", () => {
+    const student = changePaperView(changePaperView(initialPaperView(both), { version: "student" }, both), { studentAnswerSpace: false }, both);
+    expect(student.studentAnswerSpace).toBe(false);
+    // Solutions collected at the end leave the questions their room.
+    const end = changePaperView(initialPaperView(both), { placement: "end" }, both);
+    expect(end.answerSpace).toBe(true);
+    expect(changePaperView(end, { analysis: false }, both).answerSpace).toBe(true);
+  });
+
+  it("never leaves the teacher's paper without both answers and analysis", () => {
+    const view = changePaperView(initialPaperView(both), { answers: false }, both);
+    expect(changePaperView(view, { analysis: false }, both)).toBe(view);
+    // Only answers written: the answers are the last.
+    const answers = { answers: true, analysis: false };
+    const only = initialPaperView(answers);
+    expect(changePaperView(only, { answers: false }, answers)).toBe(only);
+  });
+
+  it("shows a solution or note being written, on the teacher's paper under its question", () => {
+    const student = changePaperView(initialPaperView(both), { version: "student" }, both);
+    expect(revealPaperView(student, "analysis", both)).toMatchObject({ version: "teacher", analysis: true, answerSpace: false });
+    const end = changePaperView(initialPaperView(both), { placement: "end" }, both);
+    expect(revealPaperView(end, "answers", both)).toMatchObject({ placement: "after-question" });
+    expect(revealPaperView(student, "notes", both)).toMatchObject({ version: "teacher", notes: true });
+  });
+
+  it("shows the paper an output asks for, keeping the other version's choices for coming back", () => {
+    const teacher = changePaperView(initialPaperView(both), { notes: false }, both);
+    const student = paperViewFromOptions(teacher, { answers: false, analysis: false, answerSpace: true }, both);
+    expect(student).toMatchObject({ version: "student", studentAnswerSpace: true, notes: false });
+    expect(paperViewFromOptions(teacher, { version: "teacher", answers: true, analysis: false, answerSpace: false }, both)).toMatchObject({ analysis: false, answerSpace: false });
+  });
+});
 
 describe("output dialog choice", () => {
-  it("starts from the paper as shown: the teacher's with answers under the questions, else the student's", () => {
-    const teacher = initialOutputChoice({ answers: true, analysis: true, answerSpace: false, notes: true }, both, true);
-    expect(teacher.version).toBe("teacher");
-    expect(outputChoiceOptions(teacher, both)).toEqual({ version: "teacher", answers: true, analysis: true, solutionPlacement: "after-question", notes: true, answerSpace: false });
-    const student = initialOutputChoice({ answers: false, analysis: false, answerSpace: true, notes: true }, both, true);
-    expect(student.version).toBe("student");
-    expect(outputChoiceOptions(student, both)).toEqual({ version: "student", answers: false, analysis: false, solutionPlacement: "after-question", answerSpace: true, notes: false });
+  it("starts from the paper as shown and puts it out as it shows", () => {
+    const student = changePaperView(initialPaperView(both), { version: "student" }, both);
+    const choice = initialOutputChoice(student, false, true);
+    expect(outputChoiceVersion(choice, both)).toBe("student");
+    expect(outputChoiceOptions(choice, both)).toEqual(paperViewOptions(student, both));
+    expect(outputChoiceVersion(choice, none)).toBeNull();
   });
 
-  it("puts out the teacher's paper with the student's beside it, each with its own room to write in", () => {
-    const choice = { ...initialOutputChoice({ answers: true, analysis: true, answerSpace: false }, both, true), version: "both" as const };
+  it("puts out the teacher's paper with the student's beside it, sharing the paper's student room setting", () => {
+    const choice = chooseOutputVersion(initialOutputChoice(initialPaperView(both), false, true), "both", both);
+    expect(choice.view.version).toBe("teacher");
     expect(outputChoiceOptions(choice, both)).toMatchObject({ version: "teacher", answers: true, answerSpace: false, studentCopy: true, studentAnswerSpace: true });
-    expect(outputChoiceOptions({ ...choice, answerSpace: false }, both)).toMatchObject({ answerSpace: false, studentAnswerSpace: false });
-    // Solutions collected at the end leave the teacher's questions room too.
-    expect(outputChoiceOptions({ ...choice, placement: "end" }, both)).toMatchObject({ answerSpace: true, studentAnswerSpace: true });
+    const withoutStudentRoom = { ...choice, view: changePaperView(choice.view, { studentAnswerSpace: false }, both) };
+    expect(outputChoiceOptions(withoutStudentRoom, both)).toMatchObject({ studentAnswerSpace: false });
   });
 
-  it("offers room on the teacher's paper only where no solutions follow the questions", () => {
-    const teacher = initialOutputChoice({ answers: true, analysis: true }, both, true);
-    expect(outputChoiceLeavesRoom(teacher, both)).toBe(false);
-    expect(outputChoiceLeavesRoom({ ...teacher, placement: "end" }, both)).toBe(true);
-    expect(outputChoiceLeavesRoom({ ...teacher, version: "both" }, both)).toBe(true);
+  it("starts with both versions again after both were put out, where a file can bring both", () => {
+    const view = changePaperView(initialPaperView(both), { studentAnswerSpace: false }, both);
+    expect(outputChoiceVersion(initialOutputChoice(view, true, true), both)).toBe("both");
+    expect(initialOutputChoice(view, true, true).view.studentAnswerSpace).toBe(false);
+    // Printing makes one paper.
+    expect(outputChoiceVersion(initialOutputChoice(view, true, false), both)).toBe("teacher");
+    // The student's paper shown: that is the paper going out.
+    expect(outputChoiceVersion(initialOutputChoice(changePaperView(view, { version: "student" }, both), true, true), both)).toBe("student");
   });
 
-  it("brings back the teacher's answers and notes after a student's paper was put out", () => {
-    const student = initialOutputChoice({ answers: false, analysis: false, notes: true }, both, true);
-    const again = initialOutputChoice(outputChoiceOptions(student, both), both, true);
-    expect(again).toMatchObject({ version: "student", answers: true, analysis: true, notes: true, answerSpace: true });
-    const pair = initialOutputChoice(outputChoiceOptions({ ...again, version: "both", answerSpace: false }, both), both, true);
-    expect(pair).toMatchObject({ version: "both", answerSpace: false });
-    // Printing makes one paper: the pair last exported prints as the teacher's.
-    expect(initialOutputChoice(outputChoiceOptions({ ...again, version: "both" }, both), both, false).version).toBe("teacher");
+  it("only offers 作答区 under the teacher's paper when solutions are at the end or the document has its own", () => {
+    const teacher = initialPaperView(both);
+    expect(paperViewOffersAnswerSpace(teacher, both, false)).toBe(false);
+    expect(paperViewOffersAnswerSpace(teacher, both, true)).toBe(true);
+    expect(paperViewOffersAnswerSpace(changePaperView(teacher, { placement: "end" }, both), both, false)).toBe(true);
+    expect(paperViewOffersAnswerSpace(changePaperView(teacher, { version: "student" }, both), both, false)).toBe(true);
+    expect(paperViewOffersAnswerSpace(initialPaperView(none), none, false)).toBe(true);
   });
 
-  it("has no versions for a document without answers or analysis", () => {
-    const choice = initialOutputChoice({ answers: true, analysis: true, answerSpace: true, notes: false }, { answers: false, analysis: false }, true);
-    expect(choice.version).toBeNull();
-    expect(outputChoiceOptions(choice, { answers: false, analysis: false })).toEqual({ answers: true, analysis: true, solutionPlacement: "after-question", answerSpace: true, notes: false });
+  it("marks the details button customized when the active version differs from its default", () => {
+    const teacher = initialPaperView(both);
+    expect(paperViewDetailsCustomized(teacher, both, true, false)).toBe(false);
+    expect(paperViewDetailsCustomized(changePaperView(teacher, { placement: "end" }, both), both, false, false)).toBe(true);
+    expect(paperViewDetailsCustomized(changePaperView(teacher, { analysis: false }, both), both, false, false)).toBe(true);
+    expect(paperViewDetailsCustomized(changePaperView(teacher, { notes: false }, both), both, true, false)).toBe(true);
+    expect(paperViewDetailsCustomized(changePaperView(teacher, { answerSpace: true }, both), both, false, true)).toBe(true);
+    const student = changePaperView(teacher, { version: "student" }, both);
+    expect(paperViewDetailsCustomized(student, both, true, true)).toBe(false);
+    expect(paperViewDetailsCustomized(changePaperView(student, { studentAnswerSpace: false }, both), both, true, true)).toBe(true);
+  });
+
+  it("also separates teacher and student versions when a paper has only teacher notes (no answers or analysis)", () => {
+    const notesOnly = { answers: false, analysis: false, notes: true };
+    const teacher = initialPaperView(notesOnly);
+    expect(paperViewOptions(teacher, notesOnly)).toMatchObject({ version: "teacher", notes: true, answerSpace: true });
+    // Notes are the only teacher-only content, so they stay on in the teacher version.
+    expect(changePaperView(teacher, { notes: false }, notesOnly)).toBe(teacher);
+    const student = changePaperView(teacher, { version: "student" }, notesOnly);
+    expect(paperViewOptions(student, notesOnly)).toMatchObject({ version: "student", notes: false, answerSpace: true });
+    expect(outputChoiceVersion(initialOutputChoice(teacher, false, true), notesOnly)).toBe("teacher");
+    expect(outputChoiceOptions(chooseOutputVersion(initialOutputChoice(teacher, false, true), "both", notesOnly), notesOnly))
+      .toMatchObject({ version: "teacher", notes: true, studentCopy: true, studentAnswerSpace: true });
+    expect(paperViewDetailsCustomized(teacher, notesOnly, true, false)).toBe(false);
+    expect(paperViewDetailsCustomized(changePaperView(teacher, { answerSpace: false }, notesOnly), notesOnly, true, false)).toBe(true);
   });
 });

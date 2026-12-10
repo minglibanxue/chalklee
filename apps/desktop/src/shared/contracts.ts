@@ -341,6 +341,8 @@ export interface ChalkLeeDesktopApi {
   /** Whether closing the window hides it in the notification area rather than quitting. */
   getCloseToTray(): Promise<boolean>;
   setCloseToTray(enabled: boolean): Promise<boolean>;
+  /** This computer's default document faces (设置“文档默认字体”), for Word exported without the window: ChalkLee AI, external AI. */
+  reportDocumentFonts(fonts: { latin: string; chinese: string }): Promise<void>;
   getAboutInfo(): Promise<AboutInfo>;
   getAppUpdateState(): Promise<AppUpdateState>;
   checkAppUpdate(): Promise<AppUpdateState>;
@@ -381,6 +383,8 @@ export interface ChalkLeeDesktopApi {
   chooseWorkspaceFolder(): Promise<string | null>;
   /** Folders opened before that are there now, most recent first. */
   listRecentWorkspaces(): Promise<RecentWorkspace[]>;
+  /** Takes a folder off that list, leaving the folder itself alone, and returns the list as it is now. */
+  forgetRecentWorkspace(path: string): Promise<RecentWorkspace[]>;
   /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
   openWorkspaceFolder(path: string): Promise<WorkspaceSnapshot>;
   restoreWorkspace(): Promise<WorkspaceSnapshot | null>;
@@ -476,7 +480,7 @@ export interface ChalkLeeDesktopApi {
   /** Keeps a ready-made question at the end of this month's 收录题目 document (made on first use), keeping its ID when free, and indexes it. */
   collectQuestion?(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }): Promise<{ path: string; relativePath: string; documentTitle: string; questionId: string }>;
   /** How many questions only these files or folders hold, which leave the library with them; `ready` is false while the library is still being read. */
-  countOrphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number }>;
+  countOrphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number; total?: number }>;
   /** Copies those questions to the end of this month's 收录题目 document, made on first use; the documents are saved first. */
   keepOrphanQuestions?(paths: string[]): Promise<KeptQuestions>;
   /** Where questions with these IDs are saved in the workspace, as the library index knows them. */

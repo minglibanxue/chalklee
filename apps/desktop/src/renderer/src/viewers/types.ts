@@ -53,12 +53,14 @@ export interface PreviewState {
   pageCount: number;
   /** A long PDF whose pages are mostly scans; known a moment after it opens, left out for anything else. */
   scanned?: boolean;
-  showAnswers?: boolean;
-  showAnalysis?: boolean;
-  /** Room left to write in: blank rows and the empty rows of ruled lines. */
-  showAnswerSpace?: boolean;
-  /** The teacher's notes under questions; absent when no question has one. */
-  showNotes?: boolean;
+  /** ChalkLee only: how the paper shows, which is what it prints and exports as. */
+  paperView?: import("../editor/outputChoice").PaperView;
+  /** ChalkLee only: whether some question has answers or analysis written, which makes two versions of the paper. */
+  solutionsPresent?: { answers: boolean; analysis: boolean };
+  /** ChalkLee only: some question has the teacher's note. */
+  notesPresent?: boolean;
+  /** ChalkLee only: the document itself holds an answer area, aside from rooms added for the view. */
+  answerSpacePresent?: boolean;
   /** Every second question shaded, to tell them apart while reading; absent with fewer than two questions. */
   showQuestionStripes?: boolean;
 }
@@ -207,10 +209,10 @@ export interface PreviewController {
   setZoom(percent: number, anchor?: ZoomPoint): void;
   endZoomGesture(): void;
   fitWidth(): void;
-  setAnswersVisible?(visible: boolean): void;
-  setAnalysisVisible?(visible: boolean): void;
-  setAnswerSpaceVisible?(visible: boolean): void;
-  setNotesVisible?(visible: boolean): void;
+  /** ChalkLee editors only: changes how the paper shows, as the switches under it do. */
+  changePaperView?(change: Partial<import("../editor/outputChoice").PaperView>): void;
+  /** ChalkLee editors only: shows the paper as these output options put it out. */
+  showOutput?(options: import("../../../shared/document/output").DocumentOutputOptions): void;
   setQuestionStripesVisible?(visible: boolean): void;
   goToPage(page: number): void;
   /** Word and Markdown originals: go to these printed words and mark them, the `occurrence`-th time they are printed
@@ -339,6 +341,8 @@ export interface PreviewController {
   captureDormantView?(): DormantPaperView | null;
   /** ChalkLee editors only: select a question, mark the search terms in it and bring the first match into view. */
   revealQuestion?(questionId: string, terms?: { words: readonly string[]; tokens: readonly string[] }): void;
+  /** ChalkLee editors only: a question's topics and type as the paper has them now, for the library beside it. */
+  questionReplaceRequest?(questionId: string): import("../editor/questionReplace").QuestionReplaceRequest | null;
   /** ChalkLee editors only: go to a place a conversion left to check, a numbered question or a page kept as an image; false when it is gone. */
   revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   /** ChalkLee editors only: the whole questions and groups a teacher can tick, in paper order, named as read (第 3 题). */

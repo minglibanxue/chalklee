@@ -85,9 +85,9 @@ const CONVERT: TipStep = { number: 3, variants: [
 const NEW_FORM = '[data-tour="ai-new"]';
 const SETUP: TipStep = { number: 3, variants: [
   { id: "setup-add", selector: '.settings-empty [data-setting-id="ai-add"]', side: "bottom", title: "添加 AI 大模型",
-    // Opened from 转换, the page already offers 外部连接 just above.
-    body: anchor => `转换和对话都要用 AI 大模型，点这里添加。${anchor.closest(".settings-content, .settings-dialog")?.querySelector(".settings-page-header")?.textContent?.includes("外部连接")
-      ? "" : "已经在用 WorkBuddy 等 AI 应用的，也可以在“外部连接”中接入它们。"}` },
+    // Opened from 转换, the page already offers 外部 AI 连接 just above.
+    body: anchor => `转换和对话都要用 AI 大模型，点这里添加。${anchor.closest(".settings-content, .settings-dialog")?.querySelector(".settings-page-header")?.textContent?.includes("外部 AI 连接")
+      ? "" : "已经在用 WorkBuddy 等 AI 应用的，也可以在“外部 AI 连接”中接入它们。"}` },
   { id: "setup-provider", selector: `${NEW_FORM} [data-setting-id="ai-provider"] .app-select`, side: "bottom", title: "选择提供商", next: "下一步",
     body: "选你已有账号的 AI 服务。" },
   { id: "setup-key-link", selector: `${NEW_FORM} [data-setting-id="ai-key"] .settings-row-hint a`, side: "bottom", title: "获取 API Key", next: "下一步", seenOnClick: true,
@@ -103,8 +103,8 @@ const SETUP: TipStep = { number: 3, variants: [
   // Shown whenever the connection is off, which it is only when turned off.
   { id: "setup-mcp-on", selector: '[data-setting-id="mcp-enabled"] [role="switch"][aria-checked="false"]', side: "left", title: "允许连接",
     body: `打开后，${EXTERNAL_APPS}才能连接 ChalkLee。` },
-  { id: "setup-mcp-app", selector: '.settings-tabs[aria-label="外部 AI 应用"]', side: "bottom", title: "添加到你的 AI 应用", next: "知道了",
-    body: "选你在用的应用，照下面的步骤把 ChalkLee 添加进去。之后在它里面就能让它转换原稿、修改文档。" }
+  { id: "setup-mcp-app", selector: '[data-setting-id="mcp-clients"] .settings-card', side: "bottom", title: "添加到你的 AI 应用", next: "知道了",
+    body: "点你在用的应用，按步骤把 ChalkLee 添加进去。之后在它的新对话里说“用 ChalkLee 从题库里挑 5 道题组成一份随堂练习”就能调用。" }
 ] };
 
 /** Questions from every ChalkLee gather in 本地搜题; picking some for a new one goes through the basket. */

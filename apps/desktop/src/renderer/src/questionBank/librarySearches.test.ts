@@ -83,4 +83,17 @@ describe("saved search tabs", () => {
     const loaded = loadLibrarySearches("/w", false);
     expect(loaded.searches.map(search => [search.document, search.selection.scope, search.sort])).toEqual([[document, "all", "document"], [null, "removed", "default"]]);
   });
+
+  it("keeps and restores folder conditions and treats folder lists as distinct searches", () => {
+    let state = stateOf("");
+    state = showLibrarySearch(state, conditions("", { folders: ["初三/数学", "高一"] }));
+    // Same folders in another order reuse the tab.
+    expect(showLibrarySearch(state, conditions("", { folders: ["高一", "初三/数学"] })).activeId).toBe(state.searches[0].id);
+    // Different folder opens a new tab.
+    state = showLibrarySearch(state, conditions("函数", { folders: ["初三/物理"] }));
+    expect(state.searches.map(search => search.folders)).toEqual([["初三/数学", "高一"], ["初三/物理"]]);
+    saveLibrarySearches(state);
+    const loaded = loadLibrarySearches("/w", false);
+    expect(loaded.searches.map(search => [search.query, search.folders])).toEqual([["", ["初三/数学", "高一"]], ["函数", ["初三/物理"]]]);
+  });
 });

@@ -59,7 +59,7 @@ export function chalkLeeToggleBold(state: EditorState, dispatch?: (transaction: 
     for (const range of state.selection.ranges) {
       const from = range.$from.pos, to = range.$to.pos;
       state.doc.nodesBetween(from, to, (node, position) => {
-        if (!node.isText) return;
+        if (!node.isText && node.type.name !== "mathInline") return;
         const start = Math.max(from, position), end = Math.min(to, position + node.nodeSize);
         if (start >= end) return;
         const next = toggled(node.marks, boldByDefault(state.doc.resolve(position)));

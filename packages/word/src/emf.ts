@@ -339,6 +339,17 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
           const compatible = u32(p + 16) === 1, t = p + 28, count = u32(t + 8), offString = u32(t + 12), options = u32(t + 16);
           const hasRect = !(options & 0x100); need(hasRect ? 68 : 52);
           const offDx = u32(t + (hasRect ? 36 : 20)), pdy = !!(options & 0x2000);
+          // Clipped to an empty rectangle without a background fill, the run leaves no mark whatever its glyphs are.
+          // Some drawing programs emit one before each label, as a glyph-index space.
+          if (hasRect && (options & 6) === 4 && (i32(t + 28) <= i32(t + 20) || i32(t + 32) <= i32(t + 24))) {
+            if (s.align & 1) { // It still moves the current position by its advances.
+              if (s.align & 6 || !s.position || count > 8192 || offDx && offDx + count * (pdy ? 8 : 4) > size) return;
+              let dx = 0, dy = 0;
+              for (let i = 0; offDx && i < count; i++) { dx += i32(at + offDx + i * (pdy ? 8 : 4)); if (pdy) dy += i32(at + offDx + i * 8 + 4); }
+              s.position = offDx ? [s.position[0]! + dx, s.position[1]! + dy] : undefined;
+            }
+            break;
+          }
           // Glyph indices, right-to-left reading and reversed index maps need shaping data the file doesn't carry.
           if (options & 0x10090 || count > 8192) return;
           if (!count) break;

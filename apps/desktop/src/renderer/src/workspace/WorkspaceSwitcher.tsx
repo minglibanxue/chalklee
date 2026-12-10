@@ -13,7 +13,9 @@ export function workspaceSwitcherOptions(current: RecentWorkspace | null, recent
   for (const folder of folders) named.set(folder.name, (named.get(folder.name) ?? 0) + 1);
   return [
     // Two folders of the same name are told apart by the folder each is in.
-    ...folders.map(folder => ({ value: folder.path, label: folder.name, title: folder.path, meta: named.get(folder.name)! > 1 ? parentName(folder.path) : undefined })),
+    // Any folder but the one in use can be taken off the list; the folder itself is left alone.
+    ...folders.map(folder => ({ value: folder.path, label: folder.name, title: folder.path, meta: named.get(folder.name)! > 1 ? parentName(folder.path) : undefined,
+      removeLabel: folder.path === current?.path ? undefined : "从列表中移除" })),
     { value: CHOOSE_FOLDER, label: "打开文件夹…", group: "", action: true }
   ];
 }
@@ -24,7 +26,7 @@ function parentName(folder: string) {
 }
 
 /** The pane header's title: the current workspace, opening a menu of recent ones. */
-export function WorkspaceSwitcher({ current, recent, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder }: {
+export function WorkspaceSwitcher({ current, recent, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder }: {
   current: RecentWorkspace | null;
   recent: readonly RecentWorkspace[];
   openRequest?: number | null;
@@ -33,6 +35,7 @@ export function WorkspaceSwitcher({ current, recent, openRequest, onOpenRequestH
   onMenuOpen(): void;
   onOpenFolder(path: string): void;
   onChooseFolder(): void;
+  onForgetFolder(path: string): void;
 }) {
   // With nothing to list, the folder dialog opens directly.
   if (!current && !recent.length) {
@@ -50,5 +53,6 @@ export function WorkspaceSwitcher({ current, recent, openRequest, onOpenRequestH
       <ChevronDown size={12} aria-hidden="true" />
     </>}
     openRequest={openRequest} onOpenRequestHandled={onOpenRequestHandled} onOpen={onMenuOpen}
-    onChange={value => value === CHOOSE_FOLDER ? onChooseFolder() : onOpenFolder(value)} />;
+    onChange={value => value === CHOOSE_FOLDER ? onChooseFolder() : onOpenFolder(value)}
+    onRemoveOption={option => onForgetFolder(option.value)} />;
 }

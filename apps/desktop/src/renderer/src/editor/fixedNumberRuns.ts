@@ -21,7 +21,7 @@ export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousD
     continuing ??= continuingQuestionIds(transaction.doc);
     for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved, continuing)) {
       const { node, position } = questions[index];
-      transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { ...node.attrs.number, mode: "fixed", label } }, node.marks);
+      transaction.setNodeAttribute(position, "number", { ...node.attrs.number, mode: "fixed", label });
       changed = true;
     }
   }
@@ -32,14 +32,13 @@ export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousD
 /** Blanks in a passage show the fixed number of the question that answers them. */
 export function syncChalkLeeFixedQuestionBlankLabels(transaction: Transaction) {
   const questions: JSONContent[] = [];
-  transaction.doc.descendants((node) => {
-    if (node.type.name === "question") questions.push(node.toJSON());
-  });
-  const blankLabels = new Map(Object.entries(chalkLeeFixedQuestionBlankLabels(questions)));
   const blanks: Array<{ node: ProseMirrorNode; position: number }> = [];
   transaction.doc.descendants((node, position) => {
+    if (node.type.name === "question" && node.attrs.sourceBlankId) questions.push({ type: "question", attrs: node.attrs });
     if (node.type.name === "blank") blanks.push({ node, position });
   });
+  if (!questions.length || !blanks.length) return;
+  const blankLabels = new Map(Object.entries(chalkLeeFixedQuestionBlankLabels(questions)));
   blanks.forEach(({ node, position }) => {
     const label = blankLabels.get(String(node.attrs.id ?? ""));
     if (label && node.attrs.label !== label) {

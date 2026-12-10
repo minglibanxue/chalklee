@@ -22,4 +22,15 @@ describe("the default font lists in settings", () => {
   it("shows only the named faces until this computer's fonts are read", () => {
     expect(chineseFontOptions([]).map(option => option.group)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
+
+  it("puts Chinese faces named in Latin letters in the Chinese list", () => {
+    const local = ["STZhongsong", "Xingkai SC", "HarmonyOS Sans SC", "FZShuSong-Z01S", "Palatino"];
+    expect(chineseFontOptions(local).filter(option => option.group === "本机字体").map(option => option.value)).toEqual(expect.arrayContaining(["STZhongsong", "Xingkai SC", "HarmonyOS Sans SC", "FZShuSong-Z01S"]));
+    expect(latinFontOptions(local).filter(option => option.group === "本机字体").map(option => option.value)).toEqual(["Palatino"]);
+  });
+
+  it("shows the face chosen before, by its name and in its own face, before this computer's fonts are read", () => {
+    expect(chineseFontOptions([], "PingFang SC").at(-1)).toMatchObject({ value: "PingFang SC", label: "苹方", style: { fontFamily: "PingFang SC" } });
+    expect(latinFontOptions([], "Source Sans 3").at(-1)).toMatchObject({ value: "Source Sans 3", style: { fontFamily: '"Source Sans 3"' } });
+  });
 });

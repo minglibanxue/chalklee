@@ -65,7 +65,18 @@ function likelyStage(grades: ReadonlyArray<{ value: number; count: number }>): P
 }
 
 /** The library's left pane: the teacher's tag groups, tags outside every group, then untagged questions and those taken out. */
-export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant }: { library: QuestionLibrary; notify(message: string): void; workspaceSwitcher: ReactNode; onAskAssistant?(text: string): void }) {
+export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant, revealSelection = false, hideRemoved = false, picker = false }: {
+  library: QuestionLibrary;
+  notify?(message: string): void;
+  workspaceSwitcher?: ReactNode;
+  onAskAssistant?(text: string): void;
+  /** Beside a paper, where the list is set for a question: its chosen tags are unfolded and brought into view. */
+  revealSelection?: boolean;
+  /** Beside a paper, removed questions stay out of sight so discarded questions are not put back on a paper by mistake. */
+  hideRemoved?: boolean;
+  /** Compact read-only filter mode for the tag popover beside a paper: inline search, no tree management controls. */
+  picker?: boolean;
+}) {
   const { tree, tagTree, selection, setSelection, collapsed, toggleCollapsed, setCollapsed, editTagTree, response } = library;
   const counts = response?.facets.tagTree;
   const usedTags = useMemo(() => new Set(counts?.used ?? []), [counts]);
@@ -119,6 +130,34 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   const anyOpen = allGroupIds.some(id => !collapsed.has(id));
   const empty = !tree.nodes.length;
 
+  const selectionKey = JSON.stringify(selection);
+  const expandedSelectionRef = useRef<string | null>(null);
+  const shownSelectionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!revealSelection) return;
+    if (selection.scope === "tags" && tree.nodes.length && expandedSelectionRef.current !== selectionKey) {
+      const selectedKeys = new Set(selection.nodes.map(nodeKey));
+      const ancestors = new Set<string>();
+      const walk = (nodes: readonly QuestionTagNode[], parents: string[]) => {
+        for (const node of nodes) {
+          const key = isTagGroup(node) ? `g:${node.id}` : `t:${node}`;
+          if (selectedKeys.has(key)) parents.forEach(id => ancestors.add(id));
+          if (isTagGroup(node)) walk(node.children, [...parents, node.id]);
+        }
+      };
+      walk(tree.nodes, []);
+      expandedSelectionRef.current = selectionKey;
+      if ([...ancestors].some(id => collapsed.has(id))) {
+        setCollapsed(new Set([...collapsed].filter(id => !ancestors.has(id))));
+        return;
+      }
+    }
+    if (shownSelectionRef.current === selectionKey) return;
+    const first = scrollRef.current?.querySelector<HTMLElement>(".question-tag-row.active");
+    if (!first && selection.scope === "tags") return;
+    shownSelectionRef.current = selectionKey;
+    first?.scrollIntoView({ block: "nearest" });
+  });
   useEffect(() => { setMenu(null); }, [tagTree]);
   // The undo only holds while the tree is still as the add left it.
   useEffect(() => { if (presetNotice && tagTree !== presetNotice.after && tagTree !== presetNotice.before) setPresetNotice(null); }, [tagTree]);
@@ -195,7 +234,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
     if (problem) return problem;
     if (!naming.groupId && rows.some(row => row.depth === 0 && row.ref.kind === "tag" && row.ref.name === name)) return "已有同名标签";
     const from = findHolder(name);
-    if (from && from !== naming.groupId) notify(`标签“${name}”原在“${groupPathName(from)}”，已移到这里`);
+    if (from && from !== naming.groupId) notify?.(`标签“${name}”原在“${groupPathName(from)}”，已移到这里`);
     if (editTagTree(current => moveTag(current, name, naming.groupId))) setNaming(null);
     return null;
   }
@@ -325,7 +364,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   const scope = selection.scope;
   // Questions taken out of the library wait at the end, like a bin; the row shows once there are some.
   const removedCount = response?.facets.removed ?? 0;
-  const removedRow = query || (!removedCount && scope !== "removed") ? null : (
+  const removedRow = picker || hideRemoved || query || (!removedCount && scope !== "removed") ? null : (
     <>
       <div className={`question-tag-row removed${scope === "removed" ? " active" : ""}${removedCount ? "" : " empty"}`}>
         <span className="question-tag-twist" aria-hidden="true" />
@@ -345,8 +384,30 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
     ? <NamingRow key="new-top-tag" depth={0} group={false} label="新建标签名称" initial="" onSubmit={submitNaming} onCancel={() => setNaming(null)} />
     : null;
   return (
-    <section className="question-tag-tree" aria-label="标签">
-      {filterShown ? (
+    <section className={`question-tag-tree${picker ? " is-picker" : ""}`} aria-label="标签">
+      {picker ? (
+        <header className="question-tag-picker-header" role="search">
+          <label className="workspace-tree-filter">
+            <Search className="search-field-icon" size={14} aria-hidden="true" />
+            <input ref={filterInputRef} type="search" value={filter} placeholder="搜索标签名" aria-label="搜索标签名"
+              autoComplete="off" spellCheck={false} onChange={event => setFilter(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing && filter) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setFilter("");
+                }
+              }} />
+            {filter ? <button type="button" className="question-bank-icon-button" title="清除搜索" aria-label="清除搜索" onClick={() => { setFilter(""); filterInputRef.current?.focus(); }}><X size={13} /></button> : null}
+          </label>
+          {allGroupIds.length ? (
+            <button type="button" className="question-tag-picker-fold" title={anyOpen ? "全部折叠" : "全部展开"} aria-label={anyOpen ? "全部折叠" : "全部展开"}
+              onClick={() => setCollapsed(anyOpen ? new Set([...collapsed, ...allGroupIds]) : new Set([...collapsed].filter(id => !allGroupIds.includes(id))))}>
+              {anyOpen ? <ListChevronsDownUp size={14} /> : <ListChevronsUpDown size={14} />}
+            </button>
+          ) : null}
+        </header>
+      ) : filterShown ? (
         <header className="sidebar-pane-header question-tag-tree-header is-filtering" role="search">
           <label className="workspace-tree-filter">
             <Search className="search-field-icon" size={15} aria-hidden="true" />
@@ -376,18 +437,18 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
         </header>
       )}
       <SidebarOverlayScrollArea ref={scrollRef} as="nav" className="question-tag-tree-scroll" ariaLabel="标签分组"
-        onContextMenu={event => {
+        onContextMenu={picker ? undefined : event => {
           if ((event.target as HTMLElement).closest(".question-tag-row, .question-tag-naming")) return;
           event.preventDefault();
           openMenu(null, event.target, { x: event.clientX, y: event.clientY });
         }}
-        onDragOver={event => {
+        onDragOver={picker ? undefined : event => {
           // Below the last row: a group goes to the end of the groups, a tag out of its group.
           const dragged = dragRef.current;
           if (query || (event.target as HTMLElement).closest(".question-tag-row") || !dragged || (dragged.ref.kind === "tag" && dragged.parentId === null)) return;
           event.preventDefault();
         }}
-        onDrop={event => {
+        onDrop={picker ? undefined : event => {
           const dragged = dragRef.current;
           if (query || (event.target as HTMLElement).closest(".question-tag-row") || !dragged || (dragged.ref.kind === "tag" && dragged.parentId === null)) return;
           event.preventDefault();
@@ -431,15 +492,15 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
                 className={`question-tag-row${group ? " group" : ""}${group && row.depth === 0 ? " top" : ""}${highlighted ? " active" : ""}${row.count ? "" : " empty"}${menu?.row?.key === row.key ? " context-target" : ""}${dropping}`}
                 style={{ "--tag-depth": row.depth } as CSSProperties}
                 data-tag-row={row.key}
-                onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu(row, event.target, { x: event.clientX, y: event.clientY }); }}
-                onKeyDown={event => {
+                onContextMenu={picker ? undefined : event => { event.preventDefault(); event.stopPropagation(); openMenu(row, event.target, { x: event.clientX, y: event.clientY }); }}
+                onKeyDown={picker ? undefined : event => {
                   if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); openMenu(row, event.target); }
                   else if (event.key === "F2" && group) { event.preventDefault(); startNaming({ kind: "rename", groupId: (row.ref as { id: string }).id }); }
                   else if (group && ((window.chalkLee.platform === "darwin" && event.metaKey && event.key === "Backspace") || (window.chalkLee.platform !== "darwin" && event.key === "Delete"))) {
                     event.preventDefault(); setPendingDelete(row.node as QuestionTagGroup);
                   }
                 }}
-                {...rowDragProps(row)}
+                {...(picker ? {} : rowDragProps(row))}
               >
                 {group ? (
                   <button type="button" className="question-tag-twist" tabIndex={-1} aria-label={row.open ? `折叠“${row.name}”` : `展开“${row.name}”`} aria-expanded={row.open}
@@ -454,7 +515,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
                 <button type="button" className="question-tag-name" aria-pressed={highlighted}
                   title={solo === row.key ? "再点一次显示全部题目" : group ? `只看“${row.name}”下的全部题目` : `只看“${row.name}”`}
                   onClick={() => setSelection(solo === row.key ? ALL_QUESTIONS : { scope: "tags", nodes: [row.ref] })}
-                  onDoubleClick={() => { if (group) startNaming({ kind: "rename", groupId: (row.ref as { id: string }).id }); }}>
+                  onDoubleClick={picker ? undefined : () => { if (group) startNaming({ kind: "rename", groupId: (row.ref as { id: string }).id }); }}>
                   <span data-overflow-tooltip={row.name}>{highlightText(row.name, highlightWords)}</span>
                 </button>
                 <em>{counts ? row.count : ""}</em>
@@ -481,15 +542,22 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
         )}
         {removedRow}
         {empty && !naming && !query ? (
-          <div className="question-tag-empty">
-            <strong>还没有标签</strong>
-            <span>给题目打上知识点、解题方法或用途后，就能在这里按标签找题。</span>
-            <span>可以先添加学科的知识点或教材章节，再在右侧题目属性中输入标签，或让 ChalkLee AI 打标签。</span>
-            <div className="question-tag-empty-actions">
-              <button type="button" className="primary" onClick={() => setPresetOpen(true)}><LibraryBig size={14} />添加标签体系</button>
-              <button type="button" onClick={() => startNaming({ kind: "group", parentId: null })}><FolderPlus size={14} />新建分组</button>
+          picker ? (
+            <div className="question-tag-empty">
+              <strong>还没有标签</strong>
+              <span>给题目打上标签后，就能在这里按标签筛选。</span>
             </div>
-          </div>
+          ) : (
+            <div className="question-tag-empty">
+              <strong>还没有标签</strong>
+              <span>给题目打上知识点、解题方法或用途后，就能在这里按标签找题。</span>
+              <span>可以先添加学科的知识点或教材章节，再在右侧题目属性中输入标签，或让 ChalkLee AI 打标签。</span>
+              <div className="question-tag-empty-actions">
+                <button type="button" className="primary" onClick={() => setPresetOpen(true)}><LibraryBig size={14} />添加标签体系</button>
+                <button type="button" onClick={() => startNaming({ kind: "group", parentId: null })}><FolderPlus size={14} />新建分组</button>
+              </div>
+            </div>
+          )
         ) : null}
       </SidebarOverlayScrollArea>
       {menu ? <AppContextMenu key={menu.id} x={menu.x} y={menu.y} label={menu.row ? `${menu.row.name}的操作` : "标签操作"} items={menuItems(menu.row)} onClose={() => setMenu(null)} /> : null}

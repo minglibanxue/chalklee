@@ -361,6 +361,11 @@ export type ChalkLeeQuestionAttrs = {
    * of the paper, not a subquestion; it stays with the copy and is not part of what the question says.
    */
   citation?: string;
+  /**
+   * `none`: the teacher took away the room a student's paper gives this question to work it out, and it gets none.
+   * Omitted, a worked question with no room of its own gets blank rows when a paper is shown or put out without answers.
+   */
+  answerSpace?: "none";
 };
 
 /**
@@ -457,6 +462,8 @@ export type ChalkLeeAppearance = {
   hideCitations?: boolean;
   /** True: each question's difficulty is printed after its number as one to five ★. */
   showDifficulty?: boolean;
+  /** Default style for automatic and newly added answer spaces; absent means blank space. */
+  answerSpaceStyle?: "blank" | "lines";
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   /** Automatic heading numbers, generated at display and not stored in the heading text. */

@@ -68,6 +68,19 @@
   }
 }
 
+/* Only the section resets the printed counter. Propagating a new number through every
+   formula, answer and control makes deleting an early question restyle the whole paper. */
+@property --chalklee-number-value {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+[data-chalklee-auto-number] > .chalklee-question-object { --chalklee-number-value: inherit; }
+
+[data-chalklee-auto-number] {
+  --chalklee-number-value: attr(data-chalklee-auto-number type(<integer>));
+}
+
 .chalklee-question-object,
 .chalklee-number-thumb-line {
   counter-reset: chalklee-question-number var(--chalklee-number-value, 0);
@@ -130,7 +143,7 @@
   flex-direction: column;
   gap: 0;
   color: #111111;
-  font: 12px/16px "Times New Roman", "Songti SC", "STSong", serif;
+  font: 12px/16px var(--chalklee-latin-font, "Times New Roman"), var(--chalklee-chinese-font, "Songti SC", "STSong", serif);
 }
 .chalklee-number-thumb-line { display: flex; align-items: center; min-width: 0; height: 16px; }
 .chalklee-number-thumb-line > .chalklee-question-number { flex: none; }

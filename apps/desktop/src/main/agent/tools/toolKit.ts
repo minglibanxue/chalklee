@@ -26,7 +26,7 @@ export interface AppToolHost {
   /** Saved copies of one library question across documents, used to keep empty copies in step when filling answers. */
   questionCopies?(path: string, questionId: string): Promise<Array<{ path: string; questionId: string }>>;
   /** How many questions only these files or folders hold, which leave the library when they go to the bin; `ready` is false while it is still being read. */
-  orphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number }>;
+  orphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number; total?: number }>;
   /** Queues a conversion; `force` converts again an original whose conversion already finished. */
   /** `batch`: shared by the originals one request starts together. */
   /** `into`: the ChalkLee a repeated conversion updates instead of adding another file. */

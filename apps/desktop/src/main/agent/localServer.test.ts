@@ -155,7 +155,7 @@ describe("local external-agent MCP and browser editor", () => {
     expect(agent.getInstructions()).toContain("教学文档工作区");
     expect(agent.getServerVersion()).toMatchObject({ name: "chalklee", version: desktopVersion });
     const opened = await agent.callTool({ name: "conversion_open", arguments: { path: "paper.pdf" } });
-    expect(service.openDocument).toHaveBeenCalledWith("paper.pdf", "外部 Agent");
+    expect(service.openDocument).toHaveBeenCalledWith("paper.pdf", "外部 Agent", undefined);
     expect(opened).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("authoringGuide") }] });
     expect(JSON.parse((opened.content as { text: string }[])[0].text)).toMatchObject({ guideTool: "conversion_guide" });
     const guide = await agent.callTool({ name: "conversion_guide", arguments: {} });
@@ -352,7 +352,7 @@ describe("local external-agent MCP and browser editor", () => {
     const listing = JSON.parse((result.content as { text: string }[])[0].text);
     expect(listing).not.toHaveProperty("guide");
     expect((await agent.callTool({ name: "conversion_open", arguments: { path: "word.docx" } })).isError).not.toBe(true);
-    expect(service.openDocument).toHaveBeenCalledWith("word.docx", "WorkBuddy");
+    expect(service.openDocument).toHaveBeenCalledWith("word.docx", "WorkBuddy", undefined);
   });
   it("keeps STDIO initialization, tools and heartbeats on the local connection despite proxy settings", async () => {
     // Node 24 may proxy even loopback requests when NODE_USE_ENV_PROXY is set.

@@ -1,65 +1,154 @@
 import { outputAnswerSpaceByDefault, type DocumentOutputOptions } from "../../../shared/document/output";
 
+/** Whose paper the paper on screen is: it prints and exports as it shows. */
+export type PaperVersion = "student" | "teacher";
 /** Which paper goes out: the student's, the teacher's, or the teacher's with the student's saved beside it. */
-export type OutputVersion = "student" | "teacher" | "both";
-type Present = { answers: boolean; analysis: boolean };
+export type OutputVersion = PaperVersion | "both";
+export type TeacherContentPresent = { answers: boolean; analysis: boolean; notes?: boolean };
 
-/** What the output dialog shows chosen. */
-export interface OutputChoice {
-  /** Null when the document has no answers or analysis: there is one paper to put out. */
-  version: OutputVersion | null;
-  /** The teacher's paper: what it prints of the solutions, where, and the notes. */
+/**
+ * How the paper is shown, which is what it prints and exports as: the version, and what each version shows.
+ * The teacher's and student's choices stay independent, so switching back and forth keeps both as configured.
+ */
+export interface PaperView {
+  version: PaperVersion;
+  /** The teacher's paper: which solutions it prints, where, and the notes. */
   answers: boolean;
   analysis: boolean;
   placement: NonNullable<DocumentOutputOptions["solutionPlacement"]>;
   notes: boolean;
-  /** Room to write in, wherever no answers or analysis follow the questions. */
+  /** Room to write in on the teacher's paper (or a paper without teacher-only content). */
   answerSpace: boolean;
+  /** Room to write in on the student's paper, also shared with the paired student copy in export. */
+  studentAnswerSpace: boolean;
 }
 
-const printsSolutions = (options: Pick<DocumentOutputOptions, "answers" | "analysis">, present: Present) =>
-  options.answers !== false && present.answers || options.analysis !== false && present.analysis;
+/** Whether any question has answers or analysis written (enables solution placement and solution toggles). */
+export const outputSolutionsShown = (present: TeacherContentPresent) => present.answers || present.analysis;
+
+/** Whether the paper has any teacher-only content (answers, analysis or notes), which separates teacher and student versions. */
+export const outputHasVersions = (present: TeacherContentPresent) => present.answers || present.analysis || Boolean(present.notes);
 
 /**
- * The choice an output dialog starts with, from the options last used or the paper as shown. `pairs`: whether this
- * output can bring the student's version with the teacher's, as a PDF or Word file can.
+ * Whether toggling 作答区 can change what this version shows: always when the paper leaves room for worked questions
+ * (student version, solutions at the end, or no solutions in the document), and under the teacher's paper with
+ * solutions under each question only when the document itself already holds an answer area.
  */
-export function initialOutputChoice(initial: DocumentOutputOptions, present: Present, pairs: boolean): OutputChoice {
-  const version: OutputVersion | null = !(present.answers || present.analysis) ? null
-    : initial.studentCopy && pairs ? "both"
-      : initial.version ?? (printsSolutions(initial, present) ? "teacher" : "student");
-  let answers = initial.answers !== false, analysis = initial.analysis !== false;
-  // A teacher's paper prints answers or analysis: coming from the student's, it starts with both.
-  if (version === "student" || version === null || !printsSolutions({ answers, analysis }, present)) answers = analysis = true;
-  return {
-    version, answers, analysis,
-    placement: initial.solutionPlacement ?? "after-question",
-    // The student's paper never has the notes; the teacher's starts with them unless left out of it.
-    notes: initial.version === "student" || initial.notes !== false,
-    answerSpace: version === "both" ? initial.studentAnswerSpace !== false
-      // Left out where answers follow the questions; the student's paper still leaves room unless told not to.
-      : version === "teacher" && !outputAnswerSpaceByDefault(present, initial) ? true
-        : initial.answerSpace !== false
-  };
+export function paperViewOffersAnswerSpace(view: PaperView, present: TeacherContentPresent, ownAnswerSpace: boolean): boolean {
+  return ownAnswerSpace || outputAnswerSpaceByDefault(present, paperViewOptions(view, present));
 }
 
-/** Whether the teacher's paper of this choice still prints answers or analysis under or after the questions. */
-export function outputChoicePrintsSolutions(choice: OutputChoice, present: Present) {
-  return printsSolutions(choice, present);
+/** Whether toggling the teacher version's 作答区 can change what the teacher's paper shows. */
+export function teacherOffersAnswerSpace(view: PaperView, present: TeacherContentPresent, ownAnswerSpace: boolean): boolean {
+  return ownAnswerSpace || view.placement === "end" || !outputSolutionsShown(present);
 }
 
-/** Whether some paper of this choice has questions without answers or analysis under them, which room can go below. */
-export function outputChoiceLeavesRoom(choice: OutputChoice, present: Present) {
-  return choice.version !== "teacher" || outputAnswerSpaceByDefault(present, { answers: choice.answers, analysis: choice.analysis, solutionPlacement: choice.placement });
+/** Whether the currently shown version differs from its default details. */
+export function paperViewDetailsCustomized(view: PaperView, present: TeacherContentPresent, notes: boolean, ownAnswerSpace: boolean): boolean {
+  const full = { ...present, notes: present.notes ?? notes };
+  if (!outputHasVersions(full)) return false;
+  if (view.version === "student") return !view.studentAnswerSpace;
+  if (!outputSolutionsShown(full)) return !view.answerSpace;
+  if (view.placement !== "after-question") return true;
+  if (full.answers && !view.answers) return true;
+  if (full.analysis && !view.analysis) return true;
+  if (full.notes && !view.notes) return true;
+  if (ownAnswerSpace && view.answerSpace) return true;
+  return false;
 }
 
-/** The options of the file or print the choice makes; with "both", the student's version is saved beside it. */
-export function outputChoiceOptions(choice: OutputChoice, present: Present): DocumentOutputOptions {
-  const { version, answers, analysis, placement: solutionPlacement, notes, answerSpace } = choice;
-  if (!version) return { answers, analysis, solutionPlacement, answerSpace, notes };
-  if (version === "student") return { version, answers: false, analysis: false, solutionPlacement, answerSpace, notes: false };
-  const teacher = { version: "teacher" as const, answers, analysis, solutionPlacement, notes };
-  // Answers or analysis under the questions take the place a student would write in.
-  const room = answerSpace && outputAnswerSpaceByDefault(present, teacher);
-  return { ...teacher, answerSpace: room, ...version === "both" ? { studentCopy: true, studentAnswerSpace: answerSpace } : {} };
+const printsTeacherContent = (options: Pick<DocumentOutputOptions, "answers" | "analysis" | "notes">, present: TeacherContentPresent) =>
+  outputSolutionsShown(present)
+    ? options.answers !== false && present.answers || options.analysis !== false && present.analysis
+    : options.notes !== false && Boolean(present.notes);
+
+/** What the paper shows and puts out, as output options. Without answers, analysis or notes there is one paper. */
+export function paperViewOptions(view: PaperView, present: TeacherContentPresent): DocumentOutputOptions {
+  const { version, answers, analysis, placement: solutionPlacement, notes, answerSpace, studentAnswerSpace } = view;
+  if (!outputHasVersions(present)) return { answers, analysis, solutionPlacement, answerSpace, notes };
+  if (version === "student") return { version, answers: false, analysis: false, solutionPlacement: "after-question", answerSpace: studentAnswerSpace, notes: false };
+  return { version, answers, analysis, solutionPlacement, notes, answerSpace };
+}
+
+/**
+ * The paper as it opens, or as an output asks for it (`shown`): the teacher's with answers, analysis and notes
+ * unless told otherwise. Each version starts with its own default room to write in.
+ */
+export function initialPaperView(present: TeacherContentPresent, shown: DocumentOutputOptions = {}): PaperView {
+  const version: PaperVersion = shown.version
+    ?? (outputHasVersions(present) && !printsTeacherContent(shown, present) ? "student" : "teacher");
+  let answers = shown.answers !== false, analysis = shown.analysis !== false;
+  let notes = version === "student" || shown.notes !== false;
+  // The student's paper keeps the teacher's choices for coming back.
+  if (version === "student" || !printsTeacherContent({ answers, analysis, notes }, present)) {
+    answers = analysis = notes = true;
+  }
+  const placement = shown.solutionPlacement ?? "after-question";
+  const teacherOptions: DocumentOutputOptions = { version: "teacher", answers, analysis, solutionPlacement: placement };
+  const teacherDefaultRoom = outputAnswerSpaceByDefault(present, teacherOptions);
+  const answerSpace = version === "student" ? teacherDefaultRoom : (shown.answerSpace ?? teacherDefaultRoom);
+  const studentAnswerSpace = version === "student" ? (shown.answerSpace ?? true) : (shown.studentAnswerSpace ?? true);
+  return { version, answers, analysis, placement, notes, answerSpace, studentAnswerSpace };
+}
+
+/**
+ * A change to the paper. The teacher's paper always keeps its distinguishing teacher content (answers/analysis, or
+ * notes when a paper has only notes). Moving the teacher's solutions between under-question and end switches the
+ * teacher's default room; switching between teacher and student preserves each version's own room setting.
+ */
+export function changePaperView(view: PaperView, change: Partial<PaperView>, present: TeacherContentPresent): PaperView {
+  const next = { ...view, ...change };
+  if (("answers" in change || "analysis" in change || "notes" in change) && outputHasVersions(present) && !printsTeacherContent(next, present)) return view;
+  if (change.answerSpace === undefined && outputSolutionsShown(present)) {
+    const before = outputAnswerSpaceByDefault(present, { version: "teacher", answers: view.answers, analysis: view.analysis, solutionPlacement: view.placement });
+    const after = outputAnswerSpaceByDefault(present, { version: "teacher", answers: next.answers, analysis: next.analysis, solutionPlacement: next.placement });
+    if (before !== after) next.answerSpace = after;
+  }
+  return Object.keys(next).every(key => next[key as keyof PaperView] === view[key as keyof PaperView]) ? view : next;
+}
+
+/** Shows a solution or note being written: on the teacher's paper, under its question. */
+export function revealPaperView(view: PaperView, kind: "answers" | "analysis" | "notes", present: TeacherContentPresent): PaperView {
+  return changePaperView(view, { version: "teacher", ...kind === "notes" ? {} : { placement: "after-question" as const }, [kind]: true }, present);
+}
+
+/** The paper as the output options of a preview or ChalkLee AI ask for it, keeping the other version's choices. */
+export function paperViewFromOptions(view: PaperView, options: DocumentOutputOptions, present: TeacherContentPresent): PaperView {
+  const asked = initialPaperView(present, options);
+  if (asked.version === "student") {
+    return { ...asked, answers: view.answers, analysis: view.analysis, placement: view.placement, notes: view.notes, answerSpace: view.answerSpace };
+  }
+  return { ...asked, studentAnswerSpace: options.studentAnswerSpace ?? view.studentAnswerSpace };
+}
+
+/** What the output dialog shows chosen: the paper on screen, and whether the student's version goes with the teacher's. */
+export interface OutputChoice {
+  view: PaperView;
+  /** A PDF or Word file of the teacher's paper with the student's saved beside it. */
+  pair: boolean;
+}
+
+/** The version the dialog shows picked; null for a pure blank paper without answers, analysis or notes. */
+export function outputChoiceVersion(choice: OutputChoice, present: TeacherContentPresent): OutputVersion | null {
+  if (!outputHasVersions(present)) return null;
+  return choice.pair ? "both" : choice.view.version;
+}
+
+/**
+ * The choice an output dialog starts with: the paper as shown. `paired`: the last file put out from this paper brought
+ * the student's version with it, as the dialog then starts with again; only a PDF or Word file can (`pairs`).
+ */
+export function initialOutputChoice(view: PaperView, paired: boolean, pairs: boolean): OutputChoice {
+  return { view, pair: Boolean(paired && pairs && view.version === "teacher") };
+}
+
+/** Picks a version in the dialog; the paper behind shows it, the teacher's for both. */
+export function chooseOutputVersion(choice: OutputChoice, version: OutputVersion, present: TeacherContentPresent): OutputChoice {
+  return { ...choice, pair: version === "both", view: changePaperView(choice.view, { version: version === "student" ? "student" : "teacher" }, present) };
+}
+
+/** The options of the file or print the choice makes; with both versions, the student's version is saved beside it. */
+export function outputChoiceOptions(choice: OutputChoice, present: TeacherContentPresent): DocumentOutputOptions {
+  const options = paperViewOptions(choice.view, present);
+  return choice.pair && outputHasVersions(present) ? { ...options, studentCopy: true, studentAnswerSpace: choice.view.studentAnswerSpace } : options;
 }

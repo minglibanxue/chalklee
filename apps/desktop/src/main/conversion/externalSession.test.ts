@@ -23,15 +23,16 @@ import type { ExternalConversionEvent } from "./taskQueue";
 import { getAiCredentials } from "../settings/ai";
 import { runImportAgent } from "./model";
 
-let root: string, service: ExternalImportService, input: PreparedImport;
-const options = () => ({ workspace: async () => root, worker: { prepare: vi.fn(async () => input) }, editorUrl: (file?: string) => `http://localhost/?file=${file ?? ""}`, changed: vi.fn() });
+let root: string, starts: string, service: ExternalImportService, input: PreparedImport;
+// No OCR unless a test gives one: a scan's starting document never reaches a real service.
+const options = (scanReading: any = { ocr: async () => undefined }) => ({ workspace: async () => root, worker: { prepare: vi.fn(async () => input) }, editorUrl: (file?: string) => `http://localhost/?file=${file ?? ""}`, changed: vi.fn(), startRoot: starts, scanReading });
 beforeEach(async () => {
-  vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-external-"));
+  vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-external-")); starts = await mkdtemp(path.join(tmpdir(), "chalklee-starts-"));
   const bytes = Buffer.from("%PDF-test"), sourcePath = path.join(root, "paper.pdf"); await writeFile(sourcePath, bytes);
   input = { sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, warnings: [], units: [{ id: "page_1", label: "第1页", page: 1, blocks: [], text: "原文", images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] }] };
   service = new ExternalImportService(options());
 });
-afterEach(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await service.close(); await rm(root, { recursive: true, force: true }); await rm(starts, { recursive: true, force: true }); });
 
 async function writeOwnArchive(directory: string, name: string, stems: string[]) {
   const own = makeDocument("自己整理", input, "paper.pdf");
@@ -124,6 +125,120 @@ describe("external-agent conversion sessions", () => {
       expect(kept.record.conversion.followUp.items).toEqual([expect.objectContaining({ page: 1, reason: expect.stringContaining("Claude Code 的说明：核对原稿，这一行印在图里") })]);
       expect((await readdir(root, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".chalklee")).map(entry => entry.name)).toEqual([path.basename(whole.file.path)]);
     } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it("gives the document converting by rules makes as a folder to go on from, and takes that folder back as the delivery", async () => {
+    const sourcePath = path.join(root, "期中.docx");
+    await writeFile(sourcePath, "word bytes");
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] }) as any;
+    input = { ...input, sourcePath, sourceHash: createHash("sha256").update("word bytes").digest("hex"), units: [{ id: "part_1", label: "第 1 部分", nativeReferences: true, images: [], blocks: [
+      paragraph("s1", "一、选择题"), paragraph("s2", "1．下列各数中，最小的数是（　　）"), paragraph("s3", "A．-2　　B．0　　C．1　　D．3"),
+      paragraph("s4", "2．一个三角形的两个内角分别是 40° 和 60°，第三个内角是多少度？")] }] };
+    const opened: any = await service.openDocument("期中.docx");
+    expect(opened.start).toMatchObject({ folder: expect.stringContaining(starts), questions: 2 });
+    expect(opened.start.document).toBe(path.join(opened.start.folder, "document.json"));
+    const written = await readFile(opened.start.document, "utf8");
+    expect(written).toContain('"type": "question"');
+    expect(written.split("\n").some((line: string) => line.includes("最小的数是"))).toBe(true);
+    // Taking a node out leaves no anchor pointing at it.
+    const edited = JSON.parse(written);
+    edited.provenance = { ...edited.provenance, anchors: [{ nodeId: "p404", sourceId: "original", locator: { kind: "docx" } }, ...edited.provenance?.anchors ?? []] };
+    await writeFile(opened.start.document, JSON.stringify(edited));
+    // Delivered as it is, it passes every check of a delivery: nothing of the original is missing from it.
+    expect((await service.previewOwn(opened.sessionId, opened.start.folder) as any).missing).toBeUndefined();
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ delivered: false, tagging: expect.anything() });
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder }, false, { tags: {} });
+    const archive = await readChalkLeeArchive(await readFile(delivered.file.path));
+    expect(archive.document.content.content.filter(node => node.type === "question")).toHaveLength(2);
+    expect(archive.document.provenance?.sources[0]).toMatchObject({ type: "docx", sha256: input.sourceHash });
+    // A scan has no words to read, so there is no such document: the agent is told why and what to do.
+    input = { ...input, sourcePath: path.join(root, "paper.pdf"), sourceHash: createHash("sha256").update("%PDF-test").digest("hex"),
+      units: [{ id: "page_1", label: "第1页", page: 1, blocks: [], text: "", images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] }] };
+    const scan: any = await service.openDocument("paper.pdf");
+    expect(scan.start).toBeUndefined();
+    expect(scan.startNote).toContain("扫描件");
+  });
+
+  it("points out once a question converting by rules was not sure of, delivered as written, and writes the starting document where asked", async () => {
+    const sourcePath = path.join(root, "期中.docx");
+    await writeFile(sourcePath, "word bytes");
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] }) as any;
+    input = { ...input, sourcePath, sourceHash: createHash("sha256").update("word bytes").digest("hex"), units: [{ id: "part_1", label: "第 1 部分", nativeReferences: true, images: [], blocks: [
+      paragraph("s1", "一、选择题"), paragraph("s2", "1．下列各数中，最小的数是（　　）"), paragraph("s3", "A．-2　　B．0　　C．1　　D．3"),
+      paragraph("s4", "3．一个三角形的两个内角分别是 40° 和 60°，第三个内角是多少度？")] }] };
+    await expect(service.openDocument("期中.docx", "WorkBuddy", path.join(root, "没有这个文件夹"))).rejects.toThrow("startIn");
+    // Asked for in the workspace, the starting document is a hidden folder the file tree does not show.
+    const opened: any = await service.openDocument("期中.docx", "WorkBuddy", root);
+    expect(path.dirname(opened.start.folder)).toBe(await realpath(root));
+    expect(path.basename(opened.start.folder)).toMatch(/^\.底稿-期中-[0-9a-f]{8}$/);
+    // Left as a paragraph, the line is its own place to look at again: after the stem and the four options on the line above.
+    expect(opened.start.unsure).toEqual([expect.objectContaining({ question: "3", nodeId: "p6", reason: expect.stringContaining("没有认出来") })]);
+    const reminded: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder });
+    expect(reminded).toMatchObject({ delivered: false, unsure: [{ id: expect.stringMatching(/^chk_/), nodeId: "p6", question: "3" }] });
+    // Once only: the next delivery goes on, and the question left unchecked is pointed out to the teacher.
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ delivered: false, tagging: expect.anything() });
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder }, false, { tags: {} });
+    expect(delivered.record.conversion.followUp.items).toEqual([expect.objectContaining({ nodeId: "p6", reason: expect.stringContaining("没把握") })]);
+    // Delivered whole, the starting document written in the workspace is gone; delivered again, it is that delivery.
+    await expect(readdir(opened.start.folder)).rejects.toThrow();
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ file: { path: delivered.file.path } });
+    await expect(service.previewOwn(opened.sessionId, path.join(root, "没有这个文件夹"))).rejects.toThrow("找不到");
+    // A question changed, or kept with a reason, is not asked about.
+    const changed: any = await service.openDocument("期中.docx");
+    expect(changed.start.folder).toContain(starts);
+    const text = await readFile(changed.start.document, "utf8");
+    await writeFile(changed.start.document, text.replace("第三个内角是多少度？", "第三个内角是多少度？（核对过）"));
+    expect(await service.finishOwn(changed.sessionId, "WorkBuddy", { document: changed.start.folder })).toMatchObject({ delivered: false, tagging: expect.anything() });
+    const kept: any = await service.openDocument("期中.docx");
+    const id = (await service.finishOwn(kept.sessionId, "WorkBuddy", { document: kept.start.folder }) as any).unsure[0].id;
+    expect(await service.finishOwn(kept.sessionId, "WorkBuddy", { document: kept.start.folder }, false, undefined, [{ id, reason: "对照原稿，原稿确实没有第 2 题" }])).toMatchObject({ tagging: expect.anything() });
+  });
+
+  it("cuts a picture named by its place in a PDF original, and says where none can be cut", async () => {
+    const opened: any = await service.openDocument(input.sourcePath);
+    const outside = await mkdtemp(path.join(tmpdir(), "chalklee-own-"));
+    try {
+      await writeFile(path.join(outside, "document.json"), JSON.stringify({ content: [
+        { type: "paragraph", content: [{ type: "text", text: "原文" }] },
+        { type: "image", page: 1, crop: [100, 100, 300, 200], alt: "题图" }] }));
+      const preview: any = await service.previewOwn(opened.sessionId, outside);
+      expect(preview.cuts).toEqual([expect.objectContaining({ page: 1, crop: [100, 100, 300, 200], box: [100, 100, 300, 200], fitted: false })]);
+      const delivered: any = await service.finishOwn(opened.sessionId, "Codex", { document: outside });
+      const archive = await readChalkLeeArchive(await readFile(delivered.file.path));
+      // Sized as printed: 300 of the page's 1000 across a page 600pt wide.
+      expect(archive.document.content.content.find(node => node.type === "image")?.attrs).toMatchObject({ widthPt: 180, heightPt: 120, alt: "题图" });
+      await writeFile(path.join(outside, "document.json"), JSON.stringify({ content: [{ type: "image", page: 2, crop: [100, 100, 300, 200] }] }));
+      const other: any = await service.openDocument(input.sourcePath);
+      await expect(service.previewOwn(other.sessionId, outside)).rejects.toThrow("没有第 2 页");
+    } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it("reads a scan's pages with the OCR chosen for external AI into its starting document, as far as there is time for", async () => {
+    const reading = { unitId: "page_1", provider: "test", status: "unverified-reference", coordinateSystem: "whole-page-0..1000-[x,y,width,height]", tables: [], imageCandidates: [], layouts: [
+      { id: "l1", type: "paragraph_title", box: [100, 50, 400, 30], text: "一、选择题" },
+      { id: "l2", type: "text", box: [100, 100, 800, 30], text: "1．下列各数中，最小的数是（　　）" },
+      { id: "l3", type: "text", box: [100, 140, 800, 30], text: "A．-2　　B．0　　C．1　　D．3" }] };
+    const recognize = vi.fn(async () => reading);
+    const scanReading = (ms?: number) => ({ ocr: async () => ({ provider: "paddleocr-vl" }), recognizer: { recognize }, ms,
+      render: async (_pdf: Uint8Array, pages: number[]) => ({ count: 1, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }) });
+    await service.close();
+    service = new ExternalImportService(options(scanReading()));
+    const opened: any = await service.openDocument(input.sourcePath);
+    expect(opened.start).toMatchObject({ questions: 1, ocrPages: [1] });
+    expect(opened.start.imagePages).toBeUndefined();
+    expect(await readFile(opened.start.document, "utf8")).toContain("最小的数是");
+    // Read once: the page is kept, and opening again does not ask the service for it.
+    await service.openDocument(input.sourcePath);
+    expect(recognize).toHaveBeenCalledTimes(1);
+    // With no time to read a page not read before there is no starting document, and the agent is told why.
+    await service.close();
+    service = new ExternalImportService(options(scanReading(0)));
+    const other = Buffer.from("%PDF-other");
+    await writeFile(input.sourcePath, other);
+    input = { ...input, sourceHash: createHash("sha256").update(other).digest("hex") };
+    const late: any = await service.openDocument(input.sourcePath);
+    expect(late.start).toBeUndefined();
+    expect(late.startNote).toContain("没来得及识别");
   });
 
   it.each(["doc", "DOCX", "md", "markdown"])("opens %s originals, preserves the source without overwriting collisions, and links only usable results", async extension => {

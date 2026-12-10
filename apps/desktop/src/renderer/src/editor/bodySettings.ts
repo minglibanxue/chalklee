@@ -1,5 +1,6 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDesign, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeRootFontFaces, chalkLeeRootValue, chalkLeeWithoutRootProperty } from "@chalklee/format";
 
 export type ChalkLeeBodyPatch = Partial<Pick<ChalkLeeTextAppearance, "fontFamilies" | "fontSizePt" | "lineHeight" | "paragraphSpaceAfterPt">>;
 
@@ -17,27 +18,18 @@ export const chalkLeeBodyFontSizeLabel = (pt: number) => CHALKLEE_BODY_FONT_SIZE
 export const chalkLeeBodyLineHeightLabel = (value: number) => value === CHALKLEE_STANDARD_APPEARANCE.body.lineHeight ? "标准" : `${value.toFixed(value === Math.round(value) ? 1 : 2).replace(/(\.\d)0$/, "$1")} 倍`;
 export const chalkLeeBodySpaceLabel = (pt: number) => pt ? `${trim(pt)} 磅` : "无";
 
-const ROOT_RULE = /:root\s*\{([^}]*)\}/g;
-const ROOT_PROPERTIES = { fontSizePt: "font-size", lineHeight: "line-height" } as const;
-const declaration = (property: string) => new RegExp(`(^|;)\\s*${property}\\s*:[^;]*`, "gi");
-
-/** What the document CSS's :root sets of a property, which outranks the body text's own: the last one, as written. */
-function rootValue(css: string, property: string): string | null {
-  let value: string | null = null;
-  for (const [, body] of css.matchAll(ROOT_RULE)) for (const match of body.matchAll(declaration(property))) value = match[0].replace(/^;?\s*[\w-]+\s*:/, "").replace(/!important/i, "").trim();
-  return value;
-}
+const ROOT_PROPERTIES = { fontFamilies: "font-family", fontSizePt: "font-size", lineHeight: "line-height" } as const;
 
 /**
  * The body text as the paper shows it. A template may set the line height, or ChalkLee AI the size, in the document
  * CSS: that is what the teacher sees, so that is what 正文 shows. `null` where the CSS says it some other way than
  * these settings can, such as a line height in points.
  */
-export function chalkLeeShownBody(body: ChalkLeeTextAppearance, css: string | undefined): { fontSizePt: number | null; lineHeight: number | null; paragraphSpaceAfterPt: number } {
-  const size = css ? rootValue(css, "font-size") : null, line = css ? rootValue(css, "line-height") : null;
+export function chalkLeeShownBody(body: ChalkLeeTextAppearance, css: string | undefined): { fontSizePt: number | null; lineHeight: number | null; paragraphSpaceAfterPt: number; cssFontFaces: string[] | null } {
+  const size = css ? chalkLeeRootValue(css, "font-size") : null, line = css ? chalkLeeRootValue(css, "line-height") : null;
   const points = size == null ? body.fontSizePt : /^[\d.]+pt$/i.test(size) ? parseFloat(size) : /^[\d.]+px$/i.test(size) ? Math.round(parseFloat(size) * .75 * 100) / 100 : null;
   const lineHeight = line == null ? body.lineHeight : /^[\d.]+$/.test(line) ? Number(line) : null;
-  return { fontSizePt: points, lineHeight, paragraphSpaceAfterPt: body.paragraphSpaceAfterPt ?? 0 };
+  return { fontSizePt: points, lineHeight, paragraphSpaceAfterPt: body.paragraphSpaceAfterPt ?? 0, cssFontFaces: css ? chalkLeeRootFontFaces(css) : null };
 }
 
 /**
@@ -50,8 +42,8 @@ export function chalkLeeBodySettingsTransaction(state: EditorState, patch: Chalk
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
   let css = design?.css ?? "";
   for (const [key, property] of Object.entries(ROOT_PROPERTIES)) {
-    if (patch[key as keyof typeof ROOT_PROPERTIES] == null || rootValue(css, property) == null) continue;
-    css = css.replace(ROOT_RULE, (_rule, body: string) => `:root {${body.replace(declaration(property), "$1").replace(/^\s*;/, "").replace(/;\s*;/g, ";")}}`);
+    if (patch[key as keyof typeof ROOT_PROPERTIES] == null || chalkLeeRootValue(css, property) == null) continue;
+    css = chalkLeeWithoutRootProperty(css, property);
   }
   const { paragraphSpaceAfterPt: space, ...rest } = { ...current, ...patch };
   const body: ChalkLeeTextAppearance = { ...rest, ...(space ? { paragraphSpaceAfterPt: space } : {}) };

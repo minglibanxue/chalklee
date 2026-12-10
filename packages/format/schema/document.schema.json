@@ -538,7 +538,8 @@
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "styleRef": { "$ref": "#/$defs/id" },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
-        "citation": { "type": "string", "minLength": 1, "maxLength": 40 }
+        "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "answerSpace": { "enum": ["none"] }
       }
     },
     "regionAttrs": {
@@ -1010,6 +1011,7 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
+        "answerSpaceStyle": { "enum": ["blank", "lines"] },
         "headerFooter": { "$ref": "#/$defs/headerFooter" },
         "headingNumbering": { "$ref": "#/$defs/headingNumbering" },
         "questionNumbering": { "$ref": "#/$defs/questionNumbering" },

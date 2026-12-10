@@ -10,16 +10,30 @@
 .ai-import-dialog > header button { display: flex; border: 0; padding: 5px; }
 .ai-import-dialog p, .ai-import-dialog small { font-size: var(--cm-font-size-small); line-height: 1.7; color: var(--cm-ui-muted); }
 .ai-import-dialog label { display: flex; flex-direction: column; gap: 7px; margin: 17px 0; font-size: var(--cm-font-size-small); }
-.ai-import-dialog input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid rgb(var(--cm-theme-shadow-rgb) / .22); border-radius: 8px; background: var(--cm-ui-surface); color: var(--cm-ui-text); font: inherit; }
-.ai-import-dialog input:focus { outline: 2px solid var(--cm-theme-accent); outline-offset: 2px; }
+.ai-import-dialog input:not([type="checkbox"]):not([type="radio"]) { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid rgb(var(--cm-theme-shadow-rgb) / .22); border-radius: 8px; background: var(--cm-ui-surface); color: var(--cm-ui-text); font: inherit; }
+.ai-import-dialog input:focus-visible { outline: 2px solid var(--cm-theme-accent); outline-offset: 2px; }
+.ai-import-dialog input[type="checkbox"]:focus-visible { outline-offset: 1px; border-radius: 3px; }
 .ai-import-dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .ai-import-dialog button.danger { border-color: transparent; color: var(--cm-ui-on-danger); background: var(--cm-ui-danger-solid); }
 .unsaved-close-dialog footer button:first-child { margin-right: auto; }
-.chalklee-trash-originals { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--cm-theme-hover-bg); }
-.chalklee-trash-originals p { margin: 0; color: var(--cm-ui-text); }
+.ai-import-dialog.chalklee-trash-dialog { width: min(460px, calc(100vw - 40px)); border-width: .5px; }
+.ai-import-dialog .chalklee-trash-summary { margin: 12px 0 0; font-size: var(--cm-font-size-body); color: var(--cm-ui-text); line-height: 1.65; text-wrap: pretty; }
+.ai-import-dialog .chalklee-trash-summary strong { font-weight: 600; }
+.chalklee-trash-originals { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--cm-ui-surface-soft); }
+.chalklee-trash-originals p { margin: 0; color: var(--cm-ui-muted); line-height: 1.6; text-wrap: pretty; }
+.chalklee-trash-originals p strong { font-weight: 500; color: var(--cm-ui-text); }
 .chalklee-trash-originals p:not(:first-child) { margin-top: 6px; }
-.ai-import-dialog label.chalklee-trash-keep { flex-direction: row; align-items: center; gap: 8px; margin: 14px 0 0; color: var(--cm-ui-text); cursor: pointer; }
-.ai-import-dialog .chalklee-trash-keep input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
+.chalklee-trash-questions { margin-top: 12px; padding: 11px 12px; border-radius: 8px; background: var(--cm-ui-surface-soft); }
+.chalklee-trash-questions-summary { margin: 0; color: var(--cm-ui-muted); line-height: 1.6; text-wrap: pretty; }
+.chalklee-trash-questions-summary strong { font-weight: 500; color: var(--cm-ui-text); font-variant-numeric: tabular-nums; }
+.ai-import-dialog label.chalklee-trash-keep { flex-direction: row; align-items: flex-start; gap: 8px; margin: 0; color: var(--cm-ui-text); line-height: 1.55; cursor: pointer; }
+.ai-import-dialog .chalklee-trash-questions-summary + label.chalklee-trash-keep { margin-top: 9px; padding-top: 9px; border-top: .5px solid var(--cm-ui-divider); }
+.ai-import-dialog .chalklee-trash-keep input[type="checkbox"] { width: auto; flex: none; margin: 3px 0 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
+.ai-import-dialog .chalklee-trash-keep-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-wrap: pretty; }
+.ai-import-dialog .chalklee-trash-keep-body small { font-size: var(--cm-font-size-small); line-height: 1.5; color: var(--cm-ui-muted); text-wrap: pretty; }
+.ai-import-dialog .chalklee-trash-keep-body small.is-warn { color: var(--cm-ui-danger); }
+.ai-import-dialog.chalklee-trash-dialog > footer { margin-top: 20px; }
+.ai-import-dialog.chalklee-trash-dialog > footer button { border-width: .5px; }
 .ai-import-message { display: flex; align-items: flex-start; gap: 8px; margin-top: 15px; font-size: var(--cm-font-size-small); line-height: 1.6; color: var(--cm-theme-accent-ink); overflow-wrap: anywhere; }
 .ai-import-message.error { color: var(--cm-ui-text); }
 .ai-import-timeline { padding: 0; list-style: none; margin: 18px 0; }
@@ -208,6 +222,17 @@
 .rule-conversion-panel button.rule-conversion-start:disabled { opacity: 1; color: var(--cm-ui-subtle); background: var(--cm-ui-surface-soft); box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }
 /* The original beside its document: a card beside the document with an 8px drag gutter between them. */
 .source-beside-frame { flex: 1 1 0; }
+/* The library beside a paper, in the same card: the title says which question a card replaces; while the caret is in
+   none, a short line says how to choose one. */
+.app-shell .question-bank-beside-header > small {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small);
+}
+.app-shell .question-bank-beside-header > .question-bank-beside-match {
+  flex: none; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 7px; box-sizing: border-box;
+  border: 0.5px solid var(--cm-ui-border); border-radius: 6px;
+  color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
+}
 .app-shell.app-shell:not(.document-only-shell) .unified-document-frame.is-source-framing {
   border-color: var(--cm-theme-selection-border);
 }

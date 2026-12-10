@@ -1,6 +1,7 @@
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { JSONContent } from "@tiptap/core";
-import { chalkLeeAnswerLineRows, type ChalkLeeDocument, type ChalkLeeOptionStyle, type ChalkLeeRegionStyle } from "@chalklee/format";
+import { chalkLeeAnswerLineRows, chalkLeeFontFamilyWithLatin, type ChalkLeeDocument, type ChalkLeeOptionStyle, type ChalkLeeRegionStyle } from "@chalklee/format";
+import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeRegionRuntimeAttrs, type ChalkLeeRegionRuntimeStyles } from "./extensions/questionNodes";
 import { sanitizeChalkLeeEditorJson } from "./editing";
 import { setAsideUnknownAttrs } from "./unknownAttrs";
@@ -127,7 +128,7 @@ function regionStyleCss(style: ChalkLeeRegionStyle | undefined): string | null {
   // Padding is not applied: converters stored fixed values that pushed the
   // label onto its own line. The solution strip's geometry belongs to the app
   // stylesheet (or a document's own design CSS), so every document lines up.
-  if (style.text?.fontFamilies?.length) rules.push(`font-family:${style.text.fontFamilies.join(", ")}`);
+  if (style.text?.fontFamilies?.length) rules.push(`font-family:${chalkLeeFontFamilyWithLatin(style.text.fontFamilies.map(quoteCssFontFamily).join(", "))}`);
   if (style.text?.fontSizePt != null) rules.push(`font-size:${style.text.fontSizePt}pt`);
   if (style.text?.lineHeight != null) rules.push(`line-height:${style.text.lineHeight}`);
   // A document design can give answers and analyses a colour of their own (red analyses), over the style's.

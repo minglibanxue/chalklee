@@ -73,5 +73,13 @@ export function ChalkLeeObjectActions({ label, children, onClose }: {
     };
   }, []);
 
+  // An item can go while the menu is open: selecting a question or box turns the properties to its page, and
+  // 属性／样式 leave the menu. Focus would fall to the page, where Backspace and the arrow keys do nothing.
+  useLayoutEffect(() => {
+    const toolbar = ref.current;
+    if (!toolbar || (document.activeElement && document.activeElement !== document.body)) return;
+    toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  });
+
   return <div ref={ref} className="chalklee-question-object-actions" role="toolbar" aria-label={label}>{children}</div>;
 }

@@ -33,7 +33,7 @@ function service(count = 2) {
 describe("reading an original's pages with the teacher's OCR", () => {
   it("says how to set one up when there is none", async () => {
     const { render } = service();
-    await expect(recognizeSourcePages({ pdf, pages: [1], root, ocr: undefined, render })).rejects.toThrow("外部连接");
+    await expect(recognizeSourcePages({ pdf, pages: [1], root, ocr: undefined, render })).rejects.toThrow("外部 AI 连接");
     expect(render).not.toHaveBeenCalled();
   });
 

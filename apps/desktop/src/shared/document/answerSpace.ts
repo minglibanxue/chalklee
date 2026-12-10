@@ -117,19 +117,36 @@ function answerRows(question: Node, stem: Node, subquestion: boolean, short: boo
   return Math.max(least, Math.min(most, rows));
 }
 
+/** Explicit working lead-ins in an answer ("解：", "证明：", "答：") that mark a worked question even without a type label. */
+const WORKED_ANSWER_LEAD = /^(?:解|证明|证|答)\s*[：:]/;
+
+/**
+ * Whether an untyped question (such as under a handout heading like 例题精讲 or 变式训练) clearly requires worked space
+ * based on its written solution, while never touching in-place or short-answer questions.
+ */
+function hasWorkedSolution(question: Node): boolean {
+  const answer = regionOf(question, "questionAnswer");
+  const analysis = regionOf(question, "questionAnalysis");
+  const answerRowsCount = writtenRows(answer?.content);
+  if (answerRowsCount >= 2) return true;
+  if (answerRowsCount >= 1 && WORKED_ANSWER_LEAD.test(textOf(answer!).trim())) return true;
+  if (!answerRowsCount && writtenRows(analysis?.content) >= 3) return true;
+  return false;
+}
+
 let created = 0;
 const newId = () => `node_answer_space_${Date.now().toString(36)}_${(created++).toString(36)}`;
-const addRoom = (stem: Node, rows: number) => {
-  stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), style: "blank" },
+const addRoom = (stem: Node, rows: number, style: "blank" | "lines" = "blank") => {
+  stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), ...(style === "blank" ? { style: "blank" } : {}) },
     content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
 };
 
 /**
- * Gives a question of `type`, or each subquestion of a group of it, blank rows at the end of its stem when the type is
+ * Gives a question of `type`, or each subquestion of a group of it, room at the end of its stem when the type is
  * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
  * and has no room yet: as many as its written answer takes, else by the parts it asks for. `added` hears of each.
  */
-function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void): number {
+function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true, style: "blank" | "lines" = "blank"): number {
   if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
@@ -144,9 +161,37 @@ function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, r
   }
   let reserved = 0;
   for (const { question, stem, group } of asked) {
-    if (answeredInPlace(question, stem, group?.material)) continue;
+    // The teacher took away the room the paper gave it.
+    if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
     const rows = answerRows(question, stem, !!group, group?.short ?? false);
-    addRoom(stem, rows);
+    if (apply) addRoom(stem, rows, style);
+    added?.(stem, rows);
+    reserved++;
+  }
+  return reserved;
+}
+
+/**
+ * Gives room to an untyped question (or its subquestions) when it is not answered in place and carries a worked
+ * multi-line solution, as in lecture handouts headed 例题精讲 or 变式训练.
+ */
+function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: number) => void, apply = true, style: "blank" | "lines" = "blank"): number {
+  const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
+  if (question.type === "question") {
+    const stem = regionOf(question, "questionStem");
+    if (stem && hasWorkedSolution(question)) asked.push({ question, stem });
+  } else if (question.type === "questionGroup") {
+    const group = { material: regionOf(question, "questionMaterial"), short: false };
+    for (const child of regionOf(question, "subQuestionList")?.content ?? []) {
+      const stem = regionOf(child, "questionStem"), own = typeof child.attrs?.typeName === "string" ? child.attrs.typeName.trim() : "";
+      if (child.type === "question" && stem && !(own && answeredByType(own)) && hasWorkedSolution(child)) asked.push({ question: child, stem, group });
+    }
+  }
+  let reserved = 0;
+  for (const { question, stem, group } of asked) {
+    if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
+    const rows = answerRows(question, stem, !!group, false);
+    if (apply) addRoom(stem, rows, style);
     added?.(stem, rows);
     reserved++;
   }
@@ -177,19 +222,39 @@ export function reserveInsertedAnswerSpace(copy: { type?: string; attrs?: Record
  */
 export function studentAnswerSpace<T extends ChalkLeeDocument>(document: T, options: DocumentOutputOptions): { document: T; rooms: { stemId: string; rows: number }[] } {
   const unchanged = { document, rooms: [] };
-  if (options.answerSpace === false || !outputAnswerSpaceByDefault(outputSolutionsPresent(document.content), options)) return unchanged;
+  if (!studentAnswerSpaceApplies(document, options)) return unchanged;
+  const copy = structuredClone(document);
+  const rooms = reserveStudentAnswerSpace(copy, true);
+  return rooms.length ? { document: copy, rooms } : unchanged;
+}
+
+/** Whether a paper put out with these options gives its worked questions room: see studentAnswerSpace. */
+function studentAnswerSpaceApplies(document: ChalkLeeDocument, options: DocumentOutputOptions) {
+  return options.answerSpace !== false && outputAnswerSpaceByDefault(outputSolutionsPresent(document.content), options);
+}
+
+function reserveStudentAnswerSpace(document: ChalkLeeDocument, apply: boolean): { stemId: string; rows: number }[] {
   const told = toldQuestionTypes(document, "");
-  if (!told.size) return unchanged;
-  const copy = structuredClone(document), rooms: { stemId: string; rows: number }[] = [];
-  let added = 0;
+  const style: "blank" | "lines" = document.appearance.answerSpaceStyle === "lines" ? "lines" : "blank";
+  const rooms: { stemId: string; rows: number }[] = [];
+  const push = (stem: Node, rows: number) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); };
   const visit = (nodes: readonly Node[]) => {
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
         const type = typeof node.attrs?.id === "string" ? told.get(node.attrs.id) : undefined;
-        if (type) added += reserveAnswerSpace(node, type, (stem, rows) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); });
+        if (type) reserveAnswerSpace(node, type, push, apply, style);
+        else reserveUntypedWorkedSpace(node, push, apply, style);
       } else if (node.content) visit(node.content);
     }
   };
-  visit(copy.content.content as Node[]);
-  return added ? { document: copy, rooms } : unchanged;
+  visit(document.content.content as Node[]);
+  return rooms;
+}
+
+/**
+ * Where the paper on screen shows the room studentAnswerSpace gives, by stem, without copying the document: the
+ * student's paper and any other that prints no solutions under its questions shows what it puts out.
+ */
+export function studentAnswerRooms(document: ChalkLeeDocument, options: DocumentOutputOptions): { stemId: string; rows: number }[] {
+  return studentAnswerSpaceApplies(document, options) ? reserveStudentAnswerSpace(document, false) : [];
 }

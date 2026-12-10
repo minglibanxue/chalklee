@@ -2,9 +2,10 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, goToNextCell, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
+import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, goToNextCell, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { insertChalkLeeTableColumnWidth, removeChalkLeeTableColumnWidth, resizeChalkLeeTableRowHeight } from "../editing";
+import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 
 export type ChalkLeeTablePasteMatrix = {
   rows: string[][];
@@ -156,10 +157,17 @@ export const ChalkLeeTableKeyboardExtension = Extension.create({
   name: "chalkLeeTableKeyboard",
   addKeyboardShortcuts() {
     const clear = () => clearChalkLeeSelectedCells(this.editor.state, (transaction) => this.editor.view.dispatch(transaction.scrollIntoView()));
+    // As in Word, Backspace removes whole rows, columns or the whole table once they are selected; Delete empties them.
+    const remove = () => {
+      const removed = deleteChalkLeeSelectedTableParts(this.editor);
+      if (!removed) return clear();
+      dispatchChalkLeeFreeAuthoringStatus(this.editor.view, "part-deleted", removed);
+      return true;
+    };
     return {
       Tab: () => moveBetweenTableCells(this.editor, 1),
       "Shift-Tab": () => moveBetweenTableCells(this.editor, -1),
-      Backspace: clear,
+      Backspace: remove,
       "Mod-Backspace": clear,
       Delete: clear,
       "Mod-Delete": clear
@@ -220,6 +228,47 @@ export const ChalkLeeTableKeyboardExtension = Extension.create({
  * Empties the selected cells as Word does: the text goes, and each cell keeps its first paragraph with its
  * alignment and spacing, so a centred table stays centred. Returns false for any other selection.
  */
+/**
+ * Removes what a selection of whole rows, whole columns or the whole table covers, returning what went ("表格",
+ * "所选行", "所选列"); null for any other selection, whose cells are only emptied.
+ */
+export function deleteChalkLeeSelectedTableParts(editor: Editor): string | null {
+  const { selection } = editor.state;
+  if (!(selection instanceof CellSelection)) return null;
+  const rows = selection.isRowSelection(), columns = selection.isColSelection();
+  if (!rows && !columns) return null;
+  let rect;
+  try {
+    rect = selectedRect(editor.state);
+  } catch {
+    return null;
+  }
+  const tablePosition = rect.tableStart - 1;
+  if (rows && columns) {
+    const transaction = chalkLeeDeleteTableTransaction(editor.state, tablePosition);
+    if (!transaction) return null;
+    editor.view.dispatch(transaction.scrollIntoView());
+    return "表格";
+  }
+  if (rows) return runTableCommand(editor, deleteRow) ? "所选行" : null;
+  return runTableColumnCommand(editor, tablePosition, "delete") ? "所选列" : null;
+}
+
+/** Takes the table out; where it was the only block, an empty line keeps the place valid. The caret goes where it was. */
+export function chalkLeeDeleteTableTransaction(state: EditorState, tablePosition: number): Transaction | null {
+  const table = state.doc.nodeAt(tablePosition);
+  if (!table || table.type.name !== "table") return null;
+  const transaction = state.tr;
+  const $table = state.doc.resolve(tablePosition);
+  const end = tablePosition + table.nodeSize;
+  if ($table.parent.childCount === 1 && $table.parent.type.contentMatch.matchType(state.schema.nodes.paragraph)) {
+    transaction.replaceWith(tablePosition, end, state.schema.nodes.paragraph.create({ id: `node_${crypto.randomUUID()}` }));
+    return transaction.setSelection(TextSelection.create(transaction.doc, tablePosition + 1));
+  }
+  transaction.delete(tablePosition, end);
+  return transaction.setSelection(Selection.near(transaction.doc.resolve(Math.min(tablePosition, transaction.doc.content.size))));
+}
+
 export function clearChalkLeeSelectedCells(state: EditorState, dispatch?: (transaction: Transaction) => void) {
   const { selection, schema } = state;
   if (!(selection instanceof CellSelection)) return false;

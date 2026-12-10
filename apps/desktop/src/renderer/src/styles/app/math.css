@@ -182,6 +182,7 @@
 /* Blank rows: the space under a question for working it out. On screen its edge shows under the pointer; paper shows nothing. */
 [data-chalklee-answer-lines][data-style="blank"] .chalklee-answer-line { border-bottom-color: transparent; }
 @media screen {
+  .chalklee-question-object.is-editing [data-chalklee-answer-lines][data-style="blank"] { outline: 0.5px dashed var(--cm-ui-border); outline-offset: 0; }
   [data-chalklee-answer-lines][data-style="blank"]:hover,
   .chalklee-editor-content.ProseMirror-focused [data-chalklee-answer-lines][data-style="blank"][data-caret] { outline: 0.5px dashed var(--cm-ui-border-strong); outline-offset: 0; }
 }
@@ -197,7 +198,9 @@
 }
 .chalklee-answer-lines-controls > span { padding: 0 4px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chalklee-answer-lines-controls button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: inherit; background: transparent; cursor: pointer; }
-.chalklee-answer-lines-controls button:disabled { color: var(--cm-ui-muted); cursor: default; }
+.chalklee-answer-lines-controls button:disabled { color: var(--cm-ui-muted); opacity: .45; cursor: default; }
+.chalklee-answer-lines-controls .chalklee-answer-lines-delete { color: var(--cm-ui-muted); }
+.chalklee-answer-lines-controls .chalklee-answer-lines-delete:hover { color: var(--cm-ui-danger); background: var(--cm-ui-danger-surface); }
 .chalklee-answer-lines-styles { display: inline-flex; gap: 2px; }
 .chalklee-answer-lines-styles > button { width: auto; padding: 0 6px; white-space: nowrap; }
 .chalklee-answer-lines-styles > button[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }

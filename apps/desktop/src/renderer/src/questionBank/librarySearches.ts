@@ -1,5 +1,5 @@
 import {
-  isQuestionDifficultyFilter, QUESTION_BANK_SORT_LABELS, questionBankTypeFilter, QUESTION_SOLUTION_LABELS,
+  isQuestionDifficultyFilter, normalizeQuestionFolder, QUESTION_BANK_SORT_LABELS, questionBankTypeFilter, QUESTION_SOLUTION_LABELS,
   type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankSort, type QuestionBankType, type QuestionDifficultyFilter, type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
 import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./tagSelection";
@@ -11,7 +11,7 @@ export const LIBRARY_PAGE = 100;
 /** One ChalkLee whose questions a tab lists: its workspace-relative path and the name it showed when picked. */
 export interface LibraryDocumentCondition { path: string; title: string }
 
-/** What a search tab lists: the words, the filter rows, the tag tree's picks, one document and the result order. */
+/** What a search tab lists: the words, the filter rows, the tag tree's picks, folders, one document and the result order. */
 export interface LibrarySearchConditions {
   query: string;
   filters: QuestionLibraryFilters;
@@ -19,12 +19,14 @@ export interface LibrarySearchConditions {
   matchAll: boolean;
   sort?: QuestionBankSort;
   document?: LibraryDocumentCondition | null;
+  folders?: string[];
 }
 
 /** One search tab: its conditions, the last list it showed and the question picked in it. */
 export interface LibrarySearch extends LibrarySearchConditions {
   id: string;
   sort: QuestionBankSort;
+  folders: string[];
   /** The search box, which runs ahead of `query` while an input method is composing. */
   input: string;
   limit: number;
@@ -55,22 +57,25 @@ export function createLibrarySearch(conditions: Partial<LibrarySearchConditions>
     matchAll: conditions.matchAll ?? false,
     sort: conditions.sort ?? "default",
     document: conditions.document ?? null,
+    folders: conditions.folders ? [...new Set(conditions.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50) : [],
     limit: LIBRARY_PAGE, response: null, responseKey: null, error: null, selected: null
   };
 }
 
 export function hasConditions(search: LibrarySearchConditions): boolean {
-  return Boolean(search.query.trim()) || search.selection.scope !== "all" || Object.values(search.filters).some(value => value != null) || Boolean(search.document);
+  return Boolean(search.query.trim()) || search.selection.scope !== "all" || Object.values(search.filters).some(value => value != null) || Boolean(search.document) || Boolean(search.folders?.length);
 }
 
 export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchConditions): boolean {
   const tagsA = a.selection.nodes.map(nodeKey).sort(), tagsB = b.selection.nodes.map(nodeKey).sort();
+  const foldersA = [...(a.folders ?? [])].sort(), foldersB = [...(b.folders ?? [])].sort();
   return a.query.trim() === b.query.trim()
     && a.selection.scope === b.selection.scope
     && tagsA.length === tagsB.length && tagsA.every((key, index) => key === tagsB[index])
     && (tagsA.length < 2 || a.matchAll === b.matchAll)
     && (a.sort ?? "default") === (b.sort ?? "default")
     && (a.document?.path ?? null) === (b.document?.path ?? null)
+    && foldersA.length === foldersB.length && foldersA.every((folder, index) => folder === foldersB[index])
     && (Object.keys(EMPTY_LIBRARY_FILTERS) as Array<keyof QuestionLibraryFilters>).every(key => a.filters[key] === b.filters[key]);
 }
 
@@ -136,8 +141,8 @@ export function saveLibrarySearches(state: LibrarySearchState) {
   if (!state.root) return;
   const searches = state.searches.slice(0, MAX_SAVED_SEARCHES);
   const record = {
-    searches: searches.map(({ query, filters, selection, matchAll, sort, document }) => ({
-      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {}), ...(document ? { document } : {})
+    searches: searches.map(({ query, filters, selection, matchAll, sort, document, folders }) => ({
+      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {}), ...(document ? { document } : {}), ...(folders.length ? { folders } : {})
     })),
     active: Math.max(0, searches.findIndex(search => search.id === state.activeId))
   };
@@ -158,6 +163,9 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
   });
   const scope = selection.scope === "untagged" || selection.scope === "removed" ? selection.scope : selection.scope === "tags" && nodes.length ? "tags" : "all";
   const document = item.document && typeof item.document === "object" ? item.document as Record<string, unknown> : null;
+  const folders = Array.isArray(item.folders)
+    ? [...new Set(item.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50)
+    : [];
   return {
     query: typeof item.query === "string" ? item.query.slice(0, MAX_QUERY_LENGTH) : "",
     filters: {
@@ -172,6 +180,7 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
     sort: typeof item.sort === "string" && Object.hasOwn(QUESTION_BANK_SORT_LABELS, item.sort) ? item.sort as QuestionBankSort : "default",
     document: typeof document?.path === "string" && document.path && document.path.length <= 1000
       ? { path: document.path, title: typeof document.title === "string" && document.title ? document.title.slice(0, 200) : document.path.split("/").pop()!.replace(/\.chalklee$/i, "") }
-      : null
+      : null,
+    folders
   };
 }

@@ -1,4 +1,4 @@
-import type { ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeFamiliesWithLatin, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
@@ -11,6 +11,10 @@ import {
   chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, useChalkLeeChineseFont
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
+import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+
+/** The value a face shows by when the document CSS sets the page's faces. */
+const CSS = "css";
 
 /** A value the presets do not have, as the document has it, after them. */
 const withCurrent = (options: AppSelectOption[], current: string, label: string): AppSelectOption[] =>
@@ -22,10 +26,10 @@ const withCurrent = (options: AppSelectOption[], current: string, label: string)
  * brings its body text too. Each face offers what 设置's 文档默认字体 does, with 默认 first: that part then follows
  * the face set there for every document; a face chosen here is this document's and wins over it.
  */
-export function ChalkLeeBodyStyles({ body, shownFonts, css, onChange }: {
+export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
   body: ChalkLeeTextAppearance;
-  /** The fonts the body is shown in, the defaults applied, to say what 默认 is now. */
-  shownFonts: readonly string[];
+  /** The fonts a body choosing none of its own is shown in here, to say what 默认 is now, also once a face is chosen. */
+  defaultFonts: readonly string[];
   css: string | undefined;
   onChange(patch: ChalkLeeBodyPatch): void;
 }) {
@@ -37,27 +41,32 @@ export function ChalkLeeBodyStyles({ body, shownFonts, css, onChange }: {
   // The system lists its fonts only in answer to a click, so they are read when a list is first opened.
   const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
   const chinese = chalkLeeDocumentChineseFont(body.fontFamilies), latin = chalkLeeDocumentLatinFont(body.fontFamilies);
+  // Faces the document CSS sets on the whole page win over these: 自定义 until one is chosen, which takes them off.
+  // Letters keep the document's Latin face where those faces are Chinese ones only.
+  const cssFaces = shown.cssFontFaces;
+  const cssLatin = Boolean(cssFaces && chalkLeeFamiliesWithLatin(cssFaces, [CSS])[0] !== CSS);
+  const chineseValue = cssFaces ? CSS : chinese ?? "default", latinValue = cssLatin ? CSS : latin ?? "default";
   const chineseOptions = withCurrent([
-    { value: "default", label: "默认", meta: chalkLeeChineseFontLabel(defaultChinese), style: { fontFamily: chalkLeeChineseFamilies(defaultChinese).join(", ") } },
+    { value: "default", label: "默认", meta: chalkLeeChineseFontLabel(defaultChinese), style: { fontFamily: chalkLeeChineseFamilies(defaultChinese).map(quoteCssFontFamily).join(", ") } },
     ...chineseFontOptions(localFamilies)
-  ], chinese ?? "default", chinese ? chalkLeeChineseFontLabel(chinese) : "默认");
+  ], chineseValue, cssFaces ? "自定义" : chinese ? chalkLeeChineseFontLabel(chinese) : "默认");
   // 自动 is a default's choice, by whether the document has formulas; a document picks a face, or 默认 for that.
   const latinOptions = withCurrent([
-    { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(shownFonts), style: { fontFamily: shownFonts[0] } },
+    { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(defaultFonts), style: { fontFamily: quoteCssFontFamily(defaultFonts[0] ?? "") } },
     ...latinFontOptions(localFamilies).filter(option => option.value !== "auto").map(({ meta: _meta, ...option }) => option)
-  ], latin ?? "default", latin ? chalkLeeLatinFontLabel(latin) : "默认");
+  ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认");
   return <div className="chalklee-property-card" role="group" aria-label="正文">
     <div className="chalklee-property-row">
       <span>中文字体</span>
-      <AppSelect className="chalklee-property-select" label="正文中文字体" menuWidth={240} menuAlign="end" value={chinese ?? "default"}
+      <AppSelect className="chalklee-property-select" label="正文中文字体" menuWidth={240} menuAlign="end" value={chineseValue}
         options={chineseOptions} onOpen={loadLocalFonts}
-        onChange={value => onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { chinese: value === "default" ? null : value }) })} />
+        onChange={value => value !== CSS && onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { chinese: value === "default" ? null : value }) })} />
     </div>
     <div className="chalklee-property-row">
       <span>英文字体</span>
-      <AppSelect className="chalklee-property-select" label="正文英文字体" menuWidth={240} menuAlign="end" value={latin ?? "default"}
+      <AppSelect className="chalklee-property-select" label="正文英文字体" menuWidth={240} menuAlign="end" value={latinValue}
         options={latinOptions} onOpen={loadLocalFonts}
-        onChange={value => onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { latin: value === "default" ? null : value }) })} />
+        onChange={value => value !== CSS && onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { latin: value === "default" ? null : value }) })} />
     </div>
     <div className="chalklee-property-row">
       <span>字号</span>

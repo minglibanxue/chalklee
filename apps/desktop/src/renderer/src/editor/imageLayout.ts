@@ -82,7 +82,9 @@ export function chalkLeeMoveImageTransaction(state: EditorState, id: string, des
 }
 
 export type ChalkLeePairImage = { node: PMNode; pos: number; question: PMNode; questionPos: number; index: number; label: string };
-export type ChalkLeeImagePair = { id: string; images: [ChalkLeePairImage, ChalkLeePairImage]; from: number; to: number };
+/** `rowAt` is where the shared row is drawn: after the second question's stem and options, before its answer and
+ * analysis, so the solutions shown under it can continue on the next page while the pictures stay with the prompts. */
+export type ChalkLeeImagePair = { id: string; images: [ChalkLeePairImage, ChalkLeePairImage]; from: number; to: number; rowAt: number };
 
 const candidateCache = new WeakMap<PMNode, ChalkLeePairImage[]>();
 
@@ -128,7 +130,12 @@ export function chalkLeeImagePairs(doc: PMNode): ChalkLeeImagePair[] {
   for (const [id, images] of groups) {
     if (images.length !== 2 || images[1].index !== images[0].index + 1 || images.some(i => claimed.has(i.index))) continue;
     images.forEach(i => claimed.add(i.index));
-    pairs.push({ id, images: images as [ChalkLeePairImage, ChalkLeePairImage], from: images[0].questionPos, to: images[1].questionPos + images[1].question.nodeSize });
+    const second = images[1], to = second.questionPos + second.question.nodeSize;
+    let rowAt = to;
+    second.question.forEach((child, offset) => {
+      if (rowAt === to && (child.type.name === "questionAnswer" || child.type.name === "questionAnalysis")) rowAt = second.questionPos + 1 + offset;
+    });
+    pairs.push({ id, images: images as [ChalkLeePairImage, ChalkLeePairImage], from: images[0].questionPos, to, rowAt });
   }
   return pairs;
 }
@@ -172,6 +179,7 @@ export type ChalkLeeImageDrop =
   | { kind: "line"; pos: number }
   | { kind: "wrap"; pos: number; side: "left" | "right" }
   | { kind: "inline"; pos: number }
+  | { kind: "beside"; with: string; after: boolean }
   | { kind: "pair"; with: string };
 
 const newNodeId = () => `node_${crypto.randomUUID()}`;
@@ -241,6 +249,7 @@ function removeFromFlow(tr: Transaction, from: number, node: PMNode) {
  * picture row. Positions refer to `state.doc`. A figure line moves with its paragraph. */
 export function chalkLeeDropImageTransaction(state: EditorState, id: string, drop: ChalkLeeImageDrop) {
   if (drop.kind === "pair") return chalkLeePairImagesTransaction(state, id, drop.with);
+  if (drop.kind === "beside") return besideBlockImageTransaction(state, id, drop.with, drop.after);
   const found = findChalkLeeImage(state.doc, id);
   if (!found || drop.pos < 0 || drop.pos > state.doc.content.size) return null;
   const { node, pos } = found;
@@ -268,6 +277,29 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   if (!$target.parent.canReplaceWith($target.index(), $target.index(), insert.type)) return null;
   tr.insert(target, insert);
   if (tr.doc.eq(state.doc)) return null;
+  return selectImage(tr, id);
+}
+
+/** A picture dropped beside a picture on its own line makes a picture row with it, aligned as that picture was. */
+function besideBlockImageTransaction(state: EditorState, id: string, otherId: string, after: boolean) {
+  const found = findChalkLeeImage(state.doc, id), other = findChalkLeeImage(state.doc, otherId);
+  if (!found || !other || id === otherId || other.node.isInline || other.node.attrs.imagePairId
+    || String(other.node.attrs.layout ?? "").startsWith("wrap-")) return null;
+  const role = chalkLeeImageRole(state.doc, found.pos);
+  if (role === "text") return null;
+  const { schema } = state;
+  const align = chalkLeeImageAlignment(state.doc, other.pos) ?? "center";
+  const $pos = state.doc.resolve(found.pos);
+  const from = role === "figure" ? $pos.before() : found.pos;
+  const tr = closeHistory(state.tr);
+  removeFromFlow(tr, from, role === "figure" ? $pos.parent : found.node);
+  const target = findChalkLeeImage(tr.doc, otherId)!;
+  const picture = (node: PMNode) => schema.nodes.imageInline.create({ ...node.attrs, layout: "block", imagePairId: null }, null, node.marks);
+  const pictures = [picture(target.node), picture(found.node)];
+  const line = schema.nodes.paragraph.create({ id: newNodeId(), textAlign: align }, after ? pictures : pictures.reverse());
+  const $target = tr.doc.resolve(target.pos);
+  if (!$target.parent.canReplace($target.index(), $target.index() + 1, Fragment.from(line))) return null;
+  tr.replaceWith(target.pos, target.pos + target.node.nodeSize, line);
   return selectImage(tr, id);
 }
 

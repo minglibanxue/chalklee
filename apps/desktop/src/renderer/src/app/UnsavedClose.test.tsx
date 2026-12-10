@@ -84,6 +84,21 @@ describe("closing the window with unsaved documents", () => {
     unregisterSample();
   });
 
+  it("names an unsaved new template cleanly when closing the window", async () => {
+    window.localStorage.getItem = () => null;
+    const sample = { ...tab("chalklee:layout-sample/2", true), layoutSample: { name: "", builtIn: false, isNew: true } };
+    const saveTemplate = vi.fn(async (_save: boolean, _closing?: boolean) => () => {});
+    const unregisterSample = registerWorkspaceEditor(sample.file.path, saveTemplate);
+    mount([sample]);
+    act(() => requestClose());
+    expect(dialog()?.getAttribute("aria-label")).toBe("是否保存对新建模板的修改？");
+    expect(saveTemplate).not.toHaveBeenCalled();
+    await click(button("保存"));
+    expect(saveTemplate).toHaveBeenCalledExactlyOnceWith(true, true);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+    unregisterSample();
+  });
+
   it("asks, and cancelling keeps the window and the edits", async () => {
     mount([tab("试卷.chalklee", true)]);
     act(() => requestClose());

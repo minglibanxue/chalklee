@@ -5,32 +5,22 @@ import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, type PointerEvent } from "react";
 import { chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
-import type { ChalkLeeImageResizeHandle } from "./imageResize";
 import { chalkLeeElementScale } from "./viewport";
 
-type ImageGestureClass = "chalklee-image-dragging" | `chalklee-image-resizing-${ChalkLeeImageResizeHandle}`;
 type Box = { left: number; top: number; width: number; height: number };
 export type ChalkLeeImageDropPreview = { drop: ChalkLeeImageDrop; hint: { kind: "line" | "caret" | "box"; box: Box; label?: string } };
-
-/** Keep the cursor across controls under the pointer while a gesture is active. */
-export function showChalkLeeImageGestureCursor(ownerDocument: Document, gesture: ImageGestureClass, cursor: "grabbing" | "nwse-resize" | "nesw-resize") {
-  const selector = `body.${gesture}`;
-  const style = ownerDocument.createElement("style");
-  style.textContent = `${selector}, ${selector} * { cursor: ${cursor} !important; user-select: none !important; }`;
-  // Install the all-elements rule only for the active gesture.
-  ownerDocument.head.append(style);
-  ownerDocument.body.classList.add(gesture);
-  return () => {
-    ownerDocument.body.classList.remove(gesture);
-    style.remove();
-  };
-}
 
 /** The innermost question (or subquestion) a position belongs to, or -1 outside questions. */
 function questionOf(doc: PMNode, pos: number) {
   const $pos = doc.resolve(pos);
   for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type.name === "question") return $pos.before(depth);
   return -1;
+}
+
+/** Whether two pictures sit in the same stem, material, cell or other region; a picture line counts as its paragraph. */
+function sameRegion(doc: PMNode, a: number, b: number) {
+  const start = (pos: number) => { const $pos = doc.resolve(pos); return doc.nodeAt(pos)?.isInline ? $pos.start($pos.depth - 1) : $pos.start(); };
+  return start(a) === start(b);
 }
 
 /** The innermost question, subquestion or group a drop lands in, as shown on the paper. */
@@ -128,13 +118,15 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   // Columns are measured one at a time; pairs across questions are not shown in columns.
   const columns = Math.max(1, Number(view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1);
   // A picture that lands next to unformatted pictures is shown in their row: point at its place there.
-  const atLine = (drop: ChalkLeeImageDrop, box: Box): ChalkLeeImageDropPreview => {
+  const atLine = (pos: number, lineBox: () => Box): ChalkLeeImageDropPreview | null => {
+    const drop: ChalkLeeImageDrop = { kind: "line", pos };
     const tr = chalkLeeDropImageTransaction(state, id, drop);
-    const row = tr && chalkLeeAutomaticRowOf(tr.doc, id);
+    if (!tr) return null;
+    const row = chalkLeeAutomaticRowOf(tr.doc, id);
     const index = row ? row.images.findIndex(item => item.node.attrs.id === id) : -1;
     const beside = row ? row.images[index - 1] ?? row.images[index + 1] : null;
     const r = beside && shownImage(view, String(beside.node.attrs.id));
-    if (!r) return { drop, hint: { kind: "line", box } };
+    if (!r) return { drop, hint: { kind: "line", box: lineBox() } };
     return { drop, hint: { kind: "caret", box: { left: index > 0 ? r.right + 4 : r.left - 6, top: r.top, width: 2, height: r.height } } };
   };
   const target = view.dom.ownerDocument.elementFromPoint(x, y);
@@ -150,15 +142,17 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
       const a = candidates.find(i => i.node.attrs.id === id), b = candidates.find(i => i.node.attrs.id === otherId);
       if (a && b && Math.abs(a.index - b.index) === 1) return { drop: { kind: "pair", with: otherId! }, hint: { kind: "box", box: r, label: "并排放置" } };
       if (target?.closest("[data-automatic-image-row]")) {
-        const drop = valid({ kind: "line", pos: x > r.left + r.width / 2 ? other.pos + other.node.nodeSize : other.pos });
-        const preview = drop && atLine(drop, r);
+        const preview = atLine(x > r.left + r.width / 2 ? other.pos + other.node.nodeSize : other.pos, () => r);
         if (preview?.hint.kind === "caret") return preview;
       }
       // A row stays within one question; side by side across questions is a pair, which keeps each picture in its own question.
       const otherRole = chalkLeeImageRole(state.doc, other.pos);
       const after = x > r.left + r.width / 2;
-      const drop = (otherRole === "figure" || otherRole === "row") && questionOf(state.doc, other.pos) === questionOf(state.doc, source.pos)
-        ? valid({ kind: "inline", pos: after ? other.pos + other.node.nodeSize : other.pos }) : null;
+      const sameQuestion = questionOf(state.doc, other.pos) === questionOf(state.doc, source.pos);
+      const drop = !sameQuestion ? null
+        : otherRole === "figure" || otherRole === "row" ? valid({ kind: "inline", pos: after ? other.pos + other.node.nodeSize : other.pos })
+        // A picture on its own line, as inserted or set to stand alone, starts a row with the dropped one.
+        : otherRole === "block" && sameRegion(state.doc, source.pos, other.pos) && !target?.closest("[data-automatic-image-row]") ? valid({ kind: "beside", with: otherId!, after }) : null;
       if (drop) return { drop, hint: { kind: "caret", box: { left: after ? r.right + 1 : r.left - 3, top: r.top, width: 2, height: r.height } } };
     }
   }
@@ -175,8 +169,8 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   if (automatic) {
     const r = automatic.getBoundingClientRect(), before = y < r.top + r.height / 2;
     const inset = (parseFloat(getComputedStyle(automatic).paddingLeft) || 0) * chalkLeeElementScale(automatic);
-    const drop = valid({ kind: "line", pos: Number(before ? automatic.dataset.rowFrom : automatic.dataset.rowTo) });
-    return drop ? atLine(drop, { left: r.left + inset, top: (before ? r.top - 4 : r.bottom + 4) - 1, width: r.width - inset, height: 2 }) : null;
+    return atLine(Number(before ? automatic.dataset.rowFrom : automatic.dataset.rowTo),
+      () => ({ left: r.left + inset, top: (before ? r.top - 4 : r.bottom + 4) - 1, width: r.width - inset, height: 2 }));
   }
   const $source = state.doc.resolve(source.pos);
   const own = role === "figure" ? [$source.before(), $source.after()] : role === "block" ? [source.pos, source.pos + source.node.nodeSize] : [];
@@ -199,8 +193,9 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
       // A block split across columns: its first piece's upper half is before it, the rest after it.
       const before = (!split || (x >= first.left && x <= first.right && y >= first.top && y <= first.bottom)) && y < first.top + first.height / 2;
       const pos = before ? line.pos : line.pos + line.node.nodeSize;
-      const drop = valid({ kind: "line", pos });
-      if (drop) return atLine(drop, boundaryBox(view, state.doc, line, before, rect));
+      const block = line;
+      const preview = atLine(pos, () => boundaryBox(view, state.doc, block, before, rect));
+      if (preview) return preview;
       // Right next to where it already is: nothing to move.
       if (own.includes(pos)) return null;
     }
@@ -225,7 +220,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     const startX = event.clientX, startY = event.clientY, pointerId = event.pointerId;
     const controller = new AbortController();
     let started = false, scrollFrame = 0;
-    let restoreCursor: (() => void) | undefined;
+    let previewPending = false;
     let last = { x: startX, y: startY };
     const figure = typeof handle.closest === "function" ? handle.closest<HTMLElement>("[data-chalklee-image]") : null;
     const picture = figure?.querySelector<HTMLImageElement>("img") ?? null;
@@ -258,7 +253,9 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     // The question a picture will land in shows its frame, so a line on the border between two questions is never ambiguous.
     let framed: HTMLElement | null = null;
     const frame = (preview: ChalkLeeImageDropPreview | null) => {
-      const next = preview && preview.drop.kind !== "pair" ? questionElement(editor.view, editor.state.doc, preview.drop.pos) : null;
+      const drop = preview?.drop;
+      const pos = !drop || drop.kind === "pair" ? null : drop.kind === "beside" ? findChalkLeeImage(editor.state.doc, drop.with)?.pos ?? null : drop.pos;
+      const next = pos == null ? null : questionElement(editor.view, editor.state.doc, pos);
       if (next !== framed) framed?.classList.remove("is-image-drop-target");
       framed = next;
       framed?.classList.add("is-image-drop-target");
@@ -274,11 +271,12 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       Object.assign(hint.style, { display: "block", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
     };
     const scroll = () => {
-      if (scroller && started) {
+      if (scroller) {
         const r = scroller.getBoundingClientRect();
         const dy = last.y < r.top + 45 ? -10 : last.y > r.bottom - 45 ? 10 : 0;
-        if (dy) { scroller.scrollTop += dy; update(); }
+        if (dy) { scroller.scrollTop += dy; previewPending = true; }
       }
+      if (previewPending) { previewPending = false; update(); }
       scrollFrame = requestAnimationFrame(scroll);
     };
     const finish = (save: boolean) => {
@@ -287,7 +285,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       controller.abort(); cancelAnimationFrame(scrollFrame); hint.remove(); ghost.remove(); frame(null);
       figure?.classList.remove("is-drag-source");
       cleanupRef.current = null;
-      restoreCursor?.();
+      if (started) ownerDocument.body.classList.remove("chalklee-image-dragging");
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       if (save && started && !editor.isDestroyed) {
         const tr = preview ? chalkLeeDropImageTransaction(editor.state, id, preview.drop) : null;
@@ -308,13 +306,13 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
         handle.setPointerCapture(pointerId);
         ownerDocument.body.append(hint, ghost);
         figure?.classList.add("is-drag-source");
-        restoreCursor = showChalkLeeImageGestureCursor(ownerDocument, "chalklee-image-dragging", "grabbing");
+        ownerDocument.body.classList.add("chalklee-image-dragging");
         scrollFrame = requestAnimationFrame(scroll);
       }
-      next.preventDefault(); last = { x: next.clientX, y: next.clientY }; update();
+      next.preventDefault(); last = { x: next.clientX, y: next.clientY }; previewPending = true;
     }, { signal: controller.signal, passive: false, capture: true });
-    window.addEventListener("pointerup", next => { if (next.pointerId === pointerId) finish(true); }, { signal: controller.signal, capture: true });
-    window.addEventListener("pointercancel", () => finish(false), { signal: controller.signal });
+    window.addEventListener("pointerup", next => { if (next.pointerId === pointerId) { last = { x: next.clientX, y: next.clientY }; finish(true); } }, { signal: controller.signal, capture: true });
+    window.addEventListener("pointercancel", next => { if (next.pointerId === pointerId) finish(false); }, { signal: controller.signal });
     handle.addEventListener("lostpointercapture", () => finish(false), { signal: controller.signal });
     window.addEventListener("blur", () => finish(false), { signal: controller.signal });
     window.addEventListener("keydown", next => {

@@ -1,4 +1,4 @@
-import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings } from "@chalklee/format";
+import { chalkLeeDeclarationFaces, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
 
 /**
  * A heading look shipped with the app: the document title (一级), sections (二级) and their parts (三级) designed
@@ -141,7 +141,8 @@ function withoutLevelLooks(css: string | undefined): string {
 function levelDeclarations(look: ChalkLeeHeadingLevelLook): [string, string][] {
   const declarations: [string, string | undefined][] = [
     ["color", look.color],
-    ["font-family", look.fontFamily],
+    // A face given to a heading by hand applies to its script alone, as it did on that heading.
+    ["font-family", look.fontFamily ? chalkLeeSpanFontFamily(look.fontFamily) : undefined],
     ["font-size", look.fontSizePt ? `${look.fontSizePt}pt` : undefined],
     ["font-weight", look.fontWeight === "normal" ? "400" : look.fontWeight === "bold" ? "700" : undefined],
     ["font-style", look.italic ? "italic" : undefined],
@@ -151,21 +152,35 @@ function levelDeclarations(look: ChalkLeeHeadingLevelLook): [string, string][] {
   return declarations.filter((entry): entry is [string, string] => Boolean(entry[1]) && SAFE_VALUE.test(entry[1]!) && !entry[1]!.includes("/*"));
 }
 
+/** What the look given to every heading of one level sets, by CSS property, as the document CSS keeps it; Word takes it too. */
+export function chalkLeeHeadingLevelDeclarations(css: string | undefined, level: number): Map<string, string> {
+  const declarations = new Map<string, string>();
+  for (const match of (css ?? "").matchAll(levelBlock(level))) {
+    const body = /\{([\s\S]*)\}/.exec(match[1])?.[1] ?? "";
+    for (const part of body.split(";")) {
+      const colon = part.indexOf(":");
+      if (colon > 0) declarations.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
+    }
+  }
+  return declarations;
+}
+
+/** A face set for one script keeps the face the level had for the other, as that heading showed it. */
+function withOtherScript(value: string, previous: string): string {
+  const next = chalkLeeDeclarationFaces("font-family", value), before = chalkLeeDeclarationFaces("font-family", previous);
+  if (next.latin && !next.chinese && before.chinese) return chalkLeeSpanFontFamily(`${next.latin}, ${before.chinese}`);
+  if (next.chinese && !next.latin && before.latin) return chalkLeeSpanFontFamily(`${before.latin}, ${next.chinese}`);
+  return value;
+}
+
 /**
  * The document CSS with the look given to every heading of one level, as a marked block after the rest so it wins
  * over the heading look. A level styled this way before keeps what the new look does not change.
  */
 export function chalkLeeDesignWithHeadingLevelLook(css: string | undefined, level: number, look: ChalkLeeHeadingLevelLook): string {
   const current = css ?? "";
-  const previous = new Map<string, string>();
-  for (const match of current.matchAll(levelBlock(level))) {
-    const body = /\{([\s\S]*)\}/.exec(match[1])?.[1] ?? "";
-    for (const part of body.split(";")) {
-      const colon = part.indexOf(":");
-      if (colon > 0) previous.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
-    }
-  }
-  for (const [property, value] of levelDeclarations(look)) previous.set(property, value);
+  const previous = chalkLeeHeadingLevelDeclarations(current, level);
+  for (const [property, value] of levelDeclarations(look)) previous.set(property, property === "font-family" && previous.has(property) ? withOtherScript(value, previous.get(property)!) : value);
   const rest = current.replace(levelBlock(level), "").trimEnd();
   if (!previous.size) return rest ? `${rest}\n` : "";
   const rule = `h${level} { ${[...previous].map(([property, value]) => `${property}: ${value}`).join("; ")}; }`;

@@ -137,7 +137,7 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
 
   const items = ids.flatMap(id => {
     const attrs = findFigure(editor.state.doc, id)?.node.attrs, source = attrs && original(String(attrs.assetId));
-    return attrs && source ? [{ id, source, state: redraws.state(id), status: redraws.status(id), drawing: redraws.drawing(id), free: redraws.canDraw(id) }] : [];
+    return attrs && source ? [{ id, source, state: redraws.state(id), status: redraws.status(id), drawing: redraws.drawing(id), comparable: Boolean(redraws.compared(id)), free: redraws.canDraw(id) }] : [];
   });
   const wanted = items.filter(item => item.free && chosen.has(item.id)).map(item => item.id), free = items.filter(item => item.free).map(item => item.id);
   const all = free.length > 0 && free.every(id => chosen.has(id)), left = redraws.pendingCount(), close = () => redraws.closeList();
@@ -151,7 +151,7 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
         <label><input type="checkbox" checked={all} disabled={!ready || !free.length} onChange={() => setChosen(new Set(all ? [] : free))} />全选</label>
       </header>
       <ul>
-        {items.map(({ id, source, state, status, drawing, free }) => <li key={id} data-chosen={free && chosen.has(id) || undefined}>
+        {items.map(({ id, source, state, status, drawing, comparable, free }) => <li key={id} data-chosen={free && chosen.has(id) || undefined}>
           <label>
             <span className="figure-batch-picture"><img src={drawing ? chalkLeeGraphicPicture(drawing.redraw.svg) : source} alt="" draggable={false} /></span>
             <span className="figure-batch-state">
@@ -160,7 +160,7 @@ function FigureList({ editor, redraws, original }: { editor: Editor; redraws: Fi
               <span title={state.problem ?? undefined}>{state.waiting ? "等待重画" : (status === "failed" || status === "none") && declined(id) ? "不容易画准" : STATUS[status]}</span>
             </span>
           </label>
-          {status === "review" || status === "used" ? <button type="button" onClick={() => { close(); redraws.reveal(id); redraws.open(id); }}>{status === "review" ? "核对" : "对照"}</button>
+          {status === "review" || status === "used" || status === "original" && comparable ? <button type="button" onClick={() => { close(); redraws.reveal(id); redraws.open(id); }}>{status === "review" ? "核对" : "对照"}</button>
             : status === "running" || state.waiting ? <button type="button" onClick={() => { close(); redraws.reveal(id); }}>查看</button> : null}
         </li>)}
       </ul>

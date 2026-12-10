@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
-import { showChalkLeeImageGestureCursor, useChalkLeeImageDrag } from "./imageDrag";
+import { useChalkLeeImageDrag } from "./imageDrag";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
@@ -98,7 +98,6 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
   };
-  const [preview, setPreview] = useState<ChalkLeeImageSize | null>(null);
   const [loaded, setLoaded] = useState(false);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const displayUrls = useContext(ChalkLeeImageDisplayContext);
@@ -151,7 +150,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     updateAttributes(attributes);
     editor.view.focus();
   };
-  const dimensions = preview ?? node.attrs;
+  const dimensions = node.attrs;
   // Explicit dimensions retain their ratio when the paper/cell becomes narrower.
   const aspectRatio = dimensions.widthPt > 0 && dimensions.heightPt > 0 ? `${dimensions.widthPt} / ${dimensions.heightPt}` : undefined;
 
@@ -207,22 +206,36 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     let frame = 0;
     target.setPointerCapture(pointerId);
     figure.classList.add("is-resizing");
-    const restoreCursor = showChalkLeeImageGestureCursor(target.ownerDocument, `chalklee-image-resizing-${handle}`,
-      handle === "nw" || handle === "se" ? "nwse-resize" : "nesw-resize");
-    setPreview({ widthPt: geometry.widthPt, heightPt: geometry.heightPt });
+    // Preview on the picture's own layer. Its authored box keeps the following pages in place until release.
+    const surface = imageRef.current!.parentElement!;
+    surface.style.transformOrigin = `${alignment} top`;
+    const hint = target.ownerDocument.createElement("output");
+    hint.className = "chalklee-image-size-hint";
+    const label = target.ownerDocument.createTextNode("");
+    const cancelHint = target.ownerDocument.createElement("span");
+    cancelHint.textContent = "Esc 取消";
+    hint.append(label, cancelHint);
+    target.parentElement!.append(hint);
+    const draw = () => {
+      frame = 0;
+      surface.style.setProperty("--chalklee-image-preview-scale", String(next.widthPt / geometry.widthPt));
+      label.data = `${(next.widthPt * 25.4 / 72).toFixed(1)} × ${(next.heightPt * 25.4 / 72).toFixed(1)} mm`;
+    };
+    draw();
     const cleanup = () => {
       controller.abort();
       cancelAnimationFrame(frame);
       if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
       figure.classList.remove("is-resizing");
-      restoreCursor();
+      surface.style.removeProperty("--chalklee-image-preview-scale");
+      surface.style.removeProperty("transform-origin");
+      hint.remove();
       cleanupRef.current = null;
     };
     cleanupRef.current = cleanup;
     const finish = (save: boolean) => {
       cleanup();
       if (save && moved && (Math.abs(next.widthPt - geometry.widthPt) > .05 || Math.abs(next.heightPt - geometry.heightPt) > .05)) commit(next);
-      setPreview(null);
     };
     const update = (e: globalThis.PointerEvent) => {
       if (Math.hypot(e.clientX - startX, e.clientY - startY) < 3 && !moved) return;
@@ -234,7 +247,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       if (!target.hasPointerCapture(pointerId)) { finish(false); return; }
       e.preventDefault();
       update(e);
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; setPreview(next); });
+      if (!frame) frame = requestAnimationFrame(draw);
     }, { signal: controller.signal, capture: true, passive: false });
     window.addEventListener("pointerup", e => {
       if (e.pointerId !== pointerId) return;
@@ -282,6 +295,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     const scroller = figure.closest<HTMLElement>(".chalklee-editor-scroll, .question-library-list");
     const paper = figure.closest<HTMLElement>(".chalklee-paper");
     const refresh = () => {
+      if (figure.classList.contains("is-resizing")) return;
       const figureRect = figure.getBoundingClientRect();
       const scale = chalkLeeElementScale(figure);
       figure.style.setProperty("--chalklee-image-ui-scale", String(scale));
@@ -308,7 +322,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     paper?.addEventListener("chalklee:viewport-change", refresh);
     scroller?.addEventListener("scroll", refresh, { passive: true });
     return () => { observer.disconnect(); window.removeEventListener("resize", refresh); paper?.removeEventListener("chalklee:viewport-change", refresh); scroller?.removeEventListener("scroll", refresh); };
-  }, [editable, preview !== null, crop !== null, node.attrs.textAlign, slot, layout]);
+  }, [editable, crop !== null, node.attrs.textAlign, slot, layout]);
 
   const content = <>
       <span className="chalklee-image-surface" style={{ marginLeft: alignment === "left" ? undefined : "auto", marginRight: alignment === "right" ? undefined : "auto" }}>
@@ -342,11 +356,10 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             className={`chalklee-image-resize-handle ${handle}`} aria-label={`${handles[handle]}缩放图片`}
             title="拖动等比缩放；方向键微调，Shift 加速；Esc 取消" onPointerDown={startResize(handle)} onKeyDown={resizeWithKeyboard}
             onClick={event => { event.preventDefault(); event.stopPropagation(); }} />)}
-          {preview ? <output className="chalklee-image-size-hint">{(preview.widthPt * 25.4 / 72).toFixed(1)} × {(preview.heightPt * 25.4 / 72).toFixed(1)} mm<span>Esc 取消</span></output> : null}
         </span> : null}
       </span>
       <ChalkLeeCaption as="span" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
-      {editable && !preview && crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="裁剪图片" contentEditable={false}>
+      {editable && crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="裁剪图片" contentEditable={false}>
         <Crop size={13} />
         <span className="chalklee-image-crop-hint">拖动边框选择保留的部分</span>
         <button type="button" title="自动去掉四周的空白" onClick={() => { const trimmed = imageRef.current ? chalkLeeTrimWhiteMargins(imageRef.current) : null; if (trimmed) setCrop(trimmed); }}>去白边</button>
@@ -354,7 +367,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         <button type="button" title="取消（Esc）" onClick={() => setCrop(null)}>取消</button>
         <button type="button" className="primary" title="完成（Enter），可撤销" onClick={() => applyCrop(crop)}>完成</button>
       </span> : null}
-      {editable && !preview && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
+      {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
         <button type="button" className="icon" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
           if (!(event.key in arrows)) return;
           event.preventDefault(); event.stopPropagation();
