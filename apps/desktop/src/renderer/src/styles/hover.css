@@ -151,13 +151,22 @@
     background: var(--cm-ui-selected-bg);
   }
 
+  :root[data-appearance] body :is(
+    .chalklee-answer-lines-controls .chalklee-answer-lines-delete
+  ):hover {
+    color: var(--cm-ui-danger);
+    background: var(--cm-ui-danger-surface);
+  }
+
   /* Current locations and picked segments stay raised under the pointer. */
   :root[data-appearance] body :is(
     .question-library-match > button[aria-pressed="true"],
     .settings-segmented button.active,
     .settings-tabs button.active,
-    .chalklee-output-version button[aria-checked="true"]
+    .chalklee-output-version button[aria-checked="true"],
+    .chalklee-paper-element-segment > button[aria-checked="true"]
   ):hover {
+    color: var(--cm-theme-accent-ink);
     background: var(--cm-ui-surface-raised);
   }
 

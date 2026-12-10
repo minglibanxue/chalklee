@@ -93,7 +93,7 @@ describe("header and footer", () => {
     const page = createEmptyChalkLeeDocument("期中").appearance.page;
     let current = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: { boxStyles: {} }, runtimePage: page });
     const apply = (patch: Parameters<typeof chalkLeePaperElementsTransaction>[1]) => { current = current.apply(chalkLeePaperElementsTransaction(current, patch)!); };
-    expect(chalkLeePaperElements(current.doc.attrs.runtimeLayout)).toEqual({ cover: null, tableOfContents: null, header: false, footer: true, citations: true, difficulty: false });
+    expect(chalkLeePaperElements(current.doc.attrs.runtimeLayout)).toEqual({ cover: null, tableOfContents: null, header: false, footer: true, citations: true, difficulty: false, answerSpaceStyle: "blank" });
     apply({ header: true });
     expect(current.doc.attrs.runtimeLayout.headerFooter).toEqual({ header: { left: "{title}" }, footer: { center: "第 {page} 页／共 {pages} 页" } });
     apply({ footer: false });
@@ -112,6 +112,10 @@ describe("header and footer", () => {
     expect(chalkLeePaperElementsTransaction(current, { difficulty: true })).toBeNull();
     current = current.apply(chalkLeePaperElementsTransaction(current, { difficulty: false })!);
     expect(current.doc.attrs.runtimeLayout).not.toHaveProperty("showDifficulty");
+    current = current.apply(chalkLeePaperElementsTransaction(current, { answerSpaceStyle: "lines" })!);
+    expect(current.doc.attrs.runtimeLayout).toMatchObject({ answerSpaceStyle: "lines" });
+    current = current.apply(chalkLeePaperElementsTransaction(current, { answerSpaceStyle: "blank" })!);
+    expect(current.doc.attrs.runtimeLayout).not.toHaveProperty("answerSpaceStyle");
   });
 
   it("prints the same header and footer from the printer's own page numbers", () => {

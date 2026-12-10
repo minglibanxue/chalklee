@@ -38,6 +38,40 @@ export function chalkLeeAnswerLineBackspaceTransaction(state: EditorState): Tran
   return transaction.setSelection(Selection.near(transaction.doc.resolve(Math.min(start, transaction.doc.content.size)), -1));
 }
 
+export const CHALKLEE_MAX_ANSWER_LINES = 40;
+
+/** Adds an empty row at the end of an answerLines block, or removes the last empty row without erasing typed text. */
+export function chalkLeeAnswerLinesAdjustRowsTransaction(state: EditorState, pos: number, delta: -1 | 1): Transaction | null {
+  const node = state.doc.nodeAt(pos);
+  if (!node || node.type.name !== "answerLines") return null;
+  if (delta > 0) {
+    if (node.childCount >= CHALKLEE_MAX_ANSWER_LINES) return null;
+    const answerLine = state.schema.nodes.answerLine;
+    if (!answerLine) return null;
+    const insertAt = pos + node.nodeSize - 1;
+    return state.tr.insert(insertAt, answerLine.create({ id: `node_${crypto.randomUUID()}` }));
+  }
+  if (node.childCount <= 1) return null;
+  // Remove the last empty row so printed/typed words (such as a letter's closing line) are never erased.
+  let removeFrom = -1, removeTo = -1;
+  node.forEach((child, offset) => {
+    if (child.type.name === "answerLine" && child.content.size === 0) {
+      removeFrom = pos + 1 + offset;
+      removeTo = removeFrom + child.nodeSize;
+    }
+  });
+  if (removeFrom < 0) return null;
+  return state.tr.delete(removeFrom, removeTo);
+}
+
+/** Removes the entire answerLines block at `pos` (for auto-added rooms, transientAnswerSpace marks answerSpace: "none"). */
+export function chalkLeeAnswerLinesRemoveTransaction(state: EditorState, pos: number): Transaction | null {
+  const node = state.doc.nodeAt(pos);
+  if (!node || node.type.name !== "answerLines") return null;
+  const transaction = state.tr.delete(pos, pos + node.nodeSize);
+  return transaction.setSelection(Selection.near(transaction.doc.resolve(Math.min(pos, transaction.doc.content.size)), -1));
+}
+
 /**
  * Moving down or right out of the last line leaves the lines for the text below them, starting a paragraph there
  * when nothing below takes text, so words can follow the lines without adding another one.

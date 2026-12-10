@@ -148,4 +148,20 @@ describe("room to write in on a student's paper", () => {
     const untold = paper([question(["照样子，划去多余的三角形。"])]);
     expect(studentAnswerSpace(untold, { answerSpace: true }).document).toBe(untold);
   });
+
+  it("also reserves room for untyped handout questions that carry worked solutions, and respects document answerSpaceStyle", () => {
+    const handout = paper([
+      heading("例题精讲"),
+      question(["已知函数 f(x)=x²-2x，求 f(x) 的最小值。"], [answer("解：f(x)=(x-1)²-1", "当 x=1 时取得最小值 -1。")]),
+      question(["填空：2+3=（   ）。"], [answer("5")]),
+      heading("变式训练"),
+      question(["证明：DE // BC。"], [answer("证明：由中位线定理得 DE // BC。")])
+    ]);
+    const blankOut = studentAnswerSpace(handout, { answers: false, analysis: false, answerSpace: true });
+    expect(questionsOf(blankOut.document).map(rows)).toEqual([3, 0, 6]);
+    expect(questionsOf(blankOut.document)[0].content![0].content!.at(-1)!.attrs?.style).toBe("blank");
+    handout.appearance.answerSpaceStyle = "lines";
+    const ruledOut = studentAnswerSpace(handout, { answers: false, analysis: false, answerSpace: true });
+    expect(questionsOf(ruledOut.document)[0].content![0].content!.at(-1)!.attrs?.style).toBeUndefined();
+  });
 });

@@ -23,8 +23,11 @@ const transientRoomsKey = new PluginKey<TransientRoomsState>("chalkLeeTransientR
 /** Room the paper gave and the teacher has not taken as the question's own. */
 export const isChalkLeeTransientRoom = (node: ProseMirrorNode) => node.type.name === "answerLines" && node.attrs.runtimeAuto != null;
 
-const untouched = (node: ProseMirrorNode) => node.childCount === node.attrs.runtimeAuto && !node.textContent
-  && node.attrs.style === "blank" && node.attrs.spacingPt == null;
+const autoRoomStyle = (doc: ProseMirrorNode): "blank" | null =>
+  (doc.attrs.runtimeLayout as { answerSpaceStyle?: string } | null)?.answerSpaceStyle === "lines" ? null : "blank";
+
+const untouched = (node: ProseMirrorNode, doc: ProseMirrorNode) => node.childCount === node.attrs.runtimeAuto && !node.textContent
+  && node.attrs.style === autoRoomStyle(doc) && node.attrs.spacingPt == null;
 
 const holdsTransientRoom = (fragment: Fragment) => {
   let found = false;
@@ -67,7 +70,8 @@ function stemsWithRooms(doc: ProseMirrorNode) {
 function createRoom(state: EditorState, rows: number) {
   const { answerLines, answerLine } = state.schema.nodes;
   const id = () => `node_answer_space_${crypto.randomUUID()}`;
-  return answerLines.create({ id: id(), style: "blank", runtimeAuto: rows }, Array.from({ length: rows }, () => answerLine.create({ id: id() })));
+  const style = autoRoomStyle(state.doc);
+  return answerLines.create({ id: id(), ...(style ? { style } : {}), runtimeAuto: rows }, Array.from({ length: rows }, () => answerLine.create({ id: id() })));
 }
 
 /** Puts in and takes away the room the paper wants now, in one step that is no edit of the document; null if it is in. */
@@ -75,12 +79,13 @@ export function chalkLeeTransientRoomsTransaction(state: EditorState): Transacti
   const wanted = transientRoomsKey.getState(state)?.rooms;
   const stems = stemsWithRooms(state.doc);
   const desired = new Map<string, number>();
+  const style = autoRoomStyle(state.doc);
   if (wanted) for (const { stemId, rows } of wanted(state.doc)) if (stems.has(stemId)) desired.set(stemId, rows);
   const changes: { from: number; to: number; rows: number | null }[] = [];
   for (const [stemId, { pos, node, room }] of stems) {
     const rows = desired.get(stemId);
     if (room) {
-      if (rows !== room.node.attrs.runtimeAuto) changes.push({ from: room.pos, to: room.pos + room.node.nodeSize, rows: rows ?? null });
+      if (rows !== room.node.attrs.runtimeAuto || room.node.attrs.style !== style) changes.push({ from: room.pos, to: room.pos + room.node.nodeSize, rows: rows ?? null });
     } else if (rows !== undefined) {
       const end = pos + node.nodeSize - 1;
       changes.push({ from: end, to: end, rows });
@@ -148,7 +153,7 @@ function settleTeacherEdits(transactions: readonly Transaction[], _old: EditorSt
   for (const [from, to] of ranges) {
     if (to < from || from < 0 || to > doc.content.size) continue;
     doc.nodesBetween(from, to, (node, pos) => {
-      if (isChalkLeeTransientRoom(node) && !untouched(node)) transaction.setNodeAttribute(pos, "runtimeAuto", null);
+      if (isChalkLeeTransientRoom(node) && !untouched(node, doc)) transaction.setNodeAttribute(pos, "runtimeAuto", null);
       return !node.isTextblock;
     });
   }
@@ -220,8 +225,8 @@ export const ChalkLeeTransientAnswerSpaceExtension = Extension.create({
         return {
           update(current, previous) {
             const now = transientRoomsKey.getState(current.state), before = transientRoomsKey.getState(previous);
-            // Turned on or off: at once, so the pages and what is put out show it. Edits: once typing pauses.
-            if (now?.rooms !== before?.rooms) soon();
+            // Turned on/off or default style changed: at once, so the pages and what is put out show it. Edits: once typing pauses.
+            if (now?.rooms !== before?.rooms || (now?.rooms && autoRoomStyle(current.state.doc) !== autoRoomStyle(previous.doc))) soon();
             else if ((now?.rooms || now?.leftover) && current.state.doc !== previous.doc && current.state.doc !== synced && !queued) {
               window.clearTimeout(timer);
               timer = window.setTimeout(sync, 250);

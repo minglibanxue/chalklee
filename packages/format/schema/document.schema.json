@@ -1011,6 +1011,7 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
+        "answerSpaceStyle": { "enum": ["blank", "lines"] },
         "headerFooter": { "$ref": "#/$defs/headerFooter" },
         "headingNumbering": { "$ref": "#/$defs/headingNumbering" },
         "questionNumbering": { "$ref": "#/$defs/questionNumbering" },

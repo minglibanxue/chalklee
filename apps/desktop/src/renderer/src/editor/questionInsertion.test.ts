@@ -7,6 +7,7 @@ import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocumen
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
 import { createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 
 const sha = (character: string) => character.repeat(64);
 const bytes = (value: number) => new Uint8Array([value, value, value]).buffer;
@@ -116,7 +117,7 @@ describe("question bank insertion", () => {
     expect(reopened.document.metadata).not.toHaveProperty("citation");
   });
 
-  it("leaves room to write under worked questions their paper names, in a new paper or an existing one", async () => {
+  it("keeps authored lines and named types without writing blank room into copied files, so the paper lays out room dynamically", async () => {
     const worked = (id: string, stem: string[], more: unknown[] = [], attrs: Record<string, unknown> = {}): QuestionSnapshot["node"] => ({
       type: "question", attrs: { id, number: { mode: "auto" }, ...attrs },
       content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: stem.map((text, at) => paragraph(`${id}_p${at}`, text)) }, ...more]
@@ -125,8 +126,8 @@ describe("question bank insertion", () => {
     const lines = (id: string, count: number) => ({ type: "answerLines", attrs: { id }, content: Array.from({ length: count }, (_, at) => ({ type: "answerLine", attrs: { id: `${id}_${at}` } })) });
     const sub = (id: string, text: string) => ({ type: "question", attrs: { id, number: { mode: "auto" } }, content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text)] }] });
     const snapshots = [
-      // Under 三、解答题 in its paper, asking two parts, without an answer.
-      told(worked("parts", ["已知函数 f(x)=x^2-2ax。(1) 求 a 的值；(2) 求 f(x) 的最小值。"]), true),
+      // Under 三、解答题 in its paper (standaloneQuestion writes typeName onto the snapshot), asking two parts, without an answer.
+      told(worked("parts", ["已知函数 f(x)=x^2-2ax。(1) 求 a 的值；(2) 求 f(x) 的最小值。"], [], { typeName: "解答题" }), true),
       // A 计算题 with its worked answer.
       told(worked("answered", ["解方程：x^2-5x+6=0。"], [{ type: "questionAnswer", attrs: { id: "answered_a" }, content: ["解：(x-2)(x-3)=0", "所以 x-2=0 或 x-3=0", "x₁=2，x₂=3"].map((text, at) => paragraph(`answered_a${at}`, text)) }], { typeName: "计算题" }), true),
       // Read as a 解答题 only because it has no choices or blanks: answered by circling on its figure.
@@ -149,18 +150,24 @@ describe("question bank insertion", () => {
     const room = (stem: any) => stem.content.filter((block: any) => block.type === "answerLines").map((block: any) => [block.attrs.style ?? "lines", block.content.length]);
     const questions = (reopened.document.content.content as any[]).filter(block => block.type === "question" || block.type === "questionGroup");
     const [parts, answered, circled, roomy, sums, copiedGroup, similar] = questions;
-    expect(room(parts.content[0])).toEqual([["blank", 10]]);
-    expect(room(answered.content[0])).toEqual([["blank", 4]]);
+    // Copied files stay clean: only authored lines are persisted, while types are preserved for dynamic student room.
+    expect(room(parts.content[0])).toEqual([]);
+    expect(parts.attrs.typeName).toBe("解答题");
+    expect(room(answered.content[0])).toEqual([]);
     expect(room(circled.content[0])).toEqual([]);
     expect(room(roomy.content[0])).toEqual([["lines", 4]]);
     expect(room(sums.content[0])).toEqual([]);
-    expect(copiedGroup.content[1].content.map((child: any) => room(child.content[0]))).toEqual([[["blank", 5]], [["blank", 5]]]);
-    expect(room(similar.content[0])).toEqual([["blank", 6]]);
+    expect(copiedGroup.content[1].content.map((child: any) => room(child.content[0]))).toEqual([[], []]);
+    expect(room(similar.content[0])).toEqual([]);
+    // Switching to the student view lays out the expected transient rows dynamically.
+    const dynamicRooms = studentAnswerRooms(reopened.document, { answers: false, analysis: false, answerSpace: true });
+    expect(dynamicRooms.map(entry => entry.rows)).toEqual([10, 4, 5, 5, 6]);
     // The source's own question stays as it was.
     expect(room(snapshots[0].node.content[0])).toEqual([]);
-    // Inserted into a paper already open, the same.
+    // Inserted into a paper already open, the same: no static blank room written, typeName preserved.
     const inserted = prepareQuestionInsertion([snapshots[0]], target());
-    expect(room((inserted.nodes[0] as any).content[0])).toEqual([["blank", 10]]);
+    expect(room((inserted.nodes[0] as any).content[0])).toEqual([]);
+    expect((inserted.nodes[0] as any).attrs.typeName).toBe("解答题");
   });
 
   it("refuses a question whose image is missing from its snapshot", () => {

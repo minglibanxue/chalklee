@@ -1,4 +1,4 @@
-import { ArrowUpRight, Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, SquareLibrary, TableOfContents, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, PenLine, Plus, RectangleVertical, SquareLibrary, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -209,6 +209,16 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, ru
     {runningLines}
     {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
     {elements.difficulty !== null ? row("题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
+    <div className="chalklee-property-row chalklee-paper-element-row" data-on="true">
+      <PenLine size={16} strokeWidth={1.75} aria-hidden="true" />
+      <span>作答区</span>
+      <span className="chalklee-paper-element-segment" role="radiogroup" aria-label="默认作答区样式">
+        {([["blank", "空白"], ["lines", "横线"]] as const).map(([value, label]) => (
+          <button key={value} type="button" role="radio" aria-checked={elements.answerSpaceStyle === value}
+            disabled={!onChange} onClick={() => onChange?.({ answerSpaceStyle: value })}>{label}</button>
+        ))}
+      </span>
+    </div>
   </>;
 }
 

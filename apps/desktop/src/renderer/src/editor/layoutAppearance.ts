@@ -21,6 +21,8 @@ export type ChalkLeeEditorLayout = {
   hideCitations?: boolean;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
+  /** Default style for automatic and newly added answer spaces; absent means blank space. */
+  answerSpaceStyle?: "blank" | "lines";
   /** Template editing only: custom box-title matching keywords per sample box id; never written to `.chalklee` files. */
   templateBoxKeywords?: Record<string, string[]>;
 };
@@ -37,14 +39,15 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.tableOfContents ? { tableOfContents: structuredClone(appearance.tableOfContents) } : {}),
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
-    ...(appearance.showDifficulty ? { showDifficulty: true } : {})
+    ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
+    ...(appearance.answerSpaceStyle === "lines" ? { answerSpaceStyle: "lines" as const } : {})
   };
 }
 
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -59,7 +62,8 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.tableOfContents ? { tableOfContents: layout.tableOfContents } : {}),
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.hideCitations ? { hideCitations: true } : {}),
-      ...(layout.showDifficulty ? { showDifficulty: true } : {})
+      ...(layout.showDifficulty ? { showDifficulty: true } : {}),
+      ...(layout.answerSpaceStyle === "lines" ? { answerSpaceStyle: "lines" as const } : {})
     }
   };
 }

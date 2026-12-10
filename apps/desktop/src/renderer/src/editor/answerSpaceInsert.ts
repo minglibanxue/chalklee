@@ -11,7 +11,8 @@ const NEW_ANSWER_SPACE_ROWS = 4;
 
 /**
  * A new answer area looks like the nearest one on the paper, the last before `position` or else the first after it:
- * ruled or blank, at its spacing, so it matches the questions around it. A paper without any gets ruled lines.
+ * ruled or blank, at its spacing, so it matches the questions around it. A paper without any follows the document's
+ * default answer space style (blank by default, or ruled lines when set on the document).
  */
 export function chalkLeeNewAnswerSpace(doc: ProseMirrorNode, position: number): JSONContent {
   let before: ProseMirrorNode | null = null;
@@ -24,11 +25,13 @@ export function chalkLeeNewAnswerSpace(doc: ProseMirrorNode, position: number): 
     return false;
   });
   const like = (before ?? after) as ProseMirrorNode | null;
+  const docLines = (doc.attrs.runtimeLayout as { answerSpaceStyle?: string } | null)?.answerSpaceStyle === "lines";
+  const blank = like ? like.attrs.style === "blank" : !docLines;
   return {
     type: "answerLines",
     attrs: {
       id: `node_${crypto.randomUUID()}`,
-      ...(like?.attrs.style === "blank" ? { style: "blank" } : {}),
+      ...(blank ? { style: "blank" } : {}),
       ...(like?.attrs.spacingPt != null ? { spacingPt: like.attrs.spacingPt } : {})
     },
     content: Array.from({ length: NEW_ANSWER_SPACE_ROWS }, () => ({ type: "answerLine" }))
@@ -66,5 +69,6 @@ export function chalkLeeAddAnswerSpaceTransaction(state: EditorState, id: string
   });
   if (position < 0) return null;
   const transaction = state.tr.insert(position, state.schema.nodeFromJSON(chalkLeeNewAnswerSpace(state.doc, position)));
+  if (context.node.attrs.answerSpace === "none") transaction.setNodeAttribute(context.position, "answerSpace", null);
   return transaction.setSelection(TextSelection.create(transaction.doc, position + 2)).scrollIntoView();
 }

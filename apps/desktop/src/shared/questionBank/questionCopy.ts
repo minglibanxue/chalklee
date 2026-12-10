@@ -1,6 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance } from "@chalklee/format";
 import type { QuestionSnapshot } from "./search";
-import { reserveInsertedAnswerSpace } from "../document/answerSpace";
 
 /** A question's content as ChalkLee JSON, the shape the editor's JSONContent also has. */
 export interface QuestionCopyNode { type?: string; attrs?: Record<string, any>; content?: QuestionCopyNode[]; [key: string]: any }
@@ -29,16 +28,18 @@ const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "
 
 /**
  * Copy saved questions into another document as independent snapshots: fresh
- * IDs, auto numbering, the target's own styles, deduplicated images, room to
- * write in under worked questions that have none, and a provenance anchor back
- * to the source question. `answerSpace: false` copies a question as it is, for keeping rather than printing.
+ * IDs, auto numbering, the target's own styles, deduplicated images, and a
+ * provenance anchor back to the source question. Blank room to write in is no
+ * longer written into the file on copy: the paper lays it out dynamically when
+ * shown or exported without solutions under the questions, matching converted
+ * papers while keeping any authored lines intact.
  */
 export function prepareQuestionInsertion(
   snapshots: readonly QuestionSnapshot[],
   target: { document: ChalkLeeDocument; manifest: Pick<ChalkLeeManifest, "assets"> },
   createId: () => string = () => `node_${crypto.randomUUID()}`,
   createAssetId: () => string = () => `asset_${crypto.randomUUID()}`,
-  options: { answerSpace?: boolean } = {}
+  _options: { answerSpace?: boolean } = {}
 ): PreparedQuestionInsertion {
   const appearance = target.document.appearance as unknown as Record<string, Record<string, unknown> | undefined>;
   const bySha = new Map<string, string>();
@@ -94,9 +95,6 @@ export function prepareQuestionInsertion(
       return next;
     };
     const source = structuredClone(snapshot.node) as QuestionCopyNode;
-    // A copy is mostly printed to be written on: a worked question its paper left no room under gets some.
-    const typeName = snapshot.node.attrs.typeName;
-    if (options.answerSpace !== false) reserveInsertedAnswerSpace(source, snapshot.typeGiven ?? (typeof typeName === "string" && typeName.trim() !== ""));
     collectIds(source);
     const copy = rewrite(source);
     copy.attrs = { ...copy.attrs, number: { mode: "auto" } };
