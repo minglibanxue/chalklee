@@ -13,13 +13,15 @@ export { DEFAULT_SAMPLE_BOX_LABEL, isDefaultSampleBoxLabel, isLayoutSamplePath, 
 export interface ChalkLeeLayoutSample {
   name: string;
   builtIn: boolean;
+  /** Creating a brand-new template from the plain look rather than editing an existing one or copying a built-in. */
+  isNew?: boolean;
   /** Initial custom box-title matching keywords per sample box id when opening a template. */
   boxKeywords?: Record<string, string[]>;
 }
 
 /** Opens a layout's sample paper, and names its tab after the layout it now saves into; absent where there are no tabs. */
 export const LayoutSampleContext = createContext<{
-  open(layout: ChalkLeeLayout, builtIn: boolean): void;
+  open(layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }): void;
   saved(path: string, sample: ChalkLeeLayoutSample): void;
 } | null>(null);
 
@@ -37,7 +39,7 @@ export interface ChalkLeeLayoutSavedDetail {
   followed: string[];
 }
 
-/** Where the sample's look goes: the layout itself, or for a built-in one a copy named “蓝绿 副本”. Returns where it went. */
+/** Where the sample's look goes: the layout itself, “我的模板” for a new one, or “蓝绿 副本” for a built-in one. */
 export async function saveChalkLeeLayoutSample(
   document: ChalkLeeDocument,
   sample: ChalkLeeLayoutSample,
@@ -45,21 +47,22 @@ export async function saveChalkLeeLayoutSample(
 ): Promise<{ sample: ChalkLeeLayoutSample; layout: ChalkLeeLayout }> {
   let name = sample.name;
   const own = await window.chalkLee.listLayouts();
-  if (sample.builtIn) {
+  if (sample.isNew || sample.builtIn) {
     const taken = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...own].map(layout => layout.name));
-    const base = `${sample.name.slice(0, NAME_LIMIT - 3)} 副本`;
+    const base = sample.isNew ? "我的模板" : `${sample.name.slice(0, NAME_LIMIT - 3)} 副本`;
     name = base;
     for (let index = 2; taken.has(name); index++) name = `${base.slice(0, NAME_LIMIT - 4)}（${index}）`;
   }
   // A template that brought its own body text keeps bringing it, even when set back to the standard one.
-  const keepBody = !sample.builtIn && Boolean(own.find(layout => layout.name === sample.name)?.body);
+  const keepBody = !sample.isNew && !sample.builtIn && Boolean(own.find(layout => layout.name === sample.name)?.body);
   const layout = chalkLeeLayoutFromSampleDocument(document, name, { keepBody, boxKeywordsById });
   await window.chalkLee.saveLayout(layout);
   return { sample: { name, builtIn: false }, layout };
 }
 
 /** The name of a template's editing tab. */
-export const layoutSampleTabName = (name: string) => `编辑模板：${name}.chalklee`;
+export const layoutSampleTabName = (sample: string | Pick<ChalkLeeLayoutSample, "name" | "isNew">) =>
+  typeof sample !== "string" && sample.isNew ? "新建模板.chalklee" : `编辑模板：${typeof sample === "string" ? sample : sample.name}.chalklee`;
 
 /** What clicking a part of the template sample paper opens in the right pane. */
 export type LayoutSampleTarget =
@@ -121,19 +124,22 @@ export function LayoutSampleBanner({ sample, saving, dirty, canUndo, canRedo, on
   onRedo(): void;
   onSave(): void;
 }) {
+  const title = sample.isNew ? "新建模板" : sample.builtIn ? `编辑“${sample.name}”的副本` : `编辑模板“${sample.name}”`;
+  const detail = sample.builtIn
+    ? "内置模板保持原样，点击纸上任意部分或右侧调整样式"
+    : "点击纸上任意部分或右侧调整样式，示例文字不保存";
+  const saveLabel = sample.isNew || sample.builtIn ? "存为我的模板" : "保存模板";
   return (
-    <div className="source-conversion-banner chalklee-layout-sample-banner" aria-label="编辑模板">
+    <div className="source-conversion-banner chalklee-layout-sample-banner" aria-label={sample.isNew ? "新建模板" : "编辑模板"}>
       <span className="source-conversion-symbol" aria-hidden="true"><PencilRuler size={17} /></span>
       <div className="source-conversion-copy" role="status">
-        <strong>{sample.builtIn ? `编辑“${sample.name}”的副本` : `编辑模板“${sample.name}”`}</strong>
-        <span className="source-conversion-detail"><span>{sample.builtIn
-          ? "内置模板保持原样，点击纸上任意部分或右侧调整样式"
-          : "点击纸上任意部分或右侧调整样式，示例文字不保存"}</span></span>
+        <strong>{title}</strong>
+        <span className="source-conversion-detail"><span>{detail}</span></span>
       </div>
       <div className="source-conversion-actions">
         <button type="button" className="is-icon is-quiet" aria-label="撤销" title="撤销" disabled={!canUndo} onClick={onUndo}><Undo2 size={15} /></button>
         <button type="button" className="is-icon is-quiet" aria-label="重做" title="重做" disabled={!canRedo} onClick={onRedo}><Redo2 size={15} /></button>
-        <button type="button" className="primary" disabled={saving || !dirty} onClick={onSave}>{sample.builtIn ? "存为我的模板" : "保存模板"}</button>
+        <button type="button" className="primary" disabled={saving || !dirty} onClick={onSave}>{saveLabel}</button>
       </div>
     </div>
   );

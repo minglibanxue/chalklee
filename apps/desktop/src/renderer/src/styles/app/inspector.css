@@ -252,11 +252,14 @@
 .inspector-page:has(> .inspector-subpage-host:not(:empty)) > .sidebar-overlay-scroll-shell { visibility: hidden; transition: visibility 0s 250ms; }
 .inspector-subpage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: inherit; }
 .inspector-subpage .chalklee-question-settings { background: transparent; }
-.inspector-subpage-bar { display: flex; align-items: center; flex: none; padding: 4px 8px 0; }
+.inspector-subpage-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none; padding: 4px 8px 0; }
 .inspector-subpage-back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-body); font-weight: 600; cursor: pointer; }
 .inspector-subpage-back > svg { flex: none; color: var(--cm-ui-muted); }
 .inspector-subpage-back > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .inspector-subpage-back:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+.inspector-subpage-action { display: inline-flex; align-items: center; flex: none; gap: 4px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; font-size: var(--cm-font-size-small); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.inspector-subpage-action > svg { flex: none; }
+.inspector-subpage-action:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 /* The selected question's own settings use the document properties' cards and rows. */
 .chalklee-question-settings.chalklee-selection-properties { gap: 16px; }
 /* Every selection panel sits on the pane itself, as the document properties do. */

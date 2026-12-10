@@ -1288,6 +1288,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     followedTemplateRef.current = chalkLeeCurrentLayoutName(archiveRef.current.document) === chosen.name && looksLike(chosen) ? { layout: chosen, builtIn } : null;
     openLayoutSample?.(chosen, builtIn);
   }, [openLayoutSample, looksLike]);
+  const createTemplate = useCallback(() => {
+    followedTemplateRef.current = null;
+    openLayoutSample?.({ name: "" }, false, { isNew: true });
+  }, [openLayoutSample]);
   useEffect(() => {
     if (!editor || isSample) return;
     const follow = (event: Event) => {
@@ -1311,9 +1315,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     bodyFor: (chosen, previous) => shownBodyFor(chalkLeeLayoutAppliedBody(bodyAppearance, chosen, previous)),
     preview: previewLayout, apply: applyLayout, looksLike, adopt: adoptLayoutName, notice: setEditorNotice,
     ...(sampleInspector.askAssistant ? { askAssistant: sampleInspector.askAssistant } : {}),
-    ...(openLayoutSample ? { editSample: editTemplate } : {})
+    ...(openLayoutSample ? { editSample: editTemplate, createSample: createTemplate } : {})
   // archiveRef follows design, layout and page, which are listed so the looks follow them.
-  } : undefined, [editor, design, layout, pageAppearance, documentBody, bodyAppearance, shownBodyFor, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample, editTemplate]);
+  } : undefined, [editor, design, layout, pageAppearance, documentBody, bodyAppearance, shownBodyFor, previewLayout, applyLayout, looksLike, adoptLayoutName, sampleInspector.askAssistant, openLayoutSample, editTemplate, createTemplate]);
   // The properties' selection page shows what was selected last on the paper: a cover, contents, header or footer over
   // the caret's question or a box selected whole. Moving the caret on into headings or plain text keeps it, so the
   // properties do not change under the teacher while typing; only selecting something else does.
@@ -1666,7 +1670,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         const { sample: target, layout: savedLayout } = await saveChalkLeeLayoutSample(nextDocument, sample, keywordsById);
         sampleTargetRef.current = target;
         setSampleTarget(target);
-        if (target.name !== sample.name) layoutSamples?.saved(filePath, target);
+        if (target.name !== sample.name || target.builtIn !== sample.builtIn || Boolean(target.isNew) !== Boolean(sample.isNew)) {
+          layoutSamples?.saved(filePath, target);
+        }
         sampleBaselineRef.current = chalkLeeLayoutFromSampleDocument(nextDocument, "", { boxKeywordsById: keywordsById });
         trackSampleLook(editor);
         const hasNewerChanges = editRevisionRef.current !== savingRevision || pendingEditorDraftsRef.current.size > 0;
@@ -1677,7 +1683,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         const detail: ChalkLeeLayoutSavedDetail = { from: sample, layout: savedLayout, followed: [] };
         window.dispatchEvent(new CustomEvent(CHALKLEE_LAYOUT_SAVED_EVENT, { detail }));
         const followed = detail.followed.length === 1 ? `《${detail.followed[0]}》` : detail.followed.length ? `${detail.followed.length} 份文档` : "";
-        setEditorNotice(sample.builtIn
+        setEditorNotice(sample.builtIn || sample.isNew
           ? followed ? `已存为我的模板“${target.name}”，${followed}已换上它` : `已存为我的模板“${target.name}”，任何文档都能在模板里选用`
           : followed ? `已保存“${target.name}”，${followed}已换上新样子` : `已保存“${target.name}”，用过它的文档在模板里再点一下就换上新样子`);
         return;

@@ -12,11 +12,13 @@ import { useChalkLeeInspector, type ChalkLeeInspectorPage } from "./inspectorCon
 export const InspectorSubpage = forwardRef<HTMLDivElement, {
   page: ChalkLeeInspectorPage;
   title: string;
+  /** Optional compact action on the right side of the subpage bar. */
+  action?: ReactNode;
   /** A cover, contents, header or footer selected on the paper, not a row of the document's properties opened. */
   paperElement?: boolean;
   onBack(): void;
   children: ReactNode;
-}>(function InspectorSubpage({ page, title, paperElement, onBack, children }, ref) {
+}>(function InspectorSubpage({ page, title, action, paperElement, onBack, children }, ref) {
   const host = useChalkLeeInspector().subpageHosts?.[page];
   if (!host) return null;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -32,6 +34,7 @@ export const InspectorSubpage = forwardRef<HTMLDivElement, {
         <button type="button" className="inspector-subpage-back" title="返回" onClick={onBack}>
           <ChevronLeft size={16} aria-hidden="true" /><span>{title}</span>
         </button>
+        {action ?? null}
       </div>
       <SidebarOverlayScrollArea className="inspector-subpage-scroll">
         <div className="chalklee-question-settings chalklee-question-settings-panel">{children}</div>

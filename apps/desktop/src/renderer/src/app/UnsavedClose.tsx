@@ -11,7 +11,7 @@ const CLOSE_INPUT_EVENTS = ["keydown", "keyup", "beforeinput", "paste", "cut", "
   "mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 /** A document by its file name; a template's sample by its template, whose changes it holds. */
-const tabLabel = (tab: OpenTab) => tab.layoutSample ? `模板“${tab.layoutSample.name}”` : `《${tab.file.name}》`;
+const tabLabel = (tab: OpenTab) => tab.layoutSample ? (tab.layoutSample.isNew ? "新建模板" : `模板“${tab.layoutSample.name}”`) : `《${tab.file.name}》`;
 
 /** Saves every document with unsaved edits through its editor; the first failure names its document. */
 async function saveUnsavedTabs(tabs: readonly OpenTab[]) {

@@ -81,7 +81,7 @@ import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, c
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
-import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName } from "../editor/layoutSampleTab";
+import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName, type ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
@@ -2334,9 +2334,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void readTab(file);
   }
 
-  /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout. */
-  async function openLayoutSampleNow(layout: ChalkLeeLayout, builtIn: boolean) {
-    const open = tabsRef.current.find(tab => tab.layoutSample?.name === layout.name && tab.layoutSample.builtIn === builtIn);
+  /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout (or one unsaved new template). */
+  async function openLayoutSampleNow(layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }) {
+    const isNew = Boolean(options?.isNew);
+    const open = tabsRef.current.find(tab => isNew
+      ? Boolean(tab.layoutSample?.isNew)
+      : !tab.layoutSample?.isNew && tab.layoutSample?.name === layout.name && tab.layoutSample.builtIn === builtIn);
     if (open) { setActiveTabId(open.file.fileId); showPlace("documents"); showQuestionProperties("document"); return; }
     try {
       const sampleDoc = chalkLeeLayoutSampleDocument(layout);
@@ -2344,8 +2347,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const [bytes] = await Promise.all([createChalkLeeArchive(sampleDoc), prepareDocumentViewer("chalklee")]);
       const archive = await openChalkLeeArchiveForEditing(bytes);
       const fileId = `${LAYOUT_SAMPLE_PREFIX}${crypto.randomUUID()}`;
-      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: layoutSampleTabName(layout.name), extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
-      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: { name: layout.name, builtIn, ...(Object.keys(boxKeywords).length ? { boxKeywords } : {}) } };
+      const sample: ChalkLeeLayoutSample = {
+        name: isNew ? "" : layout.name,
+        builtIn: isNew ? false : builtIn,
+        ...(isNew ? { isNew: true } : {}),
+        ...(Object.keys(boxKeywords).length ? { boxKeywords } : {})
+      };
+      const file: WorkspaceFileNode = { kind: "file", id: fileId, fileId, path: fileId, name: layoutSampleTabName(sample), extension: "chalklee", size: bytes.byteLength, modifiedAt: Date.now(), status: "editable" };
+      const tab: OpenTab = { ...createTab(file), content: { value: { archive } }, layoutSample: sample };
       setTabs(current => [...current, tab]);
       setActiveTabId(fileId);
       showPlaceRef.current("documents");
@@ -2358,10 +2367,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const openLayoutSampleRef = useRef(openLayoutSampleNow);
   openLayoutSampleRef.current = openLayoutSampleNow;
   const layoutSamples = useMemo(() => ({
-    open: (layout: ChalkLeeLayout, builtIn: boolean) => { void openLayoutSampleRef.current(layout, builtIn); },
-    // A built-in layout's sample, once saved, is the sample of the teacher's copy.
-    saved: (path: string, sample: { name: string; builtIn: boolean }) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
-      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample.name) } } : tab))
+    open: (layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }) => { void openLayoutSampleRef.current(layout, builtIn, options); },
+    // A built-in or new layout's sample, once saved, is the sample of the teacher's saved template.
+    saved: (path: string, sample: ChalkLeeLayoutSample) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
+      ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample) } } : tab))
   }), []);
 
   /** Directory clicks show the file in the current tab; only "+" or ⌘-click adds a tab. */
@@ -2433,7 +2442,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!closing.length) return;
     const dirty = closing.filter((tab) => tab.dirty);
     // A template's sample has unsaved changes only to its template.
-    const question = dirty.length === 1 && dirty[0].layoutSample ? `对模板“${dirty[0].layoutSample.name}”的修改还没有保存，确定放弃并关闭吗？`
+    const question = dirty.length === 1 && dirty[0].layoutSample
+      ? dirty[0].layoutSample.isNew ? "新建的模板还没有保存，确定放弃并关闭吗？" : `对模板“${dirty[0].layoutSample.name}”的修改还没有保存，确定放弃并关闭吗？`
       : `有 ${dirty.length} 份文档尚未保存，确定放弃更改并关闭吗？`;
     if (dirty.length && !window.confirm(question)) return;
 

@@ -9,6 +9,7 @@ import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { chalkLeeBoxStylesCss } from "./boxStyles";
 import { chalkLeeRunningFontFamilies } from "./ChalkLeeRunningLines";
 import { chalkLeeBoxStyleAppearance } from "./layoutAppearance";
+import { CHALKLEE_LAYOUT_SAVED_EVENT } from "./layoutSampleTab";
 
 /** What document properties need to offer the document's whole look. */
 export interface ChalkLeeDocumentLooks {
@@ -31,6 +32,8 @@ export interface ChalkLeeDocumentLooks {
   askAssistant?(text: string): void;
   /** Opens a layout's sample paper, with every kind of content in it, to restyle and save back. */
   editSample?(layout: ChalkLeeLayout, builtIn: boolean): void;
+  /** Opens a blank sample paper to design and save a brand-new template. */
+  createSample?(): void;
 }
 
 const NAME_LIMIT = 40;
@@ -124,8 +127,15 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const [renaming, setRenaming] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
-    library?.listLayouts?.().then(items => { if (current) setSaved(items); }).catch(() => { if (current) setSaved(null); });
-    return () => { current = false; };
+    const refresh = () => {
+      library?.listLayouts?.().then(items => { if (current) setSaved(items); }).catch(() => { if (current) setSaved(null); });
+    };
+    refresh();
+    window.addEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, refresh);
+    return () => {
+      current = false;
+      window.removeEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, refresh);
+    };
   }, [library]);
   // Nothing stays previewed once the gallery is gone.
   const preview = looks.preview;

@@ -1454,7 +1454,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
           <span>{library.selected.number ? chalkLeeQuestionNumberName(library.selected.number) : "选中的题目"}</span>
           <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
-        {documentChip ? <><span className="assistant-context-chip" title={context.activeDocument!.template ? `正在编辑模板“${context.activeDocument!.template.name}”` : context.activeDocument!.path}>
+        {documentChip ? <><span className="assistant-context-chip" title={context.activeDocument!.template ? (context.activeDocument!.template.isNew ? "正在新建模板" : `正在编辑模板“${context.activeDocument!.template.name}”`) : context.activeDocument!.path}>
           {context.activeDocument!.template ? <PencilRuler size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}<span>{context.activeDocument!.name.replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "")}</span>
           <button type="button" aria-label={context.activeDocument!.template ? "不附带当前模板" : "不附带当前文档"} title={context.activeDocument!.template ? "不附带当前模板" : "不附带当前文档"} onClick={excludeDocument}><X size={11} /></button>
         </span>

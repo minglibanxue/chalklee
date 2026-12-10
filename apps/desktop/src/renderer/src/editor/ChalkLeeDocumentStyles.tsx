@@ -88,8 +88,12 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const fontSummary = shownBody.cssFontFaces ? ["自定义"] : [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && chalkLeeLatinFontLabel(ownLatin)];
   const bodySummary = [...fontSummary, shownSize != null && chalkLeeBodyFontSizeLabel(shownSize)]
     .filter(Boolean).join(" ") || null;
-  const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; choices(): ReactNode }>> = {
-    ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current, choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
+  const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
+    ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current,
+      ...(looks.createSample ? { action: <button type="button" className="inspector-subpage-action" title="从空白样式新建一套我的模板" onClick={looks.createSample}>
+        <Plus size={13} strokeWidth={2.2} aria-hidden="true" /><span>新建模板</span>
+      </button> } : {}),
+      choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     body: { name: "正文", Icon: Pilcrow, current: bodySummary,
@@ -156,7 +160,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         {parts.numbers ? row("numbers") : null}
         {parts.solutions ? row("solutions") : null}
       </div>
-      {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.name} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
+      {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
     </section>
     {templateBoxes?.length ? <section className="chalklee-property-group chalklee-template-boxes" aria-label="盒子">
       <header>盒子</header>
