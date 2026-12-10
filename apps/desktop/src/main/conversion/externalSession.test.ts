@@ -171,14 +171,14 @@ describe("external-agent conversion sessions", () => {
     const opened: any = await service.openDocument("期中.docx", "WorkBuddy", root);
     expect(path.dirname(opened.start.folder)).toBe(await realpath(root));
     expect(path.basename(opened.start.folder)).toMatch(/^\.底稿-期中-[0-9a-f]{8}$/);
-    // Left as a paragraph, the line is its own place to look at again.
-    expect(opened.start.unsure).toEqual([expect.objectContaining({ question: "3", nodeId: "p3", reason: expect.stringContaining("没有认出来") })]);
+    // Left as a paragraph, the line is its own place to look at again: after the stem and the four options on the line above.
+    expect(opened.start.unsure).toEqual([expect.objectContaining({ question: "3", nodeId: "p6", reason: expect.stringContaining("没有认出来") })]);
     const reminded: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder });
-    expect(reminded).toMatchObject({ delivered: false, unsure: [{ id: expect.stringMatching(/^chk_/), nodeId: "p3", question: "3" }] });
+    expect(reminded).toMatchObject({ delivered: false, unsure: [{ id: expect.stringMatching(/^chk_/), nodeId: "p6", question: "3" }] });
     // Once only: the next delivery goes on, and the question left unchecked is pointed out to the teacher.
     expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ delivered: false, tagging: expect.anything() });
     const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder }, false, { tags: {} });
-    expect(delivered.record.conversion.followUp.items).toEqual([expect.objectContaining({ nodeId: "p3", reason: expect.stringContaining("没把握") })]);
+    expect(delivered.record.conversion.followUp.items).toEqual([expect.objectContaining({ nodeId: "p6", reason: expect.stringContaining("没把握") })]);
     // Delivered whole, the starting document written in the workspace is gone; delivered again, it is that delivery.
     await expect(readdir(opened.start.folder)).rejects.toThrow();
     expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ file: { path: delivered.file.path } });

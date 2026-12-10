@@ -159,9 +159,41 @@ describe("converting by rules", () => {
     expect(await convert(["1. 甲题（  ）", "A．一", "B．二", "【答案】A", "2：乙题（  ）", "A．甲", "B．乙", "【答案】B"]))
       .toEqual([["1", "questionStem:甲题（  ）", "AB", "questionAnswer:A"], ["none", "questionStem:2：乙题（  ）", "AB", "questionAnswer:B"]]);
     expect(await convert(["1. 甲题（  ）", "A．一 B．二 C．三 D．四", "（2）乙题（  ）", "A．甲 B．乙 C．丙 D．丁", "【答案】B"]))
-      .toEqual([["1", "questionStem:甲题（  ） A．一 B．二 C．三 D．四"], ["none", "questionStem:（2）乙题（  ） A．甲 B．乙 C．丙 D．丁", "questionAnswer:B"]]);
+      .toEqual([["1", "questionStem:甲题（  ）", "ABCD"], ["none", "questionStem:（2）乙题（  ）", "ABCD", "questionAnswer:B"]]);
     const [first] = await convert(["1. 下列函数中是一次函数的是（  ）", "A．y=x²", "B．y=2x+1", "【答案】B", "【解析】本题考查一次函数。", "逐项分析如下：", "A．不是；", "B．是。", "2. 乙题（  ）", "A．甲", "B．乙"]);
     expect(first.at(-1)).toBe("questionAnalysis:本题考查一次函数。 逐项分析如下： A．不是； B．是。");
+  });
+
+  it("takes options printed on one line for options, and leaves a line it cannot divide surely in the stem for the teacher", async () => {
+    const convert = async (text: string) => {
+      root && await rm(root, { recursive: true, force: true });
+      root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
+      const bytes = new TextEncoder().encode(text), sourcePath = path.join(root, "练习.md");
+      await writeFile(sourcePath, bytes);
+      const signal = new AbortController().signal;
+      const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [],
+        splitRules: compileMarkerRules({ version: 1, rules: [] }) }, parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+      const result = await importDocumentByRules(root, input, signal, () => {});
+      const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+      const questions = document.content.content.filter((block: any) => block.type === "question").map((block: any) => [block.attrs.number.label,
+        ...block.content.map((part: any) => part.type === "optionGroup" ? part.content.map((option: any) => `${option.attrs.label}:${importText(option)}`).join("|") : `${part.type}:${importText(part)}`)]);
+      return { questions, checks: (result.record.conversion?.followUp?.items ?? []).map(item => item.reason) };
+    };
+    // On one line with formulas; on lines of their own, which Markdown joins; two to a line; after the question's words.
+    const read = await convert("1. 计算正确的是（  ）\n\nA.$x^2$ B.$\\sqrt{x}$ C.$2x$ D.$x+1$\n\n2. 度数为（  ）\n\nA. 20°\nB. 30°\nC. 40°\nD. 70°\n\n"
+      + "3. 正确的是（  ）\n\nA. 若甲则乙 B. 若乙则丙\n\nC. 若丙则丁 D. 若丁则甲\n\n4. 下列数中最大的是 A. 1 B. 2 C. 3 D. 4\n");
+    expect(read.questions).toEqual([
+      ["1", "questionStem:计算正确的是（  ）", "A:x^2|B:\\sqrt{x}|C:2x|D:x+1"], ["2", "questionStem:度数为（  ）", "A:20°|B:30°|C:40°|D:70°"],
+      ["3", "questionStem:正确的是（  ）", "A:若甲则乙|B:若乙则丙|C:若丙则丁|D:若丁则甲"], ["4", "questionStem:下列数中最大的是", "A:1|B:2|C:3|D:4"]]);
+    expect(read.checks).toEqual([]);
+    // A picture printed beside the options goes above them; a letter read twice is not guessed at, and is listed.
+    const unsure = await convert("1. 如图，正确的是（  ）\n\nA. 甲 B. 乙 C. 丙 D. 丁\n\n![图](https://example.com/1.png)\n\n图1\n\n2. 正确的是（  ）\n\nA. 甲 B. 乙 B. 丙 D. 丁\n\n"
+      + "3. 正确的是（  ）\n\nA. 甲\n\nB. 乙\n\n【答案】A\n\n【解析】逐项分析如下：\n\nA. 对 B. 错\n");
+    expect(unsure.questions).toEqual([
+      ["1", "questionStem:如图，正确的是（  ） [图片：图] (https://example.com/1.png) 图1", "A:甲|B:乙|C:丙|D:丁"],
+      ["2", "questionStem:正确的是（  ） A. 甲 B. 乙 B. 丙 D. 丁"],
+      ["3", "questionStem:正确的是（  ）", "A:甲|B:乙", "questionAnswer:A", "questionAnalysis:逐项分析如下： A. 对 B. 错"]]);
+    expect(unsure.checks).toEqual(["选项写在了题干里，没有分开，请核对"]);
   });
 
   it("points the teacher to where the rules may have divided the paper wrong, and only there", async () => {

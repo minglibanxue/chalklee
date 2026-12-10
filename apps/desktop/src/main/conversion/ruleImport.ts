@@ -17,6 +17,7 @@ import { compileUnfinishedReferenceDraft, referenceSourceEntries } from "./refer
 import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
 import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
 import { compactConvertedPictures } from "./compactPictures";
+import { splitOptionRuns } from "./optionRuns";
 
 /** How the rules read a page's text layer: apart from a conversion's reading where the page has one, with its figures
  * and whatever the layer cannot hold cut from the page. */
@@ -138,8 +139,10 @@ function organizeByRules(input: PreparedImport, sourcePath: string, title: strin
     if (pages.kept.length === pages.units.length) return undefined;
     input = { ...input, units: pages.units }; kept = pages.kept;
   }
+  input = { ...input, units: splitOptionRuns(input.units) };
   const template = makeDocument(title, input, sourcePath);
-  return { input, kept, template, filled: organizeRemainingReferences(input, template, newAutonomousDraft()) };
+  // A ChalkLee AI conversion points such a question out itself, where its rules step leaves it.
+  return { input, kept, template, filled: organizeRemainingReferences(input, template, newAutonomousDraft(), { inlineOptions: true }) };
 }
 
 /** A PDF's pages as read for trying the markers, without their pictures: only where lines are printed is needed. Each
@@ -177,7 +180,7 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
       if (!text) return [];
       const part = filled.parts.get(entry.ref);
       const kind = part?.part === "section" ? "heading" : part ? part.part : entry.role === "heading" ? "heading" : isConfiguredNonQuestion(text, compiled) ? "ignore" : "paragraph";
-      const box = cut.get(entry.ref)?.box ?? boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$/, "")), page = cut.get(entry.ref)?.page ?? unit.page;
+      const box = cut.get(entry.ref)?.box ?? boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$|_choice_[A-H]$/, "")), page = cut.get(entry.ref)?.page ?? unit.page;
       return [{ text, kind, ...(part?.part === "question" ? { label: part.label } : {}), ...(doubts.has(entry.ref) ? { doubt: doubts.get(entry.ref) } : {}),
         ...(page ? { page } : {}), ...(box ? { box } : {}) }];
     });
