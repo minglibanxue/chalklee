@@ -147,10 +147,7 @@ export function renumberFixedQuestionsAfterDeletion(
         const { node, position } = siblings[index];
         const currentNumber = chalkLeeFixedNumericQuestionNumber(node);
         if (currentNumber !== expectedOldNumber) break;
-        transaction.setNodeMarkup(position, undefined, {
-          ...node.attrs,
-          number: { ...node.attrs.number, mode: "fixed", label: String(currentNumber - 1) }
-        }, node.marks);
+        transaction.setNodeAttribute(position, "number", { ...node.attrs.number, mode: "fixed", label: String(currentNumber - 1) });
         expectedOldNumber += 1;
       }
     }

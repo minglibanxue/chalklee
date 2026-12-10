@@ -432,6 +432,8 @@ function invalidateChalkLeeFlowBlocks(content: HTMLElement, cache: ChalkLeeFlowM
     if (target === content && type === "attributes" && attributeName === "class") continue;
     // Only scripts read which question is being edited; the question's own view changes inside its block.
     if (target === content && attributeName === "data-chalklee-active-question") continue;
+    // Automatic numbers occupy a fixed slot. The cache also checks the measured block's width and height.
+    if (attributeName === "data-chalklee-auto-number") continue;
     // The paper's height follows its page count. prepareChalkLeeFlowMeasurements compares the rest of its style.
     if (target !== content && attributeName === "style" && target instanceof Element && target.matches(".chalklee-paper")) continue;
     // A node taken out of the page, as a paragraph the editor drew again: its removal is recorded where it was.

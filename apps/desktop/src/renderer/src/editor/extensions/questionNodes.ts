@@ -11,7 +11,7 @@ import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
-import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
 /** Text within an existing nonempty stem is drawn by ProseMirror itself. The
@@ -51,10 +51,7 @@ function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
 const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
   stopEvent: chalkLeeQuestionStopEvent,
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
-    // Position changes can renumber an unchanged question. Keep React's own
-    // number current, including after a content edit resets the outer style.
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
-      || chalkLeeAutoNumberValue(oldDecorations) !== chalkLeeAutoNumberValue(newDecorations)
       || chalkLeeFrameNumberOf(oldDecorations)?.name !== chalkLeeFrameNumberOf(newDecorations)?.name
       || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
     return true;

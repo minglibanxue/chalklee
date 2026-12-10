@@ -586,6 +586,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useEffect(() => () => window.clearTimeout(textUiTimerRef.current), []);
 
   const editor = useEditor({
+    injectCSS: false,
     // Start after React commits the tab. A suspended render can outlive Tiptap's initial destroy timer.
     immediatelyRender: false,
     extensions,
@@ -4004,10 +4005,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
       keep({ script: chalkLeeTextFontScript(beforeText, afterText, selectedText), block: lastFaces, style: JSON.stringify(editor.getAttributes("textStyle")) });
     };
-    sync();
-    editor.on("selectionUpdate", sync);
-    editor.on("update", sync);
-    return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
+    // A transaction can emit both events before React commits the updated paper. Read its
+    // computed font once after that paint so a toolbar update never forces layout mid-edit.
+    let frame = 0, timer = 0;
+    const schedule = () => {
+      if (!frame && !timer) frame = requestAnimationFrame(() => {
+        frame = 0;
+        timer = window.setTimeout(() => { timer = 0; sync(); }, 0);
+      });
+    };
+    schedule();
+    editor.on("selectionUpdate", schedule);
+    editor.on("update", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      editor.off("selectionUpdate", schedule);
+      editor.off("update", schedule);
+    };
   }, [editor, caretPlaced, design?.css, pageFontFamilies]);
   const caretFontFamilies = caretFace.block ?? pageFontFamilies;
   const defaultFontFamily = caretFontFamilies.join(", ");

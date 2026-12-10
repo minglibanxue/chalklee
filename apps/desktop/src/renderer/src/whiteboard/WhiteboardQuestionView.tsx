@@ -119,6 +119,7 @@ export function WhiteboardQuestionView({
   const content = useMemo(() => singleQuestionContent(chalkDocument, questionId, questionNumber), [chalkDocument, questionId, questionNumber]);
 
   const editor = useEditor({
+    injectCSS: false,
     immediatelyRender: false,
     editable: false,
     extensions: chalkLeeExtensions,

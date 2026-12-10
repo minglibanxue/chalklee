@@ -164,6 +164,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const pasteFilesRef = useRef<(files: File[]) => void>(() => {});
   const takeFiles = (files: File[]) => { if (!files.length) return false; pasteFilesRef.current(files); return true; };
   const editor = useEditor({
+    injectCSS: false,
     immediatelyRender: false,
     editable: false,
     extensions,

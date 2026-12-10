@@ -59,12 +59,10 @@ function fixture() {
 describe("image pointer dragging", () => {
   it.each([false, true])("cancels a missed release before the next click (drag started: %s)", started => {
     const f = fixture();
-    const pageStyle = document.createElement("style");
-    document.head.append(pageStyle);
     f.down();
     if (started) {
       f.pointer("pointermove", 1);
-      expect(document.head.querySelectorAll("style")).toHaveLength(2);
+      expect(document.querySelector(".chalklee-image-drag-ghost")).not.toBeNull();
     }
     f.pointer("pointermove", 0);
     f.pointer("pointerup", 0);
@@ -72,7 +70,6 @@ describe("image pointer dragging", () => {
     expect(f.state.doc.eq(f.original)).toBe(true);
     expect(document.querySelector(".chalklee-image-drop-hint")).toBeNull();
     expect(document.body.classList.contains("chalklee-image-dragging")).toBe(false);
-    expect(Array.from(document.head.querySelectorAll("style"))).toEqual([pageStyle]);
   });
 
   it("leaves a click unchanged and permits a deliberate drag with one-step undo", () => {

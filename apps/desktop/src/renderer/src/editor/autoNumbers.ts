@@ -17,20 +17,24 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
   const counter = chalkLeeQuestionCounter();
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
   const visit = (parent: ProseMirrorNode, contentStart: number, next: (node: ProseMirrorNode) => number | null, paper: boolean) => {
-    parent.forEach((child, offset) => {
+    parent.forEach((child, offset, index) => {
       const position = contentStart + offset;
       if (NUMBERED_NODES.has(child.type.name)) {
         const count = next(child);
         // The question a numbered box names (例1) shows no number of the paper's: the box's title says it.
         const framed = paper ? counter.frame(counted(child)) : null;
         if (framed) decorations.push(Decoration.node(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed }));
-        // A question reads a group's `continue` as automatic.
-        if (count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto")) {
-          decorations.push(Decoration.node(position, position + child.nodeSize, {
-            style: `--chalklee-number-value: ${count}`,
-            ...(count > CHALKLEE_CIRCLED_NUMBER_MAX ? { "data-number-large": "true" } : {})
-          }, { autoNumber: count }));
+        const autoNumber = count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto") ? count : undefined;
+        const attrs: Record<string, string> = {};
+        if (autoNumber !== undefined) {
+          attrs["data-chalklee-auto-number"] = String(autoNumber);
+          if (autoNumber > CHALKLEE_CIRCLED_NUMBER_MAX) attrs["data-number-large"] = "true";
         }
+        // Page spacers and the gap cursor can come and go between siblings without changing their spacing.
+        const following = paper ? parent.maybeChild(index + 1) : null;
+        if (following && NUMBERED_NODES.has(following.type.name)) attrs["data-following-block"] = "question";
+        if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
+        if (Object.keys(attrs).length) decorations.push(Decoration.node(position, position + child.nodeSize, attrs, { autoNumber }));
       }
       // Questions in a box continue the numbers around it; a group's subquestions count from 1, or on from the paper's.
       if (child.type.name === "box") {
@@ -72,11 +76,6 @@ export function chalkLeeFrameNumberOf(decorations: readonly Decoration[]) {
 /** For a box its title numbers, its count and title (例1). */
 export function chalkLeeBoxNumberOf(decorations: readonly Decoration[]) {
   return decorations.find(decoration => decoration.spec.boxNumber)?.spec.boxNumber as ChalkLeeFrameNumber | undefined;
-}
-
-/** The React wrapper owns its number as well as its frame styles. */
-export function chalkLeeAutoNumberValue(decorations: readonly Decoration[]) {
-  return decorations.find(decoration => typeof decoration.spec.autoNumber === "number")?.spec.autoNumber as number | undefined;
 }
 
 /**

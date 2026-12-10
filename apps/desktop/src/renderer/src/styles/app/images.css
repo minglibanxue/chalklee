@@ -52,6 +52,15 @@
 .chalklee-image-resize-handle.ne { left: 100%; top: 0; cursor: nesw-resize; }
 .chalklee-image-resize-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
 .chalklee-image-resize-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+.chalklee-image-node.is-resizing .chalklee-image-surface { transform: scale(var(--chalklee-image-preview-scale, 1)); }
+.chalklee-image-node.is-resizing .chalklee-image-tools { visibility: hidden; }
+.chalklee-image-node.is-resizing .chalklee-image-resize-handle {
+  transform: translate(-50%, -50%) scale(calc(1 / var(--chalklee-image-preview-scale, 1)));
+}
+.chalklee-image-node.is-resizing .chalklee-image-size-hint {
+  transform: translateX(-50%) scale(calc(1 / var(--chalklee-image-preview-scale, 1)));
+  transform-origin: center bottom;
+}
 .chalklee-image-size-hint {
   position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; width: max-content;

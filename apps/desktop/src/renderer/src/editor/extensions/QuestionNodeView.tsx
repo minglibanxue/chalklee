@@ -19,7 +19,7 @@ import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../q
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { useChalkLeeQuestionDrag } from "../questionDrag";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
-import { chalkLeeAutoNumberValue, chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
@@ -140,8 +140,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const showsHeadNumber = !isGroup && numberMode !== "none" && !ownsSourceBlank;
   // A teacher's own number, typed as "3", "(3)" or "③", is written in the paper's style; "例1" as it is.
   const fixedValue = numberMode === "fixed" ? chalkLeeQuestionLabelValue(fixedNumber) : null;
-  const autoValue = numberMode === "auto" ? chalkLeeAutoNumberValue(decorations) : undefined;
-  const numberStyle = numberMode !== "fixed" ? (autoValue === undefined ? {} : { "--chalklee-number-value": String(autoValue) })
+  const numberStyle = numberMode !== "fixed" ? {}
     : fixedValue !== null ? { "--chalklee-number-value": String(fixedValue) }
       : { "--chalklee-number-text": JSON.stringify(fixedNumber.trim()) };
   const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";
@@ -276,7 +275,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-material-number={materialHasNumber ? "true" : "false"}
       data-linked-placeholder={linkedPlaceholder ? "true" : "false"}
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
-      data-number-large={(fixedValue ?? autoValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
+      data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
       data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() ? "true" : undefined}
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
@@ -454,8 +453,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           ) : null}
           {removable && !confirmDelete ? (
             <button type="button" title={removedFromLibrary ? "放回题库，搜题时又能找到" : "移出题库，文档里的题不变"} aria-label={removedFromLibrary ? "放回题库" : "移出题库"}
-              onClick={run(() => removal!.set(String(node.attrs.id), !removedFromLibrary,
-                autoValue !== undefined ? chalkLeeQuestionNumberName(String(autoValue), isGroup) : numberMode === "fixed" || frameNumber ? questionLabel : isGroup ? "这道题组" : "这道题"), true)}>
+              onClick={run(() => {
+                const auto = numberMode === "auto" ? controlsRef.current?.closest("[data-chalklee-auto-number]")?.getAttribute("data-chalklee-auto-number") : null;
+                removal!.set(String(node.attrs.id), !removedFromLibrary, auto ? chalkLeeQuestionNumberName(auto, isGroup)
+                  : numberMode === "fixed" || frameNumber ? questionLabel : isGroup ? "这道题组" : "这道题");
+              }, true)}>
               {removedFromLibrary ? <ArchiveRestore size={14} /> : <ArchiveX size={14} />}<span>{removedFromLibrary ? "放回题库" : "移出题库"}</span>
             </button>
           ) : null}

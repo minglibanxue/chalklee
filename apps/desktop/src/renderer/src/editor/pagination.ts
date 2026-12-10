@@ -453,14 +453,24 @@ export function keepChalkLeeShortGroupsTogether(
   return result;
 }
 
+/** Ordinary questions and their lines come in document order. Matching columns and nested
+ * questions can overlap or reorder them and need the full range search. */
+function orderedQuestionFlow(items: ChalkLeePaginationFlowItem[], ranges: readonly { from: number; to: number }[]) {
+  return ranges.every((range, index) => index === 0 || ranges[index - 1].to <= range.from)
+    && items.every((item, index) => index === 0 || items[index - 1].pos <= item.pos);
+}
+
 /** Avoid isolated first or last lines in a question's opening paragraph. When
  * the paragraph opens the question, `start` is the question itself: its number
  * and frame sit above the first line, so a break there moves the whole question. */
 export function keepChalkLeeQuestionOpeningsTogether(items: ChalkLeePaginationFlowItem[], openings: { from: number; to: number; start?: { pos: number; top: number } }[], contentHeight: number): ChalkLeePaginationFlowItem[] {
   const result = items.map(item => ({ ...item }));
+  const ordered = orderedQuestionFlow(items, openings);
+  let cursor = 0;
   for (const opening of openings) {
-    const first = result.findIndex(item => item.pos >= opening.from && item.pos < opening.to);
-    if (first < 0) continue;
+    if (ordered) while (cursor < result.length && result[cursor].pos < opening.from) cursor++;
+    const first = ordered ? cursor : result.findIndex(item => item.pos >= opening.from && item.pos < opening.to);
+    if (first < 0 || first === result.length || result[first].pos >= opening.to) continue;
     let end = first;
     while (end < result.length && result[end].pos < opening.to) end++;
     const merge = (start: number, count: number) => {
@@ -492,12 +502,21 @@ export function keepChalkLeeQuestionStartsTogether(
   if (!questions.length) return items;
   const result = items.map(item => ({ ...item }));
   // Apply inner subquestions before their enclosing group so a group opening with a subquestion moves whole.
-  const ordered = [...questions].sort((a, b) => (a.to - a.from) - (b.to - b.from));
-  for (const question of ordered) {
+  const ordered = orderedQuestionFlow(items, questions);
+  const ranges = ordered ? questions : [...questions].sort((a, b) => (a.to - a.from) - (b.to - b.from));
+  let cursor = 0, previousBottom = -Infinity;
+  for (const question of ranges) {
     // An earlier heading/lead-in already merged with the opening of this question keeps its earlier position.
-    if (result.some(item => item.pos < question.from && item.bottom > question.top + .5)) continue;
+    if (ordered) {
+      while (cursor < result.length && result[cursor].pos < question.from) {
+        previousBottom = Math.max(previousBottom, result[cursor++].bottom);
+      }
+      if (previousBottom > question.top + .5) continue;
+    } else if (result.some(item => item.pos < question.from && item.bottom > question.top + .5)) continue;
     let first: ChalkLeePaginationFlowItem | undefined;
-    for (const item of result) {
+    for (let index = cursor; index < result.length; index++) {
+      const item = result[index];
+      if (ordered && item.pos >= question.to) break;
       if (item.pos < question.from || item.pos >= question.to) continue;
       if (!first || item.top < first.top - .5 || (Math.abs(item.top - first.top) <= .5 && item.pos < first.pos)) {
         first = item;
