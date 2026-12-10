@@ -9,6 +9,11 @@ export function rememberRecentWorkspace(list: readonly string[], root: string): 
   return [root, ...list.filter(item => item !== root)].slice(0, MAX_RECENT_WORKSPACES);
 }
 
+/** Taken off the list only; the folder itself is left alone. */
+export function forgetRecentWorkspace(list: readonly string[], root: string): string[] {
+  return list.filter(item => item !== root);
+}
+
 /** The saved state from before the list existed holds only the last workspace; it starts the list. */
 export function parseRecentWorkspaces(state: { workspaceRoot?: unknown; recentWorkspaces?: unknown }): string[] {
   const saved = Array.isArray(state.recentWorkspaces)

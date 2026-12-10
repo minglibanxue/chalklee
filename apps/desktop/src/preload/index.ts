@@ -147,6 +147,7 @@ const api: ChalkLeeDesktopApi = {
   },
   chooseWorkspaceFolder: () => ipcRenderer.invoke("workspace:choose-folder"),
   listRecentWorkspaces: () => ipcRenderer.invoke("workspace:recent"),
+  forgetRecentWorkspace: workspacePath => ipcRenderer.invoke("workspace:forget-recent", workspacePath),
   openWorkspaceFolder: workspacePath => ipcRenderer.invoke("workspace:open-folder", workspacePath),
   restoreWorkspace: () => ipcRenderer.invoke("workspace:restore"),
   refreshWorkspace: () => ipcRenderer.invoke("workspace:refresh"),

@@ -50,6 +50,7 @@ const reportDocumentOpened = vi.fn();
 const activateDocumentWorkspace = vi.fn<() => Promise<WorkspaceSnapshot>>();
 const recentWorkspaces = [{ path: "/workspace", name: "workspace" }, { path: "/other", name: "其他资料" }];
 const listRecentWorkspaces = vi.fn(async () => recentWorkspaces);
+const forgetRecentWorkspace = vi.fn(async (folder: string) => recentWorkspaces.filter(item => item.path !== folder));
 const openWorkspaceFolder = vi.fn<(path: string) => Promise<WorkspaceSnapshot>>();
 const chooseWorkspaceFolder = vi.fn<() => Promise<string | null>>(async () => null);
 const sessionKey = "chalklee.session";
@@ -80,7 +81,7 @@ beforeEach(() => {
       readQuestionBasket: async () => [], onQuestionBankChange: () => () => {}, onConversionReveal: () => () => {},
       readQuestionTagTree: async () => ({ groups: [], tags: [] }), searchQuestionBank: async () => ({ total: 0, items: [], facets: {}, status: { state: "ready" } }),
       readQuestionBankOverview: async () => ({ documents: 0, questions: 0, tags: 0, recentDocuments: 0, recentQuestions: 0 }),
-      openDocumentInApp, reportDocumentOpened, activateDocumentWorkspace, listRecentWorkspaces, openWorkspaceFolder, chooseWorkspaceFolder, reportUnsavedChanges: () => {}, onCloseRequest: () => () => {},
+      openDocumentInApp, reportDocumentOpened, activateDocumentWorkspace, listRecentWorkspaces, forgetRecentWorkspace, openWorkspaceFolder, chooseWorkspaceFolder, reportUnsavedChanges: () => {}, onCloseRequest: () => () => {},
       onDocumentOpenRequest: (listener: (request: DesktopDocumentOpenRequest) => void) => { desktopOpenListener = listener; return () => { desktopOpenListener = undefined; }; }
     }
   });
@@ -706,6 +707,18 @@ describe("independent browser document view", () => {
     expect(tabNames()).toHaveLength(2);
     expect(tabNames().join()).toContain("另一个");
     expect(tabNames().join()).toContain("目标 文档");
+  });
+
+  it("takes a folder off the recent list without opening it, and keeps the menu open", async () => {
+    await mount(false);
+    click(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace-select .app-select-trigger")!);
+    const row = (label: string) => Array.from(document.querySelectorAll(".app-select-menu .app-select-option")).find(item => item.textContent === label);
+    expect(row("workspace")!.querySelector(".app-select-remove")).toBeNull();
+    await act(async () => { row("其他资料")!.querySelector(".app-select-remove")!.dispatchEvent(new window.Event("click", { bubbles: true })); });
+    expect(forgetRecentWorkspace).toHaveBeenCalledExactlyOnceWith("/other");
+    expect(openWorkspaceFolder).not.toHaveBeenCalled();
+    expect(row("其他资料")).toBeUndefined();
+    expect(row("workspace")).toBeDefined();
   });
 
   it("keeps the workspace and its unsaved tabs when saving before a switch fails", async () => {

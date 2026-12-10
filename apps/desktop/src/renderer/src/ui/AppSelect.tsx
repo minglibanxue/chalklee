@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition, findAppSelectOption, nextAppSelectOption, type AppSelectOption } from "./appSelectBehavior";
 
 const OPEN_EVENT = APP_MENU_OPEN_EVENT;
@@ -7,7 +7,7 @@ const OPEN_EVENT = APP_MENU_OPEN_EVENT;
 const MAX_FIT_WIDTH = 360;
 const useMenuLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", openRequest, onOpenRequestHandled, onOpen, onChange }: {
+export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", openRequest, onOpenRequestHandled, onOpen, onChange, onRemoveOption }: {
   value: string;
   /** Independent option groups can each show their current selection. */
   selectedValues?: readonly string[];
@@ -37,6 +37,8 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   onOpenRequestHandled?(): void;
   onOpen?(): void;
   onChange(value: string): void;
+  /** Removes an option that has a `removeLabel`; the menu stays open and the caller passes the shorter list. */
+  onRemoveOption?(option: AppSelectOption): void;
 }) {
   const id = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -123,6 +125,11 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     };
   }, [open, editable, triggerUnavailable, optionKey, menuWidth, menuAlign]);
 
+  // After an option is removed the highlight stays on the row that took its place.
+  useEffect(() => {
+    if (open && activeIndex >= visibleOptions.length) setActiveIndex(nextAppSelectOption(visibleOptions, visibleOptions.length, -1));
+  }, [open, activeIndex, visibleOptions]);
+
   useMenuLayoutEffect(() => {
     if (!open) return;
     const menu = menuRef.current;
@@ -160,6 +167,10 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       {icon != null ? <span className="app-select-option-icon" aria-hidden="true">{icon}</span> : null}
       <span style={option.style}>{option.label}</span>
       {option.meta ? <small className="app-select-meta">{option.meta}</small> : null}
+      {option.removeLabel && onRemoveOption ? <span className="app-select-remove" title={option.removeLabel} aria-hidden="true"
+        onClick={event => { event.preventDefault(); event.stopPropagation(); onRemoveOption(option); }}>
+        <X size={12} />
+      </span> : null}
     </button>;
   };
 
@@ -171,6 +182,10 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
         event.preventDefault(); event.stopPropagation(); closeMenu(); return;
       }
       if (event.key === "Tab") { closeMenu(); return; }
+      const highlighted = open ? visibleOptions[activeIndex] : undefined;
+      if (!editable && (event.key === "Delete" || event.key === "Backspace") && highlighted?.removeLabel && onRemoveOption) {
+        event.preventDefault(); event.stopPropagation(); onRemoveOption(highlighted); return;
+      }
       if (editable) {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault(); event.stopPropagation();

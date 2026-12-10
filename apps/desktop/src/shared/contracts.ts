@@ -383,6 +383,8 @@ export interface ChalkLeeDesktopApi {
   chooseWorkspaceFolder(): Promise<string | null>;
   /** Folders opened before that are there now, most recent first. */
   listRecentWorkspaces(): Promise<RecentWorkspace[]>;
+  /** Takes a folder off that list, leaving the folder itself alone, and returns the list as it is now. */
+  forgetRecentWorkspace(path: string): Promise<RecentWorkspace[]>;
   /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
   openWorkspaceFolder(path: string): Promise<WorkspaceSnapshot>;
   restoreWorkspace(): Promise<WorkspaceSnapshot | null>;

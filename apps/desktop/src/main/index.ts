@@ -21,7 +21,7 @@ import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
-import { availableRecentWorkspaces, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
+import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
 import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
@@ -1188,6 +1188,21 @@ function registerIpc(): void {
 
   handleDesktop("workspace:recent", async () => availableRecentWorkspaces(await recentWorkspaceList()));
 
+  handleDesktop("workspace:forget-recent", async (_event, candidate: unknown) => {
+    const root = typeof candidate === "string" ? candidate : "";
+    if (root === workspaceRoot) throw new Error("正在使用的工作区不能从列表中移除。");
+    const list = await recentWorkspaceList();
+    if (list.includes(root)) {
+      recentWorkspaces = forgetRecentWorkspace(list, root);
+      if (!process.env.CHALKLEE_DEV_WORKSPACE) {
+        const { workspaceRoot: saved } = await readWorkspaceState();
+        const current = workspaceRoot ?? (typeof saved === "string" && saved !== root ? saved : null);
+        await persistWorkspaceState(current, recentWorkspaces);
+      }
+    }
+    return availableRecentWorkspaces(await recentWorkspaceList());
+  });
+
   handleDesktop("workspace:open-folder", async (_event, candidate: unknown) => {
     const root = typeof candidate === "string" ? candidate : "";
     if (root !== chosenWorkspace && !(await recentWorkspaceList()).includes(root)) throw new Error("请用“打开文件夹”选择要打开的文件夹。");
@@ -1825,7 +1840,7 @@ async function recentWorkspaceList(): Promise<string[]> {
   return recentWorkspaces;
 }
 
-async function persistWorkspaceState(rootPath: string, recent: readonly string[]): Promise<void> {
+async function persistWorkspaceState(rootPath: string | null, recent: readonly string[]): Promise<void> {
   const target = settingsPath();
   const temporary = `${target}.${process.pid}.${randomUUID()}.next`;
   await mkdir(path.dirname(target), { recursive: true });

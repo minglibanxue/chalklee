@@ -13,6 +13,8 @@ export interface AppSelectOption {
   action?: boolean;
   /** Toggle options keep their check column and leave the menu open when clicked. */
   toggle?: boolean;
+  /** Shown on hover as a small × at the row's end, which calls `onRemoveOption`; also its tooltip, e.g. "从列表中移除". */
+  removeLabel?: string;
   /** The label's own style, so that a font is listed in its face. */
   style?: import("react").CSSProperties;
 }
