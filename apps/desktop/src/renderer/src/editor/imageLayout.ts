@@ -82,7 +82,9 @@ export function chalkLeeMoveImageTransaction(state: EditorState, id: string, des
 }
 
 export type ChalkLeePairImage = { node: PMNode; pos: number; question: PMNode; questionPos: number; index: number; label: string };
-export type ChalkLeeImagePair = { id: string; images: [ChalkLeePairImage, ChalkLeePairImage]; from: number; to: number };
+/** `rowAt` is where the shared row is drawn: after the second question's stem and options, before its answer and
+ * analysis, so the solutions shown under it can continue on the next page while the pictures stay with the prompts. */
+export type ChalkLeeImagePair = { id: string; images: [ChalkLeePairImage, ChalkLeePairImage]; from: number; to: number; rowAt: number };
 
 const candidateCache = new WeakMap<PMNode, ChalkLeePairImage[]>();
 
@@ -128,7 +130,12 @@ export function chalkLeeImagePairs(doc: PMNode): ChalkLeeImagePair[] {
   for (const [id, images] of groups) {
     if (images.length !== 2 || images[1].index !== images[0].index + 1 || images.some(i => claimed.has(i.index))) continue;
     images.forEach(i => claimed.add(i.index));
-    pairs.push({ id, images: images as [ChalkLeePairImage, ChalkLeePairImage], from: images[0].questionPos, to: images[1].questionPos + images[1].question.nodeSize });
+    const second = images[1], to = second.questionPos + second.question.nodeSize;
+    let rowAt = to;
+    second.question.forEach((child, offset) => {
+      if (rowAt === to && (child.type.name === "questionAnswer" || child.type.name === "questionAnalysis")) rowAt = second.questionPos + 1 + offset;
+    });
+    pairs.push({ id, images: images as [ChalkLeePairImage, ChalkLeePairImage], from: images[0].questionPos, to, rowAt });
   }
   return pairs;
 }

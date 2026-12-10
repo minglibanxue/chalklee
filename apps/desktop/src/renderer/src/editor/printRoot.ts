@@ -176,9 +176,24 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
   clone.querySelectorAll(".chalklee-image-tools, .chalklee-image-resize-controls, .chalklee-question-basket-mark, .chalklee-answer-lines-controls").forEach(element => element.remove());
   let pairedQuestions: ReturnType<typeof elementsByNodeId> | undefined;
   for (const row of clone.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
-    const firstId = row.querySelector<HTMLElement>("[data-pair-question]")?.dataset.pairQuestion;
+    const [firstId, secondId] = Array.from(row.querySelectorAll<HTMLElement>("[data-pair-question]"), cell => cell.dataset.pairQuestion);
     pairedQuestions ??= elementsByNodeId(clone, ".chalklee-question-object");
     let first = pairedQuestions.get(firstId);
+    const second = pairedQuestions.get(secondId);
+    // As on screen, a row drawn before the second question's answer and analysis keeps the first question whole
+    // with the second one down to the row; the solutions below it may go on to the next page.
+    if (first && second?.contains(row)) {
+      while (first.parentElement && !first.parentElement.contains(second)) first = first.parentElement;
+      first.style.breakInside = "avoid";
+      first.style.breakAfter = "avoid-page";
+      const parts = Array.from(row.parentElement?.children ?? []) as HTMLElement[];
+      for (const part of parts.slice(0, parts.indexOf(row) + 1)) {
+        if (part.matches(".chalklee-page-gap")) continue;
+        part.style.breakInside = "avoid";
+        if (part !== row) part.style.breakAfter = "avoid-page";
+      }
+      continue;
+    }
     while (first && first.parentElement !== row.parentElement && first.parentElement) first = first.parentElement;
     if (!first || first === row || first.parentElement !== row.parentElement) continue;
     const group = document.createElement("div");
