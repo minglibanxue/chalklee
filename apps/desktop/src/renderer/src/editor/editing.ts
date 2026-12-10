@@ -4,6 +4,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument } from "@chalklee/format";
 import { withUnknownAttrs } from "./unknownAttrs";
+import { liftLeadingCitations } from "../../../shared/document/citation";
 
 export type ChalkLeeQuestionTemplate = "choice" | "single-choice" | "multiple-choice" | "true-false" | "fill-blank" | "free-response";
 
@@ -994,7 +995,7 @@ export function questionBatchReplacementContent(
   result: ParsedQuestionBatchResult,
   createId: () => string = () => `node_${crypto.randomUUID()}`
 ): JSONContent[] {
-  return result.segments.flatMap((segment) => {
+  const content = result.segments.flatMap((segment): JSONContent[] => {
     if (segment.kind === "question") return [segment.draft.node];
     if (segment.kind === "answers") return [];
     return segment.source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => ({
@@ -1003,6 +1004,9 @@ export function questionBatchReplacementContent(
       content: [{ type: "text", text: line }]
     }));
   });
+  // A collection's “（2018 蛟川二模）” before a pasted question becomes its citation, printed after the number, as converting does.
+  liftLeadingCitations({ content: { type: "doc", content } } as unknown as Pick<ChalkLeeDocument, "content">);
+  return content;
 }
 
 export function createQuestionGroupTemplate(
