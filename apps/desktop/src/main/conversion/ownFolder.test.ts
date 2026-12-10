@@ -118,4 +118,14 @@ describe("a document delivered as a folder", () => {
     await write([{ type: "image", page: 0, crop: [0, 0, 200, 100] }]);
     await expect(packOwnFolder(folder, 200 * MB, "卷", cutWith(PNG))).rejects.toThrow("page");
   });
+
+  it("draws a cut picture in proportion with the document's text when its page is printed in larger type", async () => {
+    await writeFile(path.join(folder, "document.json"), JSON.stringify({ appearance: { body: { fontSizePt: 11 } }, content: [
+      { type: "image", page: 1, crop: [100, 200, 300, 150] },
+      { type: "image", page: 1, crop: [100, 500, 300, 150], widthPt: 150 }] }));
+    const cut: Cutter = async requests => requests.map(() => ({ data: PNG, mediaType: "image/png", widthPt: 180, heightPt: 90, box: [100, 200, 300, 150], fitted: false, printedBodyPt: 20 }));
+    const images = (await readChalkLeeArchive((await packOwnFolder(folder, 200 * MB, "卷", cut)).bytes)).document.content.content as any[];
+    // Text set at 11 pt from 20 pt type: 0.55 of its size on paper. A width the document gives stays.
+    expect(images.map(image => [image.attrs.widthPt, image.attrs.heightPt])).toEqual([[99, 49.5], [150, 75]]);
+  });
 });

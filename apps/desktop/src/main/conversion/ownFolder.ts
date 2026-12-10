@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
-import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
+import { figureTextScale } from "../../shared/conversion/printedText";
 
 /**
  * A document an external AI makes as a folder: `document.json` as a .chalklee stores it and its pictures in `assets/`,
@@ -21,8 +22,11 @@ export const OWN_FOLDER_DOCUMENT = "document.json";
 
 /** A picture named by where it is printed in the original: `{"type":"image","page":3,"crop":[x,y,width,height]}`, in thousandths of the page. */
 export interface CutRequest { page: number; crop: [number, number, number, number] }
-/** Such a picture as cut: its bytes, its size on paper, and the box it was cut from, fitted to the drawing. */
-export interface CutPicture { data: Uint8Array; mediaType: string; widthPt: number; heightPt: number; box: [number, number, number, number]; fitted: boolean }
+/**
+ * Such a picture as cut: its bytes, its size on paper, and the box it was cut from, fitted to the drawing; with the size
+ * the page's body text is printed at, when known, it is drawn in proportion with the document's text.
+ */
+export interface CutPicture { data: Uint8Array; mediaType: string; widthPt: number; heightPt: number; box: [number, number, number, number]; fitted: boolean; printedBodyPt?: number }
 /** What cuts those pictures from the original. */
 export type Cutter = (requests: CutRequest[]) => Promise<CutPicture[]>;
 /** Of each picture cut from the original: the node it went in, where it was asked for and where it was cut. */
@@ -118,7 +122,8 @@ async function cutPictures(document: Record<string, any>, cut: Cutter | undefine
     // Named by the place: two pictures cut from one place are one picture.
     const id = `cut_p${request.page}_${createHash("sha256").update(JSON.stringify(request)).digest("hex").slice(0, 8)}`;
     if (!assets.some(asset => asset.id === id)) assets.push({ id, path: `assets/cut/${id}${EXTENSIONS[picture.mediaType] ?? ".png"}`, mediaType: picture.mediaType, data: picture.data });
-    const given = Number(node.attrs?.widthPt ?? node.widthPt), widthPt = Number.isFinite(given) && given > 0 ? Math.min(given, 520) : picture.widthPt;
+    const given = Number(node.attrs?.widthPt ?? node.widthPt), scale = figureTextScale(Number(document.appearance?.body?.fontSizePt) || CHALKLEE_STANDARD_APPEARANCE.body.fontSizePt, picture.printedBodyPt);
+    const widthPt = Number.isFinite(given) && given > 0 ? Math.min(given, 520) : Math.min(picture.widthPt * scale, Math.max(picture.widthPt, 420));
     const alt = typeof node.alt === "string" && node.alt.trim() ? node.alt.trim().slice(0, 200) : node.attrs?.alt;
     for (const key of PLACE_KEYS) delete node[key];
     node.attrs = { ...node.attrs, assetId: id, widthPt: Math.round(widthPt * 100) / 100, heightPt: Math.round(widthPt * picture.heightPt / picture.widthPt * 100) / 100, ...(alt ? { alt } : {}) };

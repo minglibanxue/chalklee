@@ -554,7 +554,8 @@ export class ExternalImportService {
         const { png, rect, size } = cropImportFigure(unit, image, box, undefined, undefined, erase.length ? erase : undefined);
         const widthPt = Math.min(420, image.widthPt * rect.width / size.width);
         const whole: [number, number, number, number] = region ? [region[0] * 1000 + box[0] * region[2], region[1] * 1000 + box[1] * region[3], box[2] * region[2], box[3] * region[3]] : box as [number, number, number, number];
-        return { data: png, mediaType: "image/png", widthPt, heightPt: widthPt * rect.height / rect.width, box: whole, fitted: !!fitted };
+        const printedBodyPt = session.input.printedBodyPt?.[number];
+        return { data: png, mediaType: "image/png", widthPt, heightPt: widthPt * rect.height / rect.width, box: whole, fitted: !!fitted, ...(printedBodyPt ? { printedBodyPt } : {}) };
       });
     };
   }

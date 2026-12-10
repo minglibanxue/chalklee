@@ -6,10 +6,13 @@ import { chalkLeePageSize, type ChalkLeeArchiveAssetInput, type ChalkLeeBlockNod
 import type { ImportFollowUpItem, ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
+import { printedDocumentBodySize } from "../../shared/conversion/printedText";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
 import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
+import { autonomousLayoutDefaults } from "./autonomous/layout";
+import { drawFiguresWithText } from "./printedFigures";
 import { pageAgentDocumentBlocks, pageBlockIssues, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
 import { cropImportFigure } from "./sharpFigures";
 import { preserveImportPage } from "./draft";
@@ -149,6 +152,9 @@ export async function importIllustratedPages(options: {
   const started = Date.now();
   const units = input.units.filter(unit => pageImage(unit));
   const records = new Map<string, PageRecord>(), failed = new Map<string, string>();
+  // A workbook printed in large type for young pupils keeps its type size; its pictures are drawn in proportion with it.
+  const printedBody = printedDocumentBodySize(units[0]?.page ? input.printedBodyPt?.[units[0].page] : undefined, autonomousLayoutDefaults.fontSizePt);
+  const bodyPt = printedBody ?? autonomousLayoutDefaults.fontSizePt;
   // The cache folder belongs to this original and this model: another model is tried afresh.
   const unableFile = path.join(options.cacheDirectory, `page-agent-unable-${PAGE_AGENT_VERSION}.json`);
   if (await readCache(unableFile)) return undefined;
@@ -170,7 +176,9 @@ export async function importIllustratedPages(options: {
     const run = drawing.then(async () => {
       const page = pageImage(unit)!;
       const document = structuredClone(pagePreviewTemplate(template, unit));
+      document.appearance.body.fontSizePt = bodyPt;
       document.content.content = pageAgentDocumentBlocks([{ unitId: unit.id, blocks, figures }]).map(entry => entry.node);
+      drawFiguresWithText(document.content.content, bodyPt, input, () => unit.page, () => undefined);
       const assets: ChalkLeeArchiveAssetInput[] = figures.map(figure => ({ id: `${unit.id}_${figure.id}`, path: `assets/${unit.id}_${figure.id}.png`, mediaType: "image/png",
         data: cropImportFigure(unit, page, figure.box, undefined, undefined, figure.erase).png }));
       const scoped = AbortSignal.any([previewSignal, AbortSignal.timeout(60000)]);
@@ -248,6 +256,7 @@ export async function importIllustratedPages(options: {
   const notes = new Map<string, string>();
   const assemble = (): AutonomousDraft => {
     const draft = newAutonomousDraft();
+    if (printedBody) draft.layout = { fontSizePt: printedBody };
     const entries: { node: ChalkLeeBlockNode; unitIds: string[] }[] = [];
     let run: { unitId: string; blocks: PageBlock[]; figures: PageFigure[] }[] = [];
     const flush = () => { entries.push(...pageAgentDocumentBlocks(run)); run = []; };

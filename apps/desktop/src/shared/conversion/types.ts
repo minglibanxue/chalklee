@@ -132,6 +132,11 @@ export interface PreparedImport {
   units: ImportUnit[];
   warnings: string[];
   mathType?: { total: number; native: number };
+  /**
+   * The size a PDF's body text is printed at, by page number, in the points its figures are measured in: one size for
+   * all the pages of a file, found over them. Figures are drawn in proportion with the converted text by it.
+   */
+  printedBodyPt?: Record<string, number>;
 }
 
 export interface ImportProgress {
