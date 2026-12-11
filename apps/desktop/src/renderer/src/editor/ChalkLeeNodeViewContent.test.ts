@@ -7,7 +7,8 @@ function fixture(anchor = 1, head = anchor, position: number | undefined = 10) {
   const { document } = parseHTML('<div class="react-renderer"><section data-node-view-wrapper><div id="target" data-node-view-content></div></section><div data-node-view-content-react><p>题干</p></div></div>');
   const target = document.getElementById("target") as unknown as HTMLElement;
   const content = document.querySelector("[data-node-view-content-react]")!;
-  const owner = { editor: { state: { selection: { anchor, head } } }, node: { nodeSize: 20 }, getPos: () => position } as unknown as Pick<NodeViewProps, "editor" | "node" | "getPos">;
+  const editor = { state: { selection: { anchor, head } } } as NodeViewProps["editor"];
+  const owner = { editor, nodeSize: 20, getPos: (): number | undefined => position };
   const captureSelection = vi.fn();
   const attach = vi.fn((element: HTMLElement | null) => {
     if (element && element.firstChild !== content) {

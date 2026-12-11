@@ -1,7 +1,7 @@
 import { useReactNodeView, type NodeViewProps } from "@tiptap/react";
 import { useCallback, type HTMLAttributes } from "react";
 
-type ContentOwner = Pick<NodeViewProps, "editor" | "node" | "getPos">;
+type ContentOwner = Pick<NodeViewProps, "editor" | "getPos"> & { nodeSize: number };
 
 /** Newly mounted content lives directly under its ProseMirror node view until
  * React attaches it. Reading the browser selection for every such move forces
@@ -19,7 +19,7 @@ export function mountChalkLeeNodeViewContent(
   if (element && content) {
     const position = owner.getPos();
     const { anchor, head } = owner.editor.state.selection;
-    const end = typeof position === "number" ? position + owner.node.nodeSize : null;
+    const end = typeof position === "number" ? position + owner.nodeSize : null;
     const selectionInside = typeof position !== "number" || end === null
       || (anchor > position && anchor < end && head > position && head < end);
     if (!selectionInside) {
@@ -34,11 +34,12 @@ export function ChalkLeeNodeViewContent({
   as: Tag = "div",
   nodeView,
   ...props
-}: { as?: "div" | "table"; nodeView: ContentOwner } & HTMLAttributes<HTMLElement>) {
+}: { as?: "div" | "table"; nodeView: Pick<NodeViewProps, "editor" | "getPos" | "node"> } & HTMLAttributes<HTMLElement>) {
   const { nodeViewContentRef, nodeViewContentChildren } = useReactNodeView();
+  const { editor, getPos, node: { nodeSize } } = nodeView;
   const contentRef = useCallback((element: HTMLElement | null) => {
-    mountChalkLeeNodeViewContent(element, nodeView, nodeViewContentRef);
-  }, [nodeView.editor, nodeView.node, nodeView.getPos, nodeViewContentRef]);
+    mountChalkLeeNodeViewContent(element, { editor, getPos, nodeSize }, nodeViewContentRef);
+  }, [editor, getPos, nodeSize, nodeViewContentRef]);
   return <Tag {...props} ref={contentRef} data-node-view-content=""
     style={{ whiteSpace: "pre-wrap", ...props.style }}>{nodeViewContentChildren}</Tag>;
 }
