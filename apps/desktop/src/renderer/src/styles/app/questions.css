@@ -1,3 +1,9 @@
+/* Margin controls have their own z-index. Group distant questions for pointer hit
+   testing, and restore their normal stacking order ahead of the viewport. */
+.chalklee-editor-scroll .chalklee-paper[data-isolate-offscreen-questions] .chalklee-editor-content > [data-question-offscreen]:not(:hover, :focus-within, .ProseMirror-selectednode, :has(.menu-open, .ProseMirror-selectednode)) {
+  isolation: isolate;
+}
+
 .chalklee-question-object-head {
   position: absolute;
   z-index: 4;

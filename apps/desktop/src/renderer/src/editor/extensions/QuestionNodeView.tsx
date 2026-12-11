@@ -7,7 +7,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
-import { observeQuestionStripeViewport } from "../questionStripes";
+import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
@@ -167,7 +167,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const controlsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const wrapper = controlsRef.current?.parentElement?.parentElement;
-    if (wrapper) return observeQuestionStripeViewport(editor, wrapper, getPos);
+    if (wrapper) return observePaperQuestionViewport(editor, wrapper, getPos);
   }, [editor, getPos]);
   const questionDrag = useChalkLeeQuestionDrag(editor, String(node.attrs.id), (targetId, after) => {
     setActionsOpen(false);

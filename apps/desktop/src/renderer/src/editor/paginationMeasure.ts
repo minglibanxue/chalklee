@@ -440,8 +440,8 @@ function invalidateChalkLeeFlowBlocks(content: HTMLElement, cache: ChalkLeeFlowM
     if (attributeName === "data-chalklee-auto-number") continue;
     // Toolbar tooltips do not participate in paper layout.
     if (attributeName === "title" || attributeName === "data-chalk-lee-tooltip") continue;
-    // Question stripes change the background and shadow, including when deleting a question flips subsequent stripes.
-    if (attributeName === "data-question-stripe" || attributeName === "data-stripe-top") continue;
+    // Striping and the stacking order of distant controls change paint without changing measured geometry.
+    if (attributeName === "data-question-stripe" || attributeName === "data-stripe-top" || attributeName === "data-question-offscreen") continue;
     // The paper's height follows its page count. prepareChalkLeeFlowMeasurements compares the rest of its style.
     if (target !== content && attributeName === "style" && target instanceof Element && target.matches(".chalklee-paper")) continue;
     // A node taken out of the page, as a paragraph the editor drew again: its removal is recorded where it was.
