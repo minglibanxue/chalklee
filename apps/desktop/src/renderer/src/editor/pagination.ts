@@ -77,7 +77,7 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
   const place = (gap: HTMLElement, measured: ReturnType<typeof measure>, paperTop: number) => {
     const wanted = dimensions(gap, measured);
     const coordinate = Math.max(Math.abs(paperTop / safeScale), Math.abs(measured.top));
-    const tolerance = Math.min(.375, .1 + coordinate * 4 * 2 ** -23);
+    const tolerance = Math.min(.09375, .025 + coordinate * 2 ** -23);
     if (residual(gap, wanted) <= tolerance) return null;
     const { fill, total } = wanted;
     gap.style.setProperty("--chalklee-gap-fill", `${fill}px`);
@@ -101,14 +101,27 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     });
     if (!moved) return;
   }
-  // Collapsed table borders can contribute height that isn't part of the row's declared CSS height. Where that keeps
-  // the spacers from settling together, correct them one at a time.
-  for (const gap of gaps) {
+  // Collapsed borders and line boxes can absorb part of the predicted shift. Read a short run
+  // together, then check the result before moving on. Only a run beyond the rounding tolerance
+  // needs ordered reads and writes at distant sheet edges.
+  const roundingTolerance = 3 / 16;
+  for (let start = 0; start < gaps.length; start += 32) {
+    const run = gaps.slice(start, start + 32);
     const paperTop = paper.getBoundingClientRect().top;
-    const item = measure(gap, paperTop);
-    // A correction can move the following table. Only write a height if the actual edge is out of place,
-    // so that reading the next spacer does not force another layout for a subpixel rounding difference.
-    place(gap, item, paperTop);
+    const measurements = run.map(gap => measure(gap, paperTop));
+    if (run.every((gap, index) => residual(gap, dimensions(gap, measurements[index])) <= roundingTolerance)) continue;
+    let shift = 0;
+    run.forEach((gap, index) => {
+      const item = measurements[index];
+      shift += place(gap, { ...item, top: item.top + shift }, paperTop) ?? 0;
+    });
+    const top = paper.getBoundingClientRect().top;
+    if (run.every(gap => residual(gap, dimensions(gap, measure(gap, top))) <= roundingTolerance)) continue;
+    for (const gap of run) {
+      const origin = paper.getBoundingClientRect().top;
+      const item = measure(gap, origin);
+      if (residual(gap, dimensions(gap, item)) > roundingTolerance) place(gap, item, origin);
+    }
   }
 }
 
