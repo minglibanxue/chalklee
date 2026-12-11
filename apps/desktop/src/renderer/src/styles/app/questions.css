@@ -18,6 +18,12 @@
   user-select: none;
 }
 
+/* On short questions the next grip can overlap this question's basket. Keep
+   inactive margin controls underneath the ones the teacher can already see. */
+.chalklee-editor-scroll .chalklee-question-object:not(:hover, :focus-within, .selected, .is-editing, .menu-open) > .chalklee-question-object-head {
+  z-index: 0;
+}
+
 /* The handle and basket sit in the margin, apart from the question. This transparent strip covers their column and
    the gap to the question's edge, so moving from the text to a control never leaves the question and they stay shown. */
 .chalklee-question-object-head::before {
