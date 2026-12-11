@@ -340,8 +340,23 @@ export function measureChalkLeePagination(
 
   const breaks = paginateChalkLeeFlow(items, contentHeight, items.length, (firstBroken - 1) * contentHeight);
   const singleColumn = (document.appearance.page.columnCount ?? 1) <= 1;
+  const doc = editor.state.doc;
+  let rootBoundaries: Set<number> | undefined;
+  if (singleColumn && content === editor.view.dom && doc.childCount >= 128 && breaks.length >= 32) {
+    // At a boundary between unmarked top-level blocks domAtPos(pos, 0) returns the
+    // editor root. These gaps have no enclosing frame or indent. Find their positions
+    // in one walk instead of resolving each one from the first view sibling.
+    const positions = new Set<number>();
+    let previousMarked = false;
+    doc.forEach((node, pos) => {
+      if (!previousMarked && !node.marks.length) positions.add(pos);
+      previousMarked = node.marks.length > 0;
+    });
+    rootBoundaries = positions;
+  }
   const gaps: ChalkLeePageGapSpec[] = breaks.map((pageBreak, index) => ({
-      ...(singleColumn && pageBreak.kind !== "table" ? chalkLeeGapPlacement(editor, content, pageBreak.pos, safeScale, marginLeftPx) : {}),
+      ...(singleColumn && pageBreak.kind !== "table" && !rootBoundaries?.has(pageBreak.pos)
+        ? chalkLeeGapPlacement(editor, content, pageBreak.pos, safeScale, marginLeftPx) : {}),
       pos: pageBreak.pos,
       page: index + 1 + firstBroken,
       kind: pageBreak.kind,
