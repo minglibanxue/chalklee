@@ -1,26 +1,34 @@
-import { lstatSync, readdirSync, realpathSync, watch, type Stats } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, watch } from "node:fs";
 import path from "node:path";
 import { documentKind, isGoneTreeEntry, isIgnoredName } from "./treeEntries";
 import type { WorkspaceWatchMessage } from "./watcher";
 
 const WRITE_SETTLE_MS = 220;
 
-function readEntry(file: string): Stats | undefined {
+// Directory events need only their kind. Keep the file fields required to detect replacements and edits.
+type WatchedFile = { dev: number; ino: number; mtimeMs: number; ctimeMs: number; size: number };
+type WatchedEntry = WatchedFile | "directory";
+
+function readEntry(file: string): WatchedEntry | undefined {
   try {
     const stats = lstatSync(file);
-    if (stats.isDirectory() || (stats.isFile() && documentKind(file))) return stats;
+    if (stats.isDirectory()) return "directory";
+    if (stats.isFile() && documentKind(file)) {
+      const { dev, ino, mtimeMs, ctimeMs, size } = stats;
+      return { dev, ino, mtimeMs, ctimeMs, size };
+    }
   } catch (error) { if (!isGoneTreeEntry(error)) throw error; }
 }
 
-function readTree(root: string): Map<string, Stats> {
-  const entries = new Map<string, Stats>();
+function readTree(root: string): Map<string, WatchedEntry> {
+  const entries = new Map<string, WatchedEntry>();
   const pending = [root];
   while (pending.length) {
     const file = pending.pop()!;
     const stats = readEntry(file);
     if (!stats) continue;
     entries.set(file, stats);
-    if (!stats.isDirectory()) continue;
+    if (stats !== "directory") continue;
     try {
       for (const child of readdirSync(file, { withFileTypes: true })) {
         if (!isIgnoredName(child.name) && (child.isDirectory() || (child.isFile() && documentKind(child.name)))) {
@@ -36,7 +44,7 @@ function readTree(root: string): Map<string, Stats> {
 export function watchRecursiveWorkspace(root: string, report: (message: WorkspaceWatchMessage) => void, failed: (error: unknown) => void) {
   const pending = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let entries: Map<string, Stats>;
+  let entries: Map<string, WatchedEntry>;
   const watcher = watch(root, { recursive: true }, (_event, filename) => {
     const file = filename ? path.resolve(root, filename) : root;
     const relative = path.relative(root, file);
@@ -49,30 +57,31 @@ export function watchRecursiveWorkspace(root: string, report: (message: Workspac
   catch (error) { watcher.close(); throw error; }
   watcher.on("error", failed);
 
-  function compare(file: string, before?: Stats, after?: Stats) {
-    if (before?.isDirectory() && !after?.isDirectory()) report({ kind: "directory-removed", path: file });
-    if (before?.isFile() && !after?.isFile()) report({ kind: "removed", path: file });
-    if (after?.isDirectory() && !before?.isDirectory()) report({ kind: "directory-added", path: file });
-    if (!after?.isFile()) return;
-    if (!before?.isFile() || before.ino !== after.ino || before.dev !== after.dev
-        || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || before.size !== after.size) {
-      report({ kind: before?.isFile() ? "changed" : "added", path: file, stats: { mtimeMs: after.mtimeMs, size: after.size } });
+  function compare(file: string, before?: WatchedEntry, after?: WatchedEntry) {
+    if (before === "directory" && after !== "directory") report({ kind: "directory-removed", path: file });
+    const previous = before === "directory" ? undefined : before;
+    const current = after === "directory" ? undefined : after;
+    if (previous && !current) report({ kind: "removed", path: file });
+    if (after === "directory" && before !== "directory") report({ kind: "directory-added", path: file });
+    if (current && (!previous || previous.ino !== current.ino || previous.dev !== current.dev
+        || previous.mtimeMs !== current.mtimeMs || previous.ctimeMs !== current.ctimeMs || previous.size !== current.size)) {
+      report({ kind: previous ? "changed" : "added", path: file, stats: { mtimeMs: current.mtimeMs, size: current.size } });
     }
   }
 
   function flush() {
     timer = undefined;
     let rescan = false;
-    const updates = new Map<string, Stats | undefined>();
+    const updates = new Map<string, WatchedEntry | undefined>();
     for (const file of pending) {
       try {
         // Paths from a moved or replaced parent are reconciled against the real directory tree.
-        if (file === root || entries.get(file)?.isDirectory() || realpathSync(path.dirname(file)) !== path.dirname(file)) {
+        if (file === root || entries.get(file) === "directory" || realpathSync(path.dirname(file)) !== path.dirname(file)) {
           rescan = true;
           break;
         }
         const stats = readEntry(file);
-        if (stats?.isDirectory()) { rescan = true; break; }
+        if (stats === "directory") { rescan = true; break; }
         updates.set(file, stats);
       } catch (error) {
         if (isGoneTreeEntry(error)) { rescan = true; break; }

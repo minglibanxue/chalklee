@@ -44,6 +44,8 @@ export class WorkspaceTreeService {
       else {
         request.root.children = reply.children;
         request.resolve(reply.files);
+        // Once a large listing has been delivered its scan heap can be released.
+        if (reply.files.length >= 10000 && !this.pending.size) this.close();
       }
     });
     const unavailable = () => { if (this.worker === worker) this.close(); };
