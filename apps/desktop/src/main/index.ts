@@ -83,7 +83,7 @@ import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, s
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import { findDocumentKnowledge, type KnowledgeAsk } from "./questionBank/knowledgeAi";
 import { tagTreeLookup } from "../shared/questionBank/tagTree";
-import { knowledgeMarksFor, knowledgeOrganizeInstruction, withoutKnowledge, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
+import { knowledgeMarksFor, knowledgeOrganizeInstruction, withKnowledgeDetails, withoutKnowledge, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
@@ -1652,6 +1652,26 @@ function registerIpc(): void {
     } finally { await reindex(changes.map(change => change.path)); }
     if (!changes.length) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
     return { undoId: rememberKnowledgeChanges(changes) };
+  }));
+  handleDesktop("question-bank:edit-knowledge", (_event, filePath: unknown, knowledgeId: unknown, input: unknown) => queueLibraryEdit(async () => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (typeof filePath !== "string" || typeof knowledgeId !== "string" || !input || typeof input !== "object") throw new Error("请选择知识。");
+    const given = input as { title?: unknown; tags?: unknown };
+    const patch: { title?: string | null; tags?: string[] } = {};
+    if ("title" in given) patch.title = typeof given.title === "string" ? given.title : null;
+    if (Array.isArray(given.tags)) patch.tags = given.tags.filter((tag): tag is string => typeof tag === "string");
+    const copies = await questionBank.knowledgeCopies(filePath, knowledgeId);
+    const library = libraryDocuments(root);
+    const changes: KnowledgeMarkChange[] = [];
+    try {
+      // Every copy takes the same name and knowledge points, as a question's tags reach all its copies.
+      for (const copy of copies.length ? copies : [{ path: filePath, relativePath: path.relative(root, filePath).split(path.sep).join("/"), knowledgeId }]) {
+        const change = await library.changeKnowledgeMarks(copy.path, document => withKnowledgeDetails(document, copy.relativePath, copy.knowledgeId, patch), "已修改知识，可撤销");
+        if (change) changes.push(change);
+      }
+    } finally { await reindex(changes.map(change => change.path)); }
+    return { undoId: changes.length ? rememberKnowledgeChanges(changes) : null, papers: changes.length };
   }));
   handleDesktop("question-bank:undo-knowledge", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<KnowledgeUndoResult> => {
     const root = workspaceRoot;

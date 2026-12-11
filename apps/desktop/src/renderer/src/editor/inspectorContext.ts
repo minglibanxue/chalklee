@@ -13,14 +13,15 @@ import type { ChalkLeeQuestionStats } from "../../../shared/document/questionSta
 export type ChalkLeeInspectorSubject =
   | { kind: "question"; id: string; label: string | null }
   | { kind: "box"; id: string }
+  | { kind: "knowledge"; id: string }
   | { kind: "paperElement"; element: ChalkLeePaperElement };
 
 /**
  * The properties' pages: the document's, with its cover, contents, header and footer on pages of their own over it;
- * the question's; and the box's.
+ * the question's; the box's; and the knowledge's.
  */
-export type ChalkLeeInspectorTab = "document" | "question" | "box";
-/** Where a page shows: the document's own pane, or the selection's, which the question and box pages share. */
+export type ChalkLeeInspectorTab = "document" | "question" | "box" | "knowledge";
+/** Where a page shows: the document's own pane, or the selection's, which the question, box and knowledge pages share. */
 export type ChalkLeeInspectorPage = "document" | "selection";
 export const chalkLeeInspectorPane = (tab: ChalkLeeInspectorTab): ChalkLeeInspectorPage => tab === "document" ? "document" : "selection";
 
@@ -29,6 +30,8 @@ export const CHALKLEE_PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", he
 
 /** A box as the box page names it: its title, or its place among the paper's boxes. */
 export interface ChalkLeeInspectorBox { id: string; label: string }
+/** A piece of knowledge as the knowledge page names it, by its first block. */
+export interface ChalkLeeInspectorKnowledge { id: string; label: string }
 
 export interface ChalkLeeInspectorTarget {
   owner: HTMLElement;
@@ -46,6 +49,10 @@ export interface ChalkLeeInspectorTarget {
   box?: ChalkLeeInspectorBox | null;
   /** The paper's boxes in order, which the box page steps through. */
   boxes?: readonly ChalkLeeInspectorBox[];
+  /** The piece of knowledge the knowledge page shows, the one selected last. */
+  knowledge?: ChalkLeeInspectorKnowledge | null;
+  /** The paper's knowledge in order, which the knowledge page steps through. */
+  knowledgePieces?: readonly ChalkLeeInspectorKnowledge[];
   /** A box the caret is in, or selected text, when no question is selected. */
   pointedAt?: AssistantPointedAt | null;
   page: ChalkLeePageAppearance;
@@ -81,6 +88,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.caretQuestion?.id === next.caretQuestion?.id && current.caretQuestion?.label === next.caretQuestion?.label && sameChalkLeeInspectorSubject(current.subject, next.subject) && current.pointedAt === next.pointedAt
     && current.question?.id === next.question?.id && current.question?.label === next.question?.label
     && current.box?.id === next.box?.id && current.box?.label === next.box?.label && current.boxes === next.boxes
+    && current.knowledge?.id === next.knowledge?.id && current.knowledge?.label === next.knowledge?.label && current.knowledgePieces === next.knowledgePieces
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.runningLabels?.header === next.runningLabels?.header && current.runningLabels?.footer === next.runningLabels?.footer
@@ -93,7 +101,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
 export function sameChalkLeeInspectorSubject(a: ChalkLeeInspectorSubject | null | undefined, b: ChalkLeeInspectorSubject | null | undefined) {
   if (!a || !b) return !a === !b;
   if (a.kind === "question") return b.kind === "question" && a.id === b.id && a.label === b.label;
-  if (a.kind === "box") return b.kind === "box" && a.id === b.id;
+  if (a.kind === "box" || a.kind === "knowledge") return b.kind === a.kind && a.id === b.id;
   return b.kind === "paperElement" && a.element === b.element;
 }
 
@@ -121,7 +129,7 @@ export const ChalkLeeInspectorContext = createContext<{
   /** Where the selected question's or box's properties go, on the selection pane. */
   host: HTMLDivElement | null;
   /** Which of them the selection pane shows. */
-  selectionTab?: "question" | "box";
+  selectionTab?: "question" | "box" | "knowledge";
   setHost(host: HTMLDivElement | null): void;
   /** Where the document's looks go, on the document page: its layout, headings, question numbers and answers. */
   stylesHost?: HTMLDivElement | null;

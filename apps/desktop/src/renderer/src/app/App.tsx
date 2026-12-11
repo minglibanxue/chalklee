@@ -596,7 +596,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     releaseTarget: releaseInspectorTarget,
     workspaceRoot: workspace?.root.path ?? null,
     propertiesVisible: inspectorShown && !libraryPlace,
-    selectionTab: inspectorPage === "box" ? "box" as const : "question" as const,
+    selectionTab: inspectorPage === "box" || inspectorPage === "knowledge" ? inspectorPage : "question" as const,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)

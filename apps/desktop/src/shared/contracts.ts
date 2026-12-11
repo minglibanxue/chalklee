@@ -482,6 +482,8 @@ export interface ChalkLeeDesktopApi {
   /** Copies what to paste into an AI app outside ChalkLee to have it do the same; returns how many documents it names. */
   copyKnowledgeInstruction?(request: { folders?: string[]; paths?: string[] }): Promise<number>;
   dismissKnowledge?(path: string, knowledgeId: string): Promise<{ undoId: string | null }>;
+  /** Renames a piece of knowledge or gives it other knowledge points, in every document holding it; an empty name or none goes back to its own. */
+  editKnowledge?(path: string, knowledgeId: string, patch: { title?: string | null; tags?: string[] }): Promise<{ undoId: string | null; papers: number }>;
   undoKnowledgeChange?(undoId: string): Promise<KnowledgeUndoResult>;
   onKnowledgeProgress?(listener: (progress: KnowledgeOrganizeProgress) => void): () => void;
   /** The question's first figure (stem first), for compact basket rows; null when it has none. */

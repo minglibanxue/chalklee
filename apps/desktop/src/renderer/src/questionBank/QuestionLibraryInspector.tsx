@@ -1,5 +1,6 @@
-import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
+import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
@@ -90,19 +91,83 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
 
 /** Where a piece of knowledge is and what it is about; it changes in its document, its knowledge points with the questions after it. */
 function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(item: KnowledgeResult): void }) {
+  const [title, setTitle] = useState(item.title);
+  const [tags, setTags] = useState(item.tags);
+  const [saving, setSaving] = useState(false);
+  // What the last edit did, with its undo; or what undoing it did.
+  const [outcome, setOutcome] = useState<{ papers: number; undoId: string | null } | { undone: string } | { error: string } | null>(null);
+  // Saved changes come back through the index; keep showing them until they do.
+  useEffect(() => { setTitle(item.title); setTags(item.tags); }, [item]);
+  useEffect(() => { setOutcome(null); }, [item.path, item.knowledgeId]);
+  const editable = Boolean(window.chalkLee.editKnowledge);
+  const save = async (patch: { title?: string | null; tags?: string[] }, undo: () => void) => {
+    setSaving(true);
+    setOutcome(null);
+    try {
+      const result = await window.chalkLee.editKnowledge!(item.path, item.knowledgeId, patch);
+      if (result.papers) setOutcome(result); else undo();
+    } catch (reason) {
+      undo();
+      setOutcome({ error: `未能保存：${reason instanceof Error ? reason.message : String(reason)}` });
+    } finally { setSaving(false); }
+  };
+  const undoEdit = async () => {
+    if (!outcome || !("undoId" in outcome) || !outcome.undoId) return;
+    setSaving(true);
+    try {
+      const result = await window.chalkLee.undoKnowledgeChange!(outcome.undoId);
+      setOutcome({ undone: result.kept.length ? `${paperNames(result.kept)}之后又改过知识，保留了新的修改` : "已撤销这次修改" });
+    } catch (reason) {
+      setOutcome({ error: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` });
+    } finally { setSaving(false); }
+  };
+  const commitTitle = () => {
+    const next = title.replace(/\s+/g, " ").trim();
+    if (next === item.title) { setTitle(item.title); return; }
+    // Emptied, it is named by its own words again.
+    void save({ title: next || null }, () => setTitle(item.title));
+  };
+  const changeTags = (change: ChalkLeeTagChange) => {
+    const next = normalizeChalkLeeTags("add" in change ? [...tags, ...change.add.split(/[,，;；\n]+/)] : tags.filter(tag => tag !== change.remove));
+    if (JSON.stringify(next) === JSON.stringify(tags)) return;
+    const previous = tags;
+    setTags(next);
+    void save({ tags: next }, () => setTags(previous));
+  };
+  const note = saving ? "正在保存到文档…"
+    : !outcome ? "名称和知识点直接保存到文档；内容在文档中修改。"
+    : "error" in outcome ? outcome.error
+    : "undone" in outcome ? outcome.undone
+    : outcome.papers > 1 ? `已保存到 ${outcome.papers} 份文档` : "已保存到文档";
   return (
-    <div className="chalklee-question-settings chalklee-question-settings-panel question-library-settings" role="group" aria-label="知识属性">
+    <div className="chalklee-question-settings chalklee-question-settings-panel question-library-settings" role="group" aria-label="知识属性" aria-busy={saving}>
       <section className="chalklee-property-group" aria-label="常用设置">
         <div className="chalklee-property-card">
-          <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
-            <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>知识点</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
+          <div className="chalklee-property-row">
+            <PenLine size={16} strokeWidth={1.75} aria-hidden="true" /><span>名称</span>
+            <span className="chalklee-paper-number-input chalklee-property-input chalklee-citation-input">
+              <input aria-label="知识名称" value={title} maxLength={KNOWLEDGE_TITLE_MAX} spellCheck={false} disabled={saving || !editable}
+                onChange={event => setTitle(event.target.value)} onBlur={commitTitle}
+                onKeyDown={event => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+                  else if (event.key === "Escape") { event.preventDefault(); setTitle(item.title); }
+                }} />
+            </span>
           </div>
+          {editable ? <ChalkLeeQuestionTags tags={tags} name="知识点" label="知识点" onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+            : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
+              <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>知识点</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
+            </div>}
           {item.trail.length ? <div className="chalklee-property-row chalklee-property-count" title={item.trail.join(" › ")}>
             <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>位置</span><small className="question-library-knowledge-value">{item.trail.join(" › ")}</small>
           </div> : null}
         </div>
       </section>
-      <p className="question-library-note">{item.marked ? "由 ChalkLee AI 整理，内容在文档中修改。" : "按标题识别，知识点取自它后面例题的标签；内容在文档中修改。"}</p>
+      <p className="question-library-note" aria-live="polite">
+        {note}
+        {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
+      </p>
       <section className="chalklee-property-group question-library-source" aria-label="来源">
         <header>
           <span>来源</span>

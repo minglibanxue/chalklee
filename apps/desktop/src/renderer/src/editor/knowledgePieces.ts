@@ -1,0 +1,140 @@
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { NodeSelection, Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import type { ChalkLeeDocument } from "@chalklee/format";
+import { knowledgeMarkOf, knowledgeRanges } from "../../../shared/questionBank/knowledge";
+import type { KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
+import type { ChalkLeePaperSettings } from "./paperSettings";
+
+/** A piece of knowledge on the paper, by its first and last top-level block. */
+export interface ChalkLeeKnowledgePiece {
+  id: string;
+  lastId: string;
+  /** Its name as the question bank lists it. */
+  title: string;
+  /** The name the teacher or ChalkLee AI gave it; null when its own words name it. */
+  ownTitle: string | null;
+  /** What names it without a name of its own: its heading, its box's title or its opening words. */
+  autoTitle: string;
+  tags: string[];
+  /** Whether its knowledge points were set for it, rather than taken from the questions after it. */
+  ownTags: boolean;
+  /** Marked by ChalkLee AI or the teacher, rather than found by its headings. */
+  marked: boolean;
+  /** Its first and last top-level block's index in the paper it was read from. */
+  from: number;
+  to: number;
+}
+
+type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
+
+const isQuestionNode = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
+const holdsQuestionNode = (node: ProseMirrorNode) => {
+  if (isQuestionNode(node)) return true;
+  let found = false;
+  node.descendants(child => { if (found) return false; if (isQuestionNode(child)) { found = true; return false; } return true; });
+  return found;
+};
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+const STARTS = new Set(["heading", "paragraph", "box"]);
+
+/** The paper as the question bank reads it for its knowledge: its questions only by their ids and knowledge points. */
+export function chalkLeeKnowledgeDocument(doc: ProseMirrorNode, title: string): ChalkLeeDocument {
+  const content: JsonNode[] = [];
+  doc.forEach(node => content.push(isQuestionNode(node)
+    ? { type: node.type.name, attrs: { id: node.attrs.id, ...(Array.isArray(node.attrs.tags) ? { tags: node.attrs.tags } : {}) } }
+    : node.toJSON()));
+  const paper = doc.attrs.runtimeMetadata as ChalkLeePaperSettings | null;
+  return {
+    metadata: { title, ...(paper?.grade != null ? { grade: paper.grade } : {}), ...(paper?.subject ? { subject: paper.subject } : {}), ...(paper?.knowledgeMarked ? { knowledgeMarked: true } : {}) },
+    content: { type: "doc", content }
+  } as unknown as ChalkLeeDocument;
+}
+
+function autoTitleOf(node: ProseMirrorNode, single: boolean) {
+  if (node.type.name === "box" && typeof node.attrs.label === "string" && oneLine(node.attrs.label)) return oneLine(node.attrs.label);
+  let first = "";
+  if (node.type.name === "box") node.forEach(child => { first ||= oneLine(child.textContent); });
+  else first = oneLine(node.textContent);
+  if (node.type.name === "heading") return first;
+  return first.length <= 24 && !single ? first : `${first.slice(0, 24)}…`;
+}
+
+/** The paper's knowledge as the question bank finds it: marked, or else found by its headings. */
+export function chalkLeeKnowledgePieces(doc: ProseMirrorNode, title: string, relativePath: string): ChalkLeeKnowledgePiece[] {
+  const document = chalkLeeKnowledgeDocument(doc, title);
+  const marked = document.metadata.knowledgeMarked === true;
+  const blocks = document.content.content as unknown as JsonNode[];
+  const index = new Map(blocks.map((block, at) => [String(block.attrs?.id ?? ""), at]));
+  return knowledgeRanges(document, relativePath).flatMap(range => {
+    const from = index.get(range.id), to = index.get(range.lastId);
+    if (from === undefined || to === undefined) return [];
+    const mark = marked ? knowledgeMarkOf(blocks[from]) : null;
+    return [{ ...range, ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(doc.child(from), from === to), ownTags: Boolean(mark?.tags?.length), marked, from, to }];
+  });
+}
+
+/** The pieces where the paper holds them now, by their blocks' ids; one whose blocks are gone or out of order is left out. */
+export function chalkLeeKnowledgeSpans(doc: ProseMirrorNode, pieces: readonly ChalkLeeKnowledgePiece[]): ChalkLeeKnowledgePiece[] {
+  if (!pieces.length) return [];
+  const index = new Map<string, number>();
+  doc.forEach((node, _offset, at) => { if (typeof node.attrs.id === "string") index.set(node.attrs.id, at); });
+  return pieces.flatMap(piece => {
+    const from = index.get(piece.id), to = index.get(piece.lastId);
+    return from === undefined || to === undefined || to < from ? [] : [from === piece.from && to === piece.to ? piece : { ...piece, from, to }];
+  });
+}
+
+export const chalkLeeKnowledgeAt = (spans: readonly ChalkLeeKnowledgePiece[], index: number) => spans.find(span => span.from <= index && index <= span.to) ?? null;
+
+/** Where a top-level block starts and ends. */
+function blockBounds(doc: ProseMirrorNode, index: number) {
+  let position = 0;
+  for (let at = 0; at < index; at++) position += doc.child(at).nodeSize;
+  return { from: position, to: position + doc.child(index).nodeSize };
+}
+
+/** The top-level blocks of a piece as positions: the start of its first and the end of its last. */
+export function chalkLeeKnowledgeBounds(doc: ProseMirrorNode, span: Pick<ChalkLeeKnowledgePiece, "from" | "to">) {
+  if (span.to >= doc.childCount) return null;
+  return { from: blockBounds(doc, span.from).from, to: blockBounds(doc, span.to).to };
+}
+
+/** The whole text of a piece selected, as the teacher drags over it: to copy, delete or type over it. */
+export function chalkLeeSelectKnowledgeTransaction(state: EditorState, span: Pick<ChalkLeeKnowledgePiece, "from" | "to">) {
+  const bounds = chalkLeeKnowledgeBounds(state.doc, span);
+  if (!bounds) return null;
+  const start = Selection.findFrom(state.doc.resolve(bounds.from), 1, true);
+  const end = Selection.findFrom(state.doc.resolve(bounds.to), -1, true);
+  if (!start || !end || end.to < start.from) return null;
+  return state.tr.setSelection(TextSelection.create(state.doc, start.from, end.to));
+}
+
+/** The top-level blocks a selection covers, when they can be made one piece of knowledge by hand. */
+export function chalkLeeKnowledgeSelection(state: EditorState): { firstId: string; lastId: string; from: number; to: number } | null {
+  const { selection, doc } = state;
+  if (selection.empty) return null;
+  const from = selection.$from.index(0);
+  let to = selection.$to.index(0);
+  // Dragged to the very start of the next block, it ends before it.
+  if (to > from && selection.$to.depth >= 1 && selection.$to.pos === selection.$to.start(1)) to--;
+  const wholeBox = selection instanceof NodeSelection && selection.node.type.name === "box";
+  if (to >= doc.childCount || (to === from && !wholeBox)) return null;
+  const first = doc.child(from);
+  if (!STARTS.has(first.type.name)) return null;
+  for (let at = from; at <= to; at++) if (holdsQuestionNode(doc.child(at))) return null;
+  const firstId = first.attrs.id, lastId = doc.child(to).attrs.id;
+  return typeof firstId === "string" && typeof lastId === "string" ? { firstId, lastId, from, to } : null;
+}
+
+/** The paper with these knowledge marks and no others, as one step: undone together with whether it is marked. */
+export function chalkLeeKnowledgeMarksTransaction(state: EditorState, next: KnowledgeMarkState) {
+  const transaction = state.tr;
+  state.doc.forEach((node, position) => {
+    if (!("knowledge" in node.attrs)) return;
+    const wanted = typeof node.attrs.id === "string" ? next.marks[node.attrs.id] ?? null : null;
+    if (JSON.stringify(node.attrs.knowledge ?? null) !== JSON.stringify(wanted)) transaction.setNodeAttribute(position, "knowledge", wanted);
+  });
+  const paper = (state.doc.attrs.runtimeMetadata as ChalkLeePaperSettings | null) ?? { year: null, grade: null, note: null, citation: null, subject: null };
+  if ((paper.knowledgeMarked === true) !== next.marked) transaction.setDocAttribute("runtimeMetadata", { ...paper, knowledgeMarked: next.marked });
+  return transaction.steps.length ? transaction : null;
+}

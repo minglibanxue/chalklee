@@ -221,6 +221,7 @@ const api: ChalkLeeDesktopApi = {
   stopOrganizingKnowledge: () => ipcRenderer.invoke("question-bank:stop-knowledge"),
   copyKnowledgeInstruction: request => ipcRenderer.invoke("question-bank:copy-knowledge-instruction", request),
   dismissKnowledge: (path, knowledgeId) => ipcRenderer.invoke("question-bank:dismiss-knowledge", path, knowledgeId),
+  editKnowledge: (path, knowledgeId, patch) => ipcRenderer.invoke("question-bank:edit-knowledge", path, knowledgeId, patch),
   undoKnowledgeChange: undoId => ipcRenderer.invoke("question-bank:undo-knowledge", undoId),
   onKnowledgeProgress: listener => {
     const handler = (_event: Electron.IpcRendererEvent, progress: KnowledgeOrganizeProgress) => listener(progress);

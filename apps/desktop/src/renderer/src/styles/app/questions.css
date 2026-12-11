@@ -531,3 +531,43 @@
 .question-card-paper .chalklee-question-difficulty { display: none; }
 #chalklee-print-root .chalklee-question-note-remove { display: none !important; }
 @media print { .chalklee-question-note-remove { display: none !important; } }
+
+/* Knowledge on the paper: framed as a question is while the caret is in it, with a tag in the right margin naming it
+   and opening what can be done with it. Drawn over the paper in its own unscaled pixels; never printed. */
+.chalklee-knowledge-layer { position: absolute; top: 0; left: 0; z-index: 2; width: 0; height: 0; pointer-events: none; }
+.chalklee-knowledge-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid rgb(var(--cm-theme-accent-rgb) / .46);
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .05), 0 4px 14px rgb(var(--cm-theme-accent-rgb) / .05);
+  pointer-events: none;
+}
+.chalklee-knowledge-frame.whole {
+  border-color: rgb(var(--cm-theme-accent-rgb) / .68);
+  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
+}
+.chalklee-knowledge-head { position: absolute; z-index: 10; pointer-events: auto; }
+.chalklee-knowledge-head.menu-open { z-index: 12; }
+.chalklee-question-grip.chalklee-knowledge-tag {
+  position: static;
+  width: auto;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px 0 5px;
+  font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-small);
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 1;
+  cursor: pointer;
+}
+.chalklee-knowledge-head.menu-open .chalklee-question-object-actions {
+  opacity: 1;
+  pointer-events: auto;
+  animation: chalklee-question-actions-in .15s ease;
+}
+#chalklee-print-root .chalklee-knowledge-layer { display: none; }
+@media print { .chalklee-knowledge-layer { display: none !important; } }

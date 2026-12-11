@@ -59,6 +59,10 @@ import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
+import { ChalkLeeKnowledgeLayer, ChalkLeeKnowledgeMarkButton } from "./ChalkLeeKnowledgeLayer";
+import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
+import { chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { withKnowledgeDetails, withKnowledgeRange, withoutKnowledge, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
@@ -1194,6 +1198,39 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.on("update", sync);
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
   }, [editor]);
+  // The paper's knowledge as the question bank finds it, read again once typing stops; where its blocks are follows
+  // the paper at once.
+  const [knowledgePieces, setKnowledgePieces] = useState<ChalkLeeKnowledgePiece[]>([]);
+  const knowledgeTitle = archive.document.metadata.title;
+  const knowledgePath = inspector.workspaceRoot ? workspaceRelativePath(inspector.workspaceRoot, filePath) : filePath.split(/[\\/]/).pop() ?? "";
+  const readKnowledge = useCallback(() => {
+    if (!editor || editor.isDestroyed || isSample) return;
+    const next = chalkLeeKnowledgePieces(editor.state.doc, knowledgeTitle, knowledgePath);
+    setKnowledgePieces(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+  }, [editor, isSample, knowledgeTitle, knowledgePath]);
+  useEffect(() => {
+    if (!editor || isSample) { setKnowledgePieces(current => current.length ? [] : current); return; }
+    const timer = window.setTimeout(readKnowledge, 300);
+    return () => window.clearTimeout(timer);
+  }, [editor, editor?.state.doc, isSample, readKnowledge]);
+  const knowledgeSpansRef = useRef<ChalkLeeKnowledgePiece[]>([]);
+  const knowledgeSpans = useMemo(() => {
+    const next = editor ? chalkLeeKnowledgeSpans(editor.state.doc, knowledgePieces) : [];
+    const previous = knowledgeSpansRef.current;
+    if (previous.length === next.length && previous.every((span, index) => span === next[index])) return previous;
+    knowledgeSpansRef.current = next;
+    return next;
+  }, [editor, editor?.state.doc, knowledgePieces]);
+  // The piece of knowledge the caret is in, which the knowledge page shows.
+  const [caretKnowledgeId, setCaretKnowledgeId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    const sync = () => setCaretKnowledgeId(chalkLeeKnowledgeAt(knowledgeSpansRef.current, editor.state.selection.$from.index(0))?.id ?? null);
+    sync();
+    editor.on("selectionUpdate", sync);
+    editor.on("update", sync);
+    return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
+  }, [editor, knowledgeSpans]);
   // A heading the caret is in, formatted by hand while others of its level are not: the paragraph type menu offers to
   // give them all its look, as Word updates a heading style to match the selection.
   const [handHeading, setHandHeading] = useState<{ level: number; look: ChalkLeeHeadingLevelLook } | null>(null);
@@ -1325,11 +1362,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // properties do not change under the teacher while typing; only selecting something else does.
   const paperSubject: ChalkLeeInspectorSubject | null = selectedPaperElement ? { kind: "paperElement", element: selectedPaperElement }
     : questionId ? { kind: "question", id: questionId, label: null }
-    : selectedBoxId ? { kind: "box", id: selectedBoxId } : null;
+    : selectedBoxId ? { kind: "box", id: selectedBoxId }
+    : caretKnowledgeId ? { kind: "knowledge", id: caretKnowledgeId } : null;
   const [heldSubject, setHeldSubject] = useState<ChalkLeeInspectorSubject | null>(null);
   // The question and box pages each keep the one selected last, so turning from one to the other finds it again.
   const [heldQuestionId, setHeldQuestionId] = useState<string | null>(null);
   const [heldBoxId, setHeldBoxId] = useState<string | null>(null);
+  const [heldKnowledgeId, setHeldKnowledgeId] = useState<string | null>(null);
   // Which of the document's looks has its page open.
   const [openDocumentStyles, setOpenDocumentStyles] = useState<ChalkLeeDocumentStylePart | null>(null);
   // Template editing: which box's style page is open, and the part under the pointer on the sample paper.
@@ -1395,18 +1434,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
   if (paperSubject?.kind === "question" && paperSubject.id !== heldQuestionId) setHeldQuestionId(paperSubject.id);
   if (paperSubject?.kind === "box" && paperSubject.id !== heldBoxId) setHeldBoxId(paperSubject.id);
+  if (paperSubject?.kind === "knowledge" && paperSubject.id !== heldKnowledgeId) setHeldKnowledgeId(paperSubject.id);
   // Gone from the paper (deleted, undone, turned off), it is no longer shown.
   const subjectQuestion = useMemo(() => !heldQuestionId || !editorDoc ? null
     : heldQuestionId === questionContext?.id ? questionContext : findChalkLeeQuestionContext(editorDoc, heldQuestionId), [heldQuestionId, editorDoc, questionContext]);
   const subjectBoxId = heldBoxId && editorDoc && findChalkLeeBox(editorDoc, heldBoxId) ? heldBoxId : null;
+  const subjectKnowledge = heldKnowledgeId ? knowledgeSpans.find(span => span.id === heldKnowledgeId) ?? null : null;
+  const subjectKnowledgeId = subjectKnowledge?.id ?? null;
   const subjectPaperElement = heldSubject?.kind === "paperElement"
     && (heldSubject.element === "toc" ? paperElements.tableOfContents : paperElements[heldSubject.element]) ? heldSubject.element : null;
   const subjectQuestionId = subjectQuestion?.id ?? null, subjectQuestionLabel = subjectQuestion?.label ?? null;
   // What was selected last, while it is still on the paper.
   const subject = useMemo<ChalkLeeInspectorSubject | null>(() => heldSubject?.kind === "question" ? subjectQuestionId === heldSubject.id ? { kind: "question", id: subjectQuestionId, label: subjectQuestionLabel } : null
     : heldSubject?.kind === "box" ? subjectBoxId === heldSubject.id ? { kind: "box", id: subjectBoxId } : null
+    : heldSubject?.kind === "knowledge" ? subjectKnowledgeId === heldSubject.id ? { kind: "knowledge", id: subjectKnowledgeId } : null
     : subjectPaperElement ? { kind: "paperElement", element: subjectPaperElement } : null,
-  [heldSubject, subjectQuestionId, subjectQuestionLabel, subjectBoxId, subjectPaperElement]);
+  [heldSubject, subjectQuestionId, subjectQuestionLabel, subjectBoxId, subjectKnowledgeId, subjectPaperElement]);
   const inspectorQuestion = useMemo(() => subjectQuestionId ? { id: subjectQuestionId, label: subjectQuestionLabel } : null, [subjectQuestionId, subjectQuestionLabel]);
   // The paper's boxes in order, named by their titles, or else by their place, for the box page to step through.
   const boxesRef = useRef<ChalkLeeInspectorBox[]>([]);
@@ -1493,8 +1536,37 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     };
   }, [isSample, layout.headerFooter]);
   const inspectorBox = subjectBoxId ? inspectorBoxes.find(box => box.id === subjectBoxId) ?? null : null;
-  const heldForPropertiesRef = useRef<Record<"question" | "box", string | null>>({ question: null, box: null });
-  heldForPropertiesRef.current = { question: subjectQuestionId, box: subjectBoxId };
+  const inspectorKnowledge = useMemo(() => subjectKnowledge ? { id: subjectKnowledge.id, label: subjectKnowledge.title } : null, [subjectKnowledge]);
+  const knowledgeListRef = useRef<Array<{ id: string; label: string }>>([]);
+  const inspectorKnowledgePieces = useMemo(() => {
+    const next = knowledgeSpans.map(span => ({ id: span.id, label: span.title }));
+    const previous = knowledgeListRef.current;
+    if (previous.length !== next.length || previous.some((item, index) => item.id !== next[index].id || item.label !== next[index].label)) knowledgeListRef.current = next;
+    return knowledgeListRef.current;
+  }, [knowledgeSpans]);
+  // Marks changed on the paper by hand: one step the teacher can undo, with whether the paper's knowledge is marked.
+  const applyKnowledgeMarks = useCallback((next: (document: ChalkLeeDocument) => KnowledgeMarkState | null, notice?: string) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return false;
+    const state = next(chalkLeeKnowledgeDocument(editor.state.doc, knowledgeTitle));
+    const transaction = state ? chalkLeeKnowledgeMarksTransaction(editor.state, state) : null;
+    if (!transaction) return false;
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    readKnowledge();
+    if (notice) setEditorNotice(notice);
+    return true;
+  }, [editor, knowledgeTitle, readKnowledge]);
+  const dismissKnowledge = useCallback((span: ChalkLeeKnowledgePiece) => {
+    applyKnowledgeMarks(document => withoutKnowledge(document, knowledgePath, span.id), "已从知识中去掉，内容留在原处，可撤销");
+  }, [applyKnowledgeMarks, knowledgePath]);
+  const markKnowledge = useCallback((range: { firstId: string; lastId: string }) => {
+    applyKnowledgeMarks(document => withKnowledgeRange(document, knowledgePath, range.firstId, range.lastId), "已设为知识，可在题库中搜到，可撤销");
+  }, [applyKnowledgeMarks, knowledgePath]);
+  const changeKnowledge = useCallback((id: string, patch: { title?: string | null; tags?: string[] }) => {
+    applyKnowledgeMarks(document => withKnowledgeDetails(document, knowledgePath, id, patch));
+  }, [applyKnowledgeMarks, knowledgePath]);
+  const heldForPropertiesRef = useRef<Record<"question" | "box" | "knowledge", string | null>>({ question: null, box: null, knowledge: null });
+  heldForPropertiesRef.current = { question: subjectQuestionId, box: subjectBoxId, knowledge: subjectKnowledgeId };
   // A cover, contents, header or footer selected opens over the document's page; its way back closes it until it is
   // selected again.
   const [paperElementPageClosed, setPaperElementPageClosed] = useState(false);
@@ -1513,8 +1585,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       paperElements, changePaperElements,
       ...(isSample ? { runningLabels, openPaperElement: openTemplateRunningElement } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
-      question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, questionStats, revealQuestionWithout });
-  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, questionStats, revealQuestionWithout, inspector.updateTarget]);
+      question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, knowledge: inspectorKnowledge, knowledgePieces: inspectorKnowledgePieces, questionStats, revealQuestionWithout });
+  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -3988,6 +4060,29 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const scroller = scrollerRef.current;
       if (!editor || !scroller) return false;
       const view = scroller.getBoundingClientRect();
+      if (kind === "knowledge") {
+        const spans = knowledgeSpansRef.current;
+        const firstOf = (span: ChalkLeeKnowledgePiece) => {
+          let position = 0;
+          for (let index = 0; index < span.from; index++) position += editor.state.doc.child(index).nodeSize;
+          const dom = editor.view.nodeDOM(position);
+          return dom instanceof HTMLElement ? dom : null;
+        };
+        const wanted = id ?? heldForPropertiesRef.current.knowledge;
+        // The one asked for or selected last; else the first in view, the next one down, or the last above.
+        const chosen = spans.find(span => span.id === wanted) ?? spans.find(span => {
+          const rect = firstOf(span)?.getBoundingClientRect();
+          return rect && rect.bottom > view.top && rect.top < view.bottom;
+        }) ?? spans.find(span => (firstOf(span)?.getBoundingClientRect().top ?? -Infinity) >= view.bottom) ?? spans.at(-1);
+        if (!chosen) return false;
+        flushChalkLeePendingEditorDrafts(editor);
+        const transaction = chalkLeeSelectKnowledgeTransaction(editor.state, chosen);
+        if (transaction) editor.view.dispatch(transaction);
+        setHeldKnowledgeId(chosen.id);
+        const first = firstOf(chosen), rect = first?.getBoundingClientRect();
+        if (first && rect && (rect.top < view.top || rect.top > view.bottom - 40)) first.scrollIntoView({ block: "start", behavior: "smooth" });
+        return true;
+      }
       const selector = kind === "box" ? ".chalklee-box[data-node-id]" : ".chalklee-question-object[data-node-id]";
       const found = (scope: ParentNode) => Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(element => element.getClientRects().length);
       const shown = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); return Math.min(rect.bottom, view.bottom) - Math.max(rect.top, view.top); };
@@ -4210,7 +4305,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           else if (outputAction === "md") void exportMarkdown(options);
           else void exportPdf(options);
         }} /> : null}
-      {active && editor && subjectQuestion && inspector.selectionTab !== "box" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
+      {active && editor && subjectQuestion && inspector.selectionTab !== "box" && inspector.selectionTab !== "knowledge" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeQuestionProperties
           key={subjectQuestion.id}
           editor={editor}
@@ -4223,6 +4318,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement onBack={() => setPaperElementPageClosed(true)}>
           <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview} />
         </InspectorSubpage>
+      ) : null}
+      {active && editor && subjectKnowledge && inspector.selectionTab === "knowledge" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
+        <ChalkLeeKnowledgeProperties key={subjectKnowledge.id} piece={subjectKnowledge}
+          onChange={patch => changeKnowledge(subjectKnowledge.id, patch)} onDismiss={() => dismissKnowledge(subjectKnowledge)} />
       ) : null}
       {active && editor && subjectBoxId && inspector.selectionTab === "box" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeBoxProperties key={subjectBoxId} editor={editor} boxId={subjectBoxId}
@@ -4877,6 +4976,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 top: sampleHover.rect.top - 4, left: sampleHover.rect.left - 6,
                 width: sampleHover.rect.width + 12, height: sampleHover.rect.height + 8
               }}><span>{sampleHover.label}</span></div> : null}
+              {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={active}
+                paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onNotice={setEditorNotice} /> : null}
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement}
                 title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
@@ -4899,6 +5000,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor && !isSample ? <ChalkLeePartDeleteButton editor={editor} active={active} /> : null}
         {editor && !isSample ? <ChalkLeeIndentRuler editor={editor} active={active && layoutVisible} paperRef={paperRef} /> : null}
         {editor && !isSample ? <ChalkLeeQuestionMergeButton editor={editor} active={active} /> : null}
+        {editor && !isSample ? <ChalkLeeKnowledgeMarkButton editor={editor} active={active} spans={knowledgeSpans} onMark={markKnowledge} /> : null}
         <div ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />
       </div>

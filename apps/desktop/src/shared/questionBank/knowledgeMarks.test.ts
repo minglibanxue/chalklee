@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, searchKnowledge } from "./knowledge";
-import { knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeMarks, withoutKnowledge } from "./knowledgeMarks";
+import { knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeDetails, withKnowledgeMarks, withKnowledgeRange, withoutKnowledge } from "./knowledgeMarks";
 import { prepareKnowledgeInsertion } from "./questionCopy";
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -155,5 +155,44 @@ describe("writing marks", () => {
     const marked = handout(true, { k1: {}, k2: {} });
     expect(Object.keys(withoutKnowledge(marked, file.relativePath, "k2")!.marks)).toEqual(["k1"]);
     expect(withoutKnowledge(marked, file.relativePath, "m1")).toBeNull();
+  });
+});
+
+describe("knowledge changed by hand", () => {
+  const pieces = (document: ChalkLeeDocument) => extractKnowledgeEntries(document, file).map(entry => [entry.knowledgeId, entry.title, entry.blockCount]);
+
+  it("renames a piece found by its headings and keeps the others as they were found", () => {
+    const document = handout();
+    // 【考点一】 has nothing of its own before 方法提炼, so the headings find 方法提炼.
+    expect(pieces(document)).toEqual([["m1", "◆方法提炼", 3], ["k2", "【考点二】开关通断", 2]]);
+    const state = withKnowledgeDetails(document, file.relativePath, "k2", { title: "  开关通断\n的动态分析 ", tags: ["开关", "开关", " 电路 "] })!;
+    const renamed = withKnowledgeMarks(document, state);
+    expect(extractKnowledgeEntries(renamed, file).map(entry => [entry.knowledgeId, entry.title, entry.tags, entry.blockCount])).toEqual([
+      ["m1", "◆方法提炼", ["动态电路", "欧姆定律"], 3],
+      ["k2", "开关通断 的动态分析", ["开关", "电路"], 2]
+    ]);
+    // Emptied, the name and points go back to the heading's and the questions'.
+    const back = withKnowledgeMarks(renamed, withKnowledgeDetails(renamed, file.relativePath, "k2", { title: "", tags: [] })!);
+    expect(extractKnowledgeEntries(back, file)[1]).toMatchObject({ title: "【考点二】开关通断", tags: ["开关"] });
+    expect(withKnowledgeDetails(back, file.relativePath, "k2", { title: "" })).toBeNull();
+    expect(withKnowledgeDetails(back, file.relativePath, "q1", { title: "题目" })).toBeNull();
+  });
+
+  it("makes selected blocks one piece, taking in the pieces inside and ending the one above before it", () => {
+    const named = withKnowledgeMarks(handout(), withKnowledgeDetails(handout(), file.relativePath, "m1", { title: "滑片" })!);
+    // From 【考点一】 over 方法提炼: it goes in, and its name with it.
+    const widened = withKnowledgeMarks(named, withKnowledgeRange(named, file.relativePath, "k1", "big")!);
+    expect(pieces(widened)).toEqual([["k1", "滑片", 4], ["k2", "【考点二】开关通断", 2]]);
+    // From 方法提炼 to the box again: the piece above now ends before it.
+    const narrowed = withKnowledgeMarks(widened, withKnowledgeRange(widened, file.relativePath, "m1", "big")!);
+    expect(pieces(narrowed)).toEqual([["k1", "滑片", 1], ["m1", "◆方法提炼", 3], ["k2", "【考点二】开关通断", 2]]);
+    // Already one piece, over a question, or starting at a question: nothing to do.
+    expect(withKnowledgeRange(narrowed, file.relativePath, "m1", "big")).toBeNull();
+    expect(withKnowledgeRange(narrowed, file.relativePath, "m1p", "q1")).toBeNull();
+    expect(withKnowledgeRange(narrowed, file.relativePath, "q1", "q2")).toBeNull();
+    // A plain paragraph of the 课后作业 section can be made knowledge by hand.
+    const exercise = withKnowledgeMarks(narrowed, withKnowledgeRange(narrowed, file.relativePath, "exp", "exp")!);
+    expect(pieces(exercise).map(([id]) => id)).toEqual(["k1", "m1", "k2", "exp"]);
+    expect(chalkLeeSchemaErrors(exercise)).toEqual([]);
   });
 });

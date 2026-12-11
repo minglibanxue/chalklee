@@ -223,7 +223,7 @@ export interface PreviewController {
   /** ChalkLee editors only: select a question or box for the properties, leaving focus where it is. With an id, that
    * one; else the one selected last; else the one the teacher is looking at, the topmost in view. Scrolled to when it is
    * out of view; false when the paper has none. */
-  selectForProperties?(kind: "question" | "box", id?: string): boolean;
+  selectForProperties?(kind: "question" | "box" | "knowledge", id?: string): boolean;
   /** The viewer's scroll area (ChalkLee outline rail and source capture wheel forwarding). */
   scrollElement?(): HTMLElement | null;
   /** PDF and Word originals: capture a viewport rectangle from the rendered source page as PNG. */

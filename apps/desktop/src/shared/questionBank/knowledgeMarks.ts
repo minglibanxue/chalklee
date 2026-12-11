@@ -201,6 +201,72 @@ export function withoutKnowledge(document: ChalkLeeDocument, relativePath: strin
   return knowledgeMarksFor(ranges.filter(range => range.id !== knowledgeId).map(range => ({ id: range.id, lastBlockId: range.lastId })));
 }
 
+/**
+ * The marks a change by hand starts from: the document's own, or, in a document found by its headings, its knowledge
+ * as it was found, so changing one piece changes nothing else.
+ */
+export function knowledgeMarksShown(document: ChalkLeeDocument, relativePath: string): KnowledgeMarkState {
+  const state = knowledgeMarkState(document);
+  return state.marked ? state : knowledgeMarksFor(knowledgeRanges(document, relativePath).map(range => ({ id: range.id, lastBlockId: range.lastId })));
+}
+
+/** The longest name a piece of knowledge keeps, as the format allows. */
+export const KNOWLEDGE_TITLE_MAX = 40;
+const KNOWLEDGE_TAGS_MAX = 6;
+
+/**
+ * The marks once a piece of knowledge is renamed or given other knowledge points. An empty name goes back to its
+ * heading's or opening words, and no knowledge points to those of the questions after it. Null when there is no such
+ * piece or nothing changes.
+ */
+export function withKnowledgeDetails(document: ChalkLeeDocument, relativePath: string, knowledgeId: string, patch: { title?: string | null; tags?: readonly string[] }): KnowledgeMarkState | null {
+  const shown = knowledgeMarksShown(document, relativePath);
+  const mark = shown.marks[knowledgeId];
+  if (!mark) return null;
+  const next: ChalkLeeKnowledgeMark = { ...mark };
+  if ("title" in patch) {
+    const title = Array.from(oneLine(patch.title ?? "")).slice(0, KNOWLEDGE_TITLE_MAX).join("");
+    if (title) next.title = title; else delete next.title;
+  }
+  if ("tags" in patch) {
+    const tags = [...new Set((patch.tags ?? []).map(tag => tag.trim()).filter(Boolean))].slice(0, KNOWLEDGE_TAGS_MAX);
+    if (tags.length) next.tags = tags; else delete next.tags;
+  }
+  const state = { marked: true, marks: { ...shown.marks, [knowledgeId]: next } };
+  return sameKnowledgeMarks(state, knowledgeMarkState(document)) ? null : state;
+}
+
+/**
+ * The marks once the top-level blocks from `firstId` to `lastId` are made one piece of knowledge, as the teacher
+ * selected them. Pieces starting inside go into it, the first of them giving it its name and knowledge points;
+ * one running into it from above ends before it. Null where it cannot be knowledge: a question among the blocks, or a
+ * first block that is not a heading, paragraph or box; or when it is a piece already.
+ */
+export function withKnowledgeRange(document: ChalkLeeDocument, relativePath: string, firstId: string, lastId: string): KnowledgeMarkState | null {
+  const blocks = document.content.content as unknown as JsonNode[];
+  const from = blocks.findIndex(block => block.attrs?.id === firstId);
+  const to = blocks.findIndex(block => block.attrs?.id === lastId);
+  if (from < 0 || to < from || !["heading", "paragraph", "box"].includes(blocks[from].type ?? "") || blocks.slice(from, to + 1).some(holdsQuestion)) return null;
+  const shown = knowledgeMarksShown(document, relativePath);
+  const ranges = knowledgeRanges(withKnowledgeMarks(document, shown), relativePath).map(range => ({
+    ...range, from: blocks.findIndex(block => block.attrs?.id === range.id), to: blocks.findIndex(block => block.attrs?.id === range.lastId)
+  }));
+  if (ranges.some(range => range.from === from && range.to === to)) return null;
+  const marks: Record<string, ChalkLeeKnowledgeMark> = {};
+  let inside: ChalkLeeKnowledgeMark | undefined;
+  for (const range of ranges) {
+    const mark = shown.marks[range.id];
+    if (!mark) continue;
+    if (range.from >= from && range.from <= to) { inside ??= mark; continue; }
+    // One running into the new piece from above now ends before it.
+    marks[range.id] = range.from < from && range.to >= from ? { ...mark, lastBlockId: String(blocks[from - 1].attrs?.id) } : mark;
+  }
+  // Widened over a piece, it keeps that piece's name and knowledge points.
+  const { lastBlockId: _end, ...kept } = shown.marks[firstId] ?? inside ?? {};
+  marks[firstId] = { ...kept, lastBlockId: lastId };
+  return { marked: true, marks };
+}
+
 /** How far ChalkLee AI has gone through the documents it was asked to; `total` 0 once it is done. */
 export interface KnowledgeOrganizeProgress { done: number; total: number; failed: number }
 
