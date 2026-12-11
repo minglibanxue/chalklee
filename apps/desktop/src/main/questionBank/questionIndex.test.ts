@@ -507,6 +507,55 @@ describe("workspace question bank index", () => {
     expect((await afterDelete.readBasket())[0]).toMatchObject({ questionId: "q1", status: "missing", entry: null });
   });
 
+  it("keeps knowledge in the basket among its questions, saved where a version knowing only questions passes it over", async () => {
+    const lecture = path.join(root, "初三", "函数讲义.chalklee");
+    await writePaper(lecture, [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k>0 时两支分别在第一、三象限，k<0 时在第二、四象限。")),
+      { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
+    ]);
+    const index = await openIndex();
+    const [piece] = index.searchKnowledge({ query: "双曲线" }).items;
+    const [q1] = index.search({ query: "反比例函数的图象经过点 A" }).items;
+    const saved = await index.writeBasket([
+      { relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: piece.contentHash, addedAt: 1, insertedInto: [] },
+      { relativePath: q1.relativePath, questionId: q1.questionId, contentHash: q1.contentHash, addedAt: 2, insertedInto: [] },
+      // Added from the paper before the library had read it.
+      { relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: "", addedAt: 3, insertedInto: [] }
+    ]);
+    expect(saved.map(item => [item.knowledgeId ?? item.questionId, item.status, item.knowledge?.title ?? item.entry?.stem])).toEqual([
+      ["h1", "ready", "考点一 反比例函数的图象"],
+      ["q1", "ready", "反比例函数的图象经过点 A"]
+    ]);
+    // Without a question id, a version that reads only questions skips the knowledge and keeps the rest.
+    const file = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "basket.json"), "utf8"));
+    expect(file.items.map((item: Record<string, unknown>) => [item.questionId, item.knowledgeId])).toEqual([[undefined, "h1"], ["q1", undefined]]);
+
+    const fresh = await index.writeBasket([{ relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: "", addedAt: 1, insertedInto: [] }]);
+    expect(fresh[0]).toMatchObject({ status: "ready", contentHash: piece.contentHash });
+    // Saved with what was found, so an edit afterwards shows as changed.
+    expect(JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "basket.json"), "utf8")).items[0].contentHash).toBe(piece.contentHash);
+
+    await writePaper(lecture, [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k 的符号决定两支所在的象限。"))
+    ]);
+    await index.writeBasket([{ relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: piece.contentHash, addedAt: 1, insertedInto: [] }]);
+    const changedOne = await openIndex();
+    expect((await changedOne.readBasket())[0]).toMatchObject({ knowledgeId: "h1", status: "changed" });
+    await rename(lecture, path.join(root, "讲义（移动）.chalklee"));
+    await writePaper(path.join(root, "讲义（移动）.chalklee"), [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k>0 时两支分别在第一、三象限，k<0 时在第二、四象限。")),
+      { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
+    ]);
+    const moved = await openIndex();
+    expect((await moved.readBasket())[0]).toMatchObject({ knowledgeId: "h1", status: "ready", relativePath: "讲义（移动）.chalklee" });
+    await writePaper(path.join(root, "讲义（移动）.chalklee"), [question("q9", "已知反比例函数的图象经过点 (1, 2)……")]);
+    const gone = await openIndex();
+    expect((await gone.readBasket())[0]).toMatchObject({ knowledgeId: "h1", status: "missing", knowledge: null });
+  });
+
   it("reads a just-saved question from the paper for the basket before the index rebuilds", async () => {
     const index = await openIndex({ rebuildDelayMs: 60_000 });
     const file = path.join(root, "初三", "新卷.chalklee");

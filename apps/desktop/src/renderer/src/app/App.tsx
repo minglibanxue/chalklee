@@ -15,7 +15,7 @@ import { ALL_QUESTIONS } from "../questionBank/tagSelection";
 import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
-import { basketItemKey, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
+import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
@@ -25,8 +25,8 @@ import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "..
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
-import { knowledgeTitleWords, type KnowledgeResult } from "../../../shared/questionBank/knowledge";
+import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { knowledgeTitleWords, knowledgeTopicName, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
@@ -92,7 +92,7 @@ import { canFitSourceBeside, clampSourceSplitRatio, loadSourceSplitRatio, planSo
 import { mergePreviewState, outlinesEqual } from "../viewers/types";
 import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, SourceCaptureRect, WordFrameBox } from "../viewers/types";
 import { findWorkspaceDirectoryTrail, findWorkspaceNode } from "../workspace/breadcrumbs";
-import { createQuestionPaper } from "../editor/questionInsertion";
+import { createBasketPaper, type BasketInsertionPart } from "../editor/questionInsertion";
 import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
@@ -135,13 +135,16 @@ type RightPanel = "inspector" | "assistant" | "basket" | "tasks" | "rules";
 function createQuestionBasketControls(
   root: string, basket: readonly QuestionBasketItem[],
   toggle: { current: QuestionBasketControls["toggle"] },
+  toggleKnowledge: { current: QuestionBasketControls["toggleKnowledge"] },
   accepts: { current: QuestionBasketControls["accepts"] },
   insert: { current(keys: readonly string[], placement: QuestionInsertionPlacement): Promise<void> }
 ): QuestionBasketControls {
-  const keys = new Set(basket.map(item => `${basketItemPath(root, item)}\u0000${item.questionId}`));
+  const keys = new Set(basket.map(item => item.knowledgeId ? `${basketItemPath(root, item)}\u0000knowledge\u0000${item.knowledgeId}` : `${basketItemPath(root, item)}\u0000${item.questionId}`));
   return {
     contains: (filePath, questionId) => keys.has(`${filePath}\u0000${questionId}`),
     toggle: (filePath, questionId) => toggle.current(filePath, questionId),
+    containsKnowledge: (filePath, knowledgeId) => keys.has(`${filePath}\u0000knowledge\u0000${knowledgeId}`),
+    toggleKnowledge: (filePath, knowledgeId) => toggleKnowledge.current(filePath, knowledgeId),
     accepts: filePath => accepts.current(filePath),
     insert: (filePath, keys, placement) => {
       if (accepts.current(filePath)) void insert.current(keys, placement);
@@ -436,6 +439,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   questionBasketRef.current = questionBasket;
   const toggleDocumentQuestionRef = useRef(toggleDocumentQuestionInBasket);
   toggleDocumentQuestionRef.current = toggleDocumentQuestionInBasket;
+  const toggleDocumentKnowledgeRef = useRef(toggleDocumentKnowledgeInBasket);
+  toggleDocumentKnowledgeRef.current = toggleDocumentKnowledgeInBasket;
   const insertBasketQuestionsRef = useRef(insertBasketQuestions);
   insertBasketQuestionsRef.current = insertBasketQuestions;
   const basketDropAcceptsRef = useRef<(filePath: string) => boolean>(() => false);
@@ -606,7 +611,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
   const basketWorkspaceRoot = documentOnly ? null : workspace?.root.path ?? null;
   const questionBasketControls = useMemo(() => basketWorkspaceRoot
-    ? createQuestionBasketControls(basketWorkspaceRoot, questionBasket, toggleDocumentQuestionRef, basketDropAcceptsRef, insertBasketQuestionsRef)
+    ? createQuestionBasketControls(basketWorkspaceRoot, questionBasket, toggleDocumentQuestionRef, toggleDocumentKnowledgeRef, basketDropAcceptsRef, insertBasketQuestionsRef)
     : null, [basketWorkspaceRoot, questionBasket]);
   // 多选: questions ticked on papers and in the library, kept for this workspace and session only.
   const [questionPicks, setQuestionPicks] = useState<PickedQuestion[]>([]);
@@ -2233,7 +2238,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       const directory = workspaceCreationDirectory(snapshot.root, treeSelectedPath ?? activeTab?.file.path ?? null);
       // Named for its topic, its first knowledge point, rather than repeating its own heading under the same title.
-      const name = (item.tags[0] ?? knowledgeTitleWords(item.title)).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "新建文档";
+      const name = knowledgeTopicName(item) || "新建文档";
       const fileName = defaultWorkspaceEntryName(directory, "chalklee", name);
       const bytes = await createChalkLeeArchive(createEmptyChalkLeeDocument(withoutDocumentExtension(fileName)));
       const entry = await window.chalkLee.createChalkLee(directory.path, fileName, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
@@ -2257,7 +2262,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /** A piece of knowledge's document, opened at its heading or box. */
-  function openKnowledge(item: KnowledgeResult) {
+  function openKnowledge(item: Pick<KnowledgeEntry, "path" | "knowledgeId">) {
     const file = workspaceIndex.byPath.get(item.path);
     if (!file) { notify("文档已不在工作区中，请刷新目录后再试"); return; }
     openFile(file);
@@ -2869,8 +2874,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const version = ++questionBasketVersionRef.current;
     questionBasketRef.current = next;
     setQuestionBasket(next);
-    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft }) => ({
-      relativePath, questionId, contentHash, addedAt, insertedInto, ...(draft ? { draft } : {})
+    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft, knowledgeId }) => ({
+      relativePath, questionId, contentHash, addedAt, insertedInto, ...(draft ? { draft } : {}), ...(knowledgeId ? { knowledgeId } : {})
     }));
     window.chalkLee.writeQuestionBasket(references)
       .then(items => { if (questionBasketVersionRef.current === version) setQuestionBasket(items); })
@@ -2886,6 +2891,37 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     persistQuestionBasket([...questionBasket, {
       relativePath: location.relativePath, questionId: location.questionId, contentHash: location.contentHash,
       addedAt: Date.now(), insertedInto: [], status: "pending", entry: null
+    }]);
+  }
+
+  /** A piece of knowledge from the library; a copy of it already in the basket counts as it. */
+  function toggleKnowledgeInBasket(piece: KnowledgeEntry) {
+    const current = questionBasketRef.current;
+    const held = knowledgeBasketItems(current, piece);
+    if (held.length) {
+      persistQuestionBasket(current.filter(item => !held.includes(item)));
+      return;
+    }
+    persistQuestionBasket([...current, {
+      relativePath: piece.relativePath, questionId: "", knowledgeId: piece.knowledgeId, contentHash: piece.contentHash,
+      addedAt: Date.now(), insertedInto: [], status: "ready", entry: null, knowledge: piece
+    }]);
+  }
+
+  /** From a piece of knowledge on an open paper; its document has just been saved by the editor. */
+  async function toggleDocumentKnowledgeInBasket(filePath: string, knowledgeId: string) {
+    const root = workspace?.root.path;
+    if (!root) return;
+    const current = questionBasketRef.current;
+    const held = current.filter(item => item.knowledgeId === knowledgeId && basketItemPath(root, item) === filePath);
+    if (held.length) {
+      persistQuestionBasket(current.filter(item => !held.includes(item)));
+      return;
+    }
+    // Found again from the saved document, which the library takes its content hash from.
+    persistQuestionBasket([...current, {
+      relativePath: workspaceRelativePath(root, filePath), questionId: "", knowledgeId, contentHash: "",
+      addedAt: Date.now(), insertedInto: [], status: "pending", entry: null, knowledge: null
     }]);
   }
 
@@ -2996,7 +3032,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       const snapshots = await readPickedSnapshots(picks);
       if (!snapshots.length) { notify("选择的题目都已删除或无法读取"); return; }
-      const created = await createComposedPaper(snapshots);
+      const created = await createComposedPaper(snapshots.map(snapshot => ({ kind: "question" as const, snapshot })));
       if (!created) return;
       setQuestionPicks([]);
       notify(`已新建《${created.name}》，放入 ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
@@ -3098,39 +3134,73 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, text: "", attachPicks: true }));
   }
 
+  /** The basket items' questions and knowledge read fresh, in basket order, with the items they were read for; those that cannot be read are left out. */
+  async function readBasketParts(items: readonly QuestionBasketItem[]) {
+    const results = await Promise.allSettled(items.map(async (item): Promise<BasketInsertionPart> => {
+      if (item.knowledgeId) {
+        const read = window.chalkLee.readKnowledgeSnapshot;
+        if (!read || !item.knowledge) throw new Error("这条知识无法读取");
+        return { kind: "knowledge", snapshot: await read(item.knowledge.path, item.knowledgeId) };
+      }
+      return { kind: "question", snapshot: item.draft ? draftQuestionSnapshot(item.draft, item.questionId, item.relativePath) : await window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId) };
+    }));
+    return items.flatMap((item, index) => {
+      const result = results[index];
+      return result.status === "fulfilled" ? [{ item, part: result.value }] : [];
+    });
+  }
+
+  /** What was read now for each basket item put into a document, and where it went. */
+  function noteBasketPlaced(read: ReadonlyArray<{ item: QuestionBasketItem; part: BasketInsertionPart }>, target: string, refresh: boolean) {
+    const placed = new Map(read.map(({ item, part }) => [basketItemKey(item), part]));
+    persistQuestionBasket(questionBasketRef.current.map(item => {
+      const part = placed.get(basketItemKey(item));
+      if (!part) return item;
+      // What went in was the latest: a changed source counts as seen. Knowledge keeps the library's hash of it.
+      const fresh = !refresh ? {} : part.kind === "question" ? { relativePath: part.snapshot.location.relativePath, contentHash: part.snapshot.contentHash, status: "ready" as const }
+        : item.knowledge ? { relativePath: item.knowledge.relativePath, contentHash: item.knowledge.contentHash, status: "ready" as const } : {};
+      return { ...item, ...fresh, insertedInto: [...item.insertedInto.filter(path => path !== target), target] };
+    }));
+  }
+
+  /** How many pieces of knowledge and questions, as a button or notice says them: 2 条知识和 5 道题. */
+  const basketCountWords = (knowledge: number, questions: number) =>
+    [knowledge ? `${knowledge} 条知识` : "", questions ? `${questions} 道题` : ""].filter(Boolean).join("和 ");
+
   async function insertBasketQuestions(keys?: readonly string[], placement?: QuestionInsertionPlacement) {
     const tab = activeTab, controller = viewerController, root = workspace?.root.path;
     if (!tab || !root || !controller?.insertQuestions || insertingQuestions) return;
     const basket = questionBasket;
     const chosen = keys ? basket.filter(item => keys.includes(basketItemKey(item))) : basket;
-    const usable = chosen.filter(item => item.status !== "missing" && item.entry);
+    const usable = chosen.filter(basketItemUsable);
     if (!usable.length) return;
     setInsertingQuestions(true);
     try {
-      const results = await Promise.allSettled(usable.map(item => item.draft
-        ? Promise.resolve(draftQuestionSnapshot(item.draft, item.questionId, item.relativePath))
-        : window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId)));
+      const read = await readBasketParts(usable);
       if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) {
-        notify("当前文档已切换，未插入题目");
+        notify("当前文档已切换，未插入");
         return;
       }
-      const snapshots = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-      if (!snapshots.length) {
-        notify("选题篮中的题目都已无法读取，请重新搜索");
+      if (!read.length) {
+        notify("选题篮中的内容都已无法读取，请重新搜索");
         return;
       }
-      const inserted = controller.insertQuestions(snapshots, placement);
+      const parts = read.map(entry => entry.part);
+      const withKnowledge = parts.some(part => part.kind === "knowledge");
+      if (withKnowledge && !controller.insertBasket) {
+        notify("这份文档不能插入知识");
+        return;
+      }
+      const inserted = withKnowledge ? controller.insertBasket!(parts, placement) : controller.insertQuestions(parts.map(part => part.snapshot as QuestionSnapshot), placement);
       // Inserting from the library brings the paper back into view.
       showPlaceRef.current("documents");
-      const target = workspaceRelativePath(root, tab.file.path);
-      const insertedByKey = new Map(snapshots.map(snapshot => [`${snapshot.location.relativePath}\u0000${snapshot.location.questionId}`, snapshot]));
-      persistQuestionBasket(basket.map(item => {
-        const snapshot = insertedByKey.get(`${item.entry?.relativePath ?? item.relativePath}\u0000${item.questionId}`);
-        return snapshot ? { ...item, relativePath: snapshot.location.relativePath, contentHash: snapshot.contentHash, status: "ready", insertedInto: [...item.insertedInto.filter(path => path !== target), target] } : item;
-      }));
-      // The editor reports the insertion in place; only skipped questions need a separate notice.
-      const skipped = chosen.length - snapshots.length;
-      if (skipped) notify(`已${inserted.replaced ? `替换${inserted.replaced}，放入` : "插入"} ${inserted.inserted} 道题，${skipped} 道已失效或无法读取，已跳过`);
+      noteBasketPlaced(read, workspaceRelativePath(root, tab.file.path), true);
+      // The editor reports the insertion in place; only skipped items need a separate notice.
+      const skipped = chosen.length - read.length;
+      if (skipped) {
+        const knowledge = "knowledge" in inserted ? Number(inserted.knowledge) : 0;
+        notify(`已${inserted.replaced ? `替换${inserted.replaced}，放入` : "插入"} ${basketCountWords(knowledge, inserted.inserted)}，${skipped} 项已失效或无法读取，已跳过`);
+      }
     } catch (error) {
       notify(errorMessage(error));
     } finally {
@@ -3142,15 +3212,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    * A new saved paper holding these questions in order, beside the current one (named 组卷 M月D日, never over an
    * existing file), opened in 文档. Null once the workspace changed or while another entry is being created.
    */
-  async function createComposedPaper(snapshots: readonly QuestionSnapshot[]) {
+  async function createComposedPaper(parts: readonly BasketInsertionPart[]) {
     const snapshot = workspace, rootPath = workspace?.root.path;
     if (!snapshot || !rootPath || creatingEntryRef.current) return null;
     creatingEntryRef.current = true;
     try {
       const directory = workspaceCreationDirectory(snapshot.root, treeSelectedPath ?? activeTab?.file.path ?? null);
       const today = new Date();
-      const fileName = defaultWorkspaceEntryName(directory, "chalklee", `组卷 ${today.getMonth() + 1}月${today.getDate()}日`);
-      const paper = createQuestionPaper(withoutDocumentExtension(fileName), [...snapshots]);
+      // With knowledge it is a handout on its first piece's topic, named as 新建文档 on a piece names one.
+      const first = parts.find(part => part.kind === "knowledge")?.snapshot as KnowledgeSnapshot | undefined;
+      const topic = first ? knowledgeTopicName(first) : "";
+      const fileName = defaultWorkspaceEntryName(directory, "chalklee", topic || `组卷 ${today.getMonth() + 1}月${today.getDate()}日`);
+      const paper = createBasketPaper(withoutDocumentExtension(fileName), parts);
       const bytes = await createChalkLeeArchive(paper.document, paper.assets.map(({ id, path, mediaType, data }) => ({ id, path, mediaType, data })));
       const entry = await window.chalkLee.createChalkLee(directory.path, fileName, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       if (workspaceRootRef.current !== rootPath) return null;
@@ -3165,34 +3238,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
-  /** 组卷: the basket's questions, in order, as a new saved paper beside the current one; the basket keeps them. */
+  /** 组成新文档: the basket's questions and knowledge, in order, as a new saved document beside the current one; the basket keeps them. */
   async function composeBasketPaper() {
     const snapshot = workspace, rootPath = workspace?.root.path;
     if (!snapshot || !rootPath || insertingQuestions || creatingEntryRef.current) return;
     const basket = questionBasket;
-    const usable = basket.filter(item => item.status !== "missing" && item.entry);
+    const usable = basket.filter(basketItemUsable);
     if (!usable.length) return;
     setInsertingQuestions(true);
     try {
-      const results = await Promise.allSettled(usable.map(item => item.draft
-        ? Promise.resolve(draftQuestionSnapshot(item.draft, item.questionId, item.relativePath))
-        : window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId)));
-      const snapshots = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-      if (!snapshots.length) {
-        notify("选题篮中的题目都已无法读取，请重新搜索");
+      const read = await readBasketParts(usable);
+      if (!read.length) {
+        notify("选题篮中的内容都已无法读取，请重新搜索");
         return;
       }
-      const created = await createComposedPaper(snapshots);
+      const created = await createComposedPaper(read.map(entry => entry.part));
       if (!created || workspaceRootRef.current !== rootPath) return;
       const { name, entry } = created;
-      const target = workspaceRelativePath(rootPath, entry.path);
-      const composed = new Set(snapshots.map(item => `${item.location.relativePath}\u0000${item.location.questionId}`));
-      persistQuestionBasket(questionBasketRef.current.map(item => composed.has(`${item.entry?.relativePath ?? item.relativePath}\u0000${item.questionId}`)
-        ? { ...item, insertedInto: [...item.insertedInto.filter(path => path !== target), target] } : item));
-      const skipped = basket.length - snapshots.length;
-      notify(`已新建《${name}》，放入 ${snapshots.length} 道题${skipped ? `，${skipped} 道已失效或无法读取，已跳过` : ""}`);
+      noteBasketPlaced(read, workspaceRelativePath(rootPath, entry.path), false);
+      const skipped = basket.length - read.length;
+      const knowledge = read.filter(entry => entry.part.kind === "knowledge").length;
+      notify(`已新建《${name}》，放入 ${basketCountWords(knowledge, read.length - knowledge)}${skipped ? `，${skipped} 项已失效或无法读取，已跳过` : ""}`);
     } catch (error) {
-      notify(`未能组卷：${errorMessage(error)}`);
+      notify(`未能组成新文档：${errorMessage(error)}`);
     } finally {
       setInsertingQuestions(false);
     }
@@ -3689,16 +3757,24 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const root = workspace?.root.path;
       if (!root) throw new Error("请先打开工作区。");
       const current = questionBasketRef.current;
-      const matches = (item: QuestionBasketItem, question: { path: string; questionId: string }) => item.questionId === question.questionId && basketItemPath(root, item) === question.path;
-      if (action.operation === "list") return current.map(item => ({
+      const matches = (item: QuestionBasketItem, question: { path: string; questionId: string }) => !item.knowledgeId && item.questionId === question.questionId && basketItemPath(root, item) === question.path;
+      const holds = (item: QuestionBasketItem, piece: { path: string; knowledgeId: string }) => item.knowledgeId === piece.knowledgeId && basketItemPath(root, item) === piece.path;
+      if (action.operation === "list") return current.map(item => item.knowledgeId ? {
+        path: item.relativePath, knowledgeId: item.knowledgeId, status: item.status, document: item.knowledge?.documentTitle, title: item.knowledge?.title,
+        insertedInto: item.insertedInto.length ? item.insertedInto : undefined
+      } : {
         path: item.relativePath, questionId: item.questionId, status: item.status, document: item.entry?.documentTitle, number: item.entry?.number,
         stem: item.entry?.stem.slice(0, 120), insertedInto: item.insertedInto.length ? item.insertedInto : undefined
-      }));
+      });
       if (action.operation === "clear") { persistQuestionBasket([]); return { count: 0 }; }
-      const questions = action.questions ?? [];
+      const questions = action.questions ?? [], pieces = action.knowledge ?? [];
       if (action.operation === "order") {
-        // The named questions go first in the order given; the rest keep their places after them.
+        // The named knowledge and questions go first in the order given; the rest keep their places after them.
         const named = new Set<QuestionBasketItem>();
+        for (const piece of pieces) {
+          const item = current.find(candidate => holds(candidate, piece));
+          if (item) named.add(item);
+        }
         for (const question of questions) {
           const item = current.find(candidate => matches(candidate, question));
           if (item) named.add(item);
@@ -3708,12 +3784,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         return { ordered: named.size, count: next.length };
       }
       if (action.operation === "remove") {
-        const next = current.filter(item => !questions.some(question => matches(item, question)));
+        const next = current.filter(item => !questions.some(question => matches(item, question)) && !pieces.some(piece => holds(item, piece)));
         persistQuestionBasket(next);
         return { removed: current.length - next.length, count: next.length };
       }
       const additions: QuestionBasketItem[] = [];
       const skipped: string[] = [];
+      for (const piece of pieces) {
+        if (current.some(item => holds(item, piece)) || additions.some(item => item.knowledgeId === piece.knowledgeId && basketItemPath(root, item) === piece.path)) continue;
+        // Only knowledge its saved document still holds; the library then fills in the rest.
+        const saved = await window.chalkLee.readKnowledgeSnapshot?.(piece.path, piece.knowledgeId).then(() => true, () => false);
+        if (!saved) { skipped.push(piece.knowledgeId); continue; }
+        const relativePath = workspaceRelativePath(root, piece.path);
+        additions.push({ relativePath, questionId: "", knowledgeId: piece.knowledgeId, contentHash: "", addedAt: Date.now(), insertedInto: [], status: "pending", entry: null, knowledge: null });
+      }
       for (const question of questions) {
         if (current.some(item => matches(item, question)) || additions.some(item => item.entry?.path === question.path && item.questionId === question.questionId)) continue;
         const entry = await window.chalkLee.readQuestionBankEntry(question.path, question.questionId).catch(() => null);
@@ -3722,7 +3806,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
       const next = [...questionBasketRef.current, ...additions];
       if (additions.length) persistQuestionBasket(next);
-      return { added: additions.length, ...(skipped.length ? { skipped, note: "这些题目尚未保存到文件或已不存在" } : {}), count: next.length };
+      return { added: additions.length, ...(skipped.length ? { skipped, note: "这些题目或知识尚未保存到文件或已不存在" } : {}), count: next.length };
     }
     if (action.action === "figures") {
       const file = await revealAssistantFile(action.path);
@@ -4164,6 +4248,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item),
                   // Only with no ChalkLee in front: one still opening is waited for, not replaced.
                   onStart: documentOnly || (activeTab?.file.extension === "chalklee" && !activeTab.layoutSample) ? undefined : item => void startDocumentFromKnowledge(item), onOpen: openKnowledge,
+                  onToggleBasket: documentOnly ? undefined : toggleKnowledgeInBasket,
                   onOpenAiSettings: openAiSettings, onOpenConnectionSettings: openConnectionSettings }}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
@@ -4529,6 +4614,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onReplace={key => { if (questionReplaceTarget) void insertBasketQuestions([key], { replaceId: questionReplaceTarget.id }); }}
                 onCompose={() => void composeBasketPaper()}
                 onLocate={locateQuestion}
+                onOpenKnowledge={openKnowledge}
                 onSearch={searchFromBasket}
               />
             </Suspense>

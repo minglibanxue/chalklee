@@ -481,6 +481,11 @@ export function searchKnowledge(
 }
 
 /** “考点1｜用不等号表示数量关系” → “用不等号表示数量关系”: what a title is about, without its numbering. */
+/** A document started from a piece of knowledge is named for its topic: its first knowledge point, else the words of its name. */
+export function knowledgeTopicName(piece: { tags: readonly string[]; title: string }): string {
+  return (piece.tags[0] ?? knowledgeTitleWords(piece.title)).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
 export function knowledgeTitleWords(title: string): string {
   const words = title.normalize("NFKC")
     .replace(/^(?:[【[（(]?\s*(?:考点|知识点|知识|要点|模块|专题|题型|方法|技巧|专项)\s*(?:[一二三四五六七八九十\d]+\s*[】\]）)]?|[】\]）)])|第[一二三四五六七八九十百\d]+[讲章节课])\s*[：:｜|.、．\-—]*\s*/, "")

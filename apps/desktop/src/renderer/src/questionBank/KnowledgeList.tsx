@@ -1,7 +1,7 @@
 import { useEditor, EditorContent } from "@tiptap/react";
-import { ArrowUpRight, BookX, ChevronDown, ChevronUp, CornerDownLeft, FilePlus2, Tag, TextSearch } from "lucide-react";
+import { ArrowUpRight, BookX, ChevronDown, ChevronUp, CornerDownLeft, FilePlus2, ShoppingBasket, Tag, TextSearch } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { knowledgeTitleWords, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
+import { knowledgeTitleWords, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { nodeText } from "../../../shared/questionBank/search";
 import { chalkLeeQuestionNumberPaperAttributes } from "../editor/autoNumbers";
 import { prepareEditorContent } from "../editor/editorContent";
@@ -18,7 +18,7 @@ import { knowledgeItemKey, type QuestionLibrary } from "./useQuestionLibrary";
 /** Snapshots read for cards, by entry and saved content, so scrolling back does not read the document again. */
 const snapshots = new Map<string, Promise<KnowledgeSnapshot>>();
 const KEPT_SNAPSHOTS = 80;
-function readSnapshot(item: KnowledgeResult): Promise<KnowledgeSnapshot> {
+function readSnapshot(item: KnowledgeEntry): Promise<KnowledgeSnapshot> {
   const key = `${knowledgeItemKey(item)}\u0000${item.contentHash}`;
   let found = snapshots.get(key);
   if (found) { snapshots.delete(key); snapshots.set(key, found); return found; }
@@ -43,13 +43,16 @@ export interface KnowledgeListProps {
   onOpen(item: KnowledgeResult): void;
   /** Takes it off the library's knowledge; the document keeps its words. */
   onDismiss?(item: KnowledgeResult): void;
+  /** Whether it, or a copy of it, is in the question basket. */
+  inBasket?(item: KnowledgeResult): boolean;
+  onToggleBasket?(item: KnowledgeResult): void;
 }
 
 /**
  * 知识 in 本地搜题: each card is an explanation from a saved document, drawn as on its page. It goes into the document
  * open in 文档 where the caret is, and its questions are a click away, listed by its knowledge points.
  */
-export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onStart, onOpen, onDismiss }: KnowledgeListProps) {
+export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket }: KnowledgeListProps) {
   const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection } = library;
   const items = knowledge?.items ?? [];
   const selectedKey = selectedKnowledge ? knowledgeItemKey(selectedKnowledge) : null;
@@ -92,6 +95,8 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
         onStart={onStart ? () => onStart(item) : undefined}
         onOpen={() => onOpen(item)}
         onDismiss={onDismiss ? () => onDismiss(item) : undefined}
+        inBasket={inBasket?.(item) ?? false}
+        onToggleBasket={onToggleBasket ? () => onToggleBasket(item) : undefined}
         onFindQuestions={() => findQuestions(item)}
         onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
         onKeyDown={event => onCardKeyDown(event, index)}
@@ -100,7 +105,7 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
   </>;
 }
 
-function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onStart, onOpen, onDismiss, onFindQuestions, onPickTag, onKeyDown }: {
+function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown }: {
   item: KnowledgeResult;
   selected: boolean;
   highlight: QuestionBankHighlight;
@@ -111,6 +116,8 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
   onStart?(): void;
   onOpen(): void;
   onDismiss?(): void;
+  inBasket: boolean;
+  onToggleBasket?(): void;
   onFindQuestions(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
@@ -172,6 +179,12 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
                 <CornerDownLeft size={13} strokeWidth={2.2} aria-hidden="true" /><span>插入</span>
               </button>
             ) : null}
+            {onToggleBasket ? (
+              <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
+                title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
+                <ShoppingBasket size={15} />
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
@@ -191,8 +204,27 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
   );
 }
 
+const NO_HIGHLIGHT: QuestionBankHighlight = { words: [], tokens: [] };
+
+/** A piece of knowledge drawn as on its page, as its card shows it, for a basket row opened to look at it. */
+export function KnowledgePreview({ entry }: { entry: KnowledgeEntry }) {
+  const [snapshot, setSnapshot] = useState<KnowledgeSnapshot | Error | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    readSnapshot(entry).then(found => { if (!cancelled) setSnapshot(found); }, reason => { if (!cancelled) setSnapshot(reason instanceof Error ? reason : new Error(String(reason))); });
+    return () => { cancelled = true; };
+  }, [entry.path, entry.knowledgeId, entry.contentHash]);
+  return (
+    <div className="question-bank-preview knowledge-preview">
+      {snapshot && !(snapshot instanceof Error) ? <KnowledgePaper snapshot={snapshot} highlight={NO_HIGHLIGHT} />
+        : snapshot instanceof Error ? <p className="question-basket-note warning">{snapshot.message}</p>
+        : <KnowledgeText item={entry} highlight={NO_HIGHLIGHT} />}
+    </div>
+  );
+}
+
 /** Before its document is read: the indexed words, with formulas. */
-function KnowledgeText({ item, highlight }: { item: KnowledgeResult; highlight: QuestionBankHighlight }) {
+function KnowledgeText({ item, highlight }: { item: KnowledgeEntry; highlight: QuestionBankHighlight }) {
   const lines = item.text.split("\n").slice(0, 12);
   return (
     <div className="question-bank-rich knowledge-card-text">

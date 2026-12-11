@@ -118,6 +118,27 @@ describe("knowledge on the paper", () => {
     expect(undone.doc.eq(before)).toBe(true);
   });
 
+  it("puts the basket's pieces and questions in together, each piece kept by its own mark, in one step", () => {
+    let state = handout();
+    const before = state.doc;
+    let position = 0;
+    state.doc.forEach((node, offset) => { if (node.attrs.id === "k2") position = offset; });
+    const plan = chalkLeeKnowledgeInsertPlan(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee", position);
+    const inserted = [
+      schema.nodes.heading.create({ id: "n1", level: 2, knowledge: { title: "串联分压", lastBlockId: "n1p" } }, schema.text("串联分压")),
+      paragraph("n1p", LONG),
+      question("nq", "两电阻串联……", ["串联电路"]),
+      schema.nodes.heading.create({ id: "n2", level: 2, knowledge: { lastBlockId: "n2p" } }, schema.text("并联分流")),
+      paragraph("n2p", LONG)
+    ];
+    state = state.apply(chalkLeeInsertKnowledgeTransaction(state, position, position, inserted, plan.marks));
+    expect(pieces(state).map(([id]) => id)).toEqual(["k1", "n1", "n2", "k2"]);
+    expect(chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee").find(piece => piece.id === "n1")!.lastId).toBe("n1p");
+    let undone = state;
+    undo(undone, tr => { undone = undone.apply(tr); });
+    expect(undone.doc.eq(before)).toBe(true);
+  });
+
   it("offers a box selected whole as itself, not with the block after it", () => {
     const doc = schema.nodes.doc.create({}, [heading("title", 1, "讲义"), schema.nodes.box.create({ id: "box" }, paragraph("bp", LONG)), schema.nodes.paragraph.create({ id: "after" })]);
     let state = EditorState.create({ doc });

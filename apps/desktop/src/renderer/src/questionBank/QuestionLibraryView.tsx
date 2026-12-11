@@ -22,7 +22,7 @@ import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote"
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
 import { flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight, questionPaperHeightKey } from "./questionCardFold";
-import { insertAfterQuestionLabel, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
+import { insertAfterQuestionLabel, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
@@ -86,6 +86,8 @@ export interface QuestionLibraryKnowledge {
   /** With no document to go into: a new one holding it. */
   onStart?(item: KnowledgeResult): void;
   onOpen(item: KnowledgeResult): void;
+  /** Adds it to the question basket, or takes it, and its copies, out. */
+  onToggleBasket?(item: KnowledgeResult): void;
   /** Without a model service, ChalkLee AI's settings or how an AI app outside ChalkLee connects. */
   onOpenAiSettings?(): void;
   onOpenConnectionSettings?(): void;
@@ -654,7 +656,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
                 : <>
                   <KnowledgeList library={library} highlight={highlight} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
-                    onInsert={knowledgeActions?.onInsert} onStart={knowledgeActions?.onStart} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined} />
+                    onInsert={knowledgeActions?.onInsert} onStart={knowledgeActions?.onStart} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined}
+                    inBasket={item => knowledgeBasketItems(basket, item).length > 0} onToggleBasket={knowledgeActions?.onToggleBasket} />
                   {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
                 </>
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>

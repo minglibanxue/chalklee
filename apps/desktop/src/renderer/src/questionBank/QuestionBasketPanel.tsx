@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, Replace, ShoppingBasket, SquareLibrary, X } from "lucide-react";
-import { draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
+import { AlertTriangle, BookOpenText, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, Replace, ShoppingBasket, SquareLibrary, X } from "lucide-react";
+import { basketItemUsable, draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
+import type { KnowledgeEntry } from "../../../shared/questionBank/knowledge";
+import { KnowledgePreview } from "./KnowledgeList";
 import { CHALKLEE_BASKET_DRAG_TYPE } from "../editor/questionBasket";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -29,6 +31,8 @@ export interface QuestionBasketPanelProps {
   /** Creates a new paper holding every usable question in basket order. */
   onCompose(): void;
   onLocate(location: QuestionBankLocation): void;
+  /** Opens a piece of knowledge's document at it. */
+  onOpenKnowledge(entry: KnowledgeEntry): void;
   onSearch(): void;
 }
 
@@ -137,7 +141,7 @@ function BasketThumb({ path, questionId, contentHash }: { path: string; question
 }
 
 /** Collected questions from any paper or search, in the right pane beside the paper they go into. */
-export function QuestionBasketPanel({ basket, target, inserting, onChange, onInsert, onReplace, onCompose, onLocate, onSearch }: QuestionBasketPanelProps) {
+export function QuestionBasketPanel({ basket, target, inserting, onChange, onInsert, onReplace, onCompose, onLocate, onOpenKnowledge, onSearch }: QuestionBasketPanelProps) {
   const replace = target.title ? target.replace ?? null : null;
   const [confirmClear, setConfirmClear] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -149,14 +153,18 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
     return () => window.clearTimeout(timer);
   }, [confirmClear]);
 
-  const usable = basket.filter(item => item.status !== "missing" && item.entry);
+  const usable = basket.filter(basketItemUsable);
+  const usableQuestions = usable.filter(item => item.entry);
+  const usableKnowledge = usable.length - usableQuestions.length;
+  // Pieces of knowledge first, then the questions by type and their total score.
   const summary = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of usable) counts.set(item.entry!.type, (counts.get(item.entry!.type) ?? 0) + 1);
+    for (const item of usableQuestions) counts.set(item.entry!.type, (counts.get(item.entry!.type) ?? 0) + 1);
     const types = [...counts.keys()].sort(compareQuestionTypes).map(value => ({ value, label: value, count: counts.get(value)! }));
-    const scored = usable.length > 0 && usable.every(item => item.entry!.score != null);
-    return { types, score: scored ? usable.reduce((total, item) => total + item.entry!.score!, 0) : null };
-  }, [usable]);
+    const scored = usableQuestions.length > 0 && usableQuestions.every(item => item.entry!.score != null);
+    return { types, score: scored ? usableQuestions.reduce((total, item) => total + item.entry!.score!, 0) : null };
+  }, [usableQuestions]);
+  const countWords = [usableKnowledge ? `${usableKnowledge} 条知识` : "", usableQuestions.length ? `${usableQuestions.length} 题` : ""].filter(Boolean).join("和 ");
 
   const move = useCallback((from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || to >= basket.length) return;
@@ -191,6 +199,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
       </header>
       {basket.length ? <>
         <div className="question-basket-summary" aria-label="题型统计">
+          {usableKnowledge ? <span>知识<b>{usableKnowledge}</b></span> : null}
           {summary.types.map(type => <span key={type.value}>{type.label}<b>{type.count}</b></span>)}
           {summary.score != null ? <span className="score">共<b>{summary.score}</b>分</span> : null}
         </div>
@@ -200,9 +209,10 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
               const key = basketItemKey(item);
               const entry = item.entry;
               const draft = item.draft;
+              const piece = item.knowledgeId ? item.knowledge ?? null : null;
               const location = !draft && entry ? questionLocationOf(entry) : null;
               const insertedInto = item.insertedInto.at(-1)?.split("/").pop()?.replace(/\.chalklee$/i, "");
-              const canPreview = Boolean(draft || location);
+              const canPreview = Boolean(draft || location || piece);
               const expandedOpen = expanded === key && canPreview;
               const draftSvg = draft && !expandedOpen ? draftFigureSvg(draft.node) : null;
               return (
@@ -231,7 +241,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     role="button"
                     tabIndex={0}
                     aria-expanded={expandedOpen}
-                    aria-label={`第 ${index + 1} 题${draft ? `，${draft.sourceLabel}` : entry ? `，${questionSourceLabel(entry)}` : ""}。回车展开预览，Option 加方向键调整顺序`}
+                    aria-label={`第 ${index + 1} 项，${item.knowledgeId ? `知识${piece ? `“${piece.title}”` : ""}` : draft ? draft.sourceLabel : entry ? questionSourceLabel(entry) : "题目"}。回车展开预览，Option 加方向键调整顺序`}
                     onClick={event => { if (canPreview && !(event.target as HTMLElement).closest("button, .question-bank-preview")) setExpanded(current => current === key ? null : key); }}
                     onKeyDown={event => {
                       if (event.target !== event.currentTarget) return;
@@ -249,11 +259,21 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                   >
                     <div className="question-basket-row-head">
                       <span className="question-basket-index" aria-hidden="true"><span className="question-basket-number">{index + 1}</span><GripVertical className="question-basket-grip" size={13} /></span>
+                      {item.knowledgeId ? <span className="question-type-tag question-basket-knowledge-tag"><BookOpenText size={12} aria-hidden="true" />知识</span> : null}
                       {entry ? <QuestionTypeTag type={entry.type} /> : null}
                       {entry?.difficulty ? <DifficultyStars difficulty={entry.difficulty} /> : null}
                       {entry?.score != null ? <span className="question-basket-score">{entry.score} 分</span> : null}
                     </div>
-                    {expandedOpen && draft ? (
+                    {expandedOpen && piece ? (
+                      <KnowledgePreview entry={piece} />
+                    ) : item.knowledgeId ? (
+                      <div className="question-basket-stem-row">
+                        <div className="question-basket-stem">
+                          {piece ? <><strong>{piece.title}</strong>{piece.text ? <> <QuestionBankText text={piece.text.split("\n").join(" ")} highlight={NO_HIGHLIGHT} /></> : null}</>
+                            : item.status === "pending" ? "正在读取…" : "原知识已删除"}
+                        </div>
+                      </div>
+                    ) : expandedOpen && draft ? (
                       <DraftPreview draft={draft} questionId={item.questionId} relativePath={item.relativePath} hasSolutions={hasSolutionText(entry)} />
                     ) : expandedOpen && entry && location ? (
                       <QuestionPreview path={location.path} questionId={location.questionId} contentHash={`${location.contentHash} ${entry.renderHash}`} fallback={entry.stem} highlight={NO_HIGHLIGHT} hasSolutions={hasSolutionText(entry)} />
@@ -267,15 +287,18 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                         {draft && draftSvg ? <img className="question-basket-thumb" src={chalkLeeGraphicPicture(draftSvg)} alt="" /> : null}
                       </div>
                     )}
-                    <p className="question-basket-source" title={draft ? [draft.sourceLabel, draft.direction].filter(Boolean).join("，") : entry?.relativePath ?? item.relativePath}>{draft ? draft.sourceLabel : entry ? questionSourceLabel(entry) : item.relativePath.split("/").pop()?.replace(/\.chalklee$/i, "")}</p>
-                    {item.status === "changed" ? <p className="question-basket-note warning"><AlertTriangle size={11} />原题保存后有修改，将插入最新内容</p> : null}
-                    {item.status === "missing" ? <p className="question-basket-note warning"><AlertTriangle size={11} />原题已删除或无法读取，插入时跳过</p> : null}
+                    <p className="question-basket-source" title={draft ? [draft.sourceLabel, draft.direction].filter(Boolean).join("，") : piece ? `${piece.relativePath}${piece.trail.length ? `\n${piece.trail.join(" › ")}` : ""}` : entry?.relativePath ?? item.relativePath}>
+                      {draft ? draft.sourceLabel : piece ? [piece.documentTitle, ...piece.trail.slice(-1)].join(" › ") : entry ? questionSourceLabel(entry) : item.relativePath.split("/").pop()?.replace(/\.chalklee$/i, "")}
+                    </p>
+                    {item.status === "changed" ? <p className="question-basket-note warning"><AlertTriangle size={11} />{item.knowledgeId ? "原知识" : "原题"}保存后有修改，将插入最新内容</p> : null}
+                    {item.status === "missing" ? <p className="question-basket-note warning"><AlertTriangle size={11} />{item.knowledgeId ? "原知识" : "原题"}已删除或无法读取，插入时跳过</p> : null}
                     {insertedInto ? <p className="question-basket-note done"><CheckCircle2 size={11} />已插入《{insertedInto}》</p> : null}
                   </div>
                   <div className="question-basket-row-actions">
-                    {canPreview ? <button type="button" title={target.title ? `插入到《${target.title}》` : target.reason ?? "插入到当前文档"} aria-label="插入这道题" disabled={!target.title || inserting} onClick={() => onInsert([key])}><CornerDownLeft size={13} /></button> : null}
-                    {canPreview && replace && !(location?.path === replace.path && location.questionId === replace.id) ? <button type="button" title={`${replaceQuestionLabel(replace.label)}，可撤销`} aria-label={replaceQuestionLabel(replace.label)} disabled={inserting} onClick={() => onReplace(key)}><Replace size={13} /></button> : null}
+                    {canPreview ? <button type="button" title={target.title ? `插入到《${target.title}》` : target.reason ?? "插入到当前文档"} aria-label={item.knowledgeId ? "插入这条知识" : "插入这道题"} disabled={!target.title || inserting} onClick={() => onInsert([key])}><CornerDownLeft size={13} /></button> : null}
+                    {canPreview && !item.knowledgeId && replace && !(location?.path === replace.path && location.questionId === replace.id) ? <button type="button" title={`${replaceQuestionLabel(replace.label)}，可撤销`} aria-label={replaceQuestionLabel(replace.label)} disabled={inserting} onClick={() => onReplace(key)}><Replace size={13} /></button> : null}
                     {location ? <button type="button" title="在文档中定位" aria-label="在文档中定位" onClick={() => onLocate(location)}><LocateFixed size={13} /></button> : null}
+                    {piece ? <button type="button" title="在文档中定位" aria-label="在文档中定位" onClick={() => onOpenKnowledge(piece)}><LocateFixed size={13} /></button> : null}
                     <button type="button" title="移出选题篮" aria-label="移出选题篮" onClick={() => onChange(basket.filter(candidate => basketItemKey(candidate) !== key))}><X size={13} /></button>
                   </div>
                 </li>
@@ -288,24 +311,24 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
             <div className="question-basket-footer-actions">
               <button type="button" className="question-basket-insert" disabled={!usable.length || inserting} title={`插入到《${target.title}》`} onClick={() => onInsert()}>
                 <CornerDownLeft size={14} />
-                <span>{inserting ? "正在插入…" : <>插入 {usable.length} 题到《<em>{target.title}</em>》</>}</span>
+                <span>{inserting ? "正在插入…" : <>插入 {countWords}到《<em>{target.title}</em>》</>}</span>
               </button>
-              <button type="button" className="question-basket-compose" disabled={!usable.length || inserting} title="新建一份试卷，按篮中顺序放入全部题目" onClick={onCompose}>
+              <button type="button" className="question-basket-compose" disabled={!usable.length || inserting} title="新建一份文档，按篮中顺序放入全部内容" onClick={onCompose}>
                 <FilePlus2 size={14} />
-                <span>组成新试卷</span>
+                <span>组成新文档</span>
               </button>
             </div>
           ) : (
             <button type="button" className="question-basket-insert" disabled={!usable.length || inserting} onClick={onCompose}>
               <FilePlus2 size={14} />
-              <span>{inserting ? "正在组卷…" : `用 ${usable.length} 题组成新试卷`}</span>
+              <span>{inserting ? "正在新建…" : usableKnowledge ? "组成新文档" : `用 ${countWords}组成新文档`}</span>
             </button>
           )}
-          <small>{target.title ? "插在光标所在题之后，可撤销" : "新建试卷并按顺序放入；打开文档后也可插入"}</small>
+          <small>{target.title ? usableKnowledge ? "按篮中顺序插在光标处，可撤销" : "插在光标所在题之后，可撤销" : "新建文档并按顺序放入；打开文档后也可插入"}</small>
         </footer>
       </> : (
         <PanelEmptyNote icon={<ShoppingBasket size={20} />} title="选题篮是空的">
-          <p>在卷面题目左侧的六点手柄下方点 <ShoppingBasket size={12} aria-label="选题篮按钮" /> 加入，或在题库的题目上点<span className="nowrap">“加入选题篮”</span>。攒好后一起插入正在编辑的文档。</p>
+          <p>在卷面题目左侧的六点手柄下方点 <ShoppingBasket size={12} aria-label="选题篮按钮" /> 加入，或在题库的题目和知识上点<span className="nowrap">“加入选题篮”</span>。攒好后一起插入正在编辑的文档。</p>
           <button type="button" className="question-bank-button" onClick={onSearch}><SquareLibrary size={13} />去题库选题</button>
         </PanelEmptyNote>
       )}

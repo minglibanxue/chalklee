@@ -9,6 +9,9 @@ export interface QuestionBasketControls {
   contains(filePath: string, questionId: string): boolean;
   /** Adds the saved question or removes it; failures are reported by the app. */
   toggle(filePath: string, questionId: string): Promise<void>;
+  /** The same for a piece of knowledge, by its first block. */
+  containsKnowledge(filePath: string, knowledgeId: string): boolean;
+  toggleKnowledge(filePath: string, knowledgeId: string): Promise<void>;
   /** Whether basket questions can be dropped into this paper right now. */
   accepts(filePath: string): boolean;
   /** Copies basket questions into this paper next to the block they were dropped by; failures are reported by the app. */
@@ -21,6 +24,8 @@ export const QuestionBasketContext = createContext<QuestionBasketControls | null
 export interface ChalkLeeQuestionBasketBinding {
   has(questionId: string): boolean;
   toggle(questionId: string): Promise<void>;
+  hasKnowledge(knowledgeId: string): boolean;
+  toggleKnowledge(knowledgeId: string): Promise<void>;
 }
 
 export const ChalkLeeQuestionBasketBindingContext = createContext<ChalkLeeQuestionBasketBinding | null>(null);

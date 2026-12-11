@@ -352,6 +352,8 @@ export interface PreviewController {
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
   /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */
   insertKnowledge?(snapshot: KnowledgeSnapshot, placement?: { afterId: string } | { atEnd: true }): { blockIds: string[] };
+  /** ChalkLee editors only: the basket's questions and knowledge in its order, as one undoable step. */
+  insertBasket?(parts: readonly import("../../../shared/questionBank/questionCopy").BasketInsertionPart[], placement?: QuestionInsertionPlacement): QuestionInsertionResult & { knowledge: number };
   /** ChalkLee editors only: what an AI asks about the pictures of the document. */
   figures?(request: import("../../../shared/redraw/figureAgent").FigureAgentRequest): Promise<unknown>;
   /** ChalkLee editors only: where content falls on the pages shown. */

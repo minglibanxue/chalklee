@@ -153,14 +153,18 @@ export function chalkLeeKnowledgeMarksTransaction(state: EditorState, next: Know
 export function chalkLeeKnowledgeInsertPlan(doc: ProseMirrorNode, title: string, relativePath: string, position: number) {
   const paper = chalkLeeKnowledgeDocument(doc, title);
   const { marks } = knowledgeMarksShown(paper, relativePath);
-  return { marks, level: knowledgeInsertLevel(paper.content.content as never, doc.resolve(position).index(0), new Set(Object.keys(marks))) };
+  const lastIds = new Map(Object.entries(marks).flatMap(([id, mark]) => mark.lastBlockId ? [[id, mark.lastBlockId] as const] : []));
+  return { marks, level: knowledgeInsertLevel(paper.content.content as never, doc.resolve(position).index(0), new Set(Object.keys(marks)), lastIds) };
 }
 
-/** Knowledge put in between `from` and `to` as one step with the marks that keep it and the rest as they were; its first node carries its own mark. */
+/**
+ * Knowledge put in between `from` and `to`, with questions among it or not, as one step with the marks that keep it and
+ * the rest as they were; each piece's first node carries its own mark.
+ */
 export function chalkLeeInsertKnowledgeTransaction(state: EditorState, from: number, to: number, nodes: readonly ProseMirrorNode[], marks: KnowledgeMarkState["marks"]) {
   const transaction = state.tr.replaceWith(from, to, nodes);
-  const first = nodes[0];
-  return applyChalkLeeKnowledgeMarks(transaction, { marked: true, marks: { ...marks, [String(first.attrs.id)]: first.attrs.knowledge } });
+  const own = Object.fromEntries(nodes.flatMap(node => node.attrs.knowledge ? [[String(node.attrs.id), node.attrs.knowledge]] : []));
+  return applyChalkLeeKnowledgeMarks(transaction, { marked: true, marks: { ...marks, ...own } });
 }
 
 /**

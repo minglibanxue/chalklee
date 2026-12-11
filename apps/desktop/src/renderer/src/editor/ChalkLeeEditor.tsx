@@ -21,7 +21,7 @@ import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, 
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
 import { questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
-import { keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { keepReplacedQuestionPlace, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
@@ -1813,6 +1813,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         if (dirtyRef.current) await save("workspace");
       }
       await basketControls.toggle(filePath, questionId);
+    },
+    hasKnowledge: knowledgeId => basketControls.containsKnowledge(filePath, knowledgeId),
+    toggleKnowledge: async knowledgeId => {
+      if (!basketControls.containsKnowledge(filePath, knowledgeId)) {
+        await saveCompletionRef.current?.promise;
+        if (dirtyRef.current) await save("workspace");
+      }
+      await basketControls.toggleKnowledge(filePath, knowledgeId);
     }
   } : null, [basketControls, filePath, save]);
   const basketDropLine = useChalkLeeBasketDrop(editor, scrollerRef, basketControls, filePath);
@@ -3333,6 +3341,72 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { blockIds: prepared.blockIds };
   }, [editor, knowledgeTitle, knowledgePath, readKnowledge]);
 
+  /**
+   * The basket's questions and knowledge in its order as one undoable step: where questions alone would go (after the
+   * question the caret is in, or by the block they were dropped next to), or in place of the empty line the caret is on.
+   * Each piece of knowledge stays one piece, its headings beside the knowledge or under the heading before it, and the
+   * paper's knowledge is marked as it shows now in the same step. Questions alone go in as {@link insertQuestions} puts them.
+   */
+  const insertBasket = useCallback((parts: readonly BasketInsertionPart[], placement?: QuestionInsertionPlacement): QuestionInsertionResult & { knowledge: number } => {
+    if (!parts.some(part => part.kind === "knowledge")) return { ...insertQuestions(parts.map(part => part.snapshot as QuestionSnapshot), placement), knowledge: 0 };
+    if (!editor || editor.isDestroyed) throw new Error("文档尚未就绪，请稍后再试。");
+    if (placement && "replaceId" in placement) throw new Error("知识不能替换题目。");
+    flushChalkLeePendingEditorDrafts(editor);
+    const current = archiveRef.current;
+    const { doc, selection } = editor.state;
+    let position: number, replacementEnd: number, appended = false;
+    const caretBlock = !placement && editorFocusedRef.current && selection.$from.depth >= 1 ? selection.$from.node(1) : null;
+    if (placement && !("atEnd" in placement)) {
+      const anchor = questionInsertionAnchorPosition(doc, placement);
+      if (anchor === null) throw new Error("找不到插入位置对应的题目或段落，请重新读取文档结构。");
+      position = replacementEnd = anchor;
+    } else if (caretBlock?.type.name === "paragraph" && caretBlock.content.size === 0) {
+      position = selection.$from.before(1);
+      replacementEnd = selection.$from.after(1);
+    } else if (caretBlock) {
+      position = replacementEnd = topLevelInsertPosition(editor);
+    } else {
+      const last = doc.lastChild;
+      position = replacementEnd = last?.type.name === "paragraph" && last.content.size === 0 ? doc.content.size - last.nodeSize : doc.content.size;
+      appended = true;
+    }
+    const plan = chalkLeeKnowledgeInsertPlan(doc, knowledgeTitle, knowledgePath, position);
+    const prepared = prepareBasketInsertion(parts, current);
+    // The pieces are put in side by side, each at the level the first would take there.
+    const placed = prepared.parts.flatMap(part => part.kind === "question" ? [part.node] : withKnowledgeLevel(part.nodes, plan.level));
+    const nextArchive: ChalkLeeArchive = {
+      ...current,
+      manifest: {
+        ...current.manifest,
+        assets: [...current.manifest.assets, ...prepared.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: asset.sha256 }))]
+      },
+      assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) },
+      document: { ...current.document, provenance: prepared.provenance }
+    };
+    const content = prepareInsertedEditorContent(placed, nextArchive.document);
+    const nodes = content.map(node => editor.schema.nodeFromJSON(node));
+    const size = nodes.reduce((total, node) => total + node.nodeSize, 0);
+    archiveRef.current = nextArchive;
+    const transaction = closeHistory(chalkLeeInsertKnowledgeTransaction(editor.state, position, replacementEnd, nodes, plan.marks));
+    const end = position + size, last = nodes[nodes.length - 1];
+    // At its end, so what is put in next follows it.
+    if (last.isTextblock) transaction.setSelection(TextSelection.create(transaction.doc, end - 1));
+    else if (last.type.spec.selectable !== false) transaction.setSelection(NodeSelection.create(transaction.doc, end - last.nodeSize));
+    else transaction.setSelection(TextSelection.near(transaction.doc.resolve(end), -1));
+    editor.view.dispatch(transaction);
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    readKnowledge();
+    const knowledge = prepared.parts.filter(part => part.kind === "knowledge").length, questions = prepared.questionIds.length;
+    setEditorNotice(`已插入 ${knowledge} 条知识${questions ? `和 ${questions} 道题` : ""}${appended ? "到文末" : ""}，可撤销`);
+    const firstId = String(placed[0]?.attrs?.id ?? "");
+    window.setTimeout(() => {
+      Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+        .find(element => element.dataset.nodeId === firstId)
+        ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }, 120);
+    return { inserted: questions, appended, questionIds: prepared.questionIds, knowledge };
+  }, [editor, insertQuestions, knowledgeTitle, knowledgePath, readKnowledge]);
+
   const present = useCallback(() => {
     if (paperRef.current && paginationReady) {
       presentChalkLeePaper(
@@ -3771,6 +3845,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
     insertKnowledge,
+    insertBasket,
     pickableQuestions: () => editor && !editor.isDestroyed ? chalkLeePickableQuestions(editor.state.doc) : [],
     ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
@@ -4167,7 +4242,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertKnowledge, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.
@@ -4998,7 +5073,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 width: sampleHover.rect.width + 12, height: sampleHover.rect.height + 8
               }}><span>{sampleHover.label}</span></div> : null}
               {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={active}
-                paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onPair={replaceControls?.pair ? pairKnowledge : undefined} onNotice={setEditorNotice} /> : null}
+                paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement}
                 title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}

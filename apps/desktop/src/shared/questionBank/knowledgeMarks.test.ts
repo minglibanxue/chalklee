@@ -240,6 +240,10 @@ describe("knowledge shown and put in elsewhere", () => {
     expect(knowledgeInsertLevel(blocks, 2, new Set(["k"]))).toBe(3);
     expect(knowledgeInsertLevel(blocks, 1, new Set())).toBe(2);
     expect(knowledgeInsertLevel(blocks, 0, new Set())).toBeNull();
+    // After a piece holding a smaller heading of its own: beside the piece, not under that heading.
+    const inner = [heading("t", 1, "讲义"), heading("k", 2, "一、整除"), heading("k2", 3, "1. 性质"), paragraph("kp", LONG)] as never[];
+    expect(knowledgeInsertLevel(inner, 4, new Set(["k"]), new Map([["k", "kp"]]))).toBe(2);
+    expect(knowledgeInsertLevel(inner, 4, new Set(["k"]), new Map([["k", "k"]]))).toBe(4);
     const moved = withKnowledgeLevel([heading("a", 2, "考点"), heading("b", 3, "方法"), paragraph("p", LONG)] as never[], 4);
     expect(moved.map(node => (node as { attrs: { level?: number } }).attrs.level)).toEqual([4, 5, undefined]);
   });

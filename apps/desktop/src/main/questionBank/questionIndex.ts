@@ -598,13 +598,19 @@ export class QuestionBankIndex {
   async writeBasket(items: unknown): Promise<QuestionBasketItem[]> {
     const root = this.requireRoot();
     const references = sanitizeBasket(items);
+    const resolved = references.map(reference => this.resolveBasketItem(reference));
     const write = this.basketWrite.then(async () => {
       const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
-      await writeAtomic(path.join(directory, "basket.json"), JSON.stringify({ version: BASKET_VERSION, items: references }));
+      // Knowledge is kept without a question id, which a version knowing only questions passes over;
+      // added from a paper, it keeps the content found for it, so a later edit shows as changed.
+      const saved = references.map(({ questionId, ...rest }, index) => rest.knowledgeId
+        ? { ...rest, contentHash: rest.contentHash || (resolved[index].knowledge ? resolved[index].contentHash : "") }
+        : { ...rest, questionId });
+      await writeAtomic(path.join(directory, "basket.json"), JSON.stringify({ version: BASKET_VERSION, items: saved }));
     });
     this.basketWrite = write.catch(() => undefined);
     await write;
-    return references.map(reference => this.resolveBasketItem(reference));
+    return resolved;
   }
 
   /** Documents with questions carrying any of these tags, as last indexed, and how many such questions each has. */
@@ -734,6 +740,23 @@ export class QuestionBankIndex {
   }
 
   private resolveBasketItem(reference: QuestionBasketReference): QuestionBasketItem {
+    if (reference.knowledgeId) {
+      const knowledgeId = reference.knowledgeId;
+      const exact = this.documents.get(joinWorkspacePath(this.root ?? "", reference.relativePath))?.knowledge.find(entry => entry.knowledgeId === knowledgeId);
+      // A document renamed or moved keeps its blocks' ids: follow the same content.
+      const moved = exact ? undefined : this.knowledge.find(entry => entry.knowledgeId === knowledgeId && entry.contentHash === reference.contentHash);
+      const found = exact ?? moved;
+      if (!found) return { ...reference, status: this.status.state === "ready" ? "missing" : "pending", entry: null, knowledge: null };
+      return {
+        ...reference,
+        relativePath: found.relativePath,
+        // Added from a paper before the library had read it: as it is now.
+        contentHash: reference.contentHash || found.contentHash,
+        status: !reference.contentHash || found.contentHash === reference.contentHash ? "ready" : "changed",
+        entry: null,
+        knowledge: publicKnowledgeEntry(found)
+      };
+    }
     if (reference.draft) {
       const entry = extractDraftQuestionEntry(reference.draft, reference.relativePath, reference.questionId);
       return { ...reference, contentHash: entry.contentHash, status: "ready", entry };
@@ -1284,18 +1307,22 @@ function sanitizeBasket(items: unknown): QuestionBasketReference[] {
   const result: QuestionBasketReference[] = [];
   for (const item of items.slice(0, MAX_BASKET_ITEMS)) {
     if (!item || typeof item !== "object") continue;
-    const { relativePath, questionId, contentHash, addedAt, insertedInto, draft } = item as Record<string, unknown>;
+    const { relativePath, questionId, knowledgeId, contentHash, addedAt, insertedInto, draft } = item as Record<string, unknown>;
     if (typeof relativePath !== "string" || !relativePath || relativePath.length > 1000 || relativePath.split("/").includes("..") || path.isAbsolute(relativePath)) continue;
-    if (typeof questionId !== "string" || !questionId || questionId.length > 200 || typeof contentHash !== "string" || contentHash.length > 64) continue;
-    const key = `${relativePath}\u0000${questionId}`;
+    if (typeof contentHash !== "string" || contentHash.length > 64) continue;
+    // A piece of knowledge, or a question.
+    const knowledge = typeof knowledgeId === "string" && knowledgeId && knowledgeId.length <= 200 ? knowledgeId : null;
+    if (!knowledge && (typeof questionId !== "string" || !questionId || questionId.length > 200)) continue;
+    const key = knowledge ? `${relativePath}\u0000knowledge\u0000${knowledge}` : `${relativePath}\u0000${questionId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const parsedDraft = sanitizeBasketDraft(draft);
+    const parsedDraft = knowledge ? undefined : sanitizeBasketDraft(draft);
     result.push({
-      relativePath, questionId, contentHash,
+      relativePath, questionId: knowledge ? "" : questionId as string, contentHash,
       addedAt: typeof addedAt === "number" && Number.isFinite(addedAt) ? addedAt : Date.now(),
       insertedInto: Array.isArray(insertedInto) ? [...new Set(insertedInto.filter((value): value is string => typeof value === "string" && value.length <= 1000))].slice(0, 50) : [],
-      ...(parsedDraft ? { draft: parsedDraft } : {})
+      ...(parsedDraft ? { draft: parsedDraft } : {}),
+      ...(knowledge ? { knowledgeId: knowledge } : {})
     });
   }
   return result;

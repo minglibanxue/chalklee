@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
+import type { KnowledgeEntry } from "./knowledge";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
 import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
@@ -333,6 +334,7 @@ export interface QuestionBasketDraft {
 
 export interface QuestionBasketReference {
   relativePath: string;
+  /** Empty for a piece of knowledge. */
   questionId: string;
   contentHash: string;
   addedAt: number;
@@ -340,13 +342,24 @@ export interface QuestionBasketReference {
   insertedInto: string[];
   /** Present when the question is staged directly (e.g. from AI similar questions) rather than read from a paper. */
   draft?: QuestionBasketDraft;
+  /**
+   * A piece of knowledge rather than a question, by its first block. It is saved without `questionId`, so a version
+   * that knows only questions passes over it rather than listing a question that cannot be found.
+   */
+  knowledgeId?: string;
 }
 
 export interface QuestionBasketItem extends QuestionBasketReference {
   /** `pending`: the index has not reached this document yet. */
   status: "ready" | "changed" | "missing" | "pending";
+  /** The question as the library lists it; null for knowledge. */
   entry: QuestionBankEntry | null;
+  /** The piece of knowledge as the library lists it, while it can be found. */
+  knowledge?: KnowledgeEntry | null;
 }
+
+/** Whether a basket item can go into a paper: its question or piece of knowledge is still found. */
+export const basketItemUsable = (item: QuestionBasketItem) => item.status !== "missing" && Boolean(item.knowledgeId ? item.knowledge : item.entry);
 
 /** Extracts a normal QuestionBankEntry from a staged draft node so the basket treats it like any saved question. */
 export function extractDraftQuestionEntry(draft: QuestionBasketDraft, relativePath: string, questionId: string): QuestionBankEntry {

@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { BookOpenText, BookX, Check, ListPlus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookOpenText, BookX, Check, ListPlus, ShoppingBasket, SlidersHorizontal, Trash2, X } from "lucide-react";
+import type { ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { ChalkLeeObjectActions } from "./ChalkLeeObjectActions";
 import { useChalkLeePropertiesToggle } from "./inspectorContext";
@@ -70,7 +71,7 @@ function framesOf(editor: Editor, span: ChalkLeeKnowledgePiece, paper: HTMLEleme
  * the caret, a tag in the right margin naming it 知识 that opens what can be done with it. The frames are drawn over
  * the paper and never move its text; they and the tag are not printed.
  */
-export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef, onSelect, onDismiss, onPair, onNotice }: {
+export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef, onSelect, onDismiss, onPair, basket, onNotice }: {
   editor: Editor;
   spans: readonly ChalkLeeKnowledgePiece[];
   scale: number;
@@ -81,6 +82,8 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   onDismiss(span: ChalkLeeKnowledgePiece): void;
   /** Questions for it, chosen beside the paper; absent where the library cannot open beside it. */
   onPair?(span: ChalkLeeKnowledgePiece): void;
+  /** The question basket as this paper offers it; absent outside a workspace. */
+  basket?: ChalkLeeQuestionBasketBinding | null;
   onNotice(message: string): void;
 }) {
   const properties = useChalkLeePropertiesToggle();
@@ -227,6 +230,13 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
       {menu === span.id ? <ChalkLeeObjectActions label="知识操作" onClose={() => { setMenu(null); setConfirmDelete(false); }}>
         {onPair && !confirmDelete ? <button type="button" title="在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
           onClick={run(onPair)}><ListPlus size={14} /><span>配题</span></button> : null}
+        {basket && !confirmDelete ? (() => {
+          const held = basket.hasKnowledge(span.id);
+          return <button type="button" title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"} aria-label={held ? "移出选题篮" : "加入选题篮"}
+            onClick={run(piece => {
+              void basket.toggleKnowledge(piece.id).then(() => onNotice(held ? "已移出选题篮" : `已把“${piece.title}”加入选题篮`), error => onNotice(`未能加入选题篮：${error instanceof Error ? error.message : String(error)}`));
+            })}><ShoppingBasket size={14} /><span>{held ? "移出选题篮" : "加入选题篮"}</span></button>;
+        })() : null}
         {properties.propertiesAvailable !== false && properties.shownTab !== "knowledge" ? <button type="button" title="知识属性" aria-label="知识属性"
           onClick={run(piece => { select(piece); properties.showProperties("knowledge"); })}><SlidersHorizontal size={14} /><span>属性</span></button> : null}
         {confirmDelete ? <>

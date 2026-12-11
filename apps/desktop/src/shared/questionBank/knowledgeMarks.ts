@@ -274,12 +274,26 @@ export function withKnowledgeRange(document: ChalkLeeDocument, relativePath: str
  * piece of knowledge the document has before it, at the same level; under any other heading (the document's title, a
  * section such as “01 理解概念”), one level below it. Null with no heading before it, where it keeps its own.
  */
-export function knowledgeInsertLevel(blocks: readonly JsonNode[], index: number, starts: ReadonlySet<string>): number | null {
+export function knowledgeInsertLevel(blocks: readonly JsonNode[], index: number, starts: ReadonlySet<string>, lastIds?: ReadonlyMap<string, string>): number | null {
+  const levelOf = (block: JsonNode) => Math.max(1, Math.min(6, Number(block.attrs?.level) || 1));
+  // The piece a block is in, by its start, when its range reaches that block.
+  const pieceAt = (at: number) => {
+    for (let start = at - 1; start >= 0; start--) {
+      const id = String(blocks[start].attrs?.id ?? "");
+      if (!starts.has(id)) continue;
+      const last = lastIds?.get(id);
+      return last && blocks.findIndex(block => block.attrs?.id === last) >= at ? start : null;
+    }
+    return null;
+  };
   for (let at = Math.min(index, blocks.length) - 1; at >= 0; at--) {
     const block = blocks[at];
     if (block.type !== "heading") continue;
-    const level = Math.max(1, Math.min(6, Number(block.attrs?.level) || 1));
-    return starts.has(String(block.attrs?.id ?? "")) ? level : Math.min(6, level + 1);
+    if (starts.has(String(block.attrs?.id ?? ""))) return levelOf(block);
+    // A heading inside a piece: beside the piece, not under its heading.
+    const start = pieceAt(at);
+    if (start !== null && blocks[start].type === "heading") return levelOf(blocks[start]);
+    return Math.min(6, levelOf(block) + 1);
   }
   return null;
 }

@@ -246,7 +246,7 @@ export type AssistantUiAction =
   | { action: "file"; operation: "rename" | "move" | "copy" | "trash"; path: string; name?: string; directory?: string; keepQuestions?: boolean }
   | { action: "combine"; operation: "merge"; paths: string[]; name: string }
   | { action: "combine"; operation: "split"; path: string; parts: WorkspaceSplitPart[] }
-  | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }> }
+  | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }>; knowledge?: Array<{ path: string; knowledgeId: string }> }
   | { action: "conversion-mark"; path: string; needed: boolean }
   | { action: "conversion-delete"; id: string }
   | { action: "context" }

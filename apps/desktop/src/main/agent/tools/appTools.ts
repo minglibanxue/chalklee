@@ -21,6 +21,7 @@ const conversionDetail = (task: ConversionTask) => {
 };
 
 const QuestionRef = Type.Object({ path: PathParam, questionId: Type.String({ minLength: 1 }) }, strict);
+const KnowledgeRef = Type.Object({ path: PathParam, knowledgeId: Type.String({ minLength: 1 }) }, strict);
 
 /** Pages written as a teacher would: "1-4", "5,7-9", "3–6". */
 function pageList(text: string): number[] {
@@ -269,9 +270,16 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_basket", label: "选题篮", surfaces: WITH_PLUGINS, kind: "write",
-    description: "管理选题篮（组卷用的暂存题目，随工作区保存，与界面右侧的选题篮相同）：list 查看，add/remove 按题目位置加入或移出（来自 question_search 或 document_questions），order 调整顺序（questions 中的题按给出的顺序排到最前，其余保持原顺序），clear 清空。组成新试卷用 document_create 新建后再用 question_insert 插入篮中的题。",
-    parameters: Type.Object({ action: Type.Union([Type.Literal("list"), Type.Literal("add"), Type.Literal("remove"), Type.Literal("order"), Type.Literal("clear")]), questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 100 })) }, strict),
-    execute: async ({ action, questions }, host) => output(await requireApp(host).ui({ action: "basket", operation: action, questions: await resolveQuestions(host, questions ?? []) }))
+    description: "管理选题篮（组卷、组讲义用的暂存题目和知识，随工作区保存，与界面右侧的选题篮相同）：list 查看，add/remove 按位置加入或移出题目（questions，来自 question_search 或 document_questions）和知识（knowledge，来自 question_search 的 knowledge:true），order 调整顺序（knowledge 和 questions 中的项按给出的顺序排到最前，知识在前，其余保持原顺序），clear 清空。组成新文档用 document_create 新建后再用 question_insert 插入篮中的题和知识。",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("list"), Type.Literal("add"), Type.Literal("remove"), Type.Literal("order"), Type.Literal("clear")]),
+      questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 100 })),
+      knowledge: Type.Optional(Type.Array(KnowledgeRef, { maxItems: 50 }))
+    }, strict),
+    execute: async ({ action, questions, knowledge }, host) => output(await requireApp(host).ui({
+      action: "basket", operation: action, questions: await resolveQuestions(host, questions ?? []),
+      ...(knowledge?.length ? { knowledge: await Promise.all(knowledge.map(async piece => ({ path: await absolute(host, piece.path), knowledgeId: piece.knowledgeId }))) } : {})
+    }))
   }),
   defineTool({
     name: "question_tags", label: "整理标签", surfaces: BOTH, kind: "destructive",
