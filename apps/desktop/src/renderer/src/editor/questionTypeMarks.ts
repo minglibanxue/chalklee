@@ -6,7 +6,7 @@ import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { questionRoleOf, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
+import { questionRoleOf, questionTypeFromHeading, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
 
 /** What a question's type means on the page: the type teachers see (null for a subquestion without its own, which shows its group's) and its role. */
 export interface ChalkLeeQuestionTypeMark { type: string | null; role: QuestionTypeRole | null }
@@ -42,6 +42,7 @@ export function chalkLeeIsPlainQuestion(question: ProseMirrorNode) {
 }
 
 const ownType = (node: ProseMirrorNode) => typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : null;
+const headingText = (text: string) => text.replace(/\s+/g, " ").trim();
 const typed = (node: ProseMirrorNode): QuestionTypeInput => ({ ...chalkLeeQuestionShape(node), typeName: node.attrs.typeName });
 
 function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
@@ -67,7 +68,7 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
     if (child.type.name === "heading") {
       const level = Math.max(1, Math.min(6, Number(child.attrs.level) || 1));
       headings.length = level;
-      headings[level - 1] = child.textContent.replace(/\s+/g, " ").trim();
+      headings[level - 1] = headingText(child.textContent);
     } else if (child.type.name === "box") visit(child, at + 1);
     else if (QUESTION_NODES.has(child.type.name)) {
       const input = typed(child), nearest = headings.filter(Boolean).reverse();
@@ -92,7 +93,10 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
       if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
       if (!transaction.docChanged) return value;
       // Typing in a book would otherwise read all of its questions again on each key.
-      if (chalkLeeInlineProseEdit(transaction)) return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+      if (chalkLeeInlineProseEdit(transaction, (before, after) =>
+        questionTypeFromHeading(headingText(before), value.course) === questionTypeFromHeading(headingText(after), value.course))) {
+        return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+      }
       // Removing whole questions preserves the section headings and type of each survivor.
       const step = transaction.steps.length === 1 ? transaction.steps[0] : undefined;
       if (step instanceof ReplaceStep && !step.slice.size) {
