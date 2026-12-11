@@ -297,6 +297,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
   return {
     webSearch: (request, signal) => webSearch.run(request, signal),
     searchQuestions: request => questionBank.search(request),
+    searchKnowledge: request => questionBank.searchKnowledge(request),
     questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
     orphanQuestions: async paths => { sameWorkspace(); const { ready, total, questions } = await questionBank.orphans(paths); return { ready, total, count: questions.length }; },
     ui: action => assistantUi.request(action),

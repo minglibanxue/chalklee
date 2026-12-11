@@ -181,6 +181,27 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     await windowed.close();
   });
 
+  it("lets external agents find knowledge in the library and put it into a handout with questions after it", async () => {
+    await writeFile(path.join(root, "讲义.chalklee"), "x"); await writeFile(path.join(root, "第03讲.chalklee"), "x");
+    const searchKnowledge = vi.fn(async () => ({
+      revision: 1, tokens: [], total: 1, knowledgeCount: 1, status: { state: "ready", indexedDocuments: 1, totalDocuments: 1 }, facets: { folders: [] },
+      items: [{ relativePath: "第03讲.chalklee", knowledgeId: "k1", documentTitle: "第03讲", title: "滑片移动的动态分析", trail: ["第03讲 动态电路"], tags: ["动态电路"], text: "串联电路中电阻大的分得电压大", copies: 0 }]
+    }));
+    const insertUi = vi.fn(async () => ({ inserted: 1, skipped: 0, questionIds: ["n2"], knowledge: { title: "滑片移动的动态分析", blockId: "n1" } }));
+    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+    const windowed = new Client({ name: "WorkBuddy", version: "1" });
+    await Promise.all([createChalkLeeMcp(service, { clientName: "WorkBuddy", app: () => ({ searchQuestions: vi.fn(), searchKnowledge, ui: insertUi }) as never }).connect(serverSide), windowed.connect(clientSide)]);
+    const result = async (name: string, args: Record<string, unknown>) => JSON.parse(((await windowed.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content[0].text);
+    expect(await result("question_search", { query: "动态电路", knowledge: true, tags: ["动态电路"] })).toMatchObject({ total: 1, knowledge: [{ path: "第03讲.chalklee", knowledgeId: "k1", title: "滑片移动的动态分析", section: "第03讲 动态电路" }] });
+    expect(searchKnowledge).toHaveBeenCalledWith(expect.objectContaining({ query: "动态电路", tagUnits: [["动态电路"]] }));
+    expect(await result("question_insert", { path: "讲义.chalklee", knowledge: { path: "第03讲.chalklee", knowledgeId: "k1" }, questions: [{ path: "第03讲.chalklee", questionId: "q1" }], after: "h1" }))
+      .toMatchObject({ path: "讲义.chalklee", knowledge: { title: "滑片移动的动态分析" }, inserted: 1 });
+    expect(insertUi).toHaveBeenCalledWith(expect.objectContaining({ action: "insert-bank-questions", knowledge: { path: path.join(root, "第03讲.chalklee"), knowledgeId: "k1" }, afterQuestionId: "h1" }));
+    const empty = await windowed.callTool({ name: "question_insert", arguments: { path: "讲义.chalklee" } }) as { isError?: boolean };
+    expect(empty.isError).toBe(true);
+    await windowed.close();
+  });
+
   it("tells external agents what the teacher has open in the window, as ChalkLee AI is told with each message", async () => {
     await writeFile(path.join(root, "期中.chalklee"), "x");
     const paper = path.join(root, "期中.chalklee");

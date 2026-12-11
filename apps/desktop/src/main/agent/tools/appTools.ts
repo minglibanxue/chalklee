@@ -53,6 +53,24 @@ const versionTime = (time: number) => new Date(time).toLocaleString("zh-CN", { m
 const resolveQuestions = (host: ToolHost, questions: Array<{ path: string; questionId: string }>) =>
   Promise.all(questions.map(async question => ({ path: await absolute(host, question.path), questionId: question.questionId })));
 
+/** question_search with knowledge: the library's knowledge cards, by words, tags and folders. */
+async function searchKnowledgeOutput(host: ToolHost, filters: { query?: string; tags?: string[]; folders?: string[] }, limit: number) {
+  const app = requireApp(host);
+  if (!app.searchKnowledge) throw new Error("这里不能搜索知识。");
+  const response = await app.searchKnowledge({ query: filters.query ?? "", ...(filters.tags?.length ? { tagUnits: filters.tags.map(tag => [tag]), tagMatch: "all" } : {}),
+    ...(filters.folders?.length ? { folders: filters.folders } : {}), limit });
+  const clip = (text: string, size: number) => text.length > size ? `${text.slice(0, size)}…` : text;
+  return output({
+    total: response.total, index: response.status.state === "ready" ? undefined : `题库索引中（${response.status.indexedDocuments}/${response.status.totalDocuments}）`,
+    knowledge: response.items.map(item => ({
+      path: item.relativePath, knowledgeId: item.knowledgeId, document: item.documentTitle, title: item.title,
+      section: item.trail.length ? item.trail.join(" › ") : undefined, tags: item.tags.length ? item.tags : undefined,
+      text: clip(item.text, 200), copies: item.copies || undefined
+    })),
+    ...(response.pending ? { note: `${response.pending} 份文档的知识还没整理，其中的知识按标题找出，可能不全` } : {})
+  }, { summary: `找到 ${response.total} 条知识` });
+}
+
 export const APP_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "file_move", label: "移动或改名", surfaces: BOTH, kind: "write",
@@ -207,7 +225,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders 筛选），返回知识位置（path、knowledgeId）、名称、所在章节、标签和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
@@ -216,10 +234,12 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       removed: Type.Optional(Type.Boolean({ description: "只看老师移出题库的题" })),
       tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })),
       folders: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 20, description: "只看这些文件夹（含子文件夹）中的题，填工作区相对路径，如[\"初三/数学\"]" })),
+      knowledge: Type.Optional(Type.Boolean({ description: "搜知识而不是题目" })),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, default: 20 }))
     }, strict),
-    execute: async ({ limit, ...filters }, host) => {
+    execute: async ({ limit, knowledge, ...filters }, host) => {
       if (!host.app) throw new Error("搜索题库需要打开 ChalkLee 窗口。");
+      if (knowledge) return searchKnowledgeOutput(host, filters, limit ?? 20);
       const response = await host.app.searchQuestions({ query: filters.query ?? "", ...filters, type: filters.type as never, limit: limit ?? 20 });
       const clip = (text: string, size: number) => text.length > size ? `${text.slice(0, size)}…` : text;
       return output({
@@ -296,20 +316,24 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_insert", label: "插入题库题目", surfaces: BOTH, kind: "write",
-    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、选择题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。",
+    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、选择题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。组讲义时用 knowledge 插入题库中的一条知识（来自 question_search 的 knowledge:true），标题级别随插入处调整，在目标文档里仍是一条知识；同时给 questions 时这些题接在知识后面，作为它的配题。",
     parameters: Type.Object({
-      path: Type.String({ minLength: 1, description: "目标 ChalkLee" }), questions: Type.Array(QuestionRef, { minItems: 1, maxItems: 60 }),
+      path: Type.String({ minLength: 1, description: "目标 ChalkLee" }), questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 60 })),
+      knowledge: Type.Optional(Type.Object({ path: PathParam, knowledgeId: Type.String({ minLength: 1 }) }, strict)),
       after: Type.Optional(Type.String({ minLength: 1, description: "插在这个标题、段落或题目之后（id 来自 document_outline，题组内的小题除外）" })),
       replace: Type.Optional(Type.String({ minLength: 1, description: "换掉这道题，新题放在原处（id 来自 document_outline 或界面中选中的题；给小题时换掉整个题组）：沿用原题的题号写法（如“例1”），只放一道题时也沿用分值和题目样式；标签、难度、出处和备注随新题。与 after 二选一" }))
     }, strict),
-    execute: async ({ path: candidate, questions, after: afterQuestionId, replace: replaceQuestionId }, host) => {
+    execute: async ({ path: candidate, questions = [], knowledge, after: afterQuestionId, replace: replaceQuestionId }, host) => {
       const target = await absolute(host, candidate);
       if (!target.toLowerCase().endsWith(".chalklee")) throw new Error("只能插入到 ChalkLee 文档。");
       if (afterQuestionId && replaceQuestionId) throw new Error("after 和 replace 只能给一个。");
+      if (!questions.length && !knowledge) throw new Error("questions 和 knowledge 至少给一个。");
+      if (knowledge && replaceQuestionId) throw new Error("knowledge 不与 replace 同用。");
       // Through the window, as from the basket, so an open paper takes the questions with its unsaved work and undo.
       if (!host.app) throw new Error("插入题库题目需要打开 ChalkLee 窗口。");
-      const value = await host.app.ui<BankInsertResult>({ action: "insert-bank-questions", path: target, questions: await resolveQuestions(host, questions), afterQuestionId, replaceQuestionId });
-      return output({ path: relative(host.root, target), ...value }, { documents: [documentRef(target, value.questionIds?.[0])] });
+      const value = await host.app.ui<BankInsertResult>({ action: "insert-bank-questions", path: target, questions: await resolveQuestions(host, questions),
+        ...(knowledge ? { knowledge: { path: await absolute(host, knowledge.path), knowledgeId: knowledge.knowledgeId } } : {}), afterQuestionId, replaceQuestionId });
+      return output({ path: relative(host.root, target), ...value }, { documents: [documentRef(target, value.knowledge?.blockId ?? value.questionIds?.[0])] });
     }
   }),
   defineTool({

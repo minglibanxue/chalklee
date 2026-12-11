@@ -3686,13 +3686,23 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (file.extension !== "chalklee") throw new Error("只能插入到 ChalkLee 文档。");
     await waitUntil(() => activeTabIdRef.current === file.fileId && viewerOwnerIdRef.current === file.fileId && Boolean(viewerControllerRef.current?.insertQuestions),
       20_000, "文档未能及时打开，请稍后重试。");
+    const knowledgeSnapshot = action.knowledge ? await window.chalkLee.readKnowledgeSnapshot!(action.knowledge.path, action.knowledge.knowledgeId) : null;
     const results = await Promise.allSettled(action.questions.map(question => window.chalkLee.readQuestionSnapshot(question.path, question.questionId)));
     const snapshots = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-    if (!snapshots.length) throw new Error("这些题目都无法读取，可能尚未保存或已被删除。");
+    if (!snapshots.length && !knowledgeSnapshot) throw new Error("这些题目都无法读取，可能尚未保存或已被删除。");
     const controller = viewerControllerRef.current;
     if (activeTabIdRef.current !== file.fileId || !controller?.insertQuestions) throw new Error("当前文档已切换，未插入题目。");
-    const inserted = controller.insertQuestions(snapshots, action.replaceQuestionId ? { replaceId: action.replaceQuestionId }
-      : action.afterQuestionId ? { afterId: action.afterQuestionId } : { atEnd: true });
+    // Knowledge first, where it was asked for; its questions follow it, as when choosing them beside the paper.
+    let knowledgePlaced: { title: string; blockId: string; lastId: string } | null = null;
+    if (knowledgeSnapshot) {
+      if (!controller.insertKnowledge) throw new Error("这份文档不能插入知识。");
+      const { blockIds } = controller.insertKnowledge(knowledgeSnapshot, action.afterQuestionId ? { afterId: action.afterQuestionId } : { atEnd: true });
+      if (!blockIds.length) throw new Error("这条知识没有内容可插入。");
+      knowledgePlaced = { title: knowledgeSnapshot.title, blockId: blockIds[0], lastId: blockIds[blockIds.length - 1] };
+    }
+    const inserted = !snapshots.length ? { inserted: 0, appended: false, questionIds: [] as string[] }
+      : controller.insertQuestions(snapshots, knowledgePlaced ? { afterId: knowledgePlaced.lastId } : action.replaceQuestionId ? { replaceId: action.replaceQuestionId }
+        : action.afterQuestionId ? { afterId: action.afterQuestionId } : { atEnd: true });
     const root = workspace?.root.path;
     if (root) {
       const target = workspaceRelativePath(root, file.path);
@@ -3703,7 +3713,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           ? { ...item, insertedInto: [...item.insertedInto.filter(path => path !== target), target] } : item));
       }
     }
-    return { inserted: inserted.inserted, skipped: action.questions.length - snapshots.length, questionIds: inserted.questionIds, ...(inserted.replaced ? { replaced: inserted.replaced } : {}) };
+    return { inserted: inserted.inserted, skipped: action.questions.length - snapshots.length, questionIds: inserted.questionIds, ...("replaced" in inserted && inserted.replaced ? { replaced: inserted.replaced } : {}),
+      ...(knowledgePlaced ? { knowledge: { title: knowledgePlaced.title, blockId: knowledgePlaced.blockId } } : {}) };
   }
   useAssistantUiActions(handleAssistantUiAction, !documentOnly);
 
