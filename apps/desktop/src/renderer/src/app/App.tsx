@@ -155,6 +155,11 @@ function createQuestionBasketControls(
 /** Whether the original beside a document and the document scroll together. */
 const SOURCE_SCROLL_LINKED_KEY = "chalklee.sourceScrollLinked";
 
+// The banner keeps this predicate between renders. Its closure needs only the active viewer.
+function useConversionPlaceMissing(controller: PreviewController | null) {
+  return useCallback((place: ImportFollowUpItem) => !!controller?.conversionPlaceFound && !controller.conversionPlaceFound(place), [controller]);
+}
+
 export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
@@ -267,8 +272,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [previewState, setPreviewState] = useState<PreviewState>(DEFAULT_PREVIEW_STATE);
   const [viewerController, setViewerController] = useState<PreviewController | null>(null);
-  // A place to check the document has nothing of, as a question not converted: the banner says so.
-  const conversionPlaceMissing = useCallback((place: ImportFollowUpItem) => !!viewerController?.conversionPlaceFound && !viewerController.conversionPlaceFound(place), [viewerController]);
+  const conversionPlaceMissing = useConversionPlaceMissing(viewerController);
   const [viewerOwnerId, setViewerOwnerId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; alert: boolean } | null>(null);
   const [tabScrollMetrics, setTabScrollMetrics] = useState({ scrollLeft: 0, scrollWidth: 0, clientWidth: 0 });
@@ -587,8 +591,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   });
   const assistantActivity = useAssistantActivity(documentOnly ? null : workspace?.root.path ?? null);
   const inspectorTarget = activeChalkLeeInspectorTarget(publishedInspectorTarget, activeTab?.file.path, activeTab?.file.extension);
-  // Defined further down; the inspector context reaches it through this ref.
-  const askAssistantRef = useRef<((text: string, options?: { draft?: boolean }) => void) | null>(null);
+  /**
+   * A request in the teacher's words from elsewhere in the window, sent with the current context; a draft waits
+   * in the message box for the teacher to finish.
+   */
+  const askAssistant = useCallback((text: string, options?: { draft?: boolean; follow?: AssistantRunFollow }) => {
+    setRightPanel("assistant");
+    setInspectorOpen(true);
+    setInspectorExplicitOpen(true);
+    setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, text, draft: options?.draft, follow: options?.follow }));
+  }, []);
   const pluginCenter = usePluginCenter({ notify: message => notify(message), onInstalled: id => { pluginCenter.setSelectedId(id); showPlaceRef.current("plugins"); } });
   const questionInspector = useMemo(() => ({
     host: questionSettingsHost,
@@ -604,8 +616,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     selectionTab: inspectorPage === "box" || inspectorPage === "knowledge" ? inspectorPage : "question" as const,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
-    askAssistant: documentOnly ? undefined : (text: string, options?: { draft?: boolean }) => askAssistantRef.current?.(text, options)
-  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
+    askAssistant: documentOnly ? undefined : askAssistant
+  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, askAssistant]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
@@ -2581,6 +2593,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const next = tabs.filter((tab) => !shouldClose(tab));
     const activeIndex = tabs.findIndex((tab) => tab.file.fileId === activeTabId);
     rememberRecentFiles(closing.map((tab) => tab.file));
+    // Release the document and its editor commands in the same render that removes the tab.
+    setPublishedInspectorTarget(current => current && closing.some(tab => tab.file.path === current.filePath) ? null : current);
     setTabs(next);
     if (!activeTabId || activeTabId === BLANK_TAB_ID || next.some((tab) => tab.file.fileId === activeTabId)) return;
     const nextActiveTab = next[Math.min(Math.max(activeIndex, 0), next.length - 1)] ?? null;
@@ -2811,18 +2825,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
     }));
   }, [library]);
-
-  /**
-   * A request in the teacher's words from elsewhere in the window, sent with the current context; a draft waits
-   * in the message box for the teacher to finish.
-   */
-  const askAssistant = useCallback((text: string, options?: { draft?: boolean; follow?: AssistantRunFollow }) => {
-    setRightPanel("assistant");
-    setInspectorOpen(true);
-    setInspectorExplicitOpen(true);
-    setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, text, draft: options?.draft, follow: options?.follow }));
-  }, []);
-  askAssistantRef.current = askAssistant;
 
   /** A new search tab listing every question, with the search box ready. */
   function openLibrarySearch() {
