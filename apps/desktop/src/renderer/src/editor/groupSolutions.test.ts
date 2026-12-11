@@ -9,7 +9,7 @@ import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes"
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion, chalkLeeSolutionTextSlice, normalizeChalkLeeGroupSolutions } from "./groupSolutions";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
-import { sanitizeChalkLeeEditorJson } from "./editing";
+import { sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent } from "./editing";
 import { chalkLeeQuestionRegionTransaction, selectedChalkLeeQuestionContext, findChalkLeeQuestionContext } from "./editorContext";
 import { setQuestionRegion } from "./extensions/questionCommands";
 
@@ -25,6 +25,16 @@ const layoutPlugin = () => new Plugin({appendTransaction: (transactions, _old, s
 const editingState = (node = group("g")) => EditorState.create({schema, doc:schema.nodeFromJSON(projectChalkLeeGroupSolutions(schema.nodes.doc.create(null, node).toJSON())), plugins:[history(), layoutPlugin()]});
 
 describe("question group answer and analysis summaries", () => {
+  it("saves grouped answers and marks from the revision where a long save began", async () => {
+    const paragraph = schema.nodes.paragraph.create(null, schema.text("paper ".repeat(600), [schema.marks.bold.create()]));
+    const blocks = [...Array.from({length: 12}, () => paragraph), group("group")];
+    const canonical = schema.nodes.doc.create(null, blocks);
+    let state = EditorState.create({ doc: schema.nodeFromJSON(projectChalkLeeGroupSolutions(canonical.toJSON())) });
+    const saving = snapshotChalkLeeEditorContent(state.doc);
+    state = state.apply(state.tr.insertText("newer edit", 1));
+    expect(await saving).toEqual(sanitizeChalkLeeEditorJson(canonical.toJSON()));
+    expect((await snapshotChalkLeeEditorContent(state.doc)).content?.[0].content?.[0].text).toContain("newer edit");
+  });
   it("copies a partial answer selection without runtime group ownership wrappers", () => {
     const state = editingState();
     const solution = chalkLeeSolutionForQuestion(state.doc,"a")!;

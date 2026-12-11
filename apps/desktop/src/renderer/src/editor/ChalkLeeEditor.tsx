@@ -36,7 +36,7 @@ import { ChalkLeeEditorSurface, installNodeViewPortals } from "./nodeViewPortals
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
-import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
+import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT } from "./answerSpaceInsert";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -1726,7 +1726,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const savingArchive = archiveRef.current;
     try {
       const now = new Date().toISOString();
-      const nextContent = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
+      const snapshot = editor.state.doc;
+      const sample = sampleTargetRef.current;
+      const nextContent = await snapshotChalkLeeEditorContent(snapshot) as ChalkLeeRootNode;
       // Deleted or undone nodes take their source anchors with them.
       const nextDocument: ChalkLeeDocument = pruneChalkLeeProvenance({
         ...savingArchive.document,
@@ -1739,9 +1741,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       });
       const issues = validateChalkLeeSemantics(normalizeChalkLeeDocument(nextDocument), savingArchive.manifest);
       if (issues.length) throw new Error(`文档结构校验失败：${issues[0].message}`);
-      const sample = sampleTargetRef.current;
       if (sample) {
-        const keywordsById = (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.templateBoxKeywords;
+        const keywordsById = (snapshot.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.templateBoxKeywords;
         const { sample: target, layout: savedLayout } = await saveChalkLeeLayoutSample(nextDocument, sample, keywordsById);
         sampleTargetRef.current = target;
         setSampleTarget(target);

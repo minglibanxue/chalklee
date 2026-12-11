@@ -1,5 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
-import type { MarkType } from "@tiptap/pm/model";
+import type { MarkType, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument } from "@chalklee/format";
@@ -312,6 +312,9 @@ export function applyChalkLeeTextStyleAttributeToRange(
   });
 }
 
+const savedEditorChild = (type: string | undefined, attrs?: Record<string, unknown>) =>
+  attrs?.runtimeAuto == null && type !== "outputAppendix";
+
 const chalkLeeEmptyContentContainers = new Set(["optionGroup", "questionAnswer", "questionAnalysis"]);
 
 export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
@@ -334,12 +337,32 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
     });
     // What the paper lays out as it prints is not part of the document: the room it gives while it shows no answers
     // (transientAnswerSpace.ts) and the solutions it collects at its end (solutionsAppendix.ts).
-    const content = node.content?.filter(child => child.attrs?.runtimeAuto == null && child.type !== "outputAppendix");
+    const content = node.content?.filter(child => savedEditorChild(child.type, child.attrs));
     if (content?.length) next.content = content.map(visit);
     else if (node.content || chalkLeeEmptyContentContainers.has(String(node.type))) next.content = [];
     return next;
   };
   return visit(restoreChalkLeeGroupSolutions(value));
+}
+
+/** Snapshot one immutable editor revision. Each top-level block owns its grouped solutions,
+ * so a long paper can yield to input between blocks without mixing edits from another revision. */
+export async function snapshotChalkLeeEditorContent(doc: ProseMirrorNode): Promise<JSONContent> {
+  if (doc.content.size < 32_768 || doc.childCount < 2) return sanitizeChalkLeeEditorJson(doc.toJSON());
+  const result = sanitizeChalkLeeEditorJson(doc.copy().toJSON());
+  const content: JSONContent[] = [];
+  const scheduler = (globalThis as typeof globalThis & { scheduler?: { yield(): Promise<void> } }).scheduler;
+  let start = performance.now();
+  for (let index = 0; index < doc.childCount; index++) {
+    const child = doc.child(index);
+    if (savedEditorChild(child.type.name, child.attrs)) content.push(sanitizeChalkLeeEditorJson(child.toJSON()));
+    if (performance.now() - start >= 4) {
+      if (scheduler) await scheduler.yield();
+      else await new Promise<void>(resolve => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
+  return { ...result, content };
 }
 
 export function chalkLeeTitleFromContent(content: JSONContent, fallback: string): string {
