@@ -37,4 +37,8 @@ light and dark appearance. They are the official favicons served by
 [somark.cn](https://somark.cn/), with unmodified artwork. They are brand
 artwork, not Lobe Icons assets.
 
+`paddlepaddle.png` identifies self-hosted PaddleOCR-VL, PaddlePaddle's open model.
+It is the official 128×128 favicon served by [paddlepaddle.org.cn](https://www.paddlepaddle.org.cn/),
+with unmodified artwork. It is brand artwork, not a Lobe Icons asset.
+
 Logos identify their respective services. Trademarks belong to their owners.

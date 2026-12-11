@@ -44,7 +44,7 @@ const about = (anchor: string, title: string, description: string, keywords: str
 export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   { id: "search-key", title: "添加或修改联网搜索配置", description: "填写联网搜索的 API Key", keywords: ["联网", "搜索", "search", "fetch", "API Key", "密钥", "添加", "修改", "元宝", "腾讯", "wsa", "豆包搜索", "智谱联网搜索", "博查"], target: { page: "ai", aiSection: "search", anchor: "search-key" } },
   { id: "search-base-urls", title: "搜索和网页读取地址", description: "分别配置联网搜索和网页读取的 Base URL", keywords: ["Base URL", "Search", "Fetch", "endpoint", "接口地址", "搜索地址", "网页读取"], target: { page: "ai", aiSection: "search", anchor: "search-base-urls" } },
-  { id: "ocr-keys", title: "添加或修改文字识别配置", description: "填写文字识别服务的 Key", keywords: ["ocr", "文字识别", "deepseek", "百度", "paddleocr", "glm-ocr", "qwen-ocr", "mineru", "somark", "doc2x", "本地部署", "服务地址", "业务空间", "api token", "api key", "secret key", "密钥", "添加", "修改"], target: { page: "ai", aiSection: "ocr", anchor: "ocr-keys" } },
+  { id: "ocr-keys", title: "添加或修改文字识别配置", description: "填写文字识别服务的 Key", keywords: ["ocr", "文字识别", "deepseek", "百度", "paddleocr", "飞桨", "glm-ocr", "qwen-ocr", "mineru", "somark", "doc2x", "本地部署", "服务地址", "业务空间", "api token", "api key", "secret key", "密钥", "添加", "修改"], target: { page: "ai", aiSection: "ocr", anchor: "ocr-keys" } },
   general("general-language", "语言", "界面显示的语言", ["language", "中文", "english", "英文", "简体"]),
   general("general-appearance", "外观模式", "浅色、深色或跟随系统", ["外观", "浅色", "深色", "暗色", "夜间", "跟随系统", "dark", "light", "mode"]),
   general("general-theme-color", "主题色", "界面的强调色", ["颜色", "主题", "配色", "color", "theme", ...THEME_COLOR_OPTIONS.flatMap(theme => [theme.light.name, theme.dark.name])]),
