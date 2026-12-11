@@ -9,7 +9,7 @@ import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapF
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
-import { chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
+import { chalkLeeEditedTopLevelHeading, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
 const PAGINATION_TEXT_EXCLUSIONS = [
   ".chalklee-page-gap",
@@ -72,14 +72,11 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
   return changes.length > 0;
 }
 
-// A text edit inside an intact prompt does not change pagination when the
-// whole prompt still occupies exactly the same space. The page decorations
-// already map through the edit's ProseMirror transaction. Only remember
-// ordinary top-level questions whose body is treated as an atomic flow item.
-// Complex layouts and a question containing a page break use the full pass.
-type IntactQuestionGeometry = { top: number; left: number; width: number; height: number; bodyHeight: number };
-export type IntactQuestionMeasurements = {
-  questions: WeakMap<HTMLElement, IntactQuestionGeometry>;
+// Page breaks map through edits in an unbroken question or a one-line heading when
+// the edit preserves its geometry. Other blocks use measured pagination.
+type IntactBlockGeometry = { top: number; left: number; width: number; height: number; bodyHeight: number; lineTop?: number };
+export type IntactBlockMeasurements = {
+  blocks: WeakMap<HTMLElement, IntactBlockGeometry>;
   width: number;
   fontsReady: Promise<FontFaceSet>;
 };
@@ -93,7 +90,7 @@ function intactQuestion(host: HTMLElement) {
   return question;
 }
 
-function intactQuestionGeometry(host: HTMLElement, contentRect: DOMRect, scale: number): IntactQuestionGeometry | undefined {
+function intactQuestionGeometry(host: HTMLElement, contentRect: DOMRect, scale: number): IntactBlockGeometry | undefined {
   const question = intactQuestion(host);
   if (!question) return;
   const bounds = host.getBoundingClientRect(), rect = question.getBoundingClientRect();
@@ -104,39 +101,57 @@ function intactQuestionGeometry(host: HTMLElement, contentRect: DOMRect, scale: 
     width: bounds.width / scale, height: bounds.height / scale, bodyHeight };
 }
 
-export function rememberIntactQuestions(content: HTMLElement, scale: number): IntactQuestionMeasurements | undefined {
+// A one-line heading can change width within its line without changing where any page
+// starts. Keep the vertical glyph bounds as well as the block, since fallback fonts differ.
+function singleLineHeadingGeometry(host: HTMLElement, contentRect: DOMRect, scale: number): IntactBlockGeometry | undefined {
+  if (!host.matches("h1,h2,h3,h4,h5,h6") || host.childNodes.length !== 1) return;
+  const body = host.firstElementChild?.matches(".chalklee-heading-text") ? host.firstElementChild : host;
+  const text = body.firstChild;
+  if (body.childNodes.length !== 1 || text?.nodeType !== Node.TEXT_NODE || !text.textContent?.trim()) return;
+  const range = host.ownerDocument.createRange();
+  range.selectNodeContents(text);
+  const lines = range.getClientRects();
+  if (lines.length !== 1 || !lines[0].height || !lines[0].width) return;
+  const rect = host.getBoundingClientRect(), line = lines[0];
+  return { top: (rect.top - contentRect.top) / scale, left: (rect.left - contentRect.left) / scale,
+    width: rect.width / scale, height: rect.height / scale, bodyHeight: line.height / scale, lineTop: (line.top - rect.top) / scale };
+}
+
+export function rememberIntactBlocks(content: HTMLElement, scale: number): IntactBlockMeasurements | undefined {
   const fonts = content.ownerDocument.fonts;
   if (fonts.status !== "loaded" || content.querySelector("[data-image-layout^='wrap-'], .chalklee-image-pair-row")) return;
   const rect = content.getBoundingClientRect();
-  const questions = new WeakMap<HTMLElement, IntactQuestionGeometry>();
+  const blocks = new WeakMap<HTMLElement, IntactBlockGeometry>();
   for (const host of content.children) {
     if (!(host instanceof HTMLElement)) continue;
-    const geometry = intactQuestionGeometry(host, rect, scale);
-    if (geometry) questions.set(host, geometry);
+    const geometry = singleLineHeadingGeometry(host, rect, scale) ?? intactQuestionGeometry(host, rect, scale);
+    if (geometry) blocks.set(host, geometry);
   }
-  return { questions, width: rect.width / scale, fontsReady: fonts.ready };
+  return { blocks, width: rect.width / scale, fontsReady: fonts.ready };
 }
 
-/** Text and inline images can move within a prompt. If its body and
- * position have not changed, the mapped page breaks remain exact. */
-export function intactQuestionEditKeepsPagination(editor: Editor, content: HTMLElement, scale: number,
-  previous: ProseMirrorNode, measured: IntactQuestionMeasurements): boolean {
+/** Compare the edited block to the layout in which its current breaks were placed. */
+export function intactBlockEditKeepsPagination(editor: Editor, content: HTMLElement, scale: number,
+  previous: ProseMirrorNode, measured: IntactBlockMeasurements): boolean {
   const fonts = content.ownerDocument.fonts;
   if (fonts.status !== "loaded" || fonts.ready !== measured.fontsReady) return false;
-  const pos = chalkLeeEditedTopLevelStem(previous, editor.state.doc) ?? chalkLeeEditedInlineImageStem(previous, editor.state.doc);
+  const state = editor.state;
+  const pos = state.selection.$from.parent.type.name === "heading" ? chalkLeeEditedTopLevelHeading(previous, state.doc)
+    : chalkLeeEditedTopLevelStem(previous, state.doc) ?? chalkLeeEditedInlineImageStem(previous, state.doc);
   if (pos === null) return false;
   const host = editor.view.nodeDOM(pos);
   if (!(host instanceof HTMLElement) || host.parentElement !== content) return false;
-  const before = measured.questions.get(host);
+  const before = measured.blocks.get(host);
   if (!before || fitChalkLeeWideFormulas(host, scale)) return false;
   const rect = content.getBoundingClientRect();
   // Chromium measures at 1/64 CSS pixel precision. Compare unscaled geometry,
   // tolerating only floating-point noise from a transform or scroll offset.
   const unchanged = (a: number, b: number) => Math.abs(a - b) < .01;
   if (!unchanged(rect.width / scale, measured.width)) return false;
-  const after = intactQuestionGeometry(host, rect, scale);
+  const after = before.lineTop === undefined ? intactQuestionGeometry(host, rect, scale) : singleLineHeadingGeometry(host, rect, scale);
   return Boolean(after && unchanged(before.top, after.top) && unchanged(before.left, after.left)
-    && unchanged(before.width, after.width) && unchanged(before.height, after.height) && unchanged(before.bodyHeight, after.bodyHeight));
+    && unchanged(before.width, after.width) && unchanged(before.height, after.height) && unchanged(before.bodyHeight, after.bodyHeight)
+    && unchanged(before.lineTop ?? 0, after.lineTop ?? 0));
 }
 
 export function reflowChalkLeeColumns(

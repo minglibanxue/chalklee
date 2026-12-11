@@ -6,7 +6,7 @@ import { parseHTML } from "linkedom";
 import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination } from "./paginationMeasure";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeePaginationGapsExtension, chalkLeePaginationGapsKey, setChalkLeeColumnPageBreaks, setChalkLeePageGaps } from "./extensions/pageGaps";
-import { chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
+import { chalkLeeEditedTopLevelHeading, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 import { keepChalkLeeFrameEdges } from "./pagination";
 import { chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, currentChalkLeeViewportPage, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, tableRowBreakAvailability, type ChalkLeePaginationFlowItem } from "./pagination";
 
@@ -237,6 +237,24 @@ describe("ChalkLee pagination", () => {
     setChalkLeePageGaps(editor, []);
     expect(dispatch).toHaveBeenCalledTimes(3);
     expect(spacer()).toBeUndefined();
+  });
+
+  it("identifies edits confined to one heading and remeasures changes affecting other blocks", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "heading+", attrs: { runtimeLayout: { default: null } } },
+      heading: { content: "text*", attrs: { level: { default: 1 } } }, text: {}
+    } });
+    const heading = (text: string, level = 1) => schema.nodes.heading.create({ level }, schema.text(text));
+    const paper = (first: string, second: string, level = 1, layout: object | null = null) =>
+      schema.nodes.doc.create({ runtimeLayout: layout }, [heading(first, level), heading(second)]);
+    const before = paper("title", "chapter");
+    expect(chalkLeeEditedTopLevelHeading(before, paper("a title", "chapter"))).toBe(0);
+    expect(chalkLeeEditedTopLevelHeading(before, paper("title", "chap"))).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelHeading(before, paper("a title", "other"))).toBeNull();
+    expect(chalkLeeEditedTopLevelHeading(before, paper("title", "chapter", 2))).toBeNull();
+    for (const layout of [{ cover: {} }, { tableOfContents: {} }]) {
+      expect(chalkLeeEditedTopLevelHeading(paper("title", "chapter", 1, layout), paper("renamed", "chapter", 1, layout))).toBeNull();
+    }
   });
 
   it("keeps a calibrated spacer at its mapped anchor when an earlier page is added and removed", () => {

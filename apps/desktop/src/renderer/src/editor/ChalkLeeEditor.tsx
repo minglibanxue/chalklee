@@ -128,7 +128,7 @@ import { prepareEditorContent, prepareInsertedEditorContent } from "./editorCont
 import { base64, ChalkLeeImageDisplayContext, chalkLeeImageClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
-import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactQuestions, intactQuestionEditKeepsPagination, type IntactQuestionMeasurements } from "./paginationMeasure";
+import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
@@ -445,7 +445,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const pendingZoomAnchorRef = useRef<ChalkLeeZoomAnchor | null>(null);
   const paginationSchedulerRef = useRef<{ schedule(reason?: "edit"): void; pending(): boolean } | null>(null);
   const paginatedDocRef = useRef<ProseMirrorNode | undefined>(undefined);
-  const intactQuestionsRef = useRef<IntactQuestionMeasurements | undefined>(undefined);
+  const intactBlocksRef = useRef<IntactBlockMeasurements | undefined>(undefined);
   const paginationReadyRevisionRef = useRef(0);
   const paginationReadyRef = useRef(false);
   const settlePaginationRef = useRef(createChalkLeePaginationSettler());
@@ -2965,12 +2965,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
     const previous = paginatedDocRef.current;
-    if (onlyEdits && ordinaryFlow && editor.isFocused && paginationReadyRef.current && previous && intactQuestionsRef.current
-      && intactQuestionEditKeepsPagination(editor, content, scale, previous, intactQuestionsRef.current)) {
+    if (onlyEdits && ordinaryFlow && editor.isFocused && paginationReadyRef.current && previous && intactBlocksRef.current
+      && intactBlockEditKeepsPagination(editor, content, scale, previous, intactBlocksRef.current)) {
       paginatedDocRef.current = editor.state.doc;
       return;
     }
-    intactQuestionsRef.current = undefined;
+    intactBlocksRef.current = undefined;
     const formulasChanged = fitChalkLeeWideFormulas(content, scale);
     if (content.querySelector(".chalklee-image-pair-row")
       && measureWithoutChalkLeePageGaps(content, () => syncChalkLeeImagePairPagination(content, scale, pageContentHeightPx(layoutDocument)))) {
@@ -3005,7 +3005,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       pageCount = appliedPageCountRef.current;
       if (ordinaryFlow) {
         rememberChalkLeeDisplayedFlow(content);
-        intactQuestionsRef.current = rememberIntactQuestions(content, scale);
+        intactBlocksRef.current = rememberIntactBlocks(content, scale);
       }
       // After an edit too: the blocks it reused are those that kept their content and size.
       measured = true;
@@ -3185,7 +3185,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       disposed = true;
       window.clearTimeout(assetsTimer);
       paginationSchedulerRef.current = null;
-      intactQuestionsRef.current = undefined;
+      intactBlocksRef.current = undefined;
       reflowScheduler.cancel();
       viewportScheduler.cancel();
       resizeObserver.disconnect();

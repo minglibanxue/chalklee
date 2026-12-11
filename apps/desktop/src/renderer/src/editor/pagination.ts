@@ -240,6 +240,17 @@ export function chalkLeeEditedTopLevelStem(previous: ProseMirrorNode, current: P
   return before && after && before.parent.sameMarkup(after.parent) ? after.before(1) : null;
 }
 
+/** A text edit in one heading. A cover or contents can also display the changed title. */
+export function chalkLeeEditedTopLevelHeading(previous: ProseMirrorNode, doc: ProseMirrorNode) {
+  if (!previous.sameMarkup(doc) || doc.attrs.runtimeLayout?.tableOfContents || doc.attrs.runtimeLayout?.cover) return null;
+  const start = previous.content.findDiffStart(doc.content);
+  if (start == null) return null;
+  const before = previous.resolve(start), after = doc.resolve(start);
+  if (before.depth !== 1 || after.depth !== 1 || after.parent.type.name !== "heading" || !before.parent.sameMarkup(after.parent)) return null;
+  const end = previous.content.findDiffEnd(doc.content);
+  return end && end.a <= before.end() && end.b <= after.end() ? after.before() : null;
+}
+
 /** An inline picture resized or moved within the paragraphs of one ordinary question stem. */
 export function chalkLeeEditedInlineImageStem(previous: ProseMirrorNode, current: ProseMirrorNode): number | null {
   if (!previous.sameMarkup(current)) return null;
