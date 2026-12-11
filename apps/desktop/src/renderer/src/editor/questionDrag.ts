@@ -79,6 +79,8 @@ export function useChalkLeeQuestionDrag(editor: Editor, id: string, currentPosit
     if (candidates.length < 2) return;
     event.preventDefault();
     const handle = event.currentTarget;
+    // The basket of a short neighboring question can overlap this grip as hover changes.
+    handle.setPointerCapture(event.pointerId);
     const startX = event.clientX, startY = event.clientY;
     const controller = new AbortController();
     let siblings: DragItem[] | undefined;
@@ -103,7 +105,6 @@ export function useChalkLeeQuestionDrag(editor: Editor, id: string, currentPosit
         siblings = renderedDragItems(editor, candidates);
         if (siblings.length < 2) { finish(); return; }
         suppressClick.current = true;
-        handle.setPointerCapture(event.pointerId);
         handle.dataset.dragging = "true";
       }
       next.preventDefault();
