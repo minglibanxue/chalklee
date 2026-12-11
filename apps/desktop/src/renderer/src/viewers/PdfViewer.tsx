@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDF_DECODERS } from "./pdfDecoders";
 import { EventBus, PDFLinkService, PDFViewer as PdfJsViewer, RenderingStates, ScrollMode, SpreadMode, type PDFPageView } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import type { OutlineItem, PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, SourceFrameLayer, ViewerCallbacks, ZoomPoint } from "./types";
@@ -502,7 +503,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     eventBus.on("scalechanging", handleScaleChanging);
 
     let firstTextLayerReady: (() => void) | undefined;
-    const loadingTask = getDocument({ data: new Uint8Array(data.slice(0)) });
+    const loadingTask = getDocument({ data: new Uint8Array(data.slice(0)), ...PDF_DECODERS });
     void loadingTask.promise
       .then(async (pdfDocument) => {
         if (disposed) return;

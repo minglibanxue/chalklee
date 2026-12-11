@@ -9,6 +9,8 @@ interface BundledPackage {
 }
 
 const LEGAL_FILE = /^(licen[cs]e|copying|notice)([.-]|$)/i;
+/** pdf.js keeps the licenses of the OpenJPEG and QCMS builds beside them, as LICENSE_OPENJPEG and the like. */
+const NESTED_LEGAL_FILE = /^(licen[cs]e|copying|notice)([._-]|$)/i;
 const ASSET_NOTICES = [
   { name: "KaTeX font outlines", file: "../../../../../../packages/tikz/glyphs-OFL.txt" },
   { name: "Poppins font subset", file: "Poppins-OFL.txt" },
@@ -18,9 +20,12 @@ const ASSET_NOTICES = [
 
 /** Shared by the main, preload and renderer builds of one electron-vite run. */
 const bundled = new Map<string, BundledPackage>();
+const readFolders = new Set<string>();
+
+const modulePath = (id: string) => id.replace(/^\0/, "").split("?")[0].replace(/\\/g, "/");
 
 function packageRoot(id: string): string | undefined {
-  const path = id.replace(/^\0/, "").split("?")[0].replace(/\\/g, "/");
+  const path = modulePath(id);
   const at = path.lastIndexOf("/node_modules/");
   if (at < 0) return undefined;
   const base = at + "/node_modules/".length;
@@ -36,21 +41,38 @@ function licenseName(manifest: { license?: unknown; licenses?: unknown }): strin
   return names.length ? names.join(" OR ") : "UNKNOWN";
 }
 
-function record(root: string): void {
+function record(root: string): BundledPackage | undefined {
   let manifest: { name?: string; version?: string; license?: unknown; licenses?: unknown };
-  try { manifest = JSON.parse(readFileSync(`${root}/package.json`, "utf8")); } catch { return; }
-  if (!manifest.name || manifest.name.startsWith("@chalklee/")) return;
+  try { manifest = JSON.parse(readFileSync(`${root}/package.json`, "utf8")); } catch { return undefined; }
+  if (!manifest.name || manifest.name.startsWith("@chalklee/")) return undefined;
   const key = `${manifest.name}@${manifest.version ?? ""}`;
-  if (bundled.has(key)) return;
+  const known = bundled.get(key);
+  if (known) return known;
   const texts = readdirSync(root).filter(file => LEGAL_FILE.test(file)).sort()
     .map(file => readFileSync(`${root}/${file}`, "utf8").trim());
-  bundled.set(key, { name: manifest.name, version: manifest.version ?? "", license: licenseName(manifest), texts });
+  const item = { name: manifest.name, version: manifest.version ?? "", license: licenseName(manifest), texts };
+  bundled.set(key, item);
+  return item;
+}
+
+/** Third-party code a package ships in a subfolder, with its own license files there. */
+function recordNestedNotices(item: BundledPackage, folder: string): void {
+  if (readFolders.has(folder)) return;
+  readFolders.add(folder);
+  let files: string[];
+  try { files = readdirSync(folder).filter(file => NESTED_LEGAL_FILE.test(file)).sort(); } catch { return; }
+  for (const file of files) {
+    const text = readFileSync(`${folder}/${file}`, "utf8").trim();
+    if (!item.texts.includes(text)) item.texts.push(text);
+  }
 }
 
 export function recordBundledLicenseModules(ids: Iterable<string>): void {
   for (const id of ids) {
     const root = packageRoot(id);
-    if (root) record(root);
+    const item = root ? record(root) : undefined;
+    const folder = modulePath(id).replace(/\/[^/]*$/, "");
+    if (item && folder !== root) recordNestedNotices(item, folder);
   }
 }
 

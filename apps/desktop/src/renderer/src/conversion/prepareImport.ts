@@ -1,5 +1,6 @@
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDF_DECODERS } from "../viewers/pdfDecoders";
 import { importAppearance } from "../../../shared/conversion/importDocument";
 import type { ImportPart, PreparedImport } from "../../../shared/conversion/types";
 import type { SplitRules } from "../../../shared/conversion/splitRules";
@@ -27,7 +28,7 @@ export async function pdfPageCounts(files: readonly ArrayBuffer[], signal: Abort
   const counts: number[] = [];
   for (const data of files) {
     signal.throwIfAborted();
-    const task = getDocument({ data: data.slice(0) });
+    const task = getDocument({ data: data.slice(0), ...PDF_DECODERS });
     try { counts.push((await task.promise).numPages); } finally { await task.destroy(); }
   }
   return counts;
@@ -43,7 +44,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
   const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [], ...(splitRules ? { splitRules } : {}) };
   const check = () => signal.throwIfAborted();
   if (/\.pdf$/i.test(sourcePath)) {
-    const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0) }));
+    const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0), ...PDF_DECODERS }));
     const abort = () => { for (const task of tasks) void task.destroy(); };
     signal.addEventListener("abort", abort, { once: true });
     try {
@@ -269,7 +270,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
 
 /** First page of a PDF picture as a PNG, at about 300 DPI (at most 2400 px on the long side). */
 async function renderPdfPicture(bytes: Uint8Array, signal: AbortSignal): Promise<{ dataUrl: string; widthPt: number; heightPt: number }> {
-  const task = getDocument({ data: bytes.slice() });
+  const task = getDocument({ data: bytes.slice(), ...PDF_DECODERS });
   const abort = () => { void task.destroy(); };
   signal.addEventListener("abort", abort, { once: true });
   try {
