@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import { questionDecorationView } from "./questionDecorationView";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -99,7 +100,8 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
       },
       props: {
         decorations(state) {
-          return this.getState(state);
+          const set = this.getState(state);
+          return set && questionDecorationView(state.doc, set);
         }
       }
     })];

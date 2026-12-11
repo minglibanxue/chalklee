@@ -63,7 +63,14 @@ export interface ChalkLeeQuestionContext {
 const isQuestion = (node: ProseMirrorNode | null | undefined) =>
   node?.type.name === "question" || node?.type.name === "questionGroup";
 
-interface QuestionIndex { found: Map<unknown, { node: ProseMirrorNode; position: number }>; names?: Map<string, string> }
+interface IndexedQuestion {
+  node: ProseMirrorNode;
+  position: number;
+  atRoot: boolean;
+  betweenIsolatingBlocks: boolean;
+  duplicate?: boolean;
+}
+interface QuestionIndex { found: Map<unknown, IndexedQuestion>; names?: Map<string, string> }
 const questionIndexes = new WeakMap<ProseMirrorNode, QuestionIndex>();
 
 /** The questions of a document, read once for each version of it: the editor looks up the selected question several
@@ -72,14 +79,31 @@ function questionIndex(doc: ProseMirrorNode): QuestionIndex {
   let index = questionIndexes.get(doc);
   if (!index) {
     const found: QuestionIndex["found"] = new Map();
-    doc.descendants((node, position) => {
-      if (isQuestion(node) && !found.has(node.attrs.id)) found.set(node.attrs.id, { node, position });
+    doc.descendants((node, position, parent, childIndex) => {
+      if (isQuestion(node)) {
+        const previous = found.get(node.attrs.id);
+        if (previous) previous.duplicate = true;
+        else {
+          const atRoot = parent === doc;
+          const next = atRoot ? doc.maybeChild(childIndex + 1) : null;
+          found.set(node.attrs.id, { node, position, atRoot,
+            betweenIsolatingBlocks: atRoot && !!node.type.spec.isolating && !!next?.type.spec.isolating });
+        }
+      }
       return !node.isTextblock;
     });
     index = { found };
     questionIndexes.set(doc, index);
   }
   return index;
+}
+
+/** Resolve the many root question views of a long paper in one walk. The view
+ * position remains authoritative for nested, detached and ambiguous nodes. */
+export function indexedRootQuestion(doc: ProseMirrorNode, published: ProseMirrorNode) {
+  if (doc.childCount < 128 || !published.attrs.id) return null;
+  const entry = questionIndex(doc).found.get(published.attrs.id);
+  return entry?.atRoot && !entry.duplicate && entry.node.type === published.type ? entry : null;
 }
 
 export function findChalkLeeQuestionContext(doc: ProseMirrorNode, id: string): ChalkLeeQuestionContext | null {

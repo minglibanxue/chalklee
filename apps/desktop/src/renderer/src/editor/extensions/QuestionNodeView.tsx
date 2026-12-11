@@ -10,7 +10,7 @@ import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck
 import { observeQuestionStripeViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
-import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
+import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
@@ -82,7 +82,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const replace = useChalkLeeQuestionReplace();
   const askAssistant = useChalkLeeQuestionAssistant();
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
-  const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
+  const root = indexedRootQuestion(editor.state.doc, publishedNode);
+  const resolvedPosition = root?.position ?? (typeof getPos === "function" ? getPos() : undefined);
   const position = typeof resolvedPosition === "number" ? resolvedPosition : false;
   // Plain text changes do not rebuild the React wrapper. Always resolve
   // actions against the current model rather than a previously rendered size
@@ -104,9 +105,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     }
     return true;
   };
-  const liveNode = position === false ? null : editor.state.doc.nodeAt(position);
+  const liveNode = root?.node ?? (position === false ? null : editor.state.doc.nodeAt(position));
   const node = liveNode?.type === publishedNode.type && liveNode.attrs.id === publishedNode.attrs.id ? liveNode : publishedNode;
-  const wholeQuestion = position !== false && !isNestedQuestion(editor, position);
+  const wholeQuestion = !!root || position !== false && !isNestedQuestion(editor, position);
   const basketAvailable = Boolean(basket) && wholeQuestion;
   const inBasket = basketAvailable && basket!.has(String(node.attrs.id));
   const [basketBusy, setBasketBusy] = useState(false);
@@ -125,7 +126,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     setBasketBusy(true);
     void basket.toggle(String(node.attrs.id)).finally(() => setBasketBusy(false));
   };
-  const outsideGapPosition = position === false ? null : questionOutsideGapPosition(editor, position, node.nodeSize);
+  // With a gap-enabled document, two isolating siblings always admit a gap cursor.
+  // Unusual boundaries and actual clicks use the editor's full validity check.
+  const hasOutsideGap = root?.betweenIsolatingBlocks && editor.state.doc.type.spec.allowGapCursor === true
+    || position !== false && questionOutsideGapPosition(editor, position, node.nodeSize) !== null;
   const isGroup = node.type.name === "questionGroup";
   // The question a numbered box names has its name in the box's title (例1) and no number before the stem.
   const frameNumber = chalkLeeFrameNumberOf(decorations);
@@ -491,7 +495,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
       {hasNote || noteOpen ? <ChalkLeeQuestionNote editor={editor} questionId={String(node.attrs.id)} note={hasNote ? String(node.attrs.note) : null}
         autoFocus={noteOpen && !hasNote} onClose={() => setNoteOpen(false)} /> : null}
-      {outsideGapPosition !== null ? (
+      {hasOutsideGap ? (
         <span
           className="chalklee-question-outside-gap-target"
           contentEditable={false}

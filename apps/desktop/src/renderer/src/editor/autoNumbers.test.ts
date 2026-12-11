@@ -87,6 +87,33 @@ describe("ChalkLee automatic question numbers", () => {
     }
   });
 
+  it("draws nested and top-level numbers in a long paper after deletion and undo", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "continue" } }, [
+      schema.nodes.questionMaterial.create({ id: "material" }, text("material-text", "材料")),
+      schema.nodes.subQuestionList.create({ id: "children" }, [question("sub")])
+    ]);
+    const doc = schema.nodes.doc.create(null, [...Array.from({ length: 150 }, (_, i) => question("q" + i)), group, question("last")]);
+    const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
+    let view: EditorView | undefined;
+    try {
+      view = new EditorView(document.querySelector("main") as never, { state: EditorState.create({ doc, plugins: [history(), ...plugins] }) });
+      const read = (id: string) => view!.dom.querySelector(`[data-node-id="${id}"]`)?.getAttribute("data-chalklee-auto-number");
+      expect([read("sub"), read("last")]).toEqual(["151", "152"]);
+      view.dispatch(view.state.tr.delete(0, doc.firstChild!.nodeSize));
+      expect([read("sub"), read("last")]).toEqual(["150", "151"]);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect([read("sub"), read("last")]).toEqual(["151", "152"]);
+    } finally {
+      view?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the wrapper only for text edits in a nonempty stem, not structure or attribute changes", () => {
     const state = EditorState.create({ schema, doc: schema.nodes.doc.create(null, [question("first")]) });
     const before = state.doc.firstChild!;

@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import { questionDecorationView } from "./questionDecorationView";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
@@ -110,7 +111,8 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
   },
   props: {
     decorations(state) {
-      return this.getState(state)?.decorations;
+      const set = this.getState(state)?.decorations;
+      return set && questionDecorationView(state.doc, set);
     }
   }
 });
