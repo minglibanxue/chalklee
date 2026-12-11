@@ -239,6 +239,34 @@ describe("ChalkLee pagination", () => {
     expect(spacer()).toBeUndefined();
   });
 
+  it("keeps a calibrated spacer at its mapped anchor when an earlier page is added and removed", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {}
+    } });
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, schema.text("three paper pages")));
+    const plugins = ChalkLeePaginationGapsExtension.config.addProseMirrorPlugins!.call({} as never);
+    let state = EditorState.create({ doc, plugins });
+    const { document } = parseHTML('<main><span class="chalklee-page-gap" data-page="2" data-page-start="900" style="height:121px"></span></main>');
+    const dom = document.querySelector("main")!;
+    const spacer = dom.firstElementChild!;
+    const editor = { get state() { return state; }, view: { dom, dispatch: (tr: Transaction) => { state = state.apply(tr); } } } as unknown as Editor;
+    const gap = { pos: 12, page: 2, startPx: 900, fillPx: 24, marginTopPx: 60, marginBottomPx: 60, marginLeftPx: 60, marginRightPx: 60, bandPx: 32 };
+    const widget = () => chalkLeePaginationGapsKey.getState(state)!.decorations.find().find(mark => mark.from === gap.pos)!;
+    setChalkLeePageGaps(editor, [gap]);
+    const key = widget().spec.key;
+    setChalkLeePageGaps(editor, [{ ...gap, pos: 5 }, { ...gap, page: 3, startPx: 1800 }]);
+    expect(widget().spec.key).toBe(key);
+    expect(spacer.getAttribute("data-page")).toBe("3");
+    expect(spacer.getAttribute("data-chalklee-page-gap")).toBe("3");
+    expect(spacer.getAttribute("data-page-start")).toBe("1800");
+    setChalkLeePageGaps(editor, [gap]);
+    expect(widget().spec.key).toBe(key);
+    expect(spacer.getAttribute("data-page")).toBe("2");
+    expect(spacer.getAttribute("data-page-start")).toBe("900");
+    expect(spacer.getAttribute("style")).toBe("height:121px");
+    expect(state.doc.eq(doc)).toBe(true);
+  });
+
   it("counts full sheets from wrapped column rows without a trailing rounding page", () => {
     const height = 1122.52, rowGap = 128, bodyHeight = height + 32 - rowGap;
     expect(chalkLeeColumnPageCount(bodyHeight, height, rowGap)).toBe(1);

@@ -74,14 +74,11 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     Math.abs(total - parseFloat(gap.style.height))
   );
   // Compare to this page's absolute edge. Distant screen coordinates have limited float precision.
-  const aligned = (gap: HTMLElement, item: ReturnType<typeof measure>, paperTop: number) => {
-    const coordinate = Math.max(Math.abs(paperTop / safeScale), Math.abs(item.top));
-    const tolerance = Math.min(.375, .1 + coordinate * 4 * 2 ** -23);
-    return residual(gap, dimensions(gap, item)) <= tolerance;
-  };
-  const place = (gap: HTMLElement, measured: ReturnType<typeof measure>) => {
+  const place = (gap: HTMLElement, measured: ReturnType<typeof measure>, paperTop: number) => {
     const wanted = dimensions(gap, measured);
-    if (residual(gap, wanted) < .02) return null;
+    const coordinate = Math.max(Math.abs(paperTop / safeScale), Math.abs(measured.top));
+    const tolerance = Math.min(.375, .1 + coordinate * 4 * 2 ** -23);
+    if (residual(gap, wanted) <= tolerance) return null;
     const { fill, total } = wanted;
     gap.style.setProperty("--chalklee-gap-fill", `${fill}px`);
     gap.style.setProperty("--chalklee-gap-total", `${total}px`);
@@ -97,7 +94,7 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     const measured = gaps.map(gap => measure(gap, paperTop));
     let shift = 0, moved = false;
     gaps.forEach((gap, index) => {
-      const change = place(gap, { ...measured[index], top: measured[index].top + shift });
+      const change = place(gap, { ...measured[index], top: measured[index].top + shift }, paperTop);
       if (change === null) return;
       shift += change;
       if (Math.abs(change) >= .1) moved = true;
@@ -111,7 +108,7 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     const item = measure(gap, paperTop);
     // A correction can move the following table. Only write a height if the actual edge is out of place,
     // so that reading the next spacer does not force another layout for a subpixel rounding difference.
-    if (!aligned(gap, item, paperTop)) place(gap, item);
+    place(gap, item, paperTop);
   }
 }
 
