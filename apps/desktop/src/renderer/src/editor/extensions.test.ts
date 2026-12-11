@@ -1,5 +1,6 @@
 import { getSchema, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { Step } from "@tiptap/pm/transform";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { CellSelection, TableMap, addColumnAfter, addRowAfter, addRowBefore, mergeCells, splitCell } from "@tiptap/pm/tables";
@@ -12,7 +13,7 @@ import { chalkLeeStructuralExtensions, insertChalkLeeParagraphAtGap } from "./ex
 import { chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction, chalkLeeMathEditorShouldStopKeyPropagation, readChalkLeeMathFieldValue, requestSelectedChalkLeeMathEdit, setChalkLeeMathFieldValue } from "./mathEditing";
 import { chalkLeeOptionHasRenderableContent, chalkLeeOptionPreview } from "./extensions/authoringShared";
 import { distributeChalkLeeTablePaste, handleChalkLeeTablePaste, normalizeChalkLeeTableRepeatHeaders, parseChalkLeeTablePaste, splitChalkLeeCells, wholeChalkLeeCellSelection } from "./extensions/tableCommands";
-import { duplicateQuestion, isChalkLeeGapCursorValid, makeChalkLeeSequentialNumbersAuto, moveQuestion } from "./extensions/questionCommands";
+import { renumberFixedQuestionsAfterDeletion, duplicateQuestion, isChalkLeeGapCursorValid, makeChalkLeeSequentialNumbersAuto, moveQuestion } from "./extensions/questionCommands";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -538,6 +539,32 @@ describe("ChalkLee pasted question numbers", () => {
     expect(shown()).toBe("2:1 1:2 3:3 4:1 5:2");
     duplicateQuestion(editor, 0);
     expect(shown()).toBe("2:1 2:2 1:3 3:4 4:1 5:2");
+  });
+
+  it("keeps the caret and intervening text edits when undoing a long run of fixed numbers", () => {
+    const doc = numberedPaper(...Array.from({ length: 64 }, (_, i) => fixed(String(101 + i))));
+    const caret = doc.content.size - 4;
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, caret), plugins: [history()] });
+    const apply = (tr: Transaction) => { state = state.apply(tr); };
+    const removedSize = doc.firstChild!.nodeSize;
+    const deletion = state.tr.delete(0, removedSize);
+    renumberFixedQuestionsAfterDeletion(deletion, 0, 101);
+    // A serialized transaction must produce the same paper, including the unedited prompts.
+    const replay = state.tr;
+    for (const step of deletion.steps) replay.step(Step.fromJSON(questionSchema, JSON.parse(JSON.stringify(step))));
+    expect(replay.doc.eq(deletion.doc)).toBe(true);
+    apply(closeHistory(deletion));
+    expect(state.selection.from).toBe(caret - removedSize);
+    expect(state.doc.lastChild!.attrs.number).toEqual(fixed("163"));
+    apply(state.tr.insertText("甲").setMeta("addToHistory", false));
+    expect(undo(state, apply)).toBe(true);
+    expect(state.doc.childCount).toBe(64);
+    expect(state.doc.lastChild!.attrs.number).toEqual(fixed("164"));
+    expect(state.doc.lastChild!.textContent).toContain("甲");
+    expect(redo(state, apply)).toBe(true);
+    expect(state.doc.childCount).toBe(63);
+    expect(state.doc.lastChild!.textContent).toContain("甲");
+    expect(state.doc.lastChild!.attrs.number).toEqual(fixed("163"));
   });
 
   it("follow a fixed-number excerpt through inserting, deleting, undo and redo", () => {

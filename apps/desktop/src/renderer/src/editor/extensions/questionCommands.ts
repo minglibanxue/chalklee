@@ -4,6 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
+import { setQuestionNumbers, type QuestionNumberChange } from "../questionNumberStep";
 import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
@@ -142,14 +143,16 @@ export function renumberFixedQuestionsAfterDeletion(
     const siblings = chalkLeePaperQuestions(transaction.doc);
     const start = siblings.findIndex(({ position }) => position >= deletedAt);
     if (start >= 0) {
+      const changes: QuestionNumberChange[] = [];
       let expectedOldNumber = deletedNumber + 1;
       for (let index = start; index < siblings.length; index += 1) {
         const { node, position } = siblings[index];
         const currentNumber = chalkLeeFixedNumericQuestionNumber(node);
         if (currentNumber !== expectedOldNumber) break;
-        transaction.setNodeAttribute(position, "number", { ...node.attrs.number, mode: "fixed", label: String(currentNumber - 1) });
+        changes.push({ pos: position, number: { ...node.attrs.number, mode: "fixed", label: String(currentNumber - 1) } });
         expectedOldNumber += 1;
       }
+      setQuestionNumbers(transaction, changes);
     }
   }
   syncChalkLeeFixedQuestionBlankLabels(transaction);

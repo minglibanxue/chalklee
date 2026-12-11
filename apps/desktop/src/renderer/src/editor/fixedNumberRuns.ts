@@ -2,6 +2,7 @@ import { Extension, type JSONContent } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { setQuestionNumbers, type QuestionNumberChange } from "./questionNumberStep";
 import { chalkLeeBoxNamedQuestionIds } from "./boxNumbering";
 import { chalkLeeFixedNumberRunChanges } from "../../../shared/document/numbering";
 import { chalkLeeFixedQuestionBlankLabels } from "./editing";
@@ -14,19 +15,21 @@ import { chalkLeeFixedQuestionBlankLabels } from "./editing";
  */
 export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set()) {
   const before = questionLists(previousDoc);
-  let changed = false, continuing: Set<string> | null = null;
+  const changes: QuestionNumberChange[] = [];
+  let continuing: Set<string> | null = null;
   for (const [container, questions] of questionLists(transaction.doc)) {
     const previous = before.get(container) ?? [];
     if (!moved.size && previous.length === questions.length && previous.every((question, index) => question.id === questions[index].id)) continue;
     continuing ??= continuingQuestionIds(transaction.doc);
     for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved, continuing)) {
       const { node, position } = questions[index];
-      transaction.setNodeAttribute(position, "number", { ...node.attrs.number, mode: "fixed", label });
-      changed = true;
+      changes.push({ pos: position, number: { ...node.attrs.number, mode: "fixed", label } });
     }
   }
-  if (changed) syncChalkLeeFixedQuestionBlankLabels(transaction);
-  return changed;
+  if (!changes.length) return false;
+  setQuestionNumbers(transaction, changes);
+  syncChalkLeeFixedQuestionBlankLabels(transaction);
+  return true;
 }
 
 /** Blanks in a passage show the fixed number of the question that answers them. */
