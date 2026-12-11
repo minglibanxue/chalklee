@@ -805,9 +805,11 @@ function updateChalkLeeDisplayedQuestion(
   // following block actually moved by the same amount, and the rest of its layout is intact.
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i], last = displayed.blocks[i];
-    // Chromium subtracts scaled screen coordinates to produce the height. Near the last
-    // sheet of a book, the float rounding of those edges alone can reach 1/16 screen px.
-    const tolerance = Math.min(.1, .02 + Math.max(Math.abs(block.bounds.top), Math.abs(last.bounds.top)) * 4 * 2 ** -23);
+    // Chromium transforms both box edges into float32 screen coordinates. Comparing two
+    // transformed rectangles near the end of a book can differ by a quarter of a screen pixel.
+    const coordinate = Math.max(1, Math.abs(block.bounds.top), Math.abs(last.bounds.top),
+      Math.abs(block.bounds.top + block.bounds.height), Math.abs(last.bounds.top + last.bounds.height));
+    const tolerance = Math.min(.27, scale / 2, .02 + coordinate * 4 * 2 ** -23);
     if (i !== index && (block.node !== last.node || block.host !== last.host || cache.dirty.has(block.host)
       || Math.abs(block.bounds.height - last.bounds.height) >= tolerance)) return;
     if (block.bounds.width !== last.bounds.width || block.bounds.left !== last.bounds.left
