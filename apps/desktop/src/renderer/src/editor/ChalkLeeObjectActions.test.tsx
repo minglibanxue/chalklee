@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChalkLeePropertiesToggleContext } from "./inspectorContext";
 import { ChalkLeeObjectActions } from "./ChalkLeeObjectActions";
 
 let root: Root;
@@ -58,6 +59,26 @@ afterEach(() => {
 });
 
 describe("ChalkLeeObjectActions", () => {
+  it("keeps the next command focused when the open properties page removes the first command", () => {
+    let active: HTMLElement | null = null;
+    Object.defineProperty(document, "activeElement", { configurable: true, get: () => active?.isConnected ? active : document.body });
+    window.HTMLElement.prototype.focus = function () { active = this; };
+    const showProperties = vi.fn();
+    const menu = <ChalkLeeObjectActions label="题目操作" propertiesAction={properties => properties.shownTab !== "question"
+      ? <button onClick={() => properties.showProperties("question")}>属性</button> : null}>
+      <button>复制</button>
+    </ChalkLeeObjectActions>;
+    const render = (shownTab: "document" | "question") => act(() => root.render(
+      <ChalkLeePropertiesToggleContext.Provider value={{ shownTab, showProperties }}>{menu}</ChalkLeePropertiesToggleContext.Provider>
+    ));
+    render("document");
+    expect(document.activeElement?.textContent).toBe("属性");
+    (document.activeElement as HTMLButtonElement).click();
+    expect(showProperties).toHaveBeenCalledWith("question");
+    render("question");
+    expect(document.activeElement?.textContent).toBe("复制");
+  });
+
   it("opens in the top layer, flips above near the viewport bottom, and closes when scrolled out of view", () => {
     const onClose = vi.fn();
     Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", {

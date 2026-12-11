@@ -11,7 +11,6 @@ import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
-import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
 import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
@@ -75,7 +74,6 @@ function isNestedQuestion(editor: Editor, position: number) {
 }
 
 export function QuestionNodeView({ editor, node: publishedNode, getPos, selected, decorations }: NodeViewProps) {
-  const inspector = useChalkLeePropertiesToggle();
   const basket = useChalkLeeQuestionBasket();
   const picks = useChalkLeeQuestionPicks();
   const removal = useChalkLeeQuestionRemoval();
@@ -404,15 +402,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               if (transaction) editor.view.dispatch(transaction);
             })}><Check size={13} strokeWidth={2.2} /><span>核对无误</span></button> : null}
         </div> : null}
-        {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}>
-          {/* The everyday two-character actions come first, properties leading as styles do in the box
-              menu; the four-character box and whiteboard actions, used less, sit together after them;
-              delete stays last. */}
-          {inspector.propertiesAvailable !== false && inspector.shownTab !== "question" ? <button
-            type="button"
-            title="题目属性"
-            aria-label="题目属性"
-            onClick={run(() => inspector.showProperties("question"), true)}><Settings2 size={14} /><span>属性</span></button> : null}
+        {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}
+          propertiesAction={inspector => inspector.propertiesAvailable !== false && inspector.shownTab !== "question" ? <button
+            type="button" title="题目属性" aria-label="题目属性"
+            onClick={run(() => inspector.showProperties("question"), true)}><Settings2 size={14} /><span>属性</span></button> : null}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
           <button type="button" title="整题上移" aria-label="整题上移" disabled={!moveAvailability?.up} onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} /><span>上移</span></button>
           <button type="button" title="整题下移" aria-label="整题下移" disabled={!moveAvailability?.down} onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} /><span>下移</span></button>

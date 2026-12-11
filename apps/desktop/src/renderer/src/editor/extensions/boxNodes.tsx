@@ -2,7 +2,7 @@ import { Extension, Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Check, GripVertical, Palette, PanelTopDashed, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "../inspectorContext";
+import { useChalkLeeInspector } from "../inspectorContext";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -79,7 +79,6 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const brackets = Boolean(boxNumber?.title && boxNumber.brackets);
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
-  const inspector = useChalkLeePropertiesToggle();
   const isTemplate = Boolean(useChalkLeeInspector().template);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -184,9 +183,9 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
             setConfirmDelete(false);
             setMenuOpen(value => !value);
           }}><GripVertical size={15} /></button>
-        {menuOpen ? <ChalkLeeObjectActions label="盒子操作" onClose={close}>
-          {inspector.propertiesAvailable !== false && inspector.shownTab !== "box" ? <button type="button" title="盒子样式" aria-label="盒子样式"
-            onClick={run(() => { selectBox(); inspector.showProperties("box"); })}><Palette size={14} /><span>样式</span></button> : null}
+        {menuOpen ? <ChalkLeeObjectActions label="盒子操作" onClose={close}
+          propertiesAction={inspector => inspector.propertiesAvailable !== false && inspector.shownTab !== "box" ? <button type="button" title="盒子样式" aria-label="盒子样式"
+            onClick={run(() => { selectBox(); inspector.showProperties("box"); })}><Palette size={14} /><span>样式</span></button> : null}>
           {confirmDelete ? <>
             <button type="button" className="danger confirm" title="确认删除盒子和其中的内容" aria-label="确认删除盒子和其中的内容"
               onClick={run(() => { const at = position(); if (at !== null) dispatch(chalkLeeDeleteBoxTransaction(editor.state, at)); })}><Check size={14} /><span>确认删除</span></button>

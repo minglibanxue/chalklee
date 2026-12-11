@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useChalkLeePropertiesToggle } from "./inspectorContext";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 
 const MIN_MENU_WIDTH = 118;
@@ -7,11 +8,13 @@ const MIN_MENU_WIDTH = 118;
  * Opens the six-dot action menu in the top layer so page-gap clip paths, paper scaling,
  * and multi-column fragmentation never slice or split the menu.
  */
-export function ChalkLeeObjectActions({ label, children, onClose }: {
+export function ChalkLeeObjectActions({ label, children, propertiesAction, onClose }: {
   label: string;
   children: ReactNode;
+  propertiesAction?: (properties: ReturnType<typeof useChalkLeePropertiesToggle>) => ReactNode;
   onClose?(): void;
 }) {
+  const properties = useChalkLeePropertiesToggle();
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -81,5 +84,5 @@ export function ChalkLeeObjectActions({ label, children, onClose }: {
     toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   });
 
-  return <div ref={ref} className="chalklee-question-object-actions" role="toolbar" aria-label={label}>{children}</div>;
+  return <div ref={ref} className="chalklee-question-object-actions" role="toolbar" aria-label={label}>{propertiesAction?.(properties)}{children}</div>;
 }
