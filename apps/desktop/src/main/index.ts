@@ -70,6 +70,7 @@ import createWorkspaceTreeWorker from "./workspace/treeWorker?nodeWorker";
 import createWorkspaceWatcherWorker from "./workspace/watcherWorker?nodeWorker";
 import { WorkspaceTreeService } from "./workspace/treeService";
 import { startWorkspaceWatcher } from "./workspace/watcher";
+import { systemTrash } from "./workspace/systemTrash";
 import { WorkspaceArchiveValidationService } from "./workspace/archiveValidationService";
 import type { VerifyWorkspaceArchive } from "./workspace/archiveValidation";
 import { setConversionTagStore } from "./conversion/tagging";
@@ -257,7 +258,7 @@ setConversionTagStore({
   }
 });
 const workspaceFileOperations = new WorkspaceFileOperations({
-  trash: entryPath => shell.trashItem(entryPath),
+  trash: systemTrash(entryPath => shell.trashItem(entryPath)),
   beforeChange: (root, entryPath) => {
     if ((activeImport && workspacePathContains(entryPath, activeImport.sourcePath)) || conversionQueue?.list().some(task =>
       task.workspaceRoot === root && conversionIsActive(task) &&

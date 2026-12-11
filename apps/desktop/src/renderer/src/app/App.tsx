@@ -1440,7 +1440,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const trash = (path: string) => window.chalkLee.trashWorkspaceEntry(path);
     const note = keepQuestions ? keptQuestionsNote(await keepQuestionsOf(nodes.map(node => node.path))) : "";
     if (nodes.length > 1) return mutateTreeEntries(nodes, "trash", trash, note);
-    await mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path), note ? () => `已移到${window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站"}${note}` : undefined);
+    const bin = window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站";
+    await mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path), note ? () => `已移到${bin}${note}` : undefined)
+      .catch(error => { throw new Error(`《${nodes[0].name}》未能移到${bin}：${errorMessage(error)}`); });
   }
 
   /**
@@ -4498,5 +4500,5 @@ interface SourceBeside {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 }
