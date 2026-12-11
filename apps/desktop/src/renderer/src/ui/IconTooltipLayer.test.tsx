@@ -44,6 +44,26 @@ describe("title bar icon tooltips", () => {
     expect(button.title).toBe(label);
   });
 
+  it("keeps the hover delay and follows the control during scrolling without reopening the popover", () => {
+    const showPopover = vi.fn(), hidePopover = vi.fn();
+    Object.assign(window.HTMLElement.prototype, { showPopover, hidePopover });
+    const button = document.querySelector<HTMLButtonElement>(".app-titlebar-left button")!;
+    act(() => { button.dispatchEvent(new window.Event("pointerover", { bubbles: true })); });
+    act(() => { window.dispatchEvent(new window.Event("scroll")); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    act(() => { vi.advanceTimersByTime(320); });
+    const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+    button.getBoundingClientRect = () => ({ left: 200, right: 240, top: 16, bottom: 44, width: 40, height: 28 }) as DOMRect;
+    act(() => { window.dispatchEvent(new window.Event("scroll")); });
+    expect(tooltip.style.left).toBe("220px");
+    act(() => { document.body.dispatchEvent(new window.Event("pointerout", { bubbles: true })); });
+    expect(document.querySelector('[role="tooltip"]')).toBe(tooltip);
+    expect(showPopover).toHaveBeenCalledTimes(1);
+    expect(hidePopover).not.toHaveBeenCalled();
+    act(() => { button.dispatchEvent(new window.Event("pointerout", { bubbles: true })); });
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+  });
+
   it("places dropdown option tooltips beside the menu and promotes them to the top layer", () => {
     const showPopover = vi.fn();
     const hidePopover = vi.fn();
