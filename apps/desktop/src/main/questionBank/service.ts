@@ -55,6 +55,8 @@ export class QuestionBankService {
   snapshot(...args: QuestionBankArguments<"snapshot">) { return this.call("snapshot", ...args); }
   searchKnowledge(...args: QuestionBankArguments<"searchKnowledge">) { return this.call("searchKnowledge", ...args); }
   knowledgeSnapshot(...args: QuestionBankArguments<"knowledgeSnapshot">) { return this.call("knowledgeSnapshot", ...args); }
+  knowledgeToOrganize(...args: QuestionBankArguments<"knowledgeToOrganize">) { return this.call("knowledgeToOrganize", ...args); }
+  knowledgeCopies(...args: QuestionBankArguments<"knowledgeCopies">) { return this.call("knowledgeCopies", ...args); }
   thumbnail(...args: QuestionBankArguments<"thumbnail">) { return this.call("thumbnail", ...args); }
   entry(...args: QuestionBankArguments<"entry">) { return this.call("entry", ...args); }
   locate(...args: QuestionBankArguments<"locate">) { return this.call("locate", ...args); }

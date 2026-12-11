@@ -34,6 +34,7 @@ import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
+import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
 import { clearQuestionAiOrigin, editedQuestionNode, questionAssetIds, questionContentKey, questionCopyWithEdit, questionFaceKey, questionPicturePath, type QuestionAssetHashes, type QuestionContentChange, type QuestionContentNode, type QuestionForEdit, type QuestionPicture } from "../../shared/questionBank/contentEdit";
 
 /** Picture sources available for an edit besides PDF pages in the workspace. */
@@ -44,7 +45,8 @@ export interface TagChange { questionId: string; before: string[]; after: string
 /** A block edit as the tools receive it: a replacement in the concise content format, or words to change. */
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
   | { wrap: string[]; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
-  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null };
+  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
+  | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }
 
 export interface AgentWorkspaceOptions {
@@ -111,6 +113,9 @@ function documentHasId(nodes: readonly unknown[], id: string): boolean {
     return value?.attrs?.id === id || (Array.isArray(value?.content) && documentHasId(value.content, id));
   });
 }
+
+/** A ChalkLee's knowledge marks before and after a change, so it can be put back. */
+export interface KnowledgeMarkChange { path: string; before: KnowledgeMarkState; after: KnowledgeMarkState }
 
 export class AgentWorkspaceService {
   private pending: Promise<unknown> = Promise.resolve();
@@ -562,7 +567,9 @@ export class AgentWorkspaceService {
       return { id: edit.id, block: nodes[0] };
     });
     let replaced = 0;
-    return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], "content", assets)
+    // Marking knowledge sets the document's knowledgeMarked too, which an open paper's undo takes back with the marks.
+    const mutation = prepared.some(edit => "knowledge" in edit) ? "document" : "content";
+    return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], mutation, assets)
       .then(result => ({ ...result, replaced }));
   }
   async updateQuestions(candidate: string, expectedRevision: string | undefined, input: AgentQuestionEdit[], pictures?: ImagePictures) {
@@ -655,6 +662,34 @@ export class AgentWorkspaceService {
       if (!node || JSON.stringify(questionAttributesOf(questionAttributeValues(node.attrs), change.after)) !== JSON.stringify(change.after)) { left.kept = true; return document; }
       return patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
     }, [change.questionId]);
+    return { ...result, kept: left.kept };
+  }
+  /**
+   * Marks a ChalkLee's knowledge as `next` works it out from what the paper holds now, an open paper's unsaved state
+   * included; marks on blocks gone since are left out. Returns the marks before and after, or null when nothing
+   * changed. An open paper takes it as one step it can undo.
+   */
+  async changeKnowledgeMarks(candidate: string, next: (document: ChalkLeeDocument) => KnowledgeMarkState | null, notice?: string): Promise<KnowledgeMarkChange | null> {
+    const found: { before?: KnowledgeMarkState; after?: KnowledgeMarkState } = {};
+    const result = await this.updateDocument(candidate, undefined, document => {
+      const wanted = next(document);
+      if (!wanted) return document;
+      const ids = new Set(document.content.content.map(node => node.attrs.id));
+      const after: KnowledgeMarkState = { marked: wanted.marked, marks: Object.fromEntries(Object.entries(wanted.marks).filter(([id]) => ids.has(id))) };
+      const before = knowledgeMarkState(document);
+      if (sameKnowledgeMarks(before, after)) return document;
+      Object.assign(found, { before, after });
+      return withKnowledgeMarks(document, after);
+    }, [], "document", [], notice ? { notice } : {});
+    return result.saved && found.after ? { path: result.path, before: found.before!, after: found.after } : null;
+  }
+  /** Puts back what {@link changeKnowledgeMarks} changed, unless the marks have changed since; then they are kept. */
+  async restoreKnowledgeMarks(change: KnowledgeMarkChange) {
+    const left = { kept: false };
+    const result = await this.updateDocument(change.path, undefined, document => {
+      if (!sameKnowledgeMarks(knowledgeMarkState(document), change.after)) { left.kept = true; return document; }
+      return withKnowledgeMarks(document, change.before);
+    }, [], "document");
     return { ...result, kept: left.kept };
   }
   /** Each picture's hash in a saved document, so a copy's pictures can be recognized by what they show. */

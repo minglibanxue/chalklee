@@ -9,10 +9,11 @@ import type { QuestionTagTree } from "./tagTree";
 
 /**
  * Knowledge in the library: an explanation a teacher wrote once and teaches again, such as a 考点's
- * definitions and method under its heading, or a 方法总结 box. It is found in the saved documents
- * the way their questions are, so nothing has to be marked: a heading and what follows it up to the
- * next heading or the first question, or a box holding no question. The questions after it stay
- * questions in the library; what it is about comes from their knowledge-point tags.
+ * definitions and method under its heading, or a 方法总结 box. A document ChalkLee AI or the teacher
+ * has gone through marks it on its blocks (`metadata.knowledgeMarked`); in any other it is found the
+ * way its questions are, so nothing has to be marked: a heading and what follows it up to the next
+ * heading or the first question, or a box holding no question. The questions after it stay questions
+ * in the library; what it is about is marked with it, or comes from their knowledge-point tags.
  */
 export interface KnowledgeEntry {
   path: string;
@@ -35,8 +36,12 @@ export interface KnowledgeEntry {
   imageCount: number;
   /** Changes with anything saved in its blocks. */
   contentHash: string;
+  /** Its words, whatever it is named: the same in each copy of it. */
+  wordsHash: string;
   /** Position of its first block in the document. */
   order: number;
+  /** Marked by ChalkLee AI or the teacher, not found by the headings. */
+  marked?: true;
 }
 
 export interface IndexedKnowledge extends KnowledgeEntry {
@@ -74,6 +79,8 @@ export interface KnowledgeSearchResponse {
   status: QuestionBankIndexStatus;
   /** Every piece of knowledge in the workspace, one per explanation. */
   knowledgeCount: number;
+  /** Documents in the search's folders or document that ChalkLee AI has not gone through for their knowledge. */
+  pending?: number;
 }
 
 /** One saved piece of knowledge with the pictures it shows, read fresh for a card or for putting it in a document. */
@@ -133,6 +140,8 @@ interface KnowledgeRun {
   order: number;
   /** Index after its last block. */
   end: number;
+  /** The knowledge points marked with it, if any. */
+  tags?: string[];
 }
 
 function boxTitle(box: JsonNode): { title: string; titleLine: boolean } {
@@ -199,11 +208,80 @@ function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: stri
   return runs;
 }
 
+const levelOf = (heading: JsonNode) => Math.max(1, Math.min(6, Number(heading.attrs?.level) || 1));
+const MARKED_TYPES = new Set(["heading", "paragraph", "box"]);
+
+/** The knowledge mark a top-level block carries, if it can start a piece of knowledge. */
+export function knowledgeMarkOf(block: JsonNode): { title?: string; tags?: string[]; lastBlockId?: string } | null {
+  const mark = block.attrs?.knowledge;
+  if (!mark || typeof mark !== "object" || Array.isArray(mark) || !MARKED_TYPES.has(block.type ?? "") || holdsQuestion(block)) return null;
+  const title = typeof mark.title === "string" ? tidyLine(mark.title) : "";
+  const tags: string[] = Array.isArray(mark.tags) ? [...new Set<string>((mark.tags as unknown[]).filter((tag): tag is string => typeof tag === "string" && Boolean(tag.trim())).map(tag => tag.trim()))].slice(0, MAX_TAGS) : [];
+  return { ...(title ? { title } : {}), ...(tags.length ? { tags } : {}), ...(typeof mark.lastBlockId === "string" && mark.lastBlockId ? { lastBlockId: mark.lastBlockId } : {}) };
+}
+
+/**
+ * Where a piece of knowledge starting at `index` ends (the index after its last block): at its `lastBlockId`, else at
+ * the next question, mark or heading at its level or above. Never past a question or another mark.
+ */
+export function knowledgeRangeEnd(blocks: readonly JsonNode[], index: number, lastBlockId?: string): number {
+  const start = blocks[index];
+  const level = start.type === "heading" ? levelOf(start) : 7;
+  const last = lastBlockId ? blocks.findIndex((block, at) => at >= index && block.attrs?.id === lastBlockId) : -1;
+  const stops = (block: JsonNode) => holdsQuestion(block) || knowledgeMarkOf(block) !== null;
+  let end = index + 1;
+  if (last >= index) {
+    while (end <= last && !stops(blocks[end])) end++;
+    return end;
+  }
+  while (end < blocks.length && !stops(blocks[end]) && !(blocks[end].type === "heading" && levelOf(blocks[end]) <= level)) end++;
+  return end;
+}
+
+/** The marked knowledge of a document whose knowledge ChalkLee AI or the teacher has gone through. */
+function markedRuns(document: Pick<ChalkLeeDocument, "content">): KnowledgeRun[] {
+  const blocks = document.content.content as unknown as JsonNode[];
+  const runs: KnowledgeRun[] = [];
+  const headings: string[] = [];
+  let level = 0;
+  blocks.forEach((block, index) => {
+    const own = block.type === "heading" ? levelOf(block) : 0;
+    if (own) { headings.length = own; headings[own - 1] = tidyLine(nodeText(block)); level = own; }
+    const mark = knowledgeMarkOf(block);
+    if (!mark) return;
+    const end = knowledgeRangeEnd(blocks, index, mark.lastBlockId);
+    const range = blocks.slice(index, end);
+    let title: string, lines: string[];
+    if (block.type === "heading") {
+      // Renamed by ChalkLee AI, its heading's own words stay to be searched.
+      title = mark.title ?? tidyLine(nodeText(block));
+      lines = (mark.title ? range : range.slice(1)).flatMap(linesOf);
+    } else if (block.type === "box") {
+      const named = boxTitle(block);
+      const boxLines = linesOf(block);
+      title = mark.title ?? named.title;
+      lines = [...(named.titleLine && !mark.title ? boxLines.slice(1) : boxLines), ...range.slice(1).flatMap(linesOf)];
+    } else {
+      // A short line leading what follows names it, as 【方法提炼】; otherwise its opening words do and it stays in the text.
+      const first = linesOf(block);
+      const short = first.length === 1 && first[0].length <= 24 && range.length > 1;
+      title = mark.title ?? (short ? first[0] : `${(first[0] ?? "").slice(0, 24)}…`);
+      lines = [...(short && !mark.title ? [] : first), ...range.slice(1).flatMap(linesOf)];
+    }
+    if (!title) return;
+    runs.push({ start: block, blocks: range, title, lines, trail: headings.slice(0, own ? own - 1 : level).filter(Boolean), level: own || 7, order: index, end, ...(mark.tags ? { tags: mark.tags } : {}) });
+  });
+  return runs;
+}
+
+const runsOf = (document: ChalkLeeDocument, course: string | null) => document.metadata?.knowledgeMarked === true ? markedRuns(document) : knowledgeRuns(document, course);
+
 /**
  * Knowledge points of the questions after a run, up to the end of its section, most used first. A section with no
  * questions of its own, as 一、知识要点 before 二、例题精讲, takes those of the section it is part of.
  */
 function runTags(blocks: readonly JsonNode[], run: KnowledgeRun): string[] {
+  if (run.tags?.length) return run.tags;
   const own = sectionTags(blocks, run.end, run.level);
   return own.length || run.level > 6 || run.level < 2 ? own : sectionTags(blocks, run.end, run.level - 1);
 }
@@ -232,7 +310,8 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
   const blocks = document.content.content as unknown as JsonNode[];
   const note = documentNote(document.metadata?.note);
   const course = questionPaperTypeCourse(document, file.relativePath);
-  return knowledgeRuns(document, course).map(run => ({
+  const marked = document.metadata?.knowledgeMarked === true;
+  return runsOf(document, course).map(run => ({
     path: file.path,
     relativePath: file.relativePath,
     documentTitle: file.documentTitle,
@@ -245,14 +324,16 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
     blockCount: run.blocks.length,
     imageCount: run.blocks.reduce((total, block) => total + countNodes(block, ["image", "imageInline", "graphic"]), 0),
     contentHash: cyrb53(JSON.stringify(run.blocks)),
-    order: run.order
+    wordsHash: cyrb53(normalizeQuestionText(run.blocks.flatMap(linesOf).join("\n"))),
+    order: run.order,
+    ...(marked ? { marked: true as const } : {})
   })).filter(entry => entry.knowledgeId);
 }
 
 /** The blocks of one piece of knowledge as the document holds them now; null once it is gone. */
 export function knowledgeBlocks(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): { title: string; blocks: JsonNode[]; tags: string[] } | null {
   const course = questionPaperTypeCourse(document, relativePath);
-  const run = knowledgeRuns(document, course).find(candidate => String(candidate.start.attrs?.id ?? "") === knowledgeId);
+  const run = runsOf(document, course).find(candidate => String(candidate.start.attrs?.id ?? "") === knowledgeId);
   return run ? { title: run.title, blocks: run.blocks, tags: runTags(document.content.content as unknown as JsonNode[], run) } : null;
 }
 
@@ -263,7 +344,7 @@ export function indexKnowledgeEntry(entry: KnowledgeEntry): IndexedKnowledge {
     ...entry,
     key: knowledgeKey(entry),
     topics: [...new Set(entry.tags)].filter(tag => !isQuestionContextTag(tag)),
-    core: cyrb53(normalizeQuestionText(`${entry.title}\n${entry.text}`)),
+    core: entry.wordsHash,
     search: {
       title: normalizeQuestionText(entry.title),
       text: normalizeQuestionText(entry.text),
@@ -377,4 +458,12 @@ export function knowledgeTitleWords(title: string): string {
     .replace(/[（(][^（）()]*[）)]\s*$/, "")
     .trim();
   return words || title;
+}
+
+/** Each piece of knowledge a document holds now, marked or found, by its first and last block. */
+export function knowledgeRanges(document: ChalkLeeDocument, relativePath: string): Array<{ id: string; lastId: string; title: string; tags: string[] }> {
+  const blocks = document.content.content as unknown as JsonNode[];
+  return runsOf(document, questionPaperTypeCourse(document, relativePath)).map(run => ({
+    id: String(run.start.attrs?.id ?? ""), lastId: String(blocks[run.end - 1]?.attrs?.id ?? ""), title: run.title, tags: runTags(blocks, run)
+  })).filter(range => range.id && range.lastId);
 }

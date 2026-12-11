@@ -37,6 +37,9 @@ export const ChalkLeeDocumentNode = Node.create({
   allowGapCursor: true
 });
 
+/** Where a piece of knowledge starts (`ChalkLeeKnowledgeMark`): a line split off or pasted is not one. */
+export const knowledgeAttribute = { default: null, rendered: false, keepOnSplit: false };
+
 export const ChalkLeeParagraphNode = Node.create({
   name: "paragraph",
   group: "block questionBlock cellBlock",
@@ -53,7 +56,8 @@ export const ChalkLeeParagraphNode = Node.create({
     runtimeAuthoringSource: { default: null, rendered: false, keepOnSplit: false },
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
-    spaceAfterPt: { default: null }
+    spaceAfterPt: { default: null },
+    knowledge: knowledgeAttribute
   }),
   parseHTML: () => [{ tag: "p" }],
   renderHTML: ({ node, HTMLAttributes }) => ["p", mergeAttributes(HTMLAttributes, {
@@ -79,7 +83,8 @@ export const ChalkLeeHeadingNode = Node.create({
     firstLineIndentPt: { default: null },
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
-    spaceAfterPt: { default: null }
+    spaceAfterPt: { default: null },
+    knowledge: knowledgeAttribute
   }),
   parseHTML: () => [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
   // The words sit in their own span, so a heading look can draw a tag around just them, as with a line under the whole heading.

@@ -23,19 +23,30 @@ const EXTERNAL = "外部 AI 应用";
 
 /**
  * Asked for without a model service: hands the pictures to an AI app outside ChalkLee, or opens the settings to add
- * one. The connection is looked at first, as what is pasted could not get through while it is off. Renders the words
- * and the buttons, for the notice or the note they stand in.
+ * one. Renders the words and the buttons, for the notice or the note they stand in.
  */
 export function FigureHandOffOffer({ handOff, api, offer, onDismiss }: { handOff: FigureHandOff; api: FigureHandOffApi; offer: string; onDismiss?: () => void }) {
+  const many = handOff.figures.length > 1, changing = handOff.said !== undefined;
+  return <ExternalHandOffOffer offer={offer} restart={handOff} copy={() => api.copy(handOff)} setUp={api.setUp} addModel={api.addModel} onDismiss={onDismiss}
+    copied={`已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，${changing ? "改好后在这里对照" : many ? "画好后逐张核对" : "画好后在图上核对"}`} />;
+}
+
+/**
+ * Something ChalkLee AI was asked to do without a model service, handed to an AI app outside ChalkLee instead: what to
+ * paste is copied, or the settings to add a model are opened. The connection is looked at first, as what is pasted
+ * could not get through while it is off. Asked again (`restart` changes), it starts over.
+ */
+export function ExternalHandOffOffer({ offer, copied, copy: copyText, setUp, addModel, onDismiss, restart }: {
+  offer: string; copied: string; copy(): Promise<unknown>; setUp?(): void; addModel?(): void; onDismiss?: () => void; restart?: unknown;
+}) {
   const [stage, setStage] = useState<Stage>("offered");
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // Asked again, it starts over.
-  useEffect(() => setStage("offered"), [handOff]);
+  useEffect(() => setStage("offered"), [restart]);
 
   const copy = async () => {
-    try { await api.copy(handOff); if (mounted.current) setStage("copied"); }
+    try { await copyText(); if (mounted.current) setStage("copied"); }
     catch { if (mounted.current) setStage("error"); }
   };
   const settle = async (connection: Promise<ExternalConnection>) => {
@@ -50,10 +61,9 @@ export function FigureHandOffOffer({ handOff, api, offer, onDismiss }: { handOff
   const handOn = () => void settle(window.chalkLee.getMcpSettings().then(externalConnectionOf));
   const enable = () => void settle(window.chalkLee.setMcpEnabled(true).then(externalConnectionOf));
 
-  const many = handOff.figures.length > 1, changing = handOff.said !== undefined;
   const text = stage === "off" ? `${EXTERNAL}现在连不上 ChalkLee，连接已在设置中关闭`
     : stage === "failed" ? `${EXTERNAL}的连接没能启动`
-    : stage === "copied" ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，${changing ? "改好后在这里对照" : many ? "画好后逐张核对" : "画好后在图上核对"}`
+    : stage === "copied" ? copied
     : stage === "error" ? "没能复制，请重试"
     : offer;
   const icon = stage === "copied" ? <Check size={14} className="figure-notice-icon is-success" aria-hidden="true" />
@@ -67,12 +77,12 @@ export function FigureHandOffOffer({ handOff, api, offer, onDismiss }: { handOff
     <span className="figure-notice-actions">
       {stage === "offered" || stage === "error" ? <>
         <button type="button" className="figure-notice-primary" disabled={busy} onClick={handOn}>交给{EXTERNAL}</button>
-        {api.addModel ? <button type="button" className="figure-notice-secondary" onClick={api.addModel}>打开设置</button> : null}
+        {addModel ? <button type="button" className="figure-notice-secondary" onClick={addModel}>打开设置</button> : null}
       </> : stage === "off" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={enable}>打开连接并复制</button>
         : stage === "failed" ? <>
           <button type="button" className="figure-notice-primary" disabled={busy} onClick={() => void copy()}>仍然复制</button>
-          {api.setUp ? <button type="button" className="figure-notice-secondary" onClick={api.setUp}>查看原因</button> : null}
-        </> : api.setUp ? <button type="button" className="figure-notice-secondary" onClick={api.setUp}>如何接入</button> : null}
+          {setUp ? <button type="button" className="figure-notice-secondary" onClick={setUp}>查看原因</button> : null}
+        </> : setUp ? <button type="button" className="figure-notice-secondary" onClick={setUp}>如何接入</button> : null}
       {onDismiss ? <button type="button" className="figure-notice-close" aria-label="关闭提示" onClick={onDismiss}><X size={14} /></button> : null}
     </span>
   </>;

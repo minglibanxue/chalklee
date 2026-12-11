@@ -1,7 +1,8 @@
 import { useEditor, EditorContent } from "@tiptap/react";
-import { ArrowUpRight, ChevronDown, ChevronUp, CornerDownLeft, Tag, TextSearch } from "lucide-react";
+import { ArchiveX, ArrowUpRight, ChevronDown, ChevronUp, CornerDownLeft, Tag, TextSearch } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
+import { nodeText } from "../../../shared/questionBank/search";
 import { chalkLeeQuestionNumberPaperAttributes } from "../editor/autoNumbers";
 import { prepareEditorContent } from "../editor/editorContent";
 import { chalkLeeExtensions } from "../editor/editorSchema";
@@ -38,13 +39,15 @@ export interface KnowledgeListProps {
   onInsert?(item: KnowledgeResult): void;
   /** Opens its document at it. */
   onOpen(item: KnowledgeResult): void;
+  /** Takes it off the library's knowledge; the document keeps its words. */
+  onDismiss?(item: KnowledgeResult): void;
 }
 
 /**
  * 知识 in 本地搜题: each card is an explanation from a saved document, drawn as on its page. It goes into the document
  * open in 文档 where the caret is, and its questions are a click away, listed by its knowledge points.
  */
-export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onOpen }: KnowledgeListProps) {
+export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onOpen, onDismiss }: KnowledgeListProps) {
   const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection } = library;
   const items = knowledge?.items ?? [];
   const selectedKey = selectedKnowledge ? knowledgeItemKey(selectedKnowledge) : null;
@@ -85,6 +88,7 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
         onSelect={() => selectKnowledge(item)}
         onInsert={onInsert ? () => onInsert(item) : undefined}
         onOpen={() => onOpen(item)}
+        onDismiss={onDismiss ? () => onDismiss(item) : undefined}
         onFindQuestions={() => findQuestions(item)}
         onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
         onKeyDown={event => onCardKeyDown(event, index)}
@@ -93,7 +97,7 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
   </>;
 }
 
-function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onOpen, onFindQuestions, onPickTag, onKeyDown }: {
+function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onOpen, onDismiss, onFindQuestions, onPickTag, onKeyDown }: {
   item: KnowledgeResult;
   selected: boolean;
   highlight: QuestionBankHighlight;
@@ -102,6 +106,7 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
   onSelect(): void;
   onInsert?(): void;
   onOpen(): void;
+  onDismiss?(): void;
   onFindQuestions(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
@@ -124,6 +129,9 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
     return () => { cancelled = true; };
   }, [near, item.path, item.knowledgeId, item.contentHash]);
   const insertTitle = insertInto ? `插入到“${insertInto}”的光标处，可撤销` : "先在“文档”中打开要插入的 ChalkLee 文档";
+  // A name ChalkLee AI gave it, where its own first line does not say it, heads the card after the headings it is under.
+  const firstLine = snapshot && !(snapshot instanceof Error) ? knowledgeFirstLine(snapshot.nodes[0]) : null;
+  const trail = firstLine !== null && !firstLine.includes(item.title) ? [...item.trail, item.title] : item.trail;
   return (
     <article ref={ref} className={`question-card knowledge-card${selected ? " selected" : ""}`} role="option" aria-selected={selected}
       aria-label={`${item.title}，${item.documentTitle}`} tabIndex={0}
@@ -133,7 +141,7 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
       <header className="question-card-head">
         {/* Its own heading opens the content below; the head says which part of the document it is in. */}
         <div className="question-card-head-start knowledge-card-trail" title={[...item.trail, item.title].join(" › ")}>
-          <span>{item.trail.join(" › ")}</span>
+          <span>{trail.join(" › ")}</span>
         </div>
         <button type="button" className="question-card-source" title={`打开文档并定位到这里\n${item.relativePath}`} onClick={onOpen}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
@@ -141,6 +149,11 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
         <div className="question-card-head-end">
           {item.copies ? <span className="question-card-copies" title={`另有 ${item.copies} 份文档包含同样的内容`}>另 {item.copies} 份</span> : null}
           <div className="question-card-actions">
+            {onDismiss ? (
+              <button type="button" className="question-card-remove" title="不是知识，从知识中去掉，文档内容不变" aria-label="不是知识" onClick={onDismiss}>
+                <ArchiveX size={14} />
+              </button>
+            ) : null}
             <button type="button" className="question-card-similar knowledge-card-find" title={item.tags.length ? `找带有“${item.tags.join("”“")}”的题` : `搜索“${knowledgeTitleWords(item.title)}”相关的题`}
               aria-label="找相关的题" onClick={onFindQuestions}>
               <TextSearch size={14} />
@@ -242,4 +255,11 @@ function KnowledgePaper({ snapshot, highlight }: { snapshot: KnowledgeSnapshot; 
       ) : null}
     </div>
   );
+}
+
+/** The words a piece of knowledge opens with: its heading, its box's title or its first line. */
+function knowledgeFirstLine(node: KnowledgeSnapshot["nodes"][number] | undefined): string {
+  if (!node) return "";
+  if (node.type === "box" && typeof node.attrs?.label === "string" && node.attrs.label.trim()) return node.attrs.label.trim();
+  return nodeText(node as never).split("\n").map(line => line.trim()).find(Boolean) ?? "";
 }

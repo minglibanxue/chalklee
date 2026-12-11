@@ -102,7 +102,7 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
           </div> : null}
         </div>
       </section>
-      <p className="question-library-note">知识点取自它后面例题的标签，内容在文档中修改。</p>
+      <p className="question-library-note">{item.marked ? "由 ChalkLee AI 整理，内容在文档中修改。" : "按标题识别，知识点取自它后面例题的标签；内容在文档中修改。"}</p>
       <section className="chalklee-property-group question-library-source" aria-label="来源">
         <header>
           <span>来源</span>

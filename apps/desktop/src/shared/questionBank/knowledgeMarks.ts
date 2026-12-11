@@ -1,0 +1,217 @@
+import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
+import { knowledgeMarkOf, knowledgeRanges } from "./knowledge";
+import { isQuestionContextTag, nodeText } from "./search";
+
+/**
+ * Knowledge marked on a document's blocks (`attrs.knowledge`, read once `metadata.knowledgeMarked` is set): the
+ * outline ChalkLee AI or an AI app reads to mark it, and the marks written, changed and put back.
+ */
+
+type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
+
+/** What counts as knowledge, told alike to ChalkLee AI and to an AI app outside ChalkLee. */
+export const KNOWLEDGE_KINDS = "考点讲解、定义定理、公式规律、方法技巧、解题模型、易错提醒，语言学科的词汇短语表、重点句型、语法讲解、写作方法和范文、文化常识等";
+export const KNOWLEDGE_GROUPING = "讲同一个考点或方法的放在一条里：标题连同下面的“方法提炼”“大招”“注意”等小标题、段落、盒子、表格、图一起算；不同考点分开写";
+export const KNOWLEDGE_EXCLUDED = "文档标题、姓名班级栏、目录、学习目标、单元导航；试卷的大题标题和作答说明（如“一、选择题”“本大题共…”）；练习、例题、答案的标题（如“课后作业”“例题精讲”“参考答案”）；只是引出下面题目的一句话；课文原文、阅读材料、题目的一部分和题目的答案解析";
+
+const isQuestion = (node: JsonNode) => node.type === "question" || node.type === "questionGroup";
+const holdsQuestion = (node: JsonNode): boolean => isQuestion(node) || (node.content ?? []).some(holdsQuestion);
+const holdsPicture = (node: JsonNode): boolean => ["image", "imageInline", "graphic"].includes(node.type ?? "") || (node.content ?? []).some(holdsPicture);
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+const clip = (text: string, length: number) => text.length > length ? `${text.slice(0, length)}…` : text;
+
+export type KnowledgeBlockKind = "heading" | "paragraph" | "box" | "question" | "other";
+
+/** A piece of knowledge to mark: its first and last top-level block, with what it teaches when that is said. */
+export interface KnowledgeMarkItem { id: string; lastBlockId: string; title?: string; tags?: string[] }
+
+/** A document's top-level blocks as a model reads them: one line each, `b12 H2 考点一……`; questions in a row share one. */
+export interface KnowledgeOutline {
+  /** The lines, cut into parts no longer than the budget, each starting at a heading where one is near. */
+  parts: string[];
+  /** Each top-level block by its label, `b12`. */
+  labels: ReadonlyMap<string, number>;
+  /** Each top-level block in order. */
+  blocks: ReadonlyArray<{ id: string; kind: KnowledgeBlockKind }>;
+  /** The knowledge points the document's questions are tagged with, most used first. */
+  documentTags: string[];
+}
+
+/** About eight thousand tokens a part: a long book is read in several requests, a handout in one. */
+export const KNOWLEDGE_OUTLINE_PART = 24_000;
+
+export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, budget = KNOWLEDGE_OUTLINE_PART): KnowledgeOutline {
+  const nodes = document.content.content as unknown as JsonNode[];
+  const lines: Array<{ text: string; heading: boolean }> = [];
+  const labels = new Map<string, number>();
+  const blocks: Array<{ id: string; kind: KnowledgeBlockKind }> = [];
+  const documentCounts = new Map<string, number>();
+  let questions: { label: string; count: number; tags: Map<string, number> } | null = null;
+  const flush = () => {
+    if (!questions) return;
+    const tags = [...questions.tags].sort((left, right) => right[1] - left[1]).slice(0, 4).map(([tag]) => tag);
+    lines.push({ text: `${questions.label} Q×${questions.count}${tags.length ? ` [${tags.join("、")}]` : ""}`, heading: false });
+    questions = null;
+  };
+  const countTags = (node: JsonNode, into: Map<string, number>) => {
+    if (isQuestion(node)) {
+      for (const tag of new Set<unknown>(Array.isArray(node.attrs?.tags) ? node.attrs!.tags : [])) {
+        if (typeof tag === "string" && tag && !isQuestionContextTag(tag)) into.set(tag, (into.get(tag) ?? 0) + 1);
+      }
+      return;
+    }
+    node.content?.forEach(child => countTags(child, into));
+  };
+  nodes.forEach((node, index) => {
+    const label = `b${index + 1}`;
+    const id = String(node.attrs?.id ?? "");
+    labels.set(label, index);
+    if (holdsQuestion(node)) {
+      blocks.push({ id, kind: "question" });
+      countTags(node, documentCounts);
+      if (!questions) questions = { label, count: 0, tags: new Map() };
+      questions.count++;
+      countTags(node, questions.tags);
+      return;
+    }
+    flush();
+    const text = oneLine(nodeText(node));
+    const picture = holdsPicture(node) ? " [图]" : "";
+    switch (node.type) {
+      case "heading":
+        blocks.push({ id, kind: "heading" });
+        lines.push({ text: `${label} H${Math.max(1, Math.min(6, Number(node.attrs?.level) || 1))} ${clip(text, 80)}`, heading: true });
+        return;
+      case "paragraph":
+        blocks.push({ id, kind: "paragraph" });
+        if (text || picture) lines.push({ text: `${label} P ${clip(text, 60)}${picture}`, heading: false });
+        return;
+      case "box": {
+        blocks.push({ id, kind: "box" });
+        const title = typeof node.attrs?.label === "string" ? oneLine(node.attrs.label) : "";
+        lines.push({ text: `${label} BOX${title ? `[${clip(title, 20)}]` : ""} ${clip(text, 60)}${picture}`, heading: false });
+        return;
+      }
+      case "table": blocks.push({ id, kind: "other" }); lines.push({ text: `${label} TABLE ${clip(text, 50)}`, heading: false }); return;
+      case "image": case "graphic": blocks.push({ id, kind: "other" }); lines.push({ text: `${label} IMG`, heading: false }); return;
+      case "blockMath": blocks.push({ id, kind: "other" }); lines.push({ text: `${label} MATH ${clip(text, 40)}`, heading: false }); return;
+      default: blocks.push({ id, kind: "other" });
+    }
+  });
+  flush();
+  const parts: string[] = [];
+  let part: typeof lines = [], size = 0;
+  for (const line of lines) {
+    if (part.length && size + line.text.length + 1 > budget) {
+      // A part ends before its last heading when that keeps most of it, so a 考点 is read whole.
+      const cut = part.findLastIndex(entry => entry.heading);
+      const keep = cut > part.length / 2 ? cut : part.length;
+      parts.push(part.slice(0, keep).map(entry => entry.text).join("\n"));
+      part = part.slice(keep);
+      size = part.reduce((total, entry) => total + entry.text.length + 1, 0);
+    }
+    part.push(line);
+    size += line.text.length + 1;
+  }
+  if (part.length) parts.push(part.map(entry => entry.text).join("\n"));
+  const documentTags = [...documentCounts].sort((left, right) => right[1] - left[1]).map(([tag]) => tag);
+  return { parts, labels, blocks, documentTags };
+}
+
+/**
+ * The pieces a reply names, as they can be marked: a start that is a heading, paragraph or box, running to its end or
+ * to just before the first question; later ones overlapping an earlier one are left out.
+ */
+export function knowledgeItemsFrom(outline: KnowledgeOutline, reply: unknown, allowedTags: ReadonlySet<string> | null, strict = false): KnowledgeMarkItem[] {
+  const list = (reply as { knowledge?: unknown } | null)?.knowledge;
+  if (!Array.isArray(list)) throw new Error("回复中没有 knowledge 列表。");
+  // Named by labels in a model's reply, by block ids from an AI app reading the document's outline.
+  const lookup = strict ? new Map(outline.blocks.map((block, index) => [block.id, index])) : outline.labels;
+  const found: Array<KnowledgeMarkItem & { from: number; to: number }> = [];
+  for (const entry of list) {
+    const value = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+    const from = lookup.get(String(value.start ?? ""));
+    if (from === undefined || !["heading", "paragraph", "box"].includes(outline.blocks[from].kind)) {
+      if (strict) throw new Error(`知识的 start「${String(value.start ?? "")}」须是正文顶层的标题、段落或不含题目的盒子，id 来自 document_outline。`);
+      continue;
+    }
+    if (strict && value.end !== undefined && !lookup.has(String(value.end))) throw new Error(`知识的 end「${String(value.end)}」不是正文顶层内容的 id。`);
+    let to = lookup.get(String(value.end ?? value.start)) ?? from;
+    if (to < from) to = from;
+    for (let index = from + 1; index <= to; index++) if (outline.blocks[index].kind === "question") { to = index - 1; break; }
+    const title = typeof value.title === "string" ? oneLine(value.title).slice(0, 40) : "";
+    const tags = Array.isArray(value.points) ? [...new Set(value.points.filter((tag): tag is string => typeof tag === "string").map(tag => tag.trim()))]
+      .filter(tag => tag && tag.length <= 20 && (!allowedTags || allowedTags.has(tag)) && !isQuestionContextTag(tag)).slice(0, 3) : [];
+    found.push({ id: outline.blocks[from].id, lastBlockId: outline.blocks[to].id, from, to,
+      ...(title && title !== "null" ? { title } : {}), ...(tags.length ? { tags } : {}) });
+  }
+  found.sort((left, right) => left.from - right.from || right.to - left.to);
+  const kept: typeof found = [];
+  for (const item of found) if (!kept.length || item.from > kept[kept.length - 1].to) kept.push(item);
+  return kept.filter(item => item.id && item.lastBlockId).map(({ from: _from, to: _to, ...item }) => item);
+}
+
+/** Whether a document's knowledge is marked, and each mark by the id of the block it is on. */
+export interface KnowledgeMarkState { marked: boolean; marks: Record<string, ChalkLeeKnowledgeMark> }
+
+export function knowledgeMarkState(document: Pick<ChalkLeeDocument, "content" | "metadata">): KnowledgeMarkState {
+  const marks: Record<string, ChalkLeeKnowledgeMark> = {};
+  for (const node of document.content.content as unknown as JsonNode[]) {
+    if (node.attrs?.knowledge && typeof node.attrs.id === "string") marks[node.attrs.id] = structuredClone(node.attrs.knowledge);
+  }
+  return { marked: document.metadata?.knowledgeMarked === true, marks };
+}
+
+export const sameKnowledgeMarks = (left: KnowledgeMarkState, right: KnowledgeMarkState) =>
+  left.marked === right.marked && JSON.stringify(Object.entries(left.marks).sort()) === JSON.stringify(Object.entries(right.marks).sort());
+
+/** The document with these marks and none other on its top-level blocks; with `marked`, they are its knowledge. */
+export function withKnowledgeMarks<T extends Pick<ChalkLeeDocument, "content" | "metadata">>(document: T, state: KnowledgeMarkState): T {
+  const content = (document.content.content as unknown as JsonNode[]).map(node => {
+    const id = typeof node.attrs?.id === "string" ? node.attrs.id : "";
+    const mark = id ? state.marks[id] : undefined;
+    if (!mark && !node.attrs?.knowledge) return node;
+    const { knowledge: _old, ...attrs } = node.attrs ?? {};
+    return { ...node, attrs: mark ? { ...attrs, knowledge: structuredClone(mark) } : attrs };
+  });
+  const { knowledgeMarked: _marked, ...metadata } = document.metadata;
+  return { ...document, metadata: { ...metadata, ...(state.marked ? { knowledgeMarked: true } : {}) }, content: { ...document.content, content } } as T;
+}
+
+/** Marks for these pieces, as ChalkLee AI or an AI app chose them, replacing any the document had. */
+export function knowledgeMarksFor(items: readonly KnowledgeMarkItem[]): KnowledgeMarkState {
+  return { marked: true, marks: Object.fromEntries(items.map(item => [item.id, {
+    ...(item.title ? { title: item.title } : {}), ...(item.tags?.length ? { tags: [...item.tags] } : {}), lastBlockId: item.lastBlockId
+  }])) };
+}
+
+/**
+ * The marks once a piece of knowledge is taken off: in a document found by its headings, the rest are marked as they
+ * were found, so taking one off changes nothing else. Null when there is no such piece.
+ */
+export function withoutKnowledge(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): KnowledgeMarkState | null {
+  const state = knowledgeMarkState(document);
+  if (state.marked) {
+    if (!state.marks[knowledgeId] || !knowledgeMarkOf((document.content.content as unknown as JsonNode[]).find(node => node.attrs?.id === knowledgeId) ?? {})) return null;
+    const { [knowledgeId]: _gone, ...marks } = state.marks;
+    return { marked: true, marks };
+  }
+  const ranges = knowledgeRanges(document, relativePath);
+  if (!ranges.some(range => range.id === knowledgeId)) return null;
+  return knowledgeMarksFor(ranges.filter(range => range.id !== knowledgeId).map(range => ({ id: range.id, lastBlockId: range.lastId })));
+}
+
+/** How far ChalkLee AI has gone through the documents it was asked to; `total` 0 once it is done. */
+export interface KnowledgeOrganizeProgress { done: number; total: number; failed: number }
+
+export type KnowledgeOrganizeResult = { status: "no-model" }
+  | { status: "done" | "stopped"; documents: number; knowledge: number; failed: number; undoId: string | null };
+
+export interface KnowledgeUndoResult { restored: number; kept: string[] }
+
+/** What a teacher without a model service pastes into an AI app outside ChalkLee, to have it mark these documents' knowledge. */
+export function knowledgeOrganizeInstruction(relativePaths: readonly string[]): string {
+  const listed = relativePaths.slice(0, 100).map(file => `./${file}`).join("、");
+  const rest = relativePaths.length > 100 ? `，其余 ${relativePaths.length - 100} 份下次再整理` : "";
+  return `请通过已连接的 ChalkLee MCP，整理 ChalkLee 当前工作区中 ${relativePaths.length} 份文档的知识（能单独复用的考点讲解、方法、定义等），我之后在题库的“知识”中查看。每份文档先用 document_outline 读结构，再用 content_update 的 knowledge 一次标出它的全部知识。文档：${listed}${rest}。`;
+}

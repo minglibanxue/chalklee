@@ -23,9 +23,10 @@ const question = (id: string, stem: string, image?: string) => ({
 });
 const png = (byte: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, byte]);
 
-async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = [], note?: string) {
+async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = [], note?: string, knowledgeMarked = false) {
   const document: ChalkLeeDocument = createEmptyChalkLeeDocument(path.basename(file));
   if (note) document.metadata.note = note;
+  if (knowledgeMarked) document.metadata.knowledgeMarked = true;
   document.content.content = questions as ChalkLeeDocument["content"]["content"];
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, await createChalkLeeArchive(document, assets.map(asset => ({ id: asset.id, path: `assets/${asset.id}.png`, mediaType: "image/png", data: asset.data }))));
@@ -63,9 +64,19 @@ describe("workspace question bank index", () => {
       { type: "image", attrs: { id: "fig", assetId: "img9", widthPt: 120 } },
       { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
     ], [{ id: "img9", data: png(9) }]);
+    // Gone through already, a marked lecture is not offered again; a test paper never is.
+    await writePaper(path.join(root, "初三", "已整理.chalklee"), [
+      { type: "heading", attrs: { id: "m1", level: 2, knowledge: { title: "一次函数的性质", lastBlockId: "m1p" } }, content: [text("方法提炼")] },
+      paragraph("m1p", text("k>0 时 y 随 x 的增大而增大，k<0 时 y 随 x 的增大而减小，b 决定与 y 轴交点的位置。"))
+    ], [], undefined, true);
+    await writePaper(path.join(root, "初三", "期中.chalklee"), [question("t1", "一次函数的图象"), question("t2", "勾股定理")]);
     const index = await openIndex();
     const found = index.searchKnowledge({ query: "双曲线" });
     expect(found.items).toMatchObject([{ knowledgeId: "h1", title: "考点一 反比例函数的图象", tags: ["反比例函数"], imageCount: 1 }]);
+    expect(found.pending).toBe(1);
+    expect(index.knowledgeToOrganize({ folders: ["初三"] })).toEqual({ documents: [{ path: lecture, relativePath: "初三/函数讲义.chalklee" }], marked: 1 });
+    expect(index.knowledgeToOrganize({ folders: ["初二"] }).documents).toEqual([]);
+    expect(index.searchKnowledge({ query: "一次函数" }).items).toMatchObject([{ knowledgeId: "m1", title: "一次函数的性质", marked: true }]);
     expect(found.facets.tagTree?.used).toEqual(["反比例函数"]);
     const snapshot = await index.knowledgeSnapshot(lecture, "h1");
     expect(snapshot.nodes.map(node => node.attrs?.id)).toEqual(["h1", "p1", "fig"]);
@@ -75,7 +86,9 @@ describe("workspace question bank index", () => {
     index.close();
 
     const reopened = await openIndex();
-    expect(reopened.searchKnowledge({ query: "" }).items.map(item => item.knowledgeId)).toEqual(["h1"]);
+    const listed = reopened.searchKnowledge({ query: "" });
+    expect(listed.items.map(item => item.knowledgeId).sort()).toEqual(["h1", "m1"]);
+    expect(listed.pending).toBe(1);
   });
 
   it("finds a document's questions by its note, lists the note for file searches and keeps it in the cache once", async () => {
@@ -199,7 +212,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(18);
+    expect(cache.version).toBe(20);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -214,7 +227,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(18);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(20);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();

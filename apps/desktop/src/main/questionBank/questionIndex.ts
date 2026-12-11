@@ -36,13 +36,15 @@ import {
   type QuestionBasketItem,
   type QuestionBasketReference,
   type QuestionSnapshot,
-  type QuestionThumbnail
+  type QuestionThumbnail,
+  normalizeQuestionFolder
 } from "../../shared/questionBank/search";
 import { figuresWithoutHeight, imageFileAspect } from "../../shared/questionBank/paperSize";
 import {
   extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
   type IndexedKnowledge, type KnowledgeEntry, type KnowledgeSearchResponse, type KnowledgeSnapshot
 } from "../../shared/questionBank/knowledge";
+import { mayHoldKnowledge } from "./knowledgeAi";
 import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
@@ -55,7 +57,7 @@ import {
 } from "./removedQuestions";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-const CACHE_VERSION = 18;
+const CACHE_VERSION = 20;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
@@ -82,6 +84,8 @@ interface IndexedDocument {
   questions: IndexedQuestion[];
   /** Its explanations, such as a 考点's definitions and method, for the library's 知识. */
   knowledge: IndexedKnowledge[];
+  /** Its knowledge marked by ChalkLee AI or the teacher, or not yet and worth having ChalkLee AI go through. */
+  knowledgeState?: KnowledgeState;
   surroundings?: ReturnType<typeof questionSurroundings>;
 }
 type IndexUpdate = { path: string; root: string; generation: number; cancelled: boolean; done: Array<() => void> };
@@ -97,7 +101,8 @@ interface IndexCache {
 }
 /** Entries leave out the document's note, kept once per document. */
 type CachedKnowledge = Omit<KnowledgeEntry, "path" | "documentNote">;
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries: CachedEntry[]; knowledge?: CachedKnowledge[] };
+type KnowledgeState = "marked" | "open";
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries: CachedEntry[]; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState };
 type IndexOverlay = {
   version: number; baseId: string;
   documents: CachedDocument[]; removed: string[];
@@ -214,7 +219,8 @@ export class QuestionBankIndex {
         this.setIndexedDocument(file.path, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
           ...(note ? { note } : {}),
           questions: cached.entries.map(entry => indexQuestionBankEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })),
-          knowledge: (cached.knowledge ?? []).map(entry => indexKnowledgeEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })) }, false);
+          knowledge: (cached.knowledge ?? []).map(entry => indexKnowledgeEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })),
+          ...(cached.knowledgeState ? { knowledgeState: cached.knowledgeState } : {}) }, false);
       } else {
         pending.push(file);
         state.dirtyDocuments.add(relativePath);
@@ -365,7 +371,36 @@ export class QuestionBankIndex {
   /** Knowledge in the workspace: explanations under headings and in boxes, one card per explanation. */
   searchKnowledge(input: unknown): KnowledgeSearchResponse {
     const request = normalizeKnowledgeRequest(input);
-    return { revision: this.revision, ...searchKnowledge(this.knowledge, request, { tagTree: this.tagTree }), status: this.status };
+    const pending = this.knowledgeToOrganize({ folders: request.folders, document: request.document }).documents.length;
+    return { revision: this.revision, ...searchKnowledge(this.knowledge, request, { tagTree: this.tagTree }), pending, status: this.status };
+  }
+
+  /**
+   * The documents ChalkLee AI may go through for their knowledge: not yet marked and likely to hold some, in these
+   * folders (with their subfolders) or anywhere, or only the one `document` names. Test papers are left out, so going through a folder costs nothing for them.
+   */
+  knowledgeToOrganize(input: unknown): { documents: Array<{ path: string; relativePath: string }>; marked: number } {
+    const value = (input && typeof input === "object" ? input : {}) as { folders?: unknown; document?: unknown };
+    const folders = Array.isArray(value.folders) ? value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)) : [];
+    const only = typeof value.document === "string" && value.document ? value.document : null;
+    const inScope = (relativePath: string) => (!only || relativePath === only) && (!folders.length || folders.some(folder => relativePath.startsWith(`${folder}/`)));
+    const documents: Array<{ path: string; relativePath: string }> = [];
+    let marked = 0;
+    for (const [filePath, document] of this.documents) {
+      if (document.failed || !inScope(document.relativePath)) continue;
+      if (document.knowledgeState === "marked") marked++;
+      else if (document.knowledgeState === "open") documents.push({ path: filePath, relativePath: document.relativePath });
+    }
+    documents.sort((left, right) => left.relativePath.localeCompare(right.relativePath, "zh-CN", { numeric: true }));
+    return { documents, marked };
+  }
+
+  /** The same explanation wherever the library holds it, this one first, as its card shows them as one. */
+  knowledgeCopies(filePath: string, knowledgeId: string): Array<{ path: string; relativePath: string; knowledgeId: string }> {
+    const entry = this.knowledge.find(item => item.path === filePath && item.knowledgeId === knowledgeId);
+    if (!entry) return [];
+    return [entry, ...this.knowledge.filter(item => item.core === entry.core && item !== entry)]
+      .map(item => ({ path: item.path, relativePath: item.relativePath, knowledgeId: item.knowledgeId }));
   }
 
   /** One piece of knowledge as saved now, with its pictures, for its card or for putting it in a document. */
@@ -793,10 +828,11 @@ export class QuestionBankIndex {
       }
       const entries = extractQuestionBankEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes, assetAspects });
       const knowledge = extractKnowledgeEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath) });
+      const knowledgeState: KnowledgeState | undefined = document.metadata.knowledgeMarked === true ? "marked" : knowledge.length || mayHoldKnowledge(document) ? "open" : undefined;
       if (!current()) return false;
       const note = documentNote(document.metadata.note) ?? undefined;
       this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
-        ...(note ? { note } : {}), questions: entries.map(indexQuestionBankEntry), knowledge: knowledge.map(indexKnowledgeEntry) });
+        ...(note ? { note } : {}), questions: entries.map(indexQuestionBankEntry), knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}) });
     } catch (error) {
       if (!current()) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !this.documents.has(filePath)) return false;
@@ -1062,7 +1098,8 @@ export class QuestionBankIndex {
       ...(document.knowledge.length ? { knowledge: document.knowledge.map(item => {
         const { path: _path, documentNote: _note, ...entry } = publicKnowledgeEntry(item);
         return entry;
-      }) } : {})
+      }) } : {}),
+      ...(document.knowledgeState ? { knowledgeState: document.knowledgeState } : {})
     };
   }
 

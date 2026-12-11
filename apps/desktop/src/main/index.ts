@@ -80,7 +80,10 @@ import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figur
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
 import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
-import { AgentWorkspaceService } from "./agent/workspace";
+import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
+import { findDocumentKnowledge, type KnowledgeAsk } from "./questionBank/knowledgeAi";
+import { tagTreeLookup } from "../shared/questionBank/tagTree";
+import { knowledgeMarksFor, knowledgeOrganizeInstruction, withoutKnowledge, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
@@ -1538,6 +1541,131 @@ function registerIpc(): void {
       for (const change of [...changes].reverse()) {
         try {
           const result = await documents.restoreQuestionAttributes(change);
+          if (result.kept) kept.push(questionPaperName(change.path));
+          else if (result.saved) written.add(change.path);
+        } catch { kept.push(questionPaperName(change.path)); }
+      }
+    } finally { await reindex(written); }
+    return { restored: written.size, kept };
+  }));
+  // ChalkLee AI going through documents for their knowledge, one run at a time. A few documents are asked about at
+  // once outside the library's queue; each is written in it, so the teacher's own library edits wait only for a write.
+  let knowledgeRun: AbortController | null = null;
+  const knowledgeUndo = new Map<string, KnowledgeMarkChange[]>();
+  const rememberKnowledgeChanges = (changes: KnowledgeMarkChange[]) => {
+    if (!changes.length) return null;
+    const undoId = randomUUID();
+    knowledgeUndo.set(undoId, changes);
+    while (knowledgeUndo.size > 20) knowledgeUndo.delete(knowledgeUndo.keys().next().value!);
+    return undoId;
+  };
+  const publishKnowledgeProgress = (progress: KnowledgeOrganizeProgress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("question-bank:knowledge-progress", progress);
+    localAgentServer?.publish("question-bank:knowledge-progress", progress);
+  };
+  /** A teacher whose ChalkLee AI runs in a command-line tool, or who has no model service, hands it to an AI app instead. */
+  const knowledgeWithoutModel = (error: unknown): null => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message === CLI_CONVERSION || message.includes("添加模型服务") || message.includes("API Key")) return null;
+    throw error;
+  };
+  const knowledgeScope = async (request: unknown) => {
+    const { documents } = await questionBank.knowledgeToOrganize(request);
+    // A document named outright is gone through again, marked or not.
+    const named = (request && typeof request === "object" ? (request as { paths?: unknown }).paths : undefined);
+    if (!Array.isArray(named) || !workspaceRoot) return documents;
+    const root = workspaceRoot;
+    return named.slice(0, 50).flatMap(file => {
+      if (typeof file !== "string") return [];
+      try {
+        const target = assertWorkspaceChalkLeePath(root, file);
+        return [{ path: target, relativePath: path.relative(root, target).split(path.sep).join("/") }];
+      } catch { return []; }
+    });
+  };
+  handleDesktop("question-bank:organize-knowledge", async (_event, request: unknown): Promise<KnowledgeOrganizeResult> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (knowledgeRun) throw new Error("正在整理知识，请等这次整理完成。");
+    const found = await getAiCredentials("conversion").catch(knowledgeWithoutModel);
+    if (!found || found.cli) return { status: "no-model" };
+    const documents = await knowledgeScope(request);
+    if (!documents.length) return { status: "done", documents: 0, knowledge: 0, failed: 0, undoId: null };
+    const controller = knowledgeRun = new AbortController();
+    // Picking out a handout's explanations from its outline needs no thought; a reply takes seconds.
+    const credentials = { ...found, reasoningEffort: undefined, serviceThinking: false, answerTimeoutMs: 120_000 };
+    const ask: KnowledgeAsk = (instructions, prompt, signal) => runImportAgent(credentials, prompt, [], signal, instructions, undefined, "knowledge", "json");
+    const tree = await questionBank.readTagTree();
+    const workspaceTags = [...new Set([...tagTreeLookup(tree).tags.keys(), ...tree.tags])];
+    const library = libraryDocuments(root);
+    const changes: KnowledgeMarkChange[] = [], written = new Set<string>();
+    let done = 0, failed = 0, knowledge = 0, next = 0;
+    publishKnowledgeProgress({ done, total: documents.length, failed });
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, documents.length) }, async () => {
+        while (next < documents.length && !controller.signal.aborted) {
+          const document = documents[next++];
+          try {
+            const current = await library.readCurrent(document.path);
+            const items = await findDocumentKnowledge(current.document, workspaceTags, ask, controller.signal);
+            const change = await queueLibraryEdit(() => library.changeKnowledgeMarks(document.path, () => knowledgeMarksFor(items), "已整理这份文档的知识，可撤销"));
+            if (change) { changes.push(change); written.add(change.path); }
+            knowledge += items.length;
+          } catch (error) {
+            if (controller.signal.aborted) break;
+            failed++;
+            console.warn("[knowledge] 整理知识失败", document.relativePath, error instanceof Error ? error.message : error);
+          }
+          done++;
+          publishKnowledgeProgress({ done, total: documents.length, failed });
+        }
+      }));
+    } finally {
+      // The library's count of documents left is right again before the bar stops showing progress.
+      await reindex(written).catch(() => undefined);
+      knowledgeRun = null;
+      publishKnowledgeProgress({ done: 0, total: 0, failed: 0 });
+    }
+    return { status: controller.signal.aborted ? "stopped" : "done", documents: done - failed, knowledge, failed, undoId: rememberKnowledgeChanges(changes) };
+  });
+  handleDesktop("question-bank:stop-knowledge", () => { knowledgeRun?.abort(); });
+  handleDesktop("question-bank:copy-knowledge-instruction", async (_event, request: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const documents = await knowledgeScope(request);
+    if (!documents.length) throw new Error("没有需要整理知识的文档。");
+    clipboard.writeText(knowledgeOrganizeInstruction(documents.map(document => document.relativePath)));
+    return documents.length;
+  });
+  // The teacher taking a piece off the library's knowledge: every copy the card stands for, in one step to undo.
+  handleDesktop("question-bank:dismiss-knowledge", (_event, filePath: unknown, knowledgeId: unknown) => queueLibraryEdit(async () => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (typeof filePath !== "string" || typeof knowledgeId !== "string") throw new Error("请选择知识。");
+    const copies = await questionBank.knowledgeCopies(filePath, knowledgeId);
+    const library = libraryDocuments(root);
+    const changes: KnowledgeMarkChange[] = [];
+    try {
+      for (const copy of copies.length ? copies : [{ path: filePath, relativePath: path.relative(root, filePath).split(path.sep).join("/"), knowledgeId }]) {
+        const change = await library.changeKnowledgeMarks(copy.path, document => withoutKnowledge(document, copy.relativePath, copy.knowledgeId), "已从知识中去掉，可撤销");
+        if (change) changes.push(change);
+      }
+    } finally { await reindex(changes.map(change => change.path)); }
+    if (!changes.length) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
+    return { undoId: rememberKnowledgeChanges(changes) };
+  }));
+  handleDesktop("question-bank:undo-knowledge", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<KnowledgeUndoResult> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    const changes = typeof undoId === "string" ? knowledgeUndo.get(undoId) : undefined;
+    if (!changes) throw new Error("这次修改已无法撤销。");
+    knowledgeUndo.delete(undoId as string);
+    const library = libraryDocuments(root);
+    const kept: string[] = [], written = new Set<string>();
+    try {
+      // A paper whose knowledge changed again since keeps its newer marks; the others are put back.
+      for (const change of [...changes].reverse()) {
+        try {
+          const result = await library.restoreKnowledgeMarks(change);
           if (result.kept) kept.push(questionPaperName(change.path));
           else if (result.saved) written.add(change.path);
         } catch { kept.push(questionPaperName(change.path)); }

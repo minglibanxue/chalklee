@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
+import { createEmptyChalkLeeDocument } from "../document/newDocument";
+import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, searchKnowledge } from "./knowledge";
+import { knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeMarks, withoutKnowledge } from "./knowledgeMarks";
+import { prepareKnowledgeInsertion } from "./questionCopy";
+
+const text = (value: string) => ({ type: "text", text: value });
+const paragraph = (id: string, value: string, attrs: Record<string, unknown> = {}) => ({ type: "paragraph", attrs: { id, ...attrs }, content: [text(value)] });
+const heading = (id: string, level: number, value: string, attrs: Record<string, unknown> = {}) => ({ type: "heading", attrs: { id, level, ...attrs }, content: [text(value)] });
+const box = (id: string, label: string | null, ...content: unknown[]) => ({ type: "box", attrs: { id, ...(label ? { label } : {}) }, content });
+const question = (id: string, stem: string, tags: string[] = []) => ({
+  type: "question",
+  attrs: { id, number: { mode: "auto" }, ...(tags.length ? { tags } : {}) },
+  content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, stem)] }]
+});
+
+function documentWith(content: unknown[], marked = false): ChalkLeeDocument {
+  const document = createEmptyChalkLeeDocument("讲义");
+  document.content.content = content as ChalkLeeDocument["content"]["content"];
+  if (marked) document.metadata.knowledgeMarked = true;
+  return document;
+}
+
+const LONG = "滑片向右移动时接入电路的电阻变大，总电阻变大，电流变小，定值电阻两端电压变小。";
+const file = { path: "/w/讲义.chalklee", relativePath: "讲义.chalklee", documentTitle: "讲义" };
+
+/** 【考点一】 then its method as a smaller heading and a box, questions, then a 课后作业 section. */
+const handout = (marked = false, marks: Record<string, Record<string, unknown>> = {}) => documentWith([
+  heading("title", 1, "第03讲 动态电路"),
+  heading("k1", 2, "【考点一】滑动变阻器", marks.k1 ? { knowledge: marks.k1 } : {}),
+  heading("m1", 3, "◆方法提炼", marks.m1 ? { knowledge: marks.m1 } : {}),
+  paragraph("m1p", LONG),
+  box("big", "大招", paragraph("bigp", "串联电路中电阻大的分得电压大，简称“串大大”。")),
+  question("q1", "闭合开关后滑片向右移动……", ["动态电路", "欧姆定律"]),
+  question("q2", "电源电压不变……", ["动态电路"]),
+  heading("k2", 2, "【考点二】开关通断", marks.k2 ? { knowledge: marks.k2 } : {}),
+  paragraph("k2p", LONG, marks.k2p ? { knowledge: marks.k2p } : {}),
+  question("q3", "开关 S 由断开到闭合……", ["开关"]),
+  heading("ex", 2, "课后作业"),
+  paragraph("exp", "请同学们完成下面的题目，认真检查每一步的推理过程。")
+], marked);
+
+describe("marked knowledge", () => {
+  it("takes only the marked pieces once a document is marked, each to its last block, with its own name and points", () => {
+    const document = handout(true, { k1: { lastBlockId: "big", title: "滑片移动的动态分析", tags: ["动态电路"] } });
+    const entries = extractKnowledgeEntries(document, file);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ knowledgeId: "k1", title: "滑片移动的动态分析", blockCount: 4, tags: ["动态电路"], marked: true, trail: ["第03讲 动态电路"] });
+    expect(entries[0].text).toContain("串大大");
+    expect(knowledgeBlocks(document, file.relativePath, "k1")!.blocks.map(block => (block.attrs as { id: string }).id)).toEqual(["k1", "m1", "m1p", "big"]);
+  });
+
+  it("runs a mark without its last block to the next question, mark or heading at its level, never into a question", () => {
+    const document = handout(true, { k1: {}, k2p: { lastBlockId: "ex" } });
+    const entries = extractKnowledgeEntries(document, file);
+    expect(entries.map(entry => [entry.knowledgeId, entry.blockCount])).toEqual([["k1", 4], ["k2p", 1]]);
+    // Without points of its own it takes those of the questions after it.
+    expect(entries[0].tags).toEqual(["动态电路", "欧姆定律"]);
+    // A paragraph on its own is named by its opening words and keeps them all.
+    expect(entries[1].text).toContain("滑片向右移动");
+  });
+
+  it("shows a copy named otherwise as one card with the found one, and finds it by its heading's own words", () => {
+    const named = indexKnowledgeEntry(extractKnowledgeEntries(handout(true, { k2: { title: "开关引起的动态电路" } }), { ...file, path: "/w/新.chalklee", relativePath: "新.chalklee" })[0]);
+    const found = extractKnowledgeEntries(handout(), file).map(indexKnowledgeEntry);
+    const result = searchKnowledge([...found, named], { query: "开关通断" }, {});
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].copies).toBe(1);
+  });
+
+  it("reads marks only in a marked document, and a marked document without any has no knowledge", () => {
+    // Found by the headings, 【考点一】 is cut off from its method by the smaller heading under it: what marking puts right.
+    expect(extractKnowledgeEntries(handout(false, { k1: {} }), file).map(entry => entry.knowledgeId)).toEqual(["m1", "k2"]);
+    expect(extractKnowledgeEntries(handout(true), file)).toEqual([]);
+  });
+
+  it("is valid in the format and survives being copied into another document, its range named afresh", () => {
+    const document = handout(true, { k1: { lastBlockId: "big", tags: ["动态电路"] } });
+    expect(chalkLeeSchemaErrors(document)).toEqual([]);
+    expect(validateChalkLeeSemantics(document)).toEqual([]);
+    const blocks = knowledgeBlocks(document, file.relativePath, "k1")!.blocks;
+    let next = 0;
+    const prepared = prepareKnowledgeInsertion({ nodes: blocks as never, assets: [] }, { document: createEmptyChalkLeeDocument("新讲义"), manifest: { assets: [] } }, () => `n${++next}`);
+    expect(prepared.nodes[0].attrs?.knowledge).toEqual({ tags: ["动态电路"], lastBlockId: prepared.blockIds.at(-1) });
+  });
+});
+
+describe("knowledge outline", () => {
+  it("gives each block a line by its position, questions in a row one line with their points", () => {
+    const outline = knowledgeOutline(handout());
+    expect(outline.parts).toHaveLength(1);
+    const lines = outline.parts[0].split("\n");
+    expect(lines[0]).toBe("b1 H1 第03讲 动态电路");
+    expect(lines).toContain("b5 BOX[大招] 串联电路中电阻大的分得电压大，简称“串大大”。");
+    expect(lines).toContain("b6 Q×2 [动态电路、欧姆定律]");
+    expect(lines.some(line => line.startsWith("b7 "))).toBe(false);
+    expect(outline.documentTags).toEqual(["动态电路", "欧姆定律", "开关"]);
+  });
+
+  it("cuts a long document into parts at headings", () => {
+    const blocks = Array.from({ length: 40 }, (_, index) => index % 4 === 0 ? heading(`h${index}`, 2, `考点 ${index}`) : paragraph(`p${index}`, LONG.repeat(2)));
+    const outline = knowledgeOutline(documentWith(blocks), 1200);
+    expect(outline.parts.length).toBeGreaterThan(1);
+    for (const part of outline.parts.slice(1)) expect(part.split("\n")[0]).toMatch(/^b\d+ H2 /);
+    expect(outline.parts.join("\n").split("\n")).toHaveLength(40);
+  });
+
+  it("keeps from a reply pieces that start at a heading, paragraph or box, cut before a question, the first of overlapping ones", () => {
+    const outline = knowledgeOutline(handout());
+    const items = knowledgeItemsFrom(outline, { knowledge: [
+      { start: "b2", end: "b7", title: "滑片移动的动态分析", points: ["动态电路", "编的知识点", "初三"] },
+      { start: "b3", end: "b4" },
+      { start: "b6", end: "b6" },
+      { start: "b8", end: "b9", title: null },
+      { start: "b99" }
+    ] }, new Set(["动态电路", "初三"]));
+    expect(items).toEqual([
+      { id: "k1", lastBlockId: "big", title: "滑片移动的动态分析", tags: ["动态电路"] },
+      { id: "k2", lastBlockId: "k2p" }
+    ]);
+    expect(() => knowledgeItemsFrom(outline, { pieces: [] }, null)).toThrow();
+  });
+
+  it("names a wrong id to an AI app marking by block ids", () => {
+    const outline = knowledgeOutline(handout());
+    expect(knowledgeItemsFrom(outline, { knowledge: [{ start: "k1", end: "big" }] }, null, true)).toEqual([{ id: "k1", lastBlockId: "big" }]);
+    expect(() => knowledgeItemsFrom(outline, { knowledge: [{ start: "q1" }] }, null, true)).toThrow(/start「q1」/);
+    expect(() => knowledgeItemsFrom(outline, { knowledge: [{ start: "k1", end: "nope" }] }, null, true)).toThrow(/end「nope」/);
+  });
+});
+
+describe("writing marks", () => {
+  it("replaces a document's marks and puts them back as they were", () => {
+    const before = handout(false, { m1: { title: "旧的" } });
+    const state = knowledgeMarkState(before);
+    const marked = withKnowledgeMarks(before, knowledgeMarksFor([{ id: "k1", lastBlockId: "big", tags: ["动态电路"] }]));
+    expect(marked.metadata.knowledgeMarked).toBe(true);
+    expect(knowledgeMarkState(marked).marks).toEqual({ k1: { tags: ["动态电路"], lastBlockId: "big" } });
+    expect(before.metadata.knowledgeMarked).toBeUndefined();
+    const restored = withKnowledgeMarks(marked, state);
+    expect(sameKnowledgeMarks(knowledgeMarkState(restored), state)).toBe(true);
+    expect(restored.metadata.knowledgeMarked).toBeUndefined();
+    expect((restored.content.content[1].attrs as Record<string, unknown>).knowledge).toBeUndefined();
+  });
+
+  it("takes one piece off: the rest of a found document are marked as found, so nothing else changes", () => {
+    const found = handout();
+    const next = withoutKnowledge(found, file.relativePath, "m1")!;
+    expect(next.marked).toBe(true);
+    expect(Object.keys(next.marks)).toEqual(["k2"]);
+    expect(extractKnowledgeEntries(withKnowledgeMarks(found, next), file).map(entry => [entry.knowledgeId, entry.blockCount]))
+      .toEqual(extractKnowledgeEntries(found, file).filter(entry => entry.knowledgeId !== "m1").map(entry => [entry.knowledgeId, entry.blockCount]));
+    expect(withoutKnowledge(found, file.relativePath, "k1")).toBeNull();
+    const marked = handout(true, { k1: {}, k2: {} });
+    expect(Object.keys(withoutKnowledge(marked, file.relativePath, "k2")!.marks)).toEqual(["k1"]);
+    expect(withoutKnowledge(marked, file.relativePath, "m1")).toBeNull();
+  });
+});

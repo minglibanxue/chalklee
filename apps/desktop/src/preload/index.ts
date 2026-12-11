@@ -5,6 +5,7 @@ import type { ConversionPreparationRequest, ConversionTask } from "../shared/con
 import type { AgentEditorRequest } from "../shared/agent/editing";
 import type { QuestionBankChange } from "../shared/questionBank/search";
 import type { QuestionTagTree } from "../shared/questionBank/tagTree";
+import type { KnowledgeOrganizeProgress } from "../shared/questionBank/knowledgeMarks";
 import type { AssistantEvent, AssistantUiRequest, OrganizeRecord } from "../shared/agent/assistant";
 import type { AppUpdateState } from "../shared/settings/app";
 
@@ -216,6 +217,16 @@ const api: ChalkLeeDesktopApi = {
   readQuestionSnapshot: (path, questionId, includeSolutionAssets) => ipcRenderer.invoke("question-bank:snapshot", path, questionId, includeSolutionAssets),
   searchKnowledge: request => ipcRenderer.invoke("question-bank:search-knowledge", request),
   readKnowledgeSnapshot: (path, knowledgeId) => ipcRenderer.invoke("question-bank:knowledge-snapshot", path, knowledgeId),
+  organizeKnowledge: request => ipcRenderer.invoke("question-bank:organize-knowledge", request),
+  stopOrganizingKnowledge: () => ipcRenderer.invoke("question-bank:stop-knowledge"),
+  copyKnowledgeInstruction: request => ipcRenderer.invoke("question-bank:copy-knowledge-instruction", request),
+  dismissKnowledge: (path, knowledgeId) => ipcRenderer.invoke("question-bank:dismiss-knowledge", path, knowledgeId),
+  undoKnowledgeChange: undoId => ipcRenderer.invoke("question-bank:undo-knowledge", undoId),
+  onKnowledgeProgress: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: KnowledgeOrganizeProgress) => listener(progress);
+    ipcRenderer.on("question-bank:knowledge-progress", handler);
+    return () => ipcRenderer.removeListener("question-bank:knowledge-progress", handler);
+  },
   readQuestionThumbnail: (path, questionId) => ipcRenderer.invoke("question-bank:thumbnail", path, questionId),
   readQuestionBankEntry: (path, questionId) => ipcRenderer.invoke("question-bank:entry", path, questionId),
   readQuestionBasket: () => ipcRenderer.invoke("question-basket:read"),

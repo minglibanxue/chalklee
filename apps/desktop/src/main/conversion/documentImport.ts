@@ -18,6 +18,10 @@ import { modelPdfText } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
+import { findDocumentKnowledge, mayHoldKnowledge } from "../questionBank/knowledgeAi";
+import { knowledgeMarksFor, withKnowledgeMarks, type KnowledgeMarkItem } from "../../shared/questionBank/knowledgeMarks";
+import { readWorkspaceTagTree } from "../questionBank/questionIndex";
+import { tagTreeLookup } from "../../shared/questionBank/tagTree";
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
@@ -1133,6 +1137,19 @@ export async function saveImportDocument(
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
     return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal, earlyTags) };
   })().catch(error => ({ error })) : (earlyTags?.cancel(), Promise.resolve({ value: null }));
+  // The knowledge in a handout is marked on the same copy once its questions have their knowledge points, so the library
+  // lists it named as they are. It reads only the outline, while the copy is tidied and its figures sharpened; a test
+  // paper, holding none, is not asked about.
+  const knowledgeCalls: ImportModelCall[] = [];
+  const knowledgeRun: Promise<{ value: KnowledgeMarkItem[] | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && !externalTags && credentials.apiKey && credentials.tagQuestions !== false
+    ? taggingRun.then(async () => {
+      if (!mayHoldKnowledge(tagged)) return { value: null };
+      const tree = await readWorkspaceTagTree(root);
+      const thoughtless = { ...credentials, reasoningEffort: undefined, serviceThinking: false };
+      return { value: await findDocumentKnowledge(structuredClone(tagged), [...new Set([...tagTreeLookup(tree).tags.keys(), ...tree.tags])],
+        (instructions, prompt, abort) => runImportAgent(thoughtless, prompt, [], abort, instructions, call => knowledgeCalls.push(call), "knowledge", "json"), signal) };
+    }).catch((error: unknown) => ({ error }))
+    : Promise.resolve({ value: null });
   // The teacher's 转换要求 tidy the same copy once it has its tags. Only the form changes, and the copy as it was
   // before stays a version, so the teacher can go back to it.
   const requirements = conversion.status !== "draft" && !conversion.followUp?.service && credentials.apiKey ? credentials.requirements?.trim() : undefined;
@@ -1202,7 +1219,27 @@ export async function saveImportDocument(
       }
     }
   }
-  if (!plainMath && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
+  let knowledgeMarked = false;
+  const knowledgeResult = await knowledgeRun;
+  signal.throwIfAborted();
+  if ("error" in knowledgeResult) {
+    // The library still finds the paper's knowledge by its headings, and ChalkLee AI can go through it later.
+    console.warn("[import] 标出知识失败", knowledgeResult.error instanceof Error ? knowledgeResult.error.message : knowledgeResult.error);
+  } else if (knowledgeResult.value) {
+    const before = structuredClone(tagged);
+    // Blocks tidied away since are left out.
+    const present = new Set(tagged.content.content.map(node => node.attrs.id));
+    Object.assign(tagged, withKnowledgeMarks(tagged, knowledgeMarksFor(knowledgeResult.value.filter(item => present.has(item.id) && present.has(item.lastBlockId)))));
+    try {
+      delivered = await validatedImportArchive(tagged, finalized.assets);
+      knowledgeMarked = true;
+      finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...knowledgeCalls] };
+    } catch (error) {
+      console.warn("[import] 标出知识后的文档未通过校验", error instanceof Error ? error.message : error);
+      Object.assign(tagged, before);
+    }
+  }
+  if (!plainMath && !knowledgeMarked && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);

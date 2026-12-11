@@ -41,8 +41,28 @@ export type ChalkLeeMetadata = {
    * copied into another document takes it as its `citation` when it has none of its own.
    */
   citation?: string;
+  /**
+   * The document's knowledge is marked on its blocks (`knowledge`), by ChalkLee AI or the teacher: only those are
+   * reusable knowledge. Omitted, ChalkLee finds it by the headings and questions, as in an older document.
+   */
+  knowledgeMarked?: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+/**
+ * A piece of knowledge starting at this top-level heading, paragraph or box: an explanation, a method or a definition
+ * (考点讲解、方法总结、定义) a teacher may reuse in another document, as in a question bank. It runs to `lastBlockId`, or
+ * without one to the next question, the next mark or the next heading at this one's level or above; never into a
+ * question. Read only in a document whose `metadata.knowledgeMarked` is true.
+ */
+export type ChalkLeeKnowledgeMark = {
+  /** What it teaches, when the block's own words do not say it well, as 带电粒子在磁场中的运动. */
+  title?: string;
+  /** The knowledge points it teaches, in the names questions are tagged with; omitted, those of the questions after it. */
+  tags?: string[];
+  /** The id of the last top-level block it takes. */
+  lastBlockId?: ChalkLeeId;
 };
 
 export type ChalkLeeRootNode = {
@@ -77,6 +97,7 @@ export type ChalkLeeBoxNode = {
     styleRef?: string;
     /** This box's title; omit to use the style's label, "" hides it. */
     label?: string;
+    knowledge?: ChalkLeeKnowledgeMark;
   };
   content: ChalkLeeBoxContentBlock[];
 };
@@ -113,6 +134,7 @@ export type ChalkLeeParagraphAttrs = {
   lineHeight?: number;
   spaceBeforePt?: number;
   spaceAfterPt?: number;
+  knowledge?: ChalkLeeKnowledgeMark;
 };
 
 export type ChalkLeeHeadingNode = {
@@ -129,6 +151,7 @@ export type ChalkLeeHeadingNode = {
     lineHeight?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    knowledge?: ChalkLeeKnowledgeMark;
   };
   content?: ChalkLeeInlineNode[];
 };

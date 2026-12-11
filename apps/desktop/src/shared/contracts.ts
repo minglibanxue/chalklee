@@ -12,6 +12,7 @@ import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
+import type { KnowledgeOrganizeProgress, KnowledgeOrganizeResult, KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
@@ -475,6 +476,14 @@ export interface ChalkLeeDesktopApi {
   /** Explanations under headings and in boxes of the saved ChalkLee documents, for the library's 知识. */
   searchKnowledge?(request: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse>;
   readKnowledgeSnapshot?(path: string, knowledgeId: string): Promise<KnowledgeSnapshot>;
+  /** ChalkLee AI goes through the documents not yet gone through, in these folders or all, or these documents again. */
+  organizeKnowledge?(request: { folders?: string[]; paths?: string[] }): Promise<KnowledgeOrganizeResult>;
+  stopOrganizingKnowledge?(): Promise<void>;
+  /** Copies what to paste into an AI app outside ChalkLee to have it do the same; returns how many documents it names. */
+  copyKnowledgeInstruction?(request: { folders?: string[]; paths?: string[] }): Promise<number>;
+  dismissKnowledge?(path: string, knowledgeId: string): Promise<{ undoId: string | null }>;
+  undoKnowledgeChange?(undoId: string): Promise<KnowledgeUndoResult>;
+  onKnowledgeProgress?(listener: (progress: KnowledgeOrganizeProgress) => void): () => void;
   /** The question's first figure (stem first), for compact basket rows; null when it has none. */
   readQuestionThumbnail(path: string, questionId: string): Promise<QuestionThumbnail | null>;
   /** Re-reads the saved document; null when the question is not in its saved content. */

@@ -12,7 +12,7 @@ import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "../ChalkLeeFrameLabel";
 import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "../layoutAppearance";
 import { useChalkLeeBoxStylePreview } from "../boxStyles";
-import { commonIdAttribute } from "./nodes";
+import { commonIdAttribute, knowledgeAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
@@ -32,6 +32,7 @@ export const ChalkLeeBoxNode = Node.create({
     ...commonIdAttribute,
     styleRef: { default: null },
     label: { default: null, rendered: false },
+    knowledge: knowledgeAttribute,
     runtimeFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-box]" }],

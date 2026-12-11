@@ -149,6 +149,9 @@ export function prepareKnowledgeInsertion(
 ): { nodes: QuestionCopyNode[]; assets: PreparedQuestionAsset[]; blockIds: string[] } {
   const copier = blockCopier(target, createId, createAssetId, "知识");
   const nodes = copier.copy(snapshot.nodes as QuestionCopyNode[], snapshot.assets);
+  // Marked as knowledge where it came from, it stays one piece in a document whose knowledge is marked.
+  const mark = nodes[0]?.attrs?.knowledge;
+  if (mark && typeof mark === "object" && !Array.isArray(mark)) nodes[0].attrs!.knowledge = { ...mark, lastBlockId: String(nodes[nodes.length - 1].attrs?.id ?? "") };
   return { nodes, assets: copier.assets, blockIds: nodes.map(node => String(node.attrs?.id ?? "")) };
 }
 

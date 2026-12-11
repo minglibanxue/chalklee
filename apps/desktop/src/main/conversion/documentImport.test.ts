@@ -96,6 +96,34 @@ describe("single-document import", () => {
     expect((await readImportHistory(root, result.file.path))?.source).toMatchObject({ name: "lesson.docx", extension: "docx" });
   });
 
+  it("marks a converted handout's knowledge, and saves it without when that cannot be done", async () => {
+    const explanation = "分母中含有未知数的方程叫做分式方程，解分式方程要先去分母化为整式方程，求出的根要代入最简公分母检验，使最简公分母为零的根是增根，应当舍去。";
+    const blocks = [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "知识点1 分式方程" }] }, paragraph(explanation), question("1", "下列方程中是分式方程的是……")];
+    const asked: string[] = [];
+    complete.mockImplementation(async (_credentials, prompt, _images, _signal, _instructions, _observe, stage) => {
+      if (stage !== "knowledge") return reply(blocks);
+      asked.push(prompt);
+      const lines: string[] = JSON.parse(prompt).outline.split("\n");
+      const start = lines.find(line => line.includes("H2 知识点1"))!.split(" ")[0];
+      const end = lines.find(line => line.includes(" P 分母中"))!.split(" ")[0];
+      return JSON.stringify({ knowledge: [{ start, end, title: "分式方程的概念", points: [] }] });
+    });
+    const marked = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    expect(asked).toHaveLength(1);
+    let saved = (await readChalkLeeArchive(await readFile(marked.file.path))).document;
+    expect(saved.metadata.knowledgeMarked).toBe(true);
+    const heading = saved.content.content.find(node => node.type === "heading")!;
+    const body = saved.content.content.find(node => node.type === "paragraph" && importText(node).includes("分母中"))!;
+    expect(heading.attrs).toMatchObject({ knowledge: { title: "分式方程的概念", lastBlockId: body.attrs.id } });
+
+    complete.mockReset().mockImplementation(async (_credentials, _prompt, _images, _signal, _instructions, _observe, stage) => stage === "knowledge" ? "看不懂" : reply(blocks));
+    const unmarked = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    expect(complete.mock.calls.filter(call => call[6] === "knowledge")).toHaveLength(2);
+    saved = (await readChalkLeeArchive(await readFile(unmarked.file.path))).document;
+    expect(saved.metadata).not.toHaveProperty("knowledgeMarked");
+    expect(importText(saved.content)).toContain("分母中");
+  });
+
   it("persists distinct question review owners and reads them back when reopened", async () => {
     complete.mockResolvedValueOnce(JSON.stringify({ blocks: [question("1", "第一题原文"), question("2", "第二题原文")], warnings: ["第2题公式需要核对", "第2题选项需要核对", "页眉页脚留在原稿中"], continuesPrevious: false }));
     const result = await importSingleDocument(root, input, new AbortController().signal, vi.fn());

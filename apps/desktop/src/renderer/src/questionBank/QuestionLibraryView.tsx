@@ -29,6 +29,7 @@ import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehav
 import { LibraryFilterRow } from "./LibraryFilterRow";
 import { QuestionFolderPicker } from "./QuestionFolderPicker";
 import { KnowledgeList } from "./KnowledgeList";
+import { KnowledgeOrganize } from "./KnowledgeOrganize";
 import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
@@ -83,6 +84,9 @@ export interface QuestionLibraryKnowledge {
   busy: boolean;
   onInsert(item: KnowledgeResult): void;
   onOpen(item: KnowledgeResult): void;
+  /** Without a model service, ChalkLee AI's settings or how an AI app outside ChalkLee connects. */
+  onOpenAiSettings?(): void;
+  onOpenConnectionSettings?(): void;
 }
 
 /**
@@ -218,6 +222,17 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     void removal?.set([questionLocationOf(item)], removed, { label: item.number ? chalkLeeQuestionNumberName(item.number) : "这道题" });
   };
   useEffect(() => { setListNotice(null); }, [searchId, filters.solution, selection.scope]);
+  // Taken off the library's knowledge, every copy the card stands for; the documents keep their words.
+  const dismissKnowledge = (item: KnowledgeResult) => {
+    window.chalkLee.dismissKnowledge!(item.path, item.knowledgeId)
+      .then(({ undoId }) => setListNotice({ text: `已从知识中去掉“${item.title}”`, ...(undoId ? { undo: () => {
+        setListNotice({ text: "正在撤销…" });
+        window.chalkLee.undoKnowledgeChange!(undoId)
+          .then(result => setListNotice({ text: result.kept.length ? `未能撤销：${result.kept.join("、")}之后又改过知识` : `已放回“${item.title}”`, error: Boolean(result.kept.length) }))
+          .catch(reason => setListNotice({ error: true, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
+      } } : {}) }))
+      .catch(reason => setListNotice({ error: true, text: `未能去掉：${reason instanceof Error ? reason.message : String(reason)}` }));
+  };
   // Whatever took questions out or put them back while the list is shown, a card or the bar, says so above it with the undo.
   const lastRemoval = removal?.lastChange ?? null;
   const shownRemoval = useRef(lastRemoval?.id ?? 0);
@@ -597,6 +612,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               {foundText ? <small className="question-library-count" aria-live="polite">{foundText}</small> : null}
             </div>
           ) : null}
+          {knowledgeMode && knowledge ? <KnowledgeOrganize pending={knowledge.pending ?? 0} folders={folders} document={documentCondition?.path ?? null} onNotice={setListNotice}
+            onOpenAiSettings={knowledgeActions?.onOpenAiSettings} onOpenConnectionSettings={knowledgeActions?.onOpenConnectionSettings} /> : null}
           {listNotice ? (
             <div className={`question-library-confirm-note${listNotice.error ? " is-error" : ""}`} role={listNotice.error ? "alert" : "status"} aria-live="polite">
               <span>{listNotice.text}</span>
@@ -619,7 +636,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
                 : <>
                   <KnowledgeList library={library} highlight={highlight} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
-                    onInsert={knowledgeActions?.onInsert} onOpen={item => knowledgeActions?.onOpen(item)} />
+                    onInsert={knowledgeActions?.onInsert} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined} />
                   {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
                 </>
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>

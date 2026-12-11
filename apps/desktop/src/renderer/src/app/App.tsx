@@ -4100,7 +4100,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
                 onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
                 replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
-                knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item), onOpen: openKnowledge }}
+                knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item), onOpen: openKnowledge,
+                  onOpenAiSettings: openAiSettings, onOpenConnectionSettings: openConnectionSettings }}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
             {libraryPlace ? pickBar : null}

@@ -9,9 +9,10 @@ export { chalkLeeDocumentNote };
 
 /**
  * Year, grade, subject, citation and note the teacher set in document properties. A null year, grade or subject
- * follows what the paper names itself; a null note or citation means there is none.
+ * follows what the paper names itself; a null note or citation means there is none. `knowledgeMarked` rides along so
+ * undoing the marking of a paper's knowledge takes it back too.
  */
-export interface ChalkLeePaperSettings { year: number | null; grade: number | null; note: string | null; citation?: string | null; subject?: string | null }
+export interface ChalkLeePaperSettings { year: number | null; grade: number | null; note: string | null; citation?: string | null; subject?: string | null; knowledgeMarked?: boolean }
 
 const validYear = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1990 && (value as number) <= 2100;
 const validGrade = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 12;
@@ -21,18 +22,20 @@ export const chalkLeePaperSettings = (metadata: ChalkLeeMetadata): ChalkLeePaper
   grade: validGrade(metadata.grade) ? metadata.grade : null,
   note: chalkLeeDocumentNote(metadata.note),
   citation: questionCitation(metadata.citation),
-  subject: typeof metadata.subject === "string" ? questionSubjectOf(metadata.subject) : null
+  subject: typeof metadata.subject === "string" ? questionSubjectOf(metadata.subject) : null,
+  knowledgeMarked: metadata.knowledgeMarked === true
 });
 
 export function withChalkLeePaperSettings(metadata: ChalkLeeMetadata, paper: ChalkLeePaperSettings): ChalkLeeMetadata {
-  const { year: _year, grade: _grade, note: _note, citation: _citation, subject: _subject, ...rest } = metadata;
+  const { year: _year, grade: _grade, note: _note, citation: _citation, subject: _subject, knowledgeMarked: _marked, ...rest } = metadata;
+  const knowledgeMarked = paper.knowledgeMarked === undefined ? metadata.knowledgeMarked === true : paper.knowledgeMarked;
   // An editor state from before notes or citations, or without one, leaves the saved one alone.
   const note = paper.note === undefined ? chalkLeeDocumentNote(metadata.note) : chalkLeeDocumentNote(paper.note);
   const citation = questionCitation(paper.citation === undefined ? metadata.citation : paper.citation);
   // A subject written some other way (高二数学) stays as it is while the teacher keeps the subject it names.
   const saved = typeof metadata.subject === "string" ? metadata.subject : undefined;
   const subject = paper.subject === undefined || paper.subject === (saved == null ? null : questionSubjectOf(saved)) ? saved : paper.subject ?? undefined;
-  return { ...rest, ...(paper.year != null ? { year: paper.year } : {}), ...(paper.grade != null ? { grade: paper.grade } : {}), ...(subject ? { subject } : {}), ...(note ? { note } : {}), ...(citation ? { citation } : {}) };
+  return { ...rest, ...(paper.year != null ? { year: paper.year } : {}), ...(paper.grade != null ? { grade: paper.grade } : {}), ...(subject ? { subject } : {}), ...(note ? { note } : {}), ...(citation ? { citation } : {}), ...(knowledgeMarked ? { knowledgeMarked: true } : {}) };
 }
 
 /** Like page settings, a document step so the change shares undo, autosave and version history. */

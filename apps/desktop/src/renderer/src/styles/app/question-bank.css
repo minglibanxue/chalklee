@@ -369,6 +369,13 @@
 .question-library-settings .chalklee-property-count > span:has(+ .question-library-knowledge-value) { flex: 1 0 auto; }
 .question-card:hover .knowledge-card-find, .question-card:focus-within .knowledge-card-find, .question-card.selected .knowledge-card-find { opacity: 1; }
 .question-library-divider { width: 1px; height: 16px; margin: 0 2px; background: var(--cm-ui-divider); }
+/* ChalkLee AI going through the documents in view for their knowledge, as a picture is handed on for redrawing. */
+.knowledge-organize { font-size: var(--cm-font-size-small); }
+.knowledge-organize > .figure-notice-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.knowledge-organize .knowledge-organize-spinner { width: 13px; height: 13px; flex: none; border-width: 1.5px; }
+.figure-redraw-hand-off.knowledge-organize button:is(.knowledge-organize-close, .figure-notice-close) {
+  width: 24px; height: 24px; min-height: 24px; padding: 0; color: var(--cm-ui-subtle); background: transparent; border: 0;
+}
 .question-library-confirm-note {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;
   border: 0.5px solid var(--cm-ui-border); border-radius: 8px;
