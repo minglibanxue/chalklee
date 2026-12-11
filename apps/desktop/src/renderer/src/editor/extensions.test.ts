@@ -518,6 +518,26 @@ describe("ChalkLee pasted question numbers", () => {
       .toEqual({ changed: true, numbers: ["auto", "auto", "auto", "auto"] });
   });
 
+  it("keeps the continuation, caret and history when a long numbered batch is pasted", () => {
+    const complete = numberedPaper(fixed("1"), ...Array.from({ length: 32 }, (_, i) => fixed(String(i + 1))), fixed("34"));
+    const before = questionSchema.nodes.doc.create(null, [complete.firstChild!, complete.lastChild!]);
+    const batch = complete.content.cut(complete.firstChild!.nodeSize, complete.content.size - complete.lastChild!.nodeSize);
+    const from = before.firstChild!.nodeSize;
+    let state = EditorState.create({ doc: before, selection: TextSelection.create(before, from + 3), plugins: [history()] });
+    const tr = state.tr.insert(from, batch);
+    const caret = tr.selection.from;
+    expect(makeChalkLeeSequentialNumbersAuto(tr, { from, to: from + batch.size })).toBe(true);
+    const apply = (change: Transaction) => { state = state.apply(change); };
+    apply(tr);
+    const edited = state.doc;
+    expect(edited.content.content.every(question => question.attrs.number.mode === "auto")).toBe(true);
+    expect(state.selection.from).toBe(caret);
+    expect(undo(state, apply)).toBe(true);
+    expect(state.doc.eq(before)).toBe(true);
+    expect(redo(state, apply)).toBe(true);
+    expect(state.doc.eq(edited)).toBe(true);
+  });
+
   it("become automatic after an excerpt too, so the excerpt's run takes them in, but stay when they do not restart at 1", () => {
     expect(numbersAfterPaste(numberedPaper(fixed("13"), fixed("14"), fixed("1"), fixed("2")), 2, 2))
       .toEqual({ changed: true, numbers: ["13", "14", "auto", "auto"] });

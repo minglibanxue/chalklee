@@ -171,21 +171,21 @@ export function makeChalkLeeSequentialNumbersAuto(transaction: Transaction, past
   const named = chalkLeeBoxNamedQuestionIds(transaction.doc);
   const questions = chalkLeePaperQuestions(transaction.doc).filter(({ node }) => !named.has(String(node.attrs.id)));
   const makeAuto = (items: typeof questions) => {
-    for (const { node, position } of items) {
-      if (node.attrs.number?.mode === "fixed") transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } }, node.marks);
-    }
+    setQuestionNumbers(transaction, items.flatMap(({ node, position }) => node.attrs.number?.mode === "fixed"
+      ? [{ pos: position, number: { mode: "auto" } }] : []));
   };
   if (pasted) {
-    const before = questions.filter(({ position }) => position < pasted.from);
-    const batch = questions.filter(({ position }) => position >= pasted.from && position < pasted.to);
+    const inBatch = (position: number) => position >= pasted.from && position < pasted.to;
+    const batch = questions.filter(({ position }) => inBatch(position));
     const restartsAtOne = batch.length > 0 && batch.every(({ node }, index) => node.attrs.number?.mode === "fixed" && chalkLeeNumberShowsPosition(node.attrs.number, index));
     // Automatic, the batch follows on from the question above it: a position in an
     // automatic paper, or the next number of a fixed run (see ChalkLeeFixedNumberRunsExtension).
-    if (before.length && restartsAtOne) {
-      makeAuto(batch);
-      // Fixed numbers after the batch may now fit the sequence too.
-      const rest = questions.filter(question => !batch.includes(question));
-      if (chalkLeeFixedNumbersFollowSequence(questions.map(question => batch.includes(question) ? { mode: "auto" } : question.node.attrs.number))) makeAuto(rest);
+    if (restartsAtOne && questions[0].position < pasted.from) {
+      // The pasted questions will be automatic. Include the other fixed numbers
+      // in this transaction only if the resulting paper follows one sequence.
+      const continuous = chalkLeeFixedNumbersFollowSequence(questions.map(({ node, position }) =>
+        inBatch(position) ? { mode: "auto" } : node.attrs.number));
+      makeAuto(continuous ? questions : batch);
       return true;
     }
   }
