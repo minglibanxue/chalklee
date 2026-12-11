@@ -39,12 +39,14 @@ export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void>
  * A widget's DOM top can differ from its measured text line because of paragraph
  * margins and line leading. Correct the spacer only; it is never document content.
  */
-export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, pageHeightPx: number, scale: number) {
+export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, pageHeightPx: number, scale: number, reuseInlineHeights = false) {
   const safeScale = Math.max(.01, scale);
   // Matching questions can display their children in a different order from
   // the document. Correct earlier pages first so later measurements include it.
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"))
     .sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page));
+  const checkPlacedHeights = reuseInlineHeights && gaps.length >= 128 && gaps.every(gap => gap.localName === "span");
+  const heightTolerance = 3 / 8 / Math.max(1, safeScale);
   const measure = (gap: HTMLElement, paperTop: number) => {
     const rect = gap.getBoundingClientRect();
     // A block's authored top margin is already included in the measured flow.
@@ -92,6 +94,20 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
   for (let pass = 0; pass < 3; pass += 1) {
     const paperTop = paper.getBoundingClientRect().top;
     const measured = gaps.map(gap => measure(gap, paperTop));
+    if (checkPlacedHeights) {
+      const targets = measured.map((item, i) => dimensions(gaps[i], item));
+      // Every target is measured against its own absolute sheet edge. If the
+      // following content is already in place, correct the fill painted at the
+      // foot of each sheet without shifting the remaining book for subpixel error.
+      if (targets.every((target, i) => Math.abs(target.total - parseFloat(gaps[i].style.height)) <= heightTolerance)) {
+        targets.forEach(({ fill }, i) => {
+          const style = gaps[i].style;
+          const previous = parseFloat(style.getPropertyValue("--chalklee-gap-fill"));
+          if (!Number.isFinite(previous) || Math.abs(fill - previous) > .025) style.setProperty("--chalklee-gap-fill", `${fill}px`);
+        });
+        return;
+      }
+    }
     let shift = 0, moved = false;
     gaps.forEach((gap, index) => {
       const change = place(gap, { ...measured[index], top: measured[index].top + shift }, paperTop);

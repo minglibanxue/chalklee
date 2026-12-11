@@ -112,6 +112,41 @@ describe("matching pagination layout", () => {
     expect(solution.getBoundingClientRect().top).toBe(1120 + 32 + 60);
   });
 
+  it.each([1, 2])("keeps the text in place when only the painted sheet edges need subpixel corrections at scale %s", scale => {
+    const { document } = parseHTML(`<main>${Array.from({ length: 160 }, (_, i) =>
+      `<span class="chalklee-page-gap" data-page="${i + 2}"></span><p>Next page</p>`).join("")}</main>`);
+    const content = document.querySelector("main")! as unknown as HTMLElement;
+    const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
+    const paper = { getBoundingClientRect: () => ({ top: 0 }) } as HTMLElement;
+    const edge = (i: number) => (i + 1) * 1152 - 32;
+    const below = (i: number) => gaps[i].nextElementSibling!.getBoundingClientRect().top;
+    let extra = 0;
+    gaps.forEach((gap, i) => {
+      const style = gap.style;
+      for (const [name, px] of Object.entries({ fill: 8, mb: 60, mt: 60, band: 32, total: 160 })) {
+        style.setProperty(`--chalklee-gap-${name}`, `${px}px`);
+      }
+      style.height = "160px";
+      gap.getBoundingClientRect = () => {
+        const shift = gaps.slice(0, i).reduce((sum, prev) => sum + parseFloat(prev.style.height) - 160, 0);
+        const top = edge(i) - 68 + (i % 2 ? .25 : -.25) / scale + shift + (i >= 107 ? extra : 0);
+        const height = parseFloat(style.height);
+        return { top: top * scale, height: height * scale, bottom: (top + height) * scale } as DOMRect;
+      };
+      gap.nextElementSibling!.getBoundingClientRect = () => ({ top: gap.getBoundingClientRect().bottom, height: 20 }) as DOMRect;
+    });
+    const textPositions = gaps.map((_, i) => below(i));
+    for (const addedHeight of [0, 24]) {
+      extra = addedHeight;
+      alignChalkLeePageGaps(paper, content, 1120, scale, true);
+      gaps.forEach((gap, i) => {
+        const fill = parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"));
+        expect(Math.abs(gap.getBoundingClientRect().top / scale + fill + 60 - edge(i))).toBeLessThan(.05);
+        if (!extra) expect(below(i)).toBe(textPositions[i]);
+      });
+    }
+  });
+
   it.each([.66, 1, 1.5])("lets a long grid continue from the current page at scale %s", scale => {
     const { content, group, geometry } = matchingLayout(scale);
     geometry.grid = 660;

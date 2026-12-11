@@ -3002,7 +3002,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         applyChalkLeeMeasuredGaps(editor, content, pagination.gaps);
         appliedPageCountRef.current = pagination.pageCount;
       }
-      alignChalkLeePageGaps(paper, content, pageSizePx(layoutDocument).height, scale);
+      alignChalkLeePageGaps(paper, content, pageSizePx(layoutDocument).height, scale, ordinaryFlow && onlyEdits);
       pageCount = appliedPageCountRef.current;
       if (ordinaryFlow) {
         rememberChalkLeeDisplayedFlow(content);
