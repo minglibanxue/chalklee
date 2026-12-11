@@ -368,7 +368,7 @@ describe("settings window", () => {
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
     expect(container.querySelector('[data-setting-id="ocr-secret-key"]')).toBeNull();
     // Services the teacher or the school deployed come last, under their own heading.
-    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "SoMark", "Doc2X", "PaddleOCR-VL", "MinerU"]);
+    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "SoMark", "Doc2X", "PaddleOCR-VL", "GLM-OCR", "MinerU"]);
     expect(Array.from(container.querySelectorAll(".app-select-menu .app-select-group-label")).map(item => item.textContent)).toEqual(["在线服务", "本地部署"]);
     // SoMark has its own API Key and a service address the recognizer adds /api/v1/parse/sync to.
     await pick("SoMark");
@@ -401,6 +401,12 @@ describe("settings window", () => {
     await type(address(), "http://192.168.1.16:8000");
     await click(button("测试连接"));
     expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({ name: "PaddleOCR-VL 本地部署", provider: "paddleocr-vl-local", baseUrl: "http://192.168.1.16:8000" });
+    // So has GLM-OCR's own parsing service.
+    await click(trigger("ocr-provider"));
+    await pickIn("本地部署", "GLM-OCR");
+    expect(trigger("ocr-provider").textContent).toBe("GLM-OCR 本地部署");
+    expect(address().value).toBe("http://127.0.0.1:5002");
+    expect(container.querySelector('[data-setting-id="ocr-api-key"]')).toBeNull();
     await click(trigger("ocr-provider"));
     await pick("百度智能云 PaddleOCR-VL");
     expect(container.querySelector('[data-setting-id="ocr-base-url"]')).toBeNull();

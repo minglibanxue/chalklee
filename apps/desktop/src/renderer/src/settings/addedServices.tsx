@@ -54,7 +54,7 @@ export function AddServiceMenu({ onAdd }: { onAdd(type: ServiceType): void }) {
 export function ServiceIcon({ value }: { value: string }) {
   const type = serviceType(value);
   const provider = type === "ocr" ? value.slice(OCR_PREFIX.length) : type === "search" ? value.slice(SEARCH_PREFIX.length) : value;
-  if (provider === "glm-ocr") return <AiProviderLogo provider="zhipu" />;
+  if (provider === "glm-ocr" || provider === "glm-ocr-local") return <AiProviderLogo provider="zhipu" />;
   if (provider === "qwen-ocr") return <AiProviderLogo provider="bailian" />;
   if (type === "ocr" && provider === "baidu-paddleocr-vl") return <AiBrandLogo src={baiducloud} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && (provider === "mineru" || provider === "mineru-local")) return <AiBrandLogo src={mineru} monochrome fallback={<ScanText className="settings-service-glyph" />} />;

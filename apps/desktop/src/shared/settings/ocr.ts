@@ -1,5 +1,5 @@
 /** OCR models, each added with its own keys. */
-export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "somark" | "doc2x" | "paddleocr-vl-local" | "mineru-local";
+export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "somark" | "doc2x" | "paddleocr-vl-local" | "glm-ocr-local" | "mineru-local";
 export type OcrKeyField = "apiKey" | "secretKey";
 export interface OcrProvider {
   id: OcrProviderId; label: string; keys: readonly OcrKeyField[];
@@ -69,6 +69,14 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   // The port `paddlex --serve` and PaddleOCR's own serving guide start on.
   baseUrl: "http://127.0.0.1:8080",
   note: "支持按 PaddleOCR 文档部署的 PaddleOCR-VL 服务。"
+}, {
+  id: "glm-ocr-local",
+  label: "GLM-OCR 本地部署",
+  local: { menuLabel: "GLM-OCR" },
+  keys: [],
+  // The port of the SDK's parsing service, `python -m glmocr.server`; the model service behind it is another.
+  baseUrl: "http://127.0.0.1:5002",
+  note: "支持 GLM-OCR SDK 自带的解析服务。"
 }, {
   id: "mineru-local",
   label: "MinerU 本地部署",

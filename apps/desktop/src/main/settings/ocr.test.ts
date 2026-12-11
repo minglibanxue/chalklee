@@ -179,7 +179,7 @@ it("keeps a Doc2X API Key and service address, with the key bound to that addres
   expect(await readFile(file(), "utf8")).not.toContain("sk-doc2x");
 });
 
-it("keeps a self-hosted PaddleOCR-VL's address, which needs no key", async () => {
+it("keeps the address of a self-hosted PaddleOCR-VL or GLM-OCR, which need no key", async () => {
   const { configs: [local] } = await saveOcrConfig({ provider: "paddleocr-vl-local" });
   expect(local).toEqual({ id: local.id, name: "PaddleOCR-VL 本地部署", provider: "paddleocr-vl-local", hasApiKey: false, hasSecretKey: false, baseUrl: "http://127.0.0.1:8080" });
   // The service's API page, or its endpoint, copied from the browser.
@@ -187,6 +187,8 @@ it("keeps a self-hosted PaddleOCR-VL's address, which needs no key", async () =>
     expect((await saveOcrConfig({ id: local.id, baseUrl: pasted })).configs[0]).toMatchObject({ baseUrl: "http://192.168.1.16:8000" });
   }
   expect(await conversionOcr()).toEqual({ provider: "paddleocr-vl-local", baseUrl: "http://192.168.1.16:8000" });
+  const { configs: [, glm] } = await saveOcrConfig({ provider: "glm-ocr-local", baseUrl: "http://192.168.1.16:5002/glmocr/parse" });
+  expect(glm).toEqual({ id: glm.id, name: "GLM-OCR 本地部署", provider: "glm-ocr-local", hasApiKey: false, hasSecretKey: false, baseUrl: "http://192.168.1.16:5002" });
 });
 
 it("keeps a self-hosted MinerU's address, with an optional key that only goes to the address it was entered for", async () => {
