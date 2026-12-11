@@ -61,8 +61,8 @@ import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer, ChalkLeeKnowledgeMarkButton } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
-import { chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
-import { withKnowledgeDetails, withKnowledgeRange, withoutKnowledge, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
@@ -3259,28 +3259,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   /**
    * Knowledge from the library goes where the caret is: in place of an empty line, else after the caret's block (after
-   * its box, which cannot hold a heading); without a caret, at the end. The caret is left at its end, so questions
-   * put in next, from the library beside the paper, follow it.
+   * its box, which cannot hold a heading); without a caret, at the end; for ChalkLee AI, after a block it names or at the
+   * end. Its headings move to fit where it goes, and it stays one piece there: the paper's knowledge is marked as it shows
+   * now, with this piece added, in the same step the teacher undoes. The caret is left at its end, so questions put in
+   * next, from the library beside the paper, follow it.
    */
-  const insertKnowledge = useCallback((snapshot: KnowledgeSnapshot): { blockIds: string[] } => {
+  const insertKnowledge = useCallback((snapshot: KnowledgeSnapshot, placement?: { afterId: string } | { atEnd: true }): { blockIds: string[] } => {
     if (!editor || editor.isDestroyed) throw new Error("文档尚未就绪，请稍后再试。");
     flushChalkLeePendingEditorDrafts(editor);
     const current = archiveRef.current;
     const prepared = prepareKnowledgeInsertion(snapshot, current);
     if (!prepared.nodes.length) return { blockIds: [] };
-    const nextArchive: ChalkLeeArchive = {
-      ...current,
-      manifest: {
-        ...current.manifest,
-        assets: [...current.manifest.assets, ...prepared.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: asset.sha256 }))]
-      },
-      assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) }
-    };
-    const content = prepareInsertedEditorContent(prepared.nodes, nextArchive.document);
     const { doc, selection } = editor.state;
     let position: number, replacementEnd: number;
-    const caretBlock = editorFocusedRef.current && selection.$from.depth >= 1 ? selection.$from.node(1) : null;
-    if (caretBlock?.type.name === "paragraph" && caretBlock.content.size === 0) {
+    const caretBlock = !placement && editorFocusedRef.current && selection.$from.depth >= 1 ? selection.$from.node(1) : null;
+    if (placement && "afterId" in placement) {
+      const anchor = questionInsertionAnchorPosition(doc, placement);
+      if (anchor === null) throw new Error("找不到插入位置对应的题目或段落，请重新读取文档结构。");
+      position = replacementEnd = anchor;
+    } else if (caretBlock?.type.name === "paragraph" && caretBlock.content.size === 0) {
       position = selection.$from.before(1);
       replacementEnd = selection.$from.after(1);
     } else if (caretBlock) {
@@ -3289,10 +3286,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const last = doc.lastChild;
       position = replacementEnd = last?.type.name === "paragraph" && last.content.size === 0 ? doc.content.size - last.nodeSize : doc.content.size;
     }
+    const plan = chalkLeeKnowledgeInsertPlan(doc, knowledgeTitle, knowledgePath, position);
+    const placed = withKnowledgeLevel(prepared.nodes, plan.level);
+    const nextArchive: ChalkLeeArchive = {
+      ...current,
+      manifest: {
+        ...current.manifest,
+        assets: [...current.manifest.assets, ...prepared.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: asset.sha256 }))]
+      },
+      assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) }
+    };
+    const content = prepareInsertedEditorContent(placed, nextArchive.document);
     const nodes = content.map(node => editor.schema.nodeFromJSON(node));
     const size = nodes.reduce((total, node) => total + node.nodeSize, 0);
     archiveRef.current = nextArchive;
-    const transaction = closeHistory(editor.state.tr.replaceWith(position, replacementEnd, nodes));
+    const transaction = closeHistory(chalkLeeInsertKnowledgeTransaction(editor.state, position, replacementEnd, nodes, plan.marks));
+    const firstId = prepared.blockIds[0];
     const end = position + size, last = nodes[nodes.length - 1];
     // In its last line; a box, table or picture last is selected whole, so what comes next goes after it, not in it.
     if (last.isTextblock) transaction.setSelection(TextSelection.create(transaction.doc, end - 1));
@@ -3300,17 +3309,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     else transaction.setSelection(TextSelection.near(transaction.doc.resolve(end), -1));
     editor.view.dispatch(transaction);
     editor.view.dispatch(closeHistory(editor.state.tr));
-    editorFocusedRef.current = true;
-    editor.view.focus();
+    readKnowledge();
+    if (!placement) {
+      editorFocusedRef.current = true;
+      editor.view.focus();
+    }
     setEditorNotice(`已插入“${snapshot.title}”，可撤销`);
-    const firstId = prepared.blockIds[0];
     window.setTimeout(() => {
       Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
         .find(element => element.dataset.nodeId === firstId)
         ?.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 120);
     return { blockIds: prepared.blockIds };
-  }, [editor]);
+  }, [editor, knowledgeTitle, knowledgePath, readKnowledge]);
 
   const present = useCallback(() => {
     if (paperRef.current && paginationReady) {

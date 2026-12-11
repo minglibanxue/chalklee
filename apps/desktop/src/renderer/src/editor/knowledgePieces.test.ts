@@ -7,7 +7,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { withKnowledgeDetails, withKnowledgeRange, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
-import { chalkLeeKnowledgeDocument, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -93,5 +93,28 @@ describe("knowledge on the paper", () => {
     state.doc.forEach((node, offset) => { if (node.attrs.id === "k1") start = offset; });
     state = state.apply(state.tr.delete(start, start + state.doc.nodeAt(start)!.nodeSize));
     expect(chalkLeeKnowledgeSpans(state.doc, found).map(span => span.id)).toEqual(["k2"]);
+  });
+
+  it("puts knowledge into a document found by its headings as one piece, keeping the others as they were, in one step", () => {
+    let state = handout();
+    const before = state.doc;
+    let position = 0;
+    state.doc.forEach((node, offset) => { if (node.attrs.id === "k2") position = offset; });
+    const plan = chalkLeeKnowledgeInsertPlan(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee", position);
+    // Beside 考点一, a piece of knowledge, at its level.
+    expect(plan.level).toBe(2);
+    const inserted = [
+      schema.nodes.heading.create({ id: "n1", level: 2, knowledge: { title: "串联分压", tags: ["串联电路"], lastBlockId: "n2" } }, schema.text("串联分压")),
+      paragraph("n2", LONG)
+    ];
+    state = state.apply(chalkLeeInsertKnowledgeTransaction(state, position, position, inserted, plan.marks));
+    // It ends where it was put in, named and tagged as in the library; the found pieces keep their ranges as marks.
+    expect(pieces(state)).toEqual([["k1", "【考点一】滑动变阻器", 2, true], ["n1", "串联分压", 2, true], ["k2", "【考点二】开关通断", 3, true]]);
+    expect(chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee").find(piece => piece.id === "n1")!.tags).toEqual(["串联电路"]);
+    expect(state.doc.attrs.runtimeMetadata?.knowledgeMarked).toBe(true);
+    // One undo takes it out and leaves the paper unmarked as before.
+    let undone = state;
+    undo(undone, tr => { undone = undone.apply(tr); });
+    expect(undone.doc.eq(before)).toBe(true);
   });
 });

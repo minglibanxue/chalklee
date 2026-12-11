@@ -112,6 +112,8 @@ const linesOf = (node: JsonNode) => nodeText(node).split("\n").map(tidyLine).fil
  * "例题精讲", "参考答案". A 题型 heading may well hold the way to solve that kind of question, so it is not one.
  */
 const EXERCISE_HEADING = /练习|作业|习题|测试|检测|试题|试卷|真题|精练|演练|答案|解析|详解|解答|参考|目录|例题|典例|变式|自测|闯关|过关|通关|小测|周测|月考|期中|期末|模拟|训练|默写|听写|原稿|待核对|按要求|看图|([做填算连选画圈写读比找])一\1|第\s*[一二三四五六七八九十\d]+\s*关/;
+/** A heading inside knowledge that leads into examples or exercises, as “二、例题精讲”; one such as “考点解析” teaches. */
+const LEAD_IN_HEADING = /例题|典例|例析|练习|习题|作业|训练|精练|演练|变式|自测|检测|巩固|闯关/;
 /** What a part says about answering its questions: "本大题共 5 小题，每小题 3 分。" */
 const INSTRUCTIONS = /本大题|本题共|本部分|本卷|本试卷|注意事项|满分|共\s*\d+\s*小?题|每小?题\s*\d|每空\s*\d|答题[纸卡]|写在|作答|涂黑|符合题目要求|选出最佳|听(?:下面|第)|directions?\s*[:：]/i;
 /** Answers set out as paragraphs, as a converted answer section left unlinked: "答案", "【解析】……". */
@@ -232,9 +234,11 @@ export function knowledgeRangeEnd(blocks: readonly JsonNode[], index: number, la
   let end = index + 1;
   if (last >= index) {
     while (end <= last && !stops(blocks[end])) end++;
-    return end;
+  } else {
+    while (end < blocks.length && !stops(blocks[end]) && !(blocks[end].type === "heading" && levelOf(blocks[end]) <= level)) end++;
   }
-  while (end < blocks.length && !stops(blocks[end]) && !(blocks[end].type === "heading" && levelOf(blocks[end]) <= level)) end++;
+  // A heading leads into what follows it, so it never ends a piece: “二、例题精讲” before the examples is left out.
+  while (end - 1 > index && blocks[end - 1].type === "heading") end--;
   return end;
 }
 
@@ -306,6 +310,16 @@ function sectionTags(blocks: readonly JsonNode[], from: number, level: number): 
   return [...counts].sort((left, right) => right[1] - left[1]).slice(0, MAX_TAGS).map(([tag]) => tag);
 }
 
+/**
+ * What a piece of knowledge says below its title, the same in each copy of it: a copy put into another handout may be
+ * titled by its name, at another heading level, without the “例题精讲” it ran over.
+ */
+function knowledgeWordsHash(blocks: readonly JsonNode[]): string {
+  const shown = knowledgeShownBlocks(blocks);
+  const body = shown.length > 1 && shown[0].type === "heading" ? shown.slice(1) : shown;
+  return cyrb53(normalizeQuestionText(body.flatMap(linesOf).join("\n")));
+}
+
 export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string }): KnowledgeEntry[] {
   const blocks = document.content.content as unknown as JsonNode[];
   const note = documentNote(document.metadata?.note);
@@ -324,17 +338,33 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
     blockCount: run.blocks.length,
     imageCount: run.blocks.reduce((total, block) => total + countNodes(block, ["image", "imageInline", "graphic"]), 0),
     contentHash: cyrb53(JSON.stringify(run.blocks)),
-    wordsHash: cyrb53(normalizeQuestionText(run.blocks.flatMap(linesOf).join("\n"))),
+    wordsHash: knowledgeWordsHash(run.blocks),
     order: run.order,
     ...(marked ? { marked: true as const } : {})
   })).filter(entry => entry.knowledgeId);
 }
 
-/** The blocks of one piece of knowledge as the document holds them now; null once it is gone. */
+/**
+ * One piece of knowledge as it is shown on its card and put into another document: a heading ChalkLee AI or the teacher
+ * named, because its words do not say what it teaches (“一、知识要点和基本方法”), reads as its name; a heading inside it
+ * that leads into examples or exercises (“二、例题精讲”), which means nothing apart from its handout, is left out.
+ */
+export function knowledgeShownBlocks(blocks: readonly JsonNode[], name?: string): JsonNode[] {
+  return blocks.flatMap((block, index) => {
+    if (block.type !== "heading") return [block];
+    if (index > 0) return LEAD_IN_HEADING.test(tidyLine(nodeText(block))) ? [] : [block];
+    if (!name || tidyLine(nodeText(block)) === name) return [block];
+    return [{ ...block, content: [{ type: "text", text: name }] }];
+  });
+}
+
+/** The blocks of one piece of knowledge as the document holds them now, as {@link knowledgeShownBlocks} shows them; null once it is gone. */
 export function knowledgeBlocks(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): { title: string; blocks: JsonNode[]; tags: string[] } | null {
   const course = questionPaperTypeCourse(document, relativePath);
   const run = runsOf(document, course).find(candidate => String(candidate.start.attrs?.id ?? "") === knowledgeId);
-  return run ? { title: run.title, blocks: run.blocks, tags: runTags(document.content.content as unknown as JsonNode[], run) } : null;
+  if (!run) return null;
+  const named = document.metadata?.knowledgeMarked === true ? knowledgeMarkOf(run.start)?.title : undefined;
+  return { title: run.title, blocks: knowledgeShownBlocks(run.blocks, named), tags: runTags(document.content.content as unknown as JsonNode[], run) };
 }
 
 export const knowledgeKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;

@@ -1,8 +1,8 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { NodeSelection, Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { knowledgeMarkOf, knowledgeRanges } from "../../../shared/questionBank/knowledge";
-import type { KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
+import { knowledgeInsertLevel, knowledgeMarksShown, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 
 /** A piece of knowledge on the paper, by its first and last top-level block. */
@@ -126,15 +126,38 @@ export function chalkLeeKnowledgeSelection(state: EditorState): { firstId: strin
   return typeof firstId === "string" && typeof lastId === "string" ? { firstId, lastId, from, to } : null;
 }
 
-/** The paper with these knowledge marks and no others, as one step: undone together with whether it is marked. */
-export function chalkLeeKnowledgeMarksTransaction(state: EditorState, next: KnowledgeMarkState) {
-  const transaction = state.tr;
-  state.doc.forEach((node, position) => {
+/** These knowledge marks and no others on the paper a transaction leaves, with whether its knowledge is marked. */
+export function applyChalkLeeKnowledgeMarks(transaction: Transaction, next: KnowledgeMarkState) {
+  transaction.doc.forEach((node, position) => {
     if (!("knowledge" in node.attrs)) return;
     const wanted = typeof node.attrs.id === "string" ? next.marks[node.attrs.id] ?? null : null;
     if (JSON.stringify(node.attrs.knowledge ?? null) !== JSON.stringify(wanted)) transaction.setNodeAttribute(position, "knowledge", wanted);
   });
-  const paper = (state.doc.attrs.runtimeMetadata as ChalkLeePaperSettings | null) ?? { year: null, grade: null, note: null, citation: null, subject: null };
+  const paper = (transaction.doc.attrs.runtimeMetadata as ChalkLeePaperSettings | null) ?? { year: null, grade: null, note: null, citation: null, subject: null };
   if ((paper.knowledgeMarked === true) !== next.marked) transaction.setDocAttribute("runtimeMetadata", { ...paper, knowledgeMarked: next.marked });
+  return transaction;
+}
+
+/** The paper with these knowledge marks and no others, as one step: undone together with whether it is marked. */
+export function chalkLeeKnowledgeMarksTransaction(state: EditorState, next: KnowledgeMarkState) {
+  const transaction = applyChalkLeeKnowledgeMarks(state.tr, next);
   return transaction.steps.length ? transaction : null;
+}
+
+/**
+ * Where knowledge goes in at `position`: the heading level it starts at there, and the paper's knowledge as it shows now,
+ * to be kept as marks once the paper is marked by the piece going in. In a document found by its headings, a piece put
+ * in without a mark would be read by them too, and run on past its end into what follows it.
+ */
+export function chalkLeeKnowledgeInsertPlan(doc: ProseMirrorNode, title: string, relativePath: string, position: number) {
+  const paper = chalkLeeKnowledgeDocument(doc, title);
+  const { marks } = knowledgeMarksShown(paper, relativePath);
+  return { marks, level: knowledgeInsertLevel(paper.content.content as never, doc.resolve(position).index(0), new Set(Object.keys(marks))) };
+}
+
+/** Knowledge put in between `from` and `to` as one step with the marks that keep it and the rest as they were; its first node carries its own mark. */
+export function chalkLeeInsertKnowledgeTransaction(state: EditorState, from: number, to: number, nodes: readonly ProseMirrorNode[], marks: KnowledgeMarkState["marks"]) {
+  const transaction = state.tr.replaceWith(from, to, nodes);
+  const first = nodes[0];
+  return applyChalkLeeKnowledgeMarks(transaction, { marked: true, marks: { ...marks, [String(first.attrs.id)]: first.attrs.knowledge } });
 }

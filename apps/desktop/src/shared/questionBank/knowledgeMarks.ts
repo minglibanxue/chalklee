@@ -139,6 +139,8 @@ export function knowledgeItemsFrom(outline: KnowledgeOutline, reply: unknown, al
     let to = lookup.get(String(value.end ?? value.start)) ?? from;
     if (to < from) to = from;
     for (let index = from + 1; index <= to; index++) if (outline.blocks[index].kind === "question") { to = index - 1; break; }
+    // A heading leads into what follows it: one at the end, as “二、例题精讲” before the examples, is not part of it.
+    while (to > from && outline.blocks[to].kind === "heading") to--;
     const title = typeof value.title === "string" ? oneLine(value.title).slice(0, 40) : "";
     const tags = Array.isArray(value.points) ? [...new Set(value.points.filter((tag): tag is string => typeof tag === "string").map(tag => tag.trim()))]
       .filter(tag => tag && tag.length <= 20 && (!allowedTags || allowedTags.has(tag)) && !isQuestionContextTag(tag)).slice(0, 3) : [];
@@ -265,6 +267,31 @@ export function withKnowledgeRange(document: ChalkLeeDocument, relativePath: str
   const { lastBlockId: _end, ...kept } = shown.marks[firstId] ?? inside ?? {};
   marks[firstId] = { ...kept, lastBlockId: lastId };
   return { marked: true, marks };
+}
+
+/**
+ * The heading level a piece of knowledge put in before `index` starts at, to fit the document it goes into: beside a
+ * piece of knowledge the document has before it, at the same level; under any other heading (the document's title, a
+ * section such as “01 理解概念”), one level below it. Null with no heading before it, where it keeps its own.
+ */
+export function knowledgeInsertLevel(blocks: readonly JsonNode[], index: number, starts: ReadonlySet<string>): number | null {
+  for (let at = Math.min(index, blocks.length) - 1; at >= 0; at--) {
+    const block = blocks[at];
+    if (block.type !== "heading") continue;
+    const level = Math.max(1, Math.min(6, Number(block.attrs?.level) || 1));
+    return starts.has(String(block.attrs?.id ?? "")) ? level : Math.min(6, level + 1);
+  }
+  return null;
+}
+
+/** The blocks of a piece put in with its headings moved together, so that its first block, a heading, is at `level`. */
+export function withKnowledgeLevel<T extends JsonNode>(nodes: readonly T[], level: number | null): T[] {
+  const first = nodes[0];
+  if (level === null || first?.type !== "heading") return [...nodes];
+  const shift = level - Math.max(1, Math.min(6, Number(first.attrs?.level) || 1));
+  if (!shift) return [...nodes];
+  return nodes.map(node => node.type !== "heading" ? node
+    : { ...node, attrs: { ...node.attrs, level: Math.max(1, Math.min(6, (Number(node.attrs?.level) || 1) + shift)) } });
 }
 
 /** How far ChalkLee AI has gone through the documents it was asked to; `total` 0 once it is done. */

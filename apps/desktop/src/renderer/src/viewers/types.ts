@@ -351,7 +351,7 @@ export interface PreviewController {
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
   /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */
-  insertKnowledge?(snapshot: KnowledgeSnapshot): { blockIds: string[] };
+  insertKnowledge?(snapshot: KnowledgeSnapshot, placement?: { afterId: string } | { atEnd: true }): { blockIds: string[] };
   /** ChalkLee editors only: what an AI asks about the pictures of the document. */
   figures?(request: import("../../../shared/redraw/figureAgent").FigureAgentRequest): Promise<unknown>;
   /** ChalkLee editors only: where content falls on the pages shown. */

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
-import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, searchKnowledge } from "./knowledge";
-import { knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeDetails, withKnowledgeMarks, withKnowledgeRange, withoutKnowledge } from "./knowledgeMarks";
+import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, knowledgeShownBlocks, searchKnowledge } from "./knowledge";
+import { knowledgeInsertLevel, knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeDetails, withKnowledgeLevel, withKnowledgeMarks, withKnowledgeRange, withoutKnowledge } from "./knowledgeMarks";
 import { prepareKnowledgeInsertion } from "./questionCopy";
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -122,6 +122,17 @@ describe("knowledge outline", () => {
     expect(() => knowledgeItemsFrom(outline, { pieces: [] }, null)).toThrow();
   });
 
+  it("leaves out a heading at the end of a piece, which leads into the examples after it", () => {
+    const document = documentWith([
+      heading("k", 2, "一、知识要点和基本方法"), paragraph("kp", LONG), heading("ex", 2, "二、例题精讲"), question("q", "例1 ……")
+    ]);
+    const outline = knowledgeOutline(document);
+    expect(knowledgeItemsFrom(outline, { knowledge: [{ start: "b1", end: "b4", title: "整除的性质" }] }, null)).toEqual([{ id: "k", lastBlockId: "kp", title: "整除的性质" }]);
+    // Marked so before, it is read without it too.
+    const marked = documentWith([...document.content.content.map(node => node.attrs?.id === "k" ? { ...node, attrs: { ...node.attrs, knowledge: { title: "整除的性质", lastBlockId: "ex" } } } : node)], true);
+    expect(extractKnowledgeEntries(marked, file).map(entry => entry.blockCount)).toEqual([2]);
+  });
+
   it("names a wrong id to an AI app marking by block ids", () => {
     const outline = knowledgeOutline(handout());
     expect(knowledgeItemsFrom(outline, { knowledge: [{ start: "k1", end: "big" }] }, null, true)).toEqual([{ id: "k1", lastBlockId: "big" }]);
@@ -194,5 +205,42 @@ describe("knowledge changed by hand", () => {
     const exercise = withKnowledgeMarks(narrowed, withKnowledgeRange(narrowed, file.relativePath, "exp", "exp")!);
     expect(pieces(exercise).map(([id]) => id)).toEqual(["k1", "m1", "k2", "exp"]);
     expect(chalkLeeSchemaErrors(exercise)).toEqual([]);
+  });
+});
+
+describe("knowledge shown and put in elsewhere", () => {
+  it("reads a heading by the name given to it and leaves out exercise headings inside, keeping its other headings", () => {
+    const blocks = [heading("k", 2, "一、知识要点和基本方法"), paragraph("kp", LONG), heading("m", 3, "方法"), heading("ex", 3, "二、例题精讲"), paragraph("lead", LONG)];
+    const shown = knowledgeShownBlocks(blocks as never, "整除的性质");
+    expect(shown.map(block => [block.attrs?.id, block.content?.[0]?.text])).toEqual([["k", "整除的性质"], ["kp", LONG], ["m", "方法"], ["lead", LONG]]);
+    expect(knowledgeShownBlocks(blocks as never)[0].content?.[0]?.text).toBe("一、知识要点和基本方法");
+  });
+
+  it("keeps one card for copies titled by their name and moved to another level", () => {
+    const own = documentWith([heading("k", 2, "一、知识要点和基本方法", { knowledge: { title: "整除的性质" } }), paragraph("kp", LONG), question("q", "例1 ……", ["整除"])], true);
+    const copy = documentWith([heading("t", 1, "专题"), heading("c", 3, "整除的性质"), paragraph("cp", LONG), question("q2", "例1 ……", ["整除"])]);
+    const [a] = extractKnowledgeEntries(own, file);
+    const [b] = extractKnowledgeEntries(copy, { ...file, path: "/w/专题.chalklee", relativePath: "专题.chalklee" });
+    expect(a.wordsHash).toBe(b.wordsHash);
+  });
+
+  it("is marked as one piece wherever it goes, with its name only where its heading does not say it", () => {
+    const target = documentWith([paragraph("p", "")]);
+    let next = 0;
+    const id = () => `node_${++next}`;
+    const named = prepareKnowledgeInsertion({ nodes: [heading("k", 2, "一、知识要点"), paragraph("kp", LONG)], assets: [], tags: ["整除"] }, { document: target, manifest: { assets: [] } }, id);
+    expect(named.nodes[0].attrs!.knowledge).toEqual({ tags: ["整除"], lastBlockId: "node_2" });
+    const found = prepareKnowledgeInsertion({ nodes: [heading("k", 2, "整除的性质", { knowledge: { title: "整除的性质", lastBlockId: "x" } }), paragraph("kp", LONG)], assets: [] }, { document: target, manifest: { assets: [] } }, id);
+    expect(found.nodes[0].attrs!.knowledge).toEqual({ lastBlockId: "node_4" });
+  });
+
+  it("starts beside knowledge before it, else one level under the heading before it", () => {
+    const blocks = [heading("t", 1, "讲义"), heading("s", 2, "01 理解概念"), heading("k", 3, "考点1"), paragraph("kp", LONG)] as never[];
+    expect(knowledgeInsertLevel(blocks, 4, new Set(["k"]))).toBe(3);
+    expect(knowledgeInsertLevel(blocks, 2, new Set(["k"]))).toBe(3);
+    expect(knowledgeInsertLevel(blocks, 1, new Set())).toBe(2);
+    expect(knowledgeInsertLevel(blocks, 0, new Set())).toBeNull();
+    const moved = withKnowledgeLevel([heading("a", 2, "考点"), heading("b", 3, "方法"), paragraph("p", LONG)] as never[], 4);
+    expect(moved.map(node => (node as { attrs: { level?: number } }).attrs.level)).toEqual([4, 5, undefined]);
   });
 });

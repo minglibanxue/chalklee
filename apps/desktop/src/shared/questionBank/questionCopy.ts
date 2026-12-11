@@ -139,19 +139,26 @@ export function prepareQuestionInsertion(
 
 /**
  * A piece of knowledge copied into another document as it is: its heading or box first, the rest after. Questions in
- * it keep the paper's numbering of their new place.
+ * it keep the paper's numbering of their new place. It stays one piece there, by a mark on its first block that keeps
+ * its range, its name where its own words do not say it, and the knowledge points it is about, so it pairs with the same
+ * questions wherever it goes.
  */
 export function prepareKnowledgeInsertion(
-  snapshot: Pick<KnowledgeSnapshot, "nodes" | "assets">,
+  snapshot: Pick<KnowledgeSnapshot, "nodes" | "assets"> & { tags?: readonly string[] },
   target: { document: ChalkLeeDocument; manifest: Pick<ChalkLeeManifest, "assets"> },
   createId: () => string = () => `node_${crypto.randomUUID()}`,
   createAssetId: () => string = () => `asset_${crypto.randomUUID()}`
 ): { nodes: QuestionCopyNode[]; assets: PreparedQuestionAsset[]; blockIds: string[] } {
   const copier = blockCopier(target, createId, createAssetId, "知识");
   const nodes = copier.copy(snapshot.nodes as QuestionCopyNode[], snapshot.assets);
-  // Marked as knowledge where it came from, it stays one piece in a document whose knowledge is marked.
-  const mark = nodes[0]?.attrs?.knowledge;
-  if (mark && typeof mark === "object" && !Array.isArray(mark)) nodes[0].attrs!.knowledge = { ...mark, lastBlockId: String(nodes[nodes.length - 1].attrs?.id ?? "") };
+  const first = nodes[0];
+  if (first) {
+    const given = first.attrs?.knowledge && typeof first.attrs.knowledge === "object" && !Array.isArray(first.attrs.knowledge) ? first.attrs.knowledge as { title?: unknown; tags?: unknown } : {};
+    const words = (node: QuestionCopyNode): string => typeof node.text === "string" ? node.text : (node.content ?? []).map(words).join("");
+    // A heading already saying its name keeps none of its own.
+    const title = typeof given.title === "string" && given.title && !(first.type === "heading" && words(first).trim() === given.title) ? given.title : null;
+    const tags = snapshot.tags?.length ? [...snapshot.tags] : Array.isArray(given.tags) ? given.tags.filter((tag): tag is string => typeof tag === "string") : [];
+    first.attrs = { ...first.attrs, knowledge: { ...(title ? { title } : {}), ...(tags.length ? { tags: tags.slice(0, 6) } : {}), lastBlockId: String(nodes[nodes.length - 1].attrs?.id ?? "") } };
+  }
   return { nodes, assets: copier.assets, blockIds: nodes.map(node => String(node.attrs?.id ?? "")) };
 }
-
