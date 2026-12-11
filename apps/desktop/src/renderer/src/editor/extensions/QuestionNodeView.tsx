@@ -74,7 +74,7 @@ function isNestedQuestion(editor: Editor, position: number) {
 }
 
 export function QuestionNodeView({ editor, node: publishedNode, getPos, selected, decorations }: NodeViewProps) {
-  const basket = useChalkLeeQuestionBasket();
+  const { basket, inBasket } = useChalkLeeQuestionBasket(String(publishedNode.attrs.id));
   const picks = useChalkLeeQuestionPicks();
   const removal = useChalkLeeQuestionRemoval();
   const replace = useChalkLeeQuestionReplace();
@@ -107,7 +107,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const node = liveNode?.type === publishedNode.type && liveNode.attrs.id === publishedNode.attrs.id ? liveNode : publishedNode;
   const wholeQuestion = !!root || position !== false && !isNestedQuestion(editor, position);
   const basketAvailable = Boolean(basket) && wholeQuestion;
-  const inBasket = basketAvailable && basket!.has(String(node.attrs.id));
   const [basketBusy, setBasketBusy] = useState(false);
   // Whole questions and groups can be ticked, like basket entries; once anything is ticked every one shows its box.
   const pickable = Boolean(picks) && wholeQuestion;

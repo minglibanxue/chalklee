@@ -82,7 +82,7 @@ import { useChalkLeeToolbarPopovers } from "./useChalkLeeToolbarPopovers";
 import { ChalkLeeLineInsertMenu } from "./ChalkLeeLineInsertMenu";
 import { resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "./lineInsert";
 import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/editorSessions";
-import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding } from "./questionBasket";
+import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding, usePaperQuestionBasket } from "./questionBasket";
 import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, type ChalkLeeQuestionPickBinding, type PickedQuestion } from "../questionBank/questionPicks";
 import { ChalkLeeQuestionRemovalBindingContext, QuestionRemovalContext, type ChalkLeeQuestionRemovalBinding } from "../questionBank/questionRemoval";
 import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
@@ -1828,6 +1828,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const basketDropLine = useChalkLeeBasketDrop(editor, scrollerRef, basketControls, filePath);
 
   // Ticking questions: the margin boxes, ⌘-click and Shift for a run, all through one binding per paper.
+  const paperQuestionBasket = usePaperQuestionBasket(basketBinding);
   const pickContext = useContext(QuestionPickContext);
   const pickControls = layoutSample ? null : pickContext;
   const pickAnchorRef = useRef<string | null>(null);
@@ -5050,7 +5051,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <ChalkLeeQuestionPickBindingContext.Provider value={pickBinding}>
               <ChalkLeeQuestionRemovalBindingContext.Provider value={removalBinding}>
               <ChalkLeeQuestionReplaceBindingContext.Provider value={replaceBinding}>
-              <ChalkLeeQuestionBasketBindingContext.Provider value={basketBinding}>
+              <ChalkLeeQuestionBasketBindingContext.Provider value={paperQuestionBasket}>
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
                   <ChalkLeeImageAssistantBindingContext.Provider value={imageAssistantBinding}>

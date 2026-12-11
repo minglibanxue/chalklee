@@ -139,11 +139,17 @@ function createQuestionBasketControls(
   accepts: { current: QuestionBasketControls["accepts"] },
   insert: { current(keys: readonly string[], placement: QuestionInsertionPlacement): Promise<void> }
 ): QuestionBasketControls {
-  const keys = new Set(basket.map(item => item.knowledgeId ? `${basketItemPath(root, item)}\u0000knowledge\u0000${item.knowledgeId}` : `${basketItemPath(root, item)}\u0000${item.questionId}`));
+  const keysByFile = new Map<string, Set<string>>();
+  for (const item of basket) {
+    const file = basketItemPath(root, item);
+    let keys = keysByFile.get(file);
+    if (!keys) keysByFile.set(file, keys = new Set());
+    keys.add(item.knowledgeId ? `knowledge\u0000${item.knowledgeId}` : item.questionId);
+  }
   return {
-    contains: (filePath, questionId) => keys.has(`${filePath}\u0000${questionId}`),
+    contains: (filePath, questionId) => keysByFile.get(filePath)?.has(questionId) ?? false,
     toggle: (filePath, questionId) => toggle.current(filePath, questionId),
-    containsKnowledge: (filePath, knowledgeId) => keys.has(`${filePath}\u0000knowledge\u0000${knowledgeId}`),
+    containsKnowledge: (filePath, knowledgeId) => keysByFile.get(filePath)?.has(`knowledge\u0000${knowledgeId}`) ?? false,
     toggleKnowledge: (filePath, knowledgeId) => toggleKnowledge.current(filePath, knowledgeId),
     accepts: filePath => accepts.current(filePath),
     insert: (filePath, keys, placement) => {
