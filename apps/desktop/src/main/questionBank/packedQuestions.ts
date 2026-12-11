@@ -1,0 +1,299 @@
+import { createHash } from "node:crypto";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+import {
+  createDocumentQuestionIndexer, questionBankKey, questionDuplicateBucket, questionSearchWeights, type IndexedQuestion, type QuestionBankEntry
+} from "../../shared/questionBank/search";
+
+type SearchField = keyof IndexedQuestion["search"];
+const fields = Object.keys(questionSearchWeights) as SearchField[];
+const PAGE_SIZE = 64;
+
+type PaperLocation = Pick<QuestionBankEntry, "path" | "relativePath" | "documentNote">;
+type StoredEntry = Omit<QuestionBankEntry, keyof PaperLocation>;
+type PageData = { entries: StoredEntry[]; cores: IndexedQuestion["core"][] };
+
+type StoredColumn = string | [string, number[]];
+type RowFields = Pick<IndexedQuestion, "questionId" | "order" | "contentHash" | "copiedFrom">;
+type StoredRow = [id: string, order: number, contentHash: string, copiedFrom: QuestionBankEntry["copiedFrom"], bucket: number, attributes: number];
+type StoredSearchPage = { columns: Record<SearchField, StoredColumn>; rows: StoredRow[] };
+type StoredSearch = { relativePath: string; documentNote?: string; attributes: Omit<QuestionAttributes, keyof PaperLocation>[]; pages: StoredSearchPage[] };
+export type CachedSearchData = { data: string; checksum: string };
+
+function columnsOf<T>(field: (name: SearchField) => T): Record<SearchField, T> {
+  return { stem: field("stem"), options: field("options"), subQuestions: field("subQuestions"), meta: field("meta"), solution: field("solution") };
+}
+
+/** A joined column can find a token once across many questions. Offsets ensure
+ * a hit never starts in one question and ends in the next. */
+class SearchColumn {
+  private constructor(private readonly text: string, private readonly offsets?: Uint32Array) {}
+
+  static fromValues(values: string[]) {
+    if (values.every(value => value === values[0])) return new SearchColumn(values[0]);
+    const offsets = new Uint32Array(values.length + 1);
+    for (let i = 0; i < values.length; i++) offsets[i + 1] = offsets[i] + values[i].length;
+    return new SearchColumn(values.join(""), offsets);
+  }
+
+  save(): StoredColumn { return this.offsets ? [this.text, Array.from(this.offsets)] : this.text; }
+  static restore(saved: StoredColumn) {
+    return typeof saved === "string" ? new SearchColumn(saved) : new SearchColumn(saved[0], Uint32Array.from(saved[1]));
+  }
+
+  value(row: number) {
+    return this.offsets ? this.text.slice(this.offsets[row], this.offsets[row + 1]) : this.text;
+  }
+
+  countMatches(token: string, weight: number, scores: Uint8Array) {
+    const offsets = this.offsets;
+    if (!offsets) {
+      if (this.text.includes(token)) for (let i = 0; i < scores.length; i++) scores[i] += weight;
+      return;
+    }
+    let row = 0, from = 0;
+    while (from < this.text.length) {
+      const hit = this.text.indexOf(token, from);
+      if (hit < 0) break;
+      while (offsets[row + 1] <= hit) row++;
+      const end = offsets[row + 1];
+      if (hit + token.length <= end) scores[row] += weight;
+      from = end;
+    }
+  }
+}
+
+class QuestionPage {
+  private readonly scores: Float64Array;
+  private lastTokens?: string[];
+
+  private constructor(size: number, private readonly columns: Record<SearchField, SearchColumn>,
+    readonly data: Buffer, private readonly storage: DocumentQuestionStorage) {
+    this.scores = new Float64Array(size);
+  }
+
+  static index(entries: QuestionBankEntry[], indexed: IndexedQuestion[], storage: DocumentQuestionStorage, encoded?: Buffer) {
+    const columns = columnsOf(field => SearchColumn.fromValues(indexed.map(q => q.search[field])));
+    // Copy zlib's result out of its oversized output slab.
+    const data = encoded ?? Buffer.from(deflateRawSync(JSON.stringify({
+      entries: entries.map(({ path: _path, relativePath: _relative, documentNote: _note, ...entry }) => entry),
+      cores: indexed.map(q => q.core)
+    } satisfies PageData), { level: 1 }));
+    return new QuestionPage(entries.length, columns, data, storage);
+  }
+
+  storedColumns() { return columnsOf(field => this.columns[field].save()); }
+  static restore(saved: StoredSearchPage, data: Buffer, storage: DocumentQuestionStorage) {
+    return new QuestionPage(saved.rows.length, columnsOf(field => SearchColumn.restore(saved.columns[field])), data, storage);
+  }
+
+  entry(row: number) { return this.storage.read(this.data).entries[row]; }
+
+  core(row: number) { return this.storage.read(this.data).cores[row]; }
+
+  text(row: number): IndexedQuestion["search"] {
+    return { stem: this.columns.stem.value(row), options: this.columns.options.value(row),
+      subQuestions: this.columns.subQuestions.value(row), meta: this.columns.meta.value(row), solution: this.columns.solution.value(row) };
+  }
+
+  score(row: number, tokens: string[]) {
+    if (this.lastTokens !== tokens) {
+      // A question must match every token. Each matching field counts once per token.
+      this.scores.fill(0);
+      const tokenScores = new Uint8Array(this.scores.length);
+      for (const token of tokens) {
+        tokenScores.fill(0);
+        for (const field of fields) this.columns[field].countMatches(token, questionSearchWeights[field], tokenScores);
+        for (let i = 0; i < this.scores.length; i++) {
+          if (!tokenScores[i]) this.scores[i] = -Infinity;
+          else this.scores[i] += tokenScores[i];
+        }
+      }
+      this.lastTokens = tokens;
+    }
+    return Math.max(0, this.scores[row]);
+  }
+}
+
+type QuestionAttributes = Pick<IndexedQuestion, "path" | "relativePath" | "documentTitle" | "documentNote" | "type" | "typeGiven"
+  | "writing" | "group" | "difficulty" | "tags" | "topics" | "years" | "grades" | "autoContext" | "solutionState" | "figures">;
+
+function sharedAttributes(q: IndexedQuestion, pool: Map<string, QuestionAttributes>) {
+  const attributes: QuestionAttributes = {
+    path: q.path, relativePath: q.relativePath, documentTitle: q.documentTitle, documentNote: q.documentNote,
+    type: q.type, typeGiven: q.typeGiven, writing: q.writing, group: q.group, difficulty: q.difficulty,
+    tags: q.tags, topics: q.topics, years: q.years, grades: q.grades, autoContext: q.autoContext,
+    solutionState: q.solutionState, figures: q.figures
+  };
+  const key = JSON.stringify(attributes);
+  const existing = pool.get(key);
+  if (existing) return existing;
+  if (pool.size < 512) pool.set(key, attributes);
+  return attributes;
+}
+
+/** A row retains the fields needed to search or identify it. Display fields
+ * are read from its page, and common school/paper attributes are shared. */
+class PackedQuestion implements IndexedQuestion {
+  private identity?: string;
+  private duplicate?: string;
+  readonly questionId: string;
+  readonly order: number;
+  private comparedCore?: IndexedQuestion["core"];
+  readonly duplicateBucket: number;
+  readonly copiedFrom: QuestionBankEntry["copiedFrom"];
+  readonly contentHash: string;
+
+  constructor(private readonly page: QuestionPage, private readonly row: number, private readonly attrs: QuestionAttributes, q: RowFields, bucket: number) {
+    this.questionId = q.questionId;
+    this.order = q.order;
+    this.duplicateBucket = bucket;
+    this.copiedFrom = q.copiedFrom;
+    this.contentHash = q.contentHash;
+  }
+
+  get core() { return this.comparedCore ??= this.page.core(this.row); }
+  get key() { return this.identity ??= questionBankKey(this.path, this.questionId); }
+  get duplicateGroup() { return this.duplicate ?? this.key; }
+  set duplicateGroup(value: string) { this.duplicate = value === this.key ? undefined : value; }
+  get path() { return this.attrs.path; }
+  get relativePath() { return this.attrs.relativePath; }
+  get documentTitle() { return this.attrs.documentTitle; }
+  get documentNote() { return this.attrs.documentNote; }
+  get type() { return this.attrs.type; }
+  get typeGiven() { return this.attrs.typeGiven; }
+  get writing() { return this.attrs.writing; }
+  get group() { return this.attrs.group; }
+  get difficulty() { return this.attrs.difficulty; }
+  get tags() { return this.attrs.tags; }
+  get topics() { return this.attrs.topics; }
+  get years() { return this.attrs.years; }
+  get grades() { return this.attrs.grades; }
+  get autoContext() { return this.attrs.autoContext; }
+  get solutionState() { return this.attrs.solutionState; }
+  get facetIdentity() { return this.attrs; }
+  get figures() { return this.attrs.figures; }
+  readEntry(): QuestionBankEntry {
+    return { ...this.page.entry(this.row), path: this.path, relativePath: this.relativePath,
+      ...(this.documentNote !== undefined ? { documentNote: this.documentNote } : {}) };
+  }
+  scoreTokens(tokens: string[]) { return this.page.score(this.row, tokens); }
+  get search() { return this.page.text(this.row); }
+  get stem() { return this.page.entry(this.row).stem; }
+  get answer() { return this.page.entry(this.row).answer; }
+  get analysis() { return this.page.entry(this.row).analysis; }
+  get options() { return this.page.entry(this.row).options; }
+  get subQuestions() { return this.page.entry(this.row).subQuestions; }
+  get subQuestionCount() { return this.page.entry(this.row).subQuestionCount; }
+  get note() { return this.page.entry(this.row).note; }
+  get citation() { return this.page.entry(this.row).citation; }
+  get number() { return this.page.entry(this.row).number; }
+  get section() { return this.page.entry(this.row).section; }
+  get imageCount() { return this.page.entry(this.row).imageCount; }
+  get score() { return this.page.entry(this.row).score; }
+  get renderHash() { return this.page.entry(this.row).renderHash; }
+  get paper() { return this.page.entry(this.row).paper; }
+}
+
+export class DocumentQuestionStorage {
+  private readonly decoded = new Map<Buffer, PageData>();
+  private readonly pages = new WeakMap<IndexedQuestion[], QuestionPage[]>();
+
+  clear() { this.decoded.clear(); }
+
+  read(data: Buffer) {
+    let page = this.decoded.get(data);
+    if (page) this.decoded.delete(data);
+    else {
+      page = JSON.parse(inflateRawSync(data).toString("utf8")) as PageData;
+      if (this.decoded.size >= 4) this.decoded.delete(this.decoded.keys().next().value!);
+    }
+    this.decoded.set(data, page);
+    return page;
+  }
+
+  index(entries: QuestionBankEntry[]): IndexedQuestion[] {
+    if (entries.length < PAGE_SIZE) return entries.map(createDocumentQuestionIndexer());
+    return this.indexPages(Math.ceil(entries.length / PAGE_SIZE), n => ({
+      entries: entries.slice(n * PAGE_SIZE, (n + 1) * PAGE_SIZE)
+    }));
+  }
+
+  cachePages(questions: IndexedQuestion[]) {
+    const pages = this.pages.get(questions);
+    if (!pages) return;
+    const attrs = new Map<QuestionAttributes, number>();
+    const saved: StoredSearch = { relativePath: questions[0].relativePath, documentNote: questions[0].documentNote, attributes: [], pages: [] };
+    for (let p = 0; p < pages.length; p++) {
+      const rows: StoredRow[] = [];
+      for (const question of questions.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE) as PackedQuestion[]) {
+        const identity = question.facetIdentity;
+        let attr = attrs.get(identity);
+        if (attr === undefined) {
+          attr = attrs.size;
+          attrs.set(identity, attr);
+          const { path: _path, relativePath: _relative, documentNote: _note, ...fields } = identity;
+          saved.attributes.push(fields);
+        }
+        rows.push([question.questionId, question.order, question.contentHash, question.copiedFrom, question.duplicateBucket, attr]);
+      }
+      saved.pages.push({ columns: pages[p].storedColumns(), rows });
+    }
+    const search = deflateRawSync(JSON.stringify(saved), { level: 1 });
+    const checksum = createHash("sha256").update(search);
+    for (const page of pages) checksum.update(page.data);
+    return { pages: pages.map(page => page.data.toString("base64")), searchData: { data: search.toString("base64"), checksum: checksum.digest("hex") } };
+  }
+
+  restore(pages: string[], location: PaperLocation, searchData?: CachedSearchData) {
+    const buffers = pages.map(page => Buffer.from(page, "base64"));
+    if (searchData) {
+      const data = Buffer.from(searchData.data, "base64");
+      const checksum = createHash("sha256").update(data);
+      for (const buffer of buffers) checksum.update(buffer);
+      if (checksum.digest("hex") !== searchData.checksum) throw new Error("Invalid cached question data");
+      const saved = JSON.parse(inflateRawSync(data).toString("utf8")) as StoredSearch;
+      if (saved.relativePath === location.relativePath && saved.documentNote === location.documentNote) {
+        if (saved.pages.length !== buffers.length) throw new Error("Invalid cached page count");
+        const attributes = saved.attributes.map(fields => ({ ...fields, ...location }));
+        const questions: IndexedQuestion[] = [], restored: QuestionPage[] = [];
+        for (const [p, record] of saved.pages.entries()) {
+          if (!record.rows.length || record.rows.length > PAGE_SIZE || (p + 1 < buffers.length && record.rows.length !== PAGE_SIZE))
+            throw new Error("Invalid cached page size");
+          const page = QuestionPage.restore(record, buffers[p], this);
+          restored.push(page);
+          for (const [row, [questionId, order, contentHash, copiedFrom, bucket, attr]] of record.rows.entries()) {
+            if (!attributes[attr]) throw new Error("Invalid cached question attributes");
+            questions.push(new PackedQuestion(page, row, attributes[attr], { questionId, order, contentHash, copiedFrom }, bucket));
+          }
+        }
+        this.pages.set(questions, restored);
+        return questions;
+      }
+    }
+    // A changed paper note or relative path changes searchable text. Rebuild it from the saved cards.
+    return this.indexPages(buffers.length, n => {
+      const data = buffers[n];
+      const page = this.read(data);
+      if (!Array.isArray(page.entries) || !page.entries.length || page.entries.length > PAGE_SIZE ||
+        !Array.isArray(page.cores) || page.cores.length !== page.entries.length) throw new Error("Invalid cached questions");
+      return { entries: page.entries.map(entry => ({ ...entry, ...location })), data };
+    });
+  }
+
+  private indexPages(count: number, readPage: (n: number) => { entries: QuestionBankEntry[]; data?: Buffer }) {
+    const indexEntry = createDocumentQuestionIndexer(), pages: QuestionPage[] = [];
+    const questions: IndexedQuestion[] = [];
+    const attributes = new Map<string, QuestionAttributes>();
+    for (let n = 0; n < count; n++) {
+      const { entries, data } = readPage(n);
+      const indexed = entries.map(indexEntry);
+      const page = QuestionPage.index(entries, indexed, this, data);
+      pages.push(page);
+      for (const [row, q] of indexed.entries()) {
+        questions.push(new PackedQuestion(page, row, sharedAttributes(q, attributes), q, questionDuplicateBucket(q)));
+      }
+    }
+    this.pages.set(questions, pages);
+    return questions;
+  }
+}

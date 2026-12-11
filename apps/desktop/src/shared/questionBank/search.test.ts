@@ -3,6 +3,8 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import {
   assignDuplicateGroups,
+  createDocumentQuestionIndexer,
+  publicQuestionBankEntry,
   extractQuestionBankEntries,
   indexQuestionBankEntry,
   normalizeQuestionBankRequest,
@@ -22,6 +24,7 @@ import {
   questionCopyEdits,
   questionCopyPatch,
   saveQuestionCopies,
+  prepareQuestionBankSearch,
   searchQuestionBank,
   summarizeQuestionBank,
   type IndexedQuestion
@@ -79,6 +82,24 @@ describe("question bank extraction", () => {
     expect(group.answer).toBe("1) B\n(2) B");
     // The section heading names the type before how the question is answered; one set on the question comes first.
     expect([underHeading.type, own.type]).toEqual(["实验探究题", "作图题"]);
+  });
+
+  it("keeps saved question data intact when a returned card is edited", () => {
+    const entries = extractQuestionBankEntries(documentWith([
+      choice("q1", [text("求面积")], ["甲"], { tags: ["面积", "几何"] }),
+      choice("q2", [text("求周长")], ["乙"], { tags: ["面积", "几何"] })
+    ]), { path: "/卷", relativePath: "卷", documentTitle: "卷" });
+    const expected = structuredClone(entries.map(indexQuestionBankEntry));
+    const indexed = entries.map(createDocumentQuestionIndexer());
+    expect(indexed).toEqual(expected);
+    const card = publicQuestionBankEntry(indexed[0]);
+    card.tags.pop();
+    card.grades.push(9);
+    card.figures.push("图");
+    card.paper.heightPx = 0;
+    card.subQuestions.push({ number: "1", text: "小题" });
+    expect(indexed).toEqual(expected);
+    expect(publicQuestionBankEntry(indexed[1])).toEqual(entries[1]);
   });
 
   it("changes the content hash only when the saved question changes", () => {
@@ -182,6 +203,22 @@ describe("question bank search", () => {
   ]);
   const questions = [...index(paperA, "初三/甲卷.chalklee"), ...index(paperB, "初三/扫描/乙卷.chalklee")];
   assignDuplicateGroups(questions);
+
+  it("keeps the best 500 results and counts every match when the page grows", () => {
+    const source = questions[0];
+    const entries = Array.from({ length: 730 }, (_, index) => {
+      const order = (index * 37) % 730;
+      const key = `q${order}`;
+      return { ...source, key, duplicateGroup: key, questionId: key, order };
+    });
+    const result = prepareQuestionBankSearch(entries, { query: "", sort: "document" }, {});
+    expect(result.page(20).items.map(question => question.order)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+    const page = result.page(1000);
+    expect(page.items.map(question => question.order)).toEqual(Array.from({ length: 500 }, (_, i) => i));
+    expect(page.total).toBe(730);
+    expect(page.facets.folders).toContainEqual({ value: "初三", count: 730 });
+    expect(result.page(3).items.map(question => question.order)).toEqual([0, 1, 2]);
+  });
 
   it("merges copies of one question across documents but keeps every location", () => {
     const result = search(questions, { query: "元宵" });

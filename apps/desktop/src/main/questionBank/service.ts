@@ -1,3 +1,5 @@
+import type { WorkspaceDirectoryNode } from "../../shared/contracts";
+import { workspacePapers } from "./workspacePapers";
 import type { Worker } from "node:worker_threads";
 import type { QuestionBankChange } from "../../shared/questionBank/search";
 import type { QuestionBankArguments, QuestionBankMethod, QuestionBankReply, QuestionBankWorkerMessage } from "./workerProtocol";
@@ -45,7 +47,9 @@ export class QuestionBankService {
     });
   }
 
-  open(...args: QuestionBankArguments<"open">) { return this.call("open", ...args); }
+  open(root: string, tree: WorkspaceDirectoryNode, validationCacheDirectory?: string) {
+    return this.call("open", root, workspacePapers(tree), validationCacheDirectory);
+  }
   close() { return this.call("close"); }
   update(...args: QuestionBankArguments<"update">) { return this.call("update", ...args); }
   remove(...args: QuestionBankArguments<"remove">) { return this.call("remove", ...args); }

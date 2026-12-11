@@ -25,7 +25,8 @@ const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
 const SHOW_CITATIONS_KEY = "chalklee.question-library.show-citations";
 const CARD_STRIPES_KEY = "chalklee.question-library.card-stripes";
 const LIBRARY_MAX = 500;
-const SEARCH_DEBOUNCE_MS = 140;
+const SEARCH_DEBOUNCE_MS = 65;
+const INDEX_DEBOUNCE_MS = 140;
 
 export const questionKey = (entry: { path: string; questionId: string }) => `${entry.path}\u0000${entry.questionId}`;
 export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;
@@ -76,6 +77,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   const [tagTree, setTagTree] = useState<QuestionTagTree>(EMPTY_QUESTION_TAG_TREE);
   const [searchState, setSearchState] = useState<LibrarySearchState>(() => persist ? loadLibrarySearches(workspaceRoot, loadFlag(MATCH_KEY)) : passingSearches(workspaceRoot));
   const [pending, setPending] = useState(false);
+  const inFlight = useRef<Promise<unknown> | null>(null);
   const lastSearch = useRef<{ controls: string; query: string; limit: number } | null>(null);
   const [revision, setRevision] = useState(0);
   // Group counts come from the saved groups, so each saved change lists again.
@@ -227,7 +229,10 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     const api = window.chalkLee;
     const revalidate = api.searchQuestionBankIfChanged;
     setPending(!(knownVersion && revalidate));
-    const runSearch = () => {
+    const runSearch = async () => {
+      // The worker handles one search at a time. After a slow search, send only the latest input.
+      if (inFlight.current) await inFlight.current.catch(() => {});
+      if (cancelled) return;
       const request: QuestionBankSearchRequest = {
         query, ...filters, sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
@@ -235,6 +240,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
         ...(folders.length ? { folders } : {})
       };
       const search = knownVersion && revalidate ? revalidate(request, knownVersion) : api.searchQuestionBank(request);
+      inFlight.current = search;
       search
         .then(result => {
           if (cancelled) return;
@@ -252,9 +258,10 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           if (cancelled) return;
           updateSearch(currentId, search => ({ ...search, error: reason instanceof Error ? reason.message : String(reason) }));
           setPending(false);
-        });
+        }).finally(() => { if (inFlight.current === search) inFlight.current = null; });
     };
-    const timer = immediate ? undefined : window.setTimeout(runSearch, SEARCH_DEBOUNCE_MS);
+    const delay = previous?.query === query ? INDEX_DEBOUNCE_MS : SEARCH_DEBOUNCE_MS;
+    const timer = immediate ? undefined : window.setTimeout(runSearch, delay);
     if (immediate) runSearch();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
   }, [active, workspaceRoot, searchState.root, currentId, kind, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, limit, revision, treeSaves, waitingForGroups]);
