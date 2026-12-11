@@ -536,6 +536,7 @@ function measureChalkLeeFlowRects(
   appendAtom: (atom: ChalkLeeMeasuredAtom, position?: number) => void,
   cache?: ChalkLeeFlowMeasurements
 ) {
+  const blocks = new Map<Node, { node: ProseMirrorNode; pos: number }>();
   const indexedPosition = content === editor.view.dom ? chalkLeeFlowTextPositions(editor.state.doc) : undefined;
   const excludeText = content.closest(PAGINATION_TEXT_EXCLUSIONS) !== null;
   const range = content.ownerDocument.createRange();
@@ -584,7 +585,15 @@ function measureChalkLeeFlowRects(
   const measureAtomsIn = (root: Node, useAtom: (atom: ChalkLeeMeasuredAtom) => void) => {
     if (!(root instanceof Element)) return;
     if (root !== content && root.matches(PAGINATION_ATOMS)) measureChalkLeeAtom(editor, root as HTMLElement, longTables, useAtom, indexedPosition);
-    for (const element of root.querySelectorAll<HTMLElement>(PAGINATION_ATOMS)) measureChalkLeeAtom(editor, element, longTables, useAtom, indexedPosition);
+    const block = blocks.get(root);
+    for (const element of root.querySelectorAll<HTMLElement>(PAGINATION_ATOMS)) {
+      // The intact root question is itself the atom. Its model position was
+      // already established on the same pass through the live view.
+      const rootQuestion = block && element.parentNode === root && element.classList.contains("chalklee-question-object")
+        && (block.node.type.name === "question" || block.node.type.name === "questionGroup")
+        && element.dataset.nodeId === block.node.attrs.id;
+      measureChalkLeeAtom(editor, element, longTables, useAtom, indexedPosition, rootQuestion ? block.pos : undefined);
+    }
   };
   if (!cache) {
     measureTextIn(content, appendLine);
@@ -593,13 +602,9 @@ function measureChalkLeeFlowRects(
   }
   // Pagination hints can mutate the live DOM just before measuring the flow.
   invalidateChalkLeeFlowBlocks(content, cache, cache.observer.takeRecords());
-  const blocks = new Map<Node, { node: ProseMirrorNode; pos: number }>();
-  editor.state.doc.forEach((node, pos) => {
-    // A heading's number counts the headings before it (heading-numbers.css), so it can change while nothing
-    // in or around it does. Headings are measured each time; they are short.
-    if (node.type.name === "heading") return;
-    const host = editor.view.nodeDOM(pos);
-    if (host?.parentNode === content) blocks.set(host, { node, pos });
+  forEachFlowBlock(editor, content, (node, pos, host) => {
+    // A heading's number also depends on the preceding headings.
+    if (node.type.name !== "heading") blocks.set(host, { node, pos });
   });
   for (const host of content.childNodes) {
     const block = blocks.get(host);
@@ -646,7 +651,7 @@ function measureChalkLeeAtom(
   element: HTMLElement,
   longTables: Set<HTMLElement>,
   useAtom: (atom: ChalkLeeMeasuredAtom) => void,
-  indexedPosition?: (node: Node) => number | undefined
+  indexedPosition?: (node: Node) => number | undefined, rootPosition?: number
 ) {
   if (element.closest("[data-linked-placeholder='true'], .chalklee-image-pair-row, .chalklee-auto-image-row") || element.getClientRects().length === 0) return;
   const keepTogetherQuestion = element.closest<HTMLElement>("[data-pagination-keep-together='true']");
@@ -660,7 +665,7 @@ function measureChalkLeeAtom(
   if (rect.height <= .5) return;
   // A table's own element maps to its first row; a page beginning with the table starts before it. A box kept
   // whole maps to its first paragraph the same way, and would start the next page inside itself, under its title.
-  const pos = (inline ? indexedPosition?.(element) : undefined) ?? chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : element.matches(".chalklee-box") ? "box" : undefined);
+  const pos = rootPosition ?? (inline ? indexedPosition?.(element) : undefined) ?? chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : element.matches(".chalklee-box") ? "box" : undefined);
   if (pos == null) return;
   useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top: rect.top, bottom: rect.bottom });
 }
@@ -704,13 +709,40 @@ type ChalkLeeFlowSnapshot = {
   contentHeight: number;
 };
 
+/** Walk the direct siblings together. Looking up every position with nodeDOM
+ * starts at the first view sibling every time. Fall back at any unrecognized
+ * node, including a React wrapper whose contents have not been drawn yet. */
+function forEachFlowBlock(editor: Editor, content: HTMLElement,
+  visit: (node: ProseMirrorNode, pos: number, host: HTMLElement) => void) {
+  const doc = editor.state.doc;
+  const ordered = content === editor.view.dom && doc.childCount >= 128;
+  let next = ordered ? content.firstElementChild : null;
+  doc.forEach((node, pos) => {
+    while (next?.classList.contains("ProseMirror-widget")) next = next.nextElementSibling;
+    const id = node.attrs.id;
+    let matches = false;
+    if (next && typeof id === "string" && id) {
+      switch (node.type.name) {
+        case "paragraph": matches = next.localName === "p" && next.getAttribute("data-node-id") === id; break;
+        case "heading": matches = next.localName === `h${node.attrs.level}` && next.getAttribute("data-node-id") === id; break;
+        case "question":
+        case "questionGroup":
+          matches = next.classList.contains(`node-${node.type.name}`) && next.firstElementChild?.getAttribute("data-node-id") === id;
+          break;
+      }
+    }
+    const host = matches ? next : editor.view.nodeDOM(pos);
+    if (host instanceof HTMLElement && host.parentElement === content) {
+      next = ordered ? host.nextElementSibling : null;
+      visit(node, pos, host);
+    } else next = null;
+  });
+}
+
 function measureChalkLeeFlowBlocks(editor: Editor, content: HTMLElement) {
   const blocks: ChalkLeeFlowBlock[] = [];
-  editor.state.doc.forEach((node, pos) => {
-    const host = editor.view.nodeDOM(pos);
-    if (host instanceof HTMLElement && host.parentElement === content) {
-      blocks.push({ node, host, pos, bounds: host.getBoundingClientRect() });
-    }
+  forEachFlowBlock(editor, content, (node, pos, host) => {
+    blocks.push({ node, host, pos, bounds: host.getBoundingClientRect() });
   });
   return blocks.length === editor.state.doc.childCount ? blocks : undefined;
 }
@@ -731,15 +763,19 @@ function updateChalkLeeDisplayedQuestion(
 ) {
   invalidateChalkLeeFlowBlocks(content, cache, cache.observer.takeRecords());
   const saved = cache.flow, displayed = saved?.displayed;
-  if (!saved || !displayed || saved.contentHeight !== contentHeight || !saved.doc.sameMarkup(editor.state.doc)) return;
-  const blocks = measureChalkLeeFlowBlocks(editor, content);
-  if (!blocks || saved.blocks.length !== blocks.length) return;
-  const index = blocks.findIndex((block, i) => block.node !== saved.blocks[i].node);
+  const doc = editor.state.doc;
+  if (!saved || !displayed || saved.contentHeight !== contentHeight || !saved.doc.sameMarkup(doc)
+    || saved.blocks.length !== doc.childCount) return;
+  const index = saved.blocks.findIndex((block, i) => block.node !== doc.child(i));
   if (index < 0) return;
-  const current = blocks[index], previous = saved.blocks[index], placed = displayed.blocks[index];
-  if (current.node.type.name !== "question" || !current.node.sameMarkup(previous.node)
-    || !current.host.matches(".node-question") || !previous.host.matches(".node-question")
+  const previous = saved.blocks[index], placed = displayed.blocks[index], node = doc.child(index);
+  if (node.type.name !== "question" || !node.sameMarkup(previous.node) || !previous.host.matches(".node-question")
     || Math.abs(placed.bounds.height - previous.bounds.height) >= .05
+    || saved.blocks.some((block, i) => i > index && block.node !== doc.child(i))) return;
+  const blocks = measureChalkLeeFlowBlocks(editor, content);
+  if (!blocks) return;
+  const current = blocks[index];
+  if (!current.host.matches(".node-question")
     || current.host.querySelector(".chalklee-page-gap, .chalklee-page-repeat-header, [data-chalklee-page-break], .chalklee-auto-image-row, canvas, video, iframe, [data-chalklee-graphic]")
     || Array.from(current.host.getElementsByTagName("img")).some(image => !image.complete)
     || current.host.previousElementSibling?.matches(".chalklee-page-gap")
