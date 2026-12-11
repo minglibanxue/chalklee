@@ -32,7 +32,7 @@ function readTree(root: string): Map<string, Stats> {
   return entries;
 }
 
-/** macOS recursive fs.watch uses one FSEvents stream for the entire workspace. */
+/** Recursive fs.watch uses one FSEvents stream on macOS, and one directory handle on Windows, for the entire workspace. */
 export function watchRecursiveWorkspace(root: string, report: (message: WorkspaceWatchMessage) => void, failed: (error: unknown) => void) {
   const pending = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
