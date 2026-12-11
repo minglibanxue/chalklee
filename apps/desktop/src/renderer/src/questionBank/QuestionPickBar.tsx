@@ -49,8 +49,8 @@ export function QuestionPickBar({ count, documents, pickAll, insertInto, removal
     return () => observer.disconnect();
   }, []);
   const compose = (primary: boolean) => (
-    <button type="button" className={primary ? "question-pick-primary" : undefined} disabled={busy} title="新建一份试卷，按选择的先后放入这些题" aria-label="组成新试卷" onClick={onCompose}>
-      <FilePlus2 size={15} aria-hidden="true" /><span>组成新试卷</span>
+    <button type="button" className={primary ? "question-pick-primary" : undefined} disabled={busy} title="新建一份文档，按选择的先后放入这些题" aria-label="组成新文档" onClick={onCompose}>
+      <FilePlus2 size={15} aria-hidden="true" /><span>组成新文档</span>
     </button>
   );
   return (
