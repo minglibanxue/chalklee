@@ -9,6 +9,7 @@ import { checkBaiduOcrAccess } from "../conversion/baiduOcr";
 import { checkDeepSeekKey } from "../conversion/deepseekOcr";
 import { Doc2xPageRecognizer } from "../conversion/doc2xOcr";
 import { MineruLocalPageRecognizer } from "../conversion/mineruLocalOcr";
+import { PaddleLocalPageRecognizer } from "../conversion/paddleLocalOcr";
 import { pageRecognizer, type ConversionOcr } from "../conversion/pageOcr";
 import { SoMarkPageRecognizer } from "../conversion/somarkOcr";
 import { draftKey, draftName, readSettingsFile, seal, serializer, settingsFile, textField, unseal, writeSettingsFile } from "./addedServices";
@@ -100,7 +101,7 @@ export function normalizeServiceUrl(value: unknown): string {
   try { url = new URL(textField(value)?.trim() ?? ""); } catch { throw new Error("请填写完整的服务地址，例如 http://127.0.0.1:8000。"); }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("服务地址应以 http:// 或 https:// 开头。");
   if (url.username || url.password || url.search || url.hash) throw new Error("服务地址不能包含凭据、查询参数或锚点。");
-  url.pathname = url.pathname.replace(/\/+$/, "").replace(/(?:\/v1)?\/(?:docs|redoc|openapi\.json|health|tasks|file_parse)$/i, "").replace(/\/v1$/i, "") || "/";
+  url.pathname = url.pathname.replace(/\/+$/, "").replace(/(?:\/v1)?\/(?:docs|redoc|openapi\.json|health|tasks|file_parse|layout-parsing)$/i, "").replace(/\/v1$/i, "") || "/";
   return url.href.replace(/\/$/, "");
 }
 const sameOrigin = (left: string | undefined, right: string | undefined) => {
@@ -134,6 +135,7 @@ function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string
       const apiKey = key("apiKey");
       return { provider, baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl), ...(apiKey ? { apiKey } : {}) };
     }
+    case "paddleocr-vl-local": return { provider, baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl) };
     case "somark": {
       // The documented base ends in /api/v1; the recognizer adds that path back when it calls /parse/sync.
       const baseUrl = normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl).replace(/\/api$/i, "");
@@ -204,6 +206,7 @@ export async function testOcrConnection(draft: OcrConfigDraft): Promise<OcrConne
   if (ocr.provider === "deepseek") await checkDeepSeekKey(ocr.connection, signal);
   else if (ocr.provider === "baidu-paddleocr-vl") await checkBaiduOcrAccess(ocr.credentials, signal);
   else if (ocr.provider === "mineru-local") await new MineruLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
+  else if (ocr.provider === "paddleocr-vl-local") await new PaddleLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "somark") await new SoMarkPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "doc2x") await new Doc2xPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else await pageRecognizer(ocr).recognize(OCR_TEST_PAGE, "chalklee-ocr-test.png", signal);

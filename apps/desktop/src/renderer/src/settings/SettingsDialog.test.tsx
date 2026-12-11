@@ -127,6 +127,8 @@ const menuOptions = () => Array.from(container.querySelectorAll(".app-select-men
 /** Opens a row's dropdown and lists its options. */
 async function menu(id: string) { await click(trigger(id)); return menuOptions().map(item => item.textContent); }
 const pick = (label: string) => click(menuOptions().find(item => item.textContent === label)!);
+/** Picks an option under one of the menu's headings, where the same name can appear twice. */
+const pickIn = (group: string, label: string) => click(Array.from(container.querySelectorAll(`.app-select-menu [role="group"][aria-label="${group}"] .app-select-option`)).find(item => item.textContent === label)!);
 /** The list's "添加" asks for the type first, then opens that type's form. */
 async function addFromMenu(type = "AI 大模型") { await menu("ai-add"); await pick(type); await flush(); }
 async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -365,7 +367,9 @@ describe("settings window", () => {
     // DeepSeek OCR comes first while there is none; it needs only an API Key.
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
     expect(container.querySelector('[data-setting-id="ocr-secret-key"]')).toBeNull();
-    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "MinerU 本地部署", "SoMark", "Doc2X"]);
+    // Services the teacher or the school deployed come last, under their own heading.
+    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "SoMark", "Doc2X", "PaddleOCR-VL", "MinerU"]);
+    expect(Array.from(container.querySelectorAll(".app-select-menu .app-select-group-label")).map(item => item.textContent)).toEqual(["在线服务", "本地部署"]);
     // SoMark has its own API Key and a service address the recognizer adds /api/v1/parse/sync to.
     await pick("SoMark");
     expect(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!.value).toBe("https://somark.cn");
@@ -378,7 +382,8 @@ describe("settings window", () => {
     expect(button("测试连接").title).toBe("检查 Key 和上传权限，不消耗识别额度");
     // A self-hosted MinerU needs its address; its key is only for a service that set one.
     await click(trigger("ocr-provider"));
-    await pick("MinerU 本地部署");
+    await pickIn("本地部署", "MinerU");
+    expect(trigger("ocr-provider").textContent).toBe("MinerU 本地部署");
     const address = () => container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!;
     expect(address().value).toBe("http://127.0.0.1:8000");
     expect(container.querySelector('[data-setting-id="ocr-api-key"]')?.textContent).toContain("服务设置了 API Key 时填写");
@@ -386,6 +391,16 @@ describe("settings window", () => {
     await type(address(), "http://192.168.1.20:8000");
     await click(button("测试连接"));
     expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({ name: "MinerU 本地部署", provider: "mineru-local", baseUrl: "http://192.168.1.20:8000" });
+    // A self-hosted PaddleOCR-VL has no key at all.
+    await click(trigger("ocr-provider"));
+    await pickIn("本地部署", "PaddleOCR-VL");
+    expect(trigger("ocr-provider").textContent).toBe("PaddleOCR-VL 本地部署");
+    expect(address().value).toBe("http://127.0.0.1:8080");
+    expect(container.querySelector('[data-setting-id="ocr-api-key"]')).toBeNull();
+    expect(button("测试连接").title).toBe("识别一页测试图片");
+    await type(address(), "http://192.168.1.16:8000");
+    await click(button("测试连接"));
+    expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({ name: "PaddleOCR-VL 本地部署", provider: "paddleocr-vl-local", baseUrl: "http://192.168.1.16:8000" });
     await click(trigger("ocr-provider"));
     await pick("百度智能云 PaddleOCR-VL");
     expect(container.querySelector('[data-setting-id="ocr-base-url"]')).toBeNull();

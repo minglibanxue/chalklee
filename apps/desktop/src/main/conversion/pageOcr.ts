@@ -4,6 +4,7 @@ import { Doc2xPageRecognizer, type Doc2xConnection } from "./doc2xOcr";
 import { GlmPageRecognizer, QwenPageRecognizer } from "./cloudPageOcr";
 import { MineruLocalPageRecognizer, type MineruLocalConnection } from "./mineruLocalOcr";
 import { MineruPageRecognizer } from "./mineruOcr";
+import { PaddleLocalPageRecognizer, type PaddleLocalConnection } from "./paddleLocalOcr";
 import type { PageRecognizer } from "./ocrReference";
 import { SoMarkPageRecognizer, type SoMarkConnection } from "./somarkOcr";
 
@@ -16,6 +17,7 @@ export type ConversionOcr =
   | { provider: "glm-ocr" | "mineru"; apiKey: string }
   | { provider: "qwen-ocr"; apiKey: string; workspaceId: string }
   | ({ provider: "mineru-local" } & MineruLocalConnection)
+  | ({ provider: "paddleocr-vl-local" } & PaddleLocalConnection)
   | ({ provider: "somark" } & SoMarkConnection)
   | ({ provider: "doc2x" } & Doc2xConnection);
 
@@ -27,6 +29,7 @@ export function pageRecognizer(ocr: ConversionOcr): PageRecognizer {
     case "qwen-ocr": return new QwenPageRecognizer(ocr.apiKey, ocr.workspaceId);
     case "mineru": return new MineruPageRecognizer(ocr.apiKey);
     case "mineru-local": return new MineruLocalPageRecognizer(ocr);
+    case "paddleocr-vl-local": return new PaddleLocalPageRecognizer(ocr);
     case "somark": return new SoMarkPageRecognizer(ocr);
     case "doc2x": return new Doc2xPageRecognizer(ocr);
   }

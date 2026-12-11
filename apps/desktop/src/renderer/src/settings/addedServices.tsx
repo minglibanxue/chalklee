@@ -33,7 +33,10 @@ const SERVICE_TYPE_ICONS: Record<ServiceType, LucideIcon> = { model: Sparkles, o
 const modelGroup = (preset: (typeof AI_PROVIDER_PRESETS)[number]) => preset.cli ? "命令行工具" : "模型服务";
 /** The providers of one type; a configuration can only switch among these. */
 export function providerOptions(type: ServiceType): AppSelectOption[] {
-  if (type === "ocr") return OCR_PROVIDERS.map(provider => ({ value: `${OCR_PREFIX}${provider.id}`, label: provider.label }));
+  // Services deployed by the teacher or the school come last, apart: most teachers only need the first part.
+  if (type === "ocr") return OCR_PROVIDERS.map(provider => ({
+    value: `${OCR_PREFIX}${provider.id}`, label: provider.local?.menuLabel ?? provider.label, group: provider.local ? "本地部署" : "在线服务"
+  }));
   if (type === "search") return (Object.keys(SEARCH_SERVICE_LABELS) as SearchProviderId[]).map(id => ({ value: `${SEARCH_PREFIX}${id}`, label: SEARCH_SERVICE_LABELS[id] }));
   return AI_PROVIDER_PRESETS.filter(preset => aiProviderGroup(preset.id) === preset.id)
     .map(preset => ({ value: preset.id, label: preset.label, title: preset.description, group: modelGroup(preset) }));

@@ -1,8 +1,13 @@
 /** OCR models, each added with its own keys. */
-export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "mineru-local" | "somark" | "doc2x";
+export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "somark" | "doc2x" | "paddleocr-vl-local" | "mineru-local";
 export type OcrKeyField = "apiKey" | "secretKey";
 export interface OcrProvider {
   id: OcrProviderId; label: string; keys: readonly OcrKeyField[];
+  /**
+   * Deployed by the teacher or the school, listed apart under 本地部署 by `menuLabel`, which needs no word for that.
+   * Its name elsewhere, `label`, still says so.
+   */
+  local?: { menuLabel: string };
   /** Where to get the keys; a self-hosted service has none to get. */
   keyUrl?: string;
   /** The keys may be left empty, as a self-hosted service without one asks for none. */
@@ -43,13 +48,6 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   keyUrl: "https://mineru.net/apiManage/token",
   note: "使用精度版文档解析，上传页面后等待识别结果。"
 }, {
-  id: "mineru-local",
-  label: "MinerU 本地部署",
-  keys: ["apiKey"],
-  keysOptional: true,
-  baseUrl: "http://127.0.0.1:8000",
-  note: "支持 MinerU 2.2 及以上版本的 API 服务。"
-}, {
   id: "somark",
   label: "SoMark",
   keys: ["apiKey"],
@@ -63,6 +61,22 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   keyUrl: "https://open.noedgeai.com/",
   baseUrl: "https://v2.doc2x.noedgeai.com",
   note: "按页计费。未充值的账户一次只识别一页，转换扫描件会慢一些。"
+}, {
+  id: "paddleocr-vl-local",
+  label: "PaddleOCR-VL 本地部署",
+  local: { menuLabel: "PaddleOCR-VL" },
+  keys: [],
+  // The port `paddlex --serve` and PaddleOCR's own serving guide start on.
+  baseUrl: "http://127.0.0.1:8080",
+  note: "支持按 PaddleOCR 文档部署的 PaddleOCR-VL 服务。"
+}, {
+  id: "mineru-local",
+  label: "MinerU 本地部署",
+  local: { menuLabel: "MinerU" },
+  keys: ["apiKey"],
+  keysOptional: true,
+  baseUrl: "http://127.0.0.1:8000",
+  note: "支持 MinerU 2.2 及以上版本的 API 服务。"
 }];
 export const QWEN_OCR_MODEL = "qwen-vl-ocr-2026-09-28";
 export const QWEN_OCR_WORKSPACE_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
