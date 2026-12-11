@@ -81,6 +81,21 @@
   transition: color .12s ease, opacity .12s ease, background-color .12s ease, border-color .12s ease, box-shadow .12s ease;
 }
 
+/* Reuse the same two Lucide drawings across the paper. The buttons provide their own names. */
+.chalklee-question-object-head > .chalklee-question-grip::before,
+.chalklee-question-basket-mark::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  background-color: currentColor;
+  mask: url("../../assets/lucide/grip-vertical.svg") center / contain no-repeat;
+  forced-color-adjust: none;
+}
+.chalklee-question-basket-mark::before {
+  width: 13px;
+  height: 13px;
+  mask-image: url("../../assets/lucide/shopping-basket.svg");
+}
 .chalklee-question-grip { cursor: grab; }
 .chalklee-question-grip:active { cursor: grabbing; }
 .chalklee-question-grip { touch-action: none; }

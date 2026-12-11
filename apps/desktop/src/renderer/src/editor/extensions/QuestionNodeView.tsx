@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -361,7 +361,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             setConfirmDelete(false);
             if (!nextOpen) editor.view.focus();
           }}
-        ><GripVertical size={15} /></button>
+        />
         {picking ? <button
           type="button"
           className={`chalklee-question-pick${picked ? " selected" : ""}`}
@@ -381,7 +381,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           disabled={basketBusy}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
-        ><ShoppingBasket size={13} strokeWidth={2.2} /></button> : null}
+        /> : null}
         {missingParts.length || aiToCheck || spaceOffered || noteOffered ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (
