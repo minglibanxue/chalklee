@@ -1,4 +1,5 @@
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
+import { chalkLeeFlowTextPositions } from "./flowTextPositions";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -535,6 +536,7 @@ function measureChalkLeeFlowRects(
   appendAtom: (atom: ChalkLeeMeasuredAtom, position?: number) => void,
   cache?: ChalkLeeFlowMeasurements
 ) {
+  const indexedPosition = content === editor.view.dom ? chalkLeeFlowTextPositions(editor.state.doc) : undefined;
   const excludeText = content.closest(PAGINATION_TEXT_EXCLUSIONS) !== null;
   const range = content.ownerDocument.createRange();
   const filter = {
@@ -552,11 +554,19 @@ function measureChalkLeeFlowRects(
     const rects = Array.from(range.getClientRects()).filter((rect) => rect.height > .5 && rect.width > .01);
     const lineRects = rects.filter((rect, index) => index === 0 || Math.abs(rect.top - rects[index - 1].top) > .75);
     const characterTops = lineRects.length > 1 ? new Map<number, number>() : undefined;
+    if (!lineRects.length) return;
+    const start = indexedPosition?.(textNode);
+    // The first visible character normally begins the first line. A collapsed
+    // leading space or hidden control still takes the ordinary range search.
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 1);
+    const first = range.getClientRects()[0];
     for (const rect of lineRects) {
-      const offset = chalkLeeLineStartOffset(textNode, rect.top, range, characterTops);
+      const offset = rect === lineRects[0] && first && first.width > .01 && first.height > .5 && Math.abs(first.top - rect.top) <= .75
+        ? 0 : chalkLeeLineStartOffset(textNode, rect.top, range, characterTops);
       let pos: number;
       try {
-        pos = editor.view.posAtDOM(textNode, offset);
+        pos = start === undefined ? editor.view.posAtDOM(textNode, offset) : start + offset;
       } catch {
         continue;
       }
@@ -573,8 +583,8 @@ function measureChalkLeeFlowRects(
   };
   const measureAtomsIn = (root: Node, useAtom: (atom: ChalkLeeMeasuredAtom) => void) => {
     if (!(root instanceof Element)) return;
-    if (root !== content && root.matches(PAGINATION_ATOMS)) measureChalkLeeAtom(editor, root as HTMLElement, longTables, useAtom);
-    for (const element of root.querySelectorAll<HTMLElement>(PAGINATION_ATOMS)) measureChalkLeeAtom(editor, element, longTables, useAtom);
+    if (root !== content && root.matches(PAGINATION_ATOMS)) measureChalkLeeAtom(editor, root as HTMLElement, longTables, useAtom, indexedPosition);
+    for (const element of root.querySelectorAll<HTMLElement>(PAGINATION_ATOMS)) measureChalkLeeAtom(editor, element, longTables, useAtom, indexedPosition);
   };
   if (!cache) {
     measureTextIn(content, appendLine);
@@ -635,7 +645,8 @@ function measureChalkLeeAtom(
   editor: Editor,
   element: HTMLElement,
   longTables: Set<HTMLElement>,
-  useAtom: (atom: ChalkLeeMeasuredAtom) => void
+  useAtom: (atom: ChalkLeeMeasuredAtom) => void,
+  indexedPosition?: (node: Node) => number | undefined
 ) {
   if (element.closest("[data-linked-placeholder='true'], .chalklee-image-pair-row, .chalklee-auto-image-row") || element.getClientRects().length === 0) return;
   const keepTogetherQuestion = element.closest<HTMLElement>("[data-pagination-keep-together='true']");
@@ -649,7 +660,7 @@ function measureChalkLeeAtom(
   if (rect.height <= .5) return;
   // A table's own element maps to its first row; a page beginning with the table starts before it. A box kept
   // whole maps to its first paragraph the same way, and would start the next page inside itself, under its title.
-  const pos = chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : element.matches(".chalklee-box") ? "box" : undefined);
+  const pos = (inline ? indexedPosition?.(element) : undefined) ?? chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : element.matches(".chalklee-box") ? "box" : undefined);
   if (pos == null) return;
   useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top: rect.top, bottom: rect.bottom });
 }
