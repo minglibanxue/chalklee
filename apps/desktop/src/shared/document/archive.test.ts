@@ -66,6 +66,25 @@ it.each([
 });
 
 describe("saving an editable ChalkLee archive", () => {
+  it("saves the same paper and resources with a separately compressed document entry or the ordinary encoder", async () => {
+    const paper = createEmptyChalkLeeDocument("试卷");
+    const figure = image("figure", [1, 2, 3]);
+    const opened = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, [figure]));
+    const edited = { ...paper, metadata: { ...paper.metadata, title: "已改" } };
+    const saved = await opened.prepareSave(edited, [figure], async (path, text, date) => {
+      const entry = new JSZip();
+      entry.file(path, text, { date });
+      const packed = await entry.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } });
+      return (await JSZip.loadAsync(packed)).file(path)!;
+    });
+    const fallback = await opened.prepareSave(edited, [figure], async () => undefined);
+    const zip = await JSZip.loadAsync(saved.data, { checkCRC32: true });
+    expect(zip.file("document.json")?.date).toEqual((await JSZip.loadAsync(fallback.data)).file("document.json")?.date);
+    expect(await readChalkLeeArchive(saved.data)).toEqual(fallback.canonical);
+    expect(await readChalkLeeArchive(fallback.data)).toEqual(saved.canonical);
+    expect(zipCompressionMethods(saved.data).get("document.json")).toBe(8);
+  });
+
   it("keeps STORE and DEFLATE entries in a mixed archive across text edits", async () => {
     const document = createEmptyChalkLeeDocument("试卷");
     const figure = image("figure", [1, 2, 3]);

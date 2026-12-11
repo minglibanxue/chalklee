@@ -48,9 +48,12 @@ interface PackedArchive {
 
 type PackedZipEntry = JSZip.JSZipObject & { _data?: { compression?: { magic: string }; compressedContent?: Uint8Array } };
 
+/** A prepared ZIP member must contain exactly the supplied JSON, path and timestamp. */
+type PrepareDocumentEntry = (path: string, text: string, date: Date) => Promise<JSZip.JSZipObject | undefined>;
+
 export interface EditableChalkLeeArchive {
   archive: ChalkLeeArchive;
-  prepareSave(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<{ data: ArrayBuffer; canonical: ChalkLeeArchive }>;
+  prepareSave(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], prepareEntry?: PrepareDocumentEntry): Promise<{ data: ArrayBuffer; canonical: ChalkLeeArchive }>;
 }
 
 /**
@@ -66,8 +69,8 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
   let packed = packedArchive(zip, archive.manifest);
   return {
     archive,
-    async prepareSave(document, assets) {
-      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed);
+    async prepareSave(document, assets, prepareEntry) {
+      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry });
       const metadata = parseArchiveMetadata(parseJson<ChalkLeeManifest>(manifestJson, MANIFEST_PATH), documentJson);
       // These are the same bytes that were just written or matched by digest.
       const canonical = { ...metadata, assets: Object.fromEntries(assets.map(asset => [asset.id, asset.data])) };
@@ -108,7 +111,7 @@ async function packChalkLeeArchive(
   document: ChalkLeeDocument,
   assets: ChalkLeeArchiveAssetInput[],
   previous?: PackedArchive,
-  options?: ChalkLeeArchiveCreationOptions
+  options?: ChalkLeeArchiveCreationOptions & { prepareEntry?: PrepareDocumentEntry }
 ) {
   if (document.appearance.design) validateChalkLeeDesign(document.appearance.design.css);
   validateBoxStyles(document);
@@ -144,7 +147,9 @@ async function packChalkLeeArchive(
   const zip = new JSZip();
   zip.file(MIMETYPE_PATH, CHALKLEE_MEDIA_TYPE, { compression: "STORE", date: archiveDate });
   zip.file(MANIFEST_PATH, manifestJson, { date: archiveDate });
-  zip.file(DOCUMENT_PATH, documentJson, {
+  const documentEntry = await options?.prepareEntry?.(DOCUMENT_PATH, documentJson, archiveDate);
+  if (documentEntry) zip.files[DOCUMENT_PATH] = documentEntry;
+  else zip.file(DOCUMENT_PATH, documentJson, {
     date: archiveDate,
     // Interactive saves favor low latency. The document JSON is highly
     // compressible; keep the same ZIP format and reuse verified image entries.
