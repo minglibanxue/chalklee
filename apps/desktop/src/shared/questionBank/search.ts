@@ -430,7 +430,7 @@ export function questionFolderPaths(relativePath: string): string[] {
 
 const matchesFolderPrefix = (relativePath: string, folder: string) => relativePath.startsWith(`${folder}/`);
 
-function compareFolderPaths(left: string, right: string): number {
+export function compareFolderPaths(left: string, right: string): number {
   const a = left.split("/"), b = right.split("/");
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
     const order = collator.compare(a[index], b[index]);
@@ -524,7 +524,7 @@ export function normalizeQuestionQuery(query: string): string[] {
 
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
-function nodeText(node: JsonNode | undefined): string {
+export function nodeText(node: JsonNode | undefined): string {
   if (!node) return "";
   switch (node.type) {
     case "text": return (node.text ?? "").replace(/\$/g, "＄");
@@ -632,7 +632,7 @@ export function questionContentHash(node: unknown): string {
   return cyrb53(JSON.stringify(questionFingerprint(node)) ?? "");
 }
 
-function cyrb53(text: string): string {
+export function cyrb53(text: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let index = 0; index < text.length; index++) {
     const character = text.charCodeAt(index);
@@ -1518,7 +1518,7 @@ function matchesTags(group: QuestionGroup, filters: QuestionBankFilters) {
   return filters.tagMatch === "all" ? units.every(met) : units.some(met);
 }
 
-function createTagTreeCounter(tree: QuestionTagTree) {
+export function createTagTreeCounter(tree: QuestionTagTree) {
   type GroupCounter = { entry: QuestionBankCount; lastQuestion: number };
   const counters = new Map<string, GroupCounter>();
   const holders = new Map<string, GroupCounter[]>();

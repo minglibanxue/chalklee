@@ -1296,6 +1296,8 @@ function registerIpc(): void {
   handleDesktop("question-bank:document-notes", () => questionBank.documentNotes());
   handleDesktop("question-bank:snapshot", (_event, filePath: string, questionId: string, includeSolutionAssets?: boolean) =>
     questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false));
+  handleDesktop("question-bank:search-knowledge", (_event, request: unknown) => questionBank.searchKnowledge(request));
+  handleDesktop("question-bank:knowledge-snapshot", (_event, filePath: string, knowledgeId: string) => questionBank.knowledgeSnapshot(String(filePath), String(knowledgeId)));
   const figureRedraws = new Map<string, AbortController>();
   handleDesktop("figure:redraw", async (_event, value: unknown): Promise<FigureRedrawResult> => {
     const request = validFigureRedrawRequest(value);

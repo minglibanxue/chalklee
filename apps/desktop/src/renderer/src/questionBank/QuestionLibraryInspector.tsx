@@ -1,4 +1,5 @@
-import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
@@ -23,10 +24,12 @@ interface QuestionEditing {
   onOpenPaper(location: QuestionBankLocation): void;
 }
 
-export function QuestionLibraryInspector({ width, hidden, question, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
+export function QuestionLibraryInspector({ width, hidden, question, knowledge, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   width: number;
   hidden: boolean;
   question: QuestionBankResult | null;
+  /** While the library lists knowledge: the one chosen there, shown in place of a question. */
+  knowledge?: { item: KnowledgeResult | null; onOpen(item: KnowledgeResult): void };
   /** Incremented when the teacher explicitly asks to inspect all copies of the selected question. */
   expandSourcesRequest?: number;
 }) {
@@ -43,6 +46,24 @@ export function QuestionLibraryInspector({ width, hidden, question, expandSource
       expanded: sourceList.expandRequest !== expandSourcesRequest && expandSourcesRequest > 0
     });
   }
+  if (knowledge) return (
+    <aside className="workspace-inspector question-library-inspector" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
+      <section className="inspector-section question-library-properties">
+        <h2 className="inspector-section-heading">
+          <span className="inspector-section-toggle">
+            <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />
+            <span className="inspector-section-title">知识属性</span>
+          </span>
+        </h2>
+        <div className="inspector-section-content">
+          <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
+            {knowledge.item ? <KnowledgeProperties item={knowledge.item} onOpen={knowledge.onOpen} />
+              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择知识"><p>在中间点选一条知识，查看它的知识点和来源。</p></PanelEmptyNote>}
+          </SidebarOverlayScrollArea>
+        </div>
+      </section>
+    </aside>
+  );
   return (
     <aside className="workspace-inspector question-library-inspector" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
       <section className="inspector-section question-library-properties">
@@ -64,6 +85,37 @@ export function QuestionLibraryInspector({ width, hidden, question, expandSource
         </div>
       </section>
     </aside>
+  );
+}
+
+/** Where a piece of knowledge is and what it is about; it changes in its document, its knowledge points with the questions after it. */
+function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(item: KnowledgeResult): void }) {
+  return (
+    <div className="chalklee-question-settings chalklee-question-settings-panel question-library-settings" role="group" aria-label="知识属性">
+      <section className="chalklee-property-group" aria-label="常用设置">
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
+            <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>知识点</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
+          </div>
+          {item.trail.length ? <div className="chalklee-property-row chalklee-property-count" title={item.trail.join(" › ")}>
+            <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>位置</span><small className="question-library-knowledge-value">{item.trail.join(" › ")}</small>
+          </div> : null}
+        </div>
+      </section>
+      <p className="question-library-note">知识点取自它后面例题的标签，内容在文档中修改。</p>
+      <section className="chalklee-property-group question-library-source" aria-label="来源">
+        <header>
+          <span>来源</span>
+          {item.copies ? <small>另有 {item.copies} 份文档</small> : null}
+        </header>
+        <div className="chalklee-property-card">
+          <button type="button" className="chalklee-property-row chalklee-property-link question-library-source-row"
+            title={`打开文档并定位到这里\n${item.relativePath}`} onClick={() => onOpen(item)}>
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{item.documentTitle}</span><ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 

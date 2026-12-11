@@ -78,7 +78,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   picker?: boolean;
 }) {
   const { tree, tagTree, selection, setSelection, collapsed, toggleCollapsed, setCollapsed, editTagTree, response } = library;
-  const counts = response?.facets.tagTree;
+  const counts = library.facets?.tagTree;
   const usedTags = useMemo(() => new Set(counts?.used ?? []), [counts]);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [menu, setMenu] = useState<{ id: number; row: Row | null; x: number; y: number } | null>(null);
@@ -363,8 +363,8 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
 
   const scope = selection.scope;
   // Questions taken out of the library wait at the end, like a bin; the row shows once there are some.
-  const removedCount = response?.facets.removed ?? 0;
-  const removedRow = picker || hideRemoved || query || (!removedCount && scope !== "removed") ? null : (
+  const removedCount = library.kind === "knowledge" ? 0 : response?.facets.removed ?? 0;
+  const removedRow = picker || hideRemoved || library.kind === "knowledge" || query || (!removedCount && scope !== "removed") ? null : (
     <>
       <div className={`question-tag-row removed${scope === "removed" ? " active" : ""}${removedCount ? "" : " empty"}`}>
         <span className="question-tag-twist" aria-hidden="true" />

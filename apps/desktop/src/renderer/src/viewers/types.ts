@@ -7,6 +7,7 @@ import type { SourceFrameReplaced } from "../editor/sourceFraming";
 export interface WordBlockPlace { block: string; at: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
 import type { AssistantSelection } from "../../../shared/agent/assistant";
 import type { SourceFrameHandOff } from "../../../shared/agent/sourceFrameHandOff";
@@ -349,6 +350,8 @@ export interface PreviewController {
   pickableQuestions?(): Array<{ id: string; label: string }>;
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
+  /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */
+  insertKnowledge?(snapshot: KnowledgeSnapshot): { blockIds: string[] };
   /** ChalkLee editors only: what an AI asks about the pictures of the document. */
   figures?(request: import("../../../shared/redraw/figureAgent").FigureAgentRequest): Promise<unknown>;
   /** ChalkLee editors only: where content falls on the pages shown. */

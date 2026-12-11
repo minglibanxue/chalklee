@@ -22,6 +22,8 @@ import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFram
 import { questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
 import { keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
+import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { chalkLeeElementScale } from "./viewport";
@@ -3183,6 +3185,61 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { inserted: content.length, appended, questionIds: prepared.questionIds, ...(replacing ? { replaced: replacing.label } : {}) };
   }, [editor]);
 
+  /**
+   * Knowledge from the library goes where the caret is: in place of an empty line, else after the caret's block (after
+   * its box, which cannot hold a heading); without a caret, at the end. The caret is left at its end, so questions
+   * put in next, from the library beside the paper, follow it.
+   */
+  const insertKnowledge = useCallback((snapshot: KnowledgeSnapshot): { blockIds: string[] } => {
+    if (!editor || editor.isDestroyed) throw new Error("文档尚未就绪，请稍后再试。");
+    flushChalkLeePendingEditorDrafts(editor);
+    const current = archiveRef.current;
+    const prepared = prepareKnowledgeInsertion(snapshot, current);
+    if (!prepared.nodes.length) return { blockIds: [] };
+    const nextArchive: ChalkLeeArchive = {
+      ...current,
+      manifest: {
+        ...current.manifest,
+        assets: [...current.manifest.assets, ...prepared.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: asset.sha256 }))]
+      },
+      assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) }
+    };
+    const content = prepareInsertedEditorContent(prepared.nodes, nextArchive.document);
+    const { doc, selection } = editor.state;
+    let position: number, replacementEnd: number;
+    const caretBlock = editorFocusedRef.current && selection.$from.depth >= 1 ? selection.$from.node(1) : null;
+    if (caretBlock?.type.name === "paragraph" && caretBlock.content.size === 0) {
+      position = selection.$from.before(1);
+      replacementEnd = selection.$from.after(1);
+    } else if (caretBlock) {
+      position = replacementEnd = topLevelInsertPosition(editor);
+    } else {
+      const last = doc.lastChild;
+      position = replacementEnd = last?.type.name === "paragraph" && last.content.size === 0 ? doc.content.size - last.nodeSize : doc.content.size;
+    }
+    const nodes = content.map(node => editor.schema.nodeFromJSON(node));
+    const size = nodes.reduce((total, node) => total + node.nodeSize, 0);
+    archiveRef.current = nextArchive;
+    const transaction = closeHistory(editor.state.tr.replaceWith(position, replacementEnd, nodes));
+    const end = position + size, last = nodes[nodes.length - 1];
+    // In its last line; a box, table or picture last is selected whole, so what comes next goes after it, not in it.
+    if (last.isTextblock) transaction.setSelection(TextSelection.create(transaction.doc, end - 1));
+    else if (last.type.spec.selectable !== false) transaction.setSelection(NodeSelection.create(transaction.doc, end - last.nodeSize));
+    else transaction.setSelection(TextSelection.near(transaction.doc.resolve(end), -1));
+    editor.view.dispatch(transaction);
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editorFocusedRef.current = true;
+    editor.view.focus();
+    setEditorNotice(`已插入“${snapshot.title}”，可撤销`);
+    const firstId = prepared.blockIds[0];
+    window.setTimeout(() => {
+      Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+        .find(element => element.dataset.nodeId === firstId)
+        ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }, 120);
+    return { blockIds: prepared.blockIds };
+  }, [editor]);
+
   const present = useCallback(() => {
     if (paperRef.current && paginationReady) {
       presentChalkLeePaper(
@@ -3620,6 +3677,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
     insertQuestions,
+    insertKnowledge,
     pickableQuestions: () => editor && !editor.isDestroyed ? chalkLeePickableQuestions(editor.state.doc) : [],
     ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
@@ -3993,7 +4051,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertKnowledge, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

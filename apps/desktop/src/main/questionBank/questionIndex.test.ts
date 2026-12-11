@@ -55,6 +55,29 @@ async function openIndex(options: ConstructorParameters<typeof QuestionBankIndex
 }
 
 describe("workspace question bank index", () => {
+  it("lists knowledge from saved lectures, keeps it in the cache and reads it back with its pictures", async () => {
+    const lecture = path.join(root, "初三", "函数讲义.chalklee");
+    await writePaper(lecture, [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k>0 时两支分别在第一、三象限，k<0 时在第二、四象限。")),
+      { type: "image", attrs: { id: "fig", assetId: "img9", widthPt: 120 } },
+      { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
+    ], [{ id: "img9", data: png(9) }]);
+    const index = await openIndex();
+    const found = index.searchKnowledge({ query: "双曲线" });
+    expect(found.items).toMatchObject([{ knowledgeId: "h1", title: "考点一 反比例函数的图象", tags: ["反比例函数"], imageCount: 1 }]);
+    expect(found.facets.tagTree?.used).toEqual(["反比例函数"]);
+    const snapshot = await index.knowledgeSnapshot(lecture, "h1");
+    expect(snapshot.nodes.map(node => node.attrs?.id)).toEqual(["h1", "p1", "fig"]);
+    expect(snapshot.assets.map(asset => asset.id)).toEqual(["img9"]);
+    expect(snapshot.document.content.content).toHaveLength(3);
+    await expect(index.knowledgeSnapshot(lecture, "q9")).rejects.toThrow("这段知识已不存在");
+    index.close();
+
+    const reopened = await openIndex();
+    expect(reopened.searchKnowledge({ query: "" }).items.map(item => item.knowledgeId)).toEqual(["h1"]);
+  });
+
   it("finds a document's questions by its note, lists the note for file searches and keeps it in the cache once", async () => {
     const paper = path.join(root, "初三", "期中.chalklee");
     await writePaper(paper, [question("q4", "一次函数的图象"), question("q5", "勾股定理")], [], "实验中学 2024 秋季期中，均分 78");
@@ -176,7 +199,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(17);
+    expect(cache.version).toBe(18);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -191,7 +214,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(17);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(18);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();

@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance } from "@chalklee/format";
-import type { QuestionSnapshot } from "./search";
+import type { KnowledgeSnapshot } from "./knowledge";
+import type { QuestionSnapshot, QuestionSnapshotAsset } from "./search";
 
 /** A question's content as ChalkLee JSON, the shape the editor's JSONContent also has. */
 export interface QuestionCopyNode { type?: string; attrs?: Record<string, any>; content?: QuestionCopyNode[]; [key: string]: any }
@@ -27,6 +28,73 @@ const STYLE_TABLES: Record<string, keyof ChalkLeeDocument["appearance"]> = {
 const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/bmp": "bmp" };
 
 /**
+ * Copies saved blocks into a target document: fresh IDs, links kept only inside what is copied, pictures the target
+ * already holds reused and the others added once, and styles the target lacks left to its defaults.
+ */
+function blockCopier(
+  target: { document: ChalkLeeDocument; manifest: Pick<ChalkLeeManifest, "assets"> },
+  createId: () => string,
+  createAssetId: () => string,
+  /** What the copied blocks are, for saying a picture of theirs is missing: 题目 or 知识. */
+  what: string
+) {
+  const appearance = target.document.appearance as unknown as Record<string, Record<string, unknown> | undefined>;
+  const bySha = new Map<string, string>();
+  for (const asset of target.manifest.assets) if (/^[0-9a-f]{64}$/.test(asset.sha256)) bySha.set(asset.sha256, asset.id);
+  const assets: PreparedQuestionAsset[] = [];
+  return {
+    assets,
+    copy(nodes: readonly QuestionCopyNode[], snapshotAssets: readonly QuestionSnapshotAsset[]): QuestionCopyNode[] {
+      const ids = new Map<string, string>();
+      const pairs = new Map<string, string>();
+      const assetIds = new Map<string, string>();
+      for (const asset of snapshotAssets) {
+        const existing = bySha.get(asset.sha256);
+        if (existing) { assetIds.set(asset.id, existing); continue; }
+        const id = createAssetId();
+        const data = new Uint8Array(asset.data.slice(0));
+        assets.push({ id, path: `assets/${id}.${EXTENSIONS[asset.mediaType] ?? asset.path.split(".").pop() ?? "bin"}`, mediaType: asset.mediaType, sha256: asset.sha256, data });
+        bySha.set(asset.sha256, id);
+        assetIds.set(asset.id, id);
+      }
+      const collectIds = (node: QuestionCopyNode) => {
+        if (typeof node.attrs?.id === "string") ids.set(node.attrs.id, createId());
+        node.content?.forEach(collectIds);
+      };
+      const rewrite = (node: QuestionCopyNode): QuestionCopyNode => {
+        const next: QuestionCopyNode = { ...node };
+        if (node.attrs) {
+          const attrs: Record<string, unknown> = { ...node.attrs };
+          if (typeof attrs.id === "string") attrs.id = ids.get(attrs.id);
+          if (typeof attrs.sourceBlankId === "string") {
+            // Links outside the copied question cannot survive the copy.
+            if (ids.has(attrs.sourceBlankId)) attrs.sourceBlankId = ids.get(attrs.sourceBlankId);
+            else delete attrs.sourceBlankId;
+          }
+          if (typeof attrs.imagePairId === "string") {
+            if (!pairs.has(attrs.imagePairId)) pairs.set(attrs.imagePairId, createId());
+            attrs.imagePairId = pairs.get(attrs.imagePairId);
+          }
+          if ((node.type === "image" || node.type === "imageInline") && typeof attrs.assetId === "string") {
+            const assetId = assetIds.get(attrs.assetId);
+            if (!assetId) throw new Error(`${what}图片缺失，请在${what}所在的文档中检查后重试。`);
+            attrs.assetId = assetId;
+          }
+          const table = STYLE_TABLES[node.type ?? ""];
+          if (table && typeof attrs.styleRef === "string" && !appearance[table]?.[attrs.styleRef]) delete attrs.styleRef;
+          next.attrs = attrs;
+        }
+        if (node.content) next.content = node.content.map(rewrite);
+        return next;
+      };
+      const sources = structuredClone(nodes) as QuestionCopyNode[];
+      sources.forEach(collectIds);
+      return sources.map(rewrite);
+    }
+  };
+}
+
+/**
  * Copy saved questions into another document as independent snapshots: fresh
  * IDs, auto numbering, the target's own styles, deduplicated images, and a
  * provenance anchor back to the source question. Blank room to write in is no
@@ -41,10 +109,7 @@ export function prepareQuestionInsertion(
   createAssetId: () => string = () => `asset_${crypto.randomUUID()}`,
   _options: { answerSpace?: boolean } = {}
 ): PreparedQuestionInsertion {
-  const appearance = target.document.appearance as unknown as Record<string, Record<string, unknown> | undefined>;
-  const bySha = new Map<string, string>();
-  for (const asset of target.manifest.assets) if (/^[0-9a-f]{64}$/.test(asset.sha256)) bySha.set(asset.sha256, asset.id);
-  const assets: PreparedQuestionAsset[] = [];
+  const copier = blockCopier(target, createId, createAssetId, "题目");
   const previous = target.document.provenance;
   const sources = [...(previous?.sources ?? [])];
   const anchors = [...(previous?.anchors ?? [])];
@@ -52,51 +117,7 @@ export function prepareQuestionInsertion(
   const questionIds: string[] = [];
 
   for (const snapshot of snapshots) {
-    const ids = new Map<string, string>();
-    const pairs = new Map<string, string>();
-    const assetIds = new Map<string, string>();
-    for (const asset of snapshot.assets) {
-      const existing = bySha.get(asset.sha256);
-      if (existing) { assetIds.set(asset.id, existing); continue; }
-      const id = createAssetId();
-      const data = new Uint8Array(asset.data.slice(0));
-      assets.push({ id, path: `assets/${id}.${EXTENSIONS[asset.mediaType] ?? asset.path.split(".").pop() ?? "bin"}`, mediaType: asset.mediaType, sha256: asset.sha256, data });
-      bySha.set(asset.sha256, id);
-      assetIds.set(asset.id, id);
-    }
-    const collectIds = (node: QuestionCopyNode) => {
-      if (typeof node.attrs?.id === "string") ids.set(node.attrs.id, createId());
-      node.content?.forEach(collectIds);
-    };
-    const rewrite = (node: QuestionCopyNode): QuestionCopyNode => {
-      const next: QuestionCopyNode = { ...node };
-      if (node.attrs) {
-        const attrs: Record<string, unknown> = { ...node.attrs };
-        if (typeof attrs.id === "string") attrs.id = ids.get(attrs.id);
-        if (typeof attrs.sourceBlankId === "string") {
-          // Links outside the copied question cannot survive the copy.
-          if (ids.has(attrs.sourceBlankId)) attrs.sourceBlankId = ids.get(attrs.sourceBlankId);
-          else delete attrs.sourceBlankId;
-        }
-        if (typeof attrs.imagePairId === "string") {
-          if (!pairs.has(attrs.imagePairId)) pairs.set(attrs.imagePairId, createId());
-          attrs.imagePairId = pairs.get(attrs.imagePairId);
-        }
-        if ((node.type === "image" || node.type === "imageInline") && typeof attrs.assetId === "string") {
-          const assetId = assetIds.get(attrs.assetId);
-          if (!assetId) throw new Error("题目图片缺失，请在题目所在的文档中检查后重试。");
-          attrs.assetId = assetId;
-        }
-        const table = STYLE_TABLES[node.type ?? ""];
-        if (table && typeof attrs.styleRef === "string" && !appearance[table]?.[attrs.styleRef]) delete attrs.styleRef;
-        next.attrs = attrs;
-      }
-      if (node.content) next.content = node.content.map(rewrite);
-      return next;
-    };
-    const source = structuredClone(snapshot.node) as QuestionCopyNode;
-    collectIds(source);
-    const copy = rewrite(source);
+    const [copy] = copier.copy([snapshot.node as QuestionCopyNode], snapshot.assets);
     copy.attrs = { ...copy.attrs, number: { mode: "auto" } };
     nodes.push(copy);
     const questionId = String(copy.attrs.id);
@@ -113,6 +134,21 @@ export function prepareQuestionInsertion(
     }
   }
 
-  return { nodes, assets, provenance: { method: previous?.method ?? "manual", ...previous, sources, anchors }, questionIds };
+  return { nodes, assets: copier.assets, provenance: { method: previous?.method ?? "manual", ...previous, sources, anchors }, questionIds };
+}
+
+/**
+ * A piece of knowledge copied into another document as it is: its heading or box first, the rest after. Questions in
+ * it keep the paper's numbering of their new place.
+ */
+export function prepareKnowledgeInsertion(
+  snapshot: Pick<KnowledgeSnapshot, "nodes" | "assets">,
+  target: { document: ChalkLeeDocument; manifest: Pick<ChalkLeeManifest, "assets"> },
+  createId: () => string = () => `node_${crypto.randomUUID()}`,
+  createAssetId: () => string = () => `asset_${crypto.randomUUID()}`
+): { nodes: QuestionCopyNode[]; assets: PreparedQuestionAsset[]; blockIds: string[] } {
+  const copier = blockCopier(target, createId, createAssetId, "知识");
+  const nodes = copier.copy(snapshot.nodes as QuestionCopyNode[], snapshot.assets);
+  return { nodes, assets: copier.assets, blockIds: nodes.map(node => String(node.attrs?.id ?? "")) };
 }
 

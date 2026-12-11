@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, X, Link2 } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
@@ -26,6 +26,7 @@ import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiAct
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { knowledgeTitleWords, type KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
@@ -423,6 +424,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // Framing ended, a place to check framed then is not framed again when it starts anew.
   useEffect(() => { if (!sourceCaptureActive) setFollowUpFrame(null); }, [sourceCaptureActive]);
   const [questionRevealRequest, setQuestionRevealRequest] = useState<{ fileId: string; questionId: string; terms?: QuestionBankHighlight } | null>(null);
+  // A heading or box to go to once its document is open, as for a piece of knowledge from 本地搜题.
+  const [blockRevealRequest, setBlockRevealRequest] = useState<{ fileId: string; nodeId: string } | null>(null);
+  // The library beside the paper listing questions for knowledge just put in, while it keeps that search.
+  const [knowledgeBeside, setKnowledgeBeside] = useState<{ searchId: string; title: string; placed: readonly string[] } | null>(null);
+  const [insertingKnowledge, setInsertingKnowledge] = useState(false);
   const [questionBasket, setQuestionBasket] = useState<QuestionBasketItem[]>([]);
   const questionBasketVersionRef = useRef(0);
   // Latest basket for async additions that finish after other edits.
@@ -2048,19 +2054,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    */
   function openBankBeside(
     path: string,
-    start: { request: QuestionReplaceRequest } | { conditions: LibrarySearchConditions; chosen: QuestionBankResult; sidebars?: BesideSidebars }
-  ) {
+    start: { request: QuestionReplaceRequest } | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars }
+  ): string | undefined {
     const owner = activeTab;
     if (documentOnly || !owner || owner.file.path !== path || ("request" in start && place !== "documents")) return;
+    let searchId: string | undefined;
     if ("request" in start) {
       listLike(path, start.request);
     } else {
-      const searchId = bankLibrary.startSearch(start.conditions);
-      bankLibrary.select(start.chosen);
+      searchId = bankLibrary.startSearch(start.conditions);
       bankAutoRef.current = null;
-      setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
+      if (start.chosen) {
+        bankLibrary.select(start.chosen);
+        setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
+      } else setBankPinned(null);
     }
-    if (bankShown) return;
+    if (bankShown) return searchId;
     if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
       notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
       return;
@@ -2080,6 +2089,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       setSidebarOpen(false);
       hideRightPane();
     }
+    return searchId;
   }
   const openBankBesideRef = useRef(openBankBeside);
   openBankBesideRef.current = openBankBeside;
@@ -2153,6 +2163,60 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
+  /**
+   * 插入 on a piece of knowledge in 本地搜题: it goes into the paper open in 文档 where the caret is, and the library opens
+   * beside the paper with questions on its knowledge points (or about its title, untagged), to put in after it.
+   */
+  async function insertKnowledgeFromLibrary(item: KnowledgeResult) {
+    const paper = activeTab, controller = viewerController;
+    if (!paper || !controller?.insertKnowledge || !questionInsertTarget.title || insertingKnowledge) return;
+    setInsertingKnowledge(true);
+    const releases: Array<() => void> = [];
+    try {
+      // Unsaved changes to the document it comes from go in as the teacher sees them.
+      if (workspaceEditorDirty(item.path, false)) releases.push(await prepareWorkspaceEditors(item.path, true));
+      const read = window.chalkLee.readKnowledgeSnapshot;
+      if (!read) throw new Error("这个版本还不能读取知识。");
+      const snapshot = await read(item.path, item.knowledgeId);
+      releases.splice(0).reverse().forEach(release => release());
+      if (activeTabIdRef.current !== paper.file.fileId || !controller.insertKnowledge) { notify("当前文档已切换，知识没有插入"); return; }
+      const rememberedDocInspector = inspectorByPlaceRef.current.documents ?? { open: true, explicit: false };
+      const docRestoreRight = rightPanel === "inspector"
+        ? (rememberedDocInspector.open && !inspectorNarrow ? { explicit: rememberedDocInspector.explicit } : null)
+        : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null);
+      const sidebars: BesideSidebars = { restoreLeft: sidebarVisible, restoreRight: docRestoreRight };
+      controller.insertKnowledge(snapshot);
+      showPlace("documents");
+      if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) return;
+      const tags = snapshot.tags.length ? snapshot.tags : item.tags;
+      const words = tags.length ? "" : knowledgeTitleWords(item.title);
+      const searchId = openBankBeside(paper.file.path, {
+        conditions: {
+          query: words,
+          selection: tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
+          filters: EMPTY_LIBRARY_FILTERS,
+          matchAll: false
+        },
+        sidebars
+      });
+      if (searchId) setKnowledgeBeside({ searchId, title: item.title, placed: [] });
+    } catch (error) {
+      notify(`未能插入：${errorMessage(error)}`);
+    } finally {
+      releases.reverse().forEach(release => release());
+      setInsertingKnowledge(false);
+    }
+  }
+
+  /** A piece of knowledge's document, opened at its heading or box. */
+  function openKnowledge(item: KnowledgeResult) {
+    const file = workspaceIndex.byPath.get(item.path);
+    if (!file) { notify("文档已不在工作区中，请刷新目录后再试"); return; }
+    openFile(file);
+    setBlockRevealRequest({ fileId: file.fileId, nodeId: item.knowledgeId });
+    showPlace("documents");
+  }
+
   function closeBankBeside(restoreSidebars = true) {
     if (restoreSidebars) {
       if (bankBeside?.restoreLeft) setSidebarOpen(true);
@@ -2162,6 +2226,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
     }
     setBankPinned(null);
+    setKnowledgeBeside(null);
     setBankBeside(null);
   }
   const closeBankBesideRef = useRef(closeBankBeside);
@@ -2191,6 +2256,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     else viewerController.goToOutline(request.questionId);
     setQuestionRevealRequest(null);
   }, [questionRevealRequest, activeTabId, viewerOwnerId, viewerController, outline, previewState.pageCount]);
+
+  useEffect(() => {
+    const request = blockRevealRequest;
+    if (!request || activeTabId !== request.fileId || viewerOwnerId !== request.fileId || !viewerController) return;
+    if (!outline.length && previewState.pageCount === 0) return;
+    setBlockRevealRequest(null);
+    // Pages settle after the outline; then the block is where it will stay. Clearing the request reruns this, so the
+    // timer is not tied to it.
+    const controller = viewerController;
+    window.setTimeout(() => controller.goToOutline(request.nodeId), 160);
+  }, [blockRevealRequest, activeTabId, viewerOwnerId, viewerController, outline, previewState.pageCount]);
 
   const workspaceRootPath = workspace?.root.path ?? null;
   const refreshRecentWorkspaces = useCallback(() => {
@@ -2916,6 +2992,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const auto = bankAutoRef.current;
       const placed = controller.insertQuestions(snapshots, mode === "replace" ? { replaceId: target!.id } : target ? { afterId: target.id } : undefined);
       if (auto) placed.questionIds.forEach(id => auto.placed.add(id));
+      setKnowledgeBeside(current => current && current.searchId === bankLibrary.currentSearchId ? { ...current, placed: [...current.placed, ...placed.questionIds] } : current);
       if (placed.questionIds.length) {
         const cardKey = questionKeyOf(item);
         setBankPlacedCards(current => {
@@ -3320,6 +3397,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!bankShown || !questionReplaceTarget || !viewerController?.questionReplaceRequest) return null;
     return viewerController.questionReplaceRequest(questionReplaceTarget.id);
   }, [bankShown, questionReplaceTarget?.id, viewerController, outline]);
+  // The header names the knowledge until the caret goes to a question that was not put in for it.
+  const knowledgeBesideTitle = bankShown && knowledgeBeside && bankLibrary.currentSearchId === knowledgeBeside.searchId
+    && (!questionReplaceTarget || knowledgeBeside.placed.includes(questionReplaceTarget.id)) ? knowledgeBeside.title : null;
   const activeBankPinned = bankShown && bankPinned && bankLibrary.currentSearchId === bankPinned.searchId && bankConditionsKey === bankPinned.conditionsKey
     ? bankPinned.item : null;
   const listingForTarget = Boolean(
@@ -4020,6 +4100,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
                 onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
                 replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
+                knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item), onOpen: openKnowledge }}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
             {libraryPlace ? pickBar : null}
@@ -4283,9 +4364,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             }}
           >
             <header className="sidebar-pane-header source-beside-header question-bank-beside-header">
+              {knowledgeBesideTitle ? <>
+                <ListPlus size={15} aria-hidden="true" />
+                <strong title={`插入的题接在“${knowledgeBesideTitle}”后面`}>为“{knowledgeBesideTitle}”配题</strong>
+              </> : <>
               <Replace size={15} aria-hidden="true" />
               <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
-              {!questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
+              </>}
+              {knowledgeBesideTitle ? null : !questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
                 <button type="button" className="question-bank-beside-match"
                   title={`按${questionReplaceTarget.label === "题目" || questionReplaceTarget.label === "题组" ? "这道题" : questionReplaceTarget.label}的标签和题型筛选`}
                   onClick={() => listLike(questionReplaceTarget.path, targetReplaceRequest!)}>
@@ -4359,6 +4445,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {libraryPlace && (inspectorOpen || resizingSidebar === "right") ? <QuestionLibraryInspector hidden={!inspectorShown} width={rightWidth}
           question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
+          knowledge={library.kind === "knowledge" ? { item: library.selectedKnowledge, onOpen: openKnowledge } : undefined}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}

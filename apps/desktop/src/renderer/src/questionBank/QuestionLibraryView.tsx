@@ -28,6 +28,8 @@ import { AppSelect } from "../ui/AppSelect";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { LibraryFilterRow } from "./LibraryFilterRow";
 import { QuestionFolderPicker } from "./QuestionFolderPicker";
+import { KnowledgeList } from "./KnowledgeList";
+import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
@@ -71,6 +73,16 @@ export interface QuestionLibraryViewProps {
   onClearPicks?(): void;
   /** Writes the note of the copy a card shows to its document; null removes it. */
   onSaveNote?(item: QuestionBankResult, note: string | null): Promise<void>;
+  /** 知识 in 本地搜题: where a card can go and how its document opens. */
+  knowledge?: QuestionLibraryKnowledge;
+}
+
+export interface QuestionLibraryKnowledge {
+  /** The name of the document open in 文档 that knowledge goes into where its caret is; null when none is open. */
+  insertInto: string | null;
+  busy: boolean;
+  onInsert(item: KnowledgeResult): void;
+  onOpen(item: KnowledgeResult): void;
 }
 
 /**
@@ -113,8 +125,10 @@ const ROOM_UPDATE_DELAY_MS = 160;
 const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote, beside, replaceInPaper }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders } = library;
+export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders, kind, setKind, knowledge } = library;
+  // Beside a paper the list is for choosing its questions; knowledge is looked up in 本地搜题.
+  const knowledgeMode = !beside && kind === "knowledge";
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -302,13 +316,14 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     inputRef.current?.select();
   }, [active, focusRequest]);
 
-  const highlight = useMemo(() => questionBankHighlight(query, response?.tokens ?? []), [query, response?.tokens]);
-  const status = response?.status;
+  const tokens = knowledgeMode ? knowledge?.tokens : response?.tokens;
+  const highlight = useMemo(() => questionBankHighlight(query, tokens ?? []), [query, tokens]);
+  const status = knowledgeMode ? knowledge?.status : response?.status;
   const facets = response?.facets;
   const tagConditions = selection.scope === "tags" ? selection.nodes : [];
-  const filterConditions = FILTER_ROWS.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
+  const filterConditions = knowledgeMode ? [] : FILTER_ROWS.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
   const queryText = query.trim();
-  const scopeCondition = selection.scope === "untagged" || selection.scope === "removed";
+  const scopeCondition = selection.scope === "untagged" || selection.scope === "removed" && !knowledgeMode;
   const locationCount = (documentCondition ? 1 : 0) + folders.length;
   const conditionCount = tagConditions.length + filterConditions.length + (scopeCondition ? 1 : 0) + locationCount;
   const barConditionCount = conditionCount + (queryText ? 1 : 0);
@@ -316,7 +331,9 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
 
   // One count at a time: indexing progress sits by the search box; "找到 N 题" closes the condition bar.
   const indexingText = !library.workspaceRoot || status?.state !== "indexing" ? "" : `正在建立索引 ${status.indexedDocuments}/${status.totalDocuments}`;
-  const foundText = !library.workspaceRoot || status?.state === "indexing" || !response || !barConditionCount ? "" : `找到 ${response.total} 题`;
+  const foundText = !library.workspaceRoot || status?.state === "indexing" || !barConditionCount ? ""
+    : knowledgeMode ? knowledge ? `找到 ${knowledge.total} 条知识` : ""
+    : response ? `找到 ${response.total} 题` : "";
 
   const focusCard = (key: string) => {
     const element = findQuestionCard(listContentRef.current, key);
@@ -429,14 +446,20 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
       {library.workspaceRoot ? (
         <div ref={controlsRef} className={`question-library-controls${narrowControls ? " is-narrow" : ""}`}>
           <div className="question-library-search-row">
+            {!beside ? (
+              <div className="question-library-kind" role="radiogroup" aria-label="搜索的内容">
+                <button type="button" role="radio" aria-checked={!knowledgeMode} onClick={() => setKind("questions")}>题目</button>
+                <button type="button" role="radio" aria-checked={knowledgeMode} title="文档中题目之外的讲解，如考点、方法、知识梳理" onClick={() => setKind("knowledge")}>知识</button>
+              </div>
+            ) : null}
             <label className="question-bank-search question-library-search">
               <Search className="search-field-icon" size={15} aria-hidden="true" />
               <input
                 ref={inputRef}
                 type="search"
                 value={input}
-                placeholder={beside ? "搜索题干、公式、文档名或标签" : "搜索题干、选项、公式、文档名或标签，多个词用空格分开"}
-                aria-label="搜索题目"
+                placeholder={beside ? "搜索题干、公式、文档名或标签" : knowledgeMode ? "搜索知识的标题、内容、文档名或标签，多个词用空格分开" : "搜索题干、选项、公式、文档名或标签，多个词用空格分开"}
+                aria-label={knowledgeMode ? "搜索知识" : "搜索题目"}
                 autoComplete="off"
                 spellCheck={false}
                 onChange={event => { setInput(event.target.value); if (!composingRef.current) setQuery(event.target.value); }}
@@ -444,6 +467,15 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 onCompositionEnd={event => { composingRef.current = false; setQuery(event.currentTarget.value); }}
                 onKeyDown={event => {
                   if (event.nativeEvent.isComposing) return;
+                  if (knowledgeMode) {
+                    const first = knowledge?.items[0];
+                    if ((event.key === "ArrowDown" || event.key === "Enter") && first) {
+                      event.preventDefault();
+                      library.selectKnowledge(first);
+                      listContentRef.current?.querySelector<HTMLElement>(".knowledge-card")?.focus();
+                    } else if (event.key === "Escape" && input) { event.preventDefault(); setInput(""); setQuery(""); }
+                    return;
+                  }
                   if ((event.key === "ArrowDown" || event.key === "Enter") && items[0]) { event.preventDefault(); choose(items[0], true); }
                   else if (event.key === "Escape" && input) { event.preventDefault(); setInput(""); setQuery(""); }
                 }}
@@ -467,6 +499,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 </button>
               ) : null}
               <QuestionFolderPicker library={library} active={active} />
+              {knowledgeMode ? null : <>
               <button
                 type="button"
                 className="question-library-filter-toggle"
@@ -517,10 +550,11 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                   else if (value === "card-stripes") setCardStripes(!cardStripes);
                 }}
               />
+              </>}
             </div>
             {indexingText ? <small className="question-library-count" aria-live="polite">{indexingText}</small> : null}
           </div>
-          {filtersOpen ? <div className="question-library-filters">{FILTER_ROWS.map(row => filterRow(row.key, row.label))}</div> : null}
+          {filtersOpen && !knowledgeMode ? <div className="question-library-filters">{FILTER_ROWS.map(row => filterRow(row.key, row.label))}</div> : null}
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
               {documentCondition ? <ConditionChip icon={<FileText size={11} aria-hidden="true" />} label={`《${documentCondition.title}》`} title={`只看这份文档的题：${documentCondition.path}`} onRemove={() => setDocument(null)} /> : null}
@@ -537,7 +571,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               {queryText ? <ConditionChip label={`关键词：${queryText}`} onRemove={clearQuery} /> : null}
               {queryText && conditionCount - locationCount ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {selection.scope === "untagged" ? <ConditionChip icon={<Tag size={11} aria-hidden="true" />} label="未打标签" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
-              {selection.scope === "removed" ? <ConditionChip icon={<ArchiveX size={11} aria-hidden="true" />} label="已移出题库" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
+              {selection.scope === "removed" && !knowledgeMode ? <ConditionChip icon={<ArchiveX size={11} aria-hidden="true" />} label="已移出题库" onRemove={() => setSelection({ scope: "all", nodes: [] })} /> : null}
               {tagConditions.map((ref, index) => (
                 <span key={nodeKey(ref)} className="question-library-condition-item">
                   {index ? <span className="question-library-joint">{strict ? "且" : "或"}</span> : null}
@@ -573,7 +607,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
         </div>
       ) : null}
       <div className="question-library-list-shell sidebar-overlay-scroll-shell">
-        <div className="question-library-list sidebar-overlay-scroll-area" ref={listRef} role="listbox" aria-label="题目" aria-busy={pending}
+        <div className="question-library-list sidebar-overlay-scroll-area" ref={listRef} role="listbox" aria-label={knowledgeMode ? "知识" : "题目"} aria-busy={pending}
           onScroll={event => {
             papers.noteScroll(event.currentTarget.scrollTop);
             if (active && shownSearchRef.current === searchId && event.currentTarget.clientHeight && listContentRef.current) scrollPositions.current.set(searchId, readQuestionListPosition(event.currentTarget, listContentRef.current));
@@ -581,6 +615,13 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
           <div className="question-library-list-content sidebar-overlay-scroll-content" ref={listContentRef}>
             {!library.workspaceRoot ? <div className="question-bank-empty"><SquareLibrary size={26} /><span>打开工作区后，即可在这里浏览其中所有 ChalkLee 的题目</span></div>
               : error ? <div className="question-bank-empty"><span>{error}</span></div>
+              : knowledgeMode ? !knowledge ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取知识…</span></div>
+                : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
+                : <>
+                  <KnowledgeList library={library} highlight={highlight} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
+                    onInsert={knowledgeActions?.onInsert} onOpen={item => knowledgeActions?.onOpen(item)} />
+                  {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
+                </>
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>
               : !items.length ? <EmptyLibrary response={response} searching={Boolean(query.trim())} filtered={conditionCount > 0} removedList={showingRemoved} onClear={library.clearConditions} />
               : <>
@@ -659,6 +700,24 @@ function ConditionChip({ icon, label, title, onRemove }: { icon?: ReactNode; lab
     <button type="button" className="question-filter-chip" title={`${title ?? label}，点击移除`} aria-label={`移除条件 ${label}`} onClick={onRemove}>
       {icon}<span>{label}</span><X size={11} strokeWidth={2.4} />
     </button>
+  );
+}
+
+function EmptyKnowledge({ response, searching, filtered, onClear }: { response: NonNullable<QuestionLibrary["knowledge"]>; searching: boolean; filtered: boolean; onClear(): void }) {
+  if (response.status.state === "indexing") return <div className="question-bank-empty"><span className="loading-spinner" /><span>正在建立索引，已读完的文档可以先看</span></div>;
+  if (!response.knowledgeCount) return (
+    <div className="question-bank-empty">
+      <SquareLibrary size={26} />
+      <span>工作区中还没有找到知识</span>
+      <small>讲义中带标题的考点、方法和知识梳理会出现在这里，例如“考点一”下面、例题前面的讲解</small>
+    </div>
+  );
+  return (
+    <div className="question-bank-empty">
+      <SearchX size={26} />
+      <span>{searching ? "没有找到相关知识" : "当前条件下没有知识"}</span>
+      {filtered ? <button type="button" onClick={onClear}>清除条件</button> : <small>换个关键词再试</small>}
+    </div>
   );
 }
 

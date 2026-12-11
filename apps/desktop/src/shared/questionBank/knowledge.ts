@@ -1,0 +1,380 @@
+import type { ChalkLeeDocument } from "@chalklee/format";
+import { documentNote } from "../document/note";
+import { questionTypeFromHeading } from "./questionTypes";
+import {
+  compareFolderPaths, createTagTreeCounter, cyrb53, isQuestionContextTag, nodeText, normalizeQuestionFolder, normalizeQuestionQuery, normalizeQuestionText,
+  questionFolderPaths, questionPaperTypeCourse, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
+} from "./search";
+import type { QuestionTagTree } from "./tagTree";
+
+/**
+ * Knowledge in the library: an explanation a teacher wrote once and teaches again, such as a 考点's
+ * definitions and method under its heading, or a 方法总结 box. It is found in the saved documents
+ * the way their questions are, so nothing has to be marked: a heading and what follows it up to the
+ * next heading or the first question, or a box holding no question. The questions after it stay
+ * questions in the library; what it is about comes from their knowledge-point tags.
+ */
+export interface KnowledgeEntry {
+  path: string;
+  relativePath: string;
+  documentTitle: string;
+  /** The teacher's note on the document, searched like its name. */
+  documentNote?: string;
+  /** Its first block: the heading, or the box. */
+  knowledgeId: string;
+  /** The heading's words, or the box's title; for a box without one, its first line. */
+  title: string;
+  /** The headings it sits under, outermost first, without its own. */
+  trail: string[];
+  /** What it says below its title, formulas as `$latex$`, one line per paragraph. */
+  text: string;
+  /** The knowledge points of the questions taught after it in its section, most used first. */
+  tags: string[];
+  /** Top-level blocks it takes, title included. */
+  blockCount: number;
+  imageCount: number;
+  /** Changes with anything saved in its blocks. */
+  contentHash: string;
+  /** Position of its first block in the document. */
+  order: number;
+}
+
+export interface IndexedKnowledge extends KnowledgeEntry {
+  key: string;
+  /** Tags other than year and grade tags. */
+  topics: string[];
+  /** Shared by copies of the same explanation in different documents. */
+  core: string;
+  search: { title: string; text: string; meta: string };
+}
+
+export interface KnowledgeSearchRequest {
+  query: string;
+  /** As for questions: an entry meets a unit when it carries any of its tags. */
+  tagUnits?: string[][] | null;
+  tagMatch?: "any" | "all";
+  untagged?: boolean;
+  /** Only knowledge in this ChalkLee, by its workspace-relative path. */
+  document?: string | null;
+  folders?: string[] | null;
+  limit?: number;
+}
+
+export interface KnowledgeResult extends KnowledgeEntry {
+  /** How many other documents hold the same explanation. */
+  copies: number;
+}
+
+export interface KnowledgeSearchResponse {
+  revision: number;
+  tokens: string[];
+  total: number;
+  items: KnowledgeResult[];
+  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[] };
+  status: QuestionBankIndexStatus;
+  /** Every piece of knowledge in the workspace, one per explanation. */
+  knowledgeCount: number;
+}
+
+/** One saved piece of knowledge with the pictures it shows, read fresh for a card or for putting it in a document. */
+export interface KnowledgeSnapshot {
+  location: { path: string; relativePath: string; documentTitle: string; knowledgeId: string };
+  title: string;
+  contentHash: string;
+  /** Its blocks as saved, heading or box first. */
+  nodes: Array<{ type: string; attrs?: Record<string, unknown>; content?: unknown[] }>;
+  assets: QuestionSnapshotAsset[];
+  /** Its document's look holding only these blocks, for drawing them as on the page. */
+  document: ChalkLeeDocument;
+  paper: { hasMath: boolean };
+  /** The knowledge points it is about, for listing questions to go with it. */
+  tags: string[];
+}
+
+type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
+
+const isQuestion = (node: JsonNode) => node.type === "question" || node.type === "questionGroup";
+const holdsQuestion = (node: JsonNode): boolean => isQuestion(node) || (node.content ?? []).some(holdsQuestion);
+const countNodes = (node: JsonNode, types: readonly string[]): number =>
+  (types.includes(node.type ?? "") ? 1 : 0) + (node.content ?? []).reduce((total, child) => total + countNodes(child, types), 0);
+const tidyLine = (text: string) => text.replace(/[ \t　]+/g, " ").trim();
+const linesOf = (node: JsonNode) => nodeText(node).split("\n").map(tidyLine).filter(Boolean);
+
+/**
+ * A heading that leads into exercises, answers or a paper's parts teaches nothing itself: "课后作业", "二、填空题",
+ * "例题精讲", "参考答案". A 题型 heading may well hold the way to solve that kind of question, so it is not one.
+ */
+const EXERCISE_HEADING = /练习|作业|习题|测试|检测|试题|试卷|真题|精练|演练|答案|解析|详解|解答|参考|目录|例题|典例|变式|自测|闯关|过关|通关|小测|周测|月考|期中|期末|模拟|训练|默写|听写|原稿|待核对|按要求|看图|([做填算连选画圈写读比找])一\1|第\s*[一二三四五六七八九十\d]+\s*关/;
+/** What a part says about answering its questions: "本大题共 5 小题，每小题 3 分。" */
+const INSTRUCTIONS = /本大题|本题共|本部分|本卷|本试卷|注意事项|满分|共\s*\d+\s*小?题|每小?题\s*\d|每空\s*\d|答题[纸卡]|写在|作答|涂黑|符合题目要求|选出最佳|听(?:下面|第)|directions?\s*[:：]/i;
+/** Answers set out as paragraphs, as a converted answer section left unlinked: "答案", "【解析】……". */
+const ANSWER_LINE = /^(?:【\s*)?(?:参考)?(?:答案|解析|详解|点评)(?:与解析)?(?:\s*】)?\s*[:：]?$|^【(?:答案|解析|详解)】/;
+/** A paper's head, where students write their names. */
+const PAPER_HEAD = /(?:班级|姓名|学号|考号)\s*[:：]?\s*[_＿]{2,}/;
+/** A line of a table of contents: a title and its page. */
+const CONTENTS_LINE = /\S(?:\s*(?:\.{3,}|…+|·{3,})\s*|\s+)\d{1,3}$/;
+/** A heading that is a question's part, "(1) 求离心率。", or a scored part of a paper, "三、实践小工坊（共14☆）". */
+const PAPER_PART_HEADING = /^[（(]\s*\d{1,2}\s*[）)]|^[①-⑳]|[（(]\s*共\s*\d+\s*(?:分|☆|★|颗星)/;
+/** A title that says it teaches something, as 知识点1 or 方法总结, keeps even one short line before its questions. */
+const TEACHING_TITLE = /考点|知识|要点|方法|技巧|总结|归纳|梳理|概念|定义|定理|定律|公式|性质|规律|易错|注意|大招|模型|结论/;
+/** Longer than this it is a part of a book, not one point taught. */
+const MAX_TEXT = 6000;
+const MAX_TAGS = 6;
+
+interface KnowledgeRun {
+  start: JsonNode;
+  blocks: JsonNode[];
+  title: string;
+  /** Lines below the title. */
+  lines: string[];
+  trail: string[];
+  /** Heading level it is under, for how far its section goes; a box ends at the next heading. */
+  level: number;
+  order: number;
+  /** Index after its last block. */
+  end: number;
+}
+
+function boxTitle(box: JsonNode): { title: string; titleLine: boolean } {
+  const label = typeof box.attrs?.label === "string" ? tidyLine(box.attrs.label) : "";
+  if (label) return { title: label, titleLine: false };
+  const first = (box.content ?? []).map(child => tidyLine(nodeText(child))).find(Boolean) ?? "";
+  return first.length <= 40 ? { title: first, titleLine: true } : { title: `${first.slice(0, 24)}…`, titleLine: false };
+}
+
+/** Whether a run says something worth keeping rather than how to answer the questions after it. */
+function teaches(run: KnowledgeRun, next: JsonNode | undefined): boolean {
+  const { lines, blocks } = run;
+  if (!run.title) return false;
+  const words = lines.join("").length;
+  const pictured = blocks.slice(1).some(block => countNodes(block, ["image", "imageInline", "graphic", "table"]) > 0)
+    || (run.start.type === "box" && countNodes(run.start, ["image", "imageInline", "graphic", "table"]) > 0);
+  if (words < 20 && !pictured) return false;
+  if (words > MAX_TEXT) return false;
+  if (lines.some(line => INSTRUCTIONS.test(line) || ANSWER_LINE.test(line) || PAPER_HEAD.test(line))) return false;
+  if (lines.length >= 3 && lines.filter(line => CONTENTS_LINE.test(line)).length * 2 >= lines.length) return false;
+  // One short line leading straight into questions tells how to do them: "I．完形填空，根据短文内容，选择……".
+  if (lines.length === 1 && words < 60 && !pictured && next && isQuestion(next) && !TEACHING_TITLE.test(run.title)) return false;
+  return true;
+}
+
+/** The explanations in a document, in order, as runs of its top-level blocks. */
+function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: string | null): KnowledgeRun[] {
+  const blocks = document.content.content as unknown as JsonNode[];
+  const runs: KnowledgeRun[] = [];
+  const headings: string[] = [];
+  let level = 0;
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index];
+    if (block.type === "heading") {
+      const title = tidyLine(nodeText(block));
+      const own = Math.max(1, Math.min(6, Number(block.attrs?.level) || 1));
+      const trail = headings.slice(0, own - 1).filter(Boolean);
+      headings.length = own;
+      headings[own - 1] = title;
+      level = own;
+      let end = index + 1;
+      while (end < blocks.length && blocks[end].type !== "heading" && !holdsQuestion(blocks[end])) end++;
+      const body = blocks.slice(index + 1, end);
+      const run: KnowledgeRun = { start: block, blocks: [block, ...body], title, lines: body.flatMap(linesOf), trail, level: own, order: index, end };
+      // The document's own title heads all of it; words too long for a title are a question or a passage turned heading.
+      const notOne = (index === 0 && own === 1) || title.length < 2 || title.length > 40 || EXERCISE_HEADING.test(title) || INSTRUCTIONS.test(title) || PAPER_PART_HEADING.test(title)
+        || questionTypeFromHeading(title, course) !== null;
+      if (!notOne && teaches(run, blocks[end])) {
+        runs.push(run);
+        // Its boxes go with it.
+        index = end - 1;
+      }
+      continue;
+    }
+    if (block.type !== "box" || holdsQuestion(block)) continue;
+    const { title, titleLine } = boxTitle(block);
+    const lines = linesOf(block);
+    const run: KnowledgeRun = {
+      start: block, blocks: [block], title, lines: titleLine ? lines.slice(1) : lines,
+      trail: headings.slice(0, level).filter(Boolean), level: 7, order: index, end: index + 1
+    };
+    if (teaches(run, blocks[index + 1])) runs.push(run);
+  }
+  return runs;
+}
+
+/**
+ * Knowledge points of the questions after a run, up to the end of its section, most used first. A section with no
+ * questions of its own, as 一、知识要点 before 二、例题精讲, takes those of the section it is part of.
+ */
+function runTags(blocks: readonly JsonNode[], run: KnowledgeRun): string[] {
+  const own = sectionTags(blocks, run.end, run.level);
+  return own.length || run.level > 6 || run.level < 2 ? own : sectionTags(blocks, run.end, run.level - 1);
+}
+
+function sectionTags(blocks: readonly JsonNode[], from: number, level: number): string[] {
+  const counts = new Map<string, number>();
+  const visit = (node: JsonNode) => {
+    if (isQuestion(node)) {
+      const tags = Array.isArray(node.attrs?.tags) ? node.attrs!.tags : [];
+      for (const tag of new Set<unknown>(tags)) {
+        if (typeof tag === "string" && tag && !isQuestionContextTag(tag)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+      return;
+    }
+    node.content?.forEach(visit);
+  };
+  for (let index = from; index < blocks.length; index++) {
+    const block = blocks[index];
+    if (block.type === "heading" && Math.max(1, Number(block.attrs?.level) || 1) <= level) break;
+    visit(block);
+  }
+  return [...counts].sort((left, right) => right[1] - left[1]).slice(0, MAX_TAGS).map(([tag]) => tag);
+}
+
+export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string }): KnowledgeEntry[] {
+  const blocks = document.content.content as unknown as JsonNode[];
+  const note = documentNote(document.metadata?.note);
+  const course = questionPaperTypeCourse(document, file.relativePath);
+  return knowledgeRuns(document, course).map(run => ({
+    path: file.path,
+    relativePath: file.relativePath,
+    documentTitle: file.documentTitle,
+    ...(note ? { documentNote: note } : {}),
+    knowledgeId: String(run.start.attrs?.id ?? ""),
+    title: run.title,
+    trail: run.trail,
+    text: run.lines.join("\n"),
+    tags: runTags(blocks, run),
+    blockCount: run.blocks.length,
+    imageCount: run.blocks.reduce((total, block) => total + countNodes(block, ["image", "imageInline", "graphic"]), 0),
+    contentHash: cyrb53(JSON.stringify(run.blocks)),
+    order: run.order
+  })).filter(entry => entry.knowledgeId);
+}
+
+/** The blocks of one piece of knowledge as the document holds them now; null once it is gone. */
+export function knowledgeBlocks(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): { title: string; blocks: JsonNode[]; tags: string[] } | null {
+  const course = questionPaperTypeCourse(document, relativePath);
+  const run = knowledgeRuns(document, course).find(candidate => String(candidate.start.attrs?.id ?? "") === knowledgeId);
+  return run ? { title: run.title, blocks: run.blocks, tags: runTags(document.content.content as unknown as JsonNode[], run) } : null;
+}
+
+export const knowledgeKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;
+
+export function indexKnowledgeEntry(entry: KnowledgeEntry): IndexedKnowledge {
+  return {
+    ...entry,
+    key: knowledgeKey(entry),
+    topics: [...new Set(entry.tags)].filter(tag => !isQuestionContextTag(tag)),
+    core: cyrb53(normalizeQuestionText(`${entry.title}\n${entry.text}`)),
+    search: {
+      title: normalizeQuestionText(entry.title),
+      text: normalizeQuestionText(entry.text),
+      meta: normalizeQuestionText([...entry.trail, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.tags.join(" ")].join(" "))
+    }
+  };
+}
+
+export function publicKnowledgeEntry(entry: IndexedKnowledge): KnowledgeEntry {
+  const { key: _key, topics: _topics, core: _core, search: _search, ...rest } = entry;
+  return rest;
+}
+
+/** IPC input is untrusted: keep only known conditions with sane sizes. */
+export function normalizeKnowledgeRequest(input: unknown): KnowledgeSearchRequest {
+  const value = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const text = (candidate: unknown, length: number) => typeof candidate === "string" && candidate.length <= length ? candidate : null;
+  const tagUnits = Array.isArray(value.tagUnits) ? value.tagUnits.slice(0, 200).map(unit => Array.isArray(unit)
+    ? [...new Set(unit.map(tag => text(tag, 200)).filter((tag): tag is string => Boolean(tag)))].slice(0, 5000) : []) : [];
+  const folders = Array.isArray(value.folders)
+    ? [...new Set(value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50) : [];
+  return {
+    query: (text(value.query, 2000) ?? "").slice(0, 300),
+    tagUnits: tagUnits.length ? tagUnits : null,
+    tagMatch: value.tagMatch === "all" ? "all" : "any",
+    untagged: value.untagged === true,
+    ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
+    ...(folders.length ? { folders } : {}),
+    limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
+  };
+}
+
+function score(entry: IndexedKnowledge, tokens: readonly string[]) {
+  let total = 0;
+  for (const token of tokens) {
+    const value = (entry.search.title.includes(token) ? 5 : 0) + (entry.search.text.includes(token) ? 2 : 0) + (entry.search.meta.includes(token) ? 1 : 0);
+    if (!value) return 0;
+    total += value;
+  }
+  return total;
+}
+
+const collator = new Intl.Collator("zh-CN", { numeric: true });
+const inFolder = (relativePath: string, folder: string) => relativePath.startsWith(`${folder}/`);
+
+/**
+ * The knowledge a search lists, one card per explanation however many documents repeat it. Tag-tree counts are over
+ * the words and the other conditions, before any tag; without words the list reads in document order.
+ */
+export function searchKnowledge(
+  entries: readonly IndexedKnowledge[],
+  request: KnowledgeSearchRequest,
+  context: { tagTree?: QuestionTagTree }
+): Pick<KnowledgeSearchResponse, "tokens" | "total" | "items" | "facets" | "knowledgeCount"> {
+  const tokens = normalizeQuestionQuery(request.query);
+  const groups = new Map<string, IndexedKnowledge[]>();
+  for (const entry of entries) {
+    const group = groups.get(entry.core);
+    if (group) group.push(entry); else groups.set(entry.core, [entry]);
+  }
+  const counter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
+  const folderCounts = new Map<string, number>(), allFolders = new Set<string>(), usedTags = new Set<string>();
+  const folders = request.folders?.length ? request.folders : null;
+  const units = request.tagUnits?.length ? request.tagUnits.map(unit => new Set(unit)) : null;
+  const shown: Array<{ entry: IndexedKnowledge; score: number; copies: number }> = [];
+  for (const copies of groups.values()) {
+    for (const copy of copies) {
+      for (const folder of questionFolderPaths(copy.relativePath)) allFolders.add(folder);
+      copy.topics.forEach(tag => usedTags.add(tag));
+    }
+    const matched = copies.map(copy => ({ copy, score: tokens.length ? score(copy, tokens) : 1 })).filter(match => match.score > 0);
+    const inDocument = request.document ? matched.filter(match => match.copy.relativePath === request.document) : matched;
+    if (!inDocument.length) continue;
+    const inFolders = folders ? inDocument.filter(match => folders.some(folder => inFolder(match.copy.relativePath, folder))) : inDocument;
+    // Folder counts ignore the folders chosen, as the folder list shows what choosing another would list.
+    const topics = [...new Set(copies.flatMap(copy => copy.topics))];
+    const tagsMet = (!request.untagged || !topics.length) && (!units || (request.tagMatch === "all"
+      ? units.every(unit => topics.some(tag => unit.has(tag))) : units.some(unit => topics.some(tag => unit.has(tag)))));
+    if (tagsMet) {
+      const seen = new Set<string>();
+      for (const match of inDocument) for (const folder of questionFolderPaths(match.copy.relativePath)) seen.add(folder);
+      for (const folder of seen) folderCounts.set(folder, (folderCounts.get(folder) ?? 0) + 1);
+    }
+    if (!inFolders.length) continue;
+    counter?.add(topics);
+    if (!tagsMet) continue;
+    const best = inFolders.reduce((left, right) => right.score > left.score ? right : left);
+    shown.push({ entry: best.copy, score: best.score, copies: copies.length - 1 });
+  }
+  shown.sort((left, right) => right.score - left.score
+    || collator.compare(left.entry.relativePath, right.entry.relativePath)
+    || left.entry.order - right.entry.order);
+  const limit = Math.trunc(Math.max(1, Math.min(500, request.limit ?? 200)));
+  return {
+    tokens,
+    total: shown.length,
+    items: shown.slice(0, limit).map(({ entry, copies }) => ({ ...publicKnowledgeEntry(entry), copies })),
+    facets: {
+      ...(counter ? { tagTree: counter.counts([...usedTags]) } : {}),
+      folders: [...new Set([...allFolders, ...(folders ?? [])])].sort(compareFolderPaths).map(value => ({ value, count: folderCounts.get(value) ?? 0 }))
+    },
+    knowledgeCount: groups.size
+  };
+}
+
+/** “考点1｜用不等号表示数量关系” → “用不等号表示数量关系”: what a title is about, without its numbering. */
+export function knowledgeTitleWords(title: string): string {
+  const words = title.normalize("NFKC")
+    .replace(/^(?:[【[（(]?\s*(?:考点|知识点|知识|要点|模块|专题|题型|方法|技巧|专项)\s*(?:[一二三四五六七八九十\d]+\s*[】\]）)]?|[】\]）)])|第[一二三四五六七八九十百\d]+[讲章节课])\s*[：:｜|.、．\-—]*\s*/, "")
+    .replace(/^[一二三四五六七八九十\d]+\s*[、.．]\s*/, "")
+    .replace(/[（(][^（）()]*[）)]\s*$/, "")
+    .trim();
+  return words || title;
+}

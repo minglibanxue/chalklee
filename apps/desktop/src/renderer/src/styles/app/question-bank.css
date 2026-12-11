@@ -346,6 +346,28 @@
 }
 :root[data-appearance] .question-library-conditions .question-library-match > button { color: var(--cm-ui-muted); }
 :root[data-appearance] .question-library-conditions .question-library-match > button[aria-pressed="true"] { color: var(--cm-theme-accent-ink); }
+/* 题目｜知识 opens the search row: what the words, tags and folders look through. */
+.question-library-kind {
+  flex: none; display: inline-grid; grid-template-columns: repeat(2, auto); gap: 2px; height: 32px; padding: 2px; box-sizing: border-box;
+  border-radius: 8px; background: var(--cm-neutral-step-4);
+}
+.question-library-kind > button {
+  padding: 0 10px; border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
+}
+.question-library-kind > button[aria-checked="true"] {
+  color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); font-weight: 600;
+  box-shadow: 0 1px 1px rgb(var(--cm-theme-shadow-rgb) / .08), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .1);
+}
+.question-library-kind > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 1px; }
+/* A knowledge card: where it sits in its document on the left, the document in the middle, the actions on the right. */
+.knowledge-card .question-card-head { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
+.knowledge-card-trail { min-width: 0; }
+.knowledge-card-trail > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cm-ui-subtle); }
+.knowledge-card:not(.editing) { contain-intrinsic-block-size: auto 240px; }
+/* A knowledge point list or a long trail gives way, cut short; the row's name shows whole. */
+.question-library-settings .chalklee-property-count > small.question-library-knowledge-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.question-library-settings .chalklee-property-count > span:has(+ .question-library-knowledge-value) { flex: 1 0 auto; }
+.question-card:hover .knowledge-card-find, .question-card:focus-within .knowledge-card-find, .question-card.selected .knowledge-card-find { opacity: 1; }
 .question-library-divider { width: 1px; height: 16px; margin: 0 2px; background: var(--cm-ui-divider); }
 .question-library-confirm-note {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;

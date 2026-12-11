@@ -53,6 +53,8 @@ export class QuestionBankService {
   searchIfChanged(...args: QuestionBankArguments<"searchIfChanged">) { return this.call("searchIfChanged", ...args); }
   overview(...args: QuestionBankArguments<"overview">) { return this.call("overview", ...args); }
   snapshot(...args: QuestionBankArguments<"snapshot">) { return this.call("snapshot", ...args); }
+  searchKnowledge(...args: QuestionBankArguments<"searchKnowledge">) { return this.call("searchKnowledge", ...args); }
+  knowledgeSnapshot(...args: QuestionBankArguments<"knowledgeSnapshot">) { return this.call("knowledgeSnapshot", ...args); }
   thumbnail(...args: QuestionBankArguments<"thumbnail">) { return this.call("thumbnail", ...args); }
   entry(...args: QuestionBankArguments<"entry">) { return this.call("entry", ...args); }
   locate(...args: QuestionBankArguments<"locate">) { return this.call("locate", ...args); }

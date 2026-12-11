@@ -122,12 +122,13 @@ function FolderTreeBody({ library, collapsed, setCollapsed }: {
   collapsed: Set<string>;
   setCollapsed(next: Set<string>): void;
 }) {
-  const { folders, setFolders, response } = library;
+  const { folders, setFolders } = library;
   const [filter, setFilter] = useState("");
   const filterInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLElement>(null);
 
-  const tree = useMemo(() => buildQuestionFolderTree(response?.facets.folders ?? []), [response?.facets.folders]);
+  const folderCounts = library.facets?.folders;
+  const tree = useMemo(() => buildQuestionFolderTree(folderCounts ?? []), [folderCounts]);
   const branchPaths = useMemo(() => branchFolderPaths(tree), [tree]);
   const states = useMemo(() => folderSelectionStates(tree, folders), [tree, folders]);
 

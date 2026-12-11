@@ -39,6 +39,10 @@ import {
   type QuestionThumbnail
 } from "../../shared/questionBank/search";
 import { figuresWithoutHeight, imageFileAspect } from "../../shared/questionBank/paperSize";
+import {
+  extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
+  type IndexedKnowledge, type KnowledgeEntry, type KnowledgeSearchResponse, type KnowledgeSnapshot
+} from "../../shared/questionBank/knowledge";
 import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
@@ -51,7 +55,7 @@ import {
 } from "./removedQuestions";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-const CACHE_VERSION = 17;
+const CACHE_VERSION = 18;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
@@ -76,6 +80,8 @@ interface IndexedDocument {
   /** The teacher's note on the document, which the file tree and AI tools search too. */
   note?: string;
   questions: IndexedQuestion[];
+  /** Its explanations, such as a 考点's definitions and method, for the library's 知识. */
+  knowledge: IndexedKnowledge[];
   surroundings?: ReturnType<typeof questionSurroundings>;
 }
 type IndexUpdate = { path: string; root: string; generation: number; cancelled: boolean; done: Array<() => void> };
@@ -90,7 +96,8 @@ interface IndexCache {
   aspects?: Record<string, number | null>;
 }
 /** Entries leave out the document's note, kept once per document. */
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries: CachedEntry[] };
+type CachedKnowledge = Omit<KnowledgeEntry, "path" | "documentNote">;
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries: CachedEntry[]; knowledge?: CachedKnowledge[] };
 type IndexOverlay = {
   version: number; baseId: string;
   documents: CachedDocument[]; removed: string[];
@@ -128,6 +135,7 @@ export class QuestionBankIndex {
   private dirtyPartitions = new Set<string>();
   private waitingFigurePartitions = new Set<string>();
   private questions: IndexedQuestion[] = [];
+  private knowledge: IndexedKnowledge[] = [];
   private overviewCache?: { calculatedAt: number; expiresAt: number; value: QuestionBankOverview };
   private searches = new Map<string, PreparedQuestionBankSearch>();
   private revision = 0;
@@ -175,6 +183,7 @@ export class QuestionBankIndex {
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
     this.questions = [];
+    this.knowledge = [];
     this.overviewCache = undefined;
     this.searches.clear();
     this.archives.clear();
@@ -204,7 +213,8 @@ export class QuestionBankIndex {
         const note = documentNote(cached.note) ?? undefined;
         this.setIndexedDocument(file.path, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
           ...(note ? { note } : {}),
-          questions: cached.entries.map(entry => indexQuestionBankEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })) }, false);
+          questions: cached.entries.map(entry => indexQuestionBankEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })),
+          knowledge: (cached.knowledge ?? []).map(entry => indexKnowledgeEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })) }, false);
       } else {
         pending.push(file);
         state.dirtyDocuments.add(relativePath);
@@ -243,6 +253,7 @@ export class QuestionBankIndex {
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
     this.questions = [];
+    this.knowledge = [];
     this.overviewCache = undefined;
     this.searches.clear();
     this.archives.clear();
@@ -349,6 +360,42 @@ export class QuestionBankIndex {
 
   searchIfChanged(input: unknown, knownVersion: string): QuestionBankSearchResponse | null {
     return this.status.state === "ready" && knownVersion === this.searchVersion ? null : this.search(input);
+  }
+
+  /** Knowledge in the workspace: explanations under headings and in boxes, one card per explanation. */
+  searchKnowledge(input: unknown): KnowledgeSearchResponse {
+    const request = normalizeKnowledgeRequest(input);
+    return { revision: this.revision, ...searchKnowledge(this.knowledge, request, { tagTree: this.tagTree }), status: this.status };
+  }
+
+  /** One piece of knowledge as saved now, with its pictures, for its card or for putting it in a document. */
+  async knowledgeSnapshot(filePath: string, knowledgeId: string): Promise<KnowledgeSnapshot> {
+    const root = this.requireRoot();
+    if (documentKind(filePath) !== "chalklee") throw new Error("只能从 ChalkLee 中读取知识。");
+    const archive = await this.readArchive(root, filePath);
+    const relativePath = this.relative(filePath);
+    const found = knowledgeBlocks(archive.document, relativePath, knowledgeId);
+    if (!found) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
+    const nodes = structuredClone(found.blocks) as KnowledgeSnapshot["nodes"];
+    const assetIds = new Set<string>();
+    for (const node of nodes) collectAssetIds(node as JsonNode, assetIds);
+    const assets: KnowledgeSnapshot["assets"] = [];
+    for (const asset of archive.manifest.assets) {
+      if (!assetIds.has(asset.id)) continue;
+      const data = await archive.readAsset(asset.id);
+      assets.push({ id: asset.id, path: asset.path, mediaType: asset.mediaType, sha256: asset.sha256, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
+    }
+    const { provenance: _provenance, ...shell } = archive.document;
+    return {
+      location: { path: filePath, relativePath, documentTitle: documentTitle(filePath), knowledgeId },
+      title: found.title,
+      contentHash: createHash("sha256").update(JSON.stringify(nodes)).digest("hex").slice(0, 16),
+      nodes,
+      assets,
+      document: { ...shell, content: { ...shell.content, content: nodes } } as ChalkLeeDocument,
+      paper: { hasMath: chalkLeeContentHasMath(archive.document.content) },
+      tags: found.tags
+    };
   }
 
   private rememberSearch(key: string, prepared: PreparedQuestionBankSearch) {
@@ -745,15 +792,16 @@ export class QuestionBankIndex {
         if (aspect) assetAspects.set(id, aspect);
       }
       const entries = extractQuestionBankEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes, assetAspects });
+      const knowledge = extractKnowledgeEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath) });
       if (!current()) return false;
       const note = documentNote(document.metadata.note) ?? undefined;
       this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
-        ...(note ? { note } : {}), questions: entries.map(indexQuestionBankEntry) });
+        ...(note ? { note } : {}), questions: entries.map(indexQuestionBankEntry), knowledge: knowledge.map(indexKnowledgeEntry) });
     } catch (error) {
       if (!current()) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !this.documents.has(filePath)) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT") this.setIndexedDocument(filePath, undefined);
-      else this.setIndexedDocument(filePath, { relativePath, size: -1, modifiedAt: -1, createdAt, failed: true, questions: [] });
+      else this.setIndexedDocument(filePath, { relativePath, size: -1, modifiedAt: -1, createdAt, failed: true, questions: [], knowledge: [] });
     }
     this.overviewCache = undefined;
     return true;
@@ -844,6 +892,7 @@ export class QuestionBankIndex {
     }
     this.dirtyPartitions.clear();
     this.questions = questions;
+    this.knowledge = [...this.documents.values()].flatMap(document => document.knowledge);
     this.overviewCache = undefined;
     this.searches.clear();
     // Records follow their questions into moved documents and through edits.
@@ -1009,7 +1058,11 @@ export class QuestionBankIndex {
       entries: document.questions.map(question => {
         const { path: _path, documentNote: _note, ...entry } = publicQuestionBankEntry(question);
         return entry;
-      })
+      }),
+      ...(document.knowledge.length ? { knowledge: document.knowledge.map(item => {
+        const { path: _path, documentNote: _note, ...entry } = publicKnowledgeEntry(item);
+        return entry;
+      }) } : {})
     };
   }
 

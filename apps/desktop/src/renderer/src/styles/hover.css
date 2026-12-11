@@ -171,6 +171,7 @@
   /* Current locations and picked segments stay raised under the pointer. */
   :root[data-appearance] body :is(
     .question-library-match > button[aria-pressed="true"],
+    .question-library-kind > button[aria-checked="true"],
     .settings-segmented button.active,
     .chalklee-output-version button[aria-checked="true"],
     .chalklee-paper-version > button[aria-checked="true"],
