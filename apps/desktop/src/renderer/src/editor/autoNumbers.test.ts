@@ -5,7 +5,7 @@ import { parseHTML } from "linkedom";
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions, plainQuestionStemEdit } from "./extensions/questionNodes";
 
@@ -33,6 +33,16 @@ function numbers(doc: ReturnType<typeof schema.nodes.doc.create>) {
 }
 
 describe("ChalkLee automatic question numbers", () => {
+  it("keeps number decorations mapped while typing after deleting the first question", () => {
+    const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
+    let state = EditorState.create({ doc: schema.nodes.doc.create(null, [question("a"), question("b"), question("c")]), plugins });
+    const numbersOnPaper = () => plugins[0].getState(state).find().map((d: { from: number; to: number; spec: { autoNumber?: number } }) =>
+      [d.from, d.to, d.spec.autoNumber]);
+    state = state.apply(state.tr.delete(0, state.doc.child(0).nodeSize));
+    state = state.apply(state.tr.insertText("试写", 3));
+    expect(numbersOnPaper()).toEqual(chalkLeeAutoNumberDecorations(state.doc).find().map(d => [d.from, d.to, d.spec.autoNumber]));
+  });
+
   it("follow each question's position, skipping fixed and unnumbered questions but counting them", () => {
     const doc = schema.nodes.doc.create(null, [
       text("title", "试卷"),

@@ -211,6 +211,29 @@ export function chalkLeeEditedTopLevelStem(previous: ProseMirrorNode, current: P
   return before && after && before.parent.sameMarkup(after.parent) ? after.before(1) : null;
 }
 
+/** An inline picture resized or moved within the paragraphs of one ordinary question stem. */
+export function chalkLeeEditedInlineImageStem(previous: ProseMirrorNode, current: ProseMirrorNode): number | null {
+  if (!previous.sameMarkup(current)) return null;
+  const start = previous.content.findDiffStart(current.content);
+  const end = previous.content.findDiffEnd(current.content);
+  if (start == null || !end) return null;
+  const changedStem = (doc: ProseMirrorNode, finish: number) => {
+    const from = doc.resolve(start), to = doc.resolve(Math.max(start, finish));
+    if (from.depth < 2 || to.depth < 2 || from.node(1).type.name !== "question" || from.node(2).type.name !== "questionStem"
+      || from.before(2) !== to.before(2)) return;
+    let picture = false, ordinary = true;
+    doc.slice(from.pos, to.pos).content.descendants(node => {
+      if (node.type.name === "imageInline") picture = true;
+      else if (!node.isText && node.type.name !== "paragraph") ordinary = false;
+      return ordinary;
+    });
+    return picture && ordinary ? from : undefined;
+  };
+  const before = changedStem(previous, end.a), after = changedStem(current, end.b);
+  return before && after && before.node(1).sameMarkup(after.node(1)) && before.node(2).sameMarkup(after.node(2))
+    ? after.before(1) : null;
+}
+
 /** A leaf block has no interior position: posAtDOM resolves to its outer boundary. */
 export function chalkLeeNodeEndPositionAt(document: ProseMirrorNode, position: number, type: string): number | null {
   const node = document.nodeAt(position);
@@ -504,6 +527,17 @@ export function keepChalkLeeQuestionStartsTogether(
   // Apply inner subquestions before their enclosing group so a group opening with a subquestion moves whole.
   const ordered = orderedQuestionFlow(items, questions);
   const ranges = ordered ? questions : [...questions].sort((a, b) => (a.to - a.from) - (b.to - b.from));
+  // The visual order of matching questions can differ from their document order. Keep the
+  // range and deepest bottom of short runs, so nested questions search only relevant lines.
+  const runSize = 48;
+  const runs: { from: number; to: number; bottom: number }[] = [];
+  if (!ordered) {
+    for (let i = 0; i < result.length; i += runSize) {
+      const run = result.slice(i, i + runSize);
+      runs.push({ from: Math.min(...run.map(item => item.pos)), to: Math.max(...run.map(item => item.pos)),
+        bottom: Math.max(...run.map(item => item.bottom)) });
+    }
+  }
   let cursor = 0, previousBottom = -Infinity;
   for (const question of ranges) {
     // An earlier heading/lead-in already merged with the opening of this question keeps its earlier position.
@@ -512,16 +546,26 @@ export function keepChalkLeeQuestionStartsTogether(
         previousBottom = Math.max(previousBottom, result[cursor++].bottom);
       }
       if (previousBottom > question.top + .5) continue;
-    } else if (result.some(item => item.pos < question.from && item.bottom > question.top + .5)) continue;
+    }
     let first: ChalkLeePaginationFlowItem | undefined;
+    let firstRun = 0, covered = false;
     for (let index = cursor; index < result.length; index++) {
+      const runIndex = Math.floor(index / runSize);
+      if (!ordered && index % runSize === 0) {
+        const run = runs[runIndex];
+        if (run.to < question.from && run.bottom > question.top + .5) { covered = true; break; }
+        if (run.from >= question.to || run.to < question.from) { index += runSize - 1; continue; }
+      }
       const item = result[index];
       if (ordered && item.pos >= question.to) break;
+      if (!ordered && item.pos < question.from && item.bottom > question.top + .5) { covered = true; break; }
       if (item.pos < question.from || item.pos >= question.to) continue;
       if (!first || item.top < first.top - .5 || (Math.abs(item.top - first.top) <= .5 && item.pos < first.pos)) {
         first = item;
+        firstRun = runIndex;
       }
     }
+    if (covered) continue;
     if (!first || first.forced || first.pos === question.from) continue;
     if (first.tableStart != null) {
       const original = first.tableStart;
@@ -533,6 +577,7 @@ export function keepChalkLeeQuestionStartsTogether(
       }
       continue;
     }
+    if (!ordered) runs[firstRun].from = Math.min(runs[firstRun].from, question.from);
     first.pos = question.from;
     first.top = Math.min(first.top, question.top);
   }
@@ -585,18 +630,33 @@ export function currentChalkLeeViewportPage(
 export function paginateChalkLeeFlow(
   items: ChalkLeePaginationFlowItem[],
   contentHeight: number,
-  maxBreaks = 499,
+  maxBreaks = items.length,
   /** Where the page to break first begins, after pages that are already laid out. */
   firstPageStart = 0
 ): ChalkLeePaginationBreak[] {
   const breaks: ChalkLeePaginationBreak[] = [];
   let pageStart = firstPageStart;
   let reservedPageTop = 0;
+  let first = 0, nextForced = 0;
+  const forced = items.filter(item => item.forced);
+  const openings = new Map<number, ChalkLeePaginationFlowItem>();
+  for (const item of items) {
+    if (item.tableStart != null && !openings.has(item.tableStart)) openings.set(item.tableStart, item);
+  }
   while (breaks.length < maxBreaks) {
     const boundary = pageStart + Math.max(1, contentHeight - reservedPageTop);
-    const forcedBreak = items.find((item) => item.forced && item.top > pageStart + .5);
-    const overflowIndex = items.findIndex((item) => !item.forced && item.top > pageStart + .5 && item.bottom > boundary + .5);
-    const overflowItem = overflowIndex < 0 ? undefined : items[overflowIndex];
+    while (nextForced < forced.length && forced[nextForced].top <= pageStart + .5) nextForced++;
+    const forcedBreak = forced[nextForced];
+    // A later page can never break at a line already above its start. A repeated table
+    // header can reduce its remaining space, so check the remaining lines against the new boundary.
+    while (first < items.length && items[first].top <= pageStart + .5) first++;
+    let overflowIndex = first;
+    while (overflowIndex < items.length) {
+      const item = items[overflowIndex];
+      if (!item.forced && item.top > pageStart + .5 && item.bottom > boundary + .5) break;
+      overflowIndex++;
+    }
+    const overflowItem = items[overflowIndex];
     const leadingItem = forcedBreak && forcedBreak.top <= boundary + .5
       ? forcedBreak
       : overflowItem && safeTableLeadingItem(items, overflowIndex, pageStart);
@@ -604,10 +664,11 @@ export function paginateChalkLeeFlow(
     // A page beginning at a table's first row takes the whole table, as a shorter table moves,
     // so no empty part of the table with its handles stays behind; later rows break inside it.
     // The new page then starts where the table starts: its first row, or the heading kept with it.
-    const opening = leadingItem.tableStart == null ? undefined : items.find(item => item.tableStart === leadingItem.tableStart);
+    const opening = leadingItem.tableStart == null ? undefined : openings.get(leadingItem.tableStart);
     const whole = opening && opening.top > pageStart + .5 ? opening : undefined;
     const row = leadingItem.kind === "table" && !whole ? leadingItem : undefined;
     const start = whole ?? leadingItem;
+    if (start.top <= pageStart + .5) break;
     breaks.push({
       pos: whole ? (whole.kind === "table" ? leadingItem.tableStart! : whole.pos) : leadingItem.pos,
       startPx: start.top,

@@ -48,12 +48,15 @@ function fixture() {
   const handle = Object.assign(document.createElement("img"), {
     setPointerCapture: vi.fn(), hasPointerCapture: () => false, releasePointerCapture: vi.fn()
   });
+  const editing = document.createElement("div");
+  editing.className = "chalklee-question-object is-editing";
+  dom.append(editing);
   const down = () => drag.onPointerDown({ button: 0, clientX: 10, clientY: 10, pointerId: 1, currentTarget: handle,
     preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as Parameters<typeof drag.onPointerDown>[0]);
   const pointer = (type: string, buttons: number) => events.dispatchEvent(Object.assign(new PointerEventBase(type, { cancelable: true }), {
     pointerId: 1, clientX: 100, clientY: 100, buttons
   }));
-  return { down, pointer, original, dispatch, get state() { return state; }, undo: () => undo(state, dispatch) };
+  return { down, pointer, original, dispatch, editing, get state() { return state; }, undo: () => undo(state, dispatch) };
 }
 
 describe("image pointer dragging", () => {
@@ -63,13 +66,14 @@ describe("image pointer dragging", () => {
     if (started) {
       f.pointer("pointermove", 1);
       expect(document.querySelector(".chalklee-image-drag-ghost")).not.toBeNull();
+      expect(f.editing.classList.contains("is-image-drag-origin")).toBe(true);
     }
     f.pointer("pointermove", 0);
     f.pointer("pointerup", 0);
     expect(f.dispatch).not.toHaveBeenCalled();
     expect(f.state.doc.eq(f.original)).toBe(true);
     expect(document.querySelector(".chalklee-image-drop-hint")).toBeNull();
-    expect(document.body.classList.contains("chalklee-image-dragging")).toBe(false);
+    expect(f.editing.classList.contains("is-image-drag-origin")).toBe(false);
   });
 
   it("leaves a click unchanged and permits a deliberate drag with one-step undo", () => {

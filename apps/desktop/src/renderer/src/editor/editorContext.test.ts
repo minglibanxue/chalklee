@@ -11,7 +11,7 @@ import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { setQuestionChoiceAnswer } from "./extensions/questionCommands";
 import { chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
-import { chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
+import { CHALKLEE_ACTIVE_QUESTION_EVENT, observeActiveQuestion, chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -306,4 +306,25 @@ describe("choosing the correct answer in question properties", () => {
     expect(pick("C．因为 A 项与题意不符", "C")).toBe("因为 A 项与题意不符");
     expect(pick("见解析", "B")).toBe("B见解析");
   });
+});
+
+it("moves editing controls between questions and releases closed question views", () => {
+  const { document, CustomEvent } = parseHTML("<html><body><main></main></body></html>");
+  const paper = document.querySelector("main")!;
+  paper.dataset.chalkleeActiveQuestion = "first";
+  const first: boolean[] = [], second: boolean[] = [], other: boolean[] = [];
+  const closeFirst = observeActiveQuestion(paper, "first", active => first.push(active));
+  const closeSecond = observeActiveQuestion(paper, "second", active => second.push(active));
+  const closeOther = observeActiveQuestion(paper, "other", active => other.push(active));
+  const select = (id: string | null) => paper.dispatchEvent(new CustomEvent(CHALKLEE_ACTIVE_QUESTION_EVENT, { detail: { id } }));
+  select("second");
+  select("second");
+  closeFirst();
+  select(null);
+  closeSecond();
+  closeOther();
+  select("first");
+  expect(first).toEqual([true, false]);
+  expect(second).toEqual([false, true, false]);
+  expect(other).toEqual([false]);
 });

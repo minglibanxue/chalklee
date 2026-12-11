@@ -123,8 +123,11 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
     const dom = document.createElement("section");
     dom.className = "chalklee-group-solution";
     dom.dataset.chalkleeSolution = "";
+    let displayed: PMNode["attrs"] | undefined;
     const update = (next: PMNode) => {
       if (next.type.name !== "questionSolution") return false;
+      if (next.attrs === displayed) return true;
+      displayed = next.attrs;
       dom.dataset.nodeId = next.attrs.id;
       dom.dataset.solutionQuestion = next.attrs.questionId;
       dom.dataset.label = next.attrs.label;

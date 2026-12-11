@@ -51,17 +51,15 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const slotRef = useRef<HTMLElement | null>(null);
   const [, refreshLayout] = useState(0);
   const drag = useChalkLeeImageDrag(editor, String(node.attrs.id));
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
-  const toolsState = useRef({ doc: editor.state.doc, editable: editor.isEditable });
-  if (selected) toolsState.current = { doc: editor.state.doc, editable: editor.isEditable };
+  const toolsState = useRef<{ doc: typeof editor.state.doc; editable: boolean } | null>(null);
+  toolsState.current = selected ? { doc: editor.state.doc, editable: editor.isEditable } : null;
   useEffect(() => observeChalkLeeImageSlot(editor.view.dom, String(node.attrs.id), target => {
     if (slotRef.current !== target) {
       slotRef.current = target;
       setSlot(target);
     }
     // Only the open toolbar needs fresh options when another picture or question changes.
-    if (selectedRef.current) {
+    if (toolsState.current) {
       const doc = editor.state.doc, editable = editor.isEditable;
       if (toolsState.current.doc !== doc || toolsState.current.editable !== editable) {
         toolsState.current = { doc, editable };
@@ -71,8 +69,8 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   }), [editor, node.attrs.id, node.attrs.imagePairId]);
   const editable = selected && editor.isEditable;
   // Pairs across questions are not shown in columns, so columns offer none.
-  const columns = Number(editor.view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1;
-  const candidates = editable && columns === 1 ? chalkLeePairCandidates(editor.state.doc) : undefined;
+  const columns = editable ? Number(editor.view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1 : 0;
+  const candidates = columns === 1 ? chalkLeePairCandidates(editor.state.doc) : undefined;
   const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
   const previous = owner && candidates?.find(i => i.index === owner.index - 1);
   const next = owner && candidates?.find(i => i.index === owner.index + 1);
@@ -278,9 +276,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   };
 
   useEffect(() => () => cleanupRef.current?.(), []);
-  useEffect(() => {
-    setLoaded(Boolean(imageRef.current?.complete && imageRef.current.naturalWidth));
-  }, [redrawn, source, assetId]);
+  useLayoutEffect(() => {
+    if (editable) setLoaded(Boolean(imageRef.current?.complete && imageRef.current.naturalWidth));
+  }, [editable, redrawn, source, assetId]);
 
   useLayoutEffect(() => {
     editor.view.dom.dispatchEvent(new Event("chalklee:image-layout-ready"));
@@ -336,10 +334,10 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             editor.view.focus();
           }}
           onLoad={event => {
-            setLoaded(true);
+            if (editable) setLoaded(true);
             // Its own size is known now. The pages may have been measured with it already.
             event.currentTarget.dispatchEvent(new Event("chalklee:image-load", { bubbles: true }));
-          }} onError={() => setLoaded(false)}
+          }} onError={() => { if (editable) setLoaded(false); }}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
         {working ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">

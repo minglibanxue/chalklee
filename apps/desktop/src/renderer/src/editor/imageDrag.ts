@@ -252,6 +252,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     const locate = () => editor.isDestroyed ? null : locateChalkLeeImageDrop(editor.view, editor.state, id, last.x, last.y, size);
     // The question a picture will land in shows its frame, so a line on the border between two questions is never ambiguous.
     let framed: HTMLElement | null = null;
+    let editingQuestions: HTMLElement[] = [];
     const frame = (preview: ChalkLeeImageDropPreview | null) => {
       const drop = preview?.drop;
       const pos = !drop || drop.kind === "pair" ? null : drop.kind === "beside" ? findChalkLeeImage(editor.state.doc, drop.with)?.pos ?? null : drop.pos;
@@ -285,7 +286,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       controller.abort(); cancelAnimationFrame(scrollFrame); hint.remove(); ghost.remove(); frame(null);
       figure?.classList.remove("is-drag-source");
       cleanupRef.current = null;
-      if (started) ownerDocument.body.classList.remove("chalklee-image-dragging");
+      for (const question of editingQuestions) question.classList.remove("is-image-drag-origin");
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       if (save && started && !editor.isDestroyed) {
         const tr = preview ? chalkLeeDropImageTransaction(editor.state, id, preview.drop) : null;
@@ -306,7 +307,8 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
         handle.setPointerCapture(pointerId);
         ownerDocument.body.append(hint, ghost);
         figure?.classList.add("is-drag-source");
-        ownerDocument.body.classList.add("chalklee-image-dragging");
+        editingQuestions = Array.from(editor.view.dom.querySelectorAll<HTMLElement>(".chalklee-question-object.is-editing"));
+        for (const question of editingQuestions) question.classList.add("is-image-drag-origin");
         scrollFrame = requestAnimationFrame(scroll);
       }
       next.preventDefault(); last = { x: next.clientX, y: next.clientY }; previewPending = true;

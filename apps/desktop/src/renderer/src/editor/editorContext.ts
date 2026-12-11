@@ -4,6 +4,49 @@ import { NodeSelection, TextSelection, type EditorState, type Transaction } from
 import { chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion } from "./groupSolutions";
 
 export const CHALKLEE_ACTIVE_QUESTION_EVENT = "chalklee-active-question";
+
+type EditingListener = (editing: boolean) => void;
+interface ActiveQuestionListeners {
+  active: string | null;
+  byId: Map<string, Set<EditingListener>>;
+  onChange: (event: Event) => void;
+}
+const activeQuestionListeners = new WeakMap<HTMLElement, ActiveQuestionListeners>();
+
+/** Only the question gaining the caret and the question losing it change controls. */
+export function observeActiveQuestion(dom: HTMLElement, id: string, update: EditingListener) {
+  let group = activeQuestionListeners.get(dom);
+  if (!group) {
+    const listeners: ActiveQuestionListeners = {
+      active: dom.dataset.chalkleeActiveQuestion || null,
+      byId: new Map(),
+      onChange(event) {
+        const next = (event as CustomEvent<{ id: string | null }>).detail.id;
+        const previous = listeners.active;
+        if (previous === next) return;
+        listeners.active = next;
+        if (previous) listeners.byId.get(previous)?.forEach(listener => listener(false));
+        if (next) listeners.byId.get(next)?.forEach(listener => listener(true));
+      }
+    };
+    group = listeners;
+    activeQuestionListeners.set(dom, group);
+    dom.addEventListener(CHALKLEE_ACTIVE_QUESTION_EVENT, group.onChange);
+  }
+  const listeners = group;
+  let observers = listeners.byId.get(id);
+  if (!observers) listeners.byId.set(id, observers = new Set());
+  observers.add(update);
+  update(listeners.active === id);
+  return () => {
+    observers.delete(update);
+    if (!observers.size) listeners.byId.delete(id);
+    if (!listeners.byId.size) {
+      dom.removeEventListener(CHALKLEE_ACTIVE_QUESTION_EVENT, listeners.onChange);
+      activeQuestionListeners.delete(dom);
+    }
+  };
+}
 /** Dispatched on the editor DOM when navigation (outline, question search) selects a question. */
 export const CHALKLEE_REVEAL_QUESTION_EVENT = "chalklee-reveal-question";
 

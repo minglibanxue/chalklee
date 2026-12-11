@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -77,21 +78,6 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
   return { marks, decorations: DecorationSet.create(doc, decorations) };
 }
 
-/** Whether the transaction only types or deletes text inside paragraphs other than headings, which leaves every
- * question's type as it was: its shape, its own type and the headings over it stay the same. */
-function onlyTextChanged(transaction: Transaction) {
-  return transaction.steps.every((step, index) => {
-    if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd) return false;
-    let text = true;
-    step.slice.content.forEach(node => { if (!node.isText) text = false; });
-    const doc = transaction.docs[index], { from, to } = step;
-    const $from = doc.resolve(from);
-    if (!text || !$from.parent.isTextblock || $from.parent.type.name === "heading" || to > $from.end()) return false;
-    $from.parent.nodesBetween($from.parentOffset, to - $from.start(), node => { if (!node.isText) text = false; });
-    return text;
-  });
-}
-
 /**
  * Each question's type, from its own, its section heading or its shape, kept current as the paper changes.
  * The paper's stage and subject name the types; the editor sets them with `setChalkLeeQuestionTypeCourse`.
@@ -105,7 +91,20 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
       if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
       if (!transaction.docChanged) return value;
       // Typing in a book would otherwise read all of its questions again on each key.
-      if (onlyTextChanged(transaction)) return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+      if (chalkLeeInlineProseEdit(transaction)) return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+      // Removing whole questions preserves the section headings and type of each survivor.
+      const step = transaction.steps.length === 1 ? transaction.steps[0] : undefined;
+      if (step instanceof ReplaceStep && !step.slice.size) {
+        const start = transaction.before.resolve(step.from), end = transaction.before.resolve(step.to);
+        if (!start.depth && !end.depth) {
+          const removed = transaction.before.slice(step.from, step.to).content;
+          if (removed.childCount && removed.content.every(node => QUESTION_NODES.has(node.type.name))) {
+            const marks = new Map(value.marks);
+            removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });
+            return { ...value, marks, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+          }
+        }
+      }
       return { course: value.course, ...questionTypeMarks(transaction.doc, value.course) };
     }
   },

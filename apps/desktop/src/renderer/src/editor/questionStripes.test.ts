@@ -1,6 +1,6 @@
 import { Schema } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { chalkLeeDocumentHasStripeChoice, chalkLeeQuestionStripeDecorations } from "./questionStripes";
+import { chalkLeeDocumentHasStripeChoice, chalkLeeQuestionStripes } from "./questionStripes";
 
 const schema = new Schema({
   nodes: {
@@ -43,30 +43,18 @@ describe("question stripes", () => {
 
     expect(chalkLeeDocumentHasStripeChoice(doc)).toBe(true);
 
-    const shaded = chalkLeeQuestionStripeDecorations(doc)
-      .find()
-      .sort((a, b) => a.from - b.from)
-      .map(decoration => {
-        const node = doc.nodeAt(decoration.from);
-        const domAttrs = (decoration as unknown as { type: { attrs: Record<string, string> } }).type.attrs;
-        return { id: node?.attrs.id, attrs: domAttrs };
-      });
-
+    const shaded = [...chalkLeeQuestionStripes(doc)].map(([position, flush]) => ({ id: doc.nodeAt(position)?.attrs.id, flush }));
     expect(shaded).toEqual([
-      { id: "q2", attrs: { "data-question-stripe": "true", "data-stripe-top": "flush" } },
-      { id: "q4", attrs: { "data-question-stripe": "true", "data-stripe-top": "flush" } },
-      { id: "g6", attrs: { "data-question-stripe": "true", "data-stripe-top": "flush" } }
+      { id: "q2", flush: true },
+      { id: "q4", flush: true },
+      { id: "g6", flush: true }
     ]);
 
     const backToBack = schema.nodeFromJSON({
       type: "doc",
       content: [question("q1"), question("q2")]
     });
-    const pair = chalkLeeQuestionStripeDecorations(backToBack).find();
-    expect(pair).toHaveLength(1);
-    expect((pair[0] as unknown as { type: { attrs: Record<string, string> } }).type.attrs).toEqual({
-      "data-question-stripe": "true"
-    });
+    expect([...chalkLeeQuestionStripes(backToBack).values()]).toEqual([false]);
   });
 
   it("hides the toggle when fewer than two top-level questions exist", () => {

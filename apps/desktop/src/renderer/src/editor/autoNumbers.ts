@@ -1,5 +1,6 @@
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
@@ -90,9 +91,11 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
       key: new PluginKey("chalkLeeAutoNumbers"),
       state: {
         init: (_config, state) => chalkLeeAutoNumberDecorations(state.doc),
-        apply: (transaction, decorations) => transaction.docChanged
-          ? chalkLeeAutoNumberDecorations(transaction.doc)
-          : decorations
+        apply: (transaction, decorations) => {
+          if (!transaction.docChanged) return decorations;
+          return chalkLeeInlineProseEdit(transaction) ? decorations.map(transaction.mapping, transaction.doc)
+            : chalkLeeAutoNumberDecorations(transaction.doc);
+        }
       },
       props: {
         decorations(state) {

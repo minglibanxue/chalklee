@@ -7,9 +7,10 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, ShoppingBasket, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { observeQuestionStripeViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
-import { CHALKLEE_ACTIVE_QUESTION_EVENT, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
+import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
@@ -105,18 +106,19 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   };
   const liveNode = position === false ? null : editor.state.doc.nodeAt(position);
   const node = liveNode?.type === publishedNode.type && liveNode.attrs.id === publishedNode.attrs.id ? liveNode : publishedNode;
-  const basketAvailable = Boolean(basket) && position !== false && !isNestedQuestion(editor, position);
+  const wholeQuestion = position !== false && !isNestedQuestion(editor, position);
+  const basketAvailable = Boolean(basket) && wholeQuestion;
   const inBasket = basketAvailable && basket!.has(String(node.attrs.id));
   const [basketBusy, setBasketBusy] = useState(false);
   // Whole questions and groups can be ticked, like basket entries; once anything is ticked every one shows its box.
-  const pickable = Boolean(picks) && position !== false && !isNestedQuestion(editor, position);
+  const pickable = Boolean(picks) && wholeQuestion;
   const picked = pickable && picks!.has(String(node.attrs.id));
   const picking = pickable && picks!.picking;
   // Whole questions and groups go out of the library and back, as the library lists them.
-  const removable = Boolean(removal) && position !== false && !isNestedQuestion(editor, position);
+  const removable = Boolean(removal) && wholeQuestion;
   const removedFromLibrary = removable && removal!.has(String(node.attrs.id));
   // A whole question or group can be replaced by one from the library; a subquestion goes with its group.
-  const replaceable = Boolean(replace) && position !== false && !isNestedQuestion(editor, position);
+  const replaceable = Boolean(replace) && wholeQuestion;
   const replaceTarget = Boolean(replace?.target) && replace!.target === node.attrs.id;
   const toggleBasket = () => {
     if (!basket || basketBusy) return;
@@ -159,6 +161,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const wrapper = controlsRef.current?.parentElement?.parentElement;
+    if (wrapper) return observeQuestionStripeViewport(editor, wrapper, getPos);
+  }, [editor, getPos]);
   const questionDrag = useChalkLeeQuestionDrag(editor, String(node.attrs.id), (targetId, after) => {
     setActionsOpen(false);
     setConfirmDelete(false);
@@ -168,17 +174,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     editor.view.dispatch(closeHistory(editor.state.tr));
     editor.view.focus();
   });
-  useEffect(() => {
-    const updateEditing = (event: Event) => {
-      setEditing((event as CustomEvent<{ id: string | null }>).detail.id === node.attrs.id);
-    };
-    const dom = editor.view.dom;
-    setEditing(dom.dataset.chalkleeActiveQuestion === node.attrs.id);
-    dom.addEventListener(CHALKLEE_ACTIVE_QUESTION_EVENT, updateEditing);
-    return () => {
-      dom.removeEventListener(CHALKLEE_ACTIVE_QUESTION_EVENT, updateEditing);
-    };
-  }, [editor, node.attrs.id]);
+  useEffect(() => observeActiveQuestion(editor.view.dom, String(node.attrs.id), setEditing), [editor, node.attrs.id]);
   useEffect(() => {
     if (!actionsOpen) return;
     const dismiss = (event: PointerEvent) => {
@@ -206,7 +202,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const hasNote = typeof node.attrs.note === "string" && node.attrs.note.length > 0;
   const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => { if (hasNote) setNoteOpen(false); }, [hasNote]);
-  const noteOffered = offering && !hasNote && !noteOpen && position !== false && !isNestedQuestion(editor, position);
+  const noteOffered = offering && !hasNote && !noteOpen && wholeQuestion;
   // Room to write in belongs to the question written out: it goes at the end of its stem.
   const spaceOffered = offering && chalkLeeQuestionOffersAnswerSpace(node);
   const nextOption = String.fromCharCode(65 + optionCount);
@@ -429,7 +425,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
-          {replaceable || canPutInBox || inBox || (openWhiteboard && position !== false && !isNestedQuestion(editor, position)) || (removable && !confirmDelete)
+          {replaceable || canPutInBox || inBox || (openWhiteboard && wholeQuestion) || (removable && !confirmDelete)
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
           {replaceable ? (
             <button type="button" title="在旁边打开题库，挑一道题替换它" aria-label="搜题替换"
@@ -448,7 +444,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             const transaction = chalkLeeMoveQuestionOutOfBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
           }), true)}><SquareArrowOutUpRight size={14} /><span>移出盒子</span></button> : null}
-          {openWhiteboard && position !== false && !isNestedQuestion(editor, position) ? (
+          {openWhiteboard && wholeQuestion ? (
             <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
               <Presentation size={14} /><span>讲解白板</span>
             </button>

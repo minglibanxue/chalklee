@@ -51,6 +51,17 @@ const position = (doc: ProseMirrorNode, found: (node: ProseMirrorNode, parent: P
 };
 
 describe("question type marks while editing", () => {
+  it("drops a deleted question from the type map and keeps the following question under its heading", () => {
+    const first = paper();
+    const start = first.doc.child(0).nodeSize, question = first.doc.child(1);
+    const removed = first.apply(first.tr.delete(start, start + question.nodeSize));
+    expect(chalkLeeQuestionTypeMark(removed, "first")).toBeNull();
+    expect(chalkLeeQuestionTypeMark(removed, "second")).toEqual(chalkLeeQuestionTypeMark(first, "second"));
+    expect(marks(removed).kept).toEqual(marks(removed).read);
+    const restored = removed.apply(removed.tr.insert(start, question));
+    expect(marks(restored).kept).toEqual(marks(first).read);
+  });
+
   it("keep each question's mark in place while text is typed and deleted in a question", () => {
     let state = paper();
     const stem = position(state.doc, (node, parent) => node.isTextblock && parent?.type.name === "questionStem") + 1;

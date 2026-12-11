@@ -32,10 +32,10 @@
 .chalklee-image-node.is-drag-source img { opacity: .35; cursor: grabbing; }
 .chalklee-image-node.is-drag-source .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grabbing; }
 /* The question the picture will land in takes the focus frame for the length of the drag. */
-body.chalklee-image-dragging .chalklee-question-object.is-editing:not(.is-image-drop-target)::before { opacity: 0; }
-body.chalklee-image-dragging .chalklee-question-object.is-image-drop-target::before { opacity: 1; }
-body.chalklee-image-dragging .chalklee-image-tools,
-body.chalklee-image-dragging .chalklee-image-resize-controls { visibility: hidden; }
+.chalklee-question-object.is-editing.is-image-drag-origin:not(.is-image-drop-target)::before { opacity: 0; }
+.chalklee-question-object.is-image-drop-target::before { opacity: 1; }
+.chalklee-image-node.is-drag-source .chalklee-image-tools,
+.chalklee-image-node.is-drag-source .chalklee-image-resize-controls { visibility: hidden; }
 .chalklee-image-node img, .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grab; touch-action: none; }
 @media print {
   .chalklee-image-drop-hint, .chalklee-image-drag-ghost { display: none !important; }

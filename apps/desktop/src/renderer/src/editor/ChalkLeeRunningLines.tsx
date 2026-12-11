@@ -5,7 +5,7 @@ import {
   CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeChineseFaces, chalkLeeLatinFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -55,8 +55,9 @@ export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place,
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: next });
 }
 
-export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect }: {
+export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect }: {
   editor: Editor | null;
+  editable: boolean;
   layout: ChalkLeeEditorLayout;
   body: ChalkLeeTextAppearance;
   title: string;
@@ -74,7 +75,6 @@ export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, f
   const [editing, setEditing] = useState<Editing | null>(null);
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", ");
-  const editable = Boolean(editor?.isEditable);
   // The cover and contents come before the body: they have no header or footer, and the body counts its pages from 1.
   const pageTop = (page: number) => page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX);
   const sheet = (place: Place, page: number) => {
@@ -130,7 +130,7 @@ export function ChalkLeeRunningLines({ editor, layout, body, title, pageCount, f
       {Array.from({ length: pageCount }, (_, page) => [sheet("header", page), sheet("footer", page)])}
     </div>
   );
-}
+});
 
 type DecorationPlace = "content" | "left" | "right";
 
