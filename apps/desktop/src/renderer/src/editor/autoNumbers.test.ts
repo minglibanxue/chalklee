@@ -6,6 +6,7 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import { renumberFixedQuestionsAfterDeletion } from "./extensions/questionCommands";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions, plainQuestionStemEdit } from "./extensions/questionNodes";
 
@@ -85,6 +86,32 @@ describe("ChalkLee automatic question numbers", () => {
       view?.destroy();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("preserves spacing inside a fixed excerpt and updates the boundary before a heading", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const questions = Array.from({ length: 12 }, (_, i) => question("q" + i, { mode: "fixed", label: String(101 + i) }));
+    const doc = schema.nodes.doc.create(null, [...questions, schema.nodes.heading.create({ level: 2 })]);
+    const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
+    const view = new EditorView(document.querySelector("main") as never, { state: EditorState.create({ doc, plugins: [history(), ...plugins] }) });
+    const following = (index: number) => document.querySelector(`[data-node-id="q${index}"]`)?.getAttribute("data-following-block");
+    try {
+      for (const index of [0, 2, 11]) {
+        const at = questions.slice(0, index).reduce((pos, node) => pos + node.nodeSize, 0);
+        const tr = view.state.tr.delete(at, at + questions[index].nodeSize);
+        renumberFixedQuestionsAfterDeletion(tr, at, 101 + index);
+        view.dispatch(tr);
+        expect(following(index)).toBeUndefined();
+        expect(following(index === 0 ? 1 : index - 1)).toBe(index === 11 ? "heading" : "question");
+        expect(undo(view.state, view.dispatch)).toBe(true);
+        expect(following(10)).toBe("question");
+        expect(following(11)).toBe("heading");
+      }
+    } finally { view.destroy(); vi.unstubAllGlobals(); }
   });
 
   it("draws nested and top-level numbers in a long paper after deletion and undo", () => {

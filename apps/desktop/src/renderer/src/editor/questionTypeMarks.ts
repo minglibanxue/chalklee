@@ -3,7 +3,7 @@ import { questionDecorationView } from "./questionDecorationView";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
-import { ReplaceStep } from "@tiptap/pm/transform";
+import { removedPaperQuestions } from "./questionNumberStep";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { questionRoleOf, questionTypeFromHeading, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
@@ -97,18 +97,11 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
         questionTypeFromHeading(headingText(before), value.course) === questionTypeFromHeading(headingText(after), value.course))) {
         return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
       }
-      // Removing whole questions preserves the section headings and type of each survivor.
-      const step = transaction.steps.length === 1 ? transaction.steps[0] : undefined;
-      if (step instanceof ReplaceStep && !step.slice.size) {
-        const start = transaction.before.resolve(step.from), end = transaction.before.resolve(step.to);
-        if (!start.depth && !end.depth) {
-          const removed = transaction.before.slice(step.from, step.to).content;
-          if (removed.childCount && removed.content.every(node => QUESTION_NODES.has(node.type.name))) {
-            const marks = new Map(value.marks);
-            removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });
-            return { ...value, marks, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
-          }
-        }
+      const deletion = removedPaperQuestions(transaction);
+      if (deletion) {
+        const marks = new Map(value.marks);
+        deletion.removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });
+        return { ...value, marks, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
       }
       return { course: value.course, ...questionTypeMarks(transaction.doc, value.course) };
     }

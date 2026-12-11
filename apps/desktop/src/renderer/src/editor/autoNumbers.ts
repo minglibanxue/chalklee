@@ -1,8 +1,9 @@
 import { Extension } from "@tiptap/core";
+import { removedPaperQuestions } from "./questionNumberStep";
 import { questionDecorationView } from "./questionDecorationView";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 
@@ -80,6 +81,28 @@ export function chalkLeeBoxNumberOf(decorations: readonly Decoration[]) {
   return decorations.find(decoration => decoration.spec.boxNumber)?.spec.boxNumber as ChalkLeeFrameNumber | undefined;
 }
 
+/** In an excerpt with fixed numbers the view marks only the spacing to the
+ * next question/heading. The preceding question is the only surviving block
+ * that gains a different neighbour. Boxes and groups have their own counters. */
+function mapFixedPaperSpacing(transaction: Transaction, previous: DecorationSet) {
+  const deletion = removedPaperQuestions(transaction);
+  if (!deletion) return;
+  const fixedPaper = (doc: ProseMirrorNode) => doc.content.content.every(node =>
+    node.type.name !== "box" && node.type.name !== "questionGroup" &&
+    (node.type.name !== "question" || node.attrs.number?.mode === "fixed" || node.attrs.number?.mode === "none"));
+  if (!fixedPaper(transaction.before) || !fixedPaper(transaction.doc)) return;
+  const doc = transaction.doc, mapped = previous.map(transaction.mapping, doc);
+  const preceding = deletion.index > 0 ? doc.child(deletion.index - 1) : null;
+  const next = doc.maybeChild(deletion.index);
+  if (preceding?.type.name !== "question" || next?.type.name === "question") return mapped;
+  const end = deletion.from, start = end - preceding.nodeSize;
+  const spacing = mapped.find(start, end).filter(mark => mark.from === start && mark.to === end);
+  const updated = mapped.remove(spacing);
+  return next?.type.name === "heading" && next.attrs.level <= 3
+    ? updated.add(doc, [Decoration.node(start, end, { "data-following-block": "heading" }, { autoNumber: undefined })])
+    : updated;
+}
+
 /**
  * Chromium can keep a CSS counter's old value after an earlier question is
  * deleted, so the paper would show stale numbers until something else re-renders.
@@ -94,8 +117,8 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
         init: (_config, state) => chalkLeeAutoNumberDecorations(state.doc),
         apply: (transaction, decorations) => {
           if (!transaction.docChanged) return decorations;
-          return chalkLeeInlineProseEdit(transaction) ? decorations.map(transaction.mapping, transaction.doc)
-            : chalkLeeAutoNumberDecorations(transaction.doc);
+          if (chalkLeeInlineProseEdit(transaction)) return decorations.map(transaction.mapping, transaction.doc);
+          return mapFixedPaperSpacing(transaction, decorations) ?? chalkLeeAutoNumberDecorations(transaction.doc);
         }
       },
       props: {

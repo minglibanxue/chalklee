@@ -5,6 +5,7 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { splitBlock } from "@tiptap/pm/commands";
 import type { DecorationSet } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
+import { setQuestionNumbers } from "./questionNumberStep";
 import { createQuestionTemplate } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
@@ -60,6 +61,27 @@ describe("question type marks while editing", () => {
     expect(marks(removed).kept).toEqual(marks(removed).read);
     const restored = removed.apply(removed.tr.insert(start, question));
     expect(marks(restored).kept).toEqual(marks(first).read);
+  });
+
+  it("retains section types across deletion and bulk renumbering, and applies a simultaneous type edit", () => {
+    const questions = Array.from({ length: 12 }, (_, i) => question("q" + i));
+    const state = EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({
+      type: "doc", content: [paper().doc.firstChild!.toJSON(), ...questions]
+    }) });
+    const start = state.doc.firstChild!.nodeSize;
+    const tr = state.tr.delete(start, start + state.doc.child(1).nodeSize);
+    const changes: Array<{ pos: number; number: unknown }> = [];
+    tr.doc.forEach((node, pos) => {
+      if (node.type.name === "question") changes.push({ pos, number: { mode: "fixed", label: String(101 + changes.length) } });
+    });
+    setQuestionNumbers(tr, changes);
+    const removed = state.apply(tr);
+    expect(chalkLeeQuestionTypeMark(removed, "q0")).toBeNull();
+    expect(marks(removed).kept).toEqual(marks(removed).read);
+    tr.setNodeAttribute(start, "typeName", "判断题");
+    const changed = state.apply(tr);
+    expect(chalkLeeQuestionTypeMark(changed, "q1")?.type).toBe("判断题");
+    expect(marks(changed).kept).toEqual(marks(changed).read);
   });
 
   it("keep each question's mark in place while text is typed and deleted in a question", () => {

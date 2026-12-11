@@ -1,12 +1,12 @@
 import { Fragment, type Node, type Schema } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { Step, StepResult, type Mappable } from "@tiptap/pm/transform";
+import { AttrStep, ReplaceStep, Step, StepResult, type Mappable } from "@tiptap/pm/transform";
 
 export type QuestionNumberChange = { pos: number; number: unknown };
 
 /** Like an AttrStep, changing question numbers leaves every content position in place.
  * A long numbered excerpt can then share one new document tree and one inverse in history. */
-class QuestionNumberStep extends Step {
+export class QuestionNumberStep extends Step {
   constructor(readonly changes: readonly QuestionNumberChange[]) { super(); }
 
   apply(doc: Node) {
@@ -76,5 +76,19 @@ export function setQuestionNumbers(transaction: Transaction, changes: QuestionNu
     for (const { pos, number } of changes) transaction.setNodeAttribute(pos, "number", number);
   } else {
     transaction.step(new QuestionNumberStep(changes.sort((left, right) => left.pos - right.pos)));
+  }
+}
+
+/** The only structural edit is removal of whole root questions. Numbers may
+ * be updated in the same transaction without moving the surviving content. */
+export function removedPaperQuestions(transaction: Transaction) {
+  const [first, ...rest] = transaction.steps;
+  if (!(first instanceof ReplaceStep) || first.slice.size || !rest.every(step =>
+    step instanceof QuestionNumberStep || step instanceof AttrStep && step.attr === "number")) return;
+  const from = transaction.before.resolve(first.from), to = transaction.before.resolve(first.to);
+  if (from.depth || to.depth) return;
+  const removed = transaction.before.slice(first.from, first.to).content;
+  if (removed.childCount && removed.content.every(node => node.type.name === "question" || node.type.name === "questionGroup")) {
+    return { from: first.from, index: from.index(), removed };
   }
 }

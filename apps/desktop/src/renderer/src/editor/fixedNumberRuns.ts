@@ -2,6 +2,7 @@ import { Extension, type JSONContent } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { setQuestionNumbers, type QuestionNumberChange } from "./questionNumberStep";
 import { chalkLeeBoxNamedQuestionIds } from "./boxNumbering";
 import { chalkLeeFixedNumberRunChanges } from "../../../shared/document/numbering";
@@ -104,7 +105,7 @@ export function chalkLeeFixedNumberRunsPlugin() {
   return new Plugin({
     key: new PluginKey("chalkLeeFixedNumberRuns"),
     appendTransaction: (transactions, oldState, state) => {
-      if (!transactions.some(transaction => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null;
+      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeInlineProseEdit(transaction)) || transactions.some(isHistoryTransaction)) return null;
       const transaction = state.tr;
       if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc)) return null;
       if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);
