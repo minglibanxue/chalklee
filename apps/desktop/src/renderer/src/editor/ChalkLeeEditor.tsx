@@ -7,7 +7,7 @@ import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { Editor, JSONContent } from "@tiptap/core";
 import "mathlive/static.css";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
@@ -32,7 +32,7 @@ import { fitWidthPercent, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoom
 import { CHALKLEE_PENDING_EDITOR_DRAFT_EVENT, flushChalkLeePendingEditorDrafts, type ChalkLeePendingEditorDraftDetail } from "./mathEditing";
 import { CHALKLEE_FREE_AUTHORING_STATUS_EVENT, CHALKLEE_REVEAL_QUESTION_REGION_META, type ChalkLeeFreeAuthoringStatusDetail } from "./extensions/authoringShared";
 import { chalkLeePageGapSignature } from "./extensions/pageGaps";
-import { installNodeViewPortals } from "./nodeViewPortals";
+import { ChalkLeeEditorSurface, installNodeViewPortals } from "./nodeViewPortals";
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
@@ -5054,7 +5054,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     <ChalkLeeBoxStylePreviewContext.Provider value={boxPreviews}>
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
-                          <EditorContent className="chalklee-editor-surface" style={editorSurfaceStyle} editor={editor} />
+                          <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
                         </ChalkLeeFigureRedrawsContext.Provider>
                         {editor && figureRedraws && active ? <FigureHandOffContext.Provider value={figureHandOffApi}>
                           <FigureRedrawPanel editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} />

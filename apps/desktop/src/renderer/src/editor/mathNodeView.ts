@@ -8,8 +8,8 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
   const inline = node.type.name === "mathInline";
   const tag = inline ? "span" : "div";
   const dom = document.createElement(tag);
-  // Tiptap creates node views again after EditorContent attaches. Defer building
-  // the glyphs until then so each formula is parsed once on open.
+  // A Tiptap EditorContent without a portal registry is still preparing its
+  // view. The paper installs its registry before creating any formula views.
   if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) return { dom };
 
   // Keep an outer box for editor selection and the formula's existing line metrics.
