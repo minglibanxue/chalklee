@@ -3,8 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { useCallback, useSyncExternalStore } from "react";
 
-// The hit-test benefit is measurable in books with thousands of root blocks.
-export const MIN_ISOLATED_PAPER_BLOCKS = 2048;
+export const MIN_ISOLATED_PAPER_BLOCKS = 1024;
 
 const STRIPED_NODES = new Set(["question", "questionGroup"]);
 
@@ -48,8 +47,6 @@ export function chalkLeeQuestionStripes(doc: ProseMirrorNode) {
 }
 
 class PaperStripes {
-  constructor(private readonly editor: Editor) {}
-
   private positions?: Map<number, boolean>;
   private observer?: IntersectionObserver;
   private readonly questions = new Map<HTMLElement, () => number | undefined>();
@@ -82,11 +79,10 @@ class PaperStripes {
     const scroll = question.closest(".chalklee-editor-scroll");
     if (scroll && typeof IntersectionObserver !== "undefined") {
       this.observer ??= new IntersectionObserver(entries => {
-        const largePaper = this.editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS;
         for (const { target, isIntersecting } of entries) {
           const host = target as HTMLElement;
           if (!this.questions.has(host)) continue;
-          host.toggleAttribute("data-question-offscreen", largePaper && !isIntersecting);
+          host.toggleAttribute("data-question-offscreen", !isIntersecting);
           if (isIntersecting) {
             this.nearby.add(host);
             if (this.positions) this.paint(host);
@@ -126,7 +122,7 @@ class PaperStripes {
 const papers = new WeakMap<Editor, PaperStripes>();
 function paperStripes(editor: Editor) {
   let stripes = papers.get(editor);
-  if (!stripes) { stripes = new PaperStripes(editor); papers.set(editor, stripes); }
+  if (!stripes) { stripes = new PaperStripes(); papers.set(editor, stripes); }
   return stripes;
 }
 
