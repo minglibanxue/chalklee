@@ -23,12 +23,15 @@ const BLOCK = /<｜ref｜>([^<]*)<｜\/ref｜><｜box｜>([^<]*)<｜\/box｜>/g;
 const OPTION_LABEL = /^[（(]?[A-HＡ-Ｈ][)）]?[.．、]?$/;
 const TALL_FORMULA = /\\(?:d?frac|sqrt|sum|int|begin|overset|underset|xrightarrow)/;
 
-const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", "#39": "'" };
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
+/** A character written by its number, as PaddleOCR-VL's own service writes "That&#x27;s"; an impossible one stays as it was. */
+const numbered = (whole: string, code: number) => code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : whole;
 /** Formulas in a recognized table cell, "$x < 5$ 且 $x > 0$", keep their comparison signs: only real tags outside them go. */
 const MATH = /(\$\$[\s\S]*?\$\$|\$[^$]*\$)/;
 const HTML_TAG = /<\/?(?:table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|p|div|span|font|center|b|strong|i|em|u|s|sub|sup)\b[^<>]*>/gi;
 const plainText = (html: string) => html.split(MATH).map((part, index) => index % 2 ? part : part.replace(/<br\s*\/?>/gi, " ").replace(HTML_TAG, ""))
-  .join("").replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_, name: string) => entities[name]);
+  .join("").replace(/&(?:(amp|lt|gt|quot|apos|nbsp)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (whole, name: string | undefined, decimal: string | undefined, hex: string | undefined) =>
+    name ? entities[name.toLowerCase()] : numbered(whole, decimal ? Number(decimal) : parseInt(hex!, 16)));
 
 /** Tables come as HTML; merged areas keep their text in the first cell and stay empty elsewhere. */
 export function markdownTable(html: string): string {
