@@ -39,6 +39,14 @@ describe("ChalkLee AI marking knowledge", () => {
     expect(sent.outline).toContain("b2 H2 知识点1 分式方程");
   });
 
+  it("offers the subject's knowledge points after the tags in use, for a handout without tagged questions", async () => {
+    const ask = vi.fn(async () => '{"knowledge":[{"start":"b2","end":"b3","points":["分式方程的解法","编的"]}]}');
+    const items = await findDocumentKnowledge(handout(), ["一元一次方程"], ask, new AbortController().signal, ["一元一次方程", "分式方程的解法"]);
+    expect(items).toEqual([{ id: "k1", lastBlockId: "k1p", tags: ["分式方程的解法"] }]);
+    const sent = JSON.parse((ask.mock.calls[0] as unknown as [string, string])[1]);
+    expect(sent.knowledgePoints).toEqual(["分式方程的解法"]);
+  });
+
   it("asks a part once more when its reply cannot be read, then gives up", async () => {
     const ask = vi.fn(async () => "不是 JSON");
     await expect(findDocumentKnowledge(handout(), [], ask, new AbortController().signal)).rejects.toThrow();

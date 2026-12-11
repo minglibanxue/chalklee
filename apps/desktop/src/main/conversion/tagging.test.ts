@@ -20,7 +20,7 @@ vi.mock("../../shared/questionBank/tagPresets/tagPresets", () => ({
   loadPresetCourse: async () => ({ knowledge: [["数与式", [["实数", ["平方根", "立方根"]], "代数式"]], ["函数", ["一次函数", "反比例函数"]]], textbooks: [] })
 }));
 
-const { applyExternalConversionTags, conversionTaggingRequest, COURSE_PROMPT, parseTaggingReply, placeConversionTags, setConversionTagStore, startEarlyTagging, tagCleaner, tagConvertedQuestions } = await import("./tagging");
+const { applyExternalConversionTags, conversionTaggingRequest, COURSE_PROMPT, knowledgeVocabulary, parseTaggingReply, placeConversionTags, placeKnowledgeTags, setConversionTagStore, startEarlyTagging, tagCleaner, tagConvertedQuestions } = await import("./tagging");
 const { makeDocument, saveImportDocument } = await import("./documentImport");
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -515,3 +515,21 @@ describe("external conversion tagging", () => {
     expect(document.content.content[0]).toMatchObject({ attrs: { typeName: "判断题", difficulty: "medium" } });
   });
 });
+
+describe("knowledge points for a handout's knowledge", () => {
+  it("offers the subject's knowledge points when the document names its course, else the one the tag tree holds", async () => {
+    memoryStore({ groups: [], tags: [] });
+    expect(await knowledgeVocabulary("/w", paper("九年级数学 实数知识清单", []), "数学/实数.chalklee")).toEqual({ course: "初中数学", points: ["数与式", "实数", "平方根", "立方根", "代数式", "函数", "一次函数", "反比例函数"] });
+    // 数学 alone may be any stage: the subject the teacher's tags already have.
+    expect((await knowledgeVocabulary("/w", paper("实数", []), "数学/实数.chalklee")).course).toBeNull();
+    memoryStore({ groups: [{ id: "g", name: "初中数学", children: [] }], tags: [] });
+    expect((await knowledgeVocabulary("/w", paper("实数", []), "数学/实数.chalklee")).course).toBe("初中数学");
+  });
+
+  it("files the preset points knowledge first uses under the subject and leaves its other tags alone", async () => {
+    const state = memoryStore({ groups: [], tags: [] });
+    await placeKnowledgeTags("/w", "初中数学", ["平方根", "我的说法"]);
+    expect(state.tree.groups.map(names)).toEqual([["初中数学", [["知识点", [["数与式", [["实数", ["平方根"]]]]]]]]]);
+  });
+});
+

@@ -513,3 +513,28 @@ export async function placeConversionTags(root: string, tagging: ConversionTaggi
     return course && (nodes.length || custom.length) ? planPresetMerge(placed, [...remaining, ...custom], [{ path: [course, "知识点"], nodes: [...nodes, ...custom] }]).tree : placed;
   });
 }
+
+/**
+ * The subject's knowledge points ChalkLee AI may name a document's knowledge by, besides the tags already in use, so a
+ * handout without tagged questions (a 知识清单) still gets points that the questions converted later are tagged with.
+ * The document's course as it names it, else the only one it may be, else the one of those the teacher's tag tree
+ * already holds; none when that cannot be told.
+ */
+export async function knowledgeVocabulary(root: string, document: ChalkLeeDocument, relativePath: string): Promise<{ course: string | null; points: string[] }> {
+  const choices = questionPaperCourseChoices(document, relativePath);
+  let course = questionPaperCourse(document, relativePath) ?? (choices.length === 1 ? choices[0] : null);
+  if (!course && choices.length > 1) {
+    const { tree } = await store.read(root);
+    const held = choices.filter(choice => tree.groups.some(group => isTagGroup(group) && group.name === choice.id));
+    if (held.length === 1) course = held[0];
+  }
+  return course ? { course: course.id, points: presetNames((await loadPresetCourse(course.id)).knowledge) } : { course: null, points: [] };
+}
+
+/** Preset knowledge points first used by knowledge, filed under the subject as a conversion's new preset tags are. */
+export async function placeKnowledgeTags(root: string, course: string | null, tags: readonly string[]) {
+  if (!course || !tags.length) return;
+  const preset = new Set(presetNames((await loadPresetCourse(course)).knowledge));
+  const presetTags = [...new Set(tags)].filter(tag => preset.has(tag));
+  if (presetTags.length) await placeConversionTags(root, { course, tagged: 0, calls: [], typed: 0, rated: 0, presetTags, teacherGroups: [] });
+}

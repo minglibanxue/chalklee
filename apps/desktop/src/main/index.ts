@@ -73,7 +73,7 @@ import { startWorkspaceWatcher } from "./workspace/watcher";
 import { systemTrash } from "./workspace/systemTrash";
 import { WorkspaceArchiveValidationService } from "./workspace/archiveValidationService";
 import type { VerifyWorkspaceArchive } from "./workspace/archiveValidation";
-import { setConversionTagStore } from "./conversion/tagging";
+import { knowledgeVocabulary, placeKnowledgeTags, setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
 import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
@@ -1608,9 +1608,11 @@ function registerIpc(): void {
           const document = documents[next++];
           try {
             const current = await library.readCurrent(document.path);
-            const items = await findDocumentKnowledge(current.document, workspaceTags, ask, controller.signal);
+            const subject = await knowledgeVocabulary(root, current.document, document.relativePath);
+            const items = await findDocumentKnowledge(current.document, workspaceTags, ask, controller.signal, subject.points);
             const change = await queueLibraryEdit(() => library.changeKnowledgeMarks(document.path, () => knowledgeMarksFor(items), "已整理这份文档的知识，可撤销"));
             if (change) { changes.push(change); written.add(change.path); }
+            await placeKnowledgeTags(root, subject.course, items.flatMap(item => item.tags ?? [])).catch(error => console.warn("[knowledge] 标签未能归组", error instanceof Error ? error.message : error));
             knowledge += items.length;
           } catch (error) {
             if (controller.signal.aborted) break;
