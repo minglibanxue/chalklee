@@ -87,6 +87,19 @@ describe("ChalkLee pagination", () => {
       { from: 5, to: 7 }, { from: 30, to: 40, start: { pos: 30, top: 30 } }, { from: 60, to: 70 }
     ], 100).map(line => line.pos)).toEqual([0, 11, 30, 61]);
   });
+  it("keeps opening lines together when another column is drawn first", () => {
+    const lines = [5, 80, 22, 24, 52, 55, 95].map((pos, i) => ({ pos, top: i * 10, bottom: i * 10 + 10 }));
+    const openings = [{ from: 10, to: 15 }, { from: 21, to: 25 },
+      { from: 51, to: 56, start: { pos: 49, top: 38 } }, { from: 92, to: 96 }];
+    expect(keepChalkLeeQuestionOpeningsTogether(lines, openings, 100)).toEqual([
+      lines[0], lines[1], { ...lines[2], bottom: 40 }, { pos: 49, top: 38, bottom: 60 }, lines[6]
+    ]);
+  });
+  it("keeps headings with the following visible line after a later heading has been joined", () => {
+    const lines = [1, 52, 60, 22, 30, 70].map((pos, i) => ({ pos, top: i * 10, bottom: i * 10 + 10 }));
+    const result = keepChalkLeeHeadingsWithNext(lines, [{ from: 21, to: 25 }, { from: 51, to: 55 }], 100);
+    expect(result.map(({ pos, bottom }) => [pos, bottom])).toEqual([[1, 10], [51, 30], [21, 50], [70, 60]]);
+  });
   it("moves a tall inline formula with its prefix and punctuation instead of splitting the line", () => {
     const lines = mergeChalkLeeFlowLines([
       { pos: 1, top: 0, bottom: 20 },
@@ -773,6 +786,13 @@ describe("question group pagination", () => {
     const flow = [{ pos: 1, top: 0, bottom: 10 }, { pos: 11, top: 10, bottom: 10, forced: true }, { pos: 21, top: 10, bottom: 30 }];
     const grouped = keepChalkLeeShortGroupsTogether(flow, [{ from: 0, to: 30, top: 0, bottom: 30 }], 100);
     expect(paginateChalkLeeFlow(grouped, 100)).toMatchObject([{ pos: 11, startPx: 10, fillPx: 90 }]);
+  });
+  it("keeps groups beside a manual break whole even when their parent spans the break", () => {
+    const lines = [5, 15, 20, 25, 35].map(pos => ({ pos, top: pos, bottom: pos + 2, forced: pos === 20 }));
+    const ranges = [[0, 40], [10, 20], [20, 30], [30, 40]].map(([from, to]) => ({ from, to, top: from, bottom: to }));
+    expect(keepChalkLeeShortGroupsTogether(lines, ranges, 100)).toEqual([
+      lines[0], lines[2], lines[3], { pos: 10, top: 10, bottom: 20 }, { pos: 30, top: 30, bottom: 40 }
+    ]);
   });
 });
 

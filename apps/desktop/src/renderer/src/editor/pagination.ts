@@ -495,6 +495,17 @@ export function isChalkLeeCompactGroup(height: number, contentHeight: number): b
   return height > 0 && height <= contentHeight / 2;
 }
 
+/** Lower bound within the sorted prefix of a list of document positions. */
+function firstPositionAtLeast(positions: readonly number[], minimum: number, end = positions.length) {
+  let start = 0;
+  while (start < end) {
+    const mid = (start + end) >>> 1;
+    if (positions[mid] < minimum) start = mid + 1;
+    else end = mid;
+  }
+  return start;
+}
+
 /** Only compact prompts stay atomic. A passage and all its subquestions can
  * fit one page yet waste most of the preceding page if moved as a unit.
  * Longer groups retain their measured text lines and individual question blocks.
@@ -504,16 +515,15 @@ export function keepChalkLeeShortGroupsTogether(
   groups: { from: number; to: number; top: number; bottom: number }[],
   contentHeight: number
 ): ChalkLeePaginationFlowItem[] {
-  let result = items;
-  for (const group of groups) {
-    const height = group.bottom - group.top;
-    if (!isChalkLeeCompactGroup(height, contentHeight)) continue;
-    const contains = (item: ChalkLeePaginationFlowItem) => item.pos >= group.from && item.pos < group.to;
-    if (result.some(item => contains(item) && item.forced)) continue;
-    result = result.filter(item => !contains(item));
-    result.push({ pos: group.from, top: group.top, bottom: group.bottom });
-  }
-  return result;
+  const compact = groups.filter(group => isChalkLeeCompactGroup(group.bottom - group.top, contentHeight));
+  if (!compact.length) return items;
+  // Manual breaks survive all group replacements, including nested groups.
+  const forced = items.filter(item => item.forced).map(item => item.pos).sort((a, b) => a - b);
+  const unbroken = forced.length ? compact.filter(group => {
+    const first = firstPositionAtLeast(forced, group.from);
+    return first === forced.length || forced[first] >= group.to;
+  }) : compact;
+  return replaceChalkLeeFlowRanges(items, unbroken);
 }
 
 /** Ordinary questions and their lines come in document order. Matching columns and nested
@@ -528,12 +538,33 @@ function orderedQuestionFlow(items: ChalkLeePaginationFlowItem[], ranges: readon
  * and frame sit above the first line, so a break there moves the whole question. */
 export function keepChalkLeeQuestionOpeningsTogether(items: ChalkLeePaginationFlowItem[], openings: { from: number; to: number; start?: { pos: number; top: number } }[], contentHeight: number): ChalkLeePaginationFlowItem[] {
   const result = items.map(item => ({ ...item }));
-  const ordered = orderedQuestionFlow(items, openings);
+  const orderedOpenings = openings.every((opening, i) => (!opening.start || opening.start.pos <= opening.from)
+    && (i === 0 || openings[i - 1].to <= opening.from));
+  // Matching columns can put a later document position above an earlier one.
+  // Measure the largest such reversal to bound searches in this visual order.
+  let maxReversal = 0, highest = -Infinity;
+  if (orderedOpenings) {
+    for (const item of items) {
+      highest = Math.max(highest, item.pos);
+      maxReversal = Math.max(maxReversal, highest - item.pos);
+    }
+  }
   let cursor = 0;
+  function firstLine(from: number, to: number) {
+    if (!orderedOpenings) return result.findIndex(item => item.pos >= from && item.pos < to);
+    // Merging lines removes positions. Moving an earlier opening to its question
+    // start can only lower its position below this range.
+    while (cursor < result.length && result[cursor].pos < from) cursor++;
+    for (let i = cursor; i < result.length; i++) {
+      const pos = result[i].pos;
+      if (pos >= to + maxReversal) break;
+      if (pos >= from && pos < to) return i;
+    }
+    return -1;
+  }
   for (const opening of openings) {
-    if (ordered) while (cursor < result.length && result[cursor].pos < opening.from) cursor++;
-    const first = ordered ? cursor : result.findIndex(item => item.pos >= opening.from && item.pos < opening.to);
-    if (first < 0 || first === result.length || result[first].pos >= opening.to) continue;
+    const first = firstLine(opening.from, opening.to);
+    if (first < 0) continue;
     let end = first;
     while (end < result.length && result[end].pos < opening.to) end++;
     const merge = (start: number, count: number) => {
@@ -628,15 +659,27 @@ export function keepChalkLeeQuestionStartsTogether(
  * after question/image grouping, so their own keep-together rules still apply. */
 export function keepChalkLeeHeadingsWithNext(items: ChalkLeePaginationFlowItem[], headings: { from: number; to: number }[], contentHeight: number): ChalkLeePaginationFlowItem[] {
   const result = items.map(item => ({ ...item }));
+  if (!headings.length) return result;
+  // Headings are joined from the end of the document. The visual lines before
+  // the first join keep their indices even when matching columns reorder text.
+  let highest = -Infinity;
+  const prefixMax: number[] = [];
+  for (const item of items) {
+    highest = Math.max(highest, item.pos);
+    prefixMax.push(highest);
+  }
+  let unchanged = result.length;
   for (const heading of [...headings].sort((a, b) => b.from - a.from)) {
-    const first = result.findIndex(item => item.pos >= heading.from && item.pos < heading.to);
-    if (first < 0) continue;
+    let first = firstPositionAtLeast(prefixMax, heading.from, unchanged);
+    while (first < result.length && (result[first].pos < heading.from || result[first].pos >= heading.to)) first++;
+    if (first === result.length) continue;
     let after = first;
     while (after < result.length && result[after].pos < heading.to) after++;
     const next = result[after];
     if (!next || next.forced || result.slice(first, after).some(item => item.forced) || next.bottom - result[first].top > contentHeight) continue;
     // A heading kept with a table's first row also opens that table, so the table moving takes the heading along.
     result.splice(first, after - first + 1, { pos: heading.from, top: result[first].top, bottom: next.bottom, image: next.image, ...(next.tableStart != null ? { tableStart: next.tableStart } : {}) });
+    unchanged = Math.min(unchanged, first);
   }
   return result;
 }
