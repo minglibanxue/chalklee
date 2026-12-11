@@ -91,7 +91,7 @@ export function KnowledgeOrganize({ answer, pending, folders, document, onNotice
         <span className="figure-notice-text">{pending} 份文档的知识还没整理</span>
       </span>
       <span className="figure-notice-actions">
-        <button type="button" className="figure-notice-primary" title="找出这些文档中的考点讲解、方法、定义等，按讲的内容命名并标上知识点" onClick={() => void start()}>用 ChalkLee AI 整理</button>
+        <button type="button" className="figure-notice-primary" title="找出这些文档中的考点讲解、方法、定义等，按讲的内容命名并打上标签" onClick={() => void start()}>用 ChalkLee AI 整理</button>
         <button type="button" className="question-bank-icon-button knowledge-organize-close" aria-label="关闭提示" onClick={() => setClosedAt(pending)}><X size={12} /></button>
       </span>
     </div>

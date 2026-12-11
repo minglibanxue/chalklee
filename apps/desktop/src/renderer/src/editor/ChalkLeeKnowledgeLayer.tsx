@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { ArchiveX, BookOpenText, Check, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookOpenText, BookX, Check, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { ChalkLeeObjectActions } from "./ChalkLeeObjectActions";
 import { useChalkLeePropertiesToggle } from "./inspectorContext";
@@ -15,6 +15,8 @@ type Mark = { id: string; top: number; left: number } | null;
 const FRAME_X = 10, FRAME_Y = 4;
 /** How far into the left margin the pointer still counts as over a piece, as a question's handle strip does. */
 const MARGIN = 48;
+/** The tag's width before it has been drawn once. */
+const TAG_WIDTH = 56;
 
 /**
  * The fragments a piece of knowledge shows as on the paper, in the paper's own unscaled pixels: one per page and column
@@ -150,8 +152,10 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
       setDrawn(framed && frames.length ? { id: framed.id, frames, whole: Boolean(caret?.whole) } : null);
       const tagFrames = tagged ? tagged === framed ? frames : framesOf(editor, tagged, paper, scale) : [];
       const top = tagFrames[0];
-      // Beside its first line, in the right margin.
-      setMark(tagged && top ? { id: tagged.id, top: top.top + FRAME_Y, left: Math.max(...tagFrames.map(box => box.left + box.width)) + 6 } : null);
+      // Beside its first line, in the right margin; where the margin is too narrow for it, as with the paper as wide as
+      // the window, it keeps within the paper over the frame's edge rather than past the paper's.
+      const room = paper.offsetWidth - (tagRef.current?.offsetWidth ?? TAG_WIDTH) - 4;
+      setMark(tagged && top ? { id: tagged.id, top: top.top + FRAME_Y, left: Math.min(Math.max(...tagFrames.map(box => box.left + box.width)) + 6, room) } : null);
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
     measure();
@@ -225,7 +229,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           <button type="button" className="danger confirm" title="确认删除这段知识的内容" aria-label="确认删除这段知识的内容" onClick={run(remove)}><Check size={14} /><span>确认删除</span></button>
           <button type="button" title="取消删除" aria-label="取消删除" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setConfirmDelete(false); }}><X size={14} /><span>取消</span></button>
         </> : <>
-          <button type="button" title="不再算作知识，内容留在原处" aria-label="不是知识" onClick={run(onDismiss)}><ArchiveX size={14} /><span>不是知识</span></button>
+          <button type="button" title="不再算作知识，内容留在原处" aria-label="不是知识" onClick={run(onDismiss)}><BookX size={14} /><span>不是知识</span></button>
           <button type="button" className="danger" title="删除这段知识的内容" aria-label="删除知识"
             onClick={(event) => { event.preventDefault(); event.stopPropagation(); setConfirmDelete(true); }}><Trash2 size={14} /><span>删除</span></button>
         </>}

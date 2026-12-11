@@ -4398,7 +4398,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   busy: insertingQuestions || !questionInsertTarget.title,
                   onReplace: item => void putBesideQuestion(item, "replace"),
                   onInsert: item => void putBesideQuestion(item, "insert"),
-                  pinned: activeBankPinned
+                  pinned: activeBankPinned,
+                  pairing: Boolean(knowledgeBesideTitle)
                 }} />
             </Suspense>
           </section>

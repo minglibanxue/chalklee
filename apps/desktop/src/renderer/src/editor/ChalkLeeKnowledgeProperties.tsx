@@ -1,4 +1,4 @@
-import { ArchiveX, PenLine, Tag } from "lucide-react";
+import { BookX, PenLine, Tag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { ChalkLeeQuestionTags } from "./ChalkLeeQuestionTags";
@@ -68,14 +68,14 @@ export function ChalkLeeKnowledgeProperties({ piece, onChange, onDismiss }: {
     <section className="chalklee-property-group" aria-label="知识">
       <div className="chalklee-property-card">
         <KnowledgeTitleField value={piece.ownTitle} auto={piece.autoTitle} onChange={title => onChange({ title })} />
-        <ChalkLeeQuestionTags tags={piece.tags} name="知识点" label="知识点" onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+        <ChalkLeeQuestionTags tags={piece.tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         {!piece.ownTags && piece.tags.length ? <p className="chalklee-knowledge-tags-note">取自后面例题的标签</p> : null}
       </div>
     </section>
     <section className="chalklee-property-group" aria-label="知识操作">
       <div className="chalklee-property-card">
         <button type="button" className="chalklee-property-row chalklee-property-link" title="不再算作知识，内容留在原处" onClick={onDismiss}>
-          <ArchiveX size={16} strokeWidth={1.75} aria-hidden="true" /><span>不是知识</span>
+          <BookX size={16} strokeWidth={1.75} aria-hidden="true" /><span>不是知识</span>
         </button>
       </div>
     </section>

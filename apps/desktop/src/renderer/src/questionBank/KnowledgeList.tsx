@@ -1,5 +1,5 @@
 import { useEditor, EditorContent } from "@tiptap/react";
-import { ArchiveX, ArrowUpRight, ChevronDown, ChevronUp, CornerDownLeft, Tag, TextSearch } from "lucide-react";
+import { ArrowUpRight, BookX, ChevronDown, ChevronUp, CornerDownLeft, Tag, TextSearch } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { nodeText } from "../../../shared/questionBank/search";
@@ -151,7 +151,7 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
           <div className="question-card-actions">
             {onDismiss ? (
               <button type="button" className="question-card-remove" title="不是知识，从知识中去掉，文档内容不变" aria-label="不是知识" onClick={onDismiss}>
-                <ArchiveX size={14} />
+                <BookX size={14} />
               </button>
             ) : null}
             <button type="button" className="question-card-similar knowledge-card-find" title={item.tags.length ? `找带有“${item.tags.join("”“")}”的题` : `搜索“${knowledgeTitleWords(item.title)}”相关的题`}

@@ -59,7 +59,7 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
         <div className="inspector-section-content">
           <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
             {knowledge.item ? <KnowledgeProperties item={knowledge.item} onOpen={knowledge.onOpen} />
-              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择知识"><p>在中间点选一条知识，查看它的知识点和来源。</p></PanelEmptyNote>}
+              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择知识"><p>在中间点选一条知识，查看它的标签和来源。</p></PanelEmptyNote>}
           </SidebarOverlayScrollArea>
         </div>
       </section>
@@ -135,7 +135,7 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
     void save({ tags: next }, () => setTags(previous));
   };
   const note = saving ? "正在保存到文档…"
-    : !outcome ? "名称和知识点直接保存到文档；内容在文档中修改。"
+    : !outcome ? null
     : "error" in outcome ? outcome.error
     : "undone" in outcome ? outcome.undone
     : outcome.papers > 1 ? `已保存到 ${outcome.papers} 份文档` : "已保存到文档";
@@ -155,19 +155,19 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
                 }} />
             </span>
           </div>
-          {editable ? <ChalkLeeQuestionTags tags={tags} name="知识点" label="知识点" onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+          {editable ? <ChalkLeeQuestionTags tags={tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
             : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
-              <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>知识点</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
+              <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>标签</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
             </div>}
           {item.trail.length ? <div className="chalklee-property-row chalklee-property-count" title={item.trail.join(" › ")}>
             <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>位置</span><small className="question-library-knowledge-value">{item.trail.join(" › ")}</small>
           </div> : null}
         </div>
       </section>
-      <p className="question-library-note" aria-live="polite">
+      {note ? <p className="question-library-note" aria-live="polite">
         {note}
         {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
-      </p>
+      </p> : null}
       <section className="chalklee-property-group question-library-source" aria-label="来源">
         <header>
           <span>来源</span>
@@ -289,10 +289,10 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
           <ChalkLeeDocumentNote note={question.note ?? null} keepWhileTyping={false} onChange={value => void save({ note: value }, () => undefined)} />
         </div>
       </section>
-      <p className="question-library-note" aria-live="polite">
+      {note ? <p className="question-library-note" aria-live="polite">
         {note}
         {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
-      </p>
+      </p> : null}
       {/* Where the question is, each document a row like the document's original: opening it selects the question. */}
       <section className="chalklee-property-group question-library-source" aria-label="来源">
         <header>

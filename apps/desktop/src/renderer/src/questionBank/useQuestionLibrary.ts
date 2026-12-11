@@ -207,8 +207,9 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           const used = result.facets.tagTree?.used;
           if (used) setUsedTags(current => current && current.join("\u0000") === used.join("\u0000") ? current : used);
           updateSearch(currentId, search => {
+            // A piece the search no longer lists is no longer selected, so its properties do not stay beside other cards.
             const picked = search.selectedKnowledge && result.items.find(item => knowledgeItemKey(item) === knowledgeItemKey(search.selectedKnowledge!));
-            return { ...search, knowledge: result, knowledgeKey: responseKey, error: null, selectedKnowledge: picked ?? search.selectedKnowledge };
+            return { ...search, knowledge: result, knowledgeKey: responseKey, error: null, selectedKnowledge: picked ?? null };
           });
         }).catch(reason => {
           if (cancelled) return;

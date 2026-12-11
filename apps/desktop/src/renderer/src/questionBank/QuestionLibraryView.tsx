@@ -109,6 +109,8 @@ export interface QuestionLibraryBeside {
   onInsert(item: QuestionBankResult): void;
   /** A card brought from 本地搜题 to take a question's place: pinned at the top of the list until the search changes. */
   pinned: QuestionBankResult | null;
+  /** Choosing questions for knowledge just put in: each goes in after it, the last put in, and none is replaced. */
+  pairing?: boolean;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -692,7 +694,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                         isTarget: Boolean(beside.target) && hereIds.includes(beside.target!.id),
                         inDocument: hereIds.length > 0,
                         onReplace: () => beside.onReplace(item),
-                        onInsert: () => beside.onInsert(item)
+                        onInsert: () => beside.onInsert(item),
+                        pairing: Boolean(beside.pairing)
                       } : null}
                       onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
                       onKeyDown={event => onCardKeyDown(event, item)}
@@ -902,6 +905,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     inDocument: boolean;
     onReplace(): void;
     onInsert(): void;
+    pairing: boolean;
   } | null;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -1087,16 +1091,25 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
           {besideCard ? (
             <div className="question-card-actions">
               {besideCard.isTarget ? <span className="question-card-here">就是这道题</span> : besideCard.inDocument ? <span className="question-card-here" title="这份文档里已经有这道题">已在本文档</span> : null}
-              <button type="button" className="question-card-insert" disabled={besideCard.busy}
-                title={besideCard.target ? `${insertAfterQuestionLabel(besideCard.target.label)}，可撤销` : "插到光标处，可撤销"}
-                aria-label={besideCard.target ? insertAfterQuestionLabel(besideCard.target.label) : "插到光标处"} onClick={besideCard.onInsert}>
-                <CornerDownLeft size={14} />
-              </button>
+              {besideCard.pairing ? null : (
+                <button type="button" className="question-card-insert" disabled={besideCard.busy}
+                  title={besideCard.target ? `${insertAfterQuestionLabel(besideCard.target.label)}，可撤销` : "插到光标处，可撤销"}
+                  aria-label={besideCard.target ? insertAfterQuestionLabel(besideCard.target.label) : "插到光标处"} onClick={besideCard.onInsert}>
+                  <CornerDownLeft size={14} />
+                </button>
+              )}
               <button type="button" className={`question-card-basket${inBasket ? " selected" : " is-quiet"}`} aria-pressed={inBasket}
                 title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
                 <ShoppingBasket size={15} />
               </button>
-              {!besideCard.isTarget ? (
+              {/* Choosing questions for knowledge, putting one in is what the card is for. */}
+              {besideCard.pairing ? (
+                <button type="button" className="question-card-confirm question-card-pair" disabled={besideCard.busy}
+                  title={besideCard.target ? `${insertAfterQuestionLabel(besideCard.target.label)}，可撤销` : "插到光标处，可撤销"}
+                  aria-label={besideCard.target ? insertAfterQuestionLabel(besideCard.target.label) : "插到光标处"} onClick={besideCard.onInsert}>
+                  <CornerDownLeft size={13} strokeWidth={2.2} aria-hidden="true" /><span>插入</span>
+                </button>
+              ) : !besideCard.isTarget ? (
                 <button type="button" className="question-card-confirm question-card-replace" disabled={besideCard.busy || !besideCard.target}
                   title={besideCard.target ? `${replaceQuestionLabel(besideCard.target.label)}，可撤销` : "先在文档里点一下要替换的题"}
                   aria-label={besideCard.target ? replaceQuestionLabel(besideCard.target.label) : "替换"} onClick={besideCard.onReplace}>
