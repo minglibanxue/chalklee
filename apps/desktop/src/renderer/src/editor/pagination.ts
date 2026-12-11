@@ -58,8 +58,7 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
       after: nextRect?.height ? Math.max(0, (nextRect.top - rect.bottom) / safeScale) : 0
     };
   };
-  /** Sets the spacer's height and returns how far that moves what follows it, or null when it was already in place. */
-  const place = (gap: HTMLElement, { top, height, after }: ReturnType<typeof measure>) => {
+  const dimensions = (gap: HTMLElement, { top, after }: ReturnType<typeof measure>) => {
     const marginBottom = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mb"));
     const marginTop = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mt"));
     const band = parseFloat(gap.style.getPropertyValue("--chalklee-gap-band"));
@@ -68,12 +67,26 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     const edge = (Number(gap.dataset.page) - 1) * (pageHeightPx + band) - band;
     const fill = layoutUnits(edge - top - marginBottom);
     const total = layoutUnits(Math.max(band, fill + marginBottom + band + marginTop + opening - after));
-    if (Math.abs(fill - parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"))) < .02
-      && Math.abs(total - parseFloat(gap.style.height)) < .02) return null;
+    return { fill, total };
+  };
+  const residual = (gap: HTMLElement, { fill, total }: ReturnType<typeof dimensions>) => Math.max(
+    Math.abs(fill - parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"))),
+    Math.abs(total - parseFloat(gap.style.height))
+  );
+  // Compare to this page's absolute edge. Distant screen coordinates have limited float precision.
+  const aligned = (gap: HTMLElement, item: ReturnType<typeof measure>, paperTop: number) => {
+    const coordinate = Math.max(Math.abs(paperTop / safeScale), Math.abs(item.top));
+    const tolerance = Math.min(.375, .1 + coordinate * 4 * 2 ** -23);
+    return residual(gap, dimensions(gap, item)) <= tolerance;
+  };
+  const place = (gap: HTMLElement, measured: ReturnType<typeof measure>) => {
+    const wanted = dimensions(gap, measured);
+    if (residual(gap, wanted) < .02) return null;
+    const { fill, total } = wanted;
     gap.style.setProperty("--chalklee-gap-fill", `${fill}px`);
     gap.style.setProperty("--chalklee-gap-total", `${total}px`);
     gap.style.height = `${total}px`;
-    return total - height;
+    return total - measured.height;
   };
   // Measuring after every correction lays the whole document out once per page, which takes seconds per keystroke in
   // a book. Measure all the spacers first, and move each by what the corrections before it add; then measure again.
@@ -93,7 +106,13 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
   }
   // Collapsed table borders can contribute height that isn't part of the row's declared CSS height. Where that keeps
   // the spacers from settling together, correct them one at a time.
-  for (const gap of gaps) place(gap, measure(gap, paper.getBoundingClientRect().top));
+  for (const gap of gaps) {
+    const paperTop = paper.getBoundingClientRect().top;
+    const item = measure(gap, paperTop);
+    // A correction can move the following table. Only write a height if the actual edge is out of place,
+    // so that reading the next spacer does not force another layout for a subpixel rounding difference.
+    if (!aligned(gap, item, paperTop)) place(gap, item);
+  }
 }
 
 /**
