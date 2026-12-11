@@ -5,12 +5,19 @@ import { OcrError, type OcrBox, type OcrLayout, type OcrReference } from "./ocrR
 /** A provider's layout block before checking: its type, text and box in the provider's own scale. */
 export interface StructuredBlock { type: unknown; text: unknown; box: unknown }
 
+/** Characters no printed page holds; tabs and line breaks are not among them. */
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
 export function structuredOcrPage(provider: string, blocks: StructuredBlock[], size = { width: 1000, height: 1000 }): OcrReference {
   if (!(size.width > 0 && size.height > 0)) throw new OcrError("OCR 页面尺寸无效。");
   const layouts: OcrLayout[] = [];
-  for (const { type, text, box } of blocks) {
+  for (const { type, text: raw, box } of blocks) {
     if (typeof type !== "string") throw new OcrError("OCR 区域类型无效。");
     const figure = type === "image" || type === "chart";
+    const text = typeof raw === "string" ? raw.replace(CONTROL, "") : raw;
+    // A block of nothing but control characters, such as a table read as ten NULs, is a reading gone wrong: the page
+    // is read another way rather than lose what the block holds.
+    if (!figure && typeof raw === "string" && typeof text === "string" && raw.trim() && !text.trim()) throw new OcrError("OCR 返回的这一页内容已损坏。");
     if (!figure && (typeof text !== "string" || !text.trim())) continue;
     if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new OcrError("OCR 区域坐标无效。");
     const [x1, y1, x2, y2] = box.map((value, index) => Math.max(0, Math.min(1000, value * 1000 / (index % 2 ? size.height : size.width))));

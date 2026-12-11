@@ -38,6 +38,19 @@ it("parses a page through /layout-parsing, keeping the page as sent and its bloc
   expect(transcript.figures).toMatchObject([{ id: "figure_1", crop: [100, 150, 200, 100] }]);
 });
 
+it("reads a page another way when a block comes back as control characters, and drops a stray one", async () => {
+  const recognize = () => pageRecognizer({ provider: "paddleocr-vl-local", baseUrl: "http://127.0.0.1:8080" }).recognize(png, "page.png", signal);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answer([
+    { block_label: "table", block_bbox: [100, 100, 900, 700], block_content: "\u0000".repeat(10) },
+    { block_label: "text", block_bbox: [100, 800, 600, 840], block_content: "位置：n前面" }
+  ])));
+  const error = await recognize().catch(caught => caught);
+  expect(error).toBeInstanceOf(OcrError);
+  expect({ message: error.message, account: error.account }).toEqual({ message: "OCR 返回的这一页内容已损坏。", account: false });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answer([{ block_label: "text", block_bbox: [100, 800, 600, 840], block_content: "位置：\u0000n前面" }])));
+  expect((await recognize()).layouts.map(layout => layout.text)).toEqual(["位置：n前面"]);
+});
+
 it("says what went wrong, and stops asking a service every later page would fail at", async () => {
   const recognize = () => pageRecognizer({ provider: "paddleocr-vl-local", baseUrl: "http://127.0.0.1:8080" }).recognize(png, "page.png", signal).catch(error => error);
   const failure = async (response: Response | Error) => {
