@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { useEffect, useRef, type PointerEvent } from "react";
-import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeePaperQuestions } from "./extensions/questionCommands";
 
 type QuestionDragRect = { left: number; right: number; top: number; bottom: number };
@@ -24,8 +24,46 @@ export function chalkLeeQuestionDropTarget<T>(items: { value: T; rects: Question
   return target;
 }
 
+type DragCandidate = { node: ProseMirrorNode; position: number };
+type DragItem = { id: string; element: HTMLElement };
+
+function questionDragCandidates(doc: ProseMirrorNode, position: number): DragCandidate[] {
+  const resolved = doc.resolve(position);
+  // Questions on the paper and in its boxes share one set of destinations.
+  if (!resolved.depth || resolved.parent.type.name === "box" && resolved.depth === 1) return chalkLeePaperQuestions(doc);
+  // A subquestion stays within this uninterrupted run in its group.
+  let first = resolved.index(), last = first;
+  const isQuestion = (index: number) => ["question", "questionGroup"].includes(resolved.parent.child(index).type.name);
+  while (first > 0 && isQuestion(first - 1)) first -= 1;
+  while (last + 1 < resolved.parent.childCount && isQuestion(last + 1)) last += 1;
+  const candidates: DragCandidate[] = [];
+  resolved.parent.forEach((node, offset, index) => {
+    if (index >= first && index <= last) candidates.push({ node, position: resolved.start() + offset });
+  });
+  return candidates;
+}
+
+function renderedDragItems(editor: Editor, candidates: DragCandidate[]) {
+  // Resolving each model position separately walks the editor's view tree.
+  // A large paper can instead match all mounted questions in one pass.
+  const byId = new Map<string, HTMLElement | null>();
+  if (candidates.length > 32) {
+    for (const element of editor.view.dom.querySelectorAll<HTMLElement>(".chalklee-question-object[data-node-id]")) {
+      const id = element.dataset.nodeId!;
+      byId.set(id, byId.has(id) ? null : element);
+    }
+  }
+  const items: DragItem[] = [];
+  for (const { node, position } of candidates) {
+    const id = String(node.attrs.id);
+    const element = byId.get(id) ?? (editor.view.nodeDOM(position) as HTMLElement | null)?.querySelector<HTMLElement>(".chalklee-question-object");
+    if (element) items.push({ id, element });
+  }
+  return items;
+}
+
 /** Pointer sorting avoids native HTML drag stealing focus from an editable document. */
-export function useChalkLeeQuestionDrag(editor: Editor, id: string, onDrop: (targetId: string, after: boolean) => void) {
+export function useChalkLeeQuestionDrag(editor: Editor, id: string, currentPosition: () => number | null, onDrop: (targetId: string, after: boolean) => void) {
   const cleanup = useRef<(() => void) | null>(null);
   const suppressClick = useRef(false);
   useEffect(() => () => cleanup.current?.(), []);
@@ -34,33 +72,16 @@ export function useChalkLeeQuestionDrag(editor: Editor, id: string, onDrop: (tar
     if (event.button !== 0 || !editor.isEditable) return;
     cleanup.current?.();
     suppressClick.current = false;
-    const context = findChalkLeeQuestionContext(editor.state.doc, id);
-    if (!context) return;
-    const resolved = editor.state.doc.resolve(context.position);
-    const siblings: { id: string; element: HTMLElement }[] = [];
-    const add = (node: { attrs: Record<string, unknown> }, position: number) => {
-      const wrapper = editor.view.nodeDOM(position) as HTMLElement | null;
-      const element = wrapper?.querySelector<HTMLElement>(".chalklee-question-object");
-      if (element) siblings.push({ id: String(node.attrs.id), element });
-    };
-    const paper = chalkLeePaperQuestions(editor.state.doc);
-    if (paper.some(question => question.position === context.position)) {
-      // The paper's questions move among each other, into boxes and out of them.
-      paper.forEach(question => add(question.node, question.position));
-    } else {
-      // A subquestion only moves within this uninterrupted run of its group's subquestions.
-      let first = resolved.index(), last = first;
-      const isQuestion = (index: number) => ["question", "questionGroup"].includes(resolved.parent.child(index).type.name);
-      while (first > 0 && isQuestion(first - 1)) first -= 1;
-      while (last + 1 < resolved.parent.childCount && isQuestion(last + 1)) last += 1;
-      resolved.parent.forEach((node, offset, index) => { if (index >= first && index <= last) add(node, resolved.start() + offset); });
-    }
-    if (siblings.length < 2) return;
+    const position = currentPosition();
+    if (position === null) return;
+    const doc = editor.state.doc;
+    const candidates = questionDragCandidates(doc, position);
+    if (candidates.length < 2) return;
     event.preventDefault();
     const handle = event.currentTarget;
     const startX = event.clientX, startY = event.clientY;
     const controller = new AbortController();
-    let dragging = false;
+    let siblings: DragItem[] | undefined;
     let target: { id: string; element: HTMLElement; after: boolean } | null = null;
     const clearTarget = () => {
       target?.element.removeAttribute("data-question-drop");
@@ -76,19 +97,22 @@ export function useChalkLeeQuestionDrag(editor: Editor, id: string, onDrop: (tar
     cleanup.current = finish;
     const move = (next: globalThis.PointerEvent) => {
       if (next.pointerId !== event.pointerId) return;
-      if (!dragging && Math.hypot(next.clientX - startX, next.clientY - startY) < 5) return;
-      if (!dragging) {
-        dragging = true;
+      if (editor.state.doc !== doc) { finish(); return; }
+      if (!siblings) {
+        if (Math.hypot(next.clientX - startX, next.clientY - startY) < 5) return;
+        siblings = renderedDragItems(editor, candidates);
+        if (siblings.length < 2) { finish(); return; }
         suppressClick.current = true;
         handle.setPointerCapture(event.pointerId);
         handle.dataset.dragging = "true";
       }
       next.preventDefault();
-      clearTarget();
       const bounds = editor.view.dom.getBoundingClientRect();
-      if (next.clientX < bounds.left - 40 || next.clientX > bounds.right + 40) return;
+      if (next.clientX < bounds.left - 40 || next.clientX > bounds.right + 40) { clearTarget(); return; }
       const destination = chalkLeeQuestionDropTarget(siblings.map(item => ({ value: item, rects: Array.from(item.element.getClientRects()) })), next.clientX, next.clientY);
-      if (!destination || destination.value.id === id) return;
+      if (!destination || destination.value.id === id) { clearTarget(); return; }
+      if (target?.element === destination.value.element && target.after === destination.after) return;
+      clearTarget();
       target = { ...destination.value, after: destination.after };
       target.element.dataset.questionDrop = target.after ? "after" : "before";
     };
@@ -97,8 +121,8 @@ export function useChalkLeeQuestionDrag(editor: Editor, id: string, onDrop: (tar
       if (next.pointerId !== event.pointerId) return;
       const destination = target;
       finish();
-      if (dragging && destination) onDrop(destination.id, destination.after);
-      if (dragging) window.setTimeout(() => { suppressClick.current = false; }, 0);
+      if (destination && editor.state.doc === doc) onDrop(destination.id, destination.after);
+      if (siblings) window.setTimeout(() => { suppressClick.current = false; }, 0);
     }, { signal: controller.signal });
     window.addEventListener("pointercancel", finish, { signal: controller.signal });
     window.addEventListener("keydown", next => {

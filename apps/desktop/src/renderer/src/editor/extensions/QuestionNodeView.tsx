@@ -169,7 +169,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     const wrapper = controlsRef.current?.parentElement?.parentElement;
     if (wrapper) return observePaperQuestionViewport(editor, wrapper, getPos);
   }, [editor, getPos]);
-  const questionDrag = useChalkLeeQuestionDrag(editor, String(node.attrs.id), (targetId, after) => {
+  const questionDrag = useChalkLeeQuestionDrag(editor, String(node.attrs.id), currentPosition, (targetId, after) => {
     setActionsOpen(false);
     setConfirmDelete(false);
     const transaction = chalkLeeQuestionReorderTransaction(editor.state, String(node.attrs.id), targetId, after);
