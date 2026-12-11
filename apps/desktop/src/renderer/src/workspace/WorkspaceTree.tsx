@@ -1,5 +1,6 @@
 import { ChevronDown, LoaderCircle } from "lucide-react";
-import { cloneElement, memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { cloneElement, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { DocumentKind, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { documentFileIconReference, DocumentFileIconSprite } from "../ui/DocumentFileIcon";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -134,18 +135,19 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   const { rows, byPath: rowsByPath } = useMemo(() => visibleTreeEntries(visibleChildren, root.path, visibleExpanded, forceExpanded, listChildren),
     [visibleChildren, root.path, visibleExpanded, forceExpanded, listChildren]);
   const largeTree = rows.length > 128;
-  const largeFilter = forceExpanded && largeTree;
+  const windowFiles = rows.length > 1024 && typeof IntersectionObserver !== "undefined";
+  const largeFilter = forceExpanded && largeTree && !windowFiles;
   const working = useMemo(() => [convertingPaths, redrawingPaths], [convertingPaths, redrawingPaths]);
-  const nearbyFiles = useTreeFileViewport(treeRef, largeTree ? rows : undefined, largeFilter, working);
+  const nearbyFiles = useTreeFileViewport(treeRef, largeTree && !windowFiles ? rows : undefined, largeFilter, working);
   // Share the icon markup across rows of the same kind. Each row has its own SVG nodes.
   const fileIcon = useMemo(() => {
     const icons = new Map<DocumentKind, ReturnType<typeof documentFileIconReference>>();
     return (kind: DocumentKind) => {
       let icon = icons.get(kind);
-      if (!icon) { icon = documentFileIconReference(kind, iconPrefix, largeTree && !largeFilter); icons.set(kind, icon); }
+      if (!icon) { icon = documentFileIconReference(kind, iconPrefix, largeTree && !largeFilter && !windowFiles); icons.set(kind, icon); }
       return icon;
     };
-  }, [iconPrefix, largeTree, largeFilter]);
+  }, [iconPrefix, largeTree, largeFilter, windowFiles]);
   // A selection keeps only what is shown, so a collapsed folder or a search never hides what an action would touch.
   const selected = useMemo(() => selection
     .map(path => rowsByPath.get(path))
@@ -269,6 +271,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   favoriteToggleRef.current = favoriteList?.onToggle;
   const keptExpanded = favoriteList?.expanded;
   const rowState: TreeRowState = {
+    windowFiles, revealPath: revealRequest?.kept ? undefined : revealRequest?.path,
     expanded: visibleExpanded, activePath: selection.length ? null : activePath, selectedPaths,
     contextPath: contextMenu && !contextMenu.nodes && !contextMenu.kept ? contextMenu.node.path : undefined,
     dropPath: dropInFavorites ? null : dropDirectory, cutPath: fileActions?.clipboard?.operation === "cut" ? fileActions.clipboard.path : undefined,
@@ -285,7 +288,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     };
   }, [iconPrefix]);
   const keptRowState: TreeRowState = {
-    ...rowState, expanded: keptExpanded ?? NO_PATHS, activePath, selectedPaths: NO_PATHS,
+    ...rowState, revealPath: revealRequest?.kept ? revealRequest.path : undefined, expanded: keptExpanded ?? NO_PATHS, activePath, selectedPaths: NO_PATHS,
     contextPath: contextMenu?.kept ? contextMenu.node.path : undefined, dropPath: dropInFavorites ? dropDirectory : null,
     renameControls: undefined, creationControls: undefined, forceExpanded: false, nearbyFiles: undefined, fileIcon: keptFileIcon
   };
@@ -471,6 +474,8 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
 }
 
 interface TreeRowState {
+  windowFiles: boolean;
+  revealPath?: string;
   expanded: ReadonlySet<string>;
   activePath: string | null;
   selectedPaths: ReadonlySet<string>;
@@ -497,7 +502,74 @@ interface TreeRowState {
 const FILES_PER_GROUP = 64;
 const NO_PATHS: ReadonlySet<string> = new Set();
 
-const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: { nodes: WorkspaceNode[]; depth?: number } & TreeRowState) {
+type TreeRowsProps = { nodes: WorkspaceNode[]; depth?: number } & TreeRowState;
+
+// Keep a single viewport observer per scroll area, including the separate favorites tree.
+const fileGroupObservers = new WeakMap<Element, IntersectionObserver>();
+const fileGroupVisibility = new WeakMap<Element, (near: boolean) => void>();
+function observeFileGroup(group: HTMLElement, onChange: (near: boolean) => void) {
+  const root = group.closest(".sidebar-overlay-scroll-area");
+  if (!root) return;
+  let observer = fileGroupObservers.get(root);
+  if (!observer) {
+    observer = new IntersectionObserver(entries => {
+      for (const entry of entries) fileGroupVisibility.get(entry.target)?.(entry.isIntersecting);
+    }, { root, rootMargin: "800px 0px" });
+    fileGroupObservers.set(root, observer);
+  }
+  fileGroupVisibility.set(group, onChange);
+  observer.observe(group);
+  return () => { observer.unobserve(group); fileGroupVisibility.delete(group); };
+}
+
+function FileGroup({ nodes, depth, ...state }: TreeRowsProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  useLayoutEffect(() => ref.current ? observeFileGroup(ref.current, setNear) : undefined, []);
+  const noteCount = useMemo(() => {
+    if (!state.forceExpanded || !state.notes?.size) return 0;
+    return nodes.reduce((count, node) => {
+      const note = state.notes!.get(node.path);
+      return note && matchDocumentSearch(state.searchWords, node.name, note).note ? count + 1 : count;
+    }, 0);
+  }, [nodes, state.forceExpanded, state.notes, state.searchWords]);
+  const pin = nodes.some(node => node.path === state.revealPath || node.path === state.renameControls?.node.path);
+  const mounted = near || focused || dragging || pin;
+  const height = `calc(${nodes.length} * var(--cm-tree-row-height) + ${noteCount} * (var(--cm-tree-note-line-height) + var(--cm-tree-note-padding)))`;
+  return <div ref={ref} style={mounted ? undefined : { height }}
+    tabIndex={mounted ? undefined : 0}
+    onFocusCapture={event => {
+      if (event.target !== ref.current) { setFocused(true); return; }
+      // Native Tab can enter an unmounted group from either end.
+      const fromBelow = event.relatedTarget instanceof Node && Boolean(ref.current!.compareDocumentPosition(event.relatedTarget) & Node.DOCUMENT_POSITION_FOLLOWING);
+      flushSync(() => setFocused(true));
+      const buttons = ref.current!.querySelectorAll<HTMLElement>("button.tree-file");
+      buttons[fromBelow ? buttons.length - 1 : 0]?.focus();
+    }}
+    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false); }}
+    onDragStartCapture={() => setDragging(true)} onDragEndCapture={() => setDragging(false)}>
+    {mounted && <TreeRowsContent nodes={nodes} depth={depth} {...state} />}
+  </div>;
+}
+
+const TreeRows = memo(function TreeRows({ nodes, depth = 0, ...state }: TreeRowsProps) {
+  const groups = useMemo(() => {
+    // A kept folder can expand independently of the main tree.
+    if (!state.windowFiles && !(nodes.length > 1024 && typeof IntersectionObserver !== "undefined")) return null;
+    const first = nodes.findIndex(node => node.kind === "file");
+    if (first < 0) return null;
+    const files: WorkspaceNode[][] = [];
+    for (let start = first; start < nodes.length; start += FILES_PER_GROUP) files.push(nodes.slice(start, start + FILES_PER_GROUP));
+    return { folders: nodes.slice(0, first), files };
+  }, [nodes, state.windowFiles]);
+  if (!groups) return <TreeRowsContent nodes={nodes} depth={depth} {...state} />;
+  return <>{groups.folders.map(node => node.kind === "directory" && <TreeFolder key={node.id} node={node} depth={depth} state={state} />)}
+    {groups.files.map(files => <FileGroup key={files[0].id} nodes={files} depth={depth} {...state} />)}</>;
+});
+
+const TreeRowsContent = memo(function TreeRowsContent({ nodes, depth = 0, ...state }: TreeRowsProps) {
   const { activePath, selectedPaths, contextPath, cutPath, convertingPaths, redrawingPaths, renameControls, highlightName, searchWords, notes, nearbyFiles, forceExpanded, fileIcon, starredPaths, starring } = state;
   const showAllIcons = nearbyFiles === undefined;
   // Keep stable elements and keys for ordinary files while selection or a folder's drop target changes.

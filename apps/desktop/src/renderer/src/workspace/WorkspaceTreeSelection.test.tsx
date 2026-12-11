@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { WORKSPACE_FILE_DRAG_TYPE } from "./drag";
 import { outermostEntries } from "./selection";
-import { WorkspaceTree } from "./WorkspaceTree";
+import { WorkspaceTree, type WorkspaceTreeRevealRequest } from "./WorkspaceTree";
 import { DEFAULT_WORKSPACE_SORT } from "./sorting";
 
 let root: Root, container: HTMLElement, win: Window & typeof globalThis;
@@ -49,8 +49,8 @@ function mount({ expanded = ["/workspace/高一"], activePath = null as string |
   const fileActions = { clipboard: null, busy: false, onCopy: vi.fn(), onPaste: vi.fn(), onMove: vi.fn(), onRename: vi.fn(), onDuplicate: vi.fn(), onTrash: vi.fn(), onCancelCut: vi.fn() };
   const conversion = { count: () => 0, onConvert: vi.fn(), countEntries: vi.fn((nodes: WorkspaceNode[]) => nodes.filter(node => node.kind === "file" && node.extension === "pdf").length), onConvertEntries: vi.fn() };
   const onOpen = vi.fn(), onToggle = vi.fn();
-  const render = (open: string[], query = "") => act(() => root.render(<WorkspaceTree root={rootNode} expanded={new Set(open)} activePath={activePath} query={query} sort={sort}
-    revealRequest={null} fileActions={fileActions} conversion={conversion} onToggle={onToggle} onOpen={onOpen} />));
+  const render = (open: string[], query = "", revealRequest: WorkspaceTreeRevealRequest | null = null) => act(() => root.render(<WorkspaceTree root={rootNode} expanded={new Set(open)} activePath={activePath} query={query} sort={sort}
+    revealRequest={revealRequest} fileActions={fileActions} conversion={conversion} onToggle={onToggle} onOpen={onOpen} />));
   render(expanded);
   return { fileActions, conversion, onOpen, onToggle, render };
 }
@@ -64,6 +64,27 @@ function dispatch(target: Element, type: string, values = {}) {
   return event;
 }
 const click = (path: string, keys = {}) => dispatch(row(path), "click", { button: 0, ...keys });
+
+it("locates a distant file and selects the whole range across unmounted rows", () => {
+  const groups: Element[] = [];
+  let show: (element: Element) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(report: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+      show = element => report([{ target: element, isIntersecting: true }]);
+    }
+    observe(group: Element) { groups.push(group); }
+    unobserve() {}
+  });
+  const files = Array.from({ length: 1200 }, (_, i) => file("/workspace", `练习${String(i).padStart(4, "0")}.pdf`));
+  const { render, conversion } = mount({ rootNode: folder("/workspace", files), expanded: [] });
+  act(() => show(groups[0]));
+  click(files[0].path, { metaKey: true });
+  render([], "", { id: 1, path: files.at(-1)!.path });
+  expect(container.querySelectorAll("button.tree-file").length).toBeLessThan(files.length);
+  click(files.at(-1)!.path, { shiftKey: true });
+  dispatch(row(files.at(-1)!.path), "contextmenu", { clientX: 15, clientY: 15 });
+  expect(conversion.countEntries).toHaveBeenCalledWith(files);
+});
 
 it("keeps distant search results reachable and decorates them when they scroll into view", () => {
   const files = Array.from({ length: 160 }, (_, index) => file("/workspace/讲义", `练习 ${String(index).padStart(3, "0")}.chalklee`));
