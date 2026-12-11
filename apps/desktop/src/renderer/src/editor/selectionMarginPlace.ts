@@ -10,10 +10,11 @@ type Located<T> = { from: number; lastFrom: number; extra: Omit<T, "left" | "top
 /**
  * Where a button beside selected blocks goes, in the right margin, as a word processor shows a comment button beside
  * selected text: from `locate`, the first and last top-level block the button is for, or null while it has none. It
- * waits while the selection is being dragged, and stays in view beside a selection taller than the window.
+ * waits while the selection is being dragged, and stays in view beside a selection taller than the window. `revision`
+ * names what `locate` reads besides the editor, so it is asked again when that changes.
  */
 export function useChalkLeeSelectionMarginPlace<T extends { left: number; top: number }>(editor: Editor, active: boolean, rootRef: RefObject<HTMLElement | null>,
-  locate: (state: EditorState) => Located<T> | null): T | null {
+  locate: (state: EditorState) => Located<T> | null, revision?: unknown): T | null {
   const [place, setPlace] = useState<T | null>(null);
   const locateRef = useRef(locate);
   locateRef.current = locate;
@@ -62,6 +63,6 @@ export function useChalkLeeSelectionMarginPlace<T extends { left: number; top: n
       editor.off("selectionUpdate", schedule);
       editor.off("transaction", schedule);
     };
-  }, [editor, active, rootRef]);
+  }, [editor, active, rootRef, revision]);
   return place;
 }

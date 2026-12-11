@@ -2093,6 +2093,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   const openBankBesideRef = useRef(openBankBeside);
   openBankBesideRef.current = openBankBeside;
+  const openKnowledgePairingRef = useRef(openKnowledgePairing);
+  openKnowledgePairingRef.current = openKnowledgePairing;
   /**
    * The list beside the paper as it lists for a question: the question, the conditions it was given (and widened to),
    * and the questions put on the paper from it since. While the teacher leaves the conditions alone they are the
@@ -2167,9 +2169,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    * 插入 on a piece of knowledge in 本地搜题: it goes into the paper open in 文档 where the caret is, and the library opens
    * beside the paper with questions on its knowledge points (or about its title, untagged), to put in after it.
    */
-  async function insertKnowledgeFromLibrary(item: KnowledgeResult) {
-    const paper = activeTab, controller = viewerController;
-    if (!paper || !controller?.insertKnowledge || !questionInsertTarget.title || insertingKnowledge) return;
+  async function insertKnowledgeFromLibrary(item: KnowledgeResult, into?: { fileId: string; path: string }) {
+    const paper = into ? { file: into } : activeTab, controller = into ? viewerControllerRef.current : viewerController;
+    if (!paper || !controller?.insertKnowledge || (!into && !questionInsertTarget.title) || (!into && insertingKnowledge)) return;
     setInsertingKnowledge(true);
     const releases: Array<() => void> = [];
     try {
@@ -2188,22 +2190,68 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       controller.insertKnowledge(snapshot);
       showPlace("documents");
       if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) return;
-      const tags = snapshot.tags.length ? snapshot.tags : item.tags;
-      const words = tags.length ? "" : knowledgeTitleWords(item.title);
-      const searchId = openBankBeside(paper.file.path, {
-        conditions: {
-          query: words,
-          selection: tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
-          filters: EMPTY_LIBRARY_FILTERS,
-          matchAll: false
-        },
-        sidebars
-      });
-      if (searchId) setKnowledgeBeside({ searchId, title: item.title, placed: [] });
+      // A document just made for it opened after this render: the current one opens the list beside it.
+      await openKnowledgePairing(paper.file.path, item.title, snapshot.tags.length ? snapshot.tags : item.tags, { sidebars, opener: into ? openBankBesideRef.current : openBankBeside });
     } catch (error) {
       notify(`未能插入：${errorMessage(error)}`);
     } finally {
       releases.reverse().forEach(release => release());
+      setInsertingKnowledge(false);
+    }
+  }
+
+  /**
+   * The library beside the paper listing questions for a piece of knowledge, each put in after the last: those on its
+   * knowledge points while some question carries them, else those with the words of its name, so the list is not
+   * empty. `placed`: questions already following it on the paper, after which the first goes.
+   */
+  async function openKnowledgePairing(path: string, title: string, own: readonly string[],
+    options: { sidebars?: BesideSidebars; placed?: readonly string[]; opener?: typeof openBankBeside } = {}) {
+    const tagged = own.length ? await window.chalkLee.searchQuestionBank({ query: "", tagUnits: own.map(tag => [tag]), tagMatch: "any", limit: 1 }).then(found => found.total > 0, () => true) : false;
+    const tags = tagged ? own : [];
+    const searchId = (options.opener ?? openBankBesideRef.current)(path, {
+      conditions: {
+        query: tags.length ? "" : knowledgeTitleWords(title),
+        selection: tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
+        filters: EMPTY_LIBRARY_FILTERS,
+        matchAll: false
+      },
+      ...(options.sidebars ? { sidebars: options.sidebars } : {})
+    });
+    if (searchId) setKnowledgeBeside({ searchId, title, placed: [...(options.placed ?? [])] });
+  }
+
+  /**
+   * 新建文档 on a piece of knowledge while no ChalkLee is open in 文档: a new document named for what it teaches, beside
+   * the current one as 组卷 makes it, with the piece in it under its title, and questions to pair with it beside.
+   */
+  async function startDocumentFromKnowledge(item: KnowledgeResult) {
+    const snapshot = workspace, rootPath = workspace?.root.path;
+    if (!snapshot || !rootPath || insertingKnowledge || creatingEntryRef.current) return;
+    setInsertingKnowledge(true);
+    creatingEntryRef.current = true;
+    try {
+      const directory = workspaceCreationDirectory(snapshot.root, treeSelectedPath ?? activeTab?.file.path ?? null);
+      // Named for its topic, its first knowledge point, rather than repeating its own heading under the same title.
+      const name = (item.tags[0] ?? knowledgeTitleWords(item.title)).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "新建文档";
+      const fileName = defaultWorkspaceEntryName(directory, "chalklee", name);
+      const bytes = await createChalkLeeArchive(createEmptyChalkLeeDocument(withoutDocumentExtension(fileName)));
+      const entry = await window.chalkLee.createChalkLee(directory.path, fileName, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      if (workspaceRootRef.current !== rootPath || entry.kind !== "file") return;
+      setWorkspace(current => current?.root.path === rootPath ? addWorkspaceEntry(current, directory.path, entry) : current);
+      setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(snapshot.root, directory.path) ?? [])]));
+      setTreeRevealRequest(current => ({ id: (current?.id ?? 0) + 1, path: entry.path }));
+      showPlaceRef.current("documents");
+      openFile(entry);
+      creatingEntryRef.current = false;
+      await waitUntil(() => activeTabIdRef.current === entry.fileId && viewerOwnerIdRef.current === entry.fileId && Boolean(viewerControllerRef.current?.insertKnowledge),
+        20_000, "新文档未能及时打开，请再点一次插入。");
+      setInsertingKnowledge(false);
+      await insertKnowledgeFromLibrary(item, { fileId: entry.fileId, path: entry.path });
+    } catch (error) {
+      notify(`未能新建文档：${errorMessage(error)}`);
+    } finally {
+      creatingEntryRef.current = false;
       setInsertingKnowledge(false);
     }
   }
@@ -3416,7 +3464,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   );
   const questionReplaceControls = useMemo<QuestionReplaceControls | null>(() => documentOnly ? null : {
     target: replaceTargetPath && replaceTargetId ? { path: replaceTargetPath, id: replaceTargetId } : null,
-    open: (path, request) => openBankBesideRef.current(path, { request })
+    open: (path, request) => openBankBesideRef.current(path, { request }),
+    pair: (path, knowledge) => void openKnowledgePairingRef.current(path, knowledge.title, knowledge.tags, { placed: knowledge.after ? [knowledge.after] : [] })
+      .catch(error => notify(`未能打开配题：${errorMessage(error)}`))
   }, [documentOnly, replaceTargetPath, replaceTargetId]);
   // Dropping a basket question works on the paper the basket would insert into.
   basketDropAcceptsRef.current = filePath => !insertingQuestions && questionInsertTarget.title !== null && activeTab?.file.path === filePath;
@@ -4111,7 +4161,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
                 onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
                 replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
-                knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item), onOpen: openKnowledge,
+                knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item),
+                  // Only with no ChalkLee in front: one still opening is waited for, not replaced.
+                  onStart: documentOnly || (activeTab?.file.extension === "chalklee" && !activeTab.layoutSample) ? undefined : item => void startDocumentFromKnowledge(item), onOpen: openKnowledge,
                   onOpenAiSettings: openAiSettings, onOpenConnectionSettings: openConnectionSettings }}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>

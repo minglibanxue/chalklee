@@ -1,5 +1,5 @@
 import { useEditor, EditorContent } from "@tiptap/react";
-import { ArrowUpRight, BookX, ChevronDown, ChevronUp, CornerDownLeft, Tag, TextSearch } from "lucide-react";
+import { ArrowUpRight, BookX, ChevronDown, ChevronUp, CornerDownLeft, FilePlus2, Tag, TextSearch } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { nodeText } from "../../../shared/questionBank/search";
@@ -37,6 +37,8 @@ export interface KnowledgeListProps {
   insertInto: string | null;
   busy: boolean;
   onInsert?(item: KnowledgeResult): void;
+  /** With no document to go into: a new one holding it, to pair questions with. */
+  onStart?(item: KnowledgeResult): void;
   /** Opens its document at it. */
   onOpen(item: KnowledgeResult): void;
   /** Takes it off the library's knowledge; the document keeps its words. */
@@ -47,7 +49,7 @@ export interface KnowledgeListProps {
  * 知识 in 本地搜题: each card is an explanation from a saved document, drawn as on its page. It goes into the document
  * open in 文档 where the caret is, and its questions are a click away, listed by its knowledge points.
  */
-export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onOpen, onDismiss }: KnowledgeListProps) {
+export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onStart, onOpen, onDismiss }: KnowledgeListProps) {
   const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection } = library;
   const items = knowledge?.items ?? [];
   const selectedKey = selectedKnowledge ? knowledgeItemKey(selectedKnowledge) : null;
@@ -87,6 +89,7 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
         busy={busy}
         onSelect={() => selectKnowledge(item)}
         onInsert={onInsert ? () => onInsert(item) : undefined}
+        onStart={onStart ? () => onStart(item) : undefined}
         onOpen={() => onOpen(item)}
         onDismiss={onDismiss ? () => onDismiss(item) : undefined}
         onFindQuestions={() => findQuestions(item)}
@@ -97,7 +100,7 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
   </>;
 }
 
-function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onOpen, onDismiss, onFindQuestions, onPickTag, onKeyDown }: {
+function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onStart, onOpen, onDismiss, onFindQuestions, onPickTag, onKeyDown }: {
   item: KnowledgeResult;
   selected: boolean;
   highlight: QuestionBankHighlight;
@@ -105,6 +108,7 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
   busy: boolean;
   onSelect(): void;
   onInsert?(): void;
+  onStart?(): void;
   onOpen(): void;
   onDismiss?(): void;
   onFindQuestions(): void;
@@ -158,7 +162,12 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
               aria-label="找相关的题" onClick={onFindQuestions}>
               <TextSearch size={14} />
             </button>
-            {onInsert ? (
+            {/* With no document open to go into, it starts one rather than waiting for one. */}
+            {!insertInto && onStart ? (
+              <button type="button" className="question-card-confirm knowledge-card-insert" disabled={busy} title="用它新建一份文档，接着在旁边配题" aria-label="用它新建文档" onClick={onStart}>
+                <FilePlus2 size={13} strokeWidth={2.2} aria-hidden="true" /><span>新建文档</span>
+              </button>
+            ) : onInsert ? (
               <button type="button" className="question-card-confirm knowledge-card-insert" disabled={busy || !insertInto} title={insertTitle} aria-label={insertTitle} onClick={onInsert}>
                 <CornerDownLeft size={13} strokeWidth={2.2} aria-hidden="true" /><span>插入</span>
               </button>

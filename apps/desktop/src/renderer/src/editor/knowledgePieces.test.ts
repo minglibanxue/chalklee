@@ -1,13 +1,13 @@
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { history, undo } from "@tiptap/pm/history";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { withKnowledgeDetails, withKnowledgeRange, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -117,4 +117,27 @@ describe("knowledge on the paper", () => {
     undo(undone, tr => { undone = undone.apply(tr); });
     expect(undone.doc.eq(before)).toBe(true);
   });
+
+  it("offers a box selected whole as itself, not with the block after it", () => {
+    const doc = schema.nodes.doc.create({}, [heading("title", 1, "讲义"), schema.nodes.box.create({ id: "box" }, paragraph("bp", LONG)), schema.nodes.paragraph.create({ id: "after" })]);
+    let state = EditorState.create({ doc });
+    let at = 0;
+    state.doc.forEach((node, offset) => { if (node.attrs.id === "box") at = offset; });
+    state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, at)));
+    expect(chalkLeeKnowledgeSelection(state)).toMatchObject({ firstId: "box", lastId: "box", from: 1, to: 1 });
+  });
+
+  it("puts the caret for 配题 in the last question after a piece, or at its end when none follows", () => {
+    const state = handout();
+    const [first] = chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee");
+    const paired = chalkLeeKnowledgePairTransaction(state, first);
+    expect(paired.after).toBe("q1");
+    expect(paired.transaction.selection.$from.node(1).attrs.id).toBe("q1");
+    const bare = EditorState.create({ doc: schema.nodes.doc.create({}, [heading("title", 1, "讲义"), heading("k", 2, "考点"), paragraph("kp", LONG), heading("next", 2, "下一节")]) });
+    const [piece] = chalkLeeKnowledgePieces(bare.doc, "讲义", "讲义.chalklee");
+    const alone = chalkLeeKnowledgePairTransaction(bare, piece);
+    expect(alone.after).toBeNull();
+    expect(alone.transaction.selection.$from.parent.attrs.id).toBe("kp");
+  });
 });
+

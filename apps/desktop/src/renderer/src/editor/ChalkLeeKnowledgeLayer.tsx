@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { BookOpenText, BookX, Check, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookOpenText, BookX, Check, ListPlus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { ChalkLeeObjectActions } from "./ChalkLeeObjectActions";
 import { useChalkLeePropertiesToggle } from "./inspectorContext";
@@ -70,7 +70,7 @@ function framesOf(editor: Editor, span: ChalkLeeKnowledgePiece, paper: HTMLEleme
  * the caret, a tag in the right margin naming it 知识 that opens what can be done with it. The frames are drawn over
  * the paper and never move its text; they and the tag are not printed.
  */
-export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef, onSelect, onDismiss, onNotice }: {
+export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef, onSelect, onDismiss, onPair, onNotice }: {
   editor: Editor;
   spans: readonly ChalkLeeKnowledgePiece[];
   scale: number;
@@ -79,6 +79,8 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   /** The piece chosen from its tag, for the properties. */
   onSelect(span: ChalkLeeKnowledgePiece): void;
   onDismiss(span: ChalkLeeKnowledgePiece): void;
+  /** Questions for it, chosen beside the paper; absent where the library cannot open beside it. */
+  onPair?(span: ChalkLeeKnowledgePiece): void;
   onNotice(message: string): void;
 }) {
   const properties = useChalkLeePropertiesToggle();
@@ -223,6 +225,8 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           setMenu(current => current === span.id ? null : span.id);
         }}><BookOpenText size={13} strokeWidth={2} aria-hidden="true" /><span>知识</span></button>
       {menu === span.id ? <ChalkLeeObjectActions label="知识操作" onClose={() => { setMenu(null); setConfirmDelete(false); }}>
+        {onPair && !confirmDelete ? <button type="button" title="在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
+          onClick={run(onPair)}><ListPlus size={14} /><span>配题</span></button> : null}
         {properties.propertiesAvailable !== false && properties.shownTab !== "knowledge" ? <button type="button" title="知识属性" aria-label="知识属性"
           onClick={run(piece => { select(piece); properties.showProperties("knowledge"); })}><SlidersHorizontal size={14} /><span>属性</span></button> : null}
         {confirmDelete ? <>
@@ -253,10 +257,13 @@ export function ChalkLeeKnowledgeMarkButton({ editor, active, spans, onMark }: {
   spansRef.current = spans;
   const place = useChalkLeeSelectionMarginPlace<{ left: number; top: number; firstId: string; lastId: string }>(editor, active, rootRef, state => {
     const selected = chalkLeeKnowledgeSelection(state);
-    if (!selected || spansRef.current.some(span => span.from === selected.from && span.to === selected.to)) return null;
+    // Already a piece; or a box selected whole inside one, as after knowledge ending in a box is put in, which is part
+    // of it rather than a piece to make.
+    if (!selected || spansRef.current.some(span => span.from === selected.from && span.to === selected.to
+      || (selected.from === selected.to && span.from <= selected.from && selected.to <= span.to))) return null;
     const bounds = chalkLeeKnowledgeBounds(state.doc, selected);
     return bounds ? { from: bounds.from, lastFrom: bounds.to - state.doc.child(selected.to).nodeSize, extra: { firstId: selected.firstId, lastId: selected.lastId } } : null;
-  });
+  }, spans);
   return <div ref={rootRef} className="chalklee-question-add chalklee-question-merge" role="group" aria-label="知识范围"
     style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden", pointerEvents: "none" }} aria-hidden={place ? undefined : true}>
     <button type="button" title="把选中的内容设为一段知识，可在题库中搜到，可撤销"

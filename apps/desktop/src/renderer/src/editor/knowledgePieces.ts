@@ -114,10 +114,11 @@ export function chalkLeeKnowledgeSelection(state: EditorState): { firstId: strin
   const { selection, doc } = state;
   if (selection.empty) return null;
   const from = selection.$from.index(0);
-  let to = selection.$to.index(0);
+  const wholeBox = selection instanceof NodeSelection && selection.node.type.name === "box";
+  // A box selected whole ends where it does: its end is the start of the next block.
+  let to = wholeBox && selection.$from.depth === 0 ? from : selection.$to.index(0);
   // Dragged to the very start of the next block, it ends before it.
   if (to > from && selection.$to.depth >= 1 && selection.$to.pos === selection.$to.start(1)) to--;
-  const wholeBox = selection instanceof NodeSelection && selection.node.type.name === "box";
   if (to >= doc.childCount || (to === from && !wholeBox)) return null;
   const first = doc.child(from);
   if (!STARTS.has(first.type.name)) return null;
@@ -160,4 +161,22 @@ export function chalkLeeInsertKnowledgeTransaction(state: EditorState, from: num
   const transaction = state.tr.replaceWith(from, to, nodes);
   const first = nodes[0];
   return applyChalkLeeKnowledgeMarks(transaction, { marked: true, marks: { ...marks, [String(first.attrs.id)]: first.attrs.knowledge } });
+}
+
+/**
+ * Where the caret goes for 配题 on a piece of knowledge, so the questions chosen beside the paper follow its examples:
+ * in the last question straight after it, or at its own end when none follows. `after` names that question.
+ */
+export function chalkLeeKnowledgePairTransaction(state: EditorState, span: Pick<ChalkLeeKnowledgePiece, "to">) {
+  const { doc } = state;
+  let last = span.to;
+  while (last + 1 < doc.childCount && ["question", "questionGroup"].includes(doc.child(last + 1).type.name)) last++;
+  let position = 0;
+  for (let at = 0; at < last; at++) position += doc.child(at).nodeSize;
+  const node = doc.child(last);
+  const end = position + node.nodeSize;
+  const selection = node.isTextblock ? TextSelection.create(doc, end - 1)
+    : last > span.to || node.type.spec.selectable === false ? TextSelection.near(doc.resolve(end - 1), -1)
+    : NodeSelection.create(doc, position);
+  return { transaction: state.tr.setSelection(selection).scrollIntoView(), after: last > span.to ? String(node.attrs.id) : null };
 }

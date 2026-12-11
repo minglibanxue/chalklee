@@ -83,6 +83,8 @@ export interface QuestionLibraryKnowledge {
   insertInto: string | null;
   busy: boolean;
   onInsert(item: KnowledgeResult): void;
+  /** With no document to go into: a new one holding it. */
+  onStart?(item: KnowledgeResult): void;
   onOpen(item: KnowledgeResult): void;
   /** Without a model service, ChalkLee AI's settings or how an AI app outside ChalkLee connects. */
   onOpenAiSettings?(): void;
@@ -149,12 +151,26 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   useEffect(() => () => papers.dispose(), [papers]);
   const rawItems = response?.items ?? [];
   const pinned = beside?.pinned ?? null;
+  // Choosing questions for knowledge, those the paper already had come after the rest: its own examples are not what
+  // the teacher is looking for. One put in from this list stays where it was.
+  const pairingPath = beside?.pairing ? beside.documentPath : null;
+  const pairingIds = beside?.pairing ? beside.documentQuestionIds : null;
+  const pairingPlaced = beside?.pairing ? beside.placedByCard : null;
   const items = useMemo(() => {
-    if (!pinned) return rawItems;
+    let ordered = rawItems;
+    if (pairingPath && pairingIds) {
+      const already = (item: QuestionBankResult) => {
+        const placed = pairingPlaced?.get(questionKey(item)) ?? [];
+        return [questionLocationOf(item), ...item.duplicates].some(copy => copy.path === pairingPath && pairingIds.has(copy.questionId) && !placed.includes(copy.questionId));
+      };
+      const later = rawItems.filter(already);
+      if (later.length) ordered = [...rawItems.filter(item => !later.includes(item)), ...later];
+    }
+    if (!pinned) return ordered;
     const pinnedKey = questionKey(pinned);
-    const match = rawItems.find(candidate => questionKey(candidate) === pinnedKey);
-    return [match ?? pinned, ...rawItems.filter(candidate => questionKey(candidate) !== pinnedKey)];
-  }, [rawItems, pinned]);
+    const match = ordered.find(candidate => questionKey(candidate) === pinnedKey);
+    return [match ?? pinned, ...ordered.filter(candidate => questionKey(candidate) !== pinnedKey)];
+  }, [rawItems, pinned, pairingPath, pairingIds, pairingPlaced]);
   // Each search tab comes back where it was scrolled to.
   const searchId = library.currentSearchId;
   const currentSearchRef = useRef(searchId);
@@ -638,7 +654,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
                 : <>
                   <KnowledgeList library={library} highlight={highlight} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
-                    onInsert={knowledgeActions?.onInsert} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined} />
+                    onInsert={knowledgeActions?.onInsert} onStart={knowledgeActions?.onStart} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined} />
                   {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
                 </>
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>

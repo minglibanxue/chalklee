@@ -61,7 +61,7 @@ import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer, ChalkLeeKnowledgeMarkButton } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
@@ -1849,6 +1849,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const replaceContext = useContext(QuestionReplaceContext);
   const replaceControls = layoutSample ? null : replaceContext;
   const replaceTargetId = replaceControls?.target?.path === filePath ? replaceControls.target.id : null;
+  // 配题 on a piece of knowledge: the caret goes after its examples, and the library opens beside the paper with
+  // questions on it, each put in after the last.
+  const pairKnowledge = useCallback((span: ChalkLeeKnowledgePiece) => {
+    if (!editor || editor.isDestroyed || !replaceControls?.pair) return;
+    const { transaction, after } = chalkLeeKnowledgePairTransaction(editor.state, span);
+    editor.view.dispatch(transaction);
+    editorFocusedRef.current = true;
+    editor.view.focus();
+    replaceControls.pair(filePath, { title: span.title, tags: span.tags, after });
+  }, [editor, replaceControls, filePath]);
   const replaceBinding = useMemo<ChalkLeeQuestionReplaceBinding | null>(() => replaceControls ? {
     target: replaceTargetId,
     open: request => {
@@ -4988,7 +4998,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 width: sampleHover.rect.width + 12, height: sampleHover.rect.height + 8
               }}><span>{sampleHover.label}</span></div> : null}
               {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={active}
-                paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onNotice={setEditorNotice} /> : null}
+                paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onPair={replaceControls?.pair ? pairKnowledge : undefined} onNotice={setEditorNotice} /> : null}
               <ChalkLeeRunningLines editor={editor} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement}
                 title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
