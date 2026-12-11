@@ -1,5 +1,6 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { editableBlockView } from "./editableBlockView";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
 import type { Decoration } from "@tiptap/pm/view";
@@ -60,6 +61,7 @@ export const ChalkLeeParagraphNode = Node.create({
     knowledge: knowledgeAttribute
   }),
   parseHTML: () => [{ tag: "p" }],
+  addNodeView: () => editableBlockView,
   renderHTML: ({ node, HTMLAttributes }) => ["p", mergeAttributes(HTMLAttributes, {
     "data-node-id": HTMLAttributes.id,
     "data-chalklee-list": node.attrs.listType,

@@ -5,6 +5,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ChalkLeeQuestionSolutionNode } from "../groupSolutions";
+import { editableBlockView } from "./editableBlockView";
 import { commonIdAttribute } from "./nodes";
 import { chalkLeeSolutionLabel } from "../solutionLabel";
 import { QuestionNodeView } from "./QuestionNodeView";
@@ -123,6 +124,7 @@ function regionNode(name: string, content: string, region: string) {
       runtimeLabel: { default: null, rendered: false }
     }),
     parseHTML: () => [{ tag: `section[data-chalklee-region="${region}"]` }],
+    addNodeView: () => editableBlockView,
     renderHTML: ({ node }) => ["section", {
       "data-chalklee-region": region,
       "data-node-id": node.attrs.id,
