@@ -49,7 +49,7 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
         setAnchor(null); setOpen(false); return;
       }
       question = target.questionId ? paragraph.closest<HTMLElement>(".chalklee-question-object") : null;
-      const grip = question?.querySelector<HTMLElement>(".chalklee-question-grip")?.getBoundingClientRect();
+      const grip = question?.querySelector<HTMLElement>(":scope > .chalklee-question-object-head > .chalklee-question-grip")?.getBoundingClientRect();
       question?.setAttribute("data-line-insert-active", "true");
       const left = Math.max(2, (grip?.left ?? rect.left - 40) - bounds.left);
       const top = Math.max(0, rect.top - bounds.top + Math.min(6, (rect.height - 26) / 2));

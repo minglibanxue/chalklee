@@ -285,6 +285,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         if (selectWholeQuestion()) editor.view.focus();
       }}
     >
+      {/* Keep the editable text before its absolute-positioned controls in DOM order.
+          Chromium can lose the first composition range after a leading noneditable header. */}
+      <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -485,7 +488,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         </ChalkLeeObjectActions> : null}
       </div>
       {addPreview !== null ? <span className="chalklee-question-add-preview" style={{ top: addPreview }} aria-hidden="true" contentEditable={false} /> : null}
-      <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
       {hasNote || noteOpen ? <ChalkLeeQuestionNote editor={editor} questionId={String(node.attrs.id)} note={hasNote ? String(node.attrs.note) : null}
         autoFocus={noteOpen && !hasNote} onClose={() => setNoteOpen(false)} /> : null}
       {hasOutsideGap ? (
