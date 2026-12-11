@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KnowledgeOrganizeProgress, KnowledgeOrganizeResult } from "../../../shared/questionBank/knowledgeMarks";
 import { ExternalHandOffOffer } from "../editor/FigureHandOff";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
@@ -11,7 +11,9 @@ export interface KnowledgeNotice { text: string; undo?: () => void; error?: bool
  * each piece runs where it should and is named for what it teaches. It shows how far it has got and can be stopped;
  * without a model service it is handed to an AI app outside ChalkLee.
  */
-export function KnowledgeOrganize({ pending, folders, document, onNotice, onOpenAiSettings, onOpenConnectionSettings }: {
+export function KnowledgeOrganize({ answer, pending, folders, document, onNotice, onOpenAiSettings, onOpenConnectionSettings }: {
+  /** The knowledge search that counted them, a new one each time the list is searched again. */
+  answer: object;
   /** Documents in view not yet gone through. */
   pending: number;
   folders: readonly string[];
@@ -25,8 +27,15 @@ export function KnowledgeOrganize({ pending, folders, document, onNotice, onOpen
   const [handOff, setHandOff] = useState(false);
   // Closed, it stays away until other documents are waiting.
   const [closedAt, setClosedAt] = useState<number | null>(null);
+  // The count from before a run is out of date until the list is searched again with what it wrote.
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+  const [staleAnswer, setStaleAnswer] = useState<object | null>(null);
   // A run started from another tab shows here too.
-  useEffect(() => window.chalkLee.onKnowledgeProgress?.(next => setProgress(next.total ? next : null)), []);
+  useEffect(() => window.chalkLee.onKnowledgeProgress?.(next => {
+    if (next.total) setProgress(next);
+    else { setStaleAnswer(answerRef.current); setProgress(null); }
+  }), []);
   const request = { ...(folders.length ? { folders: [...folders] } : {}), ...(document ? { document } : {}) };
 
   const undo = (undoId: string) => {
@@ -36,6 +45,8 @@ export function KnowledgeOrganize({ pending, folders, document, onNotice, onOpen
       .catch(reason => onNotice({ error: true, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
   };
   const finished = (result: Exclude<KnowledgeOrganizeResult, { status: "no-model" }>) => {
+    // Nothing written, nothing new is coming.
+    if (!result.documents) setStaleAnswer(null);
     const failed = result.failed ? `，${result.failed} 份没能整理，可以再试一次` : "";
     const text = result.status === "stopped" ? `已停止，整理了 ${result.documents} 份文档` : `已整理 ${result.documents} 份文档，标出 ${result.knowledge} 条知识${failed}`;
     onNotice({ text, ...(result.undoId ? { undo: () => undo(result.undoId!) } : {}), ...(result.failed && !result.documents ? { error: true } : {}) });
@@ -49,6 +60,7 @@ export function KnowledgeOrganize({ pending, folders, document, onNotice, onOpen
       if (result.status === "no-model") setHandOff(true);
       else finished(result);
     } catch (reason) {
+      setStaleAnswer(null);
       onNotice({ error: true, text: `未能整理知识：${reason instanceof Error ? reason.message : String(reason)}` });
     } finally { setProgress(null); }
   };
@@ -71,7 +83,7 @@ export function KnowledgeOrganize({ pending, folders, document, onNotice, onOpen
         copy={() => window.chalkLee.copyKnowledgeInstruction!(request)} setUp={onOpenConnectionSettings} addModel={onOpenAiSettings} onDismiss={() => setHandOff(false)} />
     </div>
   );
-  if (!pending || closedAt === pending) return null;
+  if (!pending || closedAt === pending || answer === staleAnswer) return null;
   return (
     <div className="figure-redraw-note figure-redraw-hand-off knowledge-organize">
       <span className="figure-notice-lead">

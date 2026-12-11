@@ -54,14 +54,21 @@ export async function findDocumentKnowledge(document: ChalkLeeDocument, workspac
   // The workspace's tags first, the same for every document, so a service caching what requests begin with reuses them.
   const otherTags = workspaceTags.filter(tag => !own.has(tag) && !isQuestionContextTag(tag)).slice(0, OTHER_TAGS);
   const allowed = new Set([...documentTags, ...otherTags]);
+  // Where its headings find knowledge, a part said to hold none is asked once more before that is believed: marked, a
+  // document shows only what ChalkLee AI found.
+  const startsByHeadings = new Set(extractKnowledgeEntries(document, { path: "", relativePath: "", documentTitle: "" }).map(entry => entry.knowledgeId));
+  const expectedLabels = outline.blocks.flatMap((block, index) => startsByHeadings.has(block.id) ? [`b${index + 1}`] : []);
+  const holdsExpected = (part: string) => part.split("\n").some(line => expectedLabels.includes(line.slice(0, line.indexOf(" "))));
   const askPart = async (part: string, index: number) => {
     const request = JSON.stringify({
       otherTags, paper: document.metadata.title, documentTags,
       ...(outline.parts.length > 1 ? { part: `第 ${index + 1}/${outline.parts.length} 部分` } : {}), outline: part
     });
     for (let attempt = 0; ; attempt++) {
-      try { return knowledgeItemsFrom(outline, JSON.parse(firstJsonObject(await ask(KNOWLEDGE_PROMPT, request, signal))), allowed); }
-      catch (error) { signal.throwIfAborted(); if (attempt) throw error; }
+      try {
+        const items = knowledgeItemsFrom(outline, JSON.parse(firstJsonObject(await ask(KNOWLEDGE_PROMPT, request, signal))), allowed);
+        if (items.length || attempt || !holdsExpected(part)) return items;
+      } catch (error) { signal.throwIfAborted(); if (attempt) throw error; }
     }
   };
   const found: KnowledgeMarkItem[][] = [];

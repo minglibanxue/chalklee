@@ -612,7 +612,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               {foundText ? <small className="question-library-count" aria-live="polite">{foundText}</small> : null}
             </div>
           ) : null}
-          {knowledgeMode && knowledge ? <KnowledgeOrganize pending={knowledge.pending ?? 0} folders={folders} document={documentCondition?.path ?? null} onNotice={setListNotice}
+          {knowledgeMode && knowledge ? <KnowledgeOrganize answer={knowledge} pending={knowledge.pending ?? 0} folders={folders} document={documentCondition?.path ?? null} onNotice={setListNotice}
             onOpenAiSettings={knowledgeActions?.onOpenAiSettings} onOpenConnectionSettings={knowledgeActions?.onOpenConnectionSettings} /> : null}
           {listNotice ? (
             <div className={`question-library-confirm-note${listNotice.error ? " is-error" : ""}`} role={listNotice.error ? "alert" : "status"} aria-live="polite">

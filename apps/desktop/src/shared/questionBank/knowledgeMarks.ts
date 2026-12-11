@@ -10,8 +10,8 @@ import { isQuestionContextTag, nodeText } from "./search";
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
 /** What counts as knowledge, told alike to ChalkLee AI and to an AI app outside ChalkLee. */
-export const KNOWLEDGE_KINDS = "考点讲解、定义定理、公式规律、方法技巧、解题模型、易错提醒，语言学科的词汇短语表、重点句型、语法讲解、写作方法和范文、文化常识等";
-export const KNOWLEDGE_GROUPING = "讲同一个考点或方法的放在一条里：标题连同下面的“方法提炼”“大招”“注意”等小标题、段落、盒子、表格、图一起算；不同考点分开写";
+export const KNOWLEDGE_KINDS = "考点讲解、定义定理、公式规律、方法技巧、解题模型、易错提醒，例题之间或之后的“小结”“方法总结”“归纳”，语言学科的词汇短语表、重点句型、语法讲解、写作方法和范文、文化常识等";
+export const KNOWLEDGE_GROUPING = "按文档自己的分节分条：从讲一个考点或方法的标题开始，连同下面的“方法提炼”“大招”“注意”等小标题、段落、盒子、表格、图一起算，到下一个同级或更高级的标题为止；一节里没有再用标题分开的讲解算一条，不按段落拆开；只有没有标题的长段讲解才按考点分开";
 export const KNOWLEDGE_EXCLUDED = "文档标题、姓名班级栏、目录、学习目标、单元导航；试卷的大题标题和作答说明（如“一、选择题”“本大题共…”）；练习、例题、答案的标题（如“课后作业”“例题精讲”“参考答案”）；只是引出下面题目的一句话；课文原文、阅读材料、题目的一部分和题目的答案解析";
 
 const isQuestion = (node: JsonNode) => node.type === "question" || node.type === "questionGroup";

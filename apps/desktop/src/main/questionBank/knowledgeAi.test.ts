@@ -48,6 +48,16 @@ describe("ChalkLee AI marking knowledge", () => {
     expect(fixed).toHaveBeenCalledTimes(2);
   });
 
+  it("asks once more when it finds nothing where the headings find knowledge, and believes a second answer", async () => {
+    const empty = vi.fn(async () => '{"knowledge":[]}');
+    await expect(findDocumentKnowledge(handout(), [], empty, new AbortController().signal)).resolves.toEqual([]);
+    expect(empty).toHaveBeenCalledTimes(2);
+    const paper = documentWith([heading("title", 1, "期中"), paragraph("note", "班级：______ 姓名：______"), question("q1", "第 1 题……")]);
+    const once = vi.fn(async () => '{"knowledge":[]}');
+    await expect(findDocumentKnowledge(paper, [], once, new AbortController().signal)).resolves.toEqual([]);
+    expect(once).toHaveBeenCalledTimes(1);
+  });
+
   it("is not asked about a test paper, only about a document with explanations", () => {
     const paper = documentWith([
       heading("title", 1, "七年级期中数学"),
