@@ -255,6 +255,8 @@ const api: ChalkLeeDesktopApi = {
   setQuestionsRemoved: (questions, removed) => ipcRenderer.invoke("question-bank:set-removed", questions, removed),
   readQuestionTagTree: () => ipcRenderer.invoke("question-tags:read"),
   writeQuestionTagTree: tree => ipcRenderer.invoke("question-tags:write", tree),
+  readQuestionTagging: () => ipcRenderer.invoke("question-tagging:read"),
+  updateQuestionTagging: change => ipcRenderer.invoke("question-tagging:update", change),
   onQuestionTagTreeChange: listener => {
     const handler = (_event: Electron.IpcRendererEvent, tree: QuestionTagTree) => listener(tree);
     ipcRenderer.on("question-tags:changed", handler);

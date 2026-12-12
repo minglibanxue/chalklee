@@ -89,6 +89,7 @@ describe("tidying a conversion by the teacher's requirements", () => {
   it("leaves unfinished conversions and teachers without requirements alone", async () => {
     await convert({ ...credentials, requirements: undefined });
     await convert(credentials, "draft");
-    expect(runImportAgent).not.toHaveBeenCalled();
+    // Types and difficulty are judged all the same; nothing is tidied.
+    expect(runImportAgent.mock.calls.filter(call => call[6] !== "tagging")).toEqual([]);
   });
 });

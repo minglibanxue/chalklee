@@ -214,8 +214,9 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" error={chooseError.ocr || errors.ocr}
         none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由转换模型直接识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => add(newOcrProvider(ocr))} />
-      <SettingsRow id="ai-conversion-tags" label="自动标注题型、难度和知识点" error={chooseError.tags || undefined}>
-        <SettingsSwitch checked={services.conversionTags} label="自动标注题型、难度和知识点"
+      {/* Types and difficulty are always judged: they add nothing to the tag tree. */}
+      <SettingsRow id="ai-conversion-tags" label="自动打标签" description="按题库已有的分类打，还没有分类时按常用知识点" error={chooseError.tags || undefined}>
+        <SettingsSwitch checked={services.conversionTags} label="自动打标签"
           onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
       </SettingsRow>
       <SettingsRow id="ai-conversion-fallback" label="余额不足时改用其他模型" description="转换模型或外部 AI 的文字识别余额用完时，改用已添加的其他模型" error={chooseError.fallback || undefined}>

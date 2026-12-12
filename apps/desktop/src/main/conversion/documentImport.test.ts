@@ -12,7 +12,7 @@ const config = vi.hoisted(() => ({ baseUrl: "https://example.invalid/v1", model:
 vi.mock("../settings/ai", () => ({ getAiCredentials: async () => config }));
 vi.mock("./model", () => ({ IMPORT_PROMPT_VERSION: "test-1", PDF_IMPORT_SYSTEM_PROMPT: "pdf-test", runImportAgent: vi.fn() }));
 // Knowledge-point tagging has its own tests; these count the conversion's own model calls.
-vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {}, knowledgeVocabulary: async () => ({ course: null, points: [] }), placeKnowledgeTags: async () => {} }));
+vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {}, knowledgeVocabulary: async () => ({ course: null, points: [], tags: [] }), placeKnowledgeTags: async () => {} }));
 // Pixel-level transcription corrections have independent source-fidelity tests.
 vi.mock("./pdfTextFidelity", async importOriginal => {
   const actual = await importOriginal<typeof import("./pdfTextFidelity")>();

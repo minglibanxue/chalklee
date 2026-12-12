@@ -56,7 +56,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-conversion-model", "转换模型", "转换 PDF、Word、LaTeX 原稿和 Markdown 使用的模型，需支持图片输入", ["转换", "原稿", "模型", "转换模型", "大模型", "转换原稿", "pdf", "word", "docx", "latex", "tex", "markdown", "md", "识图", "图像", "视觉", "内置"]),
   ai("ai-conversion-ocr", "文字识别（OCR）", "转换扫描件、图片版 PDF 时，由 AI 大模型或添加的 OCR 模型识别", ["ocr", "文字识别", "图片识别", "扫描", "扫描件", "图片版", "识别", "deepseek", "自定义", "百度", "paddleocr", "mineru", "somark", "doc2x", "本地部署", "转换"]),
   ai("ai-search", "联网搜索", "让 ChalkLee AI 上网找原题、找资料和阅读网页", ["联网", "搜题", "试卷", "资料", "搜索", "网页", "DeepSeek", "OpenAI", "自带", "search", "开关", "开启", "关闭", "停用"]),
-  ai("ai-conversion-tags", "自动标注题型、难度和知识点", "转换原稿时为题目标注题型、难度和知识点", ["标签", "知识点", "题型", "难度", "转换", "tag"]),
+  ai("ai-conversion-tags", "自动打标签", "按题库已有的分类打，还没有分类时按常用知识点", ["标签", "知识点", "分类", "转换", "tag"]),
   ai("ai-conversion-fallback", "余额不足时改用其他模型", "转换模型或外部 AI 的文字识别余额用完时，改用已添加的其他模型", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "换模型", "转换", "文字识别", "OCR", "外部 AI"]),
   ai("ai-conversion-requirements", "转换要求", "选填，用自然语言写下额外要求，每次转换后自动按此整理", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "prompt"]),
   // Opens an empty AI model configuration at its provider dropdown.

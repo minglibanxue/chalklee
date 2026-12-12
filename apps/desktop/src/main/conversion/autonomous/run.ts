@@ -423,7 +423,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   if (draftOnly && isReferenceImport(input)) {
     const host = new ImportPreviewHost();
     const relativePath = path.relative(session.root, input.sourcePath).split(path.sep).join("/");
-    const tagsEarly = !!session.credentials.apiKey && session.credentials.tagQuestions !== false;
+    const tagsEarly = !!session.credentials.apiKey;
     let earlyTags: EarlyTagging | undefined;
     let preview: (AutonomousPreview & { revision: number }) | undefined;
     const assembling = Date.now();

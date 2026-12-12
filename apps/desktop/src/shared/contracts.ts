@@ -7,6 +7,7 @@ import type { ConversionBatchAction, ConversionPreparationReply, ConversionPrepa
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
+import type { TaggingPreferences } from "./questionBank/taggingScope";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
@@ -540,6 +541,10 @@ export interface ChalkLeeDesktopApi {
   readQuestionTagTree(): Promise<QuestionTagTree>;
   /** Saves the tag groups; resolves with the tree as stored (normalized). */
   writeQuestionTagTree(tree: QuestionTagTree): Promise<QuestionTagTree>;
+  /** The workspace's choices about tagging: whether ChalkLee AI adds no tags, and which groups came from a preset. Desktop window only. */
+  readQuestionTagging?(): Promise<TaggingPreferences>;
+  /** Changes them; `addPresets` records groups just added from a preset, `removePresets` forgets those of an add undone. Resolves with them as stored. Desktop window only. */
+  updateQuestionTagging?(change: { onlyExisting?: boolean; addPresets?: string[]; removePresets?: string[] }): Promise<TaggingPreferences>;
   onQuestionBankChange(listener: (change: QuestionBankChange) => void): () => void;
   /** Tag groups changed by ChalkLee AI; the window's own edits do not come back here. Desktop window only. */
   onQuestionTagTreeChange?(listener: (tree: QuestionTagTree) => void): () => void;

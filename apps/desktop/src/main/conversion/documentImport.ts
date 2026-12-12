@@ -20,8 +20,6 @@ import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
 import { findDocumentKnowledge, mayHoldKnowledge } from "../questionBank/knowledgeAi";
 import { knowledgeMarksFor, withKnowledgeMarks, type KnowledgeMarkItem } from "../../shared/questionBank/knowledgeMarks";
-import { readWorkspaceTagTree } from "../questionBank/questionIndex";
-import { tagTreeLookup } from "../../shared/questionBank/tagTree";
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
@@ -1139,8 +1137,9 @@ export async function saveImportDocument(
   // them, so a later proofread sees them as added after the draft and keeps them, as it keeps the teacher's.
   // They read only the text, so they are chosen while the figures are rendered again.
   const tagged = structuredClone(finalized.document);
-  const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey && credentials.tagQuestions !== false) ? (async () => {
-    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在标注题型、难度和知识点" });
+  // Types and difficulty always; tags unless the teacher turned them off.
+  const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey) ? (async () => {
+    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: externalTags || credentials.tagQuestions !== false ? "正在标注题型、难度和标签" : "正在标注题型和难度" });
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
     return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal, earlyTags) };
   })().catch(error => ({ error })) : (earlyTags?.cancel(), Promise.resolve({ value: null }));
@@ -1148,14 +1147,14 @@ export async function saveImportDocument(
   // lists it named as they are. It reads only the outline, while the copy is tidied and its figures sharpened; a test
   // paper, holding none, is not asked about.
   const knowledgeCalls: ImportModelCall[] = [];
-  const knowledgeRun: Promise<{ value: KnowledgeMarkItem[] | null; course?: string | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && !externalTags && credentials.apiKey && credentials.tagQuestions !== false
+  // Knowledge is marked with tags by the same rule as the questions, and without any when the teacher turned tags off.
+  const knowledgeRun: Promise<{ value: KnowledgeMarkItem[] | null; subject?: { course: string | null; points: string[] } } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && !externalTags && credentials.apiKey
     ? taggingRun.then(async () => {
       if (!mayHoldKnowledge(tagged)) return { value: null };
-      const tree = await readWorkspaceTagTree(root);
       const thoughtless = { ...credentials, reasoningEffort: undefined, serviceThinking: false };
       // A 知识清单 has no questions to take points from: its subject's knowledge points name its knowledge instead.
-      const subject = await knowledgeVocabulary(root, tagged, path.relative(root, input.sourcePath).split(path.sep).join("/"));
-      return { course: subject.course, value: await findDocumentKnowledge(structuredClone(tagged), [...new Set([...tagTreeLookup(tree).tags.keys(), ...tree.tags])],
+      const subject = credentials.tagQuestions !== false ? await knowledgeVocabulary(root, tagged, path.relative(root, input.sourcePath).split(path.sep).join("/")) : { course: null, points: [], tags: [] };
+      return { subject, value: await findDocumentKnowledge(structuredClone(tagged), subject.tags,
         (instructions, prompt, abort) => runImportAgent(thoughtless, prompt, [], abort, instructions, call => knowledgeCalls.push(call), "knowledge", "json"), signal, subject.points) };
     }).catch((error: unknown) => ({ error }))
     : Promise.resolve({ value: null });
@@ -1187,7 +1186,7 @@ export async function saveImportDocument(
   if ("error" in taggingResult) {
     if (externalTags) throw taggingResult.error; // A stale external reply must not silently lose the supplied tags.
     // They are a convenience: the paper is delivered without them.
-    console.warn("[import] 标注题型、难度和知识点失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
+    console.warn("[import] 标注题型、难度和标签失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
   } else if (taggingResult.value) {
     tagging = taggingResult.value;
     finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...tagging.calls], tags: { course: tagging.course, questions: tagging.tagged, ...(tagging.early !== undefined ? { early: tagging.early } : {}) } };
@@ -1229,7 +1228,7 @@ export async function saveImportDocument(
     }
   }
   let knowledgeMarked = false;
-  let knowledgeTags: { course: string | null; tags: string[] } | null = null;
+  let knowledgeTags: { subject: { course: string | null; points: string[] }; tags: string[] } | null = null;
   const knowledgeResult = await knowledgeRun;
   signal.throwIfAborted();
   if ("error" in knowledgeResult) {
@@ -1243,7 +1242,7 @@ export async function saveImportDocument(
     try {
       delivered = await validatedImportArchive(tagged, finalized.assets);
       knowledgeMarked = true;
-      knowledgeTags = { course: knowledgeResult.course ?? null, tags: knowledgeResult.value.flatMap(item => item.tags ?? []) };
+      if (knowledgeResult.subject) knowledgeTags = { subject: knowledgeResult.subject, tags: knowledgeResult.value.flatMap(item => item.tags ?? []) };
       finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...knowledgeCalls] };
     } catch (error) {
       console.warn("[import] 标出知识后的文档未通过校验", error instanceof Error ? error.message : error);
@@ -1256,8 +1255,8 @@ export async function saveImportDocument(
   const directory = await importOutputDirectory(root, input);
   signal.throwIfAborted();
   const placeTags = async () => {
-    if (tagging) await placeConversionTags(root, tagging).catch(error => console.warn("[import] 整理知识点标签分组失败", error instanceof Error ? error.message : error));
-    if (knowledgeTags) await placeKnowledgeTags(root, knowledgeTags.course, knowledgeTags.tags).catch(error => console.warn("[import] 整理知识标签分组失败", error instanceof Error ? error.message : error));
+    if (tagging) await placeConversionTags(root, tagging).catch(error => console.warn("[import] 整理标签分组失败", error instanceof Error ? error.message : error));
+    if (knowledgeTags) await placeKnowledgeTags(root, knowledgeTags.subject, knowledgeTags.tags).catch(error => console.warn("[import] 整理知识标签分组失败", error instanceof Error ? error.message : error));
   };
   const keepBeforeTidy = (file: string) => beforeTidy ? recordDocumentVersion(root, file, async () => beforeTidy!, "conversion", { label: "按转换要求整理前" }) : undefined;
   // Continuing a draft or converting a paper again updates its ChalkLee, so one paper stays one file.

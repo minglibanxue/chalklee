@@ -62,7 +62,8 @@ import { DesktopDocumentLinks, resolveDesktopDocumentTarget } from "./workspace/
 import { conversionTaskDocument, unfinishedConversionDocument } from "./conversion/taskDocument";
 import { AgentEditorBridge } from "./agent/editorBridge";
 import type { AgentEditorReply } from "../shared/agent/editing";
-import { readWorkspaceTagTree, writeWorkspaceTagTree } from "./questionBank/questionIndex";
+import { readWorkspaceTaggingPreferences, readWorkspaceTagTree, updateWorkspaceTaggingPreferences, writeWorkspaceTagTree } from "./questionBank/questionIndex";
+import { DEFAULT_TAGGING_PREFERENCES } from "../shared/questionBank/taggingScope";
 import { QuestionBankService } from "./questionBank/service";
 import createQuestionBankWorker from "./questionBank/worker?nodeWorker";
 import createArchiveValidationWorker from "./workspace/archiveValidationWorker?nodeWorker";
@@ -83,7 +84,6 @@ import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, s
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { findDocumentKnowledge, type KnowledgeAsk } from "./questionBank/knowledgeAi";
-import { tagTreeLookup } from "../shared/questionBank/tagTree";
 import { knowledgeMarksFor, knowledgeOrganizeInstruction, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
@@ -252,8 +252,10 @@ const questionBank = new QuestionBankService(() => createQuestionBankWorker({}),
 // Conversions tag questions; in the open workspace the tag groups they add go through its index and show at once.
 setConversionTagStore({
   read: async root => {
-    if (root !== workspaceRoot) return { tree: await readWorkspaceTagTree(root), used: [] };
-    return { tree: await questionBank.readTagTree(), used: (await questionBank.search({ query: "", limit: 1 })).facets.tagTree?.used ?? [] };
+    const preferences = await readWorkspaceTaggingPreferences(root);
+    if (root !== workspaceRoot) return { tree: await readWorkspaceTagTree(root), used: [], preferences };
+    return { tree: await questionBank.readTagTree(), used: (await questionBank.search({ query: "", limit: 1 })).facets.tagTree?.used ?? [], preferences,
+      questionsTagged: tags => questionBank.questionsTagged(tags) };
   },
   update: async (root, change) => {
     if (root !== workspaceRoot) return writeWorkspaceTagTree(root, change(await readWorkspaceTagTree(root)));
@@ -1598,8 +1600,6 @@ function registerIpc(): void {
     // Picking out a handout's explanations from its outline needs no thought; a reply takes seconds.
     const credentials = { ...found, reasoningEffort: undefined, serviceThinking: false, answerTimeoutMs: 120_000 };
     const ask: KnowledgeAsk = (instructions, prompt, signal) => runImportAgent(credentials, prompt, [], signal, instructions, undefined, "knowledge", "json");
-    const tree = await questionBank.readTagTree();
-    const workspaceTags = [...new Set([...tagTreeLookup(tree).tags.keys(), ...tree.tags])];
     const library = libraryDocuments(root);
     const changes: KnowledgeMarkChange[] = [], written = new Set<string>();
     let done = 0, failed = 0, knowledge = 0, next = 0;
@@ -1611,10 +1611,10 @@ function registerIpc(): void {
           try {
             const current = await library.readCurrent(document.path);
             const subject = await knowledgeVocabulary(root, current.document, document.relativePath);
-            const items = await findDocumentKnowledge(current.document, workspaceTags, ask, controller.signal, subject.points);
+            const items = await findDocumentKnowledge(current.document, subject.tags, ask, controller.signal, subject.points);
             const change = await queueLibraryEdit(() => library.changeKnowledgeMarks(document.path, () => knowledgeMarksFor(items), "已整理这份文档的知识，可撤销"));
             if (change) { changes.push(change); written.add(change.path); }
-            await placeKnowledgeTags(root, subject.course, items.flatMap(item => item.tags ?? [])).catch(error => console.warn("[knowledge] 标签未能归组", error instanceof Error ? error.message : error));
+            await placeKnowledgeTags(root, subject, items.flatMap(item => item.tags ?? [])).catch(error => console.warn("[knowledge] 标签未能归组", error instanceof Error ? error.message : error));
             knowledge += items.length;
           } catch (error) {
             if (controller.signal.aborted) break;
@@ -1835,6 +1835,16 @@ function registerIpc(): void {
   handleDesktop("question-bank:set-removed", (_event, questions: unknown, removed: unknown) => questionBank.setRemoved(questions, removed));
   handleDesktop("question-tags:read", () => questionBank.readTagTree());
   handleDesktop("question-tags:write", (_event, tree: unknown) => questionBank.writeTagTree(tree));
+  handleDesktop("question-tagging:read", () => workspaceRoot ? readWorkspaceTaggingPreferences(workspaceRoot) : DEFAULT_TAGGING_PREFERENCES);
+  handleDesktop("question-tagging:update", (_event, change: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const value = change && typeof change === "object" ? change as Record<string, unknown> : {};
+    return updateWorkspaceTaggingPreferences(workspaceRoot, {
+      ...(typeof value.onlyExisting === "boolean" ? { onlyExisting: value.onlyExisting } : {}),
+      ...(Array.isArray(value.addPresets) ? { addPresets: value.addPresets.filter((id): id is string => typeof id === "string") } : {}),
+      ...(Array.isArray(value.removePresets) ? { removePresets: value.removePresets.filter((id): id is string => typeof id === "string") } : {})
+    });
+  });
 
   handleDesktop("document:create-chalklee", async (_event, directoryPath: string, fileName: string, data: ArrayBuffer) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");

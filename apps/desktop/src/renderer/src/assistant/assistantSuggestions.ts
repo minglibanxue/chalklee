@@ -27,7 +27,7 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
   if (picked) {
     const these = picked === 1 ? "这道题" : `这 ${picked} 道题`;
     add(ListChecks, `给${these}写答案与解析，已有的先核对`);
-    add(Tags, `给${these}标上难度和知识点标签`);
+    add(Tags, `给${these}标上难度和标签`);
     add(Lightbulb, picked === 1 ? "讲讲这道题的解题思路和易错点" : `比较${these}的考点和难度，说说怎么搭配`);
     // “这 N 道题” about the listed or the paper's questions would read as the ticked ones.
     return list;
@@ -50,7 +50,7 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
       add(ChartColumn, `按题型和难度统计这 ${total} 道题`);
     } else {
       add(ShoppingBasket, "从这些题里挑 5 道难度适中的，加入选题篮");
-      add(Tags, "给还没打标签的题补充知识点标签");
+      add(Tags, "给还没打标签的题补上标签");
     }
     if (basket) add(FilePlus2, `用选题篮里的 ${basket} 道题新建一份文档`);
     add(Search, "找出重复或几乎相同的题目");
@@ -90,7 +90,7 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
     const pages = context.pageCount ?? 0;
     if (pages >= 3) add(Palette, `把这份压缩到 ${pages - 1} 页，内容不删`);
     add(ListChecks, "补全缺少的答案和解析，已有的先核对");
-    add(Tags, "给每道题补充难度和知识点标签");
+    add(Tags, "给每道题补上难度和标签");
     if (pages < 3) add(Palette, "把这份排版得更清爽，并预览效果");
     add(FilePlus2, "参照这份，出一份同类型的练习");
     return list;

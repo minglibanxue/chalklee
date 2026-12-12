@@ -24,8 +24,13 @@ export const NEW_QUESTION_CHECKS = `每道题都带完整答案和分步解析�
 export const NEW_QUESTION_FIGURES = `新题需要图时（几何图、函数图象、统计图、示意图等），按新题数据用简洁清晰的 graphic SVG 画出放进题干或选项（线条用黑色、标注不压线、黑白打印清楚，避免过度堆叠细节）`;
 /** Making one question easier or harder in place. */
 export const REWRITE_GUIDE = `老师要求“降低／提高这道题的难度”且直接改写原题时，用 question_update 一次改好题干、选项、答案、解析和 difficulty，题号、分值、tags 和位置不变，不另插新题；图中数据没变保留原图，变了则重画替换。`;
+/**
+ * How tags are chosen wherever ChalkLee AI or an outside agent tags questions or knowledge, by the rule converting
+ * follows: from the teacher's own classifications, making up none.
+ */
+export const TAG_CHOICE = `标签按老师的分类打：先用 question_tags 的 list 看题库标签树，逐字选用其中最贴切的、最末一级的标签（每套分类一个，考到同一套里的两处时两个），不拿分组名代替；只按题目内容选，不选“易错题”“好题”这类要老师判断用途的标签；对不上的不打。这个学科在标签树里还没有分类时，可以用本学科常用的知识点名称。老师明确要求新建某个标签时照做。`;
 /** A question kept in the library carries its answer, a solution and tags. */
-export const COLLECT_FILL = `截图带答案的照填并加 given:true，没有的自己解答并写分步解析（标为“答案（AI）”）；打上知识点 tags，图上看得到的年级、年份（如“初三”“2024”）和出处（如“深圳中考”）也写成 tags。`;
+export const COLLECT_FILL = `截图带答案的照填并加 given:true，没有的自己解答并写分步解析（标为“答案（AI）”）；打上 tags：${TAG_CHOICE}图上看得到的年级、年份（如“初三”“2024”）和出处（如“深圳中考”）也写成 tags。`;
 /** A question already in the library is not kept twice. */
 export const COLLECT_DEDUPE = `存之前先用 question_search 按题干关键词查重，题库已有同一道题时告诉老师在哪份文档第几题，不再存，老师坚持时再存。`;
 /** How a workspace folder is arranged by default. */

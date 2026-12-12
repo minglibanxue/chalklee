@@ -8,6 +8,7 @@ import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { makeDocument, readImportHistory } from "./documentImport";
 import { scanWorkspace } from "../workspace/files";
+import { writeWorkspaceTagTree } from "../questionBank/questionIndex";
 
 const image = { getSize: () => ({ width: 1000, height: 1000 }), toBitmap: () => new Uint8Array(4000000).fill(255), crop: () => image, toDataURL: () => "data:image/png;base64,aW1hZ2U=", toPNG: () => Buffer.from("image") };
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => image, createFromBuffer: () => image, createFromBitmap: () => image } }));
@@ -69,7 +70,9 @@ describe("external-agent conversion sessions", () => {
       expect(await service.previewOwn(sessionId, file, [2])).toMatchObject({ pageCount: 2, pages: [2], audit: { issues: [] }, images: [{ page: 2 }] });
       const checks = [{ nodeId: "q1_g", question: "1", reason: "原稿火柴有一根看不清，按 12 根画的" }];
       // Tags come from the teacher's tree, chosen by the document's own question IDs before it is saved.
+      await writeWorkspaceTagTree(root, { groups: [{ id: "topic", name: "专题", children: ["火柴棒算式"] }], tags: [] });
       const asked: any = await service.finishOwn(sessionId, "Codex", { document: file, checks });
+      expect(asked.tagging.tagTree).toEqual([{ 专题: ["火柴棒算式"] }]);
       expect(asked).toMatchObject({ delivered: false });
       expect(asked.tagging.questions.map((question: { id: string }) => question.id)).toEqual(["q1"]);
       const result: any = await service.finishOwn(sessionId, "Codex", { document: file, checks }, false, { tags: { q1: ["火柴棒算式"] } });

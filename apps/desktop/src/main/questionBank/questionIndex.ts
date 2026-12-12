@@ -4,6 +4,7 @@ import path from "node:path";
 import { chalkLeeGraphicSvgFile, openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument, type ChalkLeeImageAttrs } from "@chalklee/format";
 import type { WorkspaceDirectoryNode } from "../../shared/contracts";
 import { documentNote } from "../../shared/document/note";
+import { DEFAULT_TAGGING_PREFERENCES, normalizeTaggingPreferences, type TaggingPreferences } from "../../shared/questionBank/taggingScope";
 import { chalkLeeContentHasMath } from "../../shared/document/bodyFonts";
 import {
   assignDuplicateGroups,
@@ -623,6 +624,14 @@ export class QuestionBankIndex {
       const questions = document.questions.filter(question => question.tags.some(tag => wanted.has(tag))).length;
       return questions ? [{ path: filePath, questions }] : [];
     });
+  }
+
+  /** How many questions carry any of these tags, for telling whether a classification is in use. */
+  questionsTagged(tags: readonly string[]): number {
+    const wanted = new Set(tags);
+    let count = 0;
+    for (const document of this.documents.values()) for (const question of document.questions) if (question.tags.some(tag => wanted.has(tag))) count++;
+    return count;
   }
 
   /** The teacher's tag groups for this workspace; empty until any is made. */
@@ -1405,6 +1414,35 @@ export async function readWorkspaceTagTree(root: string): Promise<QuestionTagTre
 export async function writeWorkspaceTagTree(root: string, tagTree: QuestionTagTree): Promise<void> {
   const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
   await writeAtomic(path.join(directory, "tags.json"), JSON.stringify({ version: TAG_TREE_VERSION, groups: tagTree.groups, tags: tagTree.tags }));
+}
+
+const TAGGING_PREFERENCES_VERSION = 1;
+let taggingPreferencesWrite: Promise<unknown> = Promise.resolve();
+
+/** The workspace's choices about tagging: whether ChalkLee AI adds no tags, and which groups came from a preset. */
+export async function readWorkspaceTaggingPreferences(root: string): Promise<TaggingPreferences> {
+  try {
+    const file = path.join(await workspaceStorageDirectory(root, ["question-bank"], false), "tagging.json");
+    const parsed = JSON.parse(await readFile(file, "utf8"));
+    if (parsed?.version === TAGGING_PREFERENCES_VERSION) return normalizeTaggingPreferences(parsed);
+  } catch { /* Not set yet, or an unreadable file: the defaults. */ }
+  return DEFAULT_TAGGING_PREFERENCES;
+}
+
+/** Changes them one change at a time, so recording a preset's groups and turning a choice on never lose each other. */
+export function updateWorkspaceTaggingPreferences(root: string, change: { onlyExisting?: boolean; addPresets?: readonly string[]; removePresets?: readonly string[] }): Promise<TaggingPreferences> {
+  const next = taggingPreferencesWrite.then(async () => {
+    const current = await readWorkspaceTaggingPreferences(root);
+    const updated = normalizeTaggingPreferences({
+      onlyExisting: typeof change.onlyExisting === "boolean" ? change.onlyExisting : current.onlyExisting,
+      presets: [...current.presets, ...(Array.isArray(change.addPresets) ? change.addPresets : [])].filter(id => !change.removePresets?.includes(id))
+    });
+    const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
+    await writeAtomic(path.join(directory, "tagging.json"), JSON.stringify({ version: TAGGING_PREFERENCES_VERSION, ...updated }));
+    return updated;
+  });
+  taggingPreferencesWrite = next.catch(() => undefined);
+  return next;
 }
 
 async function readWorkspaceRemovedQuestions(root: string): Promise<RemovedQuestionRecord[]> {
