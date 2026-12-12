@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronRight, Clock3, FileText, ListTodo, LoaderCircle, X } from "lucide-react";
 import { conversionActivity, conversionBatchEndedText, conversionDeletable, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, newlySwitchedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
@@ -32,7 +32,9 @@ export function useConversionTasks(workspaceRoot: string | undefined, onError: (
     return () => { current = false; unsubscribe(); };
   }, []);
   // Keep the shared queue subscribed across workspace switches; only this workspace reaches the UI.
-  return tasks.filter(task => task.workspaceRoot === workspaceRoot);
+  // The folder counts depend on this array. Keep unrelated editor updates
+  // from walking the entire workspace again.
+  return useMemo(() => tasks.filter(task => task.workspaceRoot === workspaceRoot), [tasks, workspaceRoot]);
 }
 
 /** Running conversions, those waiting in queue order, and ended ones newest first, so converting again moves a task to the top. */
