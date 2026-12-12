@@ -63,6 +63,41 @@ describe("reference plan parts", () => {
   });
 });
 
+describe("reading the source once before its parts go out together", () => {
+  const answer = (prompt: string) => {
+    const [from, to] = [...prompt.slice(prompt.lastIndexOf("</source>")).matchAll(/\[s(\d+)\]/g)].map(match => Number(match[1]));
+    return "```json\n" + JSON.stringify({ fragments: [{ key: `f${from}`, blocks: Array.from({ length: to - from + 1 }, (_, index) => ({ ref: `s${from + index}` })) }] }) + "\n```";
+  };
+  const plan = (baseUrl: string) => planReferenceFragments({ entries: paper(330, [95, 210]), source: "原文", sourceName: "试卷", systemPrompt: "", credentials: { baseUrl, model: "deepseek-flash", apiKey: "k" }, signal: new AbortController().signal });
+
+  it("has DeepSeek read it in one short request, answered before the parts are sent, which then read it from the cache", async () => {
+    const events: string[] = [];
+    vi.mocked(runImportAgent).mockReset().mockImplementation(async (credentials, prompt, _images, _signal, _system, _observe, stage) => {
+      expect(prompt.startsWith("原稿《试卷》共 330 段")).toBe(true);
+      events.push(`${stage} sent`);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      events.push(`${stage} answered`);
+      if (stage === "reference-source") { expect(credentials.maxOutputTokens).toBeLessThanOrEqual(16); return "好"; }
+      return answer(prompt);
+    });
+    const done = await plan("https://api.deepseek.com");
+    expect(done.fragments.flatMap(fragment => fragment.blocks)).toHaveLength(330);
+    expect(events.slice(0, 3)).toEqual(["reference-source sent", "reference-source answered", "reference-plan sent"]);
+    expect(events.filter(event => event === "reference-source sent")).toHaveLength(1);
+  });
+
+  it("sends the parts all the same when it is not read, and does not ask a service whose cache was never measured", async () => {
+    vi.mocked(runImportAgent).mockReset().mockImplementation(async (_credentials, prompt, _images, _signal, _system, _observe, stage) => {
+      if (stage === "reference-source") throw new Error("连不上模型服务");
+      return answer(prompt);
+    });
+    expect((await plan("https://api.deepseek.com/v1")).fragments.flatMap(fragment => fragment.blocks)).toHaveLength(330);
+    vi.mocked(runImportAgent).mockClear();
+    await plan("https://dashscope.aliyuncs.com/compatible-mode/v1");
+    expect(vi.mocked(runImportAgent).mock.calls.map(call => call[6])).not.toContain("reference-source");
+  });
+});
+
 describe("a reply that stops long before the end of its paragraphs", () => {
   const places = (from: number, to: number, key = `f${from}`) => ({ key, blocks: Array.from({ length: to - from }, (_, index) => ({ ref: `s${from + index}` })) });
   /** Runs the planning of a paper of 100 paragraphs with `answer` for each scope, given as its first and last paragraph; a whole paper's is 0 and 99. */

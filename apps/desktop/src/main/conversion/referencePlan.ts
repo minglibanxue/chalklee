@@ -106,6 +106,26 @@ export const REFERENCE_REVIEW_OUTPUT = `## 输出
 
 const sourcePrompt = (sourceName: string, count: number, source: string) => `原稿《${sourceName}》共 ${count} 段：\n\n<source>\n${source}\n</source>`;
 
+/** How long the source is given to be read before the parts go out without it. */
+const SOURCE_READ_MS = 20000;
+
+/**
+ * Has the service read the source once before requests that all begin with it are sent together. A prompt cache holds a
+ * beginning only once a request with it has been read, so parts sent at the same moment each paid for the whole source:
+ * a 20-page scan's twelve parts sent half a million tokens. After one short request DeepSeek reads it again from its
+ * cache, at a fiftieth of the price. Only DeepSeek's cache was measured. Not read, the parts go out all the same.
+ */
+async function readSourceFirst(options: { source: string; sourceName: string; entries: PlanEntry[]; systemPrompt: string; credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver }, requests: number) {
+  const { credentials, signal } = options;
+  if (requests < 2 || !(credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl))) return;
+  try {
+    await runImportAgent({ ...credentials, maxOutputTokens: 16 }, `${sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n先读完原稿，只回复“好”。`, [],
+      AbortSignal.any([signal, AbortSignal.timeout(SOURCE_READ_MS)]), options.systemPrompt, options.observe, "reference-source", "text");
+  } catch {
+    signal.throwIfAborted();
+  }
+}
+
 /** Fragments from a reply; anything not shaped like one is left out rather than failing the reply. */
 function parseFragments(raw: string): PlannedFragment[] {
   const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -200,7 +220,9 @@ export async function planReferenceFragments(options: {
     if (result.smaller && splits && range.to - range.from >= 20) return halves(range, splits - 1);
     return [{ range, fragments: [], error: result.error }];
   };
-  const results = (await Promise.all(referencePlanRanges(entries).map(range => organize(range, 2)))).flat();
+  const ranges = referencePlanRanges(entries);
+  await readSourceFirst(options, ranges.length);
+  const results = (await Promise.all(ranges.map(range => organize(range, 2)))).flat();
   // Keys stay unique across parts, so a later write can replace exactly one fragment.
   const keys = new Set<string>();
   results.forEach((result, part) => {
@@ -227,6 +249,7 @@ export async function reviewRuleDraft(options: {
   const { entries } = options;
   const plan: ReferencePlan = { fragments: [], failures: [], ranges: referencePlanRanges(entries), outputs: [] };
   const whole = plan.ranges.length === 1;
+  await readSourceFirst(options, plan.ranges.length);
   const results = await Promise.all(plan.ranges.map((range, part) => {
     const scope = whole ? `核对全部 ${entries.length} 段。`
       : `全卷分成几部分同时核对，你负责从 [${entries[range.from].ref}] 到 [${entries[range.to - 1].ref}] 的 ${range.to - range.from} 段。其余部分由别人核对，只用来理解上下文。`;
@@ -293,6 +316,8 @@ export async function repairReferenceFragments(options: {
     batch.missing.push(ref); batch.paragraphs++;
   }
   const others = batches.length > 1 ? ["其余没通过或没整理的段落由别人同时处理，只用来理解上下文，不要输出。"] : [];
+  // The source may have changed since the parts were organized, as when they began while figures were still checked.
+  await readSourceFirst(options, batches.filter(part => part.paragraphs).length);
   const results = await Promise.all(batches.filter(part => part.paragraphs).map(part => {
     const task = [
       `已保存的片段（不要重复输出，其中的 ref 已经使用）：${options.accepted.join("、") || "无"}。`,
