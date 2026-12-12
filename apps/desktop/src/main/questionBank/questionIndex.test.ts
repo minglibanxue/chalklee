@@ -64,6 +64,12 @@ describe("workspace question bank index", () => {
     await writePaper(path.join(root, "立体几何.chalklee"), large, [], "期末复习");
     await Promise.all(Array.from({ length: 125 }, (_, n) =>
       writePaper(path.join(root, `练习${n}.chalklee`), [question(`s${n}`, `平移${n}个单位`)])));
+    const illustrated = createEmptyChalkLeeDocument("图文练习");
+    illustrated.content.content = [question("picture", "在图中标出圆心", "img0")] as ChalkLeeDocument["content"]["content"];
+    await writeFile(path.join(root, "图文练习.chalklee"), await createChalkLeeArchive(illustrated, [
+      { id: "img0", mediaType: "image/png", path: "assets/img0.png", data: encodePng(renderDrawing(ring, 150, 90, 6)) },
+      { id: "img1", mediaType: "image/png", path: "assets/img1.png", data: new Uint8Array(16 * 1024 * 1024) }
+    ], { storeCompressedImages: true }));
     const workerPath = fileURLToPath(new URL("./paperWorker.ts", import.meta.url));
     const packed = vi.fn(), exited = vi.fn(), started = vi.fn();
     const reader = new PaperReader(job => {
@@ -84,13 +90,14 @@ describe("workspace question bank index", () => {
     });
     await first.open(root, (await scanWorkspace(root)).root);
     await first.flush();
-    expect(totals.some(([count]) => count > 0 && count < 193)).toBe(true);
+    expect(totals.some(([count]) => count > 0 && count < 194)).toBe(true);
     expect(totals.every(([count, found]) => count === found)).toBe(true);
     expect(packed).toHaveBeenCalledOnce();
     expect(exited.mock.calls.length).toBe(started.mock.calls.length);
     const reopened = await openIndex();
     for (const index of [first, reopened]) {
       expect(index.search({ query: "平移" }).total).toBe(125);
+      expect(index.search({ query: "圆心" }).items).toMatchObject([{ questionId: "picture", imageCount: 1 }]);
       expect(index.search({ query: "圆锥 期末" }).total).toBe(65);
       expect(index.search({ query: "半径为64" }).items).toMatchObject([{ questionId: "q64", documentNote: "期末复习" }]);
       expect(index.search({ query: "反比例" }).items).toMatchObject([{ questionId: "q1" }]);

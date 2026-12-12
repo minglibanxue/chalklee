@@ -70,6 +70,7 @@ const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
 const INDEX_CONCURRENCY = 4;
+const LARGE_PAPER_BYTES = 16 * 1024 * 1024;
 /** Recently read papers, so a page of library cards from one paper parses it once. */
 const ARCHIVE_CACHE = 6;
 const ARCHIVE_ASSET_CACHE_BYTES = 4 * 1024 * 1024;
@@ -240,17 +241,25 @@ export class QuestionBankIndex {
     this.rebuild();
     if (!pending.length) { if (state.dirtyDocuments.size) this.schedulePersist(); return; }
     const scanReader = pending.length >= 128 ? this.options.largePaperReader?.forScan() : undefined;
-    let next = 0;
-    const worker = async () => {
-      while (next < pending.length && generation === this.generation) {
-        const file = pending[next++];
+    // Start the large-paper reader before the rest of the index fills up.
+    // It serializes its own jobs, so keep one slot for it and leave the
+    // other slots free for small papers, even with many large ones queued.
+    const large = scanReader ? pending.filter(file => file.size >= LARGE_PAPER_BYTES) : [];
+    const ordinary = large.length ? pending.filter(file => file.size < LARGE_PAPER_BYTES) : pending;
+    const jobs = ordinary.values();
+    const worker = async (papers: IterableIterator<WorkspacePaper>) => {
+      for (const file of papers) {
+        if (generation !== this.generation) return;
         await this.indexFile(root, file.path, generation, undefined, scanReader);
         if (generation !== this.generation) return;
         this.status = { ...this.status, indexedDocuments: this.status.indexedDocuments + 1 };
         this.scheduleRebuild();
       }
     };
-    try { await Promise.all(Array.from({ length: Math.min(INDEX_CONCURRENCY, pending.length) }, worker)); }
+    const readers = large.length ? [worker(large.values())] : [];
+    const count = Math.min(INDEX_CONCURRENCY - readers.length, ordinary.length);
+    for (let i = 0; i < count; i++) readers.push(worker(jobs));
+    try { await Promise.all(readers); }
     finally { await scanReader?.close(); }
     if (generation !== this.generation) return;
     this.status = { ...this.status, state: "ready" };
@@ -857,7 +866,7 @@ export class QuestionBankIndex {
       if (this.documents.get(filePath)?.fingerprint === fingerprint) return false;
       createdAt = fileStats.birthtimeMs;
       const location = { path: filePath, relativePath, documentTitle: documentTitle(filePath) };
-      const reader = fileStats.size >= 16 * 1024 * 1024 ? this.options.largePaperReader : scanReader;
+      const reader = fileStats.size >= LARGE_PAPER_BYTES ? this.options.largePaperReader : scanReader;
       const data: PaperData | undefined = reader ? await reader.read(root, location, this.figureAspects, current)
         : await paperIndexData({ bytes: await readFile(canonicalFile), location }, this.figureAspects, current);
       if (!data || !current()) return false;
