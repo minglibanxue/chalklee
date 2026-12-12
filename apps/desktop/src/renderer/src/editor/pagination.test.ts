@@ -9,10 +9,45 @@ import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocumen
 import { pageContentHeightPx } from "./pageView";
 import { ChalkLeePaginationGapsExtension, chalkLeePaginationGapsKey, setChalkLeeColumnPageBreaks, setChalkLeePageGaps } from "./extensions/pageGaps";
 import { chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
-import { keepChalkLeeFrameEdges } from "./pagination";
+import { chalkLeeLayoutAssetsLoading, keepChalkLeeFrameEdges } from "./pagination";
 import { chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, currentChalkLeeViewportPage, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, tableRowBreakAvailability, type ChalkLeePaginationFlowItem } from "./pagination";
 
 describe("ChalkLee pagination", () => {
+  it("measures automatic rows after pictures move out of their separate blocks", async () => {
+    const { document, window } = parseHTML(`<main>
+      <img><img>
+      <div class="chalklee-auto-image-row"><div class="chalklee-auto-image-cell"></div><div class="chalklee-auto-image-cell"></div></div>
+    </main>`);
+    const content = document.querySelector("main")!;
+    content.getClientRects = () => [] as unknown as DOMRectList;
+    const images = Array.from(content.querySelectorAll("img"));
+    for (const image of images) Object.defineProperty(image, "complete", { value: true });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => frames.push(fn));
+    try {
+      const ready = vi.fn();
+      const loading = chalkLeeLayoutAssetsLoading(content);
+      expect(loading).not.toBeNull();
+      const done = loading!.then(ready);
+      const cells = content.querySelectorAll(".chalklee-auto-image-cell");
+      cells[0].append(images[0]);
+      frames.shift()!(0);
+      await Promise.resolve();
+      expect(ready).not.toHaveBeenCalled();
+      images[1].remove();
+      const replacement = document.createElement("img");
+      Object.defineProperty(replacement, "complete", { value: false });
+      cells[1].append(replacement);
+      frames.shift()!(16);
+      await Promise.resolve();
+      expect(ready).not.toHaveBeenCalled();
+      replacement.dispatchEvent(new window.Event("load"));
+      await done;
+      expect(ready).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps three-line introductions whole and allows longer introductions to split between pairs", () => {
     const lines = Array.from({ length: 6 }, (_, index) => ({ pos: index * 10, top: index * 20, bottom: index * 20 + 20 }));
     expect(keepChalkLeeQuestionOpeningsTogether(lines, [{ from: 10, to: 40 }], 100)).toEqual([

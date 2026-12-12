@@ -24,6 +24,28 @@ export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: n
  * awaited. Each of them changes heights, so pages measured before would move again as they arrive.
  */
 export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void> | null {
+  // An image can be fully decoded in its original block while its row is
+  // still empty. React moves it into the row after the slot tracker runs.
+  // Read the images (and their load events) from their final owners.
+  const empty = content.querySelectorAll<HTMLElement>(
+    ".chalklee-auto-image-cell:empty, .chalklee-image-pair-row:not([data-suspended='true']) .chalklee-image-pair-slot:empty"
+  );
+  if (empty.length) return waitForImageRows(content, empty);
+  return loadingMedia(content);
+}
+
+async function waitForImageRows(content: HTMLElement, slots: NodeListOf<HTMLElement>) {
+  // Do not hold up opening a malformed document with an orphan slot.
+  const pending = Array.from(slots);
+  const until = performance.now() + 250;
+  while (pending.some(slot => !slot.firstElementChild && content.contains(slot)
+    && !slot.closest("[data-image-pair][data-suspended='true']")) && performance.now() < until) {
+    await new Promise(requestAnimationFrame);
+  }
+  await loadingMedia(content);
+}
+
+function loadingMedia(content: HTMLElement): Promise<void> | null {
   // Laying the text out is what asks for its fonts: only then does the font set say it is loading.
   content.getClientRects();
   const fonts = document.fonts?.status === "loading" ? document.fonts.ready : null;
