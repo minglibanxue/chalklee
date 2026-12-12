@@ -21,7 +21,7 @@
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 7px; background: var(--cm-ui-surface-raised);
   font: 500 var(--cm-font-size-small)/1 var(--cm-ui-font);
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+  box-shadow: var(--cm-ui-float-shadow);
   cursor: pointer;
 }
 .ProseMirror .chalklee-math-node > .chalklee-math-edit-trigger:hover {
@@ -199,7 +199,7 @@
   position: absolute; z-index: 12; top: -18px; right: 0; display: none; align-items: center; gap: 2px; padding: 3px;
   color: var(--cm-ui-text); font-family: var(--cm-ui-font); font-size: var(--cm-font-size-small); line-height: 1;
   border: 0.5px solid var(--cm-ui-border); border-radius: 8px; background: var(--cm-ui-surface-raised);
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+  box-shadow: var(--cm-ui-float-shadow);
 }
 .chalklee-answer-lines-controls > span { padding: 0 4px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chalklee-answer-lines-controls button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: var(--cm-ui-muted); background: transparent; cursor: pointer; transition: color .12s ease, background-color .12s ease, box-shadow .12s ease; }

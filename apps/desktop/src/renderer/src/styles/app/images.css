@@ -124,8 +124,8 @@
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 8px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
-  transform: translateX(calc(-50% + var(--chalklee-image-tools-shift, 0px))) scale(calc(1 / var(--chalklee-image-ui-scale, 1)));
+  box-shadow: var(--cm-ui-float-shadow);
+  transform: translate(calc(-50% + var(--chalklee-image-tools-shift, 0px)), var(--chalklee-image-tools-nudge, 0px)) scale(calc(1 / var(--chalklee-image-ui-scale, 1)));
   transform-origin: 50% 100%;
 }
 

@@ -168,7 +168,7 @@
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 8px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+  box-shadow: var(--cm-ui-float-shadow);
   opacity: 0;
   pointer-events: none;
   transition: opacity .12s ease;
@@ -268,7 +268,7 @@
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 8px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .08);
+  box-shadow: var(--cm-ui-float-shadow);
   pointer-events: auto;
 }
 
@@ -283,7 +283,7 @@
   gap: 2px;
   padding: 3px;
   border-radius: 8px;
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+  box-shadow: var(--cm-ui-float-shadow);
 }
 
 .chalklee-question-add > button {
@@ -708,7 +708,7 @@
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 8px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+  box-shadow: var(--cm-ui-float-shadow);
 }
 .chalklee-knowledge-bar::after {
   content: "";

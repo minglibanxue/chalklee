@@ -76,6 +76,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-ui-selected-shadow": light
       ? "0 0 0 .5px rgb(var(--cm-theme-shadow-rgb) / .05), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .09)"
       : "inset 0 0 0 .5px rgb(255 255 255 / .06)",
+    // Bars that float over the paper's text: lifted clearly enough to read as a layer above the lines they cover.
+    "--cm-ui-float-shadow": "0 0 0 .5px rgb(var(--cm-theme-shadow-rgb) / .04), 0 2px 4px rgb(var(--cm-theme-shadow-rgb) / .08), 0 6px 18px rgb(var(--cm-theme-shadow-rgb) / .14)",
     "--cm-theme-selection-surface": "var(--cm-theme-step-3)",
     "--cm-theme-selection-border": "var(--cm-theme-step-7)",
     // Hover stays neutral so the theme color only marks selected and enabled states. The alpha step

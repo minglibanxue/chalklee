@@ -11,6 +11,7 @@ import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/form
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
 import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeClearOfLinesShift, chalkLeeTextLinesWithin } from "./floatingBarPlacement";
 import { chalkLeeImageWidthPreset } from "./editing";
 import { chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
 import { chalkLeeImageSizeTransaction, constrainChalkLeeImageSize, resizeChalkLeeImage, type ChalkLeeImageResizeGeometry, type ChalkLeeImageResizeHandle, type ChalkLeeImageSize } from "./imageResize";
@@ -310,7 +311,24 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       for (const bar of next) bar.dataset.underImageTools = "true";
       covered = next;
     };
-    const refresh = () => {
+    // Text lines the toolbar could land on, relative to the picture: scrolling moves both together.
+    let nearby: { below: boolean; lines: Array<[number, number]> } | null = null;
+    const clearOfLines = (figureTop: number, scale: number, scrolled: boolean, bounds: DOMRect | undefined) => {
+      toolbar.style.setProperty("--chalklee-image-tools-nudge", "0px");
+      const rect = toolbar.getBoundingClientRect();
+      const below = toolbar.dataset.below === "true";
+      if (!scrolled || nearby?.below !== below) {
+        const area = { left: rect.left, right: rect.right, top: rect.top - IMAGE_TOOLS_LINE_REACH, bottom: rect.bottom + IMAGE_TOOLS_LINE_REACH };
+        nearby = { below, lines: chalkLeeTextLinesWithin(editor.view.dom, area).map(([top, bottom]) => [top - figureTop, bottom - figureTop]) };
+      }
+      const lines = nearby.lines.map(([top, bottom]): [number, number] => [top + figureTop, bottom + figureTop]);
+      // It only moves away from the picture, whose corner handles stand just outside it, and stays in view.
+      const shift = below
+        ? chalkLeeClearOfLinesShift(rect.top, rect.bottom, lines, 0, Math.max(0, Math.min(IMAGE_TOOLS_LINE_REACH, (bounds?.bottom ?? window.innerHeight) - rect.bottom)))
+        : chalkLeeClearOfLinesShift(rect.top, rect.bottom, lines, Math.min(0, Math.max(-IMAGE_TOOLS_LINE_REACH, (bounds?.top ?? 0) - rect.top)), 0);
+      toolbar.style.setProperty("--chalklee-image-tools-nudge", `${shift / scale}px`);
+    };
+    const refresh = (scrolled = false) => {
       if (figure.classList.contains("is-resizing")) return;
       const figureRect = figure.getBoundingClientRect();
       const scale = chalkLeeElementScale(figure);
@@ -328,18 +346,21 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       const roomAbove = figureRect.top - toolbar.getBoundingClientRect().height - 10 >= (bounds?.top ?? 0);
       const roomBelow = figureRect.bottom + toolbar.getBoundingClientRect().height + 10 <= (bounds?.bottom ?? window.innerHeight);
       toolbar.dataset.below = String(!roomAbove || (Boolean(figure.closest("[data-chalklee-option]")) && roomBelow));
+      clearOfLines(figureRect.top, scale, scrolled, bounds);
       coverQuestionBars();
     };
-    refresh();
-    const observer = new ResizeObserver(refresh);
+    const relayout = () => refresh();
+    const scrolled = () => refresh(true);
+    relayout();
+    const observer = new ResizeObserver(relayout);
     observer.observe(figure);
     observer.observe(toolbar);
     if (scroller) observer.observe(scroller);
-    window.addEventListener("resize", refresh);
-    paper?.addEventListener("chalklee:viewport-change", refresh);
-    scroller?.addEventListener("scroll", refresh, { passive: true });
+    window.addEventListener("resize", relayout);
+    paper?.addEventListener("chalklee:viewport-change", relayout);
+    scroller?.addEventListener("scroll", scrolled, { passive: true });
     return () => {
-      observer.disconnect(); window.removeEventListener("resize", refresh); paper?.removeEventListener("chalklee:viewport-change", refresh); scroller?.removeEventListener("scroll", refresh);
+      observer.disconnect(); window.removeEventListener("resize", relayout); paper?.removeEventListener("chalklee:viewport-change", relayout); scroller?.removeEventListener("scroll", scrolled);
       for (const bar of covered) delete bar.dataset.underImageTools;
     };
   }, [editable, crop !== null, node.attrs.textAlign, slot, layout]);
@@ -462,6 +483,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }
+
+/** How far, in screen pixels, the toolbar may move away from the picture to keep clear of cutting through text lines. */
+const IMAGE_TOOLS_LINE_REACH = 32;
 
 /** Keeps the toolbar within `room`; when it needs more than one row, its controls are shared out evenly over the rows,
  *  so the last one is never left alone below the rest. */
