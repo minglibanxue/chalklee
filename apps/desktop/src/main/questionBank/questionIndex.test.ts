@@ -356,6 +356,26 @@ describe("workspace question bank index", () => {
     const cachedIndex = createIndex({ rebuildDelayMs: 0 });
     await cachedIndex.open(root, (await scanWorkspace(root)).root);
     expect(cachedIndex.search({ query: "等比" }).items.map(item => item.questionId)).toEqual(["q3"]);
+    // A basket pick must not trust size and mtime after the paper was replaced.
+    expect(await cachedIndex.entry(series, "q3")).toBeNull();
+    await cachedIndex.shutdown();
+  });
+
+  it("reuses unchanged basket entries after reopening and rechecks edited or removed papers", async () => {
+    const file = path.join(root, "高三", "数列卷.chalklee");
+    const initial = await openIndex();
+    const old = await initial.entry(file, "q3");
+    await initial.shutdown();
+    const index = await openIndex();
+    const ready = index.search({ query: "等比" });
+    expect(await index.entry(file, "q3")).toEqual(old);
+    await index.flush();
+    expect(index.searchIfChanged({ query: "等比" }, ready.searchVersion!)).toBeNull();
+    await writePaper(file, [question("q3", "刚保存的等差数列")]);
+    expect(await index.entry(file, "q3")).toMatchObject({ stem: "刚保存的等差数列" });
+    await rm(file);
+    expect(await index.entry(file, "q3")).toBeNull();
+    await index.shutdown();
   });
 
   it("repairs damaged packed question pages from the saved paper", async () => {

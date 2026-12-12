@@ -107,7 +107,7 @@ interface IndexCache {
 /** Entries leave out the document's note, kept once per document. */
 type CachedKnowledge = Omit<KnowledgeEntry, "path" | "documentNote">;
 type KnowledgeState = "marked" | "open";
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState };
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; fingerprint?: string; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState };
 type IndexOverlay = {
   version: number; baseId: string;
   removed: string[];
@@ -866,7 +866,10 @@ export class QuestionBankIndex {
     try {
       const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
       if (!current()) return false;
-      const fingerprint = `${fileStats.dev}:${fileStats.ino}:${fileStats.size}:${fileStats.mtimeMs}:${fileStats.ctimeMs}`;
+      // Basket reads recheck the same file identity and change time after a
+      // restart. Keep device/inode numbers out of the portable workspace.
+      const fingerprint = createHash("sha256")
+        .update(`${fileStats.dev}:${fileStats.ino}:${fileStats.size}:${fileStats.mtimeMs}:${fileStats.ctimeMs}`).digest("hex");
       if (this.documents.get(filePath)?.fingerprint === fingerprint) return false;
       createdAt = fileStats.birthtimeMs;
       const location = { path: filePath, relativePath, documentTitle: documentTitle(filePath) };
@@ -1146,6 +1149,7 @@ export class QuestionBankIndex {
         const note = documentNote(cached.note) ?? undefined;
         const location = { path: file.path, relativePath, ...(note ? { documentNote: note } : {}) };
         documents.set(relativePath, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
+          fingerprint: typeof cached.fingerprint === "string" ? cached.fingerprint : undefined,
           ...(note ? { note } : {}),
           questions: Array.isArray(cached.pages) ? this.questionStorage.restore(cached.pages, location, cached.searchData)
             : this.questionStorage.index(cached.entries!.map(entry => ({ ...entry, ...location }))),
@@ -1205,6 +1209,7 @@ export class QuestionBankIndex {
     const pages = this.questionStorage.cachePages(document.questions);
     return {
       relativePath: document.relativePath, size: document.size, modifiedAt: document.modifiedAt, failed: document.failed,
+      fingerprint: document.fingerprint,
       ...(document.note ? { note: document.note } : {}),
       ...(pages ?? { entries: document.questions.map(question => {
         const { path: _path, documentNote: _note, ...entry } = storedQuestionBankEntry(question);
