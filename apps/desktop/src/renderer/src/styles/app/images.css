@@ -1,3 +1,6 @@
+/* Pictures and drawn figures size their controls by the paper's zoom; a selected picture also sets it on itself. */
+.chalklee-paper { --chalklee-image-ui-scale: var(--chalklee-paper-zoom, 1); }
+
 .chalklee-image-surface {
   display: block;
   position: relative;

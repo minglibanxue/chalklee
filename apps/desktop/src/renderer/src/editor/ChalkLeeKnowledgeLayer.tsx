@@ -221,7 +221,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           title={`知识：${span.title}`}
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); select(span); editor.view.focus(); }}>
-          <BookOpenText size={13} strokeWidth={1.9} aria-hidden="true" /><span>知识</span>
+          <BookOpenText size={14} strokeWidth={1.9} aria-hidden="true" /><span>知识</span>
         </button>
         <i className="chalklee-question-bar-divider" aria-hidden="true" />
         {onPair ? <button type="button" title="配题：在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
@@ -287,7 +287,7 @@ export function ChalkLeeKnowledgeMarkButton({ editor, active, spans, onMark }: {
     <button type="button" title="把选中的内容设为一段知识，可在题库中搜到，可撤销"
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => { event.preventDefault(); if (place) onMark({ firstId: place.firstId, lastId: place.lastId }); }}>
-      <BookOpenText size={13} strokeWidth={2.2} /><span>设为知识</span>
+      <BookOpenText size={14} strokeWidth={1.9} /><span>设为知识</span>
     </button>
   </div>;
 }

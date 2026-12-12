@@ -172,6 +172,9 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity .12s ease;
+  /* Like every bar over the paper, it keeps its screen size at any zoom, about the edge facing what it belongs to. */
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
+  transform-origin: left bottom;
 }
 
 /* Transparent bridge down to the question top so moving the pointer upward never drops :hover. */
@@ -284,6 +287,8 @@
   padding: 3px;
   border-radius: 8px;
   box-shadow: var(--cm-ui-float-shadow);
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
+  transform-origin: right top;
 }
 
 .chalklee-question-add > button {
@@ -309,7 +314,7 @@
 /* In multi-column layouts keep both bars strictly within their own column width. */
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-bar,
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object-head > .chalklee-question-add {
-  max-width: calc(100% + 4px);
+  max-width: calc((100% + 4px) * var(--chalklee-paper-zoom, 1));
   flex-wrap: wrap;
 }
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object-head > .chalklee-question-add {
@@ -709,6 +714,8 @@
   border-radius: 8px;
   background: var(--cm-ui-surface-raised);
   box-shadow: var(--cm-ui-float-shadow);
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
+  transform-origin: left bottom;
 }
 .chalklee-knowledge-bar::after {
   content: "";

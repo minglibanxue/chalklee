@@ -429,22 +429,22 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
-              onClick={run(() => addPart(part))}><Plus size={13} strokeWidth={2} /><span>{addLabel(part, label)}</span></button>
+              onClick={run(() => addPart(part))}><Plus size={14} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
           ))}
           {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加作答区"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("answerSpace")} onFocus={() => previewAdd("answerSpace")} onBlur={() => setAddPreview(null)}
-            onClick={run(addSpace)}><Plus size={13} strokeWidth={2} /><span>作答区</span></button> : null}
+            onClick={run(addSpace)}><Plus size={14} strokeWidth={1.9} /><span>作答区</span></button> : null}
           {noteOffered ? <button type="button" className="chalklee-question-add-note chalklee-question-add-extra" aria-label="添加备注"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
-            onClick={run(addNote)}><Plus size={13} strokeWidth={2} /><span>备注</span></button> : null}
+            onClick={run(addNote)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
               const transaction = chalkLeeConfirmAiSolutionsTransaction(editor.state, String(node.attrs.id));
               if (transaction) editor.view.dispatch(transaction);
-            })}><Check size={13} strokeWidth={2} /><span>核对无误</span></button> : null}
+            })}><Check size={14} strokeWidth={1.9} /><span>核对无误</span></button> : null}
         </div> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}
           propertiesAction={inspector => inspector.propertiesAvailable !== false && inspector.shownTab !== "question" ? <button

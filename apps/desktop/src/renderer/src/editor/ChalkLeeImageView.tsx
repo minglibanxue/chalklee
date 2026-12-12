@@ -401,7 +401,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       </span>
       <ChalkLeeCaption as="span" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
       {editable && crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="裁剪图片" contentEditable={false}>
-        <Crop size={13} />
+        <Crop size={14} strokeWidth={1.9} />
         <span className="chalklee-image-crop-hint">拖动边框选择保留的部分</span>
         <button type="button" title="自动去掉四周的空白" onClick={() => { const trimmed = imageRef.current ? chalkLeeTrimWhiteMargins(imageRef.current) : null; if (trimmed) setCrop(trimmed); }}>去白边</button>
         <button type="button" title="恢复整张图" onClick={() => setCrop(CHALKLEE_FULL_CROP)}>还原</button>
@@ -446,19 +446,19 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
         </>}
-        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={13} strokeWidth={1.9} />裁剪</button> : null}
+        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={14} strokeWidth={1.9} />裁剪</button> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
         {loaded && assetId && picturesEditable ? redraws && redraw
-          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={13} strokeWidth={1.9} />对照修改</button>
-          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={13} strokeWidth={1.9} />核对重画图</button>
-          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={13} strokeWidth={1.9} />换回重画图</button>
+          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={14} strokeWidth={1.9} />对照修改</button>
+          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={14} strokeWidth={1.9} />核对重画图</button>
+          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={14} strokeWidth={1.9} />换回重画图</button>
           : redraws && !redraw ? <button type="button" disabled={working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {
             // The button is disabled while it draws; the paper keeps the focus, so the picture's tools stay, with "仍然重画" if the model would not draw it.
             editor.view.focus();
             void redraws.redraw(imageId);
-          }}><Sparkles size={13} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
+          }}><Sparkles size={14} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
-        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={13} strokeWidth={1.9} />识别题目</button> : null}
+        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={14} strokeWidth={1.9} />识别题目</button> : null}
         <i className="chalklee-image-tools-divider" aria-hidden="true" />
         <button type="button" className="icon danger" title="删除图片（可撤销）" aria-label="删除图片"
           onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}

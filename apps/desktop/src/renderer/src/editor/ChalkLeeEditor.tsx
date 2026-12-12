@@ -5063,7 +5063,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               style={{
                 ...page,
                 ...questionNumberPaper.style,
-                transform: `scale(${zoom / 100})`
+                transform: `scale(${zoom / 100})`,
+                // Bars floating over the paper undo this, so they keep one screen size at any zoom.
+                "--chalklee-paper-zoom": zoom / 100
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}
               data-zoom={zoom / 100}
