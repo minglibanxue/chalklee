@@ -1,5 +1,6 @@
 import { Extension, Node } from "@tiptap/core";
 import { ReactNodeViewRenderer, type ReactNodeViewRendererOptions } from "@tiptap/react";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -12,6 +13,7 @@ import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
+import { hasFollowingPaperBlocks } from "../paperWindow";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
@@ -286,13 +288,29 @@ export const chalkLeeStructuralExtensions = [
   ChalkLeeQuestionSolutionNode
 ];
 
+/** Typing or erasing text within a single text block cannot add an ID or
+ * change the last block. Structural paste and inline objects still need repair. */
+function preservesIdsAndTail(transaction: Transaction) {
+  return transaction.steps.every((step, index) => {
+    if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd ||
+        step.slice.content.content.some(node => !node.isText)) return false;
+    const from = transaction.docs[index].resolve(step.from);
+    return from.parent.isTextblock && step.to <= from.end();
+  });
+}
+
 export const ChalkLeeStableIdExtension = Extension.create({
   name: "chalkLeeStableIds",
   addProseMirrorPlugins() {
+    const verified = new WeakSet<ProseMirrorNode>();
     return [new Plugin({
       key: new PluginKey("chalkLeeStableIds"),
-      appendTransaction(transactions, _oldState, newState) {
+      appendTransaction(transactions, oldState, newState) {
         if (!transactions.some((transaction) => transaction.docChanged)) return null;
+        if (verified.has(oldState.doc) && transactions.every(preservesIdsAndTail)) {
+          verified.add(newState.doc);
+          return null;
+        }
         const seen = new Set<string>();
         const repair = newState.tr;
         newState.doc.descendants((node, position) => {
@@ -307,11 +325,12 @@ export const ChalkLeeStableIdExtension = Extension.create({
           repair.setNodeMarkup(position, undefined, { ...node.attrs, id: nextId }, node.marks);
         });
         const lastNode = repair.doc.lastChild;
-        if (!lastNode || needsTrailingEditingParagraph(lastNode.type.name)) {
+        if (!lastNode || (!hasFollowingPaperBlocks(oldState.doc) && needsTrailingEditingParagraph(lastNode.type.name))) {
           repair.insert(repair.doc.content.size, newState.schema.nodes.paragraph.create({ id: `node_${crypto.randomUUID()}` }));
         }
         // Administrative ID/tail repairs must not clear formatting at an empty caret.
         if (repair.docChanged && newState.storedMarks) repair.setStoredMarks(newState.storedMarks);
+        verified.add(repair.doc);
         return repair.docChanged ? repair : null;
       }
     })];

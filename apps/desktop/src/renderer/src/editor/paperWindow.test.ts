@@ -1,0 +1,159 @@
+import { getSchema } from "@tiptap/core";
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import StarterKit from "@tiptap/starter-kit";
+import { describe, expect, it } from "vitest";
+import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeStableIdExtension, chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
+import { PaperWindow, paperRange } from "./paperWindow";
+
+const schema = getSchema([
+  StarterKit.configure({ document: false, paragraph: false }),
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions
+]);
+const paragraph = (id: string) => schema.nodes.paragraph.create({ id }, schema.text(id));
+const question = (id: string) => schema.nodes.question.create({ id, number: { mode: "auto" } },
+  schema.nodes.questionStem.create({ id: id + "-stem" }, paragraph(id + "-body")));
+const original = schema.nodes.doc.create(null, [paragraph("intro"), question("a"), question("b"), paragraph("end")]);
+function view(paper: PaperWindow) {
+  const plugins = ChalkLeeStableIdExtension.config.addProseMirrorPlugins!.call({} as never);
+  return EditorState.create({ doc: paper.visible.doc, selection: paper.localSelection(), plugins });
+}
+function edit(paper: PaperWindow, state: EditorState, transaction: Transaction) {
+  const { transactions, state: next } = state.applyTransaction(transaction);
+  paper.apply(transactions[0], transactions.slice(1));
+  expect(paper.visible.doc).toBe(next.doc);
+  return next;
+}
+
+describe("paper editing ranges", () => {
+  it("keeps a single undo history across distant edits and restores the right selection", () => {
+    const paper = new PaperWindow(original, 0, 1);
+    let state = view(paper);
+    state = edit(paper, state, state.tr.insertText("首", 1));
+    const first = paper.doc;
+    paper.show(3, 4);
+    state = view(paper);
+    state = edit(paper, state, state.tr.setSelection(TextSelection.create(state.doc, 2)));
+    const at = paper.visible.offset + 2;
+    edit(paper, state, state.tr.insertText("尾"));
+    const both = paper.doc;
+    expect(both.textBetween(at, at + 1)).toBe("尾");
+    paper.show(1, 2);
+    expect(paper.history("undo", false)).toBe(true);
+    expect(paper.doc).toBe(both);
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(first)).toBe(true);
+    expect(paper.selection.from).toBe(at);
+    expect(paper.localSelection().from).toBe(2);
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(original)).toBe(true);
+    expect(paper.history("redo")).toBe(true);
+    expect(paper.history("redo")).toBe(true);
+    expect(paper.doc.eq(both)).toBe(true);
+  });
+
+  it("restores the local caret when typing immediately into a newly shown range", () => {
+    const paper = new PaperWindow(original, 0, 1);
+    paper.show(3, 4);
+    const state = view(paper);
+    edit(paper, state, state.tr.insertText("尾"));
+    expect(paper.doc.lastChild?.textContent).toBe("尾end");
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(original)).toBe(true);
+    expect(paper.selection.$head.index(0)).toBe(3);
+    expect(paper.localSelection().from).toBe(1);
+  });
+
+  it("does not append a paragraph at an interior edge, including after continued typing", () => {
+    const paper = new PaperWindow(original, 1, 3);
+    let state = view(paper);
+    state = edit(paper, state, state.tr.insertText("中", 3));
+    edit(paper, state, state.tr.insertText("文", 4));
+    expect(paper.doc.childCount).toBe(4);
+    expect(paper.doc.child(1).textContent).toBe("中文a-body");
+    expect(paper.doc.lastChild).toBe(original.lastChild);
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(original)).toBe(true);
+  });
+
+  it("keeps the real trailing paragraph and undoes appended repairs with the edit", () => {
+    const doc = schema.nodes.doc.create(null, [paragraph("intro"), question("a")]);
+    const paper = new PaperWindow(doc, 1, 2), state = view(paper);
+    edit(paper, state, state.tr.insertText("改", 3));
+    expect(paper.doc.lastChild?.type.name).toBe("paragraph");
+    expect(paper.doc.lastChild?.attrs.id).toBeTruthy();
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(doc)).toBe(true);
+  });
+
+  it("maps node selections and consecutive steps at an interior boundary", () => {
+    const paper = new PaperWindow(original, 1, 3);
+    let state = view(paper);
+    state = edit(paper, state, state.tr.setSelection(NodeSelection.create(state.doc, 0)));
+    expect(paper.selection.from).toBe(original.child(0).nodeSize);
+    edit(paper, state, state.tr.deleteSelection().insertText("改", 3));
+    expect(paper.doc.childCount).toBe(3);
+    expect(paper.doc.child(1).textContent).toBe("改b-body");
+    expect(paper.doc.firstChild).toBe(original.firstChild);
+    expect(paper.doc.lastChild).toBe(original.lastChild);
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(original)).toBe(true);
+    expect(paper.localSelection()).toBeInstanceOf(NodeSelection);
+  });
+
+  it("renumbers a fixed run beyond the visible questions, stopping at a break in the sequence", () => {
+    const questions = Array.from({ length: 5000 }, (_, index) => {
+      const node = question("q" + index);
+      const label = String(101 + index + (index >= 4900 ? 10 : 0));
+      return node.type.create({ ...node.attrs, number: { mode: "fixed", label } }, node.content);
+    });
+    const doc = schema.nodes.doc.create(null, [...questions, paragraph("end")]);
+    const paper = new PaperWindow(doc, 2484, 2516);
+    let state = view(paper);
+    const pos = paperRange(state.doc, 16, 17).offset;
+    state = edit(paper, state, state.tr.setSelection(NodeSelection.create(state.doc, pos)));
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, pos)).toBe(true);
+    edit(paper, state, tr);
+    const deleted = paper.doc;
+    expect(deleted.childCount).toBe(5000);
+    expect(deleted.child(2500).attrs.id).toBe("q2501");
+    expect(deleted.child(2500).attrs.number.label).toBe("2601");
+    expect(deleted.child(4898).attrs.number.label).toBe("4999");
+    expect(deleted.child(4899)).toBe(doc.child(4900));
+    paper.show(0, 32);
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.doc.eq(doc)).toBe(true);
+    expect(paper.history("redo")).toBe(true);
+    expect(paper.doc.eq(deleted)).toBe(true);
+  });
+
+  it("repairs duplicate IDs on the first edit and again after a structural paste", () => {
+    const plugins = ChalkLeeStableIdExtension.config.addProseMirrorPlugins!.call({} as never);
+    const repeated = paragraph("text");
+    let state = EditorState.create({ doc: schema.nodes.doc.create(null, [repeated, repeated]), plugins });
+    state = state.apply(state.tr.insertText("先", 1));
+    expect(state.doc.child(1).attrs.id).not.toBe("text");
+    const repaired = state.doc.child(1).attrs.id;
+    state = state.apply(state.tr.insertText("后", 2));
+    state = state.apply(state.tr.delete(1, 2));
+    state = state.apply(state.tr.insert(state.doc.content.size, repeated));
+    expect(new Set(state.doc.content.content.map(node => node.attrs.id)).size).toBe(3);
+    expect(state.doc.child(1).attrs.id).toBe(repaired);
+    expect(state.doc.firstChild?.textContent).toBe("后text");
+  });
+
+  it("rejects stale and invalid ranges without publishing a partial batch", () => {
+    const paper = new PaperWindow(original, 1, 2);
+    const stale = view(paper).tr.insertText("旧", 3);
+    paper.show(1, 2);
+    const valid = view(paper).tr.insertText("新", 3);
+    expect(() => paper.apply(valid, [stale])).toThrow();
+    expect(() => paper.apply(stale)).toThrow();
+    expect(() => paperRange(original, -1, 2)).toThrow();
+    expect(() => paper.show(0, 5)).toThrow();
+    expect(paper.doc).toBe(original);
+    expect(paper.history("undo")).toBe(false);
+  });
+});
