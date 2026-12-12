@@ -79,12 +79,16 @@ class SearchColumn {
 
 type WordMatch = { token: string; scores: Uint8Array; found: boolean };
 class QuestionPage {
+  // Pairs of 53-bit duplicate buckets and content hashes. Both fit
+  // exactly in doubles, with one backing store for the whole page.
+  readonly fingerprints: Float64Array;
   private readonly scores: Uint32Array;
   private readonly words: WordMatch[] = [];
   private lastTokens?: string[];
 
   private constructor(size: number, private readonly columns: Record<SearchField, SearchColumn>,
     readonly data: Buffer, private readonly storage: DocumentQuestionStorage) {
+    this.fingerprints = new Float64Array(2 * size);
     this.scores = new Uint32Array(size);
   }
 
@@ -179,27 +183,32 @@ function sharedAttributes(q: IndexedQuestion, pool: Map<string, QuestionAttribut
 /** A row retains the fields needed to search or identify it. Display fields
  * are read from its page, and common school/paper attributes are shared. */
 class PackedQuestion implements IndexedQuestion {
-  private identity?: string;
-  private duplicate?: string;
+  // Most questions are unique. Only materialize the copy and comparison
+  // fields on rows that actually need them. Emitting empty class fields
+  // would reserve storage for every row of every paper.
+  declare private identity?: string;
+  declare private duplicate?: string;
+  declare private comparedCore?: IndexedQuestion["core"];
+  declare private readonly source?: NonNullable<QuestionBankEntry["copiedFrom"]>;
   readonly questionId: string;
   readonly order: number;
-  private comparedCore?: IndexedQuestion["core"];
-  readonly duplicateBucket: number;
-  readonly copiedFrom: QuestionBankEntry["copiedFrom"];
-  private readonly hash: number | string;
+  declare private readonly legacyHash?: string;
 
   constructor(private readonly page: QuestionPage, private readonly row: number, private readonly attrs: QuestionAttributes, q: RowFields, bucket: number) {
     this.questionId = q.questionId;
     this.order = q.order;
-    this.duplicateBucket = bucket;
-    this.copiedFrom = q.copiedFrom;
+    page.fingerprints[2 * row] = bucket;
+    if (q.copiedFrom) this.source = q.copiedFrom;
     // The 53-bit change identifier is read only for a copy or a card.
     // Keep noncanonical hashes verbatim, including legacy leading zeros.
     const hash = Number.parseInt(q.contentHash, 16);
-    this.hash = Number.isSafeInteger(hash) && hash.toString(16) === q.contentHash ? hash : q.contentHash;
+    if (Number.isSafeInteger(hash) && hash.toString(16) === q.contentHash) page.fingerprints[2 * row + 1] = hash;
+    else this.legacyHash = q.contentHash;
   }
 
-  get contentHash() { return typeof this.hash === "number" ? this.hash.toString(16) : this.hash; }
+  get copiedFrom() { return this.source ?? null; }
+  get duplicateBucket() { return this.page.fingerprints[2 * this.row]; }
+  get contentHash() { return this.legacyHash ?? this.page.fingerprints[2 * this.row + 1].toString(16); }
   get core() { return this.comparedCore ??= this.page.core(this.row); }
   get key() { return this.identity ??= questionBankKey(this.path, this.questionId); }
   get duplicateGroup() { return this.duplicate ?? this.key; }

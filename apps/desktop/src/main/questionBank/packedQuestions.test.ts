@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { DocumentQuestionStorage } from "./packedQuestions";
 import {
-  assignDuplicateGroups, indexQuestionBankEntry, normalizeQuestionQuery, prepareQuestionBankSearch, publicQuestionBankEntry,
+  assignDuplicateGroups, indexQuestionBankEntry, normalizeQuestionQuery, prepareQuestionBankSearch, publicQuestionBankEntry, questionDuplicateBucket,
   type IndexedQuestion, type QuestionBankEntry
 } from "../../shared/questionBank/search";
 
@@ -50,6 +50,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   expect(warm.map(publicQuestionBankEntry)).toEqual(singleEntries);
   for (const questions of [singles, warm]) {
     expect(questions.map(q => q.contentHash)).toEqual(singleEntries.map(q => q.contentHash));
+    expect(questions.map(questionDuplicateBucket)).toEqual(plain.map(questionDuplicateBucket));
   }
   expect(prepareQuestionBankSearch(warm, { query: "圆锥" }, context).page(100))
     .toEqual(prepareQuestionBankSearch(plain, { query: "圆锥" }, context).page(100));
