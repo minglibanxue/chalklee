@@ -22,6 +22,7 @@ const HEADING_WEIGHT = 1.6;
 /** A 2px line and a 2px gap: tighter, a long document's lines read as a grey band rather than a structure. */
 const MIN_STEP = 4;
 /** Controls a question puts near the paper's right edge while active; the rail gives way if they overlap. */
+const CONTROL_TARGET = ".chalklee-question-add, .chalklee-question-bar";
 const MARGIN_CONTROLS = ".chalklee-question-add, .chalklee-question-object:is(.is-editing, .selected, .menu-open) > .chalklee-question-object-head > .chalklee-question-bar";
 const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
 
@@ -125,6 +126,9 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     if (!scroller || !hasOutline) return;
     let frame: number | null = null;
     let index: { outline: readonly OutlineItem[]; elements: OutlineElements } | undefined;
+    // The bar is always mounted. Its parent decides when it is active, so
+    // cache candidates only and check their current state on each frame.
+    const controls = new Set(scroller.querySelectorAll<HTMLElement>(CONTROL_TARGET));
     const schedule = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
@@ -137,9 +141,11 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
         const inView = measureOutlineVisibility(scroller, outline, index.elements);
         const height = scroller.clientHeight - RAIL_INSET_PX * 2;
         const track = trackRef.current;
-        const controls = scroller.querySelectorAll<HTMLElement>(MARGIN_CONTROLS);
-        const yielding = Boolean(track && controls.length
-          && railYields(track.getBoundingClientRect(), Array.from(controls, element => element.getBoundingClientRect())));
+        const active: DOMRect[] = [];
+        for (const control of controls) {
+          if (control.matches(MARGIN_CONTROLS)) active.push(control.getBoundingClientRect());
+        }
+        const yielding = Boolean(track && active.length && railYields(track.getBoundingClientRect(), active));
         measurementRef.current = { scroller, outline, inView, yielding };
         // Only line packing affects the React tree. Scroll highlights are paint.
         paintRailVisibility(track, cardRef.current, marksRef.current, measurementRef.current);
@@ -160,13 +166,12 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     resize?.observe(scroller);
     // Text edits can change geometry. Reindex only when navigation targets can change.
     const mutations = typeof MutationObserver === "undefined" ? null : new MutationObserver(records => {
-      if (records.some(changesOutlineTargets)) { index = undefined; schedule(); }
-      // ChalkLee publishes changed pagination explicitly. An ordinary text
-      // edit that keeps its page geometry does not need another full outline
-      // measurement. Other viewer surfaces still follow their DOM mutations.
-      else if (!scroller.querySelector(".chalklee-editor-content") || records.some(changesMarginControls)) schedule();
+      const changed = updateRailTargets(scroller, records, index?.elements, controls);
+      // The editor also publishes changed pagination. Other viewer surfaces
+      // can resize on text edits alone.
+      if (changed || !scroller.querySelector(".chalklee-editor-content")) schedule();
     });
-    mutations?.observe(scroller, { childList: true, characterData: true, attributes: true, attributeFilter: ["data-node-id"], subtree: true });
+    mutations?.observe(scroller, { childList: true, characterData: true, attributes: true, attributeFilter: ["data-node-id"], attributeOldValue: true, subtree: true });
     return () => {
       scheduleRef.current = null;
       measurementRef.current = null;
@@ -327,37 +332,61 @@ function paintRailVisibility(
 }
 
 const OUTLINE_TARGET = "[data-node-id]";
-type OutlineElements = Map<string, HTMLElement[]>;
-
-function changesOutlineTargets(record: MutationRecord) {
-  if (record.type === "attributes") return true;
-  if (record.type !== "childList") return false;
-  const containsTarget = (nodes: NodeList) => Array.from(nodes).some(node => {
-    if (node.nodeType !== 1) return false;
-    const element = node as Element;
-    return element.matches(OUTLINE_TARGET) || Boolean(element.querySelector(OUTLINE_TARGET));
-  });
-  return containsTarget(record.addedNodes) || containsTarget(record.removedNodes);
-}
-
-function changesMarginControls(record: MutationRecord) {
-  if (record.type !== "childList") return false;
-  return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element
-    && (node.matches(MARGIN_CONTROLS) || node.querySelector(MARGIN_CONTROLS)));
-}
+type OutlineElements = Map<string, Set<HTMLElement>>;
 
 function findOutlineElements(scroller: HTMLElement, outline: readonly OutlineItem[]): OutlineElements {
-  const wanted = new Set(outline.flatMap(item => [item.id, item.blankId, item.groupId]));
   const elements: OutlineElements = new Map();
+  for (const item of outline) {
+    for (const id of [item.id, item.blankId, item.groupId]) {
+      if (id && !elements.has(id)) elements.set(id, new Set());
+    }
+  }
   // A node broken across pages shows as several pieces carrying the same id.
   for (const element of scroller.querySelectorAll<HTMLElement>(OUTLINE_TARGET)) {
     const id = element.dataset.nodeId;
-    if (!id || !wanted.has(id)) continue;
-    const siblings = elements.get(id);
-    if (siblings) siblings.push(element);
-    else elements.set(id, [element]);
+    if (id) elements.get(id)?.add(element);
   }
   return elements;
+}
+
+// Editing an image, paragraph or formula replaces nodes with their own IDs.
+// Reconcile just those subtrees, including nodes moved between two parents
+// in the same commit, without rescanning the rest of the book.
+function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], elements: OutlineElements | undefined, controls: Set<HTMLElement>) {
+  let changed = false;
+  const update = (element: HTMLElement) => {
+    const id = element.getAttribute("data-node-id");
+    const targets = id && elements?.get(id);
+    const control = element.matches(CONTROL_TARGET);
+    if (!targets && !control) return;
+    const present = scroller.contains(element);
+    if (targets) {
+      if (present) targets.add(element);
+      else targets.delete(element);
+    }
+    if (control) {
+      if (present) controls.add(element);
+      else controls.delete(element);
+    }
+    changed = true;
+  };
+  for (const record of records) {
+    if (record.type === "attributes") {
+      const target = record.target as HTMLElement;
+      if (record.oldValue && elements?.get(record.oldValue)?.delete(target)) changed = true;
+      update(target);
+    } else if (record.type === "childList") {
+      for (const node of [...record.removedNodes, ...record.addedNodes]) {
+        if (node.nodeType !== 1) continue;
+        const element = node as HTMLElement;
+        update(element);
+        if (element.childElementCount) {
+          for (const child of element.querySelectorAll<HTMLElement>(`${OUTLINE_TARGET}, ${CONTROL_TARGET}`)) update(child);
+        }
+      }
+    }
+  }
+  return changed;
 }
 
 /**

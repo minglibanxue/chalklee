@@ -159,6 +159,39 @@ describe("outline rail on the paper's edge", () => {
     expect(entry("q2").hasAttribute("data-in-view")).toBe(true);
   });
 
+  it("tracks a moved continuation and yields only to controls still on the paper", async () => {
+    vi.stubGlobal("MutationObserver", window.MutationObserver);
+    const box = (top: number) => () => ({ left: 0, right: 30, width: 30, top, bottom: top + 40, height: 40 }) as DOMRect;
+    scroller.getBoundingClientRect = box(0);
+    scroller.innerHTML = '<div class="chalklee-editor-content"><section data-node-id="q1"></section></div>';
+    const content = scroller.firstElementChild!;
+    content.firstElementChild!.getBoundingClientRect = box(-100);
+    const { rail, track, entry } = mount();
+    track().getBoundingClientRect = box(0);
+    act(() => track().click());
+    const part = document.createElement("div");
+    part.innerHTML = '<section class="chalklee-question-object" data-node-id="q1"><div class="chalklee-question-object-head"><div class="chalklee-question-bar"></div></div></section>';
+    const question = part.firstElementChild!;
+    question.getBoundingClientRect = box(0);
+    part.querySelector(".chalklee-question-bar")!.getBoundingClientRect = box(0);
+    await act(async () => { content.appendChild(part); });
+    advanceFrame();
+    expect(entry("q1").hasAttribute("data-in-view")).toBe(true);
+    expect(rail()!.hasAttribute("data-yielding")).toBe(false);
+    await act(async () => {
+      question.classList.add("is-editing");
+      content.prepend(question);
+      part.remove();
+    });
+    advanceFrame();
+    expect(entry("q1").hasAttribute("data-in-view")).toBe(true);
+    expect(rail()!.hasAttribute("data-yielding")).toBe(true);
+    await act(async () => { question.remove(); });
+    advanceFrame();
+    expect(entry("q1").hasAttribute("data-in-view")).toBe(false);
+    expect(rail()!.hasAttribute("data-yielding")).toBe(false);
+  });
+
   it("counts what is on screen, with the headings above it", () => {
     const box = (top: number, bottom: number) => () => ({ top, bottom, height: bottom - top, left: 0, right: 100, width: 100, x: 0, y: top, toJSON() {} }) as DOMRect;
     scroller.getBoundingClientRect = box(100, 500);
