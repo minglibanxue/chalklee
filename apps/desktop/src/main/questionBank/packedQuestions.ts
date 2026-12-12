@@ -7,6 +7,7 @@ import {
 type SearchField = keyof IndexedQuestion["search"];
 const fields = Object.keys(questionSearchWeights) as SearchField[];
 const PAGE_SIZE = 64;
+const RECENT_CARD_BYTES = 4 * 1024 * 1024;
 
 type PaperLocation = Pick<QuestionBankEntry, "path" | "relativePath" | "documentNote">;
 type StoredEntry = Omit<QuestionBankEntry, keyof PaperLocation>;
@@ -72,12 +73,15 @@ class SearchColumn {
 }
 
 class QuestionPage {
-  private readonly scores: Float64Array;
+  private readonly scores: Uint32Array;
+  private readonly firstScores: Uint8Array;
+  private firstToken?: string;
   private lastTokens?: string[];
 
   private constructor(size: number, private readonly columns: Record<SearchField, SearchColumn>,
     readonly data: Buffer, private readonly storage: DocumentQuestionStorage) {
-    this.scores = new Float64Array(size);
+    this.scores = new Uint32Array(size);
+    this.firstScores = new Uint8Array(size);
   }
 
   static index(entries: QuestionBankEntry[], indexed: IndexedQuestion[], storage: DocumentQuestionStorage, encoded?: Buffer) {
@@ -95,6 +99,7 @@ class QuestionPage {
   }
 
   entry(row: number) { return this.storage.read(this.data).entries[row]; }
+  card(question: PackedQuestion, row: number) { return this.storage.card(question, this.data, row); }
 
   core(row: number) { return this.storage.read(this.data).cores[row]; }
 
@@ -103,22 +108,37 @@ class QuestionPage {
       subQuestions: this.columns.subQuestions.value(row), meta: this.columns.meta.value(row), solution: this.columns.solution.value(row) };
   }
 
+  private match(token: string, result: Uint8Array) {
+    result.fill(0);
+    for (const field of fields) this.columns[field].countMatches(token, questionSearchWeights[field], result);
+  }
+
   score(row: number, tokens: string[]) {
-    if (this.lastTokens !== tokens) {
-      // A question must match every token. Each matching field counts once per token.
-      this.scores.fill(0);
-      const tokenScores = new Uint8Array(this.scores.length);
-      for (const token of tokens) {
-        tokenScores.fill(0);
-        for (const field of fields) this.columns[field].countMatches(token, questionSearchWeights[field], tokenScores);
-        for (let i = 0; i < this.scores.length; i++) {
-          if (!tokenScores[i]) this.scores[i] = -Infinity;
-          else this.scores[i] += tokenScores[i];
-        }
-      }
-      this.lastTokens = tokens;
+    if (this.lastTokens === tokens) return this.scores[row];
+    if (!tokens.length) return 0;
+    // Refining a query or changing its filters often keeps the first word.
+    // Each page is immutable, so keep one byte per row for that word alone.
+    if (this.firstToken !== tokens[0]) {
+      this.match(tokens[0], this.firstScores);
+      this.firstToken = tokens[0];
     }
-    return Math.max(0, this.scores[row]);
+    this.scores.set(this.firstScores);
+    if (tokens.length > 1) {
+      const next = new Uint8Array(this.scores.length);
+      for (let t = 1; t < tokens.length; t++) {
+        this.match(tokens[t], next);
+        let any = false;
+        for (let i = 0; i < next.length; i++) {
+          if (this.scores[i] && next[i]) {
+            this.scores[i] += next[i];
+            any = true;
+          } else this.scores[i] = 0;
+        }
+        if (!any) break;
+      }
+    }
+    this.lastTokens = tokens;
+    return this.scores[row];
   }
 }
 
@@ -181,7 +201,7 @@ class PackedQuestion implements IndexedQuestion {
   get facetIdentity() { return this.attrs; }
   get figures() { return this.attrs.figures; }
   readEntry(): QuestionBankEntry {
-    return { ...this.page.entry(this.row), path: this.path, relativePath: this.relativePath,
+    return { ...this.page.card(this, this.row), path: this.path, relativePath: this.relativePath,
       ...(this.documentNote !== undefined ? { documentNote: this.documentNote } : {}) };
   }
   scoreTokens(tokens: string[]) { return this.page.score(this.row, tokens); }
@@ -204,9 +224,38 @@ class PackedQuestion implements IndexedQuestion {
 
 export class DocumentQuestionStorage {
   private readonly decoded = new Map<Buffer, PageData>();
+  private readonly cards = new Map<PackedQuestion, { entry: StoredEntry; bytes: number }>();
+  private cardBytes = 0;
   private readonly pages = new WeakMap<IndexedQuestion[], QuestionPage[]>();
 
-  clear() { this.decoded.clear(); }
+  clear() {
+    this.decoded.clear();
+    this.cards.clear();
+    this.cardBytes = 0;
+  }
+
+  // Sparse hits can put every card on a different page. Retain just those
+  // rows across refinements, keyed by the immutable record, not its file ID.
+  card(question: PackedQuestion, data: Buffer, row: number) {
+    const cached = this.cards.get(question);
+    if (cached) {
+      this.cards.delete(question);
+      this.cards.set(question, cached);
+      return cached.entry;
+    }
+    const entry = this.read(data).entries[row];
+    // Charge the compressed backing page too, even if the paper is removed.
+    const bytes = data.length + Buffer.byteLength(JSON.stringify(entry));
+    if (bytes > RECENT_CARD_BYTES) return entry;
+    while (this.cards.size >= 512 || this.cardBytes + bytes > RECENT_CARD_BYTES) {
+      const [oldest, card] = this.cards.entries().next().value!;
+      this.cards.delete(oldest);
+      this.cardBytes -= card.bytes;
+    }
+    this.cards.set(question, { entry, bytes });
+    this.cardBytes += bytes;
+    return entry;
+  }
 
   read(data: Buffer) {
     let page = this.decoded.get(data);
@@ -253,7 +302,13 @@ export class DocumentQuestionStorage {
   }
 
   restore(pages: string[], location: PaperLocation, searchData?: CachedSearchData) {
-    const buffers = pages.map(page => Buffer.from(page, "base64"));
+    const buffers = pages.map(page => {
+      // Keep restored cards out of the shared pool too. The compressed
+      // search columns and input lines are discarded after this read.
+      const buffer = Buffer.alloc(Buffer.byteLength(page, "base64"));
+      const written = buffer.write(page, "base64");
+      return written === buffer.length ? buffer : buffer.subarray(0, written);
+    });
     if (searchData) {
       const data = Buffer.from(searchData.data, "base64");
       const checksum = createHash("sha256").update(data);

@@ -671,7 +671,7 @@ describe("workspace question bank index", () => {
     expect(await index.entry(file, "absent")).toBeNull();
     const [item] = await index.writeBasket([{ relativePath: entry!.relativePath, questionId: "q9", contentHash: entry!.contentHash, addedAt: 1, insertedInto: [] }]);
     expect(item).toMatchObject({ status: "ready", entry: { stem: "刚保存的新题" } });
-    index.close();
+    await index.shutdown();
   });
 
   it("keeps the tag groups per workspace, normalized, and counts search results by them", async () => {

@@ -25,7 +25,8 @@ const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
 const SHOW_CITATIONS_KEY = "chalklee.question-library.show-citations";
 const CARD_STRIPES_KEY = "chalklee.question-library.card-stripes";
 const LIBRARY_MAX = 500;
-const SEARCH_DEBOUNCE_MS = 65;
+const KNOWLEDGE_DEBOUNCE_MS = 65;
+const QUESTION_DEBOUNCE_MS = 32;
 const INDEX_DEBOUNCE_MS = 140;
 
 export const questionKey = (entry: { path: string; questionId: string }) => `${entry.path}\u0000${entry.questionId}`;
@@ -222,7 +223,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           setPending(false);
         });
       };
-      const timer = immediate ? undefined : window.setTimeout(runKnowledge, SEARCH_DEBOUNCE_MS);
+      const timer = immediate ? undefined : window.setTimeout(runKnowledge, KNOWLEDGE_DEBOUNCE_MS);
       if (immediate) runKnowledge();
       return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
     }
@@ -263,7 +264,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           setPending(false);
         }).finally(() => { if (inFlight.current === search) inFlight.current = null; });
     };
-    const delay = previous?.query === query ? INDEX_DEBOUNCE_MS : SEARCH_DEBOUNCE_MS;
+    const delay = previous?.query === query ? INDEX_DEBOUNCE_MS : QUESTION_DEBOUNCE_MS;
     const timer = immediate ? undefined : window.setTimeout(runSearch, delay);
     if (immediate) runSearch();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };

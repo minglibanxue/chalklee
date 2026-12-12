@@ -23,7 +23,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   const packed = [...storage.index(entries), ...storage.index(copies)];
   assignDuplicateGroups(expected);
   assignDuplicateGroups(packed);
-  for (const query of ["", "圆锥", "圆锥 面积", "面积 面积", "后相", "相连", "立体几何", "x^2", "没有此词"]) {
+  for (const query of ["", "圆锥", "圆锥 面积", "圆锥 没有此词 面积", "圆锥 立体几何", "圆锥", "面积 面积", "后相", "相连", "立体几何", "x^2", "没有此词"]) {
     const request = { query };
     const tokens = normalizeQuestionQuery(query);
     for (let i = 0; i < packed.length; i++) {
@@ -58,5 +58,15 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   const card = publicQuestionBankEntry(packed[0]);
   card.options[0].text = "改动";
   card.years.pop();
+  expect(publicQuestionBankEntry(packed[0])).toEqual(entries[0]);
+
+  // A saved edit keeps both identifiers. Searches using the old snapshot and
+  // the revised paper must each show their own card, including after eviction.
+  const changed = { ...entries[0], stem: "更新后的题干", answer: "B" };
+  const updated = storage.index([changed, ...entries.slice(1)]);
+  expect(publicQuestionBankEntry(updated[0])).toEqual(changed);
+  expect(publicQuestionBankEntry(packed[0])).toEqual(entries[0]);
+  storage.clear();
+  expect(publicQuestionBankEntry(updated[0])).toEqual(changed);
   expect(publicQuestionBankEntry(packed[0])).toEqual(entries[0]);
 });
