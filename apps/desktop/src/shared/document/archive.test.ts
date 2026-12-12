@@ -69,15 +69,18 @@ describe("saving an editable ChalkLee archive", () => {
   it("saves large raster collections from the current assets through deletion, undo and replacement", async () => {
     const document = createEmptyChalkLeeDocument("图文卷");
     const photo = { ...image("photo", []), data: new Uint8Array(16 * 1024 * 1024).fill(47) };
-    const chart = image("chart", [1, 2, 3]);
-    const input = await createChalkLeeArchive(document, [photo, chart], { storeCompressedImages: true });
+    const chart = { ...image("chart", []), data: new Uint8Array(4096).fill(1) };
+    const source = await JSZip.loadAsync(await createChalkLeeArchive(document, [photo, chart], { storeCompressedImages: true }));
+    source.file(chart.path, chart.data, { compression: "DEFLATE" });
+    const input = await source.generateAsync({ type: "uint8array" });
     const editor = await openChalkLeeArchiveForEditing(input);
     input.fill(0);
-    const changed = image("chart", [4, 5, 6]);
-    for (const assets of [[chart], [photo, chart], [photo, changed]]) {
+    const changed = { ...chart, data: new Uint8Array(4096).fill(2) };
+    for (const assets of [[chart], [photo, chart], [photo, changed], [chart]]) {
       const { data } = await editor.prepareSave(document, assets);
       const zip = await JSZip.loadAsync(data, { checkCRC32: true });
       expect(zip.file(photo.path) !== null).toBe(assets.includes(photo));
+      if (assets.includes(chart)) expect(zipCompressionMethods(data).get(chart.path)).toBe(8);
       const saved = await readChalkLeeArchive(data);
       expect(saved.assets.chart).toEqual(assets.at(-1)!.data);
       if (assets.includes(photo)) expect(Buffer.from(saved.assets.photo).equals(photo.data)).toBe(true);

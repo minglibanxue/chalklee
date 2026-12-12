@@ -45,6 +45,7 @@ interface PackedArchive {
   assetHashes: ReadonlyMap<string, string>;
   assetBytes: number;
   hasStoredInput: boolean;
+  partial?: boolean;
 }
 
 type PackedZipEntry = JSZip.JSZipObject & { _data?: { compression?: { magic: string }; compressedContent?: Uint8Array } };
@@ -76,20 +77,19 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
   return {
     archive,
     async prepareSave(document, assets, prepareEntry, yieldToInput) {
-      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry, yieldToInput, storeCompressedImages: !packed });
+      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry, yieldToInput, storeCompressedImages: packed.partial });
       if (yieldToInput) await yieldToInput();
       const stored = parseJson<StoredDocument>(documentJson, DOCUMENT_PATH);
       if (yieldToInput) await yieldToInput();
       const metadata = archiveMetadata(parseJson<ChalkLeeManifest>(manifestJson, MANIFEST_PATH), stored);
       // These are the same bytes that were just written or matched by digest.
       const canonical = { ...metadata, assets: Object.fromEntries(assets.map(asset => [asset.id, asset.data])) };
-      const cached = packed;
-      // Removing a small illustration need not re-index the whole archive.
-      // Limit the total of discarded assets retained since the last index.
+      // A partial cache is already bounded and can reuse an entry after undo.
+      // A full cache may keep at most 1 MiB of discarded assets.
       const descriptors = canonical.manifest.assets;
       const remainingBytes = descriptors.reduce((sum, asset) => sum + asset.byteLength, 0);
-      const reusePackedAssets = !cached || !cached.hasStoredInput && cached.assetBytes - remainingBytes <= 1024 * 1024
-        && descriptors.every(asset => cached.assetHashes.get(asset.path) === asset.sha256);
+      const reusePackedAssets = packed.partial || !packed.hasStoredInput && packed.assetBytes - remainingBytes <= 1024 * 1024
+        && descriptors.every(asset => packed.assetHashes.get(asset.path) === asset.sha256);
       if (!reusePackedAssets) {
         // Index the new packed entries on demand, once another save needs them.
         packed = packedArchive(data, canonical.manifest);
@@ -104,14 +104,31 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
 
 // Leave the loaded ZIP outside the save closure when keeping its raster
 // entries would duplicate most of a large collection for very little gain.
-function retainPackedAssets(zip: JSZip, manifest: ChalkLeeManifest) {
+function retainPackedAssets(zip: JSZip, manifest: ChalkLeeManifest): PackedArchive {
   let size = 0, compressed = 0;
   for (const asset of manifest.assets) {
     if (!COMPRESSED_IMAGE_TYPES.has(asset.mediaType)) return packedArchive(zip, manifest);
     size += asset.byteLength;
     compressed += (zip.file(asset.path) as PackedZipEntry | null)?._data?.compressedContent?.byteLength ?? 0;
   }
-  return size >= 16 * 1024 * 1024 && compressed >= size * .95 ? undefined : packedArchive(zip, manifest);
+  if (size < 16 * 1024 * 1024 || compressed < size * .95) return packedArchive(zip, manifest);
+
+  // Illustrations can still benefit from DEFLATE in a book dominated by
+  // photos. Copy just those compressed streams off the input buffer.
+  const entries = new JSZip();
+  const assetHashes = new Map<string, string>();
+  let assetBytes = 0;
+  for (const asset of manifest.assets) {
+    const entry = zip.file(asset.path) as PackedZipEntry | null;
+    const bytes = entry?._data?.compressedContent;
+    if (!entry?._data || !bytes || bytes.byteLength >= asset.byteLength * .95
+      || assetBytes + bytes.byteLength > 8 * 1024 * 1024) continue;
+    entry._data.compressedContent = Uint8Array.from(bytes);
+    entries.files[asset.path] = entry;
+    assetHashes.set(asset.path, asset.sha256);
+    assetBytes += bytes.byteLength;
+  }
+  return { loadZip: async () => entries, assetHashes, assetBytes, hasStoredInput: false, partial: true };
 }
 
 function packedArchive(source: JSZip | Uint8Array, manifest: ChalkLeeManifest): PackedArchive {
