@@ -9,7 +9,7 @@ import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapF
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
-import { chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
+import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
 const PAGINATION_TEXT_EXCLUSIONS = [
   ".chalklee-page-gap",
@@ -335,7 +335,7 @@ export function measureChalkLeePagination(
   const marginRightPx = margins.right * 4 / 3;
   const cache = prepareChalkLeeFlowMeasurements(content, safeScale, measurement);
   const local = measurement === "edit" && cache
-    && updateChalkLeeDisplayedQuestion(editor, content, safeScale, contentHeight, cache, fitWithQuestion);
+    && updateChalkLeeDisplayedBlock(editor, content, safeScale, contentHeight, cache, fitWithQuestion);
   if (!local && fitWithQuestion) {
     const changed = fitChalkLeeWideFormulas(content, safeScale);
     if (changed && cache) cache.blocks = new WeakMap();
@@ -347,8 +347,10 @@ export function measureChalkLeePagination(
   if (!items.length) return { gaps: [], pageCount: firstBroken };
 
   const firstPageStart = (firstBroken - 1) * contentHeight;
-  const breaks = local && cache?.flow
-    ? paginateChalkLeeMeasuredQuestion(editor, content, safeScale, contentHeight, firstPageStart, items, cache, cache.flow)
+  // The whole-paper walk can translate cached lines too. Their rounded edges
+  // need the same fit check as lines shifted after a single-block edit.
+  const breaks = measurement === "edit" && cache?.flow
+    ? paginateChalkLeeMeasuredBlock(editor, content, safeScale, contentHeight, firstPageStart, items, cache, cache.flow, !!local)
     : paginateChalkLeeFlow(items, contentHeight, items.length, firstPageStart);
   const singleColumn = (document.appearance.page.columnCount ?? 1) <= 1;
   const doc = editor.state.doc;
@@ -757,13 +759,13 @@ type ChalkLeeFlowSnapshot = {
   contentHeight: number;
 };
 
-function paginateChalkLeeMeasuredQuestion(
+function paginateChalkLeeMeasuredBlock(
   editor: Editor, content: HTMLElement, scale: number, contentHeight: number, firstPageStart: number,
-  items: ChalkLeePaginationFlowItem[], cache: ChalkLeeFlowMeasurements, saved: ChalkLeeFlowSnapshot
+  items: ChalkLeePaginationFlowItem[], cache: ChalkLeeFlowMeasurements, saved: ChalkLeeFlowSnapshot, local: boolean
 ) {
   const check = new Set<ChalkLeePaginationFlowItem>();
   const placed = paginateChalkLeeFlow(items, contentHeight, items.length, firstPageStart, check);
-  const hasHeaders = items.some(item => item.tableHeader);
+  const hasHeaders = local && items.some(item => item.tableHeader);
   if (!hasHeaders && !check.size) return placed;
 
   return measureWithoutChalkLeePageGaps(content, () => {
@@ -884,7 +886,7 @@ function measureChalkLeeFlowBlocks(editor: Editor, content: HTMLElement) {
   return blocks.length === editor.state.doc.childCount ? blocks : undefined;
 }
 
-/** Capture the placed spacers so an edit inside a single unbroken question can be measured
+/** Capture the placed spacers so an edit inside a single unbroken block can be measured
  * with the rest of the paper still paginated. The spacers are temporary editor decorations. */
 export function rememberChalkLeeDisplayedFlow(content: HTMLElement) {
   const saved = flowMeasurements.get(content)?.flow;
@@ -895,7 +897,22 @@ export function rememberChalkLeeDisplayedFlow(content: HTMLElement) {
   };
 }
 
-function updateChalkLeeDisplayedQuestion(
+// A paragraph kept with a figure or the following question must be measured in context.
+// A standalone text paragraph has only line positions strictly inside its own range.
+function canMeasureParagraphAlone(previous: ChalkLeeFlowBlock, node: ProseMirrorNode, saved: ChalkLeeFlowSnapshot) {
+  if (!isChalkLeePlainParagraph(previous.node) || !isChalkLeePlainParagraph(node)
+    || saved.flow.headings.some(heading => heading.from === previous.pos)) return false;
+  const end = previous.pos + previous.node.nodeSize;
+  let found = false;
+  for (const item of saved.flow.items) {
+    if (item.pos < previous.pos || item.pos >= end) continue;
+    if (item.pos === previous.pos || item.image || item.inline || item.forced) return false;
+    found = true;
+  }
+  return found;
+}
+
+function updateChalkLeeDisplayedBlock(
   editor: Editor, content: HTMLElement, scale: number, contentHeight: number, cache: ChalkLeeFlowMeasurements, fitWithQuestion: boolean
 ) {
   invalidateChalkLeeFlowBlocks(content, cache, cache.observer.takeRecords());
@@ -906,25 +923,28 @@ function updateChalkLeeDisplayedQuestion(
   const index = saved.blocks.findIndex((block, i) => block.node !== doc.child(i));
   if (index < 0) return;
   const previous = saved.blocks[index], placed = displayed.blocks[index], node = doc.child(index);
-  if (node.type.name !== "question" || !node.sameMarkup(previous.node) || !previous.host.matches(".node-question")
+  const paragraph = node.type.name === "paragraph";
+  const selector = paragraph ? "p" : ".node-question";
+  if (!node.sameMarkup(previous.node) || !previous.host.matches(selector)
+    || (paragraph ? !canMeasureParagraphAlone(previous, node, saved) : node.type.name !== "question")
     || Math.abs(placed.bounds.height - previous.bounds.height) >= .05
     || saved.blocks.some((block, i) => i > index && block.node !== doc.child(i))) return;
   const blocks = measureChalkLeeFlowBlocks(editor, content);
   if (!blocks) return;
   const current = blocks[index];
-  if (!current.host.matches(".node-question")
+  if (!current.host.matches(selector)
     || current.host.querySelector(".chalklee-page-gap, .chalklee-page-repeat-header, [data-chalklee-page-break], .chalklee-auto-image-row, canvas, video, iframe, [data-chalklee-graphic]")
     || Array.from(current.host.getElementsByTagName("img")).some(image => !image.complete)
     || current.host.previousElementSibling?.matches(".chalklee-page-gap")
     || current.host.nextElementSibling?.matches(".chalklee-page-gap")) return;
 
-  // Other questions must retain their content, geometry and clean measurements below.
+  // Other blocks must retain their content, geometry and clean measurements below.
   // Fitting a formula here changes the layout we just read, so measure the paper again.
   if (fitWithQuestion && fitChalkLeeWideFormulas(current.host, scale)) {
     cache.blocks = new WeakMap();
     return;
   }
-  syncQuestionPaginationLayout(current.host, scale, contentHeight);
+  if (!paragraph) syncQuestionPaginationLayout(current.host, scale, contentHeight);
   current.bounds = current.host.getBoundingClientRect();
   const top = content.getBoundingClientRect().top;
   const offset = top - displayed.contentTop;
@@ -947,7 +967,7 @@ function updateChalkLeeDisplayedQuestion(
   if (saved.flow.items.some(item => item.forced && item.pos >= previous.pos && item.pos <= oldEnd)) return;
   const localOrigin = current.bounds.top - (previous.bounds.top - saved.contentTop);
   const fresh = collectChalkLeeFlowItems(editor, current.host, scale, contentHeight, localOrigin, () => 0);
-  const flow = replaceMeasuredQuestion(saved.flow, fresh, previous.pos, oldEnd, current.node.nodeSize - previous.node.nodeSize, delta / scale);
+  const flow = replaceMeasuredBlock(saved.flow, fresh, previous.pos, oldEnd, current.node.nodeSize - previous.node.nodeSize, delta / scale);
   const gapless = blocks.map((block, i) => {
     const bounds = saved.blocks[i].bounds;
     return { ...block, bounds: { left: bounds.left, width: bounds.width,
@@ -958,7 +978,7 @@ function updateChalkLeeDisplayedQuestion(
   return joinChalkLeeFlow(flow, contentHeight);
 }
 
-function replaceMeasuredQuestion(
+function replaceMeasuredBlock(
   previous: ReturnType<typeof collectChalkLeeFlowItems>, fresh: ReturnType<typeof collectChalkLeeFlowItems>,
   from: number, to: number, shift: number, dy: number
 ) {

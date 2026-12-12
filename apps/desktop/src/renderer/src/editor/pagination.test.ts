@@ -3,8 +3,9 @@ import { Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/core";
 import { parseHTML } from "linkedom";
-import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination } from "./paginationMeasure";
+import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination, rememberChalkLeeDisplayedFlow } from "./paginationMeasure";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { pageContentHeightPx } from "./pageView";
 import { ChalkLeePaginationGapsExtension, chalkLeePaginationGapsKey, setChalkLeeColumnPageBreaks, setChalkLeePageGaps } from "./extensions/pageGaps";
 import { chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 import { keepChalkLeeFrameEdges } from "./pagination";
@@ -202,6 +203,71 @@ describe("ChalkLee pagination", () => {
     }
   });
 
+  it("keeps the same breaks as full measurement when an edited paragraph pushes the next page down", () => {
+    const { document, window } = parseHTML(`<html><body><main class="chalklee-paper"><div class="chalklee-editor-content">${"<p>x</p>".repeat(64)}</div></main></body></html>`);
+    const content = document.querySelector<HTMLElement>(".chalklee-editor-content")!;
+    const paragraphs = [...content.querySelectorAll("p")];
+    const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
+    const paragraph = schema.nodes.paragraph.create(null, schema.text("x"));
+    let state = EditorState.create({ doc: schema.nodes.doc.create(null, paragraphs.map(() => paragraph)) });
+    const editor = {
+      get state() { return state; },
+      view: {
+        dom: content, nodeDOM: (pos: number) => paragraphs[state.doc.resolve(pos).index()],
+        posAtDOM: (text: Text, offset: number) => {
+          const i = paragraphs.indexOf(text.parentElement as HTMLParagraphElement);
+          return state.doc.resolve(0).posAtIndex(i) + 1 + offset;
+        }
+      }
+    } as unknown as Editor;
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, width: 500 }) as DOMRect;
+    let extra = 0;
+    content.getBoundingClientRect = () => rect(0, 64 * 30 + extra);
+    paragraphs.forEach((p, i) => { p.getBoundingClientRect = () => rect(i * 30 + (i > 1 ? extra : 0), 30 + (i === 1 ? extra : 0)); });
+    const walker = document.createTreeWalker.bind(document);
+    vi.spyOn(document, "createTreeWalker").mockImplementation(root => walker(root, 4));
+    let selected: Text, roundedLine: HTMLElement | undefined;
+    vi.spyOn(document, "createRange").mockImplementation(() => ({
+      selectNodeContents(text: Text) { selected = text; },
+      setStart() {}, setEnd() {},
+      getClientRects: () => {
+        const bounds = selected.parentElement!.getBoundingClientRect();
+        return [selected.parentElement === roundedLine ? rect(bounds.top, bounds.height + .02) : bounds];
+      }
+    }) as unknown as Range);
+    for (const key of ["Element", "HTMLElement", "Text", "MutationObserver"] as const) vi.stubGlobal(key, window[key]);
+    vi.stubGlobal("NodeFilter", { SHOW_ELEMENT: 1, SHOW_TEXT: 4 });
+    Object.defineProperty(document, "fonts", { value: { status: "loaded", ready: Promise.resolve() } });
+    const paper = createEmptyChalkLeeDocument("Paper");
+    try {
+      const before = measureChalkLeePagination(editor, content, paper, 1, "full");
+      rememberChalkLeeDisplayedFlow(content);
+      state = state.apply(state.tr.insertText("more", 5));
+      paragraphs[1].textContent = "xmore";
+      extra = 90;
+      const edit = measureChalkLeePagination(editor, content, paper, 1, "edit");
+      expect(edit.gaps[0].pos).toBeLessThan(before.gaps[0].pos);
+      expect(edit).toEqual(measureChalkLeePagination(editor, content, paper, 1, "full"));
+
+      // Without a displayed snapshot the whole-paper pass reuses cached line
+      // rectangles. A tiny rounding change after a move can tip the last line.
+      const height = pageContentHeightPx(paper);
+      const last = Math.floor(height / 30) - 1;
+      extra = height - (last + 1) * 30 - .51;
+      measureChalkLeePagination(editor, content, paper, 1, "full");
+      extra += 1;
+      roundedLine = paragraphs[last];
+      state = state.apply(state.tr.insertText("y", 5));
+      paragraphs[1].textContent = "xymore";
+      const shifted = measureChalkLeePagination(editor, content, paper, 1, "edit");
+      expect(shifted.gaps[0].pos).toBe(state.doc.resolve(0).posAtIndex(last) + 1);
+      expect(shifted).toEqual(measureChalkLeePagination(editor, content, paper, 1, "full"));
+    } finally {
+      discardChalkLeeFlowMeasurements(content);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("replaces question ranges in supplied order and preserves untouched flow items", () => {
     const item = (pos: number) => ({ pos, top: pos, bottom: pos + 1 });
     const items = [30, 20, 5, 10, 29, 8].map(item);
@@ -271,7 +337,7 @@ describe("ChalkLee pagination", () => {
   });
 
   it("accepts edits inside a single top-level paragraph but remeasures splits, joins and new alignment", () => {
-    const schema = new Schema({ nodes: {
+    const schema = new Schema({ marks: { strong: {} }, nodes: {
       doc: { content: "paragraph+" },
       paragraph: { content: "text*", attrs: { align: { default: "left" } } }, text: {}
     } });
@@ -280,6 +346,9 @@ describe("ChalkLee pagination", () => {
     const before = paper("two");
     expect(chalkLeeEditedTopLevelText(before, paper("two more"))).toBe(before.child(0).nodeSize);
     expect(chalkLeeEditedTopLevelText(before, paper("two", "right"))).toBeNull();
+    expect(chalkLeeEditedTopLevelText(before, paper(" "))).toBeNull();
+    const marked = schema.nodes.paragraph.create(null, schema.text("two", [schema.marks.strong.create()]));
+    expect(chalkLeeEditedTopLevelText(before, schema.nodes.doc.create(null, [paragraph("one"), marked]))).toBeNull();
     const joined = schema.nodes.doc.create(null, paragraph("onetwo"));
     expect(chalkLeeEditedTopLevelText(before, joined)).toBeNull();
     expect(chalkLeeEditedTopLevelText(joined, before)).toBeNull();

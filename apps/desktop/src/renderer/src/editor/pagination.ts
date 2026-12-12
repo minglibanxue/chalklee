@@ -260,6 +260,12 @@ export function chalkLeeEditedTopLevelStem(previous: ProseMirrorNode, current: P
   return before && after && before.parent.sameMarkup(after.parent) ? after.before(1) : null;
 }
 
+export function isChalkLeePlainParagraph(node: ProseMirrorNode) {
+  const text = node.firstChild;
+  return node.type.name === "paragraph" && node.childCount === 1 && !!text?.isText
+    && !text.marks.length && !!text.text?.trim();
+}
+
 /** A text edit in one top-level paragraph or heading. A cover or contents can also display the changed title. */
 export function chalkLeeEditedTopLevelText(previous: ProseMirrorNode, doc: ProseMirrorNode) {
   if (!previous.sameMarkup(doc) || doc.attrs.runtimeLayout?.tableOfContents || doc.attrs.runtimeLayout?.cover) return null;
@@ -267,7 +273,7 @@ export function chalkLeeEditedTopLevelText(previous: ProseMirrorNode, doc: Prose
   if (start == null) return null;
   const before = previous.resolve(start), after = doc.resolve(start);
   if (before.depth !== 1 || after.depth !== 1 || !before.parent.sameMarkup(after.parent)) return null;
-  if (after.parent.type.name !== "heading" && after.parent.type.name !== "paragraph") return null;
+  if (after.parent.type.name !== "heading" && !(isChalkLeePlainParagraph(before.parent) && isChalkLeePlainParagraph(after.parent))) return null;
   const end = previous.content.findDiffEnd(doc.content);
   return end && end.a <= before.end() && end.b <= after.end() ? after.before() : null;
 }
