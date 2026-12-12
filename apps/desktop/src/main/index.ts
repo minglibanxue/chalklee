@@ -19,7 +19,7 @@ import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
 import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../shared/document/kinds";
 import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
-import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
+import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, openPaperHistoryId, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
@@ -31,7 +31,7 @@ import type { AboutInfo, McpLaunchConfig, McpSettingsView } from "../shared/sett
 import { commandLineSafeLaunch, windowsAliasDirectory, windowsDirectoryLink, windowsShortPath } from "./agent/mcpLaunchPath";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
-import { importSingleDocument, readImportHistory } from "./conversion/documentImport";
+import { importSingleDocument, readImportHistory, readPaperImportRecord } from "./conversion/documentImport";
 import { importDocumentByRules, previewRuleConversion, ruleReadingInput } from "./conversion/ruleImport";
 import { readMarkerRules, writeMarkerRules } from "./workspace/conversionRules";
 import { runImportAgent } from "./conversion/model";
@@ -104,7 +104,8 @@ import { createPluginServer, PLUGIN_SCHEME, PLUGIN_SCHEME_PRIVILEGES, type Plugi
 import { PluginStore } from "./plugins/store";
 import { assistantPluginId, PLUGIN_API_VERSION, PLUGIN_LOCAL_PUBLISHER } from "../shared/plugins/manifest";
 import { organizeEvents, organizeRecords, undoOrganize } from "./agent/tools/workspaceOrganize";
-import { copyDocumentVersion, listDocumentVersions, readDocumentVersion } from "./workspace/versions";
+import { copyDocumentVersion, listDocumentVersions, listPaperVersions, readDocumentVersion } from "./workspace/versions";
+import type { OpenPaperHistory } from "../shared/document/versions";
 import { readChalkLeeArchive, readChalkLeeArchiveMetadata } from "@chalklee/format";
 import { chooseSearch, deleteSearchConfig, getSearchSettings, revealSearchKey, saveSearchConfig, searchCredentials, searchDraftCredentials } from "./settings/search";
 import { publicWebUrl, WebSearchService } from "./agent/webSearch";
@@ -1144,10 +1145,16 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     return readImportHistory(workspaceRoot, documentPath);
   });
-  handleDesktop("document-versions:list", async (_event, documentPath: string) => {
+  handleDesktop("document:open-import-record", async (_event, documentPath: string, paper: OpenPaperHistory) => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("请先打开工作区。");
+    return readPaperImportRecord(root, documentPath, await openPaperHistoryId(root, documentPath, paper));
+  });
+  handleDesktop("document-versions:list", async (_event, documentPath: string, paper?: OpenPaperHistory) => {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     const root = workspaceRoot;
     if (isHtmlKind(documentKind(documentPath) ?? "") || isMarkdownKind(documentKind(documentPath) ?? "")) return listWorkspacePageVersions(root, documentPath);
+    if (paper) return listPaperVersions(root, await openPaperHistoryId(root, documentPath, paper));
     const [current, verifiedArchives] = await readDocumentHistoryInput(root, documentPath);
     return listDocumentVersions(root, documentPath, current, verifiedArchives);
   });

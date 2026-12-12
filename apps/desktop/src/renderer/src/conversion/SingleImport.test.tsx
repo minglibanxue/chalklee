@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportHistory } from "../../../shared/conversion/types";
+import type { ChalkLeeDocument } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { SingleImportControls } from "./SingleImport";
 import { useImportHistory } from "./useImportHistory";
@@ -75,6 +76,22 @@ describe("conversion review presentation", () => {
     const row = Array.from(host.querySelectorAll("button")).find(button => button.textContent?.startsWith("转换记录"));
     expect(row?.querySelector("small")?.textContent).toBe("转换未完成，46 道题");
   });
+  it("uses the saved paper to remove references to deleted questions without altering the original record", async () => {
+    const original = history();
+    const readOpenPaperImportRecord = vi.fn(async () => original);
+    window.chalkLee = { readOpenPaperImportRecord } as unknown as Window["chalkLee"];
+    const paper = { id: "doc", content: { type: "doc", content: [{ type: "question", attrs: { id: "q2" } }] } } as unknown as ChalkLeeDocument;
+    function Probe({ document }: { document: ChalkLeeDocument }) {
+      const value = useImportHistory(file, false, document);
+      return <span>{value?.history?.record.warnings[0].questionIds?.join() ?? "loading"}</span>;
+    }
+    await act(async () => root.render(<Probe document={paper} />));
+    expect(document.getElementById("root")!.textContent).toBe("q2");
+    await act(async () => root.render(<Probe document={{ ...paper, content: { type: "doc", content: [] } }} />));
+    expect(document.getElementById("root")!.textContent).toBe("");
+    expect(original.record.warnings[0].questionIds).toEqual(["q2"]);
+  });
+
   it("ignores an old document's late history response after switching files", async () => {
     const reads = new Map<string, (value: ImportHistory) => void>();
     window.chalkLee = { readImportHistory: vi.fn(path => new Promise(resolve => reads.set(path, resolve))) } as unknown as Window["chalkLee"];

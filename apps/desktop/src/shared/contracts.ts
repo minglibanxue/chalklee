@@ -16,7 +16,7 @@ import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot
 import type { KnowledgeOrganizeProgress, KnowledgeOrganizeResult, KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
 import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
-import type { DocumentVersions } from "./document/versions";
+import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
 import type { AssistantConversation, AssistantConversationSummary, AssistantEvent, AssistantSendRequest, AssistantStatus, AssistantUiReply, AssistantUiRequest, OrganizeRecord } from "./agent/assistant";
@@ -144,6 +144,7 @@ export interface DocumentBytes {
   data: ArrayBuffer;
   modifiedAt: number;
   size: number;
+  identity?: string;
 }
 
 export interface WriteDocumentResult {
@@ -380,8 +381,10 @@ export interface ChalkLeeDesktopApi {
   cancelImport(sourcePath: string): Promise<void>;
   onImportProgress(listener: (progress: ImportProgress) => void): () => void;
   readImportHistory(documentPath: string): Promise<ImportHistory | null>;
+  /** The desktop tab associates the record's warnings with its verified copy of the paper. */
+  readOpenPaperImportRecord?(documentPath: string, paper: OpenPaperHistory): Promise<ImportHistory | null>;
   /** Automatic versions of a ChalkLee, newest first, with its first conversion when it has one. */
-  listDocumentVersions(documentPath: string): Promise<DocumentVersions>;
+  listDocumentVersions(documentPath: string, paper?: OpenPaperHistory): Promise<DocumentVersions>;
   /** A version (or "initial") as a new ChalkLee beside the document. */
   copyDocumentVersion(documentPath: string, versionId: string): Promise<WorkspaceFileNode>;
   /** Puts a version back in place; the current content is kept as a version first. */

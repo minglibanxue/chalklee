@@ -15,7 +15,7 @@ import { openWorkspaceArchiveValidationCache } from "./archiveValidationCache";
 import { chalkLeeSkillDescription, isWorkspaceSkill, markSkills } from "./skills";
 import { SKILLS_FOLDER, skillDescription } from "../../shared/skills";
 import { recordDocumentVersion } from "./versions";
-import type { DocumentVersionReason } from "../../shared/document/versions";
+import type { DocumentVersionReason, OpenPaperHistory } from "../../shared/document/versions";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { compareWorkspaceEntries, directoryEntry, documentKind, fileEntry, fileIdentity, isGoneTreeEntry, isIgnoredName } from "./treeEntries";
 import type {
@@ -160,6 +160,17 @@ export async function inspectWorkspaceDocument(rootPath: string, filePath: strin
   return { canonicalFile, fileStats };
 }
 
+/** Only for displaying history alongside an already validated tab. Commands
+ * such as restore and copy must resolve the identity from disk themselves. */
+export async function openPaperHistoryId(root: string, filePath: string, paper: OpenPaperHistory) {
+  const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
+  if (documentKind(canonicalFile) !== "chalklee" || typeof paper?.documentId !== "string"
+      || (paper.identity !== undefined && paper.identity !== fileIdentity(fileStats))
+      || fileStats.mtimeMs !== paper.modifiedAt || fileStats.size !== paper.size)
+    throw new Error("文档已更改，请重新打开后查看记录。");
+  return paper.documentId;
+}
+
 export async function readWorkspaceDocument(rootPath: string, filePath: string): Promise<DocumentBytes> {
   const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
   const buffer = await readFile(canonicalFile);
@@ -167,7 +178,7 @@ export async function readWorkspaceDocument(rootPath: string, filePath: string):
   // the backing store could expose bytes outside the file to the renderer.
   const data = buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
     ? buffer.buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
-  return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size };
+  return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size, identity: fileIdentity(fileStats) };
 }
 
 /** Resolve menu targets against the current workspace before handing them to the OS. */

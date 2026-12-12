@@ -1,4 +1,4 @@
-import type { EditableChalkLeeArchive } from "@chalklee/format";
+import type { ChalkLeeDocument, EditableChalkLeeArchive } from "@chalklee/format";
 import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WriteDocumentResult } from "../../../shared/contracts";
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
 import type { ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
@@ -9,7 +9,7 @@ export type WorkspacePlace = "documents" | "library" | "plugins";
 
 export interface TabContent {
   /** Released when no open tab owns this content. */
-  value: { archive: EditableChalkLeeArchive } | { bytes: ArrayBuffer } | null;
+  value: { archive: EditableChalkLeeArchive; savedDocument?: ChalkLeeDocument } | { bytes: ArrayBuffer } | null;
 }
 
 export interface OpenTab {

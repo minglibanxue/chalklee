@@ -239,7 +239,7 @@ interface ChalkLeeEditorProps {
   onOutline(items: OutlineItem[]): void;
   onError(message: string): void;
   onDirtyChange(dirty: boolean): void;
-  onSaved(result: WriteDocumentResult, automatic: boolean): void;
+  onSaved(result: WriteDocumentResult, automatic: boolean, document: ChalkLeeDocument): void;
   /** How many pictures are being redrawn and how many drawings wait to be checked, for the document's tab. */
   onFigureActivity?(activity: FigureActivity): void;
   /** Opens the ChalkLee AI settings, from a notice that asks for a model. */
@@ -1824,7 +1824,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setSaveMessage(hasNewerChanges
         ? autoSaveEnabledRef.current ? "有新更改，等待自动保存…" : "有未保存更改"
         : source === "auto" ? "已自动保存" : "已保存");
-      onSaved(result, source !== "manual");
+      onSaved(result, source !== "manual", canonical.document);
       onDirtyChange(hasNewerChanges);
     } catch (error) {
       setSaveFailed(true);
@@ -2250,7 +2250,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               savedRevisionRef.current = editRevisionRef.current;
               dirtyRef.current = false;
               setDirty(false); setSaveFailed(false); setSaveMessage("已保存");
-              onSaved(request.saved, true); onDirtyChange(false);
+              onSaved(request.saved, true, nextDocument); onDirtyChange(false);
               setEditorNotice(request.notice ?? (request.mutation === "appearance" ? "已更新文档排版，可撤销恢复" : request.mutation === "content" || request.mutation === "document" ? "已更新文档内容，可撤销恢复" : `已更新 ${request.questionIds.length} 道题，可撤销恢复`));
             }
           }

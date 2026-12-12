@@ -10,7 +10,7 @@ import { createTab } from "./tabs";
 import { registerWorkspaceEditor } from "../workspace/editorSessions";
 import { useChalkLeeInspector } from "../editor/inspectorContext";
 
-const { openArchive } = vi.hoisted(() => ({ openArchive: vi.fn(async () => ({})) }));
+const { openArchive } = vi.hoisted(() => ({ openArchive: vi.fn(async () => ({ archive: { document: { id: "paper" } } })) }));
 vi.mock("@chalklee/format", async importOriginal => ({
   ...await importOriginal<typeof import("@chalklee/format")>(),
   openChalkLeeArchiveForEditing: openArchive

@@ -1292,9 +1292,15 @@ export async function createImportCopy(root: string, directory: string, title: s
 export async function readImportHistory(root: string, documentPath: string): Promise<ImportHistory | null> {
   const bytes = await readWorkspaceDocument(root, documentPath);
   const archive = await readChalkLeeArchive(bytes.data);
-  if (!/^document_[\da-f-]{36}$/.test(archive.document.id)) return null;
+  const history = await readPaperImportRecord(root, documentPath, archive.document.id);
+  if (history) history.record.warnings = associateQuestionNotices(history.record.warnings, archive.document);
+  return history;
+}
+
+export async function readPaperImportRecord(root: string, documentPath: string, documentId: string): Promise<ImportHistory | null> {
+  if (!/^document_[\da-f-]{36}$/.test(documentId)) return null;
   let directory: string;
-  try { directory = await resolveStorageDirectory(root, ["history", archive.document.id], false); }
+  try { directory = await resolveStorageDirectory(root, ["history", documentId], false); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
   let record: ImportRecord;
   try { record = JSON.parse(await readFile(path.join(directory, "import.json"), "utf8")); }
@@ -1303,7 +1309,7 @@ export async function readImportHistory(root: string, documentPath: string): Pro
   const editedSource = source ? undefined : await editedMarkdownSource(root, record);
   // The answer files converted with it, each where its content now is.
   const joined = await Promise.all((record.joined ?? []).map(async entry => await importHistorySource(root, documentPath, { ...record, ...entry }).catch(() => undefined) ?? null));
-  return { record: { ...record, warnings: associateQuestionNotices(record.warnings, archive.document) }, ...(source ? { source } : {}), ...(editedSource ? { editedSource } : {}), ...(joined.length ? { joined } : {}) };
+  return { record, ...(source ? { source } : {}), ...(editedSource ? { editedSource } : {}), ...(joined.length ? { joined } : {}) };
 }
 
 /** A note converted from is still the teacher's note after editing; an original changed is a different file. */

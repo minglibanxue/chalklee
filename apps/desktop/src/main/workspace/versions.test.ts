@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { copyDocumentVersion, listDocumentVersions, readDocumentVersion, recordDocumentVersion, thinVersions } from "./versions";
-import { createWorkspaceChalkLee, writeWorkspaceDocument } from "./files";
+import { copyDocumentVersion, listDocumentVersions, listPaperVersions, readDocumentVersion, recordDocumentVersion, thinVersions } from "./versions";
+import { createWorkspaceChalkLee, openPaperHistoryId, readWorkspaceDocument, writeWorkspaceDocument } from "./files";
 
 let root: string, file: string;
 const document = createEmptyChalkLeeDocument("期中");
@@ -26,6 +26,21 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("automatic document versions", () => {
+  it("lists the open paper's saved versions and rejects a stale or out-of-workspace reference", async () => {
+    const opened = await readWorkspaceDocument(root, file);
+    const before = { documentId: document.id, modifiedAt: opened.modifiedAt, size: opened.size, identity: opened.identity };
+    expect(await openPaperHistoryId(root, file, before)).toBe(document.id);
+    const saved = await writeWorkspaceDocument(root, file, buffer(await paper("修改后的第二版")), opened.modifiedAt);
+    await expect(openPaperHistoryId(root, file, before)).rejects.toThrow("文档已更改");
+    const current = { ...saved, documentId: document.id };
+    await expect(openPaperHistoryId(root, file, { ...current, identity: opened.identity })).rejects.toThrow("文档已更改");
+    const id = await openPaperHistoryId(root, file, current);
+    const listed = await listPaperVersions(root, id);
+    expect(listed).toEqual(await listDocumentVersions(root, file, await readFile(file)));
+    expect(listed.versions).toHaveLength(1);
+    await expect(openPaperHistoryId(path.join(root, ".chalklee"), file, current)).rejects.toThrow("不在当前工作区");
+  });
+
   it("keeps the content an edit overwrites, then at most one version per interval, and lists them newest first", async () => {
     await writeWorkspaceDocument(root, file, buffer(await paper("第二版")), null);
     let listed = await listDocumentVersions(root, file, await readFile(file));

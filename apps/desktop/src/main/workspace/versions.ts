@@ -154,6 +154,10 @@ async function hasReadableArchive(file: string): Promise<boolean> {
 /** The versions of the paper in `filePath`, newest first, plus the first conversion when there is one. */
 export async function listDocumentVersions(root: string, filePath: string, current: Uint8Array, verifiedArchives?: VerifiedArchives): Promise<DocumentVersions> {
   const documentId = await readVersionDocumentId(current, verifiedArchives);
+  return listPaperVersions(root, documentId);
+}
+
+export async function listPaperVersions(root: string, documentId: string): Promise<DocumentVersions> {
   if (!DOCUMENT_ID.test(documentId)) return { documentId: null, versions: [] };
   const directory = await historyDirectory(root, documentId, false).catch(() => null);
   if (!directory) return { documentId, versions: [] };

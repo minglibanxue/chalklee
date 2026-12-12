@@ -516,7 +516,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [rulesPoint, setRulesPoint] = useState<RulePanelPoint>();
   const rulesPointSeq = useRef(0);
   // A template's sample paper is no file: it has no conversion record or versions to read.
-  const importHistory = useImportHistory(activeTab && !activeTab.layoutSample ? activeTab.file : null, fileMutationBusy);
+  const activeContent = activeTab?.content?.value;
+  const historyPaper = activeTab && !activeTab.loading && !activeTab.stale && !activeTab.missing
+    && activeTab.loadedModifiedAt === activeTab.file.modifiedAt && activeContent && "archive" in activeContent
+    ? activeContent.savedDocument ?? activeContent.archive.archive.document : undefined;
+  const importHistory = useImportHistory(activeTab && !activeTab.layoutSample ? activeTab.file : null,
+    fileMutationBusy || !historyPaper, historyPaper);
   // Asks the open document's conversion controls to show its record, from the version history.
   const [conversionRecordRequests, setConversionRecordRequests] = useState(0);
   const sourceConversion = activeTab ? conversionForFile(conversionTasks, activeTab.file.path) : undefined;
@@ -743,14 +748,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       : tab));
     try {
       // Its tab only says it cannot be read, so its bytes are not loaded.
-      const [{ data, size, modifiedAt }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), size: file.size, modifiedAt: file.modifiedAt }
+      const [{ data, size, modifiedAt, identity }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), size: file.size, modifiedAt: file.modifiedAt, identity: file.identity }
         : window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
       // Keep the editable archive, so the original file buffer can be released.
       const content: TabContent = { value: file.extension === "chalklee" ? { archive: await openChalkLeeArchiveForEditing(data) } : { bytes: data } };
       setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
         ? {
             ...tab,
-            file: { ...file, size, modifiedAt },
+            file: { ...file, size, modifiedAt, identity: identity ?? file.identity },
             content,
             loadedModifiedAt: modifiedAt,
             loading: false,
@@ -4827,7 +4832,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {unsavedCloseDialog}
       {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} converting={convertingPaths(conversionTasks)} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
       {!documentOnly && workspace && activeTab && !activeTab.layoutSample && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={versionsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
-        relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
+        paperId={historyPaper?.id} relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}
         onCopied={file => void openVersionCopy(file)} onRestore={versionId => restoreDocumentVersion(activeTab, versionId)}
         onShowConversionRecord={activeTab.file.extension === "chalklee" && importHistory?.history ? () => setConversionRecordRequests(value => value + 1) : undefined} /> : null}
