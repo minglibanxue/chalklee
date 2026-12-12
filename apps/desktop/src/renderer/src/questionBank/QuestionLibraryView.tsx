@@ -165,6 +165,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   useEffect(() => () => snapshots.clear(), [snapshots]);
   const { observe, observeNear, revealVisible } = useQuestionCardViewport();
   const [papers] = useState(() => createQuestionPaperQueue(() => listRef.current));
+  useLayoutEffect(() => { papers.searching(pending); }, [papers, pending]);
   useEffect(() => () => papers.dispose(), [papers]);
   const rawItems = response?.items ?? [];
   const pinned = beside?.pinned ?? null;
@@ -708,7 +709,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       onPick={onTogglePick ? range => togglePick(item, range) : undefined}
                       snapshots={snapshots}
                       papers={papers}
-                      initiallyNear={key === restoringCard}
+                      initiallyNear={key === restoringCard || (index === 0 && !restoringCard && !listRef.current?.scrollTop)}
                       observe={observe}
                       observeNear={observeNear}
                       editCaret={editCaret}
